@@ -14,10 +14,14 @@ appendFileSync(`${file}.calls`, `${JSON.stringify(args)}\n`)
 const fail = (why: string): never => { process.stderr.write(`${why}\n`); process.exit(1) }
 const answer = (value: unknown): never => { process.stdout.write(JSON.stringify(value)); process.exit(0) }
 const is = (...expected: (string | RegExp)[]) => args.length === expected.length && expected.every((one, at) => typeof one === 'string' ? args[at] === one : one.test(args[at]!))
-const { pull, repository } = state
+const { pull } = state
+// GitHub does not tell the cases of a name apart: the call is read with the case it was written in.
+const all = args.join(' ')
+const at = all.toLowerCase().indexOf(state.repository.toLowerCase())
+const repository = at < 0 ? state.repository : all.slice(at, at + state.repository.length)
 const number = String(pull.number)
 
-const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid') ? 'view'
+const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit') ? 'view'
   : is('api', '--method', 'GET', `repos/${repository}/commits/heads/dev/check-runs?check_name=check&filter=all&per_page=100`) ? 'checks'
   : is('pr', 'ready', number, '--repo', repository) ? 'ready'
   : is('pr', 'merge', number, '--repo', repository, '--squash', '--match-head-commit', /^[0-9a-f]{40}$/) ? 'merge'

@@ -282,8 +282,8 @@ test('each Project gets its direct and Schedule Works, their wait for the first 
     of('a1', 'beta', 'succeeded', 10, [worker({ worker: 'codex/1', usage: usage(1) }), check('succeeded')]),
     of('a2', 'beta', 'running', 30, [live]),
     of('a3', 'beta', 'running', undefined, []),
-    // Between two steps: dispatched, and no Attempt runs now.
-    of('s1', 'beta', 'running', 1, [worker({ worker: 'codex/2', usage: { durationMs: 500 } })], scheduled(0)),
+    // Between two steps: dispatched, and no Attempt runs now. Its first Attempt told no tokens, the others told 0.
+    of('s1', 'beta', 'running', 1, [{ durationMs: 500 }, { inputTokens: 0, outputTokens: 0, durationMs: 250 }, { outputTokens: 0 }].map(usage => worker({ worker: 'codex/2', usage })), scheduled(0)),
     of('s2', 'beta', 'failed', 3, [worker({ worker: 'codex/1' }, 'failed')], { key: 'schedule/daily/0/retry' }),
     // Its Check runs: it does not wait, though no Attempt of a Worker runs.
     of('b3', 'alpha', 'running', 9, [worker(), check('running', { status: 'running' })]),
@@ -300,7 +300,7 @@ test('each Project gets its direct and Schedule Works, their wait for the first 
   assert.deepEqual(result.projects, [
     { project: 'alpha', direct: group(2, 1, 0, 5, 9), scheduled: group(1, 0, 0, 7), providers: [spent('codex', 1, 2)] },
     { project: 'beta', direct: group(3, 2, 1, 10, 30), scheduled: group(2, 1, 1, 1, 3), providers: [
-      spent('codex', 3, 1, { durationMs: 1500, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 }),
+      spent('codex', 5, 1, { durationMs: 1750, attemptsWithoutUsage: 2, attemptsWithoutCost: 3 }),
       spent('muse-website', 1, 0, { attemptsWithoutUsage: 1 }),
     ] },
     { project: null, direct: group(1, 0, 0, 2), scheduled: group(0, 0, 0), providers: [spent('codex', 1, 3)] },

@@ -9,7 +9,7 @@ import { coversProfile, workerContract, type Answer, type Step, type Subject } f
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers } from '../src/codex.ts'
 import { gitMounts } from '../src/index.ts'
-import { bootTree, fakeClaude, fakeCodex, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot } from './support/index.ts'
+import { bootTree, fakeClaude, fakeCodex, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot, WORK } from './support/index.ts'
 
 const hangingCodex = join(here, 'fixtures', 'hanging-codex.mjs')
 
@@ -45,7 +45,7 @@ const rows = {
       const home = join(scratch(t), 'login')
       mkdirSync(home)
       writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
-      return { command: answer === 'hangs' ? hangingCodex : fakeCodex, root, accounts: [{ ref: 'codex/1', home }] }
+      return { command: answer === 'hangs' ? hangingCodex : fakeCodex, root, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home }] }
     },
   },
 }
@@ -108,11 +108,11 @@ test('a root that is a symbolic link to one of mode 755 gives the Attempt its re
     symlinkSync(join(dir, 'real'), join(dir, 'link'))
     const out = join(dir, 'seen.json')
     const [worker] = workers(await config(t, 'succeeds', join(dir, 'link')), { subprocess })
-    const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: 'a-1', instructions: `Change the README.\nFAKE ${JSON.stringify({ mode: 'edit', out })}` }))
+    const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: `${WORK}.a-1`, instructions: `Change the README.\nFAKE ${JSON.stringify({ mode: 'edit', out })}` }))
     assert.equal(result.status, 'succeeded', result.reason)
     // A working directory is always read back resolved; a file named on the command line is as the Worker gave it.
     const files = (JSON.parse(readFileSync(out, 'utf8')).argv as string[]).filter(arg => arg.startsWith(`${dir}/`))
-    assert.ok(files.length > 0 && files.every(file => file.startsWith(join(dir, 'real', 'a-1/'))), files.join())
+    assert.ok(files.length > 0 && files.every(file => file.startsWith(join(dir, 'real', `${WORK}.a-1/`))), files.join())
   })
 })
 
@@ -121,7 +121,7 @@ test("a root that others may write, or that is another user's, fails the Attempt
   for (const [row, { workers, config }] of Object.entries(rows)) {
     const run = async (t: TestContext, root: string) => {
       const [worker] = workers(await config(t, 'succeeds', root), { subprocess })
-      const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: 'a-1', instructions: 'Change the README.\nFAKE {"mode":"edit"}' }))
+      const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: `${WORK}.a-1`, instructions: 'Change the README.\nFAKE {"mode":"edit"}' }))
       assert.equal(result.status, 'failed')
       return result.reason!
     }
@@ -129,12 +129,12 @@ test("a root that others may write, or that is another user's, fails the Attempt
       const dir = scratch(t)
       const real = join(dir, "it's open")
       // What is there under the name of the Attempt is not System's.
-      mkdirSync(join(real, 'a-1'), { recursive: true })
+      mkdirSync(join(real, `${WORK}.a-1`), { recursive: true })
       chmodSync(real, mode)
       symlinkSync(real, join(dir, 'link'))
       const reason = await run(t, join(dir, 'link'))
       assert.ok(reason.includes(`the attempt root ${real} `) && reason.includes(`chmod go-w '${dir}/it'\\''s open'`), reason)
-      assert.deepEqual(readdirSync(real, { recursive: true }), ['a-1'])
+      assert.deepEqual(readdirSync(real, { recursive: true }), [`${WORK}.a-1`])
     })
     // A test cannot make a directory of another user; this one is root's, closed to writing.
     await t.test(`${row} of another user`, { skip: process.getuid?.() === 0 && 'root owns it' }, async t => {

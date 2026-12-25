@@ -16,8 +16,8 @@ safe to repeat just because no response arrived.
 | Situation | First action |
 |---|---|
 | Client disconnected | Reconnect and read the same Work: `system work show --work <id>`. |
-| Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. |
-| Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
+| Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. A Host that crashed is [started again by systemd](setup.md#install-the-host) a minute later, each time. |
+| Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker where one offers the step, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, or repeating the Check on the same candidate. A second such interruption of that step fails it, and so does the first where no other Worker offers the step, as for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](work-and-clients.md#judge-a-running-system) of an Engineering Work. A failed step ends the Work failed, unless it is of a pool that goes on without it. While the Work is running, do not submit the Task again; once it ended failed, read its reason, then submit the Task again with another key. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
 | A Check gave no Verdict | Read the reason in `system work show --work <id>`. Do not count a skipped or unavailable Check as a pass. |
 
@@ -224,7 +224,11 @@ Steps, with `<...>` for what differs between machines:
 3. **One Runtime at a time.** Start one scratch Host for each Runtime, so that
    each Work runs on the Runtime you mean. A Workflow that needs two Workers or
    two Providers gets all of their Accounts at once.
-4. **Works.** Submit, and check what each must show:
+4. **Works.** First note the versions of what the rehearsal uses, among Claude Code, Codex,
+   `muse-cli`, Node, git, bubblewrap and systemd, in the project's
+   [`HANDOFF.md`](coordinator-notes.md), and there, before step 5 removes the records, the exact model
+   of each Worker: `model` of its Attempt in `system work show`, which is absent when Codex chose its own
+   ([why](../requirements/stability.md#release-gates)). Then submit, and check what each must show:
    - first, one Task that does not fit its Workflow: it is refused, each path named.
      It uses up none of `--works`, but after the last of them every Task is
      refused for the limit alone;
@@ -234,11 +238,25 @@ Steps, with `<...>` for what differs between machines:
    - on one Runtime, a Task with a criterion that cannot be met: it ends
      `failed` naming that criterion;
    - one prose Work, if a prose Workflow is enabled: each step runs on a Worker
-     that offers it.
+     that offers it;
+   - for the websites, one `research` Work on a Host with one Account of each website that
+     offers `research.investigate`, and with an Account for `research.synthesis`. Ask what a web
+     page answers. Each website's `report` step ends `succeeded`, and the `citations` step after
+     it lists a passage as `found`. Note the date for each website. A Kimi Account
+     over its five-hour limit ends `quota`: note it as not tested, not as failed, and
+     so any website that wrote no report because no Account of it offers the step. These turns are
+     spent from the operator's Accounts: name the Accounts in the release question.
+
+   Two things to look at on each Host with a Claude Code or Codex Account:
+   - on Linux, while its `development` Work runs, `systemctl --user list-units 'dsh-subprocess-<pid>-*'`,
+     with the `pid` the scratch Host printed, shows at least one scope. None means that
+     its processes are held by the weaker process groups;
+   - after the Work, `SYSTEM_HOME=<home> pnpm --silent system worker list` shows none of these
+     Accounts as `blind`: that one's quota could not be read.
 
    A [replay](../../.agents/replay/README.md#run-an-entry-and-read-the-result) of an entry of the set cannot run here: `host scratch` approves only the repository it made.
 
-   Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
+   Such a rehearsal without the websites, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
 5. **Afterwards.** Stop the scratch Host with Ctrl-C, or SIGTERM to the `pid` it
    printed: it removes its home, its repository and the directory of its Attempts.
@@ -301,7 +319,7 @@ unfinished Work carries in its Task: then let the stand-in read the stored forma
 **A new kind of record:** when a change adds an event type, an optional field of one, or an
 outcome of `published`, the installed release cannot write it.
 In the same change, add the name that `store.test.ts` reports to its `newerThanTheStore`.
-When a release that writes it is installed, add to `make.ts` the Work that makes that release
+When a release that writes it is installed, see that `make.ts` has the Work that makes that release
 write it, remake the store and take the name out: the test is red until both agree. A kind
 that no run of the release can make in reasonable time is written into the copy by `make.ts`,
 checked by that release's own `recordSchema`, and named here.
@@ -313,7 +331,8 @@ checked by that release's own `recordSchema`, and named here.
 - a Schedule's state;
 - a store of real size, or one that several releases wrote. That is what
   [a copy of the store](#open-a-copy-of-the-store) is opened for before a release;
-- that the previous release can read what this one writes.
+- that the previous release can read what this one writes: that is
+  [the way back](#rehearse-the-way-back), rehearsed before a release.
 
 ### Open a copy of the store
 
@@ -353,10 +372,56 @@ Open a copy of the Host's own records, on a home where nothing can run:
 4. Stop that Host by its process ID and remove `<copy-home>`.
 
 This reads the records. It does not read the attachments, and it does not show that
-the release before can read what the new one writes.
+the release before can read what the new one writes: the next section does.
 
-On a machine, `system update` carries out the switch of step 3 for the Host's own
-code ([Update and go back](setup.md#update-and-go-back)). It is not the rehearsal of
-step 2: it switches code and proves nothing about records written by a newer release.
+### Rehearse the way back
+
+Have the candidate write a store and the release before it open that store, before the
+candidate is named as the release. Neither touches the installed Host.
+
+1. From a worktree at the candidate, with its dependencies installed:
+
+   ```sh
+   store=$(mktemp -d) &&
+   node packages/host/tests/fixtures/previous-release/make.ts <full candidate commit> "$store" &&
+   echo "$store"
+   ```
+
+   It takes a few minutes. The store has ended Works, one unfinished, and one whose
+   Host was killed under an Attempt that had written a file.
+2. Write `cordis.patch.yml` in `<store>`, the directory it printed, as in step 2 of
+   [a copy of the store](#open-a-copy-of-the-store), and beside it a `gh` that fails: `work show`
+   would ask GitHub for the store's invented pull requests, with your login.
+
+   ```sh
+   mkdir <store>/bin && printf '#!/bin/sh\nexit 1\n' > <store>/bin/gh && chmod +x <store>/bin/gh
+   ```
+
+3. From a worktree at the release before (the commit that `root` in the installed
+   `system host status` ends in), with its dependencies installed, run
+   `PATH="<store>/bin:$PATH" SYSTEM_HOME=<store> pnpm host serve`, and from there in another shell:
+
+   ```sh
+   SYSTEM_HOME=<store> pnpm --silent system host status            # `ready`, with every Work of the store counted
+   SYSTEM_HOME=<store> pnpm --silent system work list
+   SYSTEM_HOME=<store> pnpm --silent system work show --work <id>  # for each
+   ```
+
+4. Stop that Host by its process ID and remove `<store>`.
+
+It passes when that Host serves and shows each Work; a pull request shows as `unknown`. When
+`host serve` exits 1 with `does not match its schema`, the path and the keys under it name what
+the older release cannot read: once the new release has written such a record, only a
+[backup](setup.md#go-back-with-a-backup) leads back. Tell the operator before the update.
+
+**What it does not show:** a kind of record that `make.ts` does not make, among them those that
+`newerThanTheStore` in `packages/host/tests/store.test.ts` names
+([what closes the way back](setup.md#what-closes-the-way-back)); every record of research,
+evolution, quota readings and removed Artifacts, of which the store has none; settings; Works that go on
+under the older release, since no Worker runs; and the update after going back.
+
+On a machine, `system update` carries out the switch of step 3 of [Release or rollback](#release-or-rollback)
+for the Host's own code ([Update and go back](setup.md#update-and-go-back)). It is not the
+rehearsal of step 2 there: it switches code and proves nothing about records written by a newer release.
 
 For Coordinator handoff, see [Use System through a client](work-and-clients.md).

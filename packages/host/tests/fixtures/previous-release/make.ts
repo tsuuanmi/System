@@ -4,14 +4,17 @@
  *
  *     node packages/host/tests/fixtures/previous-release/make.ts <commit> [<directory>]
  *
- * It runs that commit from a worktree of its own, on a home of its own, with that commit's stand-ins for the `claude` CLI
- * and the GitHub CLI, and a bare repository in place of the git host. It starts the Host again for each set of Accounts a
- * kind of record needs, kills it once under a running Attempt, and at the end stops it with SIGTERM while one Work runs.
- * `host backup` of the same commit makes the copy. Everything goes to `<directory>` (this one): `state.sqlite`,
- * `attachments/`, and `expected.json`, what the release itself answers when it starts again after the copy, with no Worker
- * for the step that was stopped, and the pull requests its `gh` then held. Times, durations, commits and the directory
- * differ from one run to the next, and with them the IDs of the Works and Artifacts made from one; the rest is equal. The
- * Tasks are invented, and a store that names the home or the user of whoever runs this is refused.
+ * With the commit of a candidate and a directory it makes the store that the release before is to open.
+ *
+ * It runs that commit from a worktree of its own, on a home of its own, with that commit's stand-ins for the `claude`
+ * CLI and the GitHub CLI, and a bare repository in place of the git host. It starts the Host again for each set of
+ * Accounts a kind of record needs, kills it once under a running synthesis and once under a change that has written a
+ * file, and at the end stops it with SIGTERM while one Work runs. `host backup` of the same commit makes the copy.
+ * Everything goes to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release
+ * itself answers when it starts again after the copy, with no Worker for the step that was stopped, and the pull
+ * requests its `gh` then held. Times, durations, commits and the directory differ from one run to the next, and with
+ * them the IDs of the Works and Artifacts made from one; the rest is equal. The Tasks are invented, and a store that
+ * names the home or the user of whoever runs this is refused.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -166,6 +169,17 @@ try {
   await serve([works, hangs, account(3, 'READS', ['brainstorm.synthesis'])])
   await until(`the end of ${lost}`, () => show(lost).status === 'succeeded')
   ended.push(lost)
+  await stop()
+
+  // The Host is killed under a change that has written a file; the next one records the loss, with the files where it keeps them.
+  const stuck = account(2, 'HANGS', ['develop.implement'])
+  await serve([stuck])
+  const half = submit(change('Write the answer after a kill.', '42', { hangTokens: ['stand-in-that-hangs'], pids: join(dir, 'hangs-change') })).work
+  await until('the change that hangs', () => existsSync(join(dir, 'hangs-change')))
+  await stop('SIGKILL')
+  await serve([works, stuck])
+  await until(`the end of ${half}`, () => show(half).status === 'succeeded')
+  ended.push(half)
   await stop()
 
   // Its two ideas are written and its synthesis runs when the Host stops.

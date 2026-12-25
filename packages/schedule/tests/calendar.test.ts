@@ -37,12 +37,15 @@ const FORMS = [
 ]
 
 async function same(forms: string[], bases: string[], count = 12): Promise<void> {
-  for (const at of forms) {
-    for (const after of bases) {
+  const asked = forms.flatMap(at => bases.map(after => ({ at, after })))
+  // At most eight systemd-analyze calls at a time.
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let one; (one = asked.shift());) {
+      const { at, after } = one
       const expected = parseTimes(await systemdCalendar(at, { after, count }))
       assert.deepEqual(await times(at, after, count), expected, `${at} after ${after} in ${process.env.TZ}`)
     }
-  }
+  }))
 }
 
 for (const name of ['UTC', 'Asia/Ho_Chi_Minh']) {

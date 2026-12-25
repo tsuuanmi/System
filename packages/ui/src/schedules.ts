@@ -417,6 +417,8 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
         throw refused('name: the settings have a Schedule of this name')
       }
       if (readAside().kept.some((kept) => kept.name === entry.name)) throw refused('name: a paused or deleted Schedule has this name: put it back, or take another')
+      // One taken out of the settings by hand leaves its state, which the Host takes up: a stored time that has passed fires at once.
+      if (lstatSync(join(home, 'schedules', `${entry.name}.json`), { throwIfNoEntry: false })) throw refused('name: the Host home has a state file of this name: take another name')
       // The Host admits no Work of a Project that is no workspace, and none at all where the settings name no workspace.
       const workspaces = (settings.value as { id?: unknown; config?: { workspaces?: unknown } }[]).find((row) => row?.id === 'work')?.config?.workspaces
       if (!Array.isArray(workspaces) || !workspaces.some((one: { name?: unknown; path?: unknown }) => (one?.name ?? basename(String(one?.path))) === entry.project)) throw refused(`project: ${entry.project} is not a workspace of this Host`)

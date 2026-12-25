@@ -17,39 +17,15 @@ const receipt = { work: 'work:1', status: 'running', base, key: 'k', duplicate: 
 
 function handlers(seen: unknown[]): Handlers {
   return {
-    status: () => { throw new ApiError('refused', 'not asked here') },
-    'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
-    'todo.list': () => { throw new ApiError('refused', 'not asked here') },
-    'todo.add': () => { throw new ApiError('refused', 'not asked here') },
-    'todo.change': () => { throw new ApiError('refused', 'not asked here') },
     'work.submit': (params) => {
       seen.push(params)
       return { work: 'work:1', status: 'running', base, key: 'k', duplicate: false }
     },
-    'work.show': ({ work }) => {
-      throw new ApiError('not_found', `no Work ${work}`)
-    },
-    'work.wait': ({ work }) => ({ id: work, status: 'running' }),
-    'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
-    'work.list': () => ({ works: [] }),
-    'research.list': () => ({ results: [] }),
-    'research.show': () => { throw new ApiError('refused', 'not asked here') },
-    'research.change': () => { throw new ApiError('refused', 'not asked here') },
-    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
-    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
-    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
-    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
-    'research.record': () => { throw new ApiError('refused', 'not asked here') },
-    'evolution.start': () => { throw new ApiError('refused', 'not asked here') },
-    'evolution.list': () => ({ on: false, runs: [] }),
-    'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
-    'worker.list': () => ({ workers: [] }),
-    'account.list': () => ({ accounts: [] }),
     'artifact.read': (params) => {
       seen.push(params)
       return { id: params.artifact, kind: 'text', bytes: 0, offset: params.offset, text: '', more: false }
     },
-  }
+  } as Partial<Handlers> as Handlers
 }
 
 async function withHost(t: TestContext, seen: unknown[] = []): Promise<string> {
@@ -233,14 +209,15 @@ test('a wait asks again after a late answer, each time for what is left of its l
   // Each call took 50 ms, so what is left shrinks from call to call.
   for (let call = 1; call < done.limits.length; call++) assert.ok(done.limits[call]! < done.limits[call - 1]! - 0.04, done.limits.join(' '))
 
-  const silent = await waiting('1', () => late)
+  const silent = await waiting('0.4', () => late)
   assert.deepEqual([silent.status, silent.stdout, silent.stderr], [1, '', 'not_answering: the Host did not answer\n'])
-  assert.ok(silent.limits.length > 1 && silent.seconds >= 1, `${silent.limits.length} calls in ${silent.seconds} s`)
+  assert.ok(silent.limits.length > 1 && silent.seconds >= 0.4, `${silent.limits.length} calls in ${silent.seconds} s`)
 
   // The Host answers `running` when the limit it was given passes, so each call has a margin after that.
   silent.timeouts.forEach((timeout, call) => assert.ok(Math.abs(timeout! - silent.limits[call]! * 1000 - 2000) <= 1, `${timeout} ms for ${silent.limits[call]} s`))
 
-  const answeredOnce = await waiting('1', (call) => (call === 1 ? 'running' : late))
+  const answeredOnce = await waiting('0.4', (call) => (call === 1 ? 'running' : late))
+  assert.ok(answeredOnce.limits.length > 1, 'a late answer came after the one that is told')
   assert.deepEqual([answeredOnce.status, JSON.parse(answeredOnce.stdout || 'null')], [5, { id: 'work:1', status: 'running' }])
 
   const stopped = await waiting('3600', (call) => (call === 1 ? 'running' : new ApiError('not_connected', 'no Host')))

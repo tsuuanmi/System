@@ -81,7 +81,8 @@ test('first puts of one text at once keep every producer, also after one that fa
 })
 
 test('a long Artifact is read in parts that never cut a character, each naming the offset of the next', async () => {
-  const text = 'aé€😀'.repeat(50) + 'end'
+  // ก starts with 0xE0, the lowest first byte of three.
+  const text = 'aé€ก😀'.repeat(50) + 'end'
   const stored = await artifacts.putText({ kind: 'worker-log', text })
   for (const maxBytes of [7, 1]) {
     let offset = 0

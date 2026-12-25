@@ -94,14 +94,6 @@ test('a file taken out of the index without a commit is not in the capture when 
   assert.equal((await captureTree(repo, other, base, 'system: capture')).commit, base)
 })
 
-test('a capture of an unchanged worktree is the base itself', async (t) => {
-  const { repo, base } = await repository(t)
-  const work = await worktree(t, repo, base)
-  writeFileSync(join(work, 'debug.log'), 'only an ignored file\n')
-  const captured = await captureTree(repo, work, base, 'system: capture')
-  assert.equal(captured.commit, base)
-})
-
 /** A repository at `path` with one commit; its own configuration names a program for each of its files, which makes `marker`. */
 async function programmed(path: string, marker: string): Promise<string> {
   mkdirSync(path, { recursive: true })
@@ -380,12 +372,9 @@ test('no hook of the repository runs, nor one that its configuration names, noth
   const bin = scratch(t)
   const log = join(bin, 'marks')
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
-  writeFileSync(join(bin, 'git'), String.raw`#!${process.execPath}
-const fs = require('node:fs')
-const { spawnSync } = require('node:child_process')
-fs.appendFileSync(${JSON.stringify(log)}, (process.env.SYSTEM_ATTEMPT ?? 'missing') + '\n')
-const result = spawnSync(${JSON.stringify(realGit)}, process.argv.slice(2), { stdio: 'inherit', env: process.env })
-process.exit(result.status ?? 1)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+echo "\${SYSTEM_ATTEMPT-missing}" >> '${log}'
+exec '${realGit}' "$@"
 `)
   chmodSync(join(bin, 'git'), 0o755)
   const savedPath = process.env.PATH

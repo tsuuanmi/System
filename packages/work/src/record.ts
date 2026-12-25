@@ -3,7 +3,7 @@
  * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
  * decision of the next move.
  */
-import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, workerReport, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
+import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, workerReport, type GitTree, type WorkView } from '@system/api'
 import { z } from 'zod'
 import { exitStatus } from './processes.ts'
 import { taskDeclaration } from './task.ts'
@@ -263,13 +263,8 @@ export function fold(stored: WorkRecord): WorkState {
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
         if (event.status !== 'succeeded' && event.change !== undefined && event.change.commit !== first.base?.commit) attempt.change = event.change
-        if (event.report !== undefined) attempt.report = event.report
-        if (event.summary !== undefined) attempt.summary = event.summary
-        if (event.log !== undefined) attempt.log = event.log
-        if (event.prompt !== undefined) attempt.prompt = event.prompt
-        if (event.output !== undefined) attempt.output = event.output
-        if (event.usage !== undefined) attempt.usage = event.usage
-        if (event.model !== undefined) attempt.model = event.model
+        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, ...told } = event
+        Object.assign(attempt, told)
         step.state = attempt.status === 'succeeded' ? 'succeeded' : open || (attempt.status === 'cancelled' && opensAfterStop(step)) ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         if (step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
@@ -277,21 +272,7 @@ export function fold(stored: WorkRecord): WorkState {
       }
       case 'verified': {
         const { step, attempt } = find(event.step, event.attempt)
-        const verdict: CheckVerdict = {
-          verdict: event.verdict,
-          subject: event.subject,
-          name: event.name,
-          run: event.run,
-          exitCode: event.exitCode,
-          timedOut: event.timedOut,
-          durationMs: event.durationMs,
-          ...(event.stdout === undefined ? {} : { stdout: event.stdout }),
-          ...(event.stderr === undefined ? {} : { stderr: event.stderr }),
-          ...(event.machine === undefined ? {} : { machine: event.machine }),
-          ...(event.returned === undefined ? {} : { returned: event.returned }),
-          ...(event.returnedStdout === undefined ? {} : { returnedStdout: event.returnedStdout }),
-          ...(event.returnedStderr === undefined ? {} : { returnedStderr: event.returnedStderr }),
-        }
+        const { type: _, at: _at, step: _step, attempt: _attempt, signal: _signal, ...verdict } = event
         view.check = verdict
         if (event.verdict === 'pass') {
           attempt.status = 'succeeded'
@@ -387,7 +368,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers this step does not ask again: see `triedOf`. */
-  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
@@ -489,7 +470,6 @@ export function nextMoves(state: WorkState): Move[] {
         step: step.id,
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
         ...(definition.provider === undefined ? {} : { provider: definition.provider }),
-        ...(asked === undefined ? {} : { tier: asked }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
         ...(definition.produces !== 'text' ? {} : {
           produces: 'text' as const,

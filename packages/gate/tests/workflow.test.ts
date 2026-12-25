@@ -1,0 +1,84 @@
+/** Holds `.github/workflows/check.yml` to what the gate takes from it: that `check` stands for the whole Check, on the commit its log names. */
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { parse } from 'yaml'
+
+interface Step { if?: string; 'continue-on-error'?: unknown; uses?: string; run?: string; env?: Record<string, string> }
+interface Job { needs?: string[]; if?: string; 'continue-on-error'?: unknown; strategy?: { 'fail-fast'?: boolean; matrix: { shard: number[] } }; steps: Step[] }
+
+const ROOT = join(import.meta.dirname, '..', '..', '..')
+const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/check.yml'), 'utf8')) as { jobs: Record<string, Job> }
+const { scripts } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
+const { check, ...others } = jobs as { check: Job } & Record<string, Job>
+/** Each command of the workflow, with the job that runs it. */
+const commands = Object.entries(jobs).flatMap(([job, { steps }]) => steps.flatMap(({ run }) => run === undefined ? [] : [{ job, run }]))
+
+test('`check` succeeds only when every other job did, and each job tests the commit that the log of `check` names', () => {
+  const names = Object.keys(others)
+  assert.ok(names.length > 0, 'the tests run in jobs of their own')
+  // GitHub counts a skipped required job as passed, and skips a job when one it needs failed.
+  assert.equal(check.if, 'always()')
+  assert.deepEqual([...check.needs ?? []].sort(), names.sort())
+  // As GitHub does it: the results are put into the environment, and the steps run in a shell that ends at the first failure.
+  const ends = (results: Record<string, string>) => check.steps.every(({ run, env = {} }) => {
+    if (run === undefined) return true
+    const given = Object.entries(env).map(([name, value]) => [name, value.replace(/\$\{\{ needs\.([\w-]+)\.result \}\}/g, (_, job: string) => results[job] ?? '')])
+    return spawnSync('bash', ['-e', '-c', run], { env: { PATH: process.env.PATH, ...Object.fromEntries(given) }, timeout: 60_000 }).status === 0
+  })
+  const passed = Object.fromEntries(names.map(name => [name, 'success']))
+  assert.equal(ends(passed), true)
+  for (const name of names) for (const result of ['failure', 'cancelled', 'skipped']) assert.equal(ends({ ...passed, [name]: result }), false, `${name}: ${result}`)
+  // The gate reads the first checkout of `check`. One without a `ref` takes the commit of the run, the same in every job.
+  assert.match(check.steps[0]?.uses ?? '', /^actions\/checkout@/)
+  for (const [name, { steps }] of Object.entries(others)) assert.deepEqual(steps[0], check.steps[0], name)
+})
+
+/** What may keep a failure from counting: `continue-on-error` anywhere, and an `if` anywhere but on `check` itself, whose own is `always()`. */
+const uncounted = (all: Record<string, Job>): string[] => Object.entries(all).flatMap(([name, job]) => [job, ...job.steps].flatMap((part, at) =>
+  ['continue-on-error', ...(name === 'check' && at === 0 ? [] : ['if'])].filter(key => key in part).map(key => `${name}${at ? ` step ${at}` : ''}: ${key}`)))
+
+test('no job and no step can fail or be left out and still count as passed', () => {
+  assert.deepEqual(uncounted(jobs), [])
+  for (const [name, { steps }] of Object.entries(jobs)) for (const key of ['continue-on-error', 'if'] as const) for (const at of [0, steps.length]) {
+    const copy = structuredClone(jobs)
+    Object.assign(at ? copy[name]!.steps[at - 1]! : copy[name]!, { [key]: key === 'if' ? 'false' : true })
+    assert.deepEqual(uncounted(copy), name === 'check' && at === 0 && key === 'if' ? [] : [`${name}${at ? ` step ${at}` : ''}: ${key}`])
+  }
+})
+
+test('CI runs each part of `pnpm check` and the boot of the Host once, and each test file in one shard', t => {
+  const parts = scripts.check!.split(' && ')
+  const tests = 'node --run test'
+  assert.ok(parts.includes(tests))
+  for (const part of [...parts.filter(one => one !== tests), 'pnpm host check']) assert.equal(commands.filter(({ run }) => run === part).length, 1, part)
+
+  const sharded = commands.filter(({ run }) => run.includes('--test'))
+  assert.equal(sharded.length, 1)
+  const [{ job, run }] = sharded as [{ job: string; run: string }]
+  const { strategy } = jobs[job]!
+  assert.ok(strategy, 'the tests are divided over a matrix')
+  assert.equal(strategy['fail-fast'], false, 'a red shard ends no other')
+  assert.equal(strategy.matrix.shard.length, 3)
+
+  // The commands themselves, over files that only say that they ran.
+  const dir = mkdtempSync(join(tmpdir(), 'system-shards-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const files = ['a/tests/one', 'a/tests/two', 'b/tests/one', 'b/tests/two', 'c/tests/one', 'c/tests/two', 'd/tests/one'].map(name => `packages/${name}.test.ts`)
+  for (const file of files) {
+    mkdirSync(join(dir, dirname(file)), { recursive: true })
+    writeFileSync(join(dir, file), `console.log('ran ${file}')\n`)
+  }
+  // A run of tests inside another one is skipped while this variable is set.
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env
+  const ran = (command: string) => {
+    const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', command], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 })
+    assert.equal(status, 0, stdout + stderr)
+    return [...stdout.matchAll(/ran (\S+)/g)].map(match => match[1]!)
+  }
+  assert.deepEqual(ran(scripts.test!).sort(), files)
+  assert.deepEqual(strategy.matrix.shard.flatMap(shard => ran(run.replaceAll('${{ matrix.shard }}', String(shard)))).sort(), files)
+})

@@ -1,6 +1,7 @@
 /** The verifiers row contributes the deterministic citation and engineering Workers through the Work registry. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Worker } from '@system/work'
+import { settleAttempt } from '@system/work/processes'
 import { checkCitations, writeQuotations, type ResolveAddress } from './citations.ts'
 import { engineeringWorkers } from './engineering.ts'
 
@@ -8,6 +9,8 @@ import { engineeringWorkers } from './engineering.ts'
 export function citationWorkers(resolve?: ResolveAddress): Worker[] {
   return ['note', 'gate', 'quote'].map(mode => ({
     ref: `citations/${mode}`, runtime: 'citations', capabilities: [`citations.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
+    // Of all a citation step starts, only the program that reads a PDF is a process of its own; the rest ends with the Host.
+    settle: attempt => settleAttempt(attempt),
     async run(request) {
       if (request.signal.aborted) return { status: 'cancelled', reason: 'citation check cancelled' }
       if (mode === 'quote') {
@@ -21,7 +24,7 @@ export function citationWorkers(resolve?: ResolveAddress): Worker[] {
       if (request.produces !== 'text' || !text || (mode === 'gate' && earlier.length))
         return { status: 'failed', reason: mode === 'gate' ? 'citation check needs exactly one earlier text' : 'citation check needs an earlier text' }
       try {
-        const result = await checkCitations(text, request.signal, resolve, earlier)
+        const result = await checkCitations(text, request.signal, resolve, earlier, request.attempt)
         return { status: mode === 'gate' && result.verdict === 'fail' ? 'failed' : 'succeeded', text: result.text,
           ...(mode === 'gate' && result.verdict === 'fail' ? { reason: result.reason } : {}) }
       } catch (error) {

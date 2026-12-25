@@ -1,7 +1,7 @@
 ---
 type: operations
 status: draft
-summary: Submit and reopen Work by ID, find its evidence, and handle holds without retrying blindly.
+summary: Submit and reopen Work by ID, find its evidence, and recover without retrying blindly.
 decided-by: [ADR-0009, ADR-0010]
 related: [governance/documentation]
 ---
@@ -72,9 +72,10 @@ the Task with what they said.
   publication failed; `system work show --work <id>` then reports one pull request
   number." The operator decided to judge this rule after ten pull requests whose
   Tasks follow it: six or more merged without a repair is a sign that it helps.
-- **Three more cases each get a criterion that says what the reader sees:** the action fails or is
+- **Four more cases each get a criterion that says what the reader sees:** the action fails or is
   cancelled halfway; the input is not of the form; there is more than the answer can hold, also as many
-  small items. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
+  small items; something else changes the same thing at the same time, arrives out of order, or was left
+  by an earlier run. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
 - **A Task does not contradict what the Host tells every Worker.** The prompt
   says where the Worker works and what it runs before it reports
   ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the
@@ -125,7 +126,7 @@ acceptance:
 | `review` | `title`, `reviews` (a Work ID) | `context` | neither `repository` nor `ref` |
 
 `decides` is what the answer would change; `evidence` is what counts as an answer and what does not.
-`sort` merges `results` into findings against `known` (one a line with ID and state) and reads no repository;
+`sort` merges `results` (each under its Question and Work ID) into findings against `known` (one a line with ID and state, or that there are none) and reads no repository;
 `goal` says how to sort and the exact form of the answer.
 `round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
 When the Work succeeds, the Host posts its result on that pull request, which may be public.
@@ -138,8 +139,8 @@ Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories
    written as [a Task](#write-a-task) a Worker can meet. Name what may be
    changed or published before execution. Use read-only verification
    when checking an existing candidate; it is separate from approval and merge.
-2. Review the approved repository policy and supported Workflow, then submit.
-   The Work pins the subject, effective policy and criteria. A local preflight
+2. Choose the [Workflow](#the-fields-of-each-workflow), then submit. The Work pins the Task and the Workflow, the
+   commit where it reads or changes a repository, and the Check where it changes one. A check you run yourself
    is feedback, not the recorded Verdict.
 3. Keep the Work ID and admission receipt. If the call drops before the response,
    resolve the original request or look up the existing Work before resubmitting.
@@ -255,76 +256,51 @@ evidence: >
   quotations, those that carry the decision.
 ```
 
-For `research`, give Accounts the capabilities `research.investigate` and
-`research.synthesis` whose Workers can open pages: today the website Workers.
-By default every provider with a regular Account that offers `research.investigate` is asked for one report, and at least two reports are asked for; providers with only [stand-by](../../packages/work/README.md#routing) Accounts are counted only when the regular ones are of fewer than two providers:
-to add a source or take one away, change that capability, not the Workflow. To choose how many reports a research asks
-for, add `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
-Each report comes from another Account, of a provider not used yet as long as one can work, then of one already used; an
-Account that is out of quota, signed out or overloaded is replaced by the next ([how lanes are filled](../../packages/work/README.md#lanes)).
-A busy Account of an unused provider is waited for only while fewer than two providers have a report running or done.
-Asking for more than there are able Accounts does not fail the Work: its `reason` says how many are missing.
-At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with fewer
-reports the Work fails and says how many there were. Different providers are preferred, not required: when all reports
-are by one provider, the Work's `reason` and its comment on a [round](#follow-research-on-a-round) say so and name it.
-To keep one Account writing the synthesis and have another step in when it cannot, name `research.synthesis`
-under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
-System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
-Submit with `system work submit --workflow research --task question.yml`.
-The Host refuses `repository` and `ref`. Optionally give `--project <name>`, an
-approved workspace's Project, to give every step its Memory
-([a round](#follow-research-on-a-round) needs it). Only a research Task may name `round`.
+For `research`, give the capabilities `research.investigate` and `research.synthesis` to Accounts whose Workers can open
+pages: today the website Workers. Submit with `system work submit --workflow research --task question.yml`. The Host refuses
+`repository` and `ref`. Optionally give `--project <name>`, an approved workspace's Project, to give every step its Memory
+([a round](#follow-research-on-a-round) needs it).
+
+- **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
+  two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add
+  `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  [Who writes each](../../packages/work/README.md#lanes) is the Host's choice.
+- **Too few.** At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with
+  fewer reports the Work fails. Otherwise its `reason` says how many are missing, and names the provider when all are by one.
+- **The synthesis.** To keep one Account writing it and have another step in when it cannot, name `research.synthesis`
+  under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
+- System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
 
 For `investigate`, give `investigate.report` to Accounts whose Worker reads a
 checkout: today Claude Code and Codex. Submit with
 `system work submit --workflow investigate --repository <workspace> --ref <commit> --task question.yml`.
 The repository must be an approved workspace; omit `--ref` to pin `HEAD`. The Host
-refuses a ref that names no commit, as for development. It pins the Project's Memory
-and gives the Worker a worktree at that commit. `work show` shows the pinned tree in
-`source`. The Work returns text, with no integration, Check or publication. It cites
-opened files by repository path and lines with verbatim passages, says what it did
-not find and changes nothing that lasts. No citation Verifier checks these passages.
+refuses a ref that names no commit, as for development. The result cites files by path and lines with verbatim passages,
+which no citation Verifier checks.
 
-Read either kind's last text Artifact through `work.show`'s `result` and `artifact.read`.
-Both are asked to say in the first line whether what `decides` names has to change: `Decision: change needed`,
-`Decision: no change needed` or `Decision: cannot tell`. Then come the support for it and a line such as
-`Evidence: 2 of 3 found; missing: the cost`, which counts the points that `evidence` asks for. They close with
-`Findings`: proposals resting on supporting passages, or that no change is suggested. A Worker states all of
-this; no program judges it. Name the points one by one in `evidence`, so that they can be counted.
-For `research`, `system research list` and `system research show --work <id>` give the first line as `outcome` and the
-count as `points`, and leave out one that they cannot read ([fields](../../packages/api/README.md#a-research-result)).
-`research` up to version 10 and `investigate` up to version 3 ask for no such first line, and for an `Evidence:` line that says
-`found`, `partly found` or `not found`; for `research` the two commands show that as `evidence`, and `show` adds `missing`.
-For research, the synthesis reads every report, named by the Account that wrote it, with its citation block and
-keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
-passage and its address in its place. The deterministic
-[citation Workers](../../packages/verification/README.md#citation-workers) fetch public
-pages separately and append a Verdict block bound to the report text. The result holds only
-passages found when the reports were checked, and says where it left out a statement without one. The last
-step opens the pages again: its block names each passage that is no longer there and each page that did not
-open, and the Work succeeds. Open such a page yourself when the decision rests on it.
-Citation matching does not judge entailment or establish acceptance.
-The pages a report quoted and the check did not open are listed in that report's own
-block, the output of its `reports-<n>.citations` step; a Work that the gate failed
-keeps the text it checked as an earlier step's output, without the gate's block.
-The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
-name the steps of both kinds.
+Read either kind's last text Artifact through `work.show`'s `result` and `artifact.read`. Its
+[opening](../../packages/work/README.md#the-opening-of-a-result) says whether what `decides` names has to change and counts
+the points of `evidence` that were found: name them one by one there, so that they can be counted. It ends with `Findings`,
+which are proposals. A Worker states all of this; no program judges it. For `research`, `system research list` and
+`system research show --work <id>` give these as [fields](../../packages/api/README.md#a-research-result).
+`research` up to version 10 and `investigate` up to version 3 ask for no such first line, and for an `Evidence:` line that
+says `found`, `partly found` or `not found`.
 
-To check a report written elsewhere, such as a Deep Research export from a chat app,
-submit `attest` with the report as `report`:
-`system work submit --workflow attest --task report.yml`, where the Task has `title` and
-`report`, and optionally `decides`, `context` and `constraints`. It uses the same
-`research.investigate` Accounts as `research`, one of them for the Work. Its result lists
-each claim with the passage of its source, says which claims did not hold, and carries the
-citation block; words absent from an opened page fail the Work.
+The result of `research` holds only passages that [citation Workers](../../packages/verification/README.md#citation-workers)
+found on their pages, and says where it left out a statement without one. Citation matching does not judge entailment or
+establish acceptance. The [Workflow definitions](../../packages/work/README.md#investigate-and-research) name the steps of
+both kinds.
 
-To sort research results into findings without reading a repository, submit `sort`:
-`system work submit --workflow sort --task sort.yml`. The Task has `title`, `goal` (how to sort and the exact form of
-the answer), `known` (the findings already listed, one a line with ID and state, or that there are none), `results` (each
-under its Question and Work ID), and optionally `context` and `constraints`. It goes to an Account that offers
+To check a report written elsewhere, such as a Deep Research export from a chat app, submit
+`system work submit --workflow attest --task report.yml`, with the report as `report` in the Task. It needs an Account with
+`research.investigate`. See [what it does](../../packages/work/README.md#investigate-and-research) and how to
+[read its states](#the-states-of-a-citation-check).
+
+To sort research results into findings without reading a repository, submit
+`system work submit --workflow sort --task sort.yml`. It needs an Account that offers
 [`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account: the Task, and with
-`--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. The result is
-the sorted text. It settles nothing that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
+`--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. It settles nothing
+that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
 
 ### The states of a citation check
 
@@ -357,15 +333,20 @@ Read the pull request, edit it outside the markers if you like, and merge or clo
 
 ### Follow research on a round
 
-Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a decision is closed when the decision is taken; one that watches something System depends on stays open. A
-Coordinator opens the round as any pull request to the workspace's base (for example one that holds the topic and its
-Questions) and gives its number as `round` in the Topic's [Schedule settings](execution-and-portability.md#schedule-as-a-coordinator), with `project` naming a workspace that has a
-`pullRequest` destination. Its Questions go in `<Host home>/projects/<project>/schedules/<name>/`; the Host writes the Round into each Task. For a hand submission, put `round` in the submitted Task. The Host refuses a round without either, and a `round` that is not the number of a pull request, written as digits or as a number. When a Work succeeds, the Host posts its stored result as one comment on that pull request: the first
-line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output with who wrote it (a citation note also says whose report it is for) and the
-result, which `system artifact read --artifact <id>` opens on the Host that ran the Work. The comment refers to no issue, pull request or discussion of any project, so it adds nothing to their pages: an address is shown as code, and a short form such as `owner/name#12` makes the Host post the result as written in a fence. A result too long for a comment is cut at a line end after a note that names its Artifact. `work show` gives the
-comment's address; if the pull request was closed, reopen it and run `system work publish --work <id>`. The Host
-opens no pull request, commits nothing and never merges it: read it for its findings. Its Works are counted under
-`research` in the report and in no pull-request figure.
+Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a
+decision is closed when the decision is taken; one that watches something System depends on stays open.
+
+1. Open the round as any pull request to the workspace's base, for example one that holds the topic and its Questions.
+2. Give its number as `round` in the Topic's [Schedule settings](execution-and-portability.md#schedule-as-a-coordinator),
+   with `project` naming a workspace that has a `pullRequest` destination: the Host refuses a round without either. Put the Questions in
+   `<Host home>/projects/<project>/schedules/<name>/`; the Host writes the Round into each Task. For a hand submission, put
+   `round` in the submitted Task.
+3. Read the comment the Host posts when a Work succeeds: the result, with the Artifact IDs of the Task and of each step's
+   output, which `system artifact read --artifact <id>` opens on the Host that ran the Work. A result too long for a comment
+   is cut after a note that names its Artifact. [What the comment holds](../../packages/work/README.md#investigate-and-research).
+4. If the pull request was closed, reopen it and run `system work publish --work <id>`. `work show` gives the comment's address.
+
+The Host opens no pull request, commits nothing and never merges it: read it for its findings.
 
 ## Judge a running system
 
@@ -392,20 +373,20 @@ opens no pull request, commits nothing and never merges it: read it for its find
    hold the end of what each command printed. The report's proposals are for you to turn into Tasks.
 
 A Work whose Host stops during a program step fails, because no second Worker offers that step: submit it again with
-another `--key`.
+another `--key`. The same holds for a [citation step](../../packages/verification/README.md#citation-workers), unless it is
+of a pool that goes on without it.
 
 ## Reopen and decide
 
 | What the record says | What to do |
 |---|---|
-| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker or the Check on the same candidate. Do not submit the Task again to recover it. |
-| Held | Identify the missing evidence or authorized decision, who can supply it and what exact subject it concerns. A hold is not a pass. |
+| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers the step, as for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system) of an Engineering Work, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
 | Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 
 Handoff: give the next Coordinator the repository, Work ID, last observed event
 sequence and current Artifact/Verdict references when known. An earlier pass
-does not establish the verdict on another subject or policy. A Coordinator taking over
+does not establish the Verdict on another commit or Check. A Coordinator taking over
 must inspect current state. A handoff does not by itself transfer authorization:
 only a [recorded answer](#record-an-operators-answer) holds for the next
 Coordinator, for its subject alone.
@@ -452,26 +433,12 @@ recorded as above is asked again.
 
 ## Read a failed Worker's change
 
-An Attempt of a change step that did not succeed can leave a kept commit when:
-
-- it ends with a valid final result but reports `blocked` or a criterion not met;
-- it reports `done` and its capture is not whole: something could not be added or is a repository of its
-  own ([what a capture takes](../../packages/runtime/README.md#what-a-capture-takes)). The kept commit has the rest;
-- it is cut off because the Worker is unavailable (such as out of quota, signed
-  out or overloaded);
-- it is cut off by the time limit;
-- it is `cancelled` or `lost`: the Host stopped or was killed. Its reason says so when
-  nothing could be kept.
-
-Invalid results and other CLI failures keep nothing. An Attempt whose files equal the base has
-no commit, also when something was left out. The kept commit is never the Work's candidate: no Check, branch or pull
-request follows from it. After an unavailable Worker or a stop of the Host the step goes to another
-Worker, which starts from the kept files and finishes the work, so the Work can
-still succeed with one commit on its base. `startedFrom` on that Attempt in
-`work show` names the kept commit it was given. If that commit is gone from the
-repository, the Attempt starts from the Work's base. A cut-off Worker's files may
-be half written, and the next Worker is told so. Use the steps below when the
-Work has failed.
+An Attempt of a change step that did not succeed can leave a kept commit: one that ended `blocked` or with a criterion not
+met, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
+unavailable Worker, the time limit or a stop of the Host. Which ones keep nothing is in the
+[Runtime's README](../../packages/runtime/README.md#the-attempt). The kept commit is never the Work's
+candidate: no Check, branch or pull request follows from it. After an unavailable Worker or a stop of the Host another Worker
+goes on from it (`startedFrom` in `work show`), so the Work can still succeed. Use the steps below when the Work has failed.
 
 1. Run `system work show --work <work id>`. Read the Attempt,
    its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
@@ -479,7 +446,8 @@ Work has failed.
 2. In the approved repository, run `git show <commit>` to read that exact change.
    When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.
    The commit is one commit on that Work's `base`, which for a repair is the
-   pull request head it pinned.
+   pull request head it pinned. The files of a cut-off Worker may be half written or wrong; the Worker of a new Work is
+   not told so, so say it in its Task.
 3. Write a Task that names the failed Work and what remains to be done, then run
    `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
    The new Work pins the kept commit as its base, and its Worker starts with
@@ -532,26 +500,12 @@ branch starts a new Work. To retry the same request at the same commit after fix
 For a workspace with a [pull request destination](setup.md#add-a-project), the
 Host records the finished Work and its branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
-([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
-title. The Markdown body starts with `System Host: Work <id>`, then says under
-What changes the Task's goal and the Worker's summary, which is its own statement
-and not a Verdict; under Acceptance criteria each criterion with the status the Worker
-reported; and under Check the Verdict, commit and minutes. Details holds the rest,
-folded: the other fields of the Task, the Worker's evidence for each criterion, and the
-record of the Work with the Check's command and output hashes, the Workflow, tier,
-base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
-A repair comment has the same order, with its Task's title first. Each Task field outside the
-table, and the Worker's summary, stands under a smaller heading of its own.
-
-Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. A Task field that could reach past its place, or that holds a
-heading of its own, is fenced too.
-Only Worker statements have paths mapped to repository
-paths or redacted for [other absolute paths](../../packages/work/README.md#paths-in-published-text); a path under the home or the temporary
-directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
-a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
-as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
-[package's README](../../packages/work/README.md).
+([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). Its title and body are made from the Task, the
+Worker's report and the Check ([the exact form](../../packages/work/README.md#repairs-and-publication-safety)).
+The summary, and the status and evidence of each criterion, are the Worker's own statement and not a Verdict.
+Task fields are posted as written, but for paths in the title of a pull request. Worker statements cannot act on GitHub, and their
+[paths outside the repository](../../packages/work/README.md#paths-in-published-text) are redacted; a line of the Memory
+that one quotes verbatim is replaced, a paraphrase is not caught.
 
 1. Reopen with `system work show --work <id>`. Read the Work's result and the
    `publication` attempts separately. Its number and URL are recorded; its
@@ -575,8 +529,9 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
    a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
-   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
-   admission, a plain push is refused; submit a new repair. Nothing is forced.
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved or the
+   pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/README.md#repairs-and-publication-safety),
+   and `reason` says which. If the branch moves later, the plain push is refused. Submit a new repair while the pull request is open. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request
@@ -592,7 +547,7 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
-by hand, with the same body described above. Failed Works and failed Checks
+by hand, with a body of the same form. Failed Works and failed Checks
 publish nothing. Of the Workflows that change no repository, a
 [review](#ask-for-a-review) and a research with a
 [`round`](#follow-research-on-a-round) post one comment; the others publish nothing.
@@ -606,7 +561,8 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
    For a choice about behaviour, a repair Work whose Task names both changes comes first;
    then make the merge of step 1 and take the repaired text for those lines.
-3. Run the typecheck and the tests of each package that both sides changed. `git grep` each name that
+3. Run the typecheck and the [affected tests](../../.agents/project.md#commands) of every file that either side changed since the
+   common ancestor in a package that both sides changed, named as arguments where the file is still there. `git grep` each name that
    either side added, renamed or removed, and correct in this merge a document that says otherwise, a
    test that repeats another, and a test that holds the old source text.
 4. Push. The new head needs everything that
@@ -635,12 +591,10 @@ starts none.
    the Worker, its model, the review Work and the head. If posting failed, fix the
    cause and run `system work publish --work <id>`; it posts one comment only.
 
-A review informs whoever merges: it says whether each criterion's evidence holds,
-whether the change [keeps the written architecture](../../packages/work/README.md#review),
-what was run for real, what was broken and what went red, which tests were deleted,
-skipped, loosened or isolated, ranked findings and, apart from them, the faults it judges
-older than the change and not made worse by it. It never runs the whole Check, whose
-recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
+A review informs whoever merges: whether each criterion's evidence holds, whether the change
+[keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it
+judges older than the change and not made worse by it. What else it reports is in its
+[instructions](../../packages/work/workflows/review.yml). It never runs the whole Check, whose recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
 nothing; the Coordinator still decides. It is about the head it read: a later push needs a new review, unless
 [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) counts the
 earlier one. A review whose `context` names the last reviewed head reads what changed since
@@ -655,139 +609,19 @@ only the writer's Account offering the capability, the Work fails and says so.
 
 ## Read the report
 
-`system work report [--since <time>] [--until <time>]` (the MCP tool `work_report`) gives one JSON object for
-a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
-every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
-that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
-asked for the pull requests the period recorded by their numbers, however old they are, at most 100 of one repository in
-one call. A pull request the git host does not name, and every one of a call that fails (`gh` missing or signed out, the
-git host out of reach, no answer in 10 seconds), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
-itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
-Host keeps.
+`system work report [--since <time>] [--until <time>]` (the MCP tool `work_report`) gives one JSON object for the
+Works admitted in a period; without bounds, for every Work the Host holds. A bound is
+[a date, or a time with its zone](../../packages/api/README.md#names).
 
-A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
-not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in
-`repairWorks`, in `mergedWithoutRepair` and in the cost.
+| Question | Part |
+| --- | --- |
+| How did the Works end, and why did they fail? | `works`, `failures`, `criteria` |
+| What does one Workflow take beside another? | `workflows` |
+| What became of the pull requests, and what did the merged ones cost? | `pullRequests`, `acceptedOutcomes`, `timeToMerge` |
+| Which Accounts carry the work, and which lose quota unused at the reset of a week? | `workers`, `weeks` |
+| Did the Schedules answer, and on time? | `schedules`, `scheduleDuration`, `dueTimes` |
+| Does one Project take the Slots and Accounts of another? | `projects` |
+| How do two labels of [replays](#run-a-recorded-task-again) compare? | `replays` |
 
-- `works`: how many, by Workflow and by status.
-- `workflows`: one entry for each Workflow with Works in the period, by its ID, to read what `research` takes beside
-  `development`. `workflow` is the ID, all its versions together, and `works` how many Works. `attempts`, `durationMs`,
-  `inputTokens`, `outputTokens`, `costUsd`, `attemptsWithoutUsage` and `attemptsWithoutCost` sum the Worker Attempts of
-  those Works, failed ones and repairs included, with the meaning they have in `acceptedOutcomes`. Replays, Checks and
-  the steps the Host does itself are left out, as in `projects`. Website Accounts report no tokens, so between a
-  Workflow that they carry and one that they do not, only Attempts and Worker time compare: token figures of 0 are
-  figures not reported.
-- `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
-  `repairsPerPullRequest`; `unknown`.
-- `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
-  Worker time of every Worker Attempt of those groups, failed ones and repairs included. A figure a Runtime did
-  not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing, and
-  `attemptsWithoutCost` how many reported usage and no `costUsd`. The cost is the sum of what was reported, so a
-  `costUsd` of 0 beside an `attemptsWithoutCost` above 0 is a cost not reported, not a free run. The same fields are
-  in the `cost` of each entry of `replays`.
-- `criteria`: counted over the first Works of the period, the Works that start from a commit of a repository and
-  are no repair. For each, the criteria of the report of its last Worker Attempt that gave one: `declared` is how
-  many, `met` how many say `met`. A first Work without any report is in `worksWithoutReport`, and its criteria are
-  in neither figure. It is the Workers' own statement, not a Verdict, and it moves only with the Works that failed
-  on a criterion: the Host fails a Work whose report says a criterion is not met, and that Work opens no pull
-  request.
-- `timeToMerge`: for merged groups, from the first Work's admission to the merge time the git host gives
-  (`count`, `medianMs`, `longestMs`).
-- `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
-  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, a text too long, none capable, the writer of the
-  change under review, the Work's own branch already there, or the Host could not carry out the move to a Worker:
-  the Worker step is still pending and the class does not tell them apart), `branch-not-made` (also a Work whose steps all succeeded and that
-  produced no candidate), and `other` with its reason. The class is read from the record's
-  steps, Attempts and Verdict, not from the words of a reason.
-- `workers`: each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus`
-  (how they ended: `succeeded`, `failed`, `cancelled`, `lost` or still `running`), `unavailable` (how many of
-  them ended out of quota, signed out or as another kind the Worker reported) and `medianDurationMs` over the
-  Attempts that reported a duration. It shows which Accounts carry the work and which fail, for example a
-  provider to keep or take out of a research pool; it says nothing of the quality of a text.
-
-- `schedules`: one entry per Schedule name found in admission keys `schedule/<name>/<firing>`
-  or `schedule/<name>/<firing>/retry`. Ordinary keys and replays are excluded. `questionsEnded`
-  counts first Works admitted in the period that succeeded, or failed and have a terminal retry
-  (even if the retry was admitted outside the period). A failed first Work without a retry also
-  ends when a first Work of a later Firing of the same Schedule exists, inside or outside
-  the period. Among ended Questions, `firstFailures` counts failed first Works and `unanswered`
-  counts those whose retry failed or whose Question ended without a retry. Otherwise a failed
-  first Work with no recorded retry or a running retry stays in `pendingQuestions`, as does
-  a running first Work. `failedPendingQuestions` counts the failed first Works among those
-  pending Questions, including refused retries, changed Projects and removed Schedules
-  until a later Firing proves the Question ended.
-  `retries` counts retry Works admitted in the period; `running` counts running Works separately.
-  `failures` counts the Schedule's failed Works admitted in the period, retries included, by the
-  classes of `failures` above. `otherSteps` counts those of the class `other` by the ID of the failed
-  step that ended the Work, the one its reason names, or `(no failed step)`: the first in Workflow
-  order, leaving out the lanes a pool went on without.
-  `duration` gives `count`, `medianMs`, `p95Ms` and `longestMs` for terminal Works admitted in
-  the period, first Works and retries separately, from admission to the recorded terminal event.
-  Later publication does not extend that duration. Empty samples have only `count: 0`.
-  The median averages the middle pair for even samples; p95 uses nearest rank, the sorted
-  value at position `ceil(0.95 * count)` starting at one.
-- `scheduleDuration`: the same duration statistics pooled over all Schedule Works in the period,
-  rather than a percentile of per-Schedule percentiles. The [Schedule case](../../packages/schedule/README.md#the-schedule-case)
-  uses this part of the report for its measurements.
-- `dueTimes`: one entry for each Schedule the Host has or had, from its state file and the
-  [calendar](../../packages/schedule/README.md#time-and-state), which is systemd's on Linux only: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
-  with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped (the newest 100;
-  `gapsOmitted` counts the rest), each with
-  its `kind`, `since`, `until`, a `message` and, for an overrun, its `count` and `work`. `unknown` stands in place of the counts
-  when they cannot be told and says why, for example for a period that starts before the record.
-  State files that cannot be listed give one entry named `(removed Schedules)` that is unknown.
-  The record goes back at least 31 days, or as far as the last 1,000 gaps reach: older gaps are dropped only when a new one is recorded ([what is recorded](../../packages/schedule/README.md#the-record-of-due-times)).
-
-- `projects`: one entry for each Project with Works in the period, by name, to see whether one takes the Slots
-  and Accounts of another. `project` is its name, and `null` for the Works that name none. Replays are excluded.
-  `direct` and `scheduled` hold the Works submitted directly and the Works of Schedules (the admission keys of
-  `schedules`, retries included), each with: `works`, how many; `running`, how many have not ended; `waiting`, how
-  many of those have no Attempt running now, of a Worker or of the Check, whether none was dispatched yet or the
-  next step waits (a Work whose publication is pending has ended, so it is in neither `running` nor `waiting`); and
-  `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works that have one (`count`, `medianMs`, `p95Ms`, `longestMs`, computed as for `duration` above). A Work with no
-  dispatch yet is in no median.
-  `providers` sums the Project's Worker Attempts, direct and Schedule Works together, by provider (the part of the
-  Worker's ref before `/`): `attempts`, `durationMs`, `inputTokens`, `outputTokens`, `costUsd`,
-  `attemptsWithoutUsage` and `attemptsWithoutCost`, with the meaning they have in `acceptedOutcomes`; a running
-  Attempt has reported nothing yet. Checks, and the steps the Host does itself (the providers `citations` and
-  `engineering`), use no Account's quota and are left out. Website Accounts report no quota or tokens, so for them
-  only Attempts and time can be compared: their token figures of 0 are figures not reported.
-- `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
-- `weeks`: what each Account lost of each week at its reset, to see whether quota is left unused. There is one entry
-  for each Account and each week (the window `seven_day`) that ended in the period and up to now: `account` (the
-  Worker's ref), `resetsAt` (the last reset time announced for the week), and `percentUsed` and `observedAt` of the
-  last reading before the reset. `lost` is 100 less `percentUsed`, in points. In its place `unknown` says that the
-  last reading is more than 6 hours older than the reset. Reset times within an hour of each other name one week. A later
-  reset time after a reading of 0 percent, read before the old one had passed, is the same week that has not started (a
-  provider that starts a week at its first use moves the reset time until then): the old time gives no entry and no
-  loss. Any other new reset time read before the old one has passed means the week was reset early: the week ends then,
-  `resetEarlyBy` is the time that reading counts from, and no loss is counted. A reading can be dated earlier than it
-  was taken ([Quota](../../packages/runtime/README.md#accounts)). One dated before the week it names could begin, 7 days before
-  that week's reset, therefore counts from an hour after that beginning, or from the end of its Attempt, or two minutes
-  after its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as
-  one on time. Of readings of one week that count from the same time, the one with the most used
-  is the last. An Account of which no week is known has one entry, whatever the period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
-  a week, or the kept readings cannot be read.
-  It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was
-  used after the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are
-  older than the [90 days they are kept](../../packages/work/README.md#quota-readings).
-
-
-A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's: it is in `workflows`. What the report cannot know:
-a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
-in no accepted-outcome group, because the report does not say whether its result was used. For a `research` result that
-was marked as handled the Host knows what became of it: the mark is in `research.list`
-([marks](../../packages/research/README.md#what-is-here)). Operator acts are not in it,
-because no record holds them yet: a Coordinator counts them at each release. A group is in the period by the Work that opened its pull
-request and holds every repair that names that Work, whenever it was admitted; `works` counts each Work by its own
-admission, so a repair in the period whose first Work is before it is in `works` and in no group.
-
-## Client compatibility
-
-Prefer standard MCP SDK operations. Discover Tools and Resources at connection
-time. Optional Tasks, subscriptions and elicitation must be measured per client
-version and session kind; a declared capability does not prove a usable prompt.
-When Task or Resource support is absent, prefer supported read Tools backed by
-the same Work record. Neither tool discovery nor a client label grants authority
-to approve, change credentials or publish. Record unavailable and untested
-surfaces explicitly rather than reporting them as equivalent.
+What each part counts, and what the report cannot know, is in [The report](../../packages/api/README.md#the-report).
+Operator acts are not in it: a Coordinator counts them at each release.

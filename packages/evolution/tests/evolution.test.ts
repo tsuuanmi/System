@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { workIdOf } from '@system/work'
@@ -28,7 +28,7 @@ function site(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-evolution-')))
   // A Host that still serves would write its home again.
   t.after(async () => {
-    for (const host of hosts) await stop(host)
+    for (const host of hosts.get(home) ?? []) await stop(host)
     rmSync(dir, { recursive: true, force: true })
   })
   const [home, repo, remote] = ['home', 'repo', 'remote.git'].map((name) => join(dir, name)) as [string, string, string]
@@ -85,11 +85,12 @@ child.on('exit', (code) => process.exit(code ?? 1))
 type Site = ReturnType<typeof site>
 
 const exited = (child: ChildProcess) => new Promise<void>((done) => (child.exitCode !== null || child.signalCode !== null ? done() : child.once('exit', () => done())))
-const hosts: ChildProcess[] = []
+/** The Hosts started on each home. */
+const hosts = new Map<string, ChildProcess[]>()
 async function serve(home: string): Promise<ChildProcess> {
   const { DSH_HOME: _, ...env } = process.env
   const child = spawn(process.execPath, [join(packages, 'host/bin/host.ts'), 'serve'], { env: { ...env, SYSTEM_HOME: home, PATH: `${join(home, 'bin')}:${env.PATH}`, FAKE_GH_STATE: join(home, 'github.json') }, stdio: ['ignore', 'pipe', 'pipe'] })
-  hosts.push(child)
+  hosts.set(home, [...hosts.get(home) ?? [], child])
   let said = ''
   child.stderr.on('data', (chunk) => (said += chunk))
   await new Promise<void>((ready, fail) => {
@@ -118,13 +119,14 @@ const refused = (why: RegExp) => (error: unknown) => error instanceof ApiError &
 const reproduced = [{ id: 'reproduced', status: 'met', evidence: 'kept.test.ts:3' }]
 const writes = (files: Record<string, string>, more: object = {}) => ({ mode: 'write', criteria: reproduced, files, ...more })
 const says = (evidence: string, found = 'What was found.') => ({ mode: 'text', text: `${found}\n\nMerge evidence: ${evidence}` })
-/** The ID of a run follows from its Task, and two Hosts of one machine must not run Works of one ID. */
-const asker = randomUUID()
-/** The Task of a check whose Worker answers "go" for these files and this change. */
+/**
+ * The Task of a check whose Worker answers "go" for these files and this change. The ID of a run follows from its Task,
+ * and two Hosts of one machine must not run Works of one ID, so each call asks for itself.
+ */
 function asks(files: string[], change: object, answer: object = {}, more: object = {}) {
   const task = { title: 'Mend it', goal: `Mend it.\nFAKE ${JSON.stringify(change)}`, context: '', constraints: [], acceptance: [{ id: 'reproduced', requirement: 'x' }], ...more }
   const text = `Findings\n\n\`\`\`json\n${JSON.stringify({ verdict: 'go', reason: 'a Work failed', passage: 'kept.test.ts:3', files, task, ...answer })}\n\`\`\``
-  return { title: 'Check it', goal: `Does it hold?\nFAKE ${JSON.stringify({ mode: 'text', text })}`, decides: `Whether it is mended, asked by ${asker}.`, evidence: 'The line.' }
+  return { title: 'Check it', goal: `Does it hold?\nFAKE ${JSON.stringify({ mode: 'text', text })}`, decides: `Whether it is mended, asked by ${randomUUID()}.`, evidence: 'The line.' }
 }
 const start = async ({ home }: Site, finding: string, task: Record<string, unknown>, more: object = {}) => (await call(socketPath(home), 'evolution.start', { project: 'repo', finding, task, ...more })).run
 /** An open pull request that no run made. */
@@ -135,6 +137,9 @@ async function onlyStepsOf({ home }: Site, ...runs: RunView[]) {
   assert.deepEqual((await everyWork((params) => call(socketPath(home), 'work.list', params))).map(({ id }) => id).sort(), steps.sort())
 }
 
+// Each test has Hosts and a repository of its own and mostly waits for them.
+// Not indented, so that the texts of several lines in it stay as they are.
+describe('the row evolution of a Host', { concurrency: 3 }, () => {
 test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, is not stopped by what a join of dev brought into its branch or by what dev got after that join, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   // As JSON writes them, the quotes are escaped and the path stands right behind an escaped line break.
@@ -300,7 +305,7 @@ test('each broken limit ends its run before the next Work', { timeout: 300_000 }
   const fine = writes({ 'a.ts': 'export const a = 1\n' })
   const checkOnly = ['check-1']
   const seen = [
-    await end(await start(here, 'loops/F2', asks(['.github/workflows/check.yml'], fine)), checkOnly, /the change touches CI, the Check/),
+    await end(await start(here, 'loops/F2', asks(['.github/workflows/check.yml'], fine)), checkOnly, /the change touches CI or/),
     await end(await start(here, 'loops/F3', asks(['a.ts'], fine, { verdict: 'propose', reason: 'it changes a login' })), checkOnly, /says propose: it changes a login/),
   ]
   // The Account that checks is of the provider that proposed this one.
@@ -377,4 +382,5 @@ test('a fourth open run is refused while three go on at once, and starts on the 
     assert.deepEqual([view.state, view.steps.map(({ step }) => step)], ['closed', ['check-1', 'change-1']], view.reason)
   }
   await start(here, 'loops/F4', fourth)
+})
 })

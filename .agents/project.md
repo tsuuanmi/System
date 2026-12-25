@@ -1,6 +1,6 @@
 # Project profile
 
-Read by the [`test`](skills/test/SKILL.md) and [`verify`](skills/verify/SKILL.md) skills. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19, except those of [the run on macOS](#the-run-on-macos), which need its workflow on `main`.
+Read by the [`test`](skills/test/SKILL.md) and [`verify`](skills/verify/SKILL.md) skills. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19, that of the affected tests on 2026-12-25, except those of [the run on macOS](#the-run-on-macos), which need its workflow on `main`.
 
 ## Commands
 
@@ -12,8 +12,8 @@ From the repository root.
 | Setup | `pnpm install --frozen-lockfile` |
 | Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
-| Affected tests | The test files of each package you changed, and of each package that uses what you changed: `node --test "packages/<package>/tests/*.test.ts"` |
-| Full checks | `pnpm check` (the documentation check, the typecheck, then every test). It needs `python3`, `bwrap`, git 2.41 or later for the tests of [`packages/git`](../packages/git/README.md#tests), and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the same command: `.github/workflows/check.yml` |
+| Affected tests | `tests=$(node scripts/tests.ts) && echo "$tests" \| xargs -r node --test`; [the script](../scripts/tests.ts) takes changed files as arguments too. The choice can miss a file: the header of the script says which, and the Check runs every test |
+| Full checks | `pnpm check` (the documentation check, the typecheck, then every test). It needs `python3`, `bwrap`, git 2.41 or later for the tests of [`packages/git`](../packages/git/README.md#tests), and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the parts of the same command in jobs of their own, the tests in three shards, and `check` stands for all of them: `.github/workflows/check.yml`. One shard by hand: `node --test --test-shard=<1, 2 or 3>/3 "packages/*/tests/*.test.ts"` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Tests on macOS | `gh workflow run macos.yml --ref dev` tests the head of `dev` at that moment; `gh run list --workflow macos.yml` lists the runs: [how to read one](#the-run-on-macos) |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. `pnpm check` runs the first two (`node --run docs`). CI runs all three on a pull request that touches documents: `.github/workflows/docs.yml` |
@@ -44,6 +44,12 @@ From the repository root.
 | A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |
 | A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
 | A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime ([steps](../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)). When the update path changed: `system update` and the way back ran on a scratch home |
+
+## Escaped faults
+
+A fault that reached `dev` is recorded in the summary of the change that mends it: a Worker's final message, or What changes
+in the body of a pull request made by a session. It names the pull request that brought the fault in, found with `git log`
+or `git blame`, or says "not known". There is no other list.
 
 ## The run on macOS
 

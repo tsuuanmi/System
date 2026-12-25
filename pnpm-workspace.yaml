@@ -4,7 +4,6 @@ packages:
 # postinstall only restores node-pty's helper bit, and System starts no PTY.
 allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': false
-  undici: false
   koffi: false
   node-pty: false
 # The one place a version of the stack is chosen; a package.json says `catalog:`.
@@ -35,5 +34,9 @@ catalog:
   yaml: 2.9.1
   # The schema library of the client contract and of stored records; DSH storage and the MCP SDK take it.
   zod: ~4.6.6
+# htmlparser2 10, below html-to-text, asks for a domutils with published advisories (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr).
+# Remove this when html-to-text takes an htmlparser2 that asks for 4.1.0 or later.
+overrides:
+  domutils: 4.1.2
 # An unsupported Node fails the install instead of warning.
 engineStrict: true

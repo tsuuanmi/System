@@ -1,1 +1,0 @@
-{"constraints":["One colour."],"goal":"Choose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-ZJRSwF/hangs\"}","title":"Choose the colour of the fence."}

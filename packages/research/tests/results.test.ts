@@ -169,6 +169,8 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual(section('It suggests:\n\nDo A.\n\nSay it, as the page has it:\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).'), ['It suggests:', 'Do A.', 'Say it, as the page has it:'], 'a colon before a paragraph introduces nothing that is listed')
   assert.deepEqual(section('Run this:\n\n```\nsystem status\n```\n\n---\n\n### Do A\n\n### Do B\n\nIt is cheap.\n\n### Do C'), ['Run this:', '``` system status ```', 'Do A', 'Do B It is cheap.', 'Do C'], 'a heading with nothing below it says it all')
   assert.deepEqual(section('Raise it, as the title says:'), ['Raise it, as the title says:'])
+  assert.deepEqual(section('### Raise the limit\n\n> The limit is 10.\n\nSource: https://example.org/\n\n### Keep the log\n\nSource: https://example.org/\n\n### Drop the cache\n\nIt is unused.'), ['Raise the limit', 'Keep the log', 'Drop the cache It is unused.'], 'a heading over only a quotation or a source line says it all too')
+  assert.deepEqual(section('### Do A\n\n> Words.\n\n#### Do B\n\n> Words.\n\n- It is safe.\n\n### Do C\n\nLeft out: a quotation no citation check found.\n\n### Do D\n\n> Words.\n\nLeft out: a statement, as no citation check lists its passage as found ([r:9]).'), ['It is safe.'], 'but not over a deeper heading, a list or what the Host left out')
   assert.deepEqual(section('It suggests:\n\n- Left out: a statement, as it rests on a quotation no citation check found.\n\n### Large\n\n#### Do B\n\nIt is short.\n\n- It is safe.'), ['Do B It is short.', 'It is safe.'], 'a heading without words of its own is no finding')
   for (const line of ['Evidence: _not found_', 'Evidence: **not found**', '`Evidence:` `not found`', '**Evidence**: Not found —', '**Evidence:** **not found**.']) {
     const read = readResult(`Use A.\n\n${line}`, false)
@@ -272,17 +274,18 @@ test('a missing point is named as it was written, and a line with a mark of emph
     ['**/etc/**'], ['see */etc/* too'], ['*/etc/*.'], ['**/etc', '/usr/**'],
     ['_the cost_'], ['the cost_'], ['_the cost'], ['`the cost', 'the age`'],
   ]) assert.equal(missing(...names), undefined, names.join('; '))
-  const started = performance.now()
+  const started = process.cpuUsage()
   for (const part of ['*', '/*', '*/', ' *', '_', '`', '~', ' ', ';', 'a;', 'Evidence:']) {
     for (const start of ['Decision: ', 'Evidence: ', 'Evidence: 1 of 2 found; missing: ']) readResult(`Use A.\n\n${start}${part.repeat(200_000)}x`, true)
     readResult(`${part.repeat(200_000)}x`, true)
     for (const start of ['', 'Evidence:', 'Evidence: found', '## Findings']) readResult(`Use A.\n\n${start}${part.repeat(100_000)}\u2028x`, false)
   }
-  assert.ok(performance.now() - started < 5_000, 'a very long line is read in linear time')
+  // The time of this process alone, which other processes on the machine do not lengthen.
+  const { user, system } = process.cpuUsage(started)
+  assert.ok(user + system < 5_000_000, `a very long line is read in linear time, not in ${user + system} microseconds`)
   const sourceOf = (address: string) => readResult(`Use A.\n\n> Words.\n\nSource: ${address}`, true).citations[0]!.source
   assert.equal(sourceOf('https://a.example/b;c.,;:!?'), 'https://a.example/b;c', 'only the marks at the end go')
   for (const [written, address] of [['[T](https://a.example/x)', 'https://a.example/x'], ['(https://a.example/b_(c).).', 'https://a.example/b_(c)'], ['https://a.example/b_(c)', 'https://a.example/b_(c)']] as const) assert.equal(sourceOf(written), address, 'a bracket that the address does not open is none of it')
-  // The time of this process alone, which other processes on the machine do not lengthen.
   const quick = (what: string, run: () => void) => {
     const before = process.cpuUsage()
     run()

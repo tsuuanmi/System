@@ -20,7 +20,7 @@ chooses no finding, merges nothing and closes no pull request: whoever starts a 
 | --- | --- |
 | `src/run.ts` | The limits, the Tasks of the steps and one pure function, `next`: what to do next for a run, from its Works. |
 | `src/index.ts` | The row: the store, starting, listing, and one turn a second for each open run. |
-| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about, in a thread of its own with 30 seconds. |
+| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about or two Accounts review, in a thread of its own with 30 seconds. |
 
 ## A run
 
@@ -91,11 +91,11 @@ the whole change from git, from the merge base of the newest candidate and the b
 as the remote has it then, so that what a join of the base branch brought in does not count
 as the run's own. These stop it:
 
-- a file or part that the [merge rule](../gate/README.md) always asks about, a weakened
-  test among them;
+- a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, whether
+  the operator is asked about it or two Accounts review it, or a weakened test;
 - any file of `docs/decisions/` or of this package.
 
-A review that names a weakened test or a kind that is always asked, that does not end with
+A review that names a weakened test or any kind, that does not end with
 its line, or that read another head than the change stops it too, and so does an important
 finding after two repairs. The head is another one also when somebody pushed a join between
 the change and its review; a join pushed while the review runs stops nothing.

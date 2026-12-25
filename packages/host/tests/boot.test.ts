@@ -100,6 +100,7 @@ test('the Host home is ~/.system, never the DSH home of the environment', (t) =>
   const run = host(['check'], { HOME: userHome, DSH_HOME: dshHome })
   assert.equal(run.status, 0, run.stderr)
   assert.ok(existsSync(join(userHome, '.system', 'state.sqlite')), 'the store is in ~/.system')
+  assert.equal(run.stderr, '', 'the home is made closed, not closed afterwards')
   assert.deepEqual(readdirSync(dshHome), [], 'nothing is written to the DSH home that was in the environment')
 })
 
@@ -156,6 +157,10 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   assert.ok(lines.includes(`Environment="SYSTEM_HOME=${home}"`), result.stdout)
   // Usage (2) and a Host already on this home (3) are not cured by starting again.
   assert.ok(lines.includes('RestartPreventExitStatus=2 3') && lines.includes('Restart=on-failure') && lines.includes('WantedBy=default.target'), result.stdout)
+  // Whatever number of crashes, systemd starts the Host again: `[Unit]` is where it reads the limit, and 0 is none. The
+  // pause keeps a Host that goes on crashing to five starts in five minutes.
+  assert.ok(lines.slice(0, lines.indexOf('[Service]')).includes('StartLimitIntervalSec=0'), result.stdout)
+  assert.ok(lines.includes('RestartSec=60'), result.stdout)
   // A stop signals the Host alone: it ends its Attempts itself, before a child that died could look like a failure.
   assert.ok(lines.includes('KillMode=mixed'), result.stdout)
   assert.deepEqual(readdirSync(home), [], 'printing the unit boots nothing and writes nothing')

@@ -43,11 +43,13 @@ test('raw text goes once the days of its rule have passed, and nothing else ever
     artifact('task', 'task', ['w-1']), artifact('check', 'check-stdout', ['code', 'cli']), artifact('evidence', 'review-evidence', ['code']),
     artifact('running', 'worker-log', ['runs', 'good']), artifact('publishing', 'worker-log', ['posts', 'good']),
     artifact('stranger', 'worker-log', ['gone', 'good']), artifact('no-attempt', 'worker-log', ['w-1', 'other']),
+    // Made by an Attempt of a later step than the first.
+    artifact('synthesis-log', 'worker-log', ['w-1', 'synthesis']),
   ]
   assert.deepEqual(chosen(records, 6.99), [])
-  assert.deepEqual(chosen(records, 7), ['web-log', 'web-prompt'])
-  assert.deepEqual(chosen(records, 30), ['web-log', 'web-prompt', 'failed-log', 'code-log'])
-  assert.deepEqual(chosen(records, 9999), ['web-log', 'web-prompt', 'failed-log', 'code-log', 'report'])
+  assert.deepEqual(chosen(records, 7), ['web-log', 'web-prompt', 'synthesis-log'])
+  assert.deepEqual(chosen(records, 30), ['web-log', 'web-prompt', 'failed-log', 'code-log', 'synthesis-log'])
+  assert.deepEqual(chosen(records, 9999), ['web-log', 'web-prompt', 'failed-log', 'code-log', 'report', 'synthesis-log'])
 })
 
 test('the days of a website report count from its mark, not from the end of the Work', () => {
@@ -166,21 +168,23 @@ test('fields that another reader kept are read again, each form by its own reade
   const { research, tables } = await row(t, works, [], {})
   const mark = { at: ENDED, to: 'dropped' }
   await tables.handled.put('w-1', mark)
-  await tables.results.put('w-1', { reader: 1, fields: { conclusion: 'As once read.' } })
-  const { conclusion, handled } = await research.show('w-1')
-  assert.deepEqual([conclusion, handled], ['Yes.', mark])
-  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 3)
-  await tables.results.put('w-2', { reader: 3, fields: { conclusion: 'As once read.' } })
+  for (const reader of [1, 3]) {
+    await tables.results.put('w-1', { reader, fields: { conclusion: 'As once read.' } })
+    const { conclusion, handled } = await research.show('w-1')
+    assert.deepEqual([conclusion, handled], ['Yes.', mark])
+  }
+  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 4)
+  await tables.results.put('w-2', { reader: 4, fields: { conclusion: 'As once read.' } })
   assert.equal((await research.show('w-2')).conclusion, 'As once read.')
   // An earlier release that went on with a Work of version 11 read it in the form it knew.
   const counted = work('w-3')
   counted.view.workflow.version = 11
   const { research: later, tables: kept } = await row(t, [counted], [], {})
-  for (const reader of [1, 2]) {
+  for (const reader of [1, 2, 4]) {
     await kept.results.put('w-3', { reader, fields: { conclusion: 'As once read.' } })
     assert.equal((await later.show('w-3')).conclusion, 'Yes.')
   }
-  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 4, 'and does not take these fields for its own')
+  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 5, 'and does not take these fields for its own')
 })
 
 const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }

@@ -48,7 +48,16 @@ A **blocker** is any of these in the qualified workflows:
 ## Recovery cases
 
 After each case, read back the records, the final result and the external
-effects: nothing is lost and nothing is done twice.
+effects: nothing is lost and nothing is done twice. A step that a stop of the
+Host cut off, or whose end the Host did not record before it stopped, may
+[run again once](../operations/recovery-and-releases.md#recover-safely): a Check on the
+same candidate, any other step where another Worker offers it. Where none does, as for
+a [citation step](../../packages/verification/README.md#citation-workers) or a
+[program step](../operations/work-and-clients.md#judge-a-running-system) of an
+Engineering Work, the step fails, and a Work that ends failed for it is submitted again.
+What counts is that no Work, record, evidence or outside effect is lost, and no Work or
+outside effect is doubled: a Work that ends failed this way is not lost, because its
+record stays with the evidence it names and gives the reason.
 
 - Stop the Host just before and just after it records a finished step.
 - Stop the Host while a Check runs.
@@ -65,4 +74,4 @@ that variation. Without it, the claim covers only the Tasks that were run.
 
 ## What does not qualify
 
-A merge into `dev` is not a release to `main`. No candidate qualifies as stable while `verifiers` or `sandbox` is disabled, or while the [full set of Checks](../architecture/component-boundaries.md#full-set-of-checks) is not on. All three conditions must be satisfied before the operator may call a candidate stable; enabling them is not qualification by itself. No candidate is qualified by this document.
+A merge into `dev` is not a release to `main`. No candidate qualifies as stable while the [full set of Checks](../architecture/component-boundaries.md#full-set-of-checks) does not count as on. [Its condition](../architecture/component-boundaries.md#full-checks-condition) asks for the `verifiers` row and for the sandbox that confines the Workers' commands and the Check, verified in the target environment by real runs, but not for the DSH `sandbox` row; meeting it is not qualification by itself. No candidate is qualified by this document.

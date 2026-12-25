@@ -25,7 +25,7 @@ export const TOOLS = {
 export type Tools = typeof TOOLS
 
 /** What the programs of macOS get as their environment: nothing of the Host's or of a command's. */
-export const TOOL_ENV = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
+const TOOL_ENV = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
 const TOOL_MS = 30_000
 /** How long a coalition may take to be empty after the first KILL. */
 const GONE_MS = 10_000
