@@ -242,9 +242,12 @@ test('a repair goes on in a fork of the session of the earlier Attempt, also aft
   assert.deepEqual((await repair(first, { cached: [null] })).used, { inputTokens: 13463, outputTokens: 19 })
   assert.deepEqual((await repair(first, { cached: [9000, 400] })).used, {}, 'each of two turns may count the earlier session')
 
-  for (const message of ['the model exploded', 'thread/fork failed']) {
-    const failed = await repair(first, { mode: 'failed', message })
-    assert.deepEqual([failed.result.status, failed.result.reason, failed.forked?.[1]], ['failed', message, written], 'a turn that failed in the session is not done twice')
+  // The last one prints more than the 64 MiB that are kept, so its first event is lost.
+  for (const [message, flood] of [['the model exploded'], ['thread/fork failed'], ['thread/fork failed', 0], ['thread/fork failed', 65]] as const) {
+    // With a number the CLI crashes and says it on stderr; without one the model's turn failed with these words.
+    const failed = await repair(first, { mode: flood === undefined ? 'failed' : 'exit3', message, flood })
+    assert.equal(failed.result.log!.includes('"type":"thread.started"'), !flood)
+    assert.deepEqual([failed.result.status, failed.result.reason!.endsWith(message), failed.forked?.[1]], ['failed', true, written], 'a turn that failed in the session is not done twice')
   }
 
   const unstarted = await repair(first, { unstarted: true })
@@ -261,7 +264,7 @@ test('a repair goes on in a fork of the session of the earlier Attempt, also aft
     assert.match(told![1]!, why)
   }
   writeFileSync(file!, '')
-  await anew(first, /thread\/fork failed: the rollout is empty/)
+  await anew(first, /^thread\/fork failed: failed to read thread: .*rollout at .* is empty \(code -32603\)$/)
   rmSync(file!)
   await anew(first, /no rollout found for thread id/)
   await anew('w-0/never', /no session of it is known/)

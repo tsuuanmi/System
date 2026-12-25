@@ -434,14 +434,14 @@ async function goOnOrStart(config: Settled, deps: Deps, turn: TurnContext, accou
   if (id) {
     const used = file === undefined ? undefined : usageOf((await lastLine(file, '"type":"token_count"'))?.payload?.info?.total_token_usage)
     const outcome = await turnOf(config, deps, turn, account, { id, used })
-    if (!outcome.failure?.includes('thread/fork failed') || outcome.log?.includes('"type":"thread.started"')) return outcome
-    why = outcome.failure
+    if (outcome.unforked === undefined) return outcome
+    why = outcome.unforked
   }
   const again = await turnOf(config, deps, fresh, account)
   return { ...again, log: `[the session of ${continues.attempt} could not be gone on in: ${why}]\n${again.log ?? ''}` }
 }
 
-async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal, limit }: TurnContext, account: Signed, earlier?: Earlier): Promise<TurnOutcome> {
+async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal, limit }: TurnContext, account: Signed, earlier?: Earlier): Promise<TurnOutcome & { unforked?: string }> {
   const text = prompt(request, worktree, limit)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: ${signInAct(account)}`, unavailable: 'signed-out', prompt: text }
@@ -503,7 +503,9 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'codex', signInAct(account))}: ${parsed.failure}` : parsed.failure) }
   }
-  if (parsed.turns === 0) return { ...kept, failure: ended }
+  // Once its session starts the CLI prints events, of which a cut leaves the end: only where it printed none was no model asked.
+  const unforked = earlier && log === '' ? /thread\/fork failed.*/.exec(stderr)?.[0] : undefined
+  if (parsed.turns === 0) return { ...kept, failure: ended, ...(unforked === undefined ? {} : { unforked }) }
   let value: unknown
   try {
     value = JSON.parse(readFileSync(resultFile, 'utf8'))

@@ -410,7 +410,9 @@ leaves its file as it was; `resume` would write in that file. What differs:
   file. A repair goes on also where that line cannot be read: its token figures are then absent. They are absent too when more than one
   turn completed in a fork, because each may count the earlier session.
 - The Attempt starts from the Task and the whole record when this `home` has no ID for the earlier Attempt, and when the CLI
-  answers `thread/fork failed` before its session starts. The first line of the log says so, and why.
+  says `thread/fork failed` on stderr and printed nothing on stdout. It prints an event as soon as a session starts, so a turn that
+  asked a model is never run twice, also when its output was cut or its text holds those words. The first line of the log says that the
+  session was not gone on in, and why.
 - Every Attempt first removes the files under `sessions` in its Account's `home` that did not change for 30 days
   (`SESSION_DAYS`). It follows no link, and leaves everything outside `sessions`, empty directories and what it cannot
   remove. So a `home` that a person also works in loses that person's old sessions, and a `sessions` that is a link is not cleaned.
@@ -1055,8 +1057,10 @@ name.
 - Against a stand-in model server: a session is `sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<id>.jsonl`. A fork in another
   directory is told of it, keeps the output schema and the permission profile, and leaves the earlier file byte for byte as it was. Its
   `turn.completed` said 300 tokens where the earlier session had used 100 and the turn 200. For an ID without a file the CLI
-  asks no model, says `thread/fork failed: no rollout found for thread id <id>` on stderr and exits with 1. Not tried: the CLI with the directory
-  `sessions/system` among its own, a session that is there and cannot be forked, and two forks of one session at once.
+  asks no model, says `thread/fork failed: no rollout found for thread id <id>` on stderr and exits with 1. It does the same for
+  a session whose file was cut after 300 bytes, with `thread/fork failed: failed to read thread: ... rollout at <path> is empty`, a line
+  that holds the path three times. Two forks of one session at once both exit with 0, each with a session of its own, and the
+  directory `sessions/system` among the CLI's own is no obstacle.
 - With the sandbox off a Worker was offered the repository's skills, those built into the command line, one personal skill
   ([known limit](#known-limits)), the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
   installs plugins. Its instruction file is `AGENTS.md`. Not tried: the same with the sandbox on, or a Worker of another model.
