@@ -59,7 +59,8 @@ What must stay on the machine is read on the machine, and the question is asked 
   something up" keeps out of a question. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
-- A repository with sensitive data is not given to System: do its work without System, and do not ask for its approval.
+- No Work reads or changes a repository with sensitive data: do that work without System and ask for no approval of
+  it. A question in general terms that names nothing of it is allowed.
 
 ## Write the Task
 

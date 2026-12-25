@@ -5,12 +5,15 @@
 Name what this Topic watches or decides. Keep a watch Topic open while the project depends on what it watches; close a
 decision Topic when its decision is taken. First look in `research_list`, the `schedules` of `host status` and
 `<Host home>/projects/<project>/schedules/`; add to a Schedule that covers the Topic, not a second one. That changes no
-settings, yet asks again and again, and [`reports.yml`](../../../packages/reports/README.md) can put results on a pull
-request: ask the operator first. A Schedule whose `project` the
+settings, yet asks again and again, with its Project's Memory, and a `round` or
+[`reports.yml`](../../../packages/reports/README.md) can post results on a pull request: ask the operator first. A
+Schedule whose `project` the
 [Host does not serve](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator) asks nothing: `host status`
-says why. A project that is not served (one with
-[sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say) is not to be) asks by one-off `research` Works
-without `project`, again when needed, or in a served Project the operator chooses, whose Memory goes along.
+says why. Such a project asks by one-off `research` Works without `project`, again when needed, or in a served one the
+operator chooses, whose Memory goes along; one with
+[sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say) must not be served and asks only in
+general terms that name nothing of it.
+
 Name a Schedule's Question files by where their results go:
 
 - Results that [go to files](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator):
@@ -119,8 +122,8 @@ systemd-analyze calendar '<expression>'
 ```
 
 Start research Schedules of Questions taking turns every three hours, offset by an hour so two do not fire together.
-Ask a Question whose sources change rarely about as often as they do, weekly or monthly for a few changes a year (a
-Firing asks only one Question of its Schedule). Start brainstorm every six hours (`*-*-* 0/6:30:00`): an hourly
+Put a Question whose sources change rarely in a slow Schedule, weekly or monthly for a few changes a year, not one
+that fires every few hours (a Firing asks one Question). Start brainstorm every six hours (`*-*-* 0/6:30:00`): an hourly
 brainstorm repeated itself. Change the cadence when answers show a need, not for spare runs.
 
 After editing, use the [live apply and status guidance](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)
