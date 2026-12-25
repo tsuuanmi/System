@@ -1,6 +1,6 @@
 # An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host names it with its short findings in the one comment on the pull request's reviews; it merges nothing and blocks nothing.
 id: review
-version: 6
+version: 7
 task:
   title: { kind: line, required: true }
   reviews: { kind: line, required: true }

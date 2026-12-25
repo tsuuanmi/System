@@ -543,6 +543,8 @@ test('the comment on reviews and repairs says clean only of numbers it could rea
     [`Quoted:\n${short('important: a.ts:1: x')}\n${short('minor: a.ts:1: x')}`, 'Clean'],
     [short().replaceAll('\n', '\r\n'), 'Clean'],
     [short().replace(/Merge.*/, '`$&`'), 'Clean'],
+    [short().replace('always-asked=none', 'always-asked=merge-rule'), 'Clean'],
+    [short().replace('always-asked=none', 'always-asked=check, ci'), 'Clean'],
     [last(0), 'Not known'],
     ['Short findings:\n- none\n', 'Not known'],
     [`Short findings:\n${last(0)}`, 'Not known'],

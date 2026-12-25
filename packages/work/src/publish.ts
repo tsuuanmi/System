@@ -297,7 +297,7 @@ export async function postRound(repository: string, number: number, line: string
 }
 
 /** The last line of a review, in the form its Workflow asks for: the pattern by which the gate reads it. In any other form its numbers are unknown. */
-const EVIDENCE = /^(`?)Merge evidence: important=(\d+); tests-weakened=(\d+); always-asked=(none|(?:credentials|permissions|check|dependency)(?:, (?:credentials|permissions|check|dependency))*)\1$/
+const EVIDENCE = /^(`?)Merge evidence: important=(\d+); tests-weakened=(\d+); always-asked=(none|(?:credentials|permissions|merge-rule|check|ci|dependency)(?:, (?:credentials|permissions|merge-rule|check|ci|dependency))*)\1$/
 /** The line above the short part of a review: from there to the last line it has one line for each finding, or `- none`. */
 const SHORT = 'Short findings:'
 
