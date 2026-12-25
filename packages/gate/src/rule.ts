@@ -89,8 +89,10 @@ const PARTS: [string, string, string[]][] = [
   [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
-  // What keeps a login value out of what is pushed: the guard, and what is read of each commit for it.
-  [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard', 'heldCommits', 'begin', 'addedLines', 'addedNames', 'ownOf', 'inspectCandidate']],
+  // What keeps a login value out of what is published: the guard, what it reads of each commit and text, what makes or changes such a text, and what calls it.
+  [LOGINS, 'packages/work/src/publish.ts', ['remoteGit', 'inertMentions', 'fenced', 'wrapped', 'span', 'chosen', 'roundPosting', 'postRound', 'findingsOf', 'shownFinding', 'summaryBody', 'postSummary', 'machinePaths', 'PATHS', 'repositoryPaths', 'withoutMemory', 'publicationBody', 'publicationGuard', 'heldCommits', 'asPushed', 'begin', 'addedLines', 'addedNames', 'ownOf', 'inspectCandidate', 'publishCandidate', 'roundComment']],
+  // What makes that guard, of which Workers, and what passes it on.
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'fitFindings', 'entriesOf', 'comment', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   // With the refusal to push, what the sandbox of a Worker hides and lets it write, where its settings are written and what puts it in its mounts.
   [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'openRoot', 'gitMounts', 'lfsDirectory', 'spawn', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'placesOf', 'resolved', 'resolveWritable', 'listeningDirectories', 'rowFields']],
@@ -204,20 +206,20 @@ function skips(before: string, after: string): string[] {
 const count = (text: string, what: RegExp): number => text.replace(COMMENTS, '').match(what)?.length ?? 0
 
 /**
- * What one test file gives: `ask` is for the operator, and `review` needs a review of the head that names no weakened test. An
+ * What one test file gives: `ask` is for the operator; `fewer` and `named` need a review of the head that names no weakened test. An
  * edited assertion gives nothing: whether it is looser is for the review to say.
  */
-function weakened({ path, before = '', after }: Change): { ask: string[]; review: string[] } {
-  if (after === undefined && (path.endsWith('.test.ts') || count(before, TESTS))) return { ask: [`a test file is removed: ${path}`], review: [] }
+function weakened({ path, before = '', after }: Change): { ask: string[]; fewer: string[]; named: string[] } {
+  if (after === undefined && (path.endsWith('.test.ts') || count(before, TESTS))) return { ask: [`a test file is removed: ${path}`], fewer: [], named: [] }
   const now = after ?? ''
   const added = skips(before, now)
   return {
     ask: added.some(line => SKIPS.test(line)) ? [`a test may be skipped or isolated: ${path}`] : [],
-    review: [
+    fewer: [
       ...(count(now, TESTS) < count(before, TESTS) ? [`fewer tests are in ${path}`] : []),
       ...(count(now, ASSERTIONS) < count(before, ASSERTIONS) ? [`fewer assertions are in ${path}`] : []),
-      ...(added.some(line => !SKIPS.test(line)) ? [`a new line names a skip or its guard: ${path}`] : []),
     ],
+    named: added.some(line => !SKIPS.test(line)) ? [`a new line names a skip or its guard: ${path}`] : [],
   }
 }
 
@@ -306,7 +308,10 @@ export const rereads = (changes: Change[]): string[] => touches(changes, kind =>
 export const logins = (changes: Change[]): string[] => touches(changes, kind => kind === LOGINS)
 
 /** Every reason the change itself gives for one review of its head that names no weakened test, whatever its size. */
-export const recounts = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => weakened(change).review)
+export const recounts = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => { const { fewer, named } = weakened(change); return [...fewer, ...named] })
+
+/** Those of them that are lines that name a skip, for which fewer reviews count. */
+export const guards = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => weakened(change).named)
 
 /** Every reason the change itself gives to ask the operator. */
 export function asks(changes: Change[]): string[] {

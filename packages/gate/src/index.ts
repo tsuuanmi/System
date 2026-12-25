@@ -8,7 +8,7 @@ import { call, hostHome, socketPath } from '@system/api/socket'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
 import { changedFiles, changesOf, type Run } from './changes.ts'
-import { asks, evidenceOf, logins, outdating, recounts, rereads, size, TWICE, type Evidence } from './rule.ts'
+import { asks, evidenceOf, guards, logins, outdating, recounts, rereads, size, TWICE, type Evidence } from './rule.ts'
 
 /** The exit status of each answer. A failure, which gives none, is 1. */
 const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
@@ -19,8 +19,8 @@ const LARGE = 200
 const SMALL = 20
 /** The first version of the Workflow `review` whose line tells the merge rule from `permissions` and CI from `check`. */
 const APART = 6
-/** The first version whose instructions say when a change of a login is named, so that a line without `credentials` says there is none. */
-const NAMES_LOGINS = 8
+/** The first version whose instructions say when a change of a login is named and which lines that name a skip are counted, so that a line without them says there is none. */
+const TELLS = 8
 /** The Workflow whose Task can repair the change of an earlier Work. */
 const REPAIRS = 'development'
 /** How many Works are asked for at once. The Host may read GitHub for each. */
@@ -281,6 +281,7 @@ async function judge(number: number): Promise<Answer> {
   const twice = rereads(changes)
   const login = logins(changes)
   const recount = recounts(changes)
+  const guard = guards(changes)
   const need = (failures: string[], success: string) => void (failures.length ? missing.push(...failures) : met.push(success))
   if (pull.state !== 'open') missing.push('the pull request is closed')
   if (pull.base.ref !== BASE) ask.push(`the pull request goes into ${pull.base.ref}, not ${BASE}`)
@@ -295,8 +296,8 @@ async function judge(number: number): Promise<Answer> {
   const lines = size(changes)
   const small = lines <= SMALL && !ask.length && !twice.length && !recount.length
   for (const { work, head: other, running } of found) {
-    const present = heads.includes(other)
-    if (running && (present || small)) missing.push(`the review Work ${work} of ${present ? 'this' : 'an earlier'} head is still running`)
+    // What one of an earlier head will name is heard too, so it is waited for.
+    if (running) missing.push(`the review Work ${work} of ${heads.includes(other) ? 'this' : 'an earlier'} head is still running`)
   }
   const reviews = found.filter(review => !review.running)
   const read = reviews.filter(review => heads.includes(review.head))
@@ -334,10 +335,11 @@ async function judge(number: number): Promise<Answer> {
   // Of a login a review counts only when its Account wrote no part and its Workflow says when to name one.
   const unfit = !login.length ? [] : said.flatMap(review => {
     if (review.account && writers.includes(review.account)) return [{ review, why: wroteIt(review) }]
-    return review.version < NAMES_LOGINS ? [{ review, why: `the review Work ${review.work} is of version ${review.version} of its Workflow, which does not say when to name credentials` }] : []
+    return review.version < TELLS ? [{ review, why: `the review Work ${review.work} is of version ${review.version} of its Workflow, which does not say when to name credentials` }] : []
   })
   const pair = accountsOf(said.filter(review => !unfit.some(one => one.review === review)))
-  const enough = said.length > 0 && (!large || whole.length >= 2) && (!twice.length || pair.length >= 2)
+  const uncounting = guard.length && !said.some(({ version }) => version >= TELLS) ? said : []
+  const enough = said.length > 0 && !uncounting.length && (!large || whole.length >= 2) && (!twice.length || pair.length >= 2)
   for (const review of reviews) {
     const { version, evidence } = review
     if (!evidence) {
@@ -352,6 +354,7 @@ async function judge(number: number): Promise<Answer> {
   if (large && whole.length < 2) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${whole.join(', ') || 'none'}${uncounted.length ? `; not counted: ${uncounted.join(', ')}` : ''}`)
   if (twice.length && pair.length < 2) missing.push(`reviews of this head by two Accounts are needed, and there is ${pair.join(', ') || 'none'}${unfit.length ? `; not counted: ${unfit.map(({ why }) => why).join(', ')}` : ''}: ${twice.join('; ')}`)
   if (recount.length && !said.length) missing.push(`a review of this head that names no weakened test is needed: ${recount.join('; ')}`)
+  if (uncounting.length) missing.push(`a review of this head by version ${TELLS} or later of its Workflow is needed, which says what to count of a line that names a skip; not counted: ${uncounting.map(({ work, version }) => `the review Work ${work} is of version ${version}`).join(', ')}: ${guard.join('; ')}`)
   if (spared) met.push(`no review is needed: ${lines} lines outside tests and documents are at most ${SMALL}, and the change touches nothing the gate lists. The Coordinator's own reading must cover the rest: a loosened test, and a login, a permission or a rule in a file that is not listed`)
   if (enough) met.push(`read with its fixed line by ${counted.map(named).join(' and ')}; ${lines} lines outside tests and documents`)
   if (twice.length) met.push(`two Accounts read this head, and the operator is told after the merge: ${twice.join('; ')}`)

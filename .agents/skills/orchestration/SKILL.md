@@ -157,7 +157,8 @@ the operator afterwards, with the link. The conditions are:
     one clean review of the exact head that names no test deleted, skipped, loosened or
     isolated, whatever the size. So does a new line that names a skip, todo, only or guard and
     does not begin with a call that skips or isolates, such as `test.skip(`: the review
-    counts what [`review.yml`](../../../packages/work/workflows/review.yml) says.
+    counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
+    before version 8, which does not say it, does not count for such a line.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
     two points before and nothing always asked. All else here holds. Your own reading of the
     diff is then the only one: look for what the gate does not see, a loosened test, a changed
@@ -176,6 +177,7 @@ the operator afterwards, with the link. The conditions are:
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
   the [fixed line](../../../packages/work/README.md#review), the Coordinator posts its
   text on the pull request, and all else here about reviews holds for it;
+- no `review` Work of it still runs, whatever head it reads;
 - no repair Work of it runs or has still to push its commit;
 - no review that counts for the head names an important finding. A repair and a new
   review of its head close one, never the Coordinator's own answer; a disputed one goes to the

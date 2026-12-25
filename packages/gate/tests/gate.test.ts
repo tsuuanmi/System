@@ -271,7 +271,8 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'nextMove']],
   [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
-  [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard', 'heldCommits', 'begin', 'addedLines', 'addedNames', 'ownOf', 'inspectCandidate']],
+  [LOGINS, 'packages/work/src/publish.ts', ['remoteGit', 'inertMentions', 'fenced', 'wrapped', 'span', 'chosen', 'roundPosting', 'postRound', 'findingsOf', 'shownFinding', 'summaryBody', 'postSummary', 'machinePaths', 'PATHS', 'repositoryPaths', 'withoutMemory', 'publicationBody', 'publicationGuard', 'heldCommits', 'asPushed', 'begin', 'addedLines', 'addedNames', 'ownOf', 'inspectCandidate', 'publishCandidate', 'roundComment']],
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'fitFindings', 'entriesOf', 'comment', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'openRoot', 'gitMounts', 'lfsDirectory', 'spawn', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'placesOf', 'resolved', 'resolveWritable', 'listeningDirectories', 'rowFields']],
   [RULE, '.agents/project.md', ['Rules']],
@@ -291,7 +292,7 @@ const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
 function edited(text: string, name: string): string {
   if (text.startsWith('{')) return JSON.stringify({ ...JSON.parse(text), [name]: { './changed': './changed.ts' } })
   const lines = text.split('\n')
-  const opens = lines.flatMap((line, at) => (/^#+ /.test(line) ? line.replace(/^#+ /, '') === name : new RegExp(`^ *(?:export )?(?:async )?(?:const|function) ${name}\\b`).test(line)) ? [at] : [])
+  const opens = lines.flatMap((line, at) => (/^#+ /.test(line) ? line.replace(/^#+ /, '') === name : new RegExp(`^ *(?:export )?(?:async )?(?:const|let|function) ${name}\\b`).test(line)) ? [at] : [])
   assert.equal(opens.length, 1, `${name} opens one part of its file`)
   const at = opens[0]!
   const [, marks, indent] = /^(#*)( *)/.exec(lines[at]!)!
@@ -810,10 +811,11 @@ describe('the command', () => {
     await answers(others, 'ask', /ask: .*CI or what `pnpm check` runs: scripts\/docs\.py; scripts\/new\.sh$/)
   })
 
-  test('a small change of only what the sandbox opens in the git directory needs two reviews', { timeout: LIMIT }, async t => {
-    for (const name of ['gitMounts', 'lfsDirectory']) {
-      const here = await site(t, { base: { [runtime]: source(runtime) }, change: { [runtime]: edited(source(runtime), name) } })
-      await answers(here, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: the change touches permissions: packages/runtime/src/index\\.ts \\(${name}\\)$`))
+  test('a small change of only what the sandbox opens in the git directory, or of what applies the login guard, needs two reviews', { timeout: LIMIT }, async t => {
+    const [publishing, works] = ['packages/work/src/publish.ts', 'packages/work/src/index.ts']
+    for (const [kind, path, name] of [[PERMISSIONS, runtime, 'gitMounts'], [PERMISSIONS, runtime, 'lfsDirectory'], [LOGINS, publishing, 'publishCandidate'], [LOGINS, works, 'fitFindings']] as const) {
+      const here = await site(t, { base: { [path]: source(path) }, change: { [path]: edited(source(path), name) } })
+      await answers(here, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: the change touches ${kind}: ${path} \\(${name}\\)$`))
     }
   })
 
@@ -825,7 +827,8 @@ describe('the command', () => {
     const counts = `fewer tests are in ${from}; fewer assertions are in ${from}`
     const here = await site(t, { base, change: move, reviews: [] })
     await answers(here, 'not-yet', /missing: no review Work/, new RegExp(`missing: a review of this head that names no weakened test is needed: ${counts}$`))
-    const clean = here.review()
+    // Of a lower count each version of the Workflow asks where it went.
+    const clean = here.review({ version: 7 })
     await answers(here, 'merge', ...four, new RegExp(`met: a review of this head names no weakened test, and the operator is told after the merge: ${counts}$`))
     here.works.delete(clean)
     here.review({ text: line(0, 1, 'none') })
@@ -844,6 +847,9 @@ describe('the command', () => {
       change: { [from]: `${later}test('two', { skip: later }, () => { assert.ok(1) })\ntest('three', { skip: 'later' }, () => {})\nconst data = 'test.skip()'\nanswer.todo.items = []\n` }, reviews: [],
     })
     await answers(guard, 'not-yet', /missing: no review Work/, /missing: a review of this head .*names a skip/)
+    const old = guard.review({ version: 7 })
+    await answers(guard, 'not-yet', new RegExp(`missing: a review of this head by version 8 or later of its Workflow is needed, .*not counted: the review Work ${old} is of version 7.*: a new line names a skip`))
+    guard.works.delete(old)
     const read = guard.review()
     await answers(guard, 'merge', ...four, /met: a review of this head .*names a skip/)
     guard.works.delete(read)
@@ -869,6 +875,9 @@ describe('the command', () => {
       await answers(here, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: the review Work ${twice} \\(an earlier head\\) names permissions, check$`))
       here.review({ worker: 'codex/2', head })
       await answers(here, 'merge', ...four, new RegExp(`met: two Accounts .*: the review Work ${twice} \\(an earlier head\\) names permissions, check$`))
+      // What one that still runs will name is not known yet.
+      const running = here.review({ worker: 'codex/4', status: 'running' })
+      await answers(here, 'not-yet', new RegExp(`missing: the review Work ${running} of an earlier head is still running$`))
     }
   })
 
