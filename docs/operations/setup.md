@@ -979,7 +979,9 @@ existing Host's store to this machine, follow
    Reload systemd, enable and start the unit, and let it run without a login.
 4. **Look.** The Host can take a minute or longer until it answers; before that a call says
    `not connected`. The block asks for a minute; when it ends without an answer, ask
-   again with `system host status`. `root` in its status is the release it runs from.
+   again with `system host status`. A Host that crashed at its first start is not back
+   within that minute ([After a failure](#install-the-host), in the table below).
+   `root` in the status is the release the Host runs from.
 5. **[Connect a Coordinator](#connect-a-coordinator)**, so that a session of any
    repository can use the Host.
 
