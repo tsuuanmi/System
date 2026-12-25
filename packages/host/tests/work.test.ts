@@ -131,6 +131,11 @@ async function finished(home: string, work: string): Promise<Result<'work.show'>
   throw new Error(`Work ${work} did not finish`)
 }
 
+/** What System gives the Workers of a repository without it: its common instructions, and the skills that a step names. */
+const ofSystem = (path: string) => readFileSync(resolve(import.meta.dirname, '../../../.agents', path), 'utf8').trim()
+const [COMMON, ...SKILLS] = ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md'].map(ofSystem) as [string, string, string]
+const times = (text: string, part: string) => text.split(part).length - 1
+
 const RUN = randomInt(1e7, 1e8)
 /** The key with its number made one of this run alone: the ID of a Work follows from its key, and two Hosts of one machine, as in two runs of these tests, must not run Works of one ID. */
 const numbered = (key: string) => key.replace(/\/(?=\d)/, `/${RUN}`)
@@ -175,6 +180,9 @@ test('a client submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.equal(JSON.parse((await system(home, 'artifact.read', '--artifact', view.memory!)).stdout).text, 'The Check needs Node 24.\n', 'the Memory is pinned as an Artifact')
   const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
   assert.ok(told.indexOf('The Check needs Node 24.') > 0 && told.indexOf('The Check needs Node 24.') < told.indexOf('Add sum with a test.'), 'the prompt carries the Memory before the Task')
+  const given = ['Write the test first: ', COMMON, ...SKILLS, 'The Check needs Node 24.']
+  assert.deepEqual(given.map((part) => times(told, part)), given.map(() => 1), 'the repository has neither the common instructions nor the two skills, so the Host gives each once')
+  assert.deepEqual(given.map((part) => told.indexOf(part)).toSorted((a, b) => a - b), given.map((part) => told.indexOf(part)), 'behind what the step says and before the Memory')
   assert.deepEqual(view.steps.map((step) => [step.id, step.state, step.attempts.map((attempt) => [attempt.status, attempt.worker])]), [
     ['implement', 'succeeded', [['succeeded', 'claude-code/1']]],
     ['check', 'succeeded', [['succeeded', undefined]]],
@@ -868,7 +876,8 @@ test('brainstorm and research Works store their final texts and supply the earli
   const prompt = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
   assert.ok(prompt.includes('title:\nChoose a course.') && prompt.includes('goal:\nChoose a course.'))
   assert.ok(prompt.includes('context:\nEvaluate costs.') && prompt.includes('constraints:\n- Choose one.'))
-  for (const absent of ['acceptance:', 'Include criteria:']) assert.ok(!prompt.includes(absent), absent)
+  for (const absent of ['acceptance:', 'Include criteria:', ...SKILLS]) assert.ok(!prompt.includes(absent), absent)
+  assert.equal(times(prompt.slice(0, prompt.indexOf('title:\nChoose a course.')), COMMON), 1, 'a step without a repository has the common instructions before its Task')
   const synthesis = view.steps.find((step) => step.id === 'synthesis')!
   const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
   assert.match(told, /Text of step idea-a:\nFirst proposal\./)
@@ -1001,6 +1010,7 @@ test('investigate reads the pinned repository and Project Memory, returns text a
   assert.match(seen.prompt, /The Project Memory for this question/)
   asksForm(seen.prompt)
   assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`))
+  assert.deepEqual([times(seen.prompt.slice(0, seen.prompt.indexOf('Find evidence.')), COMMON), ...SKILLS.map((skill) => times(seen.prompt, skill))], [1, 0, 0], 'the common instructions before the Task, and no skill')
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
   await serve(t, home)
@@ -1903,7 +1913,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   mkdirSync(join(dir, 'linked-account'))
   symlinkSync(join(dir, 'linked-account'), join(home, 'accounts', 'codex', '1'))
   symlinkSync(join(home, 'accounts'), join(dir, 'linked-account', 'again'))
-  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'made-up-login-one')
   mkdirSync(join(home, 'projects', 'repo', 'schedules', 'watch'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
   writeFileSync(join(home, 'projects', 'repo', 'schedules', 'watch', '1.yml'), 'title: Watch\n')
@@ -1914,7 +1924,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   linkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'same-token'))
   linkSync(join(home, 'accounts', 'codex', '1', 'auth.json'), join(home, 'projects', 'repo', 'same-login'))
   mkdirSync(join(dir, 'outside'))
-  writeFileSync(join(dir, 'outside', 'auth.json'), 'another login')
+  writeFileSync(join(dir, 'outside', 'auth.json'), 'made-up-login-two')
   symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo', 'outside'))
   // Links within what is copied stay links: following `data/again` would never end.
   mkdirSync(join(home, 'projects', 'repo', 'data'))
@@ -1965,7 +1975,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   const copied = tree(report.path)
   assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
   const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
-  assert.deepEqual(files.filter((path) => /token-one|a login|another login/.test(readFileSync(path, 'utf8'))), [])
+  assert.deepEqual(files.filter((path) => /token-one|made-up-login/.test(readFileSync(path, 'utf8'))), [])
   const scheduled = join(report.path, 'projects', 'repo', 'scheduled-watch')
   assert.ok(existsSync(scheduled) && lstatSync(scheduled).isSymbolicLink(), 'a target copied through schedules keeps its link')
   assert.equal(realpathSync(scheduled), join(realpathSync(report.path), 'schedules', 'watch.json'))

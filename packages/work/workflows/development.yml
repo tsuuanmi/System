@@ -1,7 +1,7 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result. Where the
 # Host opens a pull request for it, another Account reads that, and what it finds important goes back to the writer.
 id: development
-version: 11
+version: 12
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -20,6 +20,8 @@ steps:
       In the `evidence` of each criterion, name the test that holds it and say why that test was red before the code was there, or which break of the code turned it red; where no test holds it, say so and why.
       For documents, run the documentation checks too.
       What you report and the files you change can be published: say nothing of the Memory in them, not in other words either, no real person's email address, no name or address of a real machine, and no name of another project of the operator. What you saw in your own run you may report.
+    # Their text is given to a Worker whose repository has no skill of that name.
+    skills: [test, verify]
   - id: check
     kind: check
   # The step of the `review` Workflow on the pull request, then after each review with an important finding one repair with

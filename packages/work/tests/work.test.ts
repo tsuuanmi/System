@@ -4,13 +4,13 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Session } from 'node:inspector/promises'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve as resolvePath } from 'node:path'
+import { dirname, join, resolve as resolvePath } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 11 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 12 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -76,6 +76,40 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(await read(view.check?.stdout), 'ok\n')
   assert.deepEqual((await listPage()).works[0], { id: view.id, status: 'succeeded', title: 'Test Task', workflow: 'development', project: view.project, repository: repo, admittedAt: view.admittedAt })
   assert.ok(view.project)
+})
+
+test('what the commit an Attempt starts from has of its own is not given by the Host, wherever the repository keeps it', async () => {
+  const dir = join(scratch, 'own')
+  await git(stranger, ['worktree', 'add', '--quiet', '--detach', dir])
+  /** Which texts of System the Worker of a commit with these files is told; a value that starts with `->` is a link. */
+  const told = async (files: Record<string, string>) => {
+    await git(dir, ['checkout', '--quiet', '--detach', 'main'])
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true })
+      if (text.startsWith('->')) symlinkSync(text.slice(2), join(dir, path))
+      else writeFileSync(join(dir, path), text)
+    }
+    await git(dir, ['add', '--all'])
+    await git(dir, ['commit', '--quiet', '--allow-empty', '-m', 'own'])
+    seen.worker = []
+    const view = await finished((await submit({ repository: stranger, ref: await git(dir, ['rev-parse', 'HEAD']).then(sha => sha.trim()) })).work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    return ['Common instructions', 'Test first', 'Verification before a claim'].filter(title => seen.worker[0]!.stepInstructions!.includes(`\n# ${title}\n`))
+  }
+  const [common, test, verify] = ['Common instructions', 'Test first', 'Verification before a claim']
+  const own = 'How this repository tests.\n'
+  assert.deepEqual(await told({ '.agents/skills/tests/SKILL.md': own }), [common, test, verify], 'another name is another skill')
+  assert.deepEqual(await told({ '.agents/skills/test/SKILL.md': own }), [common, verify])
+  assert.deepEqual(await told({ '.claude/skills/test/SKILL.md': own }), [common, verify])
+  assert.deepEqual(await told({ 'tools/test/SKILL.md': own, '.claude/skills/test': '->../../tools/test' }), [common, verify], 'through a link in the commit')
+  assert.deepEqual(await told({ '.claude/skills/test': '->../../gone' }), [common, test, verify], 'a link to nothing is no skill')
+  assert.deepEqual(await told({ '.agents/shared/AGENTS.md': own }), [test, verify])
+  behave.worker = async (request) => request.kept === undefined
+    ? { status: 'failed', timedOut: true, reason: 'the time limit', change: await change(request.base!, '.agents/skills/test/SKILL.md', own) }
+    : { status: 'succeeded', change: await change(request.base!) }
+  assert.deepEqual(await told({ '.agents/skills/test/notes.md': own }), [common, test, verify])
+  assert.ok(seen.worker[1]!.kept && !seen.worker[1]!.stepInstructions!.includes('\n# Test first\n'), 'an Attempt that goes on from a kept change starts from that commit')
+  await git(stranger, ['worktree', 'remove', '--force', dir])
 })
 
 test('a Project\'s Memory is pinned at admission, bounded, and given to every Attempt; no file is no Memory', async () => {

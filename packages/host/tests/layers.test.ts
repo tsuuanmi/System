@@ -77,6 +77,10 @@ test('the choice of the tests of a change still reaches what no import shows, an
   assert.ok(reaches('runtime/tests/contract', 'packages/evolution/src/index.ts'), 'through the rows of a Host')
   assert.ok(reaches('host/tests/work', 'docs/operations/setup.md'), 'a document that the test reads')
   assert.ok(reaches('work/tests/work', 'packages/work/workflows/development.yml'))
+  for (const file of ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md']) {
+    for (const from of ['host/tests/work', 'work/tests/rounds']) assert.ok(reaches(from, `.agents/${file}`), `${from}: the text of ${file}, which the Host gives a Worker`)
+  }
+  assert.ok(!reaches('work/tests/rounds', '.agents/skills/release/SKILL.md'), 'a skill that no step names')
   assert.ok(!reaches('work/tests/work', 'packages/ui/src/page.html'), 'a choice of everything is no choice')
 })
 
