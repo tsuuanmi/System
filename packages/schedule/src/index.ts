@@ -33,7 +33,7 @@ interface Serving { since?: number; turns: Map<string, Turns> }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 type Request = Omit<Params<'work.submit'>, 'key'>
-interface Pending { firing: number; file: string; request: Request; retry: boolean; due?: string; missedAt?: string }
+interface Pending { firing: number; file: string; request: Request; retry?: boolean; due?: string; missedAt?: string }
 type Trouble = NonNullable<Result<'host.status'>['schedules'][number]['trouble']>[number]
 type DueTimes = NonNullable<Result<'work.report'>['dueTimes']>[number]
 /** Why no Firing was made on time for the due times from `since` through `until`. */
@@ -123,7 +123,7 @@ const listOf = (shape: Shape): Shape => value => Array.isArray(value) && value.e
 /** A map with these fields. Others are no fault: another release may write them. */
 const mapOf = (fields: Record<string, Shape>): Shape => value => isMap(value) && Object.entries(fields).every(([key, shape]) => shape(value[key]))
 const PENDING = {
-  firing: whole, file: text, request: mapOf({ project: text }), retry: flag, due: optional(time), missedAt: optional(time),
+  firing: whole, file: text, request: mapOf({ project: optional(text) }), retry: optional(flag), due: optional(time), missedAt: optional(time),
 }
 const STATE: Record<keyof State, Shape> = {
   cadences: optional(listOf(mapOf({ at: text, since: time, until: optional(time) }))),
@@ -679,7 +679,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     },
     status() {
       return entries.map(entry => ({ ...entry, reason: reasonOf(entry) })).map(({ plan, state, reason }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
-        ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry } }),
+        ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry ?? false } }),
         ...(reason === undefined ? {} : { reason }),
         ...(!state.trouble?.length ? {} : { trouble: state.trouble }),
       }))

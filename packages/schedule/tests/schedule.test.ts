@@ -852,6 +852,23 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   assert.deepEqual((await row.history(after)).map(entry => [entry.due, entry.unreported]), [[1, 0]], 'the start of the record survives a restart')
   h.works.get('w-2')!.status = 'succeeded'
 
+  // The first form of a kept request has no retry, and a project only where its declaration named one.
+  for (const project of ['P', undefined]) {
+    const old = harness(t)
+    periodic(old)
+    mkdirSync(join(old.home, 'schedules'))
+    writeFileSync(old.state, JSON.stringify({ next: 0, pending: { firing: 0, file: '/tasks/a.yml', request: { workflow: 'research', project, task: { title: 'kept' } } } }))
+    const row = createSchedules({ schedules: [threeHourly] }, old.io)
+    await row.tick()
+    assert.deepEqual(old.submitted.map(params => [params.key, params.task.title]), project ? [['schedule/nightly/0', 'kept']] : [])
+    assert.deepEqual(row.status()[0]!.last, project ? { work: 'w-1', status: 'running', retry: false } : undefined)
+    assert.match(row.status()[0]!.reason ?? 'none', project ? /^none$/ : /dropped: it was never admitted/)
+    if (project) old.works.get('w-1')!.status = 'succeeded'
+    old.at('03', '03')
+    await createSchedules({ schedules: [threeHourly] }, old.io).tick()
+    assert.equal(old.submitted.at(-1)?.key, `schedule/nightly/${project ? 1 : 0}`, 'the Schedule goes on, also after a restart')
+  }
+
   // The fields of the record are there, but the others were changed without them: the time was moved on, or taken and none stored.
   const saved = JSON.parse(readFileSync(h.state, 'utf8'))
   for (const nextAt of [utc('15'), undefined]) {
@@ -905,7 +922,7 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     gaps: [{}, [null], ...[{ kind: 1 }, { since: 'soon' }, { until: undefined }, { count: '1' }, { work: 1 }, { detail: 1 }].map(patch => [{ ...gap, ...patch }])],
     trouble: [{}, ...[{ kind: 1 }, { since: 'soon' }, { message: undefined }, { count: '1' }, { work: 1 }].map(patch => [{ ...trouble, ...patch }])],
     pending: [1, ...[{ firing: '0' }, { file: 1 }, { request: null }, { request: { project: 1 } }, { retry: 'no' }, { due: 'soon' }, { missedAt: 'soon' }].map(patch => ({ ...pending, ...patch }))],
-    last: [{ ...pending }, { ...admitted, retry: undefined }, { ...admitted, retryAsked: 'no' }],
+    last: [{ ...pending }, { ...admitted, retryAsked: 'no' }],
   }
   for (const [field, values] of Object.entries(wrong)) for (const value of values) {
     const contents = JSON.stringify({ next: 0, [field]: value })

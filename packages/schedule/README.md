@@ -36,9 +36,12 @@ A Schedule's `round` is written into its Task as digits; this Schedule also refu
 a file that holds `round` beside its own. Without a Schedule round, the Task's own round passes through.
 A Question or state file that does not parse is refused by its path, the kind of the fault and, where the
 parser names a place, its line and column. The parser's own message quotes the file, and every client reads the reason.
-A state file that parses is refused in the same way when it has no usable `next`, or when a field this Schedule reads has
-a wrong type, an entry's missing field and a time that does not parse included; the reason names the path and, for another
-field than `next`, the field. Of a kept request only `project` is checked here; admission checks the rest when it is sent.
+A state file that parses is refused in the same way when it has no usable `next`, when a field this Schedule reads has
+a wrong type, a time that does not parse included, or when an entry lacks a field it needs; the reason names the path and,
+for another field than `next`, the field. An entry of `cadences` needs `at` and `since`, one of `gaps` `kind`, `since` and
+`until`, one of `trouble` `kind`, `since` and `message`, `skipped` `since` and `count`, `pending` `firing`, `file` and
+`request`, and `last` those three and `work`. Every other field may be absent; a kept request without `retry` is no retry.
+Of a kept request only `project` is checked here; admission checks the rest when it is sent.
 A refused state file fires nothing for its own Schedule, holds back no other, and stays as it is.
 
 The running Host applies changes to the `schedule` row's config from
