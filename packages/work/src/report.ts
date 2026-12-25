@@ -5,6 +5,7 @@
  */
 import type { Result, WorkView } from '@system/api'
 import { providerOf } from './record.ts'
+import { unmetCriteria } from './task.ts'
 
 export type Report = Result<'work.report'>
 
@@ -51,7 +52,7 @@ export function failureClass(view: WorkView): Report['failures'][number]['class'
   const last = failed?.attempts.at(-1)
   if (last?.status === 'lost') return 'attempt-lost'
   if (failed?.kind === 'check') return view.check?.verdict === 'fail' ? 'check-failed' : 'check-no-verdict'
-  if (failed && last?.report?.criteria.some((criterion) => criterion.status !== 'met')) return 'criterion-not-met'
+  if (failed && last?.report && unmetCriteria(last.report.criteria).length) return 'criterion-not-met'
   if (failed) return 'other'
   if (view.steps.some((step) => step.state === 'pending' && step.kind === 'worker')) return 'no-worker'
   if (view.steps.every((step) => step.state === 'succeeded') && view.integration.state === 'pending') return 'branch-not-made'

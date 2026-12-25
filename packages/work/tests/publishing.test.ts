@@ -7,7 +7,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import { rendersMention, SUMMARY } from '../src/publish.ts'
-import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
+import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, registerWorker, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 900_000 }, async t => {
@@ -482,4 +482,34 @@ exec '${realGit}' "$@"
   }
   assert.equal(uncaught, 0, 'no EPIPE reaches the process')
   setGithub(s => { delete s.mode })
+})
+
+test('a criterion that the Worker leaves to the Check is decided by the Check, and is shown as that and never as met', { timeout: 300_000 }, async t => {
+  await gitHost(t)
+  const criteria = [report.criteria[0]!, { id: 'check-passes', status: 'check' as const, evidence: 'ran added.test.ts alone: 3 pass' }]
+  const task = (goal: string) => ({ ...taskObject(goal), acceptance: [...taskObject(goal).acceptance, { id: 'check-passes', requirement: 'The Check passes.' }] })
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria } })
+  const { work: left } = await submit({ task: task('Leave one to the Check.') })
+  const ended = await finished(left)
+  assert.equal(ended.status, 'succeeded', ended.reason)
+  const passed = await publication(left)
+  assert.equal(passed.publication!.attempts[0]!.outcome, 'opened', passed.publication!.reason)
+  assert.deepEqual(passed.steps[0]!.attempts[0]!.report!.criteria, criteria, 'work show has the status and the evidence of the Worker')
+  const body: string = github().prs.find((pr: any) => pr.number === passed.publication!.number).body
+  const shown = 'check (answered by the Check, not by the Worker; Verdict of the Check: pass)'
+  assert.ok(body.includes(`| \`add-file\` | met | Add the file. |\n| \`check-passes\` | ${shown} | The Check passes. |`), body)
+  assert.ok(body.includes(`\`check-passes\` — ${shown}\n\n\`\`\`\nran added.test.ts alone: 3 pass\n`), body)
+
+  t.after(registerWorker('reviewer/1', ['review.finding']))
+  behave.worker = async () => ({ status: 'succeeded', text: 'Read.' })
+  const review = await finished((await work.submit({ workflow: 'review', task: { title: 'Review it', reviews: passed.id } } as any)).work)
+  const { evidence } = seen.worker.findLast(request => request.work === review.id)!
+  assert.ok(evidence!.includes(`  - check-passes: ${shown}: ran added.test.ts alone: 3 pass`), evidence)
+
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria } })
+  behave.check = async request => ({ ...passing(request), exitCode: 1 })
+  const opened = github().prs.length
+  const failed = await finished((await submit({ task: task('Leave one to a Check that fails.') })).work)
+  assert.deepEqual([failed.status, failed.check?.verdict, failed.integration.state, failed.publication?.attempts], ['failed', 'fail', 'blocked', []])
+  assert.equal(github().prs.length, opened)
 })
