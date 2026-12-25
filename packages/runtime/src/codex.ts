@@ -13,7 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
 import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, keepInView, lastLine, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
-import { vendorFailure, vendorPhrase } from './vendor-text.ts'
+import { saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
 export const name = 'codex'
@@ -562,10 +562,11 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
   const ended = clip(`${config.command} ${exited ? status : 'completed no turn'}${stderr ? `: ${stderr.slice(-300)}` : ''}`)
   if (parsed.failure !== undefined) {
-    const kind = vendorFailure(parsed.failure, 'codex')
+    const blocked = saysBlocked(parsed.failure)
+    const kind = blocked ? 'signed-out' : vendorFailure(parsed.failure, 'codex')
     // Out of quota, signed out or overloaded is not about the Task: the controller may ask another Worker.
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
-    return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'codex', signInAct(account))}: ${parsed.failure}` : parsed.failure) }
+    return { ...kept, ...unavailable, ...(blocked ? { blocked } : {}), failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'codex', signInAct(account))}: ${parsed.failure}` : parsed.failure) }
   }
   // Once its session starts the CLI prints events, of which a cut leaves the end: only where it printed none was no model asked.
   const unforked = earlier && log === '' ? /thread\/fork failed.*/.exec(stderr)?.[0] : undefined

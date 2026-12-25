@@ -567,7 +567,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
    and gets its line in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. It
    [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
-   Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
+   Another Worker takes it when that Account is out of quota, signed out, paused with its provider, gone from the settings, resting for longer than
    a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
    stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved or the
    pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/README.md#repairs-and-publication-safety),

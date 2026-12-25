@@ -334,6 +334,7 @@ edit of another Account keeps them.
 | Mark | Believed | The Account is asked or tried again |
 | --- | --- | --- |
 | `signed-out` | Until its login changes (not seen for Claude Code on your own login), or its [rest](../work/README.md#how-long-an-account-rests) ends if that is sooner | By the first step routed to it after that. |
+| `paused` (the provider blocked another Account) | Until [the pause ends](../work/README.md#when-a-provider-blocks-an-account), also over a restart | By the first step routed to it after that. |
 | `resting` (an overloaded answer) | Until its rest ends | By the first step routed to it after that. |
 | `over` (out of quota) | 30 minutes, or until its window resets or its rest ends if that is sooner | By the first step routed to it after that. |
 | `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets, or its rest ends when the service gave no reset | By the first step routed to it after that. |
