@@ -5,8 +5,8 @@ related: [governance/documentation]
 # Operations
 
 Operator checklists for running, observing and recovering System. Apart from the
-setup guide, the guides to another machine, to other devices and to signing in, the analysis Check and the project notes,
-these describe the intended operating contract, not a shipped install.
+setup guide, the guides to another machine, to other devices, to signing in and to reopening Remote Control, the analysis
+Check and the project notes, these describe the intended operating contract, not a shipped install.
 Publish provider commands, service units and release-specific troubleshooting only
 when they are supported and tested.
 
@@ -16,6 +16,8 @@ when they are supported and tested.
   connection to another Linux machine or Mac, and take it back.
 - [Sign in an Account](sign-in-an-account.md): add an Account or sign one in again,
   step by step, for every kind of login.
+- [Reopen Remote Control](reopen-remote-control.md): move every project's
+  `claude remote-control` server to the installed Claude Code with one command.
 - [Use System through a client](work-and-clients.md): submit or reopen Work,
   follow evidence and hand off safely.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
