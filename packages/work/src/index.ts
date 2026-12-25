@@ -28,6 +28,7 @@ import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } f
 import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
+import { sharedText } from './shared.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
@@ -798,6 +799,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!artifact) throw new Error(`the output ${output} of step ${step} is missing from the Artifact store`)
         return { step, text: artifact.text }
       }))
+      const base = baseOf(work, move)
+      const shared = await sharedText(move.skills ?? [], base && { ...base, commit: move.kept ?? base.commit })
+      const told = [move.instructions?.trimEnd(), shared].filter(Boolean).join('\n\n')
       result = fitWorkerResult(await worker.run({
         work: id,
         attempt: move.attempt,
@@ -805,7 +809,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         instructions: reading ? taskInstructions(reading, workflows.review!.task) : taskInstructions(structured, work.admitted.workflow.task),
         task: reading ?? structured,
         ...(memory === undefined ? {} : { memory: memory.text }),
-        ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
+        ...(told === '' ? {} : { stepInstructions: told }),
         ...(move.produces === 'text' || !criteria.length ? {} : { criteria: criteria.map(({ id }) => id) }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(continues === undefined ? {} : { continues }),

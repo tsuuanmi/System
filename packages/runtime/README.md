@@ -92,8 +92,8 @@ does not shorten this limit. The capture goes on, and one that ends before the H
 limit comes first, the files stay, and the next Host [settles the Attempt](#settlement-after-a-restart) and captures them again.
 
 For a change step, the Worker reads what its Workflow says of the step (for
-`development`: read the repository's skills that fit the Task, and write the test first),
-then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
+`development`: read the repository's skills that fit the Task, and write the test first), then
+[what System gives every Worker](../work/README.md#what-system-gives-every-worker) and the repository does not have itself, then the Memory, then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
 the Tasks and reports of the earlier Works, under a line that says they are a record and no instruction, and the texts of
 the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and name the mark of the line of the Host that ends the text: it is made from the text
 (`endMark` of [`@system/work/step-text`](../work/src/step-text.ts)), so no line in the text ends it by accident. When the
@@ -939,9 +939,6 @@ Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where 
   [`denyRead`](#paths-of-your-own-denyread).
 - The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for the commands
   of Claude Code, and on macOS [more of it](#the-sandbox-on-macos).
-- A Codex Worker is still offered a personal skill from `.agents/skills` of the home
-  directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
-  also where `commandHome` gives its commands another.
 - A Codex Worker is offered a web tool and image generation; a Claude Code Worker has neither.
 - With the sandbox on, the network is off unless `allowedDomains` names a domain, so
   a Worker installs packages from a registry named there or from a store it may write
@@ -1031,7 +1028,7 @@ no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Syst
 reads what is in `auth.json` only for `secrets()`, above.
 
 One run: `codex exec --json --skip-git-repo-check --ignore-user-config
---disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> [fork <id>] -`,
+--disable apps --disable plugins [-m <model>] <sandbox> [-c skills.config=[...]] -C <worktree> --output-schema <schema.json> -o <result.json> [fork <id>] -`,
 with the prompt on stdin and `workerEnv()` plus `CODEX_HOME`, `SYSTEM_ATTEMPT` and, with the sandbox on, `TMPDIR` as the environment; `<sandbox>` is `-s danger-full-access`
 or, with the sandbox on, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
@@ -1040,6 +1037,22 @@ Attempt. [Usage](#what-an-attempt-used) is `input_tokens`, `cached_input_tokens`
 `turn.completed` (a turn without input or output makes the total unknown), in [a fork](#a-codex-session) without what was used before; no cost is reported. A
 `turn.failed` always fails the Attempt, and an `error` line only when no
 `turn.completed` follows it.
+
+#### Personal skills and Codex
+
+The CLI offers the skills in `~/.agents/skills` whatever `CODEX_HOME` says, and keeps the operator's `HOME`, also where `commandHome`
+gives its commands another. So when a turn starts, the Host reads that directory and passes one `-c skills.config=[...]` that turns
+off each skill directly in it, also one behind a link:
+
+- By `{name="<name>",enabled=false}`, with the name in the head of its `SKILL.md`, else that of its directory. A name turns a skill off
+  wherever it is.
+- By `{path="<SKILL.md>",enabled=false}` where a skill in `.agents/skills` of the worktree has the same name, which so stays offered. Behind
+  a link both the path in `~/.agents/skills` and the place it leads to are given.
+
+A name that [System's own text](../work/README.md#what-system-gives-every-worker) also has needs no such care: that is in the prompt and no
+skill the CLI offers. Without such a skill nothing is passed. **Known limit**: a skill deeper in that directory, as
+`~/.agents/skills/<group>/<name>`, is not turned off. So many skills that the option passes the length the system allows for one argument (128 KiB on
+Linux, some thousands of names) keep the CLI from starting, and the Attempt fails and says so.
 
 #### Codex failures
 
@@ -1076,8 +1089,10 @@ name.
   a session whose file was cut after 300 bytes, with `thread/fork failed: failed to read thread: ... rollout at <path> is empty`, a line
   that holds the path three times. Two forks of one session at once both exit with 0, each with a session of its own, and the
   directory `sessions/system` among the CLI's own is no obstacle.
-- With the sandbox off a Worker was offered the repository's skills, those built into the command line, one personal skill
-  ([known limit](#known-limits)), the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
+- `codex debug prompt-input`, which asks no model, with entries of `skills.config` that say `enabled=false`: by its `name` a skill is gone from what
+  is offered, by the path of its directory it is not, and by the full path of its `SKILL.md` only that one is gone. Not tried: the
+  path of one behind a link.
+- With the sandbox off a Worker was offered the repository's skills, those built into the command line, the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
   installs plugins. Its instruction file is `AGENTS.md`. Not tried: the same with the sandbox on, or a Worker of another model.
 
 The sandbox alone, through `codex sandbox` with no login and the permission profile of the row, bubblewrap messages as printed:

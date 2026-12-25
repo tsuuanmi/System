@@ -25,7 +25,7 @@ export interface WorkerRequest {
   task?: Task
   /** For a change step: the IDs of the Task's acceptance criteria, one of which each entry of the report names. Absent when it has none. */
   criteria?: string[]
-  /** What the Workflow says of this step, whatever the Task: how such a step is done. */
+  /** How this step is done, whatever the Task: what the Workflow says of it, then the common instructions and the skills of System that the repository does not have itself. */
   stepInstructions?: string
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */
   memory?: string

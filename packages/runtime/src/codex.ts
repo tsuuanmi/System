@@ -5,7 +5,8 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  */
 import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { lstat, mkdir, opendir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, opendir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { delimiter, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -200,8 +201,46 @@ function checkProgram(config: Settled, machine: Machine, logins: string[]): void
 /** What the operator does to sign the Account in again. */
 const signInAct = ({ home }: Signed) => `run CODEX_HOME=${home} codex login --device-auth`
 
+/** How much of a SKILL.md is read for its name, in bytes. */
+const HEAD_BYTES = 4096
+
+/** The skills in a directory: the file of each and the name its head gives, by which the CLI knows it, else that of its directory. What cannot be read is none. */
+async function skillsIn(directory: string): Promise<{ name: string; file: string }[]> {
+  const found: { name: string; file: string }[] = []
+  try {
+    for await (const entry of await opendir(directory)) {
+      const file = join(directory, entry.name, 'SKILL.md')
+      // Not a pipe either, whose opening waits for a writer.
+      if (!(await stat(file).catch(() => undefined))?.isFile()) continue
+      const handle = await open(file).catch(() => undefined)
+      const read = await handle?.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0).catch(() => undefined)
+      await handle?.close()
+      const head = /^---\r?\n([^]*?)\r?\n---/.exec(read?.buffer.toString('utf8', 0, read.bytesRead) ?? '')?.[1] ?? ''
+      const [, quoted, plain] = /^name:[ \t]*(?:(["'].*["'])|(.*?))[ \t\r]*$/m.exec(head) ?? []
+      found.push({ name: (quoted?.slice(1, -1) ?? plain) || entry.name, file })
+    }
+  } catch {
+    // The directory is not there, or it cannot be read.
+  }
+  return found
+}
+
+/**
+ * The option that turns off the personal skills of the operator, `~/.agents/skills`, which the CLI offers with any `CODEX_HOME`.
+ * By its name a skill is off wherever it is, so one whose name a skill of the repository has too is turned off by its file: by the
+ * path in the directory and, behind a link, also by the place that leads to.
+ */
+async function withoutPersonalSkills(worktree: string): Promise<string[]> {
+  const personal = await skillsIn(join(homedir(), '.agents', 'skills'))
+  if (personal.length === 0) return []
+  const kept = new Set((await skillsIn(join(worktree, '.agents', 'skills'))).map(({ name }) => name))
+  const off = await Promise.all(personal.map(async ({ name, file }) =>
+    kept.has(name) ? [...new Set([file, await realpath(file).catch(() => file)])].map((path) => `{path=${toml(path)},enabled=false}`) : [`{name=${toml(name)},enabled=false}`]))
+  return ['-c', `skills.config=[${off.flat().join(',')}]`]
+}
+
 /** The command line of one run: the prompt is on stdin (`-`), not here. */
-function argvFor(config: Settled, machine: Machine, model: string | undefined, worktree: string, schemaFile: string, resultFile: string, earlier: Earlier | undefined): string[] {
+function argvFor(config: Settled, machine: Machine, model: string | undefined, worktree: string, schemaFile: string, resultFile: string, earlier: Earlier | undefined, skills: string[]): string[] {
   return [
     config.command,
     'exec',
@@ -215,6 +254,7 @@ function argvFor(config: Settled, machine: Machine, model: string | undefined, w
     'plugins',
     ...(model ? ['-m', model] : []),
     ...sandboxArgs(config, machine),
+    ...skills,
     '-C',
     worktree,
     '--output-schema',
@@ -458,12 +498,13 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const temporary: Record<string, string> = {}
   // It is there when the turn is started once more.
   if (config.sandbox) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { recursive: true, mode: 0o700 })
+  const skills = await withoutPersonalSkills(worktree)
   // Not the time of day, which can be set back: a negative duration would cost the whole usage.
   const started = performance.now()
   const handle = (() => {
     try {
       return spawn(deps.subprocess, {
-        argv: argvFor(config, deps, model, worktree, schemaFile, resultFile, earlier),
+        argv: argvFor(config, deps, model, worktree, schemaFile, resultFile, earlier, skills),
         cwd: worktree,
         env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home, ...temporary },
         stdin: text,

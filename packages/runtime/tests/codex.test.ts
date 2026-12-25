@@ -1,5 +1,6 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -23,6 +24,10 @@ async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) 
   const home = join(scratch(t), 'login')
   mkdirSync(home)
   if (signedIn) writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
+  // A home without personal skills: the CLI is told of those of whoever runs the tests.
+  const HOME = process.env.HOME
+  t.after(() => void (process.env.HOME = HOME))
+  process.env.HOME = scratch(t)
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const accounts = [{ ref: 'codex/1', home, models: { economy: 'small', standard: 'mid' } }]
   const [worker] = codexWorkers({ command: fakeCodex, root, accounts, ...config }, { subprocess })
@@ -127,6 +132,48 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.equal(worker.login, home)
   assert.equal(env.SYSTEM_ATTEMPT, `${WORK}/a-1`)
   assert.equal(env.GIT_AUTHOR_NAME, 'System')
+})
+
+test('an Attempt turns off each personal skill of the operator, and one whose name the repository also uses by its own files alone', BOUND, async (t) => {
+  const { repo, run, seen } = await setup(t)
+  const person = (process.env.HOME = realpathSync(process.env.HOME!))
+  const off = () => overrides(seen().argv)
+  assert.equal((await run({ mode: 'noop' })).status, 'succeeded')
+  assert.deepEqual(off(), [], 'a home without personal skills')
+
+  const personal = join(person, '.agents', 'skills')
+  const skill = (directory: string, text: string) => {
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'SKILL.md'), text)
+    return join(directory, 'SKILL.md')
+  }
+  const named = (name: string) => `---\nname: ${name}\ndescription: For a test.\n---\nDo it.\n`
+  skill(join(personal, 'notes'), named('notes'))
+  skill(join(personal, 'folder'), named('"Other name"'))
+  skill(join(personal, 'odd "one"'), 'no head\n')
+  const linked = skill(join(person, 'elsewhere'), named('linked'))
+  symlinkSync(dirname(linked), join(personal, 'linked'))
+  const both = skill(join(person, 'kept', 'test'), named('test'))
+  symlinkSync(dirname(both), join(personal, 'test'))
+  // None of these is a skill, and none may stop the Attempt.
+  symlinkSync(join(person, 'nowhere'), join(personal, 'broken'))
+  mkdirSync(join(personal, 'empty', 'SKILL.md'), { recursive: true })
+  mkdirSync(join(personal, 'pipe'))
+  execFileSync('mkfifo', [join(personal, 'pipe', 'SKILL.md')])
+  writeFileSync(join(personal, 'file'), '')
+  skill(join(repo, '.agents', 'skills', 'tests'), named('test'))
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'a skill')
+
+  assert.equal((await run({ mode: 'noop' })).status, 'succeeded')
+  const [value, ...more] = off()
+  assert.deepEqual(more, [], 'one override: a second would take the place of the first')
+  const entries = [...(value ?? '').matchAll(/\{(name|path)=("(?:[^"\\]|\\.)*"),enabled=false\}/g)]
+  assert.equal(value, `skills.config=[${entries.map(([entry]) => entry).join(',')}]`)
+  assert.deepEqual(entries.map(([, key, text]) => `${key} ${JSON.parse(text!)}`).sort(), [
+    'name Other name', 'name linked', 'name notes', 'name odd "one"',
+    `path ${join(personal, 'test', 'SKILL.md')}`, `path ${both}`,
+  ].sort())
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {

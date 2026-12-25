@@ -32,6 +32,7 @@ export const ALSO: Record<string, string[]> = {
   'packages/website/tests/contract.test.ts': [HOST],
   'packages/schedule/bin/faults.ts': [HOST, 'packages/host/tests/fixtures/schedule-settings.ts', 'packages/runtime/tests/fixtures/fake-claude.mjs'],
   'packages/work/src/workflows.ts': ['packages/work/workflows/'],
+  'packages/work/src/shared.ts': ['.agents/shared/', '.agents/skills/'],
   'packages/host/tests/work.test.ts': ['packages/verification/bin/check-machine.ts'],
 }
 /** These read the whole repository. */
