@@ -1,7 +1,7 @@
 /** The next-move decision at the points a Host could have stopped: states the controller tests cannot reach without killing it. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fold, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { fold, laterEvent, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, storedReport, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
 import { failureClass } from '../src/report.ts'
 
@@ -245,6 +245,17 @@ test('the store reads an unknown field and a limit of the Check that the setting
   const stored = (event: object) => storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, later: 1 }, { ...observed, later: 1, ...event }] }).success
   assert.equal(stored({}), true)
   for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)
+})
+
+test('a criterion left to the Check is stored as one that is blocked, with a field a release that does not know the status passes over', () => {
+  const criteria = [{ id: 'a', status: 'met' as const, evidence: 'a.ts:1' }, { id: 'b', status: 'check' as const, evidence: 'ran b alone' }, { id: 'c', status: 'blocked' as const, evidence: 'no network' }]
+  const report = { status: 'done' as const, reason: 'done', criteria }
+  const stored = storedReport(report)
+  assert.deepEqual(stored.criteria, [criteria[0], { ...criteria[1], status: 'blocked', answeredBy: 'check' }, criteria[2]])
+  assert.equal(laterEvent.safeParse({ ...observed, report }).success, false, 'the status itself is never written')
+  const record = work(dispatched('implement'), { ...observed, report: stored } as Later)
+  assert.equal(recordSchema.safeParse(record).success, true)
+  assert.deepEqual(fold(record).view.steps[0]!.attempts[0]!.report, report)
 })
 
 test('prose Workflows refuse mixed steps and reads that are not unique earlier texts', () => {

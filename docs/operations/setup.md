@@ -109,8 +109,8 @@ with one entry for each row the
    ```
 
    A change Worker [reports each acceptance criterion](../../packages/work/README.md#the-task-and-criterion-report)
-   as `met`, `unmet` or `blocked`, with evidence, and `work show` includes the report.
-   Any criterion not met blocks the step before a candidate or Check.
+   as `met`, `unmet`, `blocked` or `check` (left to the Check), with evidence, and `work show` includes the report.
+   Any criterion `unmet` or `blocked` blocks the step before a candidate or Check.
 
    Both routes offer the same operations and neither asks for a confirmation.
    Submit once and keep the Work ID; `work show` reopens the Work from any

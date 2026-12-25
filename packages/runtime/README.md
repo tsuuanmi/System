@@ -33,7 +33,7 @@ The [settlement](#settlement-after-a-restart) of an earlier Attempt does not loo
 The result is, in this order: **cancelled** (the request's signal), **failed by the
 time limit**, **failed by the turn** (its reason), **succeeded**. A change step
 that ends normally with a valid final result is captured and pinned even when
-the Worker reports `blocked` or a criterion not met. So is one that is cut off:
+the Worker reports `blocked` or a criterion `unmet` or `blocked`. So is one that is cut off:
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
 one whose files equal the base returns the base as its change, as a success does.
@@ -92,12 +92,13 @@ Host holds no review of that commit, the prompt says so. With reviews or without
 session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. A test that fails without the change too, or only because
-of the sandbox, makes no criterion unmet: the Worker names it in `reason`, with what it printed and how it knows. This is a
+of the sandbox, makes no criterion unmet: the Worker names it in `reason`, with what it printed and how it knows. A criterion
+that names such a test, or asks that the Check passes, it reports as [`check`](../work/README.md#the-task-and-criterion-report). This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
 Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. The prompt also says that a nested
 repository or a file the Worker cannot read, when it is not ignored, [fails the Attempt](#what-a-capture-takes). It ends with a
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
-Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
+Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`, `check`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
 with its output; files are named by their paths in the repository, so evidence
 still names them after the working directory is removed. Both adapters ask their
@@ -105,9 +106,9 @@ CLI for a schema without `$schema`, for change and text steps. The schema of a c
 `criteria` takes only their IDs (`enum`) and, for Claude Code, exactly as many entries as there are criteria
 (`minItems`, `maxItems`: not given to Codex, for which nothing yet shows that they are taken), unless the IDs would
 make it longer than 100 KiB. The Runtime checks
-the final result's shape, fails a change with any criterion not met, and returns
+the final result's shape, fails a change with any criterion `unmet` or `blocked`, and returns
 the report even when the Worker ends blocked. The controller matches criterion
-IDs against the pinned Task and blocks a step with any criterion not met; it checks presence and IDs, never the truth of
+IDs against the pinned Task and blocks a step with any such criterion; it checks presence and IDs, never the truth of
 evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.

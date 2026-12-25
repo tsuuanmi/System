@@ -8,7 +8,7 @@ import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { loginPaths } from '../src/index.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, changeSchema, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, LEFT_TO_CHECK, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -70,6 +70,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
   assert.match(prompt, /^This Attempt is stopped at \d{4}-\d\d-\d\d \d\d:\d\d UTC, 45 minutes after it started, /m, 'the Worker is told when the time limit of the row stops it')
+  assert.match(prompt, LEFT_TO_CHECK)
   assert.ok(!prompt.includes('c0ffee'), 'the CLI keeps no session, so the Worker is told of none')
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   assert.deepEqual([overrides(argv), env.TMPDIR], [[], undefined], 'the options of the sandbox do nothing while it is off')
@@ -133,6 +134,9 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
     assert.ok(result.change, 'a final result keeps the change')
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
   }
+  const left = [{ id: 'finish-edit', status: 'check', evidence: 'ran the test alone' }]
+  const toCheck = await run({ mode: 'edit', criteria: left })
+  assert.deepEqual([toCheck.status, toCheck.report?.criteria], ['succeeded', left], 'what is left to the Check does not end the step')
   // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
   const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])

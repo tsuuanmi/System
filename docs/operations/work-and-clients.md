@@ -36,7 +36,7 @@ ID, not a transcript or the previous operator's credentials.
 ## Write a Task
 
 A Task is met when its Worker reports every acceptance criterion `met` with
-evidence. The fields of a Task are in
+evidence, or `check` for one that the Check then answers with a pass. The fields of a Task are in
 [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-task); these
 rules make one that can be met. A development Task may also give `branch`, for
 example `branch: feat/workflow-uses-workflow`, to name its purpose in branch and
@@ -61,7 +61,10 @@ the Task with what they said.
   long the whole Check takes, a run against the real git host or a real agent CLI. The Coordinator proves a
   merge and a deployment after the merge; a review checks the others. A Worker that cannot show a criterion
   reports it `blocked`, and the Work
-  fails although the work may be done.
+  fails although the work may be done. Only for what the Check itself runs (the pass of the Check, or a test that
+  fails without the change too, or only because of the Worker's sandbox) it reports
+  [`check`](../../packages/work/README.md#the-task-and-criterion-report): the Work goes on, and the Check
+  answers the criterion, not the Worker.
 - **A criterion about behaviour names its entry point, the action and the
   observed result.** The entry point is what a user calls: a command, an MCP tool
   or a Host operation, not an internal function. The criterion says what is done
@@ -433,8 +436,8 @@ recorded as above is asked again.
 
 ## Read a failed Worker's change
 
-An Attempt of a change step that did not succeed can leave a kept commit: one that ended `blocked` or with a criterion not
-met, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
+An Attempt of a change step that did not succeed can leave a kept commit: one that ended `blocked` or with a criterion `unmet`
+or `blocked`, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
 unavailable Worker, the time limit or a stop of the Host. Which ones keep nothing is in the
 [Runtime's README](../../packages/runtime/README.md#the-attempt). The kept commit is never the Work's
 candidate: no Check, branch or pull request follows from it. After an unavailable Worker or a stop of the Host another Worker
