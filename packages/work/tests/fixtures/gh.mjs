@@ -56,7 +56,8 @@ const select = value => Object.fromEntries(flag('--json').split(',').map(key => 
 // What `view` and `list` give of a pull request.
 const shown = pr => {
   // Asked of git only when wanted: a list can hold many.
-  const current = flag('--json').includes('headRefOid') ? head(pr.headRefName) : undefined
+  // `frozen`: as the real one, a pull request that is not open keeps the head it ended at, wherever its branch goes.
+  const current = flag('--json').includes('headRefOid') && !(state.frozen && pr.state !== 'OPEN') ? head(pr.headRefName) : undefined
   const changed = flag('--json').includes('files') && pr.files === undefined ? spawnSync('git', ['--git-dir', state.remote, 'diff', '--name-only', `${pr.baseRefName}...${pr.headRefName}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(path => ({ path })) : pr.files
   // As the real one: at most 100 files of each, and how many there are.
   return select({ statusCheckRollup: [], ...pr, files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: current?.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })

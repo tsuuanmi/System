@@ -7,7 +7,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import { rendersMention } from '../src/publish.ts'
-import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
+import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, nextSerial, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 900_000 }, async t => {
@@ -287,7 +287,7 @@ exec '${realGit}' "$@"
   writeFileSync(hook, '#!/bin/sh\necho unexpected-push >&2\nexit 1\n', { mode: 0o755 })
   const creates = github().calls.filter((c: any) => c.args[1] === 'create').length
   const again = await work.publish(view.id)
-  assert.deepEqual({ ...again.publication!.attempts.at(-1), at: '' }, { at: '', outcome: 'found', number: 1, url: github().prs[0].url })
+  assert.deepEqual({ ...again.publication!.attempts.at(-1), at: '' }, { at: '', outcome: 'found', commit: view.candidate!.commit, number: 1, url: github().prs[0].url })
   assert.equal(github().calls.filter((c: any) => c.args[1] === 'create').length, creates)
   rmSync(hook)
   for (const [state, expected] of [['OPEN', 'open'], ['CLOSED', 'closed'], ['MERGED', 'merged']] as const) {
@@ -300,7 +300,7 @@ exec '${realGit}' "$@"
     }
     assert.equal((await work.inspect(view.id))!.publication?.state, expected)
     if (state !== 'OPEN') {
-      assert.match((await work.publish(view.id)).publication!.attempts.at(-1)!.reason!, /closed|merged/)
+      assert.equal((await work.publish(view.id)).publication!.attempts.at(-1)!.outcome, 'found', 'it holds the commit')
       assert.equal(github().prs.length, 2)
     }
   }
@@ -487,4 +487,94 @@ exec '${realGit}' "$@"
   }
   assert.equal(uncaught, 0, 'no EPIPE reaches the process')
   setGithub(s => { delete s.mode })
+})
+
+test('a try made again records the commit an earlier try pushed where git finds it there, and refuses it where git does not', { timeout: 300_000 }, async t => {
+  const remote = await gitHost(t)
+  const ref = (id: string) => `refs/heads/system/${id}`
+  const pull = (id: string) => github().prs.find((pr: any) => pr.headRefName === `system/${id}`)
+  const editPull = (id: string, over: object) => setGithub(s => { Object.assign(s.prs.find((pr: any) => pr.headRefName === `system/${id}`), over) })
+  /** One try made while the git host fails in this way. */
+  const broken = async (mode: string, submitted: Promise<{ work: string }>) => {
+    setGithub(s => { s.mode = mode })
+    const { work: id } = await submitted
+    assert.equal((await finished(id)).status, 'succeeded')
+    await until(() => !!work.show(id)!.publication?.attempts.length && !work.facts().works.find(({ view }) => view.id === id)!.publishing)
+    setGithub(s => { delete s.mode })
+    const view = work.show(id)!
+    assert.deepEqual([view.publication!.attempts[0]!.outcome, view.publication!.attempts[0]!.commit], ['failed', view.candidate!.commit], mode)
+    return view
+  }
+  const repair = (of: string) => work.submit({ workflow: 'development', repository: repo, task: { ...taskObject(`Repair ${nextSerial()}.`), repairs: of } })
+  const opened = async () => (await publication((await submit()).work)).id
+  // Each case asks for this Worker: the hook of the Host sets the usual one again before each.
+  const each = (name: string, run: () => Promise<void>) => t.test(name, () => { behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) }); return run() })
+  /** A commit on top that only the remote has. */
+  const onTop = async (parent: string) => (await git(remote, ['commit-tree', `${parent}^{tree}`, '-p', parent, '-m', 'by a person'])).trim()
+  const again = async (id: string) => {
+    const { outcome, commit, reason } = (await work.publish(id)).publication!.attempts.at(-1)!
+    return { outcome, commit, reason }
+  }
+  const there = (id: string, outcome = 'found') => ({ outcome, commit: work.show(id)!.candidate!.commit, reason: undefined })
+  const comments = (of: string, id: string) => pull(of).comments.filter((one: any) => one.body.startsWith(`System Host: Work ${id}\n`)).length
+  /** The pull request ends at a head, and its branch is deleted: the remote keeps the head under the number. */
+  const end = async (of: string, state: string, head: string) => {
+    editPull(of, { state, headRefOid: head })
+    await git(remote, ['update-ref', `refs/pull/${pull(of).number}/head`, head])
+    await git(remote, ['update-ref', '-d', ref(of)])
+  }
+
+  await each('a repair, after another repair landed on it', async () => {
+    const of = await opened()
+    const { id } = await broken('fail-render', repair(of))
+    const later = await publication((await repair(of)).work)
+    assert.equal(later.publication!.attempts[0]!.outcome, 'found')
+    assert.deepEqual([await again(id), comments(of, id)], [there(id), 1], 'the comment that was missing is posted')
+    assert.deepEqual([await again(id), comments(of, id)], [there(id), 1], 'and once only')
+    assert.equal(await resolve(remote, ref(of)), later.candidate!.commit, 'the branch stays where it is')
+  })
+  for (const state of ['MERGED', 'CLOSED']) await each(`a repair, after its pull request is ${state.toLowerCase()} and the branch deleted`, async () => {
+    const of = await opened()
+    const { id, candidate } = await broken('fail-render', repair(of))
+    await end(of, state, await onTop(candidate!.commit))
+    assert.deepEqual([await again(id), comments(of, id)], [there(id), 0], 'nothing is posted on it')
+  })
+  await each('a first publication: its pull request is merged, or was never opened and the branch went on', async () => {
+    const lost = await broken('lost-create', submit())
+    await git(remote, ['update-ref', ref(lost.id), await onTop(lost.candidate!.commit)])
+    assert.deepEqual(await again(lost.id), there(lost.id), 'open')
+    await end(lost.id, 'MERGED', (await resolve(remote, ref(lost.id)))!)
+    assert.deepEqual(await again(lost.id), there(lost.id), 'merged')
+    const unopened = await broken('fail-create', submit())
+    const tip = await onTop(unopened.candidate!.commit)
+    await git(remote, ['update-ref', ref(unopened.id), tip])
+    assert.deepEqual(await again(unopened.id), there(unopened.id, 'opened'))
+    assert.equal(await resolve(remote, ref(unopened.id)), tip)
+  })
+  await each('a commit that is not there is refused, and so is a branch that cannot be read', async () => {
+    const of = await opened()
+    const { id, candidate } = await broken('fail-render', repair(of))
+    const { commit } = candidate!
+    // Somebody took the commit out of the branch and went on from the one before it.
+    const other = await onTop(work.show(of)!.candidate!.commit)
+    await git(remote, ['update-ref', ref(of), other])
+    const absent = { outcome: 'failed', commit: undefined }
+    assert.deepEqual(await again(id), { ...absent, reason: `the pull request branch moved; a new repair is needed (it is at ${other}, which does not hold the commit ${commit} that an earlier try pushed)` })
+    const executable = join(home, 'bin', 'git')
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+    writeFileSync(executable, `#!/bin/sh\ncase " $* " in *' ls-remote '*|*' fetch '*) echo 'fatal: no route to the remote' >&2; exit 128;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+    try {
+      const { reason, ...seen } = await again(id)
+      assert.deepEqual(seen, absent)
+      assert.match(reason!, new RegExp(`^whether the branch system/${of} holds the commit ${commit} that an earlier try pushed could not be read: .*no route to the remote`))
+    } finally { rmSync(executable) }
+    // The commit came to the branch after the merge: the branch holds it and the pull request does not.
+    await end(of, 'MERGED', other)
+    await git(remote, ['update-ref', ref(of), commit])
+    setGithub(s => { s.frozen = true })
+    try {
+      assert.deepEqual(await again(id), { ...absent, reason: `pull request ${pull(of).url} is merged; it will not be replaced (it is at ${other}, which does not hold the commit ${commit} that an earlier try pushed)` })
+    } finally { setGithub(s => { delete s.frozen }) }
+    assert.equal(comments(of, id), 0)
+  })
 })

@@ -198,15 +198,28 @@ calls share one try. Before pushing or creating, the Host lists all states of th
 recorded at integration (the original Work's branch for a repair). It reuses one
 open pull request to the recorded base,
 reports closed or merged ones without replacing them, and stops on multiple matches
-or another base. This cannot prevent another actor opening a pull request for the
+or another base. A try after one that recorded a pushed commit [looks for that commit first](#a-commit-already-pushed). This cannot prevent another actor opening a pull request for the
 same branch concurrently. It never forces, merges, deletes a remote branch, or
 edits or closes a pull request.
 
-Each try records opened, found or its failure reason, any commit pushed, and the
+Each try records opened, found or its failure reason, any commit it pushed or found in place, and the
 pull request number and URL. `work show` reads current state from GitHub; on failure
 it says unknown and why. No live state is stored. `git` and `gh` use the Host's
 environment and operator login, with an explicit GitHub repository derived from
 the named remote's URL. Missing or signed-out `gh` fails a try, not Host startup.
+
+### A commit already pushed
+
+A try can fail after its push, as when the comment is refused; it is recorded as `failed` with the `commit`. The next
+`work.publish` asks git whether that commit is still there: in the branch as the remote has it now or, once the pull request is
+merged or closed, in the head it ended at, which the remote keeps as `refs/pull/<number>/head` when the branch is deleted.
+
+- **It is there**, also under later commits: nothing is pushed. On an open pull request a missing repair comment is posted, and a
+  pull request that was never opened is opened; on a merged or closed one nothing is posted. The try is `found` (or
+  `opened`) with the commit, and the Work no longer counts as not published.
+- **It is not there**: the record alone proves nothing. The try goes on as a first one, and where that is refused the reason also
+  names the head that was seen and the commit it lacks.
+- **It cannot be read**: the try is `failed` and says so, and nothing is pushed or posted.
 
 ### Branch names
 
@@ -273,7 +286,8 @@ the Slot for it, before an earlier Work. The record and the Attempts say who wro
 **The look before it starts.** Just before each Attempt of a repair's Worker the Host asks the git host once for the state of the pull
 request and the remote once for the head of its branch, with 10 seconds for both. When the pull request is not open, or
 that head is not the one the repair was admitted for, the Work ends as `failed` with the reason a publication gives, and no Worker or
-Check runs: submit a new repair if the pull request is still open. An answer that does not come does not stop the repair. A
+Check runs: submit a new repair if the pull request is still open. An answer that does not come does not stop the repair. A stop of
+the Host ends the look at once, as it ends the look for [the branch](#branch-names) of any other Work: no Worker starts, no failure is recorded, and the next Host looks again. A
 move that comes later, as from another repair that has still to push, is found by the push.
 
 **A place kept.** While a `review` has not ended, the login that changed its pull request last keeps its last place: only a

@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { git } from '@system/git'
 import { type WorkRecord } from '../src/record.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
-import { home, repo, ctx, work, seen, change, start, wakeLane, taskObject, report, nextSerial, submit, finished, refused, until, setGithub, publication, gitHost } from './support/work-host.ts'
+import { home, repo, ctx, work, seen, behave, change, start, wakeLane, taskObject, report, nextSerial, submit, finished, refused, until, setGithub, publication, gitHost } from './support/work-host.ts'
 
 test('a repair waits for the Account that wrote the change, which keeps a place for it, takes a freed place first, and carries the record of its pull request', { timeout: 900_000 }, async t => {
   await gitHost(t)
@@ -406,4 +406,40 @@ exec ${realGit} "$@"
   assert.deepEqual(by(far), ['writer/1', 'other/1'], 'back after more than an hour')
   ends = undefined
   clock.mock.restore()
+})
+
+test('a stop ends the look before a Worker starts at once, and the Work goes on at the next start', { timeout: 120_000 }, async t => {
+  await gitHost(t)
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+  const of = (await publication((await submit()).work)).id
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const [hung, asked] = [join(home, 'hung'), join(home, 'hung', 'asked')]
+  const path = process.env.PATH
+  t.after(() => rmSync(hung, { recursive: true, force: true }))
+  // Of a repair the git host and the remote are asked, of any other Work whether its own branch is there.
+  for (const [submitted, calls] of [
+    [() => work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair.'), repairs: of } }), 2],
+    [submit, 1],
+  ] as const) {
+    mkdirSync(hung)
+    const hang = (command: string, on: string, real: string) => writeFileSync(join(hung, command), `#!/bin/sh\ncase "$*" in ${on}) echo asked >>'${asked}'; exec sleep 15;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+    hang('git', `*' ls-remote '*|*'rev-parse --verify --quiet refs/heads/system/'*`, realGit)
+    hang('gh', `*'--json url,state'`, join(home, 'bin', 'gh'))
+    process.env.PATH = `${hung}:${path}`
+    let id: string
+    try {
+      id = (await submitted()).work
+      await until(() => existsSync(asked) && readFileSync(asked, 'utf8').split('\n').length > calls)
+      const from = Date.now()
+      await work.stop()
+      assert.ok(Date.now() - from < 5_000, `the stop took ${Date.now() - from} ms`)
+    } finally { process.env.PATH = path }
+    const left = work.show(id)!
+    assert.deepEqual([left.status, left.reason, left.steps[0]!.attempts.length], ['running', undefined, 0], 'no Worker starts and no failure is recorded')
+    rmSync(hung, { recursive: true })
+    await ctx.fiber.dispose()
+    await start(undefined, [], true)
+    const carried = await publication(id)
+    assert.deepEqual([carried.status, carried.steps[0]!.attempts.length], ['succeeded', 1], carried.reason)
+  }
 })

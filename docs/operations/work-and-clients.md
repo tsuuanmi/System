@@ -515,6 +515,9 @@ that one quotes verbatim is replaced, a paraphrase is not caught.
    `system work publish --work <id>` (MCP: `work_publish`). No timer retries it.
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
+   When an earlier try had pushed the commit and it is still in the branch or the merged pull request, the try
+   records it as `found`, also after later repairs: nothing is to be repaired again. Otherwise the reason names
+   [what was seen](../../packages/work/README.md#a-commit-already-pushed).
    It retries a review's and a research round's comment too, and never publishes a
    replay, or a `development` Work admitted without a destination.
 3. Review on the pull request with a comment review. The first line of a comment

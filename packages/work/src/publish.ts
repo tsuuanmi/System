@@ -21,10 +21,10 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
 
-/** With `limitMs`, a `gh` that has not answered by then is killed and the error says so. */
-export async function ghRun(args: string[], input?: string, limitMs?: number): Promise<string> {
+/** With `limitMs`, a `gh` that has not answered by then is killed and the error says so. Once `signal` is aborted, the call is killed and fails. */
+export async function ghRun(args: string[], input?: string, limitMs?: number, signal?: AbortSignal): Promise<string> {
   try {
-    const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: limitMs ?? 20_000, killSignal: limitMs === undefined ? 'SIGTERM' : 'SIGKILL', maxBuffer: 4 * 1024 * 1024 })
+    const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: limitMs ?? 20_000, killSignal: limitMs === undefined ? 'SIGTERM' : 'SIGKILL', maxBuffer: 4 * 1024 * 1024, ...(signal === undefined ? {} : { signal }) })
     // A `gh` that exits before it reads closes the pipe: the write then fails with EPIPE, and the exit status is the answer.
     call.child.stdin?.on('error', () => {})
     if (input !== undefined) call.child.stdin?.end(input)
@@ -43,16 +43,16 @@ function remoteGit(repository: string, args: string[], options: GitOptions = {})
 }
 
 /**
- * The commit `branch` has on the remote now. It is fetched into a ref only this call knows, which is deleted again:
+ * The commit `branch` has on the remote now, or the one of the ref `from`. It is fetched into a ref only this call knows, which is deleted again:
  * FETCH_HEAD is one file of the checkout that every fetch there writes, so it may name what another process fetched.
  * An empty `--refmap` keeps the remote-tracking branches where they are.
  */
-export async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
+export async function fetchBranch(repository: string, remote: string, branch: string, from = `refs/heads/${branch}`): Promise<string> {
   const ref = `refs/system/fetch/${randomUUID()}`
   try {
-    await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, `refs/heads/${branch}:${ref}`])
+    await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, `${from}:${ref}`])
     const commit = await resolve(repository, ref)
-    if (!commit) throw new Error(`the branch ${branch} has no commit on ${remote}`)
+    if (!commit) throw new Error(`${from} has no commit on ${remote}`)
     return commit
   } finally {
     await git(repository, ['update-ref', '-d', ref]).catch(() => undefined)
@@ -71,16 +71,36 @@ const LOOK_MS = 10_000
 /**
  * Why the commit of a repair could not be published any more, for the reason `publishCandidate` would give: its pull
  * request is not open, or its branch is no longer at the head the repair starts from. The git host and the remote are asked
- * once each, at the same time, and one that does not answer says nothing. Undefined when neither gives a reason.
+ * once each, at the same time, and one that does not answer, or that `signal` stops, says nothing. Undefined when neither
+ * gives a reason.
  */
-export async function repairOutdated(repository: string, remote: string, { branch, number, repository: target }: { branch: string; number: number; repository: string }, head: string): Promise<string | undefined> {
+export async function repairOutdated(repository: string, remote: string, { branch, number, repository: target }: { branch: string; number: number; repository: string }, head: string, signal: AbortSignal): Promise<string | undefined> {
   const [pr, tip] = await Promise.all([
-    ghRun(['pr', 'view', String(number), '--repo', target, '--json', 'url,state'], undefined, LOOK_MS).then(answer => prSchema.pick({ url: true, state: true }).parse(JSON.parse(answer))).catch(() => undefined),
-    remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${branch}`], { timeoutMs: LOOK_MS }).then(answer => answer.split('\t')[0]).catch(() => undefined),
+    ghRun(['pr', 'view', String(number), '--repo', target, '--json', 'url,state'], undefined, LOOK_MS, signal).then(answer => prSchema.pick({ url: true, state: true }).parse(JSON.parse(answer))).catch(() => undefined),
+    remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${branch}`], { timeoutMs: LOOK_MS, signal }).then(answer => answer.split('\t')[0]).catch(() => undefined),
   ])
   if (pr && pr.state !== 'OPEN') return notReplaced(pr)
   // A branch that is gone has no line. The pull request says what became of it.
   return tip && tip !== head ? branchMoved : undefined
+}
+
+/**
+ * Whether a commit is where a publication put it, asked of git, and the `tip` that was looked at: the head of the branch
+ * now or, of a pull request that is no longer open, the head it ended at, which the remote keeps when the branch is deleted.
+ * A branch that is gone has no tip. Fails when the remote or git gives no answer.
+ */
+async function held(repository: string, remote: string, branch: string, pr: PullRequest | undefined, commit: string): Promise<{ tip?: string; there: boolean }> {
+  const ended = pr && pr.state !== 'OPEN' ? pr : undefined
+  let tip = ended ? ended.headRefOid : (await remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${branch}`])).split('\t')[0]
+  if (!tip) return { there: false }
+  if (!await resolve(repository, tip)) tip = await fetchBranch(repository, remote, branch, ended && `refs/pull/${ended.number}/head`)
+  try {
+    await git(repository, ['merge-base', '--is-ancestor', commit, tip])
+    return { tip, there: true }
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1) return { tip, there: false }
+    throw error
+  }
 }
 
 /** The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is branched or pinned. */
@@ -663,34 +683,50 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
   }
 }
 
+/**
+ * One try to publish the candidate of a Work. Where an earlier try recorded that it pushed the candidate, git is asked first
+ * whether it is still there: then nothing is pushed, whatever landed on top or became of the pull request. The record alone
+ * proves nothing, so a commit that is not there is published, or refused, as in a first try.
+ */
 export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
   const { view, admitted } = work
   const destination = admitted.destination!
   const branch = admitted.repair?.branch ?? view.integration.branch!
+  const { commit } = view.candidate!
   let pushed: string | undefined
   let pr: PullRequest | undefined
   try {
     pr = await findPullRequest(repository, branch, destination.base)
+    let seen = ''
+    if (view.publication?.attempts.some(attempt => attempt.commit === commit) && (!admitted.repair || pr?.number === admitted.repair.number)) {
+      const { tip, there } = await held(admitted.repository!, destination.remote, branch, pr, commit).catch((error: unknown) => {
+        throw new Error(`whether the ${pr && pr.state !== 'OPEN' ? `${pr.state.toLowerCase()} pull request ${pr.url}` : `branch ${branch}`} holds the commit ${commit} that an earlier try pushed could not be read: ${message(error)}`)
+      })
+      if (there) pushed = commit
+      else if (tip) seen = ` (it is at ${tip}, which does not hold the commit ${commit} that an earlier try pushed)`
+    }
+    // Nothing is sent to a pull request that is not open, so nothing has to be looked through.
+    if (pushed && pr && pr.state !== 'OPEN') return { outcome: 'found', commit, number: pr.number, url: pr.url }
     await inspectCandidate(work, guard)
     guard(title, 'the title')
     guard(body(false), "the Task or Worker's statement")
     guard(body(true), "the Task or Worker's statement")
-    if (pr && pr.state !== 'OPEN') throw new Error(notReplaced(pr))
-    if (!admitted.repair && pr) return { outcome: 'found', number: pr.number, url: pr.url }
+    if (pr && pr.state !== 'OPEN') throw new Error(`${notReplaced(pr)}${seen}`)
+    const found = { outcome: 'found' as const, ...(pushed ? { commit: pushed } : {}) }
+    if (!admitted.repair && pr) return { ...found, number: pr.number, url: pr.url }
     const marker = `System Host: Work ${view.id}\n`
     if (admitted.repair) {
       if (!pr || pr.number !== admitted.repair.number) throw new Error('the repair has no matching open pull request')
       const current = await readPullRequest(repository, pr.number, true)
       if (current.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
-      if (current.comments?.some(comment => comment.body.startsWith(marker))) return { outcome: 'found', number: pr.number, url: pr.url }
+      if (current.comments?.some(comment => comment.body.startsWith(marker))) return { ...found, number: pr.number, url: pr.url }
     }
-    try {
-      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
+    if (!pushed) try {
+      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${commit}:refs/heads/${branch}`])
     } catch (error) {
-      if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error(branchMoved)
-      throw error
+      throw new Error(`${admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr) ? branchMoved : message(error)}${seen}`)
     }
-    pushed = view.candidate!.commit
+    pushed = commit
     const posting = await chosen(repository, body(false), () => body(true))
     if (admitted.repair) {
       await withBody(posting, file => gh(['comment', String(pr!.number), '--repo', repository, '--body-file', file]))

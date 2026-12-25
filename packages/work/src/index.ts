@@ -848,10 +848,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * refused, which accepts a branch at the candidate: a Host that died before recording the integration leaves that.
    * A repair is not looked at: this would look up its own `system/<work id>`, not the branch of its pull request.
    */
-  const branchThere = async (work: WorkState): Promise<string | undefined> => {
+  const branchThere = async (work: WorkState, signal?: AbortSignal): Promise<string | undefined> => {
     if (work.view.integration.state !== 'pending' || work.admitted.repair) return undefined
     const branch = await ownBranch(work)
-    const commit = await resolve(work.admitted.base!.repository, `refs/heads/${branch}`)
+    // As `resolve` asks, which takes no signal: git ends with 1 when there is no such branch.
+    const commit = await git(work.admitted.base!.repository, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], {}, signal === undefined ? {} : { signal }).then(answer => answer.trim(), (error: unknown) => {
+      if (error instanceof GitError && error.exitCode === 1) return undefined
+      throw error
+    })
     return commit === undefined ? undefined : `the branch ${branch} already exists at ${commit}, and the record of this Host does not say how it was made, as after a backup is restored: read the result on that branch, or send the Task again under another key`
   }
 
@@ -1081,7 +1085,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             .map(one => one.worker)
           if (worker) {
             const { repair, destination, base } = work.admitted
-            const unstartable = repair ? await repairOutdated(base!.repository, destination!.remote, repair, base!.commit) : await branchThere(work)
+            const unstartable = repair ? await repairOutdated(base!.repository, destination!.remote, repair, base!.commit, stopping.signal) : await branchThere(work, stopping.signal)
             // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
             if (holding || staged) continue
             if (workers !== before) return true
