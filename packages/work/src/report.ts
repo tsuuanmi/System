@@ -28,7 +28,7 @@ export interface ReportInput {
 export const opensPullRequest = (view: WorkView) => view.publication?.number !== undefined && view.repairs === undefined && view.reviews === undefined && !(view.publication.destination !== undefined && view.base === undefined)
 
 /** The repairs a Work made of its own change, asked for by its own reviews; `withRounds` names their steps. */
-const repairsInside = (view: WorkView): number => view.steps.filter((step) => /^repair-\d+$/.test(step.id) && step.attempts.length > 0).length
+const repairsInside = (view: WorkView): number => view.steps.filter((step) => /^repair-\d+$/.test(step.id) && step.attempts.some((attempt) => attempt.unavailable === undefined)).length
 
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
 
@@ -57,7 +57,17 @@ export function failureClass(view: WorkView): Report['failures'][number]['class'
   if (failed?.kind === 'check') return view.check?.verdict === 'fail' ? 'check-failed' : 'check-no-verdict'
   if (failed && last?.report && unmetCriteria(last.report.criteria).length) return 'criterion-not-met'
   if (failed) return 'other'
-  if (view.steps.some((step) => step.state === 'pending' && step.kind === 'worker')) return 'no-worker'
+  const next = view.steps.findIndex((step) => step.state === 'pending' && step.kind === 'worker')
+  const before = view.steps.slice(0, Math.max(next, 0))
+  if (before.some((step) => step.kind === 'check')) {
+    // The next step waits until the result before it is on the pull request.
+    const owner = before.findLast((step) => step.kind === 'worker')!
+    const last = view.publication?.attempts.findLast((one) => one.step === owner.id)
+    if (!last) return 'branch-not-made'
+    // A repair that nobody was asked for ended with its pull request, closed or moved.
+    if (last.outcome === 'failed' || (before.at(-1) === owner && !view.steps[next]!.attempts.length)) return 'other'
+  }
+  if (next !== -1) return 'no-worker'
   if (view.steps.every((step) => step.state === 'succeeded') && view.integration.state === 'pending') return 'branch-not-made'
   return 'other'
 }

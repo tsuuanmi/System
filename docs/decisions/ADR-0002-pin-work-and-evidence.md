@@ -17,7 +17,7 @@ An Attempt or conversation can end while its Work continues. Durable identity al
 
 Give Work a durable identity and Attempts separate identities. A one-step Task needs no graph. When a Workflow exists, validate its capabilities, inputs, dependency cycles, outputs and authority before admission, and pin the resolved spec and criteria. Edits affect new Work, not admitted Work.
 
-A Workflow is a YAML file of worker, check and pool steps, checked against the schema a Work pins; the Work pins the definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter. The file format is in [Workflows](../../packages/work/README.md#workflows).
+A Workflow is a YAML file of worker, check, pool and review steps, checked against the schema a Work pins; the Work pins the definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter. The file format is in [Workflows](../../packages/work/README.md#workflows).
 
 A pool step is expanded at admission into lanes, whose steps and count the Work pins. `min` counts reports, not providers: a lane that fails drops out, and the pool goes on while `min` reports can still come, from any providers. Different providers are preferred, not required, and regular Accounts come before stand-bys. The routing rules are in [Lanes](../../packages/work/README.md#lanes).
 

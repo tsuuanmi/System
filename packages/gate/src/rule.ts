@@ -79,7 +79,7 @@ const PARTS: [string, string, string[]][] = [
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
-  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postChange', 'publishStep', 'publish', 'service']],
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],

@@ -150,7 +150,7 @@ the operator afterwards, with the link. The conditions are:
   [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
   the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
-  Work carried by an Account that wrote none of the change. Lines below are those added
+  Work, or the review inside a `development` Work, carried by an Account that wrote none of the change. Lines below are those added
   or deleted outside tests and documents:
   - More than 200 lines need two whole readings in all, by two such Accounts, and one of
     the reviews reads the exact head. A whole reading of an earlier head counts while at

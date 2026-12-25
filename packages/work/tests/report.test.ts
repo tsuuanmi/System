@@ -38,7 +38,7 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
     view('Q', { workflow: { id: 'research', version: 4 }, publication: { destination: { remote: 'origin', base: 'dev' }, owner: 'Q', attempts: [], number: 9, url: 'https://github.com/o/r/pull/9', repository: 'o/r' }, steps: [worker({ worker: 'muse-website/1', usage: usage(70) }), { ...worker({ worker: 'citations/quote', usage: usage(9) }), id: 'quote' }], integration: { state: 'none' } }),
     // D and E: merged after repairs inside the Work; a Coordinator had to ask for one more of E.
     opened('D', 4, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), check('succeeded'), ...['repair-1', 'repair-2'].map(id => ({ ...worker(), id }))] }),
-    opened('E', 5, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), check('succeeded'), { ...worker(), id: 'repair-1' }, { ...worker(), id: 'repair-2', state: 'pending', attempts: [] }] }),
+    opened('E', 5, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), check('succeeded'), { ...worker(), id: 'repair-1' }, { ...worker({ status: 'failed', unavailable: 'quota' }, 'pending'), id: 'repair-2' }] }),
     view('E1', { repairs: 'E', steps: [worker()] }),
     view('P', { workflow: { id: 'brainstorm', version: 1 }, status: 'running', steps: [worker({ usage: usage(60) })], integration: { state: 'none' } }),
   ]
@@ -52,10 +52,10 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
   const result = report({ views, pullRequests: states })
   assert.deepEqual(result.works, { total: 11, byWorkflow: { development: 8, review: 1, research: 1, brainstorm: 1 }, byStatus: { succeeded: 10, failed: 0, running: 1 } })
   assert.deepEqual(result.pullRequests, { recorded: 5, open: 1, merged: 4, closed: 0, mergedWithoutRepair: 1, mergedRepairedInside: 1, repairWorks: 6, repairsPerPullRequest: 6 / 5, unknown: [] })
-  assert.deepEqual(result.acceptedOutcomes, { count: 4, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 12, attemptsWithoutUsage: 7, attemptsWithoutCost: 1 })
+  assert.deepEqual(result.acceptedOutcomes, { count: 4, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 13, attemptsWithoutUsage: 8, attemptsWithoutCost: 1 })
   assert.deepEqual(result.timeToMerge, { count: 4, medianMs: 3.5 * 3600_000, longestMs: 10 * 3600_000 })
   const took = (workflow: string, works: number, attempts: number, n: number, without = 0) => ({ workflow, works, attempts, inputTokens: n, outputTokens: 2 * n, costUsd: n / 10, durationMs: 1000 * n, attemptsWithoutUsage: without, attemptsWithoutCost: without })
-  assert.deepEqual(result.workflows, [took('brainstorm', 1, 1, 60), { ...took('development', 8, 13, 1 + 2 + 3 + 4 + 100, 1), attemptsWithoutUsage: 7 }, took('research', 1, 1, 70), took('review', 1, 1, 50)], 'failed Attempts and repairs are in the sums, and the step the Host did itself is not')
+  assert.deepEqual(result.workflows, [took('brainstorm', 1, 1, 60), { ...took('development', 8, 14, 1 + 2 + 3 + 4 + 100, 1), attemptsWithoutUsage: 8 }, took('research', 1, 1, 70), took('review', 1, 1, 50)], 'failed Attempts and repairs are in the sums, and the step the Host did itself is not')
 })
 
 test('a pull request the git host could not give is listed with the reason and is in no count of a state', () => {
@@ -159,6 +159,13 @@ test('criteria are counted over the first Works, from the last report each gave'
 test('a failed Work falls in the class its record shows, whatever its reason says', () => {
   const failed = (id: string, over: Partial<WorkView>) => view(id, { status: 'failed', reason: `reason of ${id}`, integration: { state: 'pending' }, ...over })
   const unmet = { status: 'done' as const, reason: '', criteria: [{ id: 'a', status: 'unmet' as const, evidence: 'e' }] }
+  const reads = (state: Step['state'], id = 'review'): Step => ({ ...worker({}, state), id, ...(state === 'pending' ? { attempts: [] } : {}) })
+  const repaired = [reads('succeeded'), { ...worker(), id: 'repair-1' }, { ...check('succeeded'), id: 'check-1' }, reads('pending', 'review-1')]
+  /** `tried` is the last try to publish: its step and how it ended. */
+  const inside = (id: string, tried?: [step: string, outcome: 'opened' | 'failed'], after: Step[] = [reads('pending')]) => failed(id, {
+    steps: [worker(), check('succeeded'), ...after], integration: { state: after.length > 1 ? 'done' : 'pending' },
+    publication: { attempts: tried ? [{ at: '2026-12-01T00:00:00.000Z', step: tried[0], outcome: tried[1] }] : [] },
+  })
   const views = [
     failed('criterion', { steps: [worker({ report: unmet }, 'failed')] }),
     failed('check-fail', { steps: [worker(), check('failed')], check: verdict('fail'), integration: { state: 'blocked' } }),
@@ -170,6 +177,13 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     failed('not-captured', { steps: [worker({ report: met('met', 'check'), reason: 'could not capture the change' }, 'failed')] }),
     failed('crash', { steps: [worker({ reason: 'the Worker could not be run: boom' }, 'failed')] }),
     failed('crash-too', { steps: [worker({ reason: 'the Worker could not be run: boom' }, 'failed')], reason: 'the Worker could not be run: boom' }),
+    // Works that review their own change: a step that waits is no want of a Worker while the result before it is not on the pull request.
+    inside('review-waits', ['implement', 'opened']),
+    inside('no-branch', undefined),
+    inside('not-published', ['implement', 'failed']),
+    inside('no-branch-again', ['review', 'opened'], repaired),
+    inside('closed', ['review', 'opened'], [reads('succeeded'), { ...worker({}, 'pending'), id: 'repair-1', attempts: [] }]),
+    inside('writer-away', ['review', 'opened'], [reads('succeeded'), { ...worker({ unavailable: 'quota' }, 'pending'), id: 'repair-1' }]),
     view('fine'),
   ]
   assert.deepEqual(report({ views, pullRequests: none }).failures, [
@@ -177,11 +191,13 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     { class: 'check-failed', works: ['check-fail'] },
     { class: 'check-no-verdict', works: ['check-none'] },
     { class: 'attempt-lost', works: ['lost', 'lost-check'] },
-    { class: 'no-worker', works: ['no-worker'] },
-    { class: 'branch-not-made', works: ['branch'] },
+    { class: 'no-worker', works: ['no-worker', 'review-waits', 'writer-away'] },
+    { class: 'branch-not-made', works: ['branch', 'no-branch', 'no-branch-again'] },
     { class: 'other', works: ['not-captured'], reason: 'reason of not-captured' },
     { class: 'other', works: ['crash'], reason: 'reason of crash' },
     { class: 'other', works: ['crash-too'], reason: 'the Worker could not be run: boom' },
+    { class: 'other', works: ['not-published'], reason: 'reason of not-published' },
+    { class: 'other', works: ['closed'], reason: 'reason of closed' },
   ])
 })
 

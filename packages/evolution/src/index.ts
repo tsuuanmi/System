@@ -89,8 +89,8 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   const turning = new Set<string>()
   /** Until when a run is left alone while its steps are as they were seen, and why it waits. In memory: a new Host looks at once. */
   const pauses = new Map<string, Seen & { until: number; reason?: string | undefined }>()
-  /** The final texts of the Works of open runs, and what makes a part of each fit to publish. They never change. */
-  const texts = new Map<string, { text: string; clean: (text: string) => string }>()
+  /** The final texts of the Works of open runs, and what makes a part of a check fit to publish. They never change. */
+  const texts = new Map<string, { text: string; clean?: (text: string) => string }>()
 
   const stepsOf = (run: Run): Steps => KINDS.flatMap((kind) => {
     const found: Steps = []
@@ -100,16 +100,16 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
 
   /** The next move from these steps, which are not read again: one that ends while a text is read here has its text only at the next turn. */
   async function moveOf(run: Run, steps: Steps): Promise<Move> {
-    for (const { view } of steps) {
+    for (const { step, view } of steps) {
       const { id, status } = view
       const answer = answeredIn(view)
-      if (status === 'succeeded' && answer !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(answer))?.text ?? '', clean: once(await work.redaction(id)) })
+      if (status === 'succeeded' && answer !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(answer))?.text ?? '', ...(step.startsWith('check') ? { clean: once(await work.redaction(id)) } : {}) })
     }
     const proposal = run.proposedBy === undefined ? undefined : work.show(run.proposedBy)
     return next(run, (step) => {
       const view = steps.find((one) => one.step === step)?.view
       return view && stepOf(view, texts.get(view.id)?.text)
-    }, (id, text) => texts.get(id)!.clean(text), proposal && providerOfWork(proposal))
+    }, (id, text) => texts.get(id)!.clean!(text), proposal && providerOfWork(proposal))
   }
 
   async function end(run: Run, state: 'merged' | 'closed' | 'stopped', reason: string): Promise<void> {
@@ -157,16 +157,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     if (!project?.pullRequest) return pause(run, seen, `the Project ${run.project} is no workspace with a pull request destination`)
     const { path, pullRequest } = project
     const open = async () => openPulls(await destinationRepository(path, pullRequest), pullRequest.base)
-    const newest = () => fetchBranch(path, pullRequest.remote, pullRequest.base)
     if (move.kind === 'judge') {
-      // From where the branch left the base branch as it is now: what a join brought in is no change of the run.
-      const from = (await git(path, ['merge-base', move.made, await newest()])).trim()
-      if (!await within(run, seen, await changesOf((...args) => git(path, args), from, move.made), open, change?.publication?.number)) return
+      if (!await within(run, seen, await changesOf((...args) => git(path, args), change!.base!.commit, move.made), open, change!.publication?.number)) return
       await table.put(run.id, { ...run, judged: move.made })
       return pause(run, { mark: seen.mark, move: { kind: 'ready' } })
     }
     if (move.expected && !await within(run, seen, move.expected.map(unchanged), open)) return
-    await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, repository: path, ref: await newest() })
+    await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, repository: path, ref: await fetchBranch(path, pullRequest.remote, pullRequest.base) })
   }
 
   function tick(): void {

@@ -150,16 +150,18 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
   const found: Review[] = []
   // A commit can name a Work of another Host.
   const held = new Set(rows.map(({ id }) => id))
-  for (const { id, status, steps, publication } of await shown(worksIn(messages).filter(id => held.has(id)))) {
+  for (const { id, status, steps, candidate, publication } of await shown(worksIn(messages).filter(id => held.has(id)))) {
     const tries = (publication?.attempts ?? []).filter(({ step }) => step !== undefined)
     if (!tries.length || publication!.url?.toLowerCase() !== url.toLowerCase()) continue
     // A Work that reviews its own change pins the step of version 8 of the Workflow `review` or of a later one.
     const review = { reviewed: id, version: TELLS }
     if (status === 'running') found.push({ ...review, work: `of Work ${id}`, head: '', running: true })
     for (const { id: step, attempts } of steps) {
-      const attempt = attempts.findLast(({ status }) => status === 'succeeded')
+      // Also one that failed for want of its last line. Only the Attempt of a review has an output.
+      const attempt = attempts.findLast(({ output }) => output !== undefined)
       // Also of a try that failed: what a review names is heard whether or not the comment on the pull request names it.
-      const commit = tries.findLast(one => one.step === step && one.commit !== undefined)?.commit
+      // One that was not published read the commit the Work is at.
+      const commit = tries.findLast(one => one.step === step && one.commit !== undefined)?.commit ?? candidate?.commit
       if (commit === undefined || attempt?.output === undefined) continue
       found.push({ ...review, work: `Attempt ${attempt.id}`, head: commit, running: false, evidence: evidenceOf(await textOf(attempt.output)), ...(attempt.worker === undefined ? {} : { account: attempt.worker }) })
     }
@@ -168,13 +170,14 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
 }
 
 /**
- * The Accounts that may have written a part of these commits: those of every Attempt of the Works that made them. The Host
- * gives no change both of an Attempt that left nothing and of one whose record names none, and the second is a writer.
+ * The Accounts that may have written a part of these commits: those of every Attempt of the Works that made them, but for a
+ * step right after a Check, which reads the change. The Host gives no change both of an Attempt that left nothing and of
+ * one whose record names none, and the second is a writer.
  */
 async function writersOf(messages: string): Promise<string[]> {
   const ids = new Set([...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].map(([, work]) => work!))
   const works = await Promise.all([...ids].map(work => askHost('work.show', { work })))
-  return works.flatMap(({ steps }) => steps.flatMap(step => step.attempts).flatMap(({ worker }) => worker ?? []))
+  return works.flatMap(({ steps }) => steps.filter((_, at) => steps[at - 1]?.kind !== 'check').flatMap(step => step.attempts).flatMap(({ worker }) => worker ?? []))
 }
 
 /**

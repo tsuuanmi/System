@@ -93,7 +93,7 @@ test('a run that waits, is ready or has a step running reads, parses and redacts
   const { asked } = seen
   await seconds(1)
   assert.equal(seen.asked, asked + 1, 'after five minutes the git host is asked again')
-  assert.deepEqual([seen.reads, seen.redactions], [2, 2])
+  assert.deepEqual([seen.reads, seen.redactions], [2, 1])
   assert.ok(seen.cleaned.some((text) => text.endsWith(' Keep b.')))
   assert.deepEqual(seen.cleaned.filter((text, at) => seen.cleaned.indexOf(text) !== at), [], 'these were redacted more than once')
 })

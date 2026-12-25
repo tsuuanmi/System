@@ -165,7 +165,6 @@ export const branch = (id: string) => resolve(repo, `refs/heads/system/${id}`)
 export const head = () => resolve(repo, 'HEAD')
 
 
-/** Wait for observable controller progress; the stand-ins stay open until explicitly released. The deadline is only the backstop against a hang. */
 /** What `look` gives once it gives something, for as long as named: a rule that is gone fails an assertion then, within the time of its test. */
 export async function soon<T>(look: () => T, seconds = 60): Promise<T> {
   for (let waited = 0; waited < seconds * 100; waited++) {
@@ -176,6 +175,7 @@ export async function soon<T>(look: () => T, seconds = 60): Promise<T> {
   return look()
 }
 
+/** Wait for observable controller progress; the stand-ins stay open until explicitly released. The deadline is only the backstop against a hang. */
 export async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 120_000
   while (!(await predicate()) && Date.now() < deadline) await new Promise<void>(done => setTimeout(done, 5))

@@ -308,13 +308,12 @@ export function fold(stored: WorkRecord): WorkState {
       }
       case 'observed': {
         const { step, attempt } = find(event.step, event.attempt)
-        // A development step that leaves the base as it was has produced nothing to check or integrate.
-        // A repair may leave the commit it was given, and says why in its report.
+        // A step that leaves the commit it was given has produced nothing to check or integrate. Of a repair the report says why.
         const from = view.candidate ?? first.base
         const same = from !== undefined && event.change?.commit === from.commit
-        const unchanged = same && view.candidate === undefined && step.kind === 'worker' && event.status === 'succeeded'
+        const unchanged = same && step.kind === 'worker' && event.status === 'succeeded'
         attempt.status = unchanged ? 'failed' : event.status
-        const reason = unchanged ? 'the Worker finished without changing anything' : event.reason
+        const reason = !unchanged ? event.reason : view.candidate ? 'the writer changed nothing for the open findings, so whoever submitted the Work decides' : 'the Worker finished without changing anything'
         if (reason !== undefined) attempt.reason = reason
         // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for
         // another Worker or, outside a pool, once more for one that was out of quota or overloaded, when it is back.
@@ -327,11 +326,7 @@ export function fold(stored: WorkRecord): WorkState {
         // A review that gave no fixed line is asked for once more, of another Account.
         const unread = rounds !== undefined && text && attempt.status === 'failed' && step.attempts.filter(gaveNoReview).length === 1
         step.state = attempt.status === 'succeeded' ? 'succeeded' : open || unread || (attempt.status === 'cancelled' && opensAfterStop(step)) ? 'pending' : 'failed'
-        if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) {
-          if (!same) view.candidate = event.change
-          // The Check has passed on this very commit.
-          else if (view.check?.verdict === 'pass' && view.check.subject === event.change.commit) steps[steps.indexOf(step) + 1]!.state = 'succeeded'
-        }
+        if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         if (rounds && text && attempt.status === 'succeeded') {
           rounds.read = { step: step.id, commit: view.candidate!.commit, ...(findings ?? { important: 1 }) }
           if (rounds.read.important > 0) reached = Math.min(steps.length, steps.indexOf(step) + 4)

@@ -521,7 +521,7 @@ that one quotes verbatim is replaced, a paraphrase is not caught.
 
 A `development` Work does not end there. The Host gives its pull request to a reviewer whose Account wrote none of it, names the
 review in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) there, and gives an important finding back to the writer, whose repair is checked, pushed and reviewed again, at most
-twice. The Work succeeds when the Check passed and a review of that exact commit names no important finding; else it ends
+twice. A writer who holds every finding wrong changes nothing: the Work then ends `failed`, its report has the answer, and you decide. The Work succeeds when the Check passed and a review of that exact commit names no important finding; else it ends
 `failed`, keeps its candidate, branch and pull request, and its reason says how many important findings are open and links the comment. The texts of its reviews are the outputs of its review steps in `work show`.
 A pull request that is closed or merged when the Host publishes a review ends the Work before a repair starts, and a clean end says so when the pull request has another head by then
 ([the steps](../../packages/work/README.md#review-and-repairs-inside-a-work)). Some Account other than the writer's must offer

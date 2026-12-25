@@ -13,8 +13,9 @@ import { change, ctx, finished, gitHost, github, listPage, read, refused, repo, 
 /** A review with its last line, and its important findings before that. */
 const verdictOf = (important: number) => `${Array.from({ length: important }, (_, n) => `**Important ${n + 1}: line ${n + 3} is wrong**\nIt shows in added.txt.\n`).join('\n')}\nMinor: a name.\n\nShort findings:\n${Array.from({ length: important }, (_, n) => `- important: added.txt:${n + 3}: line ${n + 3} is wrong\n`).join('')}- minor: added.txt:1: a name\nMerge evidence: important=${important}; tests-weakened=0; always-asked=none`
 
-/** What the Workers answer for one Work: its reviews in turn, clean once none is left; its repairs in turn; the step that runs until the Host stops. */
+/** What the Workers answer for one Work: its change, its reviews in turn, clean once none is left; its repairs in turn; the step that runs until the Host stops. */
 interface Plan {
+  first?: (request: WorkerRequest) => Promise<WorkerResult>
   reviews?: (string | Partial<WorkerResult> | ((request: WorkerRequest) => Promise<string>))[]
   repairs?: ((request: WorkerRequest) => Promise<WorkerResult>)[]
   held?: string | undefined
@@ -45,7 +46,7 @@ async function rounds(t: TestContext) {
         const next = typeof planned === 'function' ? await planned(request) : planned
         return typeof next === 'string' ? { status: 'succeeded', text: `Read by ${ref}.\n${next}`, model: 'm' } : { status: 'failed', reason: 'no answer', ...next }
       }
-      const own = request.step === 'implement' ? undefined : plan.repairs?.shift()
+      const own = request.step === 'implement' ? plan.first : plan.repairs?.shift()
       return own ? own(request) : { status: 'succeeded', change: await change(request.base!, `${request.step}.txt`), report: { ...report, reason: `did ${request.step}` } }
     },
   })
@@ -90,15 +91,15 @@ test('a development Work ends with a clean review, is repaired by its writer, en
   register('reader/3', { capabilities: ['review.finding'], concurrency: 3 })
   const clean = await send({ reviews: [`${verdictOf(0)}\nand more`] })
   const repaired = await send({ reviews: [verdictOf(1)] })
-  // The second repair shows the finding wrong and changes nothing: the next review decides, and the same commit is not checked again.
   let early: unknown
   const limit = await send({
     reviews: [verdictOf(1), verdictOf(2), verdictOf(2)],
     repairs: [async request => ({ status: 'succeeded', change: await change(request.base!, 'one.txt'), report }), async request => {
       early = await submit({ ref: undefined, task: { ...taskObject('Repair it.'), repairs: request.work } }).catch((error: unknown) => error)
-      return { status: 'succeeded', change: request.base!, report }
+      return { status: 'succeeded', change: await change(request.base!, 'two.txt'), report }
     }],
   })
+  const disputed = await send({ reviews: [verdictOf(1)], repairs: [async request => ({ status: 'succeeded', change: request.base!, report: { ...report, reason: 'The finding is wrong.' } })] })
   const unreadable = await send({ reviews: [{ reason: 'out of time' }, 'No line.'] })
 
   await t.test('clean, with a minor finding and after a review without the fixed line: one pull request, one comment and no repair', async () => {
@@ -142,15 +143,22 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     const view = await finished(limit)
     assert.equal(view.status, 'failed')
     assert.ok(view.reason!.endsWith(`2 important findings are open on pull request #${view.publication!.number}, in the review of ${view.candidate!.commit.slice(0, 12)}; the comment on it is ${pr(view).comments[0].url}`), view.reason)
-    assert.deepEqual(steps(view).slice(6).map(([id, state, by]) => [id, state, by!.length]), [['repair-2', 'succeeded', 1], ['check-2', 'succeeded', 0], ['review-2', 'succeeded', 1]])
+    assert.deepEqual(steps(view).slice(6).map(([id, state, by]) => [id, state, by!.length]), [['repair-2', 'succeeded', 1], ['check-2', 'succeeded', 1], ['review-2', 'succeeded', 1]])
     assert.deepEqual([told(view).state, told(view).parts.length], ['Not clean', 5])
     assert.deepEqual([pr(view).state, await remoteHead(view), view.integration.state], ['OPEN', view.candidate!.commit, 'done'])
     assert.ok(refused(/^repairs: Work \S+ still runs.*wait for its end/)(early), String(early))
     const { work: later } = await submit({ ref: undefined, task: { ...taskObject('Repair it.'), repairs: limit } })
     assert.deepEqual((await finished(later)).steps.map(({ id }) => id), ['implement', 'check'], 'its review is asked for apart')
     const { reviews } = requests(later, 'implement')[0]!.record!
-    assert.deepEqual([4, 5].map(at => reviews.includes(`Review Attempt ${limit}.review-${at - 3}.1 by `)), [true, true], 'the repair of an ended Work is given the reviews that Work had of its head')
-    assert.ok(!reviews.includes(`${limit}.review.1`), 'and none of an earlier head')
+    assert.deepEqual(['review', 'review-1', 'review-2'].map(step => reviews.includes(`Review Attempt ${limit}.${step}.1 by `)), [false, false, true], 'the repair of an ended Work is given the review that Work had of its head, and none of an earlier one')
+  })
+
+  await t.test('disputed: a repair that changes nothing ends the Work failed, with its report kept, the finding still open and no other review', async () => {
+    const view = await finished(disputed)
+    assert.equal(view.status, 'failed')
+    assert.equal(view.reason, `step repair-1 failed: the writer changed nothing for the open findings, so whoever submitted the Work decides; 1 important finding is open on pull request #${view.publication!.number}, in the review of ${view.candidate!.commit.slice(0, 12)}; the comment on it is ${pr(view).comments[0].url}`)
+    assert.deepEqual([view.steps[3]!.attempts.length, view.steps[3]!.attempts[0]!.report!.reason, requests(disputed, 'review-1').length], [1, 'The finding is wrong.', 0])
+    assert.deepEqual([told(view).state, told(view).parts.length, pr(view).state, await remoteHead(view)], ['Not clean', 1, 'OPEN', view.candidate!.commit])
   })
 
   await t.test('unreadable: two reviews that give nothing to act on end the Work, and nothing is posted', async () => {
@@ -225,6 +233,12 @@ test('a Host stopped in the review and in the repair goes on with the same Works
     assert.equal(github().prs.filter((one: any) => one.headRefName === view.integration.branch).length, 1)
   }
   assert.equal((await finished(later)).status, 'succeeded')
+
+  // No repair follows the last review, so no place is kept while it runs: three other Works have all three.
+  const last = await send({ reviews: [verdictOf(1), verdictOf(1)], held: 'review-2' })
+  assert.ok(await soon(() => requests(last, 'review-2').length > 0), work.show(last)!.reason)
+  const others = [await send({ held: 'implement' }), await send({ held: 'implement' }), await send({ held: 'implement' })]
+  assert.ok(await soon(() => others.every(id => requests(id, 'implement').length > 0), 30), JSON.stringify(others.map(id => work.show(id)!.waiting)))
 })
 
 test('a reader that gave no review is not asked again, and nobody who wrote any of the change reviews it', { timeout: 300_000 }, async t => {
@@ -301,6 +315,22 @@ test('a pull request that is closed, merged, moved or may not be written to ends
     assert.deepEqual([view.status, requests(cut, 'repair-1').length], ['failed', 1])
     assert.match(view.reason!, /is closed; it will not be replaced.*; 1 important finding is open/)
   })
+})
+
+test('a result whose branch cannot be made ends its Work with what is open, and is not published by hand', { timeout: 300_000 }, async t => {
+  const { send } = await rounds(t)
+  const taken = (branch: string, file: string) => async (request: WorkerRequest): Promise<WorkerResult> => {
+    await git(repo, ['branch', branch.replace('ID', request.work), request.base!.commit])
+    return { status: 'succeeded', change: await change(request.base!, file), report }
+  }
+  const [first, repair] = [await send({ first: taken('system/ID', 'taken.txt') }), await send({ reviews: [verdictOf(1)], repairs: [taken('system/ID-repair-1', 'again.txt')] })]
+  const views = [await finished(first), await finished(repair)] as const
+  assert.deepEqual(views.map(({ status, integration }) => [status, integration.state]), [['failed', 'pending'], ['failed', 'done']])
+  assert.match(views[1].reason!, /could not carry out the integrate move: .*; 1 important finding is open on pull request/)
+  const remote = () => git(github().remote, ['for-each-ref'])
+  const [refs, pulls] = [await remote(), github().prs.length]
+  for (const id of [first, repair]) await assert.rejects(async () => work.publish(id), refused(/no finished candidate that passed its Check/))
+  assert.deepEqual([await remote(), github().prs.length], [refs, pulls])
 })
 
 test('a branch that is moved while its pull request is opened leaves a Work that names the pull request, and a review of it is admitted', { timeout: 300_000 }, async t => {

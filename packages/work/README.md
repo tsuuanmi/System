@@ -184,7 +184,7 @@ is outside the wait; a Work that [goes on through its review](#review-and-repair
    is stored in the first event and shown by `work.show` as `replay`.
 2. **Worker step.** A Worker is chosen ([Routing](#routing)) and gets the pinned base. The tests it runs
    before it reports are its [Preflight](../runtime/README.md#the-attempt), not the Host's Verdict. Its change is accepted only as
-   exactly one commit on the base, present in the repository. An unchanged worktree is a failed step.
+   exactly one commit on the base, or on the candidate for a [repair inside a Work](#review-and-repairs-inside-a-work), present in the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
    A failure or a time-out is a `fail` Verdict, except [while the Host stops](#slots-ownership-and-restart).
 4. **Integration.** Only after a `pass` on that exact commit: the branch
@@ -291,7 +291,7 @@ that head is not the one the repair starts from, the Work ends as `failed` with 
 Check runs: submit a new repair if the pull request is still open. An answer that does not come does not stop the repair. A
 move that comes later, as from another repair that has still to push, is found by the push.
 
-**A place kept.** While a `review` has not ended, and from the integration of a `development` Work's first candidate to the end of its [last review](#review-and-repairs-inside-a-work), the login that changed its pull request last keeps its last place: only a
+**A place kept.** While a `review` has not ended, and from when a `development` Work that [reviews its change](#review-and-repairs-inside-a-work) has its pull request until its last repair succeeded, the login that changed its pull request last keeps its last place: only a
 repair of a pull request which that login changed last takes it. Every other step sees the login as busy, and `waiting` says
 `<login> runs 2 of 3 Attempts, and keeps its last place for a repair of pull request #7`. It is one place for a login,
 however many reviews there are. A login with a limit of 1 keeps none, so every login has a place that any step may take, and
@@ -549,7 +549,7 @@ A success, a pass and an Attempt that ended [`unavailable`](#routing) are record
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
 and what the Work waits for. A Worker step goes to another capable Worker: the one that
-was stopped is not asked again for that step. A step of a program, `citations/*` or `engineering/*`, has no other Worker
+was stopped is not asked again for that step, but in a review or a repair [inside a Work](#review-and-repairs-inside-a-work), where it can be. A step of a program, `citations/*` or `engineering/*`, has no other Worker
 and goes to the same one, of which a stop says nothing. The request says `stoppedBefore`; only `engineering/faults` reads it, and
 [can refuse](../verification/README.md#engineering-workers) to run again. A new Attempt has its own
 worktree and [starts from](#the-task-and-criterion-report) the latest change an earlier Attempt of the step
@@ -656,7 +656,7 @@ of a Work pins that definition as JSON. A changed file reaches only later admiss
 a stored Work keeps its steps and instructions.
 
 Refusals name the file and reason: an unknown field or step kind, duplicate YAML key,
-wrong filename, duplicate step IDs or invalid reads. Only worker, check and pool steps
+wrong filename, duplicate step IDs or invalid reads. Only worker, check, pool and review steps
 are allowed. A step ID may hold a dot, as the research lanes' IDs do.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
@@ -678,9 +678,11 @@ lists the steps of a repair once a review asked for it. As for any step, the sub
 3. The Host reads the last line of that text (`evidenceOf` in `@system/api/evidence`, which the [`gate`](../gate/README.md) uses too).
    `important=0` ends the Work as `succeeded`, with minor findings too.
 4. With an important finding the writer repairs it. The step [waits for the writer's Account](#repairs-and-publication-safety),
-   for which a place is kept from the integration of the first candidate to the end of the last review, and goes on in its session, given the
-   line `say` and the text of the review. A Worker without that session is given the [record](#repairs-and-publication-safety) as well, which the Host makes when the step starts. A Worker that shows a finding
-   wrong may change nothing: its report stays in the record, no Check runs again on the same commit, and the next review decides.
+   for which [a place is kept](#repairs-and-publication-safety), and goes on in its session, given the
+   line `say` and the text of the review. A Worker without that session is given the [record](#repairs-and-publication-safety) as well, which the Host makes when the step starts. A Worker changes nothing
+   for a finding that it shows wrong in its report, and repairs the right ones. When it changes nothing at all, the step failed as any
+   that leaves its commit: the Work ends `failed`, no review runs again on that commit, and the reason says that whoever submitted the
+   Work decides. The report, with the Worker's answer, stays in the record.
 5. When the review after the second repair still names an important finding, the Work ends `failed`. Its candidate, branch and pull
    request stay.
 
@@ -695,7 +697,7 @@ A review whose text ends without the line, or that ran out of its time, is no cl
 Account; after a second such answer the Work ends `failed` and says so, everything kept. The comment does not name a review without the line.
 
 A publication that fails is tried again after one and after five minutes, and the third failure ends the Work as `failed` with its reason; `waiting`
-says when the next try is. Three failures end it at the first try that meets one, because the next would meet it too: the pull request is closed or merged,
+says when the next try is. A try that a stop of the Host cuts off can count as one that failed. Three failures end it at the first try that meets one, because the next would meet it too: the pull request is closed or merged,
 somebody else moved the branch, or what would be published holds a login value. Such a review is counted in the comment, without its findings. Nothing is forced. A failed try keeps the number and address
 of the pull request it found or opened, so a review and a repair of the ended Work can be asked for while that is open. `work publish` on the ended Work
 publishes what is due; it does not start the review. A repair of the ended Work is given the reviews of its head that the Work had, as those of `review` Works.

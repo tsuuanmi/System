@@ -219,11 +219,12 @@ acts are in no record yet.
 The class is read from the record's steps, Attempts and Verdict, not from the words of a reason:
 
 - `criterion-not-met`, `check-failed`, `check-no-verdict` and `attempt-lost`;
-- `no-worker`: the Worker step is still pending. Accounts were out of quota or signed out, a text was too long, none was capable
+- `no-worker`: a Worker step is still pending, and not because of the pull request, as below. Accounts were out of quota or signed out, a text was too long, none was capable
   or only the writer of the change under review was, the Work's own branch was already there, or the Host could not carry out the
   move to a Worker: the class does not tell them apart;
-- `branch-not-made`: every step succeeded and no branch was made, or no candidate produced;
-- `other`, with its reason.
+- `branch-not-made`: every step succeeded, or a Check with a review after it, and no branch was made for the result, or no candidate produced;
+- `other`, with its reason: also of a Work that [reviews its change](../work/README.md#review-and-repairs-inside-a-work) and could not put a
+  result on its pull request, or whose repair no Worker was asked for, as when the pull request was closed.
 
 #### The Schedules of the report
 

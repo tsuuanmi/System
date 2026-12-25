@@ -93,8 +93,11 @@ test('a view says whether a Worker was wanting, who answered and where the answe
   ], [true, true, true, false])
   const opened = { ...view('failed', 'failed', [{ status: 'cancelled' }, { status: 'cancelled' }]), publication: { number: 1, attempts: [] } }
   assert.equal(stepOf(opened).unserved, false, 'a change with a pull request is not made a second time')
+  const unmade = { ...view('failed', 'succeeded', []), steps: [['implement', 'worker', 'succeeded'], ['check', 'check', 'succeeded'], ['review', 'worker', 'pending']].map(([id, kind, state]) => ({ id, kind, state, attempts: [] })) } as unknown as WorkView
+  assert.equal(stepOf(unmade).unserved, false, 'nor is one whose branch or pull request could not be made')
   assert.equal(answeredIn(view('succeeded', 'succeeded', [{ status: 'failed', output: 'o1' }, { status: 'succeeded', output: 'o2' }, { status: 'succeeded' }])), 'o2')
   assert.equal(providerOfWork(view('succeeded', 'succeeded', [{ status: 'succeeded', worker: 'codex/2' }, { status: 'succeeded', worker: 'citations/note' }])), 'codex')
+  assert.equal(providerOfWork({ ...view('succeeded', 'succeeded', [{ status: 'succeeded', worker: 'codex/2' }, { status: 'succeeded', worker: 'claude-code/1', output: 'o1' }]), base: {} } as unknown as WorkView), 'codex', 'who wrote the change, not who read it')
 })
 
 test('a change is stopped by a decision record and by the limits themselves', () => {

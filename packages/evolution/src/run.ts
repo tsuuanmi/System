@@ -42,7 +42,7 @@ export interface Step {
 }
 
 export function providerOfWork(view: WorkView): string | undefined {
-  const worker = view.steps.flatMap((step) => step.attempts).findLast(({ status, worker }) => status === 'succeeded' && worker !== undefined && !isProgram(worker))?.worker
+  const worker = view.steps.flatMap((step) => step.attempts).findLast(({ status, worker, output }) => status === 'succeeded' && worker !== undefined && !isProgram(worker) && (view.base === undefined || output === undefined))?.worker
   return worker === undefined ? undefined : providerOf(worker)
 }
 

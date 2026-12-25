@@ -273,7 +273,7 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf', 'evidenceFor', 'readingTask', 'publishStep']],
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'movesOf', 'toPublish', 'nextMove']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
-  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postChange', 'publishStep', 'publish', 'service']],
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
@@ -939,6 +939,26 @@ describe('the command', () => {
     await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
     own(head, 'succeeded', line(1, 0, 'none'), 'opened', `${URL}9`)
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
+    const texts = [line(1, 0, 'none'), CLEAN, 'It holds.\n', 'It holds too.\n'].map(text => here.works.get(here.review({ text }))!.result!)
+    here.works.clear()
+    const step = (id: string, kind: 'worker' | 'check', state: 'succeeded' | 'failed', ...outputs: string[]) => ({ id, kind, state, attempts: outputs.map((output, at) => ({ id: `${work}.${id}.${at + 1}`, status: state, worker: 'codex/1', output })) })
+    const [work, at, earlier] = [id, '2026-12-01T00:00:00.000Z', 'a'.repeat(40)]
+    // Each review counts for the commit it read: the first for the one before the repair.
+    const [important, clean, unread, again] = texts as [string, string, string, string]
+    const tried = (step: string, commit: string) => ({ at, step, outcome: 'opened' as const, commit })
+    development(here, id, 'claude-code/1', {
+      candidate: { repository: '/repo', commit: head, tree: 'd'.repeat(40) },
+      steps: [step('implement', 'worker', 'succeeded'), step('check', 'check', 'succeeded'), step('review', 'worker', 'succeeded', important), step('repair-1', 'worker', 'succeeded'), step('check-1', 'check', 'succeeded'), step('review-1', 'worker', 'succeeded', clean)],
+      publication: { url: URL, attempts: [tried('implement', earlier), tried('review', earlier), tried('repair-1', head), tried('review-1', head)] },
+    })
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read with its fixed line by the review Attempt w-00000000000000aa\.review-1\.1;/)
+    // One that nobody could read is no reason to need none, and was never published.
+    development(here, id, 'claude-code/1', {
+      status: 'failed', candidate: { repository: '/repo', commit: head, tree: 'd'.repeat(40) },
+      steps: [step('implement', 'worker', 'succeeded'), step('check', 'check', 'succeeded'), step('review', 'worker', 'failed', unread, again)],
+      publication: { url: URL, attempts: [tried('implement', head)] },
+    })
+    await answers(here, 'not-yet', /missing: the review Attempt w-00000000000000aa\.review\.2 does not end with the fixed line/)
   })
 
   test('a large change with reviews by two Accounts, also of one provider, is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {
@@ -983,7 +1003,11 @@ describe('the command', () => {
     const written = (worker: string, first = 'claude-code/9') => {
       const [review] = here.works.values()
       const { reviews: _, result: __, ...work } = review!
-      here.works.set(repair, { ...work, id: repair, workflow: { id: 'development', version: 1 }, steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [{ id: `${repair}.implement.1`, status: 'failed', worker: first, unavailable: 'quota' }, { id: `${repair}.implement.2`, status: 'succeeded', worker }] }] })
+      here.works.set(repair, { ...work, id: repair, workflow: { id: 'development', version: 1 }, steps: [
+        { id: 'implement', kind: 'worker', state: 'succeeded', attempts: [{ id: `${repair}.implement.1`, status: 'failed', worker: first, unavailable: 'quota' }, { id: `${repair}.implement.2`, status: 'succeeded', worker }] },
+        // Who only read it, or was asked to and gave nothing, wrote none of it.
+        { id: 'check', kind: 'check', state: 'succeeded', attempts: [] }, { id: 'review', kind: 'worker', state: 'succeeded', attempts: ['lost' as const, 'succeeded' as const].map((status, at) => ({ id: `${repair}.review.${at + 1}`, status, worker: `codex/${2 - at}` })) },
+      ] })
     }
     written('claude-code/1')
     await answers(here, 'not-yet', /missing: .*w-0000000000000001 read/, /missing: .*w-0000000000000002 read/)

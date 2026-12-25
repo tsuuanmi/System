@@ -26,4 +26,4 @@ steps:
   - id: review
     kind: review
     repairs: 2
-    say: A review of your change names at least one important finding. Check each finding below against the code, close every important one, test first, and each minor one that is small, and where a finding is wrong change nothing for it and show why in your report.
+    say: A review of your change names at least one important finding. Check each finding below against the code, close every important one, test first, and each minor one that is small, and where a finding is wrong change nothing for it and show why in your report. When you change nothing at all, the Work ends as failed with your report kept, and whoever submitted it decides.

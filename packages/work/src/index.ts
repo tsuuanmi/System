@@ -180,6 +180,7 @@ interface Rest {
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
+const UNFINISHED = 'no finished candidate that passed its Check is available to publish'
 /** How long after a failed try to publish the next one is made, by how many failed. */
 const PUBLISH_AGAIN_MS = [60_000, 5 * 60_000]
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
@@ -951,8 +952,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (work.rounds && work.view.publication?.number !== undefined) {
         const move = nextMove(work)
         if (move.kind === 'worker' && writerFor(work, move, Date.now())) first.add(work)
-        // Kept from the pull request to the last review; while the repair runs it has the place.
-        else if (!('step' in move && isRepair(work.admitted.workflow, move.step) && move.kind !== 'publish')) places.set(ownChange(work)!.login!, work.view.publication.number)
+        // Kept from the pull request for as long as a repair can follow; while the repair runs it has the place.
+        else if (!('step' in move && isRepair(work.admitted.workflow, move.step) && move.kind !== 'publish') && repairLeft(work)) places.set(ownChange(work)!.login!, work.view.publication.number)
       }
       if (!repair && !review) continue
       let last = lastChanges.get(work.view.id)
@@ -1204,7 +1205,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (holding) continue
         // The store failed, not the move: a later pass makes the move again.
         if (error instanceof WriteFailed) throw error
-        await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
+        await append(id, { type: 'terminal', at: now(), status: 'failed', reason: withOpen(work, `the Host could not carry out the ${move.kind} move: ${message(error)}`) })
         return true
       }
     }
@@ -1297,19 +1298,21 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   /**
    * The logins that made an Attempt of a change of a Work, less each Attempt whose recorded end names the commit it was
-   * given as its change: only that proves it left nothing. Who answered a review by leaving the commit speaks for the change, and counts.
+   * given as its change: only that proves it left nothing.
    */
   const writersOf = (work: WorkState): string[] => {
     let from = work.admitted.base?.commit
     const leftNothing = new Set(table.get(work.view.id)!.events.flatMap(event => {
       if (event.type !== 'observed' || event.change === undefined) return []
-      const nothing = event.change.commit === from && (event.status !== 'succeeded' || from === work.admitted.base?.commit)
+      const nothing = event.change.commit === from
       if (event.status === 'succeeded') from = event.change.commit
       return nothing ? event.attempt : []
     }))
     return work.view.steps.flatMap(step => step.kind === 'worker' && writes(work, step.id) ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : loginOf(work, attempt) ?? []) : [])
   }
 
+  /** Whether a repair inside a Work has still to be made or was not asked for yet. */
+  const repairLeft = ({ admitted: { workflow }, view }: WorkState): boolean => workflow.steps.some(({ id }) => isRepair(workflow, id) && view.steps.find(step => step.id === id)?.state !== 'succeeded')
   /** Whether a step makes a change, and no text. */
   const writes = ({ admitted }: WorkState, step: string): boolean => admitted.workflow.steps.some(one => one.id === step && one.kind === 'worker' && one.produces !== 'text')
   /** The logins that were asked for the review of this round and gave none that ends with its fixed line. */
@@ -1808,8 +1811,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         refused = error instanceof Refused
       }
       if (refused) outcome.ends = { status: 'failed', reason: `the result of step ${step} could not be put on the pull request: ${outcome.reason}` }
-      // The stop may have ended what the try ran: the next Host makes it again.
-      if (holding && outcome.outcome === 'failed') return
       await inLane(() => append(id, outcome))
     }).catch(() => retryLater()).finally(() => {
       publishing.delete(id)
@@ -1851,6 +1852,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (work.rounds) {
       // While it runs it publishes by itself. One that ended for want of a git host is published by hand here.
       const step = work.view.status === 'running' ? undefined : toPublish(work)
+      const { integration, candidate } = work.view
+      if (work.view.status !== 'running' && (step !== undefined && writes(work, step) ? work.rounds.integrated !== candidate!.commit : integration.state !== 'done')) return Promise.reject(new ApiError('refused', UNFINISHED))
       return Promise.resolve(active ?? (step === undefined ? undefined : publishStep(work, step))).then(async () => (await inspect(id))!)
     }
     if (active) return active as Promise<WorkView>
@@ -1887,7 +1890,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     if (admitted.repository === undefined && admitted.replay !== undefined) return Promise.reject(new ApiError('refused', 'a replay is never published'))
     if (view.status !== 'succeeded' || !view.candidate || view.check?.verdict !== 'pass' || view.check.subject !== view.candidate.commit || view.integration.state !== 'done') {
-      return Promise.reject(new ApiError('refused', 'no finished candidate that passed its Check is available to publish'))
+      return Promise.reject(new ApiError('refused', UNFINISHED))
     }
     if (!admitted.destination) return Promise.reject(new ApiError('refused', admitted.replay === undefined ? 'the workspace names no pull request destination' : 'a replay is never published'))
     if (admitted.repair && landed(work)) {

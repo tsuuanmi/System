@@ -27,7 +27,7 @@ chooses no finding, merges nothing and closes no pull request: whoever starts a 
 Each step is an ordinary Work with the key `evolution/<run>/<step>-<n>`, so its ID follows
 from the run. The storage domain `system_evolution` holds only what the Works cannot tell:
 the run's ID, the finding, the Project, the Task of the check, the Work that proposed the
-finding, when it began and how it ended. After a stop at any point the row looks for the
+finding, when it began, the commit of the change that was [judged within every limit](#what-stops-a-run), and how it ended. After a stop at any point the row looks for the
 Work of the next step before it submits one.
 
 1. **check**: the `investigate` Task it was started with, on the newest base branch of the
@@ -83,9 +83,7 @@ or closed.
 ## What stops a run
 
 Before the change is submitted the files the check names are judged, and once its Work succeeded, before the run is `ready`,
-the whole change from git, from the merge base of the final commit and the base branch
-as the remote has it then, so that what a join of the base branch brought in does not count
-as the run's own. These stop it:
+the whole change from git, from the commit the change Work started from to its final one. These stop it:
 
 - a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, whether
   the operator is asked about it or two Accounts review it, a weakened test, or a test file that
@@ -97,6 +95,7 @@ A last review that names a weakened test, any kind or an important finding, or t
 its line, stops it too, and so does a branch with another head than the last review read when the change Work ended, or a
 pull request that was merged or closed then. The head is another one also when somebody pushed a join between the change and its
 review: the change Work fails then. What is pushed after the Work ended stops nothing, and the row does not notice it.
+Only the last review of the change is read here, while the [gate](../gate/README.md#what-it-reads) hears every one.
 The judgement is made once for a commit: a run that is `ready` is not judged again.
 
 Of files the check only names, the merge rule can judge the path, not the content: a file
