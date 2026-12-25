@@ -1099,7 +1099,8 @@ Attempt on the same Account.
 `bin/worker-machine.ts` runs one Attempt of the row `claude-code` at a time for whoever calls it on a second Linux machine, from a
 checkout of System there, with the same `run`, `settle` and sandbox as on the Host's machine.
 
-**No Host uses it yet.** No row names a machine for Workers, so every Attempt of a Work runs on the Host's machine. The program is
+**No Host uses it yet.** No row names a machine for this program, so every `claude-code` Attempt of a Work runs on the Host's
+machine; [website turns](../website/README.md#turns-on-another-machine) can run elsewhere. The program is
 the sibling of the one for [Checks on other machines](../verification/README.md#checks-on-other-machines), and what the two do alike is
 [`@system/work/elsewhere`](../work/src/elsewhere.ts).
 

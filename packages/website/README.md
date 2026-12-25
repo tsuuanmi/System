@@ -19,13 +19,14 @@ ChatGPT keep their HTTP calls in `http.ts`. The rows export `GeminiConfig`,
 `ChatgptConfig`, `DeepseekConfig`, `KimiConfig` and `MuseConfig`. Every row is made by one factory,
 [`websiteRow`](src/row.ts), which owns the Account schema, the config parser used
 when the row mounts, the limit on Attempts at once, redaction and the Attempt
-record; a provider supplies only its turn. Each Account implements
+record; a provider supplies only its turn. [`remote.ts`](src/remote.ts) and the program
+[`bin/website-machine.ts`](bin/website-machine.ts) carry a turn to [another machine](#turns-on-another-machine). Each Account implements
 [`Worker`](../work/src/ports.ts), including its `secrets()` (the credential and
 each cookie value of 20 characters or more, so the Host can withhold them from
 anything it publishes; an unreadable credential gives none, and the call never
 throws).
 This is layer 2: it imports `work` for that port, and for text-step content
-[`work/step-text`](../work/src/step-text.ts). The Host loads the rows through its
+[`work/step-text`](../work/src/step-text.ts), and its `ssh` and `processes`. The Host loads the rows through its
 Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
@@ -98,6 +99,7 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].standby` | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). Optional, on every row; for example `[research.synthesis]` on a second Account while the first lists it under `capabilities`. An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
 | `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto` on Gemini, ChatGPT and Muse, `chat` on DeepSeek, `k28-instant` on Kimi. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].machine` | Every row but Muse: the machine its turns run on, with `name`, `ssh`, `checkout` and `node`, all required ([Turns on another machine](#turns-on-another-machine)). Optional; without it they run in the Host. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
@@ -196,7 +198,7 @@ Each call asks the websites afresh, without a turn, and stores nothing:
 | DeepSeek | `GET /api/v0/users/current`. The website masks it (`ab****yz@example.org`); a masked email matches every whole one it fits, so a warning on it is a likely duplicate, not a certain one. |
 | Kimi, Muse | Not asked: the state is `unknown`, and only a declared `email` is compared. |
 
-A website that does not answer within 20 seconds leaves the state `unknown`. An
+An Account with a [`machine`](#turns-on-another-machine) is asked from there. A website that does not answer within 20 seconds leaves the state `unknown`, and so does a machine that is away. An
 email is a personal detail: it is in the settings and in this answer only, never in
 an Attempt's reason or log, which can be published.
 
@@ -270,11 +272,13 @@ stream text, including a partial answer on failure, within the Host's
 modes can be compared by latency; the website reports no token count or cost,
 and none is guessed. There is no `quota()` operation: the only Quota reading is the
 one a [DeepSeek limit](#deepseek) names. `settle()` of the
-four rows that use `fetch` returns true, because they start no process; that of [Muse](#muse) has something to end.
+four rows that use `fetch` returns true, because they start no process; that of [Muse](#muse) and of an Account with a
+[`machine`](#turns-on-another-machine) has something to end.
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
-one by default, and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
+one by default, except as [a turn on another machine](#turns-on-another-machine) can outlast its Attempt,
+and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
 when present, with credential redaction. The requests of the four rows that use `fetch` share one Undici
 [dispatcher](src/transport.ts), which accepts up to 128 KiB of response headers without a Node flag and
 ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
@@ -312,6 +316,69 @@ once on an explicit HTTP 400 XSRF rejection, after refreshing the XSRF token,
 using the same rejected request body; no other row retries. The other rows'
 routes are described under [ChatGPT](#chatgpt), [DeepSeek](#deepseek) and
 [Kimi](#kimi).
+
+## Turns on another machine
+
+An Account of the Gemini, ChatGPT, DeepSeek or Kimi row can run its turns on another machine of the operator, a Mac among
+them. The Host stays where it is: for each turn it sends the text and the login over SSH, the same provider code runs there,
+and the Host records the result as it does for a turn of its own. Muse refuses the field: its `command` can name a program
+that runs it elsewhere.
+
+```yaml
+- id: chatgpt-website
+  config:
+    accounts:
+      - ref: chatgpt-website/1
+        cookiesRef: CHATGPT_WEBSITE_COOKIES_1
+        userAgent: '<the User-Agent of that login>'
+        machine:
+          name: studio                        # what a reason calls it
+          ssh: system-studio                  # user@host, or a name in ~/.ssh/config
+          checkout: /Users/system/System      # the checkout of System there
+          node: /Users/system/node/bin/node   # the Node there
+```
+
+- **What the machine needs.** An SSH login of the Host's user without a password and with a pinned host key
+  ([Add another machine](../../docs/operations/add-a-machine.md)), Node 24, and a checkout of the release the Host runs with
+  its packages installed (`pnpm install --frozen-lockfile`). It needs no Host, no credential file and no open port but that of SSH.
+- **Set and remove.** Add `machine` to one Account and look at `account list` and one turn before the next Account. Take it out
+  and the Account's next turn runs in the Host again. The row takes both [live](../host/README.md#edits-while-the-host-serves); a turn that has begun ends where it is.
+- **A login used from another address can be signed out** by its website: moving an Account, there or back, can cost a new
+  sign-in. No website was tried for this. So the turns and the
+  [email question](#which-login-an-account-holds) of an Account always come from the same machine, and no turn moves by itself.
+- **A release that changes the protocol** needs the checkout there moved to it too, and its packages installed. `PROTOCOL` in
+  [`remote.ts`](src/remote.ts) says which one a side speaks. Until then the Account's turns fail as below. Move it with every
+  release: a change to a provider's code reaches these turns only that way, and no protocol number shows that it is missing.
+- **When the machine is away,** speaks another protocol or cannot run the program, the Attempt fails as `overloaded` with a reason
+  that begins `the machine <name>:`. The text was not sent, the turn does not run in the Host instead, the Account rests and
+  another may take the step.
+- **A connection lost during the turn** fails the Attempt as `overloaded` too. Whether the website has the text is then not known,
+  and it is not sent again.
+
+A turn is two calls of [`@system/work/ssh`](../work/README.md#calls-to-another-machine): `hello`, which compares the protocol and
+has 30 seconds, and `turn`, which lasts as long as the turn. The login is only on the stdin of the call: in no command line,
+environment, file or line on stderr. What the provider learned that must not be recorded, such as an access token, comes back in
+the answer for the Host to redact. An error that nothing in the program catches, which could quote either, ends it with exit
+status 1 and without a word of the error; the Attempt fails as `overloaded` with a reason that names the status.
+
+The program writes a space to its stdout every second, which JSON allows before the answer. When that fails, the connection has
+ended: it aborts its request, deletes the chat where the row does, and ends, within 15 seconds in all. That is how a cancelled Attempt
+and a stopped Host end the turn there; the log then lacks what the stream had brought. The time limit of the row is
+kept there, so a turn that reaches it still says how far it came; the Host waits at most 15 seconds more for that answer. The
+same limit ends a turn whose network was cut without a word, which the program there may not notice before. The program
+exits at most 15 seconds after that limit, also when its answer cannot be written because nobody reads it. It exits 30
+seconds after its start when by then it has read no whole request of a turn or an email question, as when its stdin is
+never closed.
+An answer over 64 MiB, the text and the whole received stream together, fails the Attempt as `overloaded` with a reason that says it was too
+long. The Host stores no text over 256 KiB, wherever the turn ran.
+
+An Account with a `machine` can have more turns under way than `maxConcurrentAttempts`, because an Attempt can end while its
+turn there goes on: `failed` when the connection is lost, `cancelled` on a cancel or a stop of the Host, and `lost` when the
+Host died. For that last one the next Host asks `settle`, which ends only the `ssh` on the Host's machine. The Account's
+capacity is then free, so its next turn can run beside the old one: for at most 15 seconds after a closed connection, and, when
+the network was cut without a word, up to the row's `timeoutMinutes` and 15 seconds more. Each Attempt that ended so can cost
+one more turn of the login for that time, and the quota of a turn whose answer is lost.
+[ADR-0004](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) records this exception.
 
 ## Protocol and qualification
 
@@ -672,7 +739,8 @@ stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
 command, with fixed protocol inputs, without contacting
 any website. [`contract.test.ts`](tests/contract.test.ts) runs all five rows under the cases every Worker
 passes, mounts each from its module and looks for a Worker of each Account, and gives the four that use `fetch` a short text
-where a report is asked for.
+where a report is asked for. [`machine.test.ts`](tests/machine.test.ts) runs the real program of
+[another machine](#turns-on-another-machine) through the stand-in for `ssh` of `verification` and compares its results with those of turns in the Host.
 Together they cover config
 rejection, Account registration, text-only requests, streamed readback and
 reported model, send-once, unavailable classes, redaction, cancellation and the

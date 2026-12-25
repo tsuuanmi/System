@@ -26,4 +26,5 @@ const row = websiteRow({
 export type ChatgptConfig = z.input<typeof row.schema>
 export const chatgptWorkers = row.workers
 export const rowWorkers = row.rowWorkers
+export const spec = row.spec
 export const apply = row.apply
