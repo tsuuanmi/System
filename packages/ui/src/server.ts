@@ -61,7 +61,7 @@ const MOST_BRIEF = 512 * 1024
 
 /** The last good view, and why the last read failed. */
 function keeper({ open, names, now = Date.now, readMs }: Options) {
-  let good: { view: View; began: number } | undefined
+  let good: { view: View & { began: string }; began: number } | undefined
   let error: string | undefined
   let began: number | undefined
   /** When the last read that ended failed; nothing after a good one. */
@@ -75,7 +75,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const at = (began = now())
     const after = writes
     reading = (async () => read(open(), readMs, names))()
-      .then((view) => { good = { view, began: after === writes ? at : -Infinity }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = after === writes ? now() : undefined })
+      .then((view) => { good = { view: { ...view, began: new Date(at).toISOString() }, began: after === writes ? at : -Infinity }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = after === writes ? now() : undefined })
       .finally(() => {
         reading = undefined
         if (another) begin()
@@ -86,7 +86,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
    * The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for.
    * A read that began before a write does not show it, so the next ask begins another.
    */
-  const view = async (asked?: 'refresh' | 'open'): Promise<Partial<View> & { error?: string; reading?: true }> => {
+  const view = async (asked?: 'refresh' | 'open'): Promise<Partial<View> & { began?: string; error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
@@ -233,10 +233,13 @@ export function createUi(options: Options): Server {
     const file = HOME_SCREEN.get(path!)
     if (file) return send(200, ...file())
     if (path === '/view.json') {
-      const answer = await view(query === 'refresh' || query === 'open' ? query : undefined)
+      const params = new URLSearchParams(query)
+      const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
       const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
-      return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token, ...approve.told() } } : scheduled])
+      // A page that holds this very view is told only what is beside it.
+      const tag = answer.at && createHash('sha256').update(JSON.stringify(scheduled)).digest('base64url').slice(0, 16)
+      return json([200, { ...(tag && params.get('have') === tag ? {} : scheduled), tag, error, reading, ...(approve ? { approve: { repository: approve.repository, token, ...approve.told() } } : {}) }])
     }
     if (questions && path === '/questions.json') {
       const listed = await questions.list(new URLSearchParams(query).get('schedule')).catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))

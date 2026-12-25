@@ -95,6 +95,42 @@ test('a long list of unknown pull requests is cut, its last entry says how many 
   assert.ok(unknownFor(`${fits}x`, two).unknown.every((entry) => entry.reason.length === 300), 'a list with a byte too much is cut')
 })
 
+test('a long list of failures is grouped by reason and cut, says how many Works are left out, and the reply fits the unchanged contract', () => {
+  const id = (n: number) => `w-${n.toString(16).padStart(16, '0')}`
+  const failed = (reasons: string[], over: Partial<WorkView> = {}) => reasons.map((reason, n) => view(id(n), { status: 'failed', reason, steps: [worker({}, 'failed')], ...over }))
+  const failuresOf = (views: WorkView[]) => {
+    const result = report({ views, pullRequests: none })
+    // The contract has no field for the cut: a client that refuses every field it does not know reads the reply.
+    operations['work.report'].result.parse(result)
+    assert.ok(Buffer.byteLength(JSON.stringify(result, null, 2)) < 256 * 1024)
+    return { failures: result.failures, omitted: result.works.byStatus.failed - result.failures.reduce((sum, { works }) => sum + works.length, 0) }
+  }
+  /** A word of its own for each number, which no pattern takes for a number. */
+  const word = (n: number) => [...String(n)].map((digit) => 'abcdefghij'[Number(digit)]).join('')
+
+  // Each reason is its own: the first ones stay, after the class that has one Work.
+  const own = Array.from({ length: 6000 }, (_, n) => `${'the Worker could not be run '.repeat(8)}${word(n)}`)
+  const verdictless = view('w-check', { status: 'failed', steps: [worker(), check('failed')], integration: { state: 'pending' } })
+  const { failures: [first, ...others], omitted } = failuresOf([...failed(own), verdictless])
+  assert.deepEqual(first, { class: 'check-no-verdict', works: ['w-check'] })
+  assert.ok(others.length > 100 && omitted === 6000 - others.length, `${others.length} entries are shown`)
+  assert.deepEqual(others.map(({ works }) => works), others.map((_, n) => [id(n)]))
+  assert.deepEqual(others.map(({ reason }) => reason), own.slice(0, others.length).map((reason, n) => n < others.length - 1 ? reason : `${reason}; ${omitted} more failed Works are left out of this list`))
+
+  // One reason but for a number and an ID, and one said by more Works than the list has room for.
+  const alike = failuresOf([
+    ...failed(own.slice(0, 1000)),
+    ...failed(Array.from({ length: 4000 }, (_, n) => `no answer in 9 s, try ${n} of ${id(n)}`)),
+  ]).failures[0]!
+  assert.equal(alike.reason, 'no answer in 9 s, try <number> of <work>; 3980 more Works of this entry are left out')
+  assert.deepEqual(alike.works, Array.from({ length: 20 }, (_, n) => id(n)))
+  const lost = failuresOf(failed(own, { steps: [worker({ status: 'lost' }, 'failed')] }))
+  assert.deepEqual(lost.failures, [{ class: 'attempt-lost', works: Array.from({ length: 20 }, (_, n) => id(n)), reason: '5980 more Works of this entry are left out' }])
+
+  const [long] = failuresOf(failed(['ệ'.repeat(100_000)])).failures
+  assert.equal(long!.reason, `${'ệ'.repeat(299)}…`, 'nothing is left out, and nothing says so')
+})
+
 test('the work of a report grows with the Works and not with their square', () => {
   /** How often the report reads a field of a Work, over a store in which every kind of group grows. */
   const readsOver = (size: number) => {
@@ -164,6 +200,8 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     failed('not-captured', { steps: [worker({ report: met('met', 'check'), reason: 'could not capture the change' }, 'failed')] }),
     failed('crash', { steps: [worker({ reason: 'the Worker could not be run: boom' }, 'failed')] }),
     failed('crash-too', { steps: [worker({ reason: 'the Worker could not be run: boom' }, 'failed')], reason: 'the Worker could not be run: boom' }),
+    failed('slow', { steps: [worker({}, 'failed')], reason: 'no answer in 3 s' }),
+    failed('slower', { steps: [worker({}, 'failed')], reason: 'no answer in 4 s' }),
     view('fine'),
   ]
   assert.deepEqual(report({ views, pullRequests: none }).failures, [
@@ -176,6 +214,8 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     { class: 'other', works: ['not-captured'], reason: 'reason of not-captured' },
     { class: 'other', works: ['crash'], reason: 'reason of crash' },
     { class: 'other', works: ['crash-too'], reason: 'the Worker could not be run: boom' },
+    { class: 'other', works: ['slow'], reason: 'no answer in 3 s' },
+    { class: 'other', works: ['slower'], reason: 'no answer in 4 s' },
   ])
 })
 

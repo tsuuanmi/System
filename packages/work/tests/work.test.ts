@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 9 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 10 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -1976,6 +1976,17 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     t.mock.timers.setTime(Date.parse(time))
   }
   const waitsFor = (id: string, ref: string, time: string) => says(id, `the Worker ${ref} for step implement, until ${time}`)
+  /** What is known of a Worker turns stale after so many minutes: it is asked again then, by a timer of the controller's own, and no sooner. */
+  const askedAfter = async (ref: string, count: number) => {
+    const before = asks[ref]!
+    t.mock.timers.tick(count * 60_000 - 300)
+    wakeLane()
+    await new Promise((done) => setTimeout(done, 100))
+    assert.equal(asks[ref], before, `${ref} is not asked before ${count} minutes`)
+    t.mock.timers.tick(300)
+    for (let waited = 0; asks[ref] === before && waited < 5000; waited += 10) await new Promise((done) => setTimeout(done, 10))
+    assert.equal(asks[ref], before + 1, `${ref} is asked again after ${count} minutes`)
+  }
 
   // Over the ceiling: the first reset counts, and a timer of the controller's own starts the step then, also while the
   // Account that is back later runs an Attempt.
@@ -2023,15 +2034,44 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     assert.deepEqual(attempts(await finished(id)), [['idle/1', undefined]], `the clock moves at reading ${reads}`)
     idle()
   }
+  // An idle Account over its ceiling is asked again every 30 minutes, though its window resets later, or once its rest
+  // ends when that is later: 40 minutes at the third failure in a row. It gets the step as soon as it has room.
+  const stale = port('stale/1', reading(90))
+  outs['stale/1'] = { unavailable: 'overloaded', quota: reading(90, inMs(5 * 60 * 60_000)) }
+  const sooner = await heldUp()
+  // While every Slot is taken no answer could help the step, so nobody is asked until one is free.
+  const { promise: slotGate, resolve: freeSlot } = Promise.withResolvers<void>()
+  t.after(() => freeSlot())
+  const filler = work.registerWorker({ ref: 'filler/1', runtime: 'fake', capabilities: ['brainstorm.idea'], run: async () => { await slotGate; return { status: 'succeeded', text: 'An idea.' } } })
+  await says(sooner, 'a slot: 2 of 2 taken')
+  minutes(30)
+  wakeLane()
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(asks['stale/1'], 1)
+  const looked = looks
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(looks, looked, 'the time to ask it has passed, and starts no pass')
+  freeSlot()
+  for (let waited = 0; asks['stale/1'] === 1 && waited < 5000; waited += 10) await new Promise((done) => setTimeout(done, 10))
+  assert.equal(asks['stale/1'], 2, 'asked once a Slot is free')
+  filler()
+  for (const after of [30, 40]) {
+    if (after === 40) { outs['stale/1'] = undefined; quotas['stale/1'] = reading(5) }
+    await askedAfter('stale/1', after)
+  }
+  assert.deepEqual(attempts(await finished(sooner)), [['stale/1', undefined]])
+  stale()
   // Until a return further off than one timer can be set the controller rests: it looks at no Account again.
-  remove.push(port('month/1', reading(90, inMs(30 * 24 * 60 * 60_000))))
+  remove.push(registerWorker('month/1'))
+  behave.worker = async (request, ref) => ref === 'month/1' ? { status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, inMs(30 * 24 * 60 * 60_000)) } : succeed(request, ref)
   const rests = await heldUp()
   await new Promise((done) => setTimeout(done, 100))
   const before = looks
   await new Promise((done) => setTimeout(done, 100))
   assert.equal(looks, before, 'no pass is started while the step waits')
   release()
-  assert.deepEqual(attempts(await finished(rests)), [['later/1', undefined]])
+  assert.deepEqual(attempts(await finished(rests)), [['month/1', 'quota'], ['later/1', undefined]])
+  behave.worker = succeed
   await finished(held)
   holder()
   remove.forEach((one) => one())
@@ -2127,13 +2167,11 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     const { work: id } = await submit()
     await waitsFor(id, 'kept/1', known)
     outs['kept/1'] = { unavailable: 'quota' }
-    minutes(31)
-    wakeLane()
-    await until(() => asks['kept/1'] === 2)
+    await askedAfter('kept/1', 30)
     await waitsFor(id, 'kept/1', known)
     outs['kept/1'] = lags ? { unavailable: 'quota', quota: reading(100, known) } : undefined
     quotas['kept/1'] = reading(5)
-    minutes(19)
+    minutes(20)
     wakeLane()
     if (lags) {
       assert.match((await finished(id)).reason!, new RegExp(`kept/1 \\(over the \\d+% ceiling until ${inMs(20 * 60_000)}\\)$`))
@@ -3728,7 +3766,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(await research([standby, 'a/1']), ['a/1', 'z/1'])
     succeeded(await research([standby, 'a/1', 'a/2', 'a/3'], 3), ['a/1', 'a/2', 'a/3'], /^all reports are by one provider: a$/)
   })
-  await t.test('a lane that waits for a busy Account goes to another one at its return', async t => {
+  for (const waits of [true, false]) await t.test(`a lane ${waits ? 'that waits for a busy Account goes to another one' : 'with no busy Account goes to one that is back while another lane runs,'} at its return`, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
     /** Bounded by its looks: the clock stands still. */
     const soon = async (what: string, seen: () => boolean) => {
@@ -3738,8 +3776,8 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     let release = () => {}
     const gate = new Promise<void>(open => { release = open })
     t.after(() => release())
-    t.after(work.registerWorker({ ref: 'b/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } }))
-    const held = (await work.submit({ workflow: 'brainstorm', task: { title: 'Hold b until d is back', goal: 'Hold it.' } })).work
+    t.after(work.registerWorker({ ref: 'b/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', ...(waits ? ['research.investigate'] : [])], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } }))
+    const held = (await work.submit({ workflow: 'brainstorm', task: { title: 'Hold b until d is back', goal: `Hold it, ${waits}.` } })).work
     await soon('b/1 is busy', () => work.show(held)!.steps[0]!.state === 'running')
     const resetsAt = new Date(Date.now() + 300).toISOString()
     let percentUsed = 100
@@ -3750,9 +3788,12 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
       if (ref === 'a/1') await gate
       return { status: 'succeeded', text: `Text of ${request.step}` }
     }
-    const { work: id } = await work.submit({ workflow: 'research', task: task('Take the one that is back'), reports: 2 })
+    const { work: id } = await work.submit({ workflow: 'research', task: task(`Take the one that is back, ${waits}`), reports: 2 })
     try {
-      await soon('the lane waits for b/1', () => work.show(id)!.waiting === 'an Account: b/1 runs 1 of 1 Attempts')
+      if (waits) await soon('the lane waits for b/1', () => work.show(id)!.waiting === 'an Account: b/1 runs 1 of 1 Attempts')
+      else await soon('a/1 runs the other lane', () => work.show(id)!.steps.some(step => step.state === 'running'))
+      // The pass that found d/1 over its ceiling has ended.
+      await new Promise(done => setTimeout(done, 100))
       percentUsed = 5
       t.mock.timers.tick(300)
       await soon('d/1 is back and takes the lane', () => work.show(id)!.steps.some(step => step.attempts[0]?.worker === 'd/1'))

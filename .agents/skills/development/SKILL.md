@@ -77,8 +77,8 @@ Run [`verify`](../verify/SKILL.md) on each claim you are about to make. In a Wor
 report and do not push or open a pull request. A session outside a Work pushes and
 opens one pull request to `dev`. Its body has the headings of the
 [template](../../../.github/pull_request_template.md): What changes, Why, How it was
-checked, and To look at. How it was checked and the report say which behaviours
-you saw fail first, which you did not, and which tests you ran
+checked, and To look at. How it was checked and the report give the red evidence
+of each behaviour and the tests you ran
 ([Your report](../../../AGENTS.md#work-in-the-workspace)). A change the operator will notice
 also has the line `Changelog: <sentence>`, anywhere in the body: when, how and an example are under
 "A line for the operator" in [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task). Merging is the

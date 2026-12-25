@@ -596,8 +596,9 @@ then a minute after each further one, until the command answers anything else. M
 approval holds for 30 minutes after its press, waiting included: then nothing more is sent, and
 the end says "Not merged" and why. A merge that runs at that moment goes on, within [the limit of the command](#what-a-merge-needs), and its answer counts.
 While a press waits, a new read of that pull request is not started. A stop of the
-dashboard sends none of those that wait. The dialog shows a press that waits as one that merges,
-until the page shows what `/view.json` tells of it. The time of the press is that of the server's own clock when
+dashboard sends none of those that wait. Each ask of a press that waits runs the whole gate again, and a gate that
+fails or refuses then ends the press as "Not merged". The dialog says what a press waits for, and so do
+[the rows](#what-the-rows-say-of-a-press). The time of the press is that of the server's own clock when
 it took the press, never one of the browser, and [the comment](#what-a-merge-needs) names it.
 
 The server passes a merge on only for a number and head that a read since its start
@@ -616,7 +617,7 @@ that ends `ssh` here, not what already runs on the Host's machine.
 
 The dialog then names the commit and the time its merge ended, and says what the command
 answered: merged; not
-merged and why; or, when no answer came or it does not know, that the outcome is not known,
+merged and why; not sent, where [nothing was sent](#what-the-rows-say-of-a-press); or, when no answer came or it does not know, that the outcome is not known,
 with a link to look. When the pull request is merged and the command did not carry out the
 request, as when the merge was of another head or into another branch, the dialog
 says that it is merged, gives the reason and says to look at it on GitHub, where the comment
@@ -629,18 +630,41 @@ asks for the state, with no button until it has it. A refusal in plain text, wit
 the dialog says that the dashboard cannot approve now, and, where it was watching a merge or
 had an unanswered press of one, that the outcome is not known. An end of a merge is kept
 until the server stops or the pull request is read again. Opening the dialog on an end that
-is over 30 minutes old starts a new read. After a server that was started again with
-the button, the state is gone: a dialog
-that was watching a merge says that the outcome is not known. When a merge ends, the server
-[reads System again](#what-it-reads) by itself, and the page asks for that when the dialog shows the end.
+is over 30 minutes old starts a new read. After a new start of the server
+the state is gone: a dialog that was watching a merge says that the outcome is not known. When a merge ends, the server
+[reads System again](#what-it-reads) by itself, and the page asks for the view until that one is there.
 
-`/view.json` tells a page that may approve, in `approve`, what the server knows of all of them;
-the page does not show it:
+`/view.json` tells a page that may approve, in `approve`, what the server knows of all of them:
 
 | Field | What it holds |
 | --- | --- |
 | `presses` | Each press that waits or runs, or ended in the last 30 minutes, in the order of the presses: `number`, `head`, `url`, `at` (the press), `state`, `reason` where there is one, and `ended` once it has. `state` is `waits`, `runs`, `merged`, `not-merged` or `not-known`; with `waits`, the field `waits` is the number of the pull request whose merge runs, or `dev` |
 | `closed` | Each pull request that a read of the dialog found merged or closed in the last 30 minutes: `number`, `url`, `at` (the read), `merged`, `into` and, when merged, `commit` |
+
+### What the rows say of a press
+
+From the moment of a press, before any answer, the row of each question on Home that names the pull request says at its
+right what becomes of it, and the button of its row on System says it in place of "Review". The rows follow the press
+when the dialog is closed, on every page, in every browser and after a reload.
+
+| Words | When |
+| --- | --- |
+| "Merging…" | The press was made, or its merge runs |
+| "Waiting for dev", "Waiting for PR 7" | It waits for the check of the newest `dev`, or for the merge that runs |
+| "Merged", "Closed" | The command or a read said so |
+| "Not merged" | The command merged nothing. The second line says why |
+| "Not sent" | Nothing was sent: the 30 minutes were over, the dashboard was stopped or it refused the press |
+| "Not known" | The command does not know, or the press got no answer |
+
+The dialog of the row has the reason whole and follows to the end. The page holds only that a press was sent, refused
+or not answered, until the view tells of it or of a later press or end. A dashboard started again knows
+no press. A question that names several says first what goes on, then what went wrong, with the number, and else how many
+are over: "1 of 2 merged" or "1 merged, 1 closed".
+
+[`src/view.ts`](src/view.ts) reads which pull requests a question names: `linked` may be open, `gone` are not in the whole
+list of their repository, and `unsure` says that the text holds another number, or was cut. A question is settled when one
+was merged by a press, or found merged or closed by a read, and no other may be open or an issue (`#7`). It
+does not count, and leaves Home with the view that began after that. One in the notes 30 minutes later is shown again.
 
 ### What can still reach it
 
@@ -945,7 +969,8 @@ six Accounts it is at most 850 points high at 402 x 714 and has at most 110 word
 Projects that were left out or not read, a note that was cut, sign-ins that `status` left out, a read that failed, or a
 view over 10 minutes old. Without a row it is "All quiet", and where more may wait "Not known what waits". The line under it is [how System is](#what-it-shows).
 
-Each thing is one row with an icon, at most two lines high, and a press opens it. First come the questions and notes that
+Each thing is one row with an icon, at most two lines high, and a press opens it. A question whose pull request was approved
+here also says [what became of that](#what-the-rows-say-of-a-press), and one that is settled by it is not counted. First come the questions and notes that
 [the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`), then the signed-out Accounts
 (`operator.signedOut` of `status` and `worker.list`).
 
@@ -1109,7 +1134,7 @@ could not be read, beside the others, and a title that is not found by then is l
 
 The server keeps the last good view in memory. It reads again when that view is 4.5
 minutes old, or from a time after now, as with a clock set back, and is asked for, when it is
-asked for with `?open`, as a page does once when it is opened or reloaded, or when
+asked for with `?open`, as a page does when it is opened or reloaded and when it is seen again after more than 15 seconds, or when
 its button "Read again" asks, but not sooner than 15 seconds after the last read began, and,
 while there is a good view, not sooner than a minute after a read that failed ended, but
 for a press on that button. After a change of a Schedule the next ask reads at once. When
@@ -1120,11 +1145,17 @@ the last read that ended failed. Only while there is no good view yet does a req
 for the read. A read that takes over 60 seconds fails, and a read that is over asks
 nothing more. After a failed read the page shows the last good view and says why. The page
 asks again every 5 minutes while it is visible, and when it becomes visible with an old
-view.
+view. While it is visible and shows a pull request that it [may approve](#approve-a-merge-on-the-page), it asks 8 seconds after
+each answer, so that a press in another browser shows, and 3 seconds after it while a press goes on
+or ended after the view began.
+
+An ask names the view that the page holds by its `tag`, as `have=<tag>`. While nothing in that changed, the answer
+is the tag, `reading`, `error` and `approve`.
 
 While the answer says `reading`, the page shows the view with its time and "Reading…", and
 asks again 3 seconds after each answer, or 15 seconds after a request that failed, which it
-says. A window that is not visible asks when it is seen again. The page says that its view is
+says. The server begins no read within 15 seconds of the last: after a press on "Read again" the page then asks again in
+the same way, and "Reading…" stands until the new view is there. A window that is not visible asks when it is seen again. The page says that its view is
 old once nothing is being read. An answer that says nothing new draws nothing. A new view is drawn over the old one:
 the open dialog, the filters and the scroll positions stay, but a list of a filter that is
 open at that moment may close.

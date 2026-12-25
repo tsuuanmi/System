@@ -189,8 +189,10 @@ test('a label is written only with the allowed login, the Origin of the page and
   for (const [broken, status] of [['null', 403], ['{', 400]] as const) assert.equal((await over(page.path, '/label', WRITER, 'POST', broken)).status, status, broken)
   assert.equal((await over(page.path, '/label', WRITER, 'PUT', JSON.stringify(body))).status, 405)
   assert.equal(page.file(), before)
-  // With every part it is written.
+  // With every part it is written, and the view is another one to a page that holds it.
+  const { tag } = await page.view()
   assert.deepEqual(await page.write(body), { status: 200, label: 'New' })
+  assert.notEqual((await page.view()).tag, tag)
 })
 
 test('on Linux a port with --allow saves a label by the rules of the socket', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 300_000 }, async (t) => {

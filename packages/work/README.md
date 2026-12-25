@@ -22,7 +22,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. The dashboard checks a Task with it and `src/workflows.ts`, exported as `@system/work/task` and `@system/work/workflows`. |
 | `src/workflows.ts`, `workflows/` | The reader of the [Workflows](#workflows), and the Workflows distributed with the Host, one YAML file each. |
 | `src/publish.ts` | The git host through `gh`: open pull requests and the states of given ones, for [`status`](../api/README.md#the-status) too, draft publishing, the one comment on the reviews and repairs of a pull request and that of a research round, and the body made from Task and evidence. |
-| `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. `groupFailures`, which groups failures by reason, is shared with `status` of the Host through `@system/work/report`. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
@@ -557,7 +557,7 @@ why nothing could be kept and follows the reason of the Attempt. The controller 
 Both Runtimes [limit the time](../runtime/README.md#settlement-after-a-restart) of the capture and of the removal, 30 seconds each, then answer without a change;
 the capture at the end of a turn [is given up after 10 minutes](../runtime/README.md#the-attempt), and the removal after it has no limit. An answer that comes
 while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
-is confirmed stopped.
+is confirmed stopped, of [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) only what is on the Host's machine.
 
 Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by its children. Quota reads
 carry no Attempt mark. To settle an Attempt, `settleAttempt` (`src/processes.ts`) scans this user's
@@ -603,7 +603,8 @@ again on the same candidate; the ended Attempt has no Verdict.
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
 reason (no Verdict for a Check). Other failures still end the Work, but for an [`unavailable`](#routing) Worker and the
-time limit below. A stored terminal event stays terminal.
+time limit below. A stored terminal event stays terminal: where its reason is that of a first such Attempt, the step reads as
+failed, not as open.
 
 #### An Attempt that reached the time limit
 
@@ -666,7 +667,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 9
+version: 10
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -682,6 +683,7 @@ steps:
     instructions: |
       Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
+      In the `evidence` of each criterion, name the test that holds it and say why that test was red ...
   - id: check
     kind: check
 ```
@@ -1082,9 +1084,17 @@ wrote the change also when others can take it now, and counts the 60 minutes by 
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
-A step that a busy Account holds up, the step of a [lane](#lanes) included, waits for that Account without this bound, and `waiting` names the Account. The
-timer also wakes the controller at the first known return of another Worker the step may go to, so whichever is free
-first takes it.
+A step that a busy Account holds up, the step of a [lane](#lanes) included, waits for that Account without this bound, and `waiting` names the Account.
+
+While a step waits for a busy Account or a return, or has no Worker left while another step of its Work runs, the timer wakes the
+controller at the first of these times, so whichever Worker is free first takes the step:
+
+- the known return of an idle Worker the step may go to;
+- the time an idle one that is `over` or `resting` is to be asked its quota again, by the ages under [Routing](#routing):
+  an `over` one at the latest 30 minutes after it was last asked, though its window resets later. With room in the answer it gets the step.
+
+A step that no answer could help asks nobody: while every Slot is taken, or while a repair waits for the busy login that wrote the change.
+A time that has passed sets no timer.
 
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
@@ -1111,7 +1121,7 @@ Worker on the operator's own login and the website Workers cannot. After the sta
   `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
   can fail before the time it waited for.
 
-When no busy Account holds it up, a step of a pool does not wait for a return, and it asks no Worker again: its [lane](#lanes) drops out, and the other reports go on.
+A step of a pool never asks a Worker again whose Attempt of it was unavailable. When no busy Account holds it up and no other step of the Work runs, it does not wait for a return: its [lane](#lanes) drops out, and the pool goes on with the other reports.
 
 ### Lanes
 
@@ -1149,7 +1159,8 @@ how many there were. When two reports or more are left, all by one provider, the
 `@system/work/ssh` (`src/ssh.ts`) calls a program of System on a machine that the operator names on a row. Each request is
 one `ssh` call with one JSON object on stdin and one on stdout. The caller gives the program, its protocol number, the
 schema of each answer, the longest answer and the time of each call, so each caller has a protocol of its own;
-[Checks on other machines](../verification/README.md#checks-on-other-machines) are one.
+[Checks on other machines](../verification/README.md#checks-on-other-machines) are one, and
+[website turns](../website/README.md#turns-on-another-machine) another.
 
 - **The entry of a machine.** `sshMachineSchema` has `name`, `ssh`, `checkout` and `node`, and a row extends it with its own fields.
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
