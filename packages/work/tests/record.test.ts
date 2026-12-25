@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fold, laterEvent, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, storedReport, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
-import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
+import { expandPools, parseWorkflow, withRounds, workflows } from '../src/workflows.ts'
 import { failureClass } from '../src/report.ts'
 
 const at = '2026-12-19T00:00:00.000Z'
@@ -34,6 +34,19 @@ const integrated: Later = { type: 'integrated', at, branch: 'system/w', commit: 
 type Later = Exclude<WorkEvent, Admitted>
 const work = (...events: Later[]): WorkRecord => ({ id: 'w', events: [admitted, ...events] })
 const move = (...events: Later[]) => nextMove(fold(work(...events)))
+
+/** A Work that reviews its own change, up to its first repair: the review names one important finding. */
+const inRounds: Admitted = { ...admitted, workflow: withRounds(workflows.development!, admitted.workflow), destination: { remote: 'origin', base: 'dev' } }
+const onPullRequest = [
+  dispatched('implement'), observed, dispatched('check'), verified('pass'), integrated,
+  { type: 'published', at, step: 'implement', outcome: 'opened', commit: CANDIDATE, number: 7, url: 'https://github.com/o/r/pull/7', repository: 'o/r', evidence: 'sha256:evidence', writers: ['claude-code/1'] },
+] satisfies Later[]
+const reviewed = [
+  ...onPullRequest, dispatched('review'),
+  { type: 'observed', at, step: 'review', attempt: 'w.review.1', status: 'succeeded', output: 'sha256:review', findings: { important: 1 } },
+  { type: 'published', at, step: 'review', outcome: 'found', commit: CANDIDATE, number: 7, url: 'https://github.com/o/r/pull/7', repository: 'o/r', comment: 'https://github.com/o/r/pull/7#c' },
+] satisfies Later[]
+const roundsRecord = (...events: Later[]): WorkRecord => ({ id: 'w', events: [inRounds, ...events] })
 
 test('each point of a development Work has exactly one next move', () => {
   // The step carries what its Workflow says of it, for the Worker.
@@ -282,20 +295,24 @@ test('the store reads an unknown field and a limit of the Check that the setting
   const stored = (event: object) => storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, later: 1 }, { ...observed, later: 1, ...event }] }).success
   assert.equal(stored({}), true)
   for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)
+  // The events of a Work that reviews its change: a value that does not fit is named by its place in the record.
+  const misfits = (index: number, over: object) => storedRecordSchema.safeParse(roundsRecord(...reviewed.map((event, n): Later => (n === index ? Object.assign({ ...event, later: 1 }, over) : event)))).error?.issues.map(({ path }) => path.join('.'))
+  assert.deepEqual([misfits(5, {}), misfits(7, { findings: { important: -1 } }), misfits(8, { ends: { status: 'later', reason: 'r' } })], [undefined, ['events.8.findings.important'], ['events.9.ends.status']])
 })
 
 test('a start checks each stored record once: what the store checked is folded without another check', () => {
   /** How often a use of a record reads a field that only the schema reads. */
-  const reads = (use: (record: WorkRecord) => void) => {
+  const reads = ([{ request, ...rest }, ...events]: WorkRecord['events'], use: (record: WorkRecord) => void) => {
     let count = 0
-    const { request, ...rest } = admitted
     const first = Object.defineProperty({ ...rest }, 'request', { enumerable: true, get: () => { count++; return request } }) as Admitted
-    use({ id: 'w', events: [first, dispatched('implement'), observed] })
+    use({ id: 'w', events: [first, ...events] })
     return count
   }
-  const once = reads((record) => assert.ok(recordSchema.safeParse(record).success))
-  assert.ok(once > 0)
-  assert.equal(reads((record) => fold(storedRecordSchema.parse(record))), once)
+  for (const { events } of [work(dispatched('implement'), observed), roundsRecord(...reviewed)]) {
+    const once = reads(events, (record) => assert.ok(recordSchema.safeParse(record).success))
+    assert.ok(once > 0)
+    assert.equal(reads(events, (record) => fold(storedRecordSchema.parse(record))), once)
+  }
 })
 
 test('a Work that ended on an Attempt the Host stopped reads as failed there, and one that ended for want of a Worker does not', () => {
@@ -311,6 +328,24 @@ test('a Work that ended on an Attempt the Host stopped reads as failed there, an
   assert.deepEqual(ended(`the Check gave no Verdict: ${stopped}`, ...candidate, lost('check')), [['succeeded', 'failed'], 'attempt-lost'])
   assert.deepEqual(ended('step implement failed: the Worker was stopped', dispatched('implement'), cancelled), [['failed', 'pending'], 'other'])
   assert.deepEqual(ended('step implement failed: no Worker is left for develop.implement: a/1 (stopped with the Host)', dispatched('implement'), lost('implement')), [['pending', 'pending'], 'no-worker'])
+
+  // A review and a repair inside a Work: stopped twice, the step failed there, whatever is said behind the reason of what is open. Open after
+  // one stop, it waits for a Worker, or for the pull request when that lacks the result before it.
+  const inside = (before: Later[], step: string, stops: number, reason?: string) => {
+    const events = [...before, ...Array.from({ length: stops }, (_, n) => n + 1).flatMap((n): Later[] => [{ ...dispatched(step), attempt: `w.${step}.${n}` }, { type: 'attempt-lost', at, step, attempt: `w.${step}.${n}` }])]
+    const next = nextMove(fold(roundsRecord(...events)))
+    const said = reason ?? (next.kind === 'finish' ? next.reason! : assert.fail(next.kind))
+    const { view } = fold(roundsRecord(...events, { type: 'terminal', at, status: 'failed', reason: said }))
+    return [said, view.steps.find(({ id }) => id === step)!.state, failureClass(view)]
+  }
+  const findings = `; 1 important finding is open on pull request #7, in the review of ${CANDIDATE.slice(0, 12)}; the comment on it is https://github.com/o/r/pull/7#c`
+  assert.deepEqual(inside(onPullRequest, 'review', 2), [stopped, 'failed', 'attempt-lost'])
+  assert.deepEqual(inside(reviewed, 'repair-1', 2), [`${stopped}${findings}`, 'failed', 'attempt-lost'])
+  const none = 'step review failed: no Worker is left for review.finding: a/1 (stopped with the Host)'
+  assert.deepEqual(inside(onPullRequest, 'review', 1, none), [none, 'pending', 'no-worker'])
+  const unpublished: Later = { type: 'published', at, step: 'implement', outcome: 'failed', reason: 'could not reach github.com' }
+  const refused = 'the result of step implement could not be put on the pull request in 3 tries: could not reach github.com'
+  assert.deepEqual(inside([...onPullRequest.slice(0, 5), unpublished], 'review', 0, refused), [refused, 'pending', 'other'])
 
   // Of two steps that ran at once, the one stopped twice ended the Work: the other was still open.
   const prose: Admitted = { type: 'admitted', at, key: 'p', request: 'p', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' }
@@ -338,7 +373,8 @@ test('prose Workflows refuse mixed steps and reads that are not unique earlier t
   const parse = (steps: unknown[]) => parseWorkflow(JSON.stringify({ id: 'prose', version: 1, task: { title: { kind: 'line', required: true } }, steps }), 'prose.yml')
   assert.deepEqual(parse([a, b]).steps, [a, b])
   assert.equal(parse([{ ...a, produces: 'change' }]).steps.length, 1, 'produces: change is explicit development behaviour')
-  for (const steps of [[a, { id: 'check', kind: 'check' }], [a, { ...b, produces: 'change' }], [{ ...a, produces: 'change', reads: [] }]]) {
+  for (const steps of [[a, { id: 'check', kind: 'check' }], [a, { ...b, produces: 'change' }], [{ ...a, produces: 'change', reads: [] }],
+    [{ ...a, produces: 'change' }, { ...a, id: 'b', repository: 'read' }, { id: 'check', kind: 'check' }]]) {
     assert.throws(() => parse(steps), /mix/i)
   }
   for (const reads of [['b'], ['missing'], ['a', 'a']]) assert.throws(() => parse([a, { ...b, reads }]), /reads/i)
