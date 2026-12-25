@@ -92,7 +92,8 @@ the others `note` reads are texts of the same Work with their own result blocks.
 Which steps run them, and on which texts: [`work`](../work/README.md#investigate-and-research).
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
-space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
+space before `>` and `Source:` is ignored. Lines in a closed code fence are no quotation, and `citations.quote` returns them as written;
+a fence that nothing closes is none. A `Source:` line follows after at most one empty
 line. Quotations separated by at most one empty line share the `Source:` line after the last;
 prose or a second empty line breaks the run. A quotation or run without a source stays without one.
 Only the first HTTP(S) address on the `Source:` line is read, ending before white space,
@@ -157,9 +158,10 @@ an HTML page is read in the first known encoding declared by the `meta` elements
 1024 bytes, in `charset` or as that parameter of the media type in the `content` of an `http-equiv="Content-Type"`.
 Without a known encoding, or when the one a `meta` element gives is UTF-16, the page is read as UTF-8 all the same.
 
-HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
-read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
-and square bracket is removed, in the quotation, page text and body as served.
+HTML tags and entities are handled by the page-text parser. Before matching, both sides are brought to composed
+characters (NFC), `‘` and `’` are read as `'`, and `“` and `”` as `"`, and then every white space character, backtick,
+asterisk, pipe, square bracket and invisible format character (`\p{Cf}`: a soft hyphen, a word joiner, a zero-width
+non-joiner) is removed, in the quotation, page text and body as served.
 An empty quotation line separates passages of one quotation; an empty last line adds none. A quotation
 is found when every passage is found, in any order on the page; every passage not found is named, and
 the first one is reported in the gate's reason.
@@ -170,27 +172,58 @@ Numbers and `#` inside a line and parentheses outside links remain text. Every p
 match in full in one of these forms; words between its parts cannot be dropped. An absent
 passage is reported as written. The HTML page text omits MathML `annotation` and
 `annotation-xml` elements so machine-readable formula sources do not repeat the drawn formula.
-A match in either the page text or the body as served counts as found. A quotation empty after
-this removal is not found on an opened page, a PDF aside. Case, dashes and all other characters
+A match in the page text counts as found, and for a passage of several words one in the body as served too. It counts only
+where the page says the passage:
+
+- It does not begin or end within a word or a number of one text, as the page reads before anything is removed: not between two letters,
+  not between two digits, and not between a digit and a `.` or `,` that a digit follows. `5% of patients` is not found in
+  `45% of patients` or `4.5% of patients`, `effective` not in `ineffective`. A `.` or `,` after a letter, a closing bracket or
+  quotation mark, `%` or another `.` belongs to no number: `adults.` is found in `adults.12 Then`. A letter beside a digit is an edge (`10` in `10mg`, a word
+  before its footnote number), and so is any place between letters of a script that writes no space between words, such as
+  Chinese, Japanese or Thai, and the place after an escape in the body as served (`\n`, `\u003e`, or `\x3e` and `%3E` when they stand
+  for a mark or a space).
+- Where an element of HTML begins or ends the passage can begin and end, whatever stands beside it: `We asked` is found in
+  `<b>METHODS</b>We asked`, `in 2020` in `in 2020<sup>12</sup>`.
+- Digits that the passage writes side by side are not parted on the page by a table cell, a block, a line break, a tab, a
+  pipe or more than one space: `Deaths 35` is not found in the cells `Deaths`, `3` and `5`, `Deaths 3 5` is.
+
+Two results of this rule are accepted. A word that an element parts can be cut there: `tension fell` is found in
+`<b>Hyper</b>tension fell`. And a year with its footnote number written as plain text reads as a decimal: `in 2020` is not found in
+`in 2020.12 Then`.
+
+All passages of one check, whichever quotation holds them, share one bound: as many characters as 160 walks over a page of 8 MiB, where
+each place looked at counts as 2,000 characters and the length of the passage. A passage not decided when it is met is neither found nor absent: it has no
+line of its own, and its address has a `not opened` line with reason `search limit`. The check of a page of 8 MiB that holds its passages only
+within other words or numbers held the Host's process for 3 to 5 s on a loaded machine, the normalising of the page included, with 40 passages as with 2,000.
+
+A quotation empty after
+this removal is not found on an opened page that can prove a passage absent. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short
 reason; they do not fail the Attempt. HTML browser-check pages are also not opened, with reason
 `browser check`: at most 300 characters of page text that begins with “Checking your browser before
-accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, or empty page text
+accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, that is only “Just a moment...”, or whose
+body holds `_cf_chl_opt`, the settings of a Cloudflare challenge; or empty page text
 with a body of at most 1000 characters that has a script element outside HTML comments
 with an attribute named exactly `src` whose value starts with
 `/_Incapsula_Resource?`. Text signs are case-insensitive.
-The check does not try to pass, wait out or retry these pages. Entailment is not judged.
+The check does not try to pass, wait out or retry these pages.
+
+A page can also open and still prove no passage absent. Then a quotation with a passage that is not on it counts as not opened, as with a PDF,
+while a passage that is on it is found. The reasons are `HTTP 202`; `no page text`, for a page that only holds a script, for example, or a script and a title without a `body` tag;
+`needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript, or JS, to be enabled; and
+`redirected to the home page <address>`, when a redirect led from another path to the path `/`, on any host. After any other redirect
+the `not found` line names the final address. Both are written without the query, which can hold a token. Entailment is not judged.
 
 The output Artifact appends this block, using the earlier step's ID and SHA-256 of its exact text:
 
 ```text
 ---
-Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+Citation check (citations, version 6) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
-- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[; nearest on the page: "<words of the page, at most 200 characters>"[ (the quotation goes on, and its further words differ from the page)]]
+- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[ (redirected to <final address>)][; nearest on the page: "<words of the page, at most 200 characters>"[ (the quotation goes on, and its further words differ from the page)]]
 - not opened: <address> (<reason>)
 The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
@@ -198,7 +231,7 @@ This check shows the words are on the page, not that the report's claim follows 
 
 A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
 checked text in reading order. Every passage found on an opened page has a `found` line, including
-those of a quotation with another passage absent; every absent one has a `not found` line, but those of a PDF.
+those of a quotation with another passage absent; every absent one has a `not found` line, but those of a page that proves none absent.
 For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
 has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside.
 The search takes the first stretch of the page, as long as those words, that shares most words with them in any order, and
@@ -278,7 +311,8 @@ A command ended by its own signal is shown as [a Check is](#what-a-run-does): `f
 
 `verdict` returns its verdict and table first: each limit with its value, source and `met`, `broken` or `not measured`.
 The text of `report` follows as written, under a line that says a Worker wrote it. A value equal to its bound is met.
-When both commands measured a limit, the value that breaks it counts. A command failed as a whole when it did not end
+When both commands measured a limit, the value that breaks it counts. When one measured it and the other said why it could not, or gave something
+that is no measurement, that reason stands beside the source and changes no result. A command failed as a whole when it did not end
 with exit status 0 in time, left processes that could not be ended, or its last line could not be used; the verdict then
 names it and the reason beside its summary line. The case holds only when every limit is met and neither command failed.
 The Work succeeds whatever the table says.

@@ -16,8 +16,37 @@ export function readQuotations(text: string): Quotation[] {
   return parseQuotations(text).map(({ runs: _runs, start: _start, end: _end, ...quotation }) => quotation)
 }
 
-function parseQuotations(text: string): Written[] {
-  const lines = text.split(/\r?\n/).map(line => line.trimStart())
+/** Stands before each line in a code fence, so that nothing takes it for a quotation, its source or a statement. */
+const code = '\0'
+/** What opens a fence, also in a list item, and what closes one. */
+const fence = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,}).*)$/
+const fenceEnd = /^\s*(`{3,}|~{3,})\s*$/
+
+/** The lines of the text, those after the opening line of a code fence marked, its last one too. A fence that nothing closes is none. */
+function linesOf(text: string): string[] {
+  const lines = text.split(/\r?\n/)
+  // From the last line up: the next line that closes a fence of each mark and length, so that nothing is searched for in vain.
+  const closing: Map<string, number>[] = []
+  let next = new Map<string, number>()
+  for (let i = lines.length - 1; i >= 0; i--) {
+    closing[i] = next
+    const mark = lines[i]!.match(fenceEnd)?.[1]
+    // A fence is closed by a mark at least as long; one longer than 20 counts as 20.
+    if (mark) { next = new Map(next); for (let n = Math.min(mark.length, 20); n >= 3; n--) next.set(mark[0]! + n, i) }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const [, ticks, tildes] = lines[i]!.match(fence) ?? []
+    const mark = ticks ?? tildes
+    const end = mark && closing[i]!.get(mark[0]! + Math.min(mark.length, 20))
+    if (end) while (i < end) { i++; lines[i] = code + lines[i] }
+  }
+  return lines
+}
+
+const parseQuotations = (text: string) => quotationsOf(linesOf(text))
+
+function quotationsOf(written: string[]): Written[] {
+  const lines = written.map(line => line.trimStart())
   const quotations: Written[] = []
   let runStart = 0
   for (let i = 0; i < lines.length; i++) {
@@ -79,8 +108,11 @@ export function isPublicAddress(address: string): boolean {
   return family === 6 && globalV6.check(address, 'ipv6') && !blocked.check(address, 'ipv6')
 }
 
-/** `pdf` marks a text made from a PDF: it can lack words that the page shows, so it proves only what it holds. */
-export type Page = { body: string; text: string; pdf?: true } | { reason: string }
+/**
+ * `partial` says why the text can lack words that the page shows, so that it proves only what it holds. `movedTo` is the
+ * address a redirect led to, without its query, which can hold a token.
+ */
+export type Page = { body: string; text: string; partial?: string; movedTo?: string } | { reason: string }
 export type ResolveAddress = (hostname: string) => Promise<string>
 export async function publicAddress(hostname: string): Promise<string> {
   const host = hostname.replace(/^\[|\]$/g, '')
@@ -103,15 +135,34 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
 const pageSizeLimit = 8 * 1024 * 1024
 /** For the download with its redirects, and again in full for the conversion in a thread. */
 const pageTimeLimit = 20_000
-const inlineTags = 'a article aside blockquote div footer form h1 h2 h3 h4 h5 h6 header hr img main nav ol p pre section table ul wbr'.split(' ')
+const blockTags = ('address article aside blockquote body br button caption center dd details dialog div dl dt fieldset figcaption figure footer ' +
+  'form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol optgroup option p pre section select summary table tbody td textarea ' +
+  'tfoot th thead title tr ul').split(' ')
+const between = (selector: string) => ({ selector, format: 'inlineSurround', options: { prefix: '\u200b', suffix: '\u200b' } })
+/**
+ * The words of an HTML page. A line break stands where a block or a table cell ends. A zero-width space stands where
+ * another element begins or ends with no space there: a passage can begin and end at it.
+ * The parser gets a vertical tab for a line break: its own line breaks take too much memory.
+ */
 export function pageText(body: string): string {
   return convert(body, {
     wordwrap: false,
-    selectors: [...inlineTags.map(selector => ({ selector, format: 'inline' })),
+    // Without the zero-width space, which is the mark here.
+    whitespaceCharacters: ' \t\r\n\f',
+    selectors: [between('*'), ...blockTags.map(selector => ({ selector, format: 'apart' })), ...['a', 'img', 'wbr'].map(between),
       { selector: 'annotation', format: 'skip' }, { selector: 'annotation-xml', format: 'skip' }],
+    formatters: { apart: (elem, walk, builder) => {
+      builder.addLiteral('\v')
+      walk(elem.children, builder)
+      // The next block brings its own: a page can have millions of them.
+      if (!blockTags.includes((elem as { next?: { name?: string } | null }).next?.name ?? '')) builder.addLiteral('\v')
+    } },
     limits: { maxInputLength: pageSizeLimit },
-  }).replace(/\s+/g, ' ').trim()
+  }).replace(/\u200b+/g, '\u200b').replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
+    .replace(/[^\S\v]+/g, ' ').replace(/ ?\v[ \v]*/g, '\n').trim()
 }
+/** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
+export const plainText = (text: string) => text.replace(/\s{2,}|[\t-\r]/g, '\n').replace(/[^\S\n]/g, ' ').trim()
 /** The parser never pauses. A page up to this length holds the Host for up to half a second on a loaded machine. */
 const shortPage = 64 * 1024
 /** Room for the hungriest pages of 8 MiB tried: a heap that runs out can end the Host ([measured](../README.md#citation-workers)). */
@@ -169,13 +220,98 @@ function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
   }
   return decoder ? decoder.decode(bytes) : utf8
 }
-function normalize(text: string): string {
-  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\s`*|[\]]/g, '')
+const dropped = /[\s`*|[\]\p{Cf}]+/gu
+
+/**
+ * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
+ * character of `flat`, and `parted`, in order, each digit of `flat` that a line break or a pipe parts from the digit before it.
+ */
+interface Normal { whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
+function normalize(text: string): Normal {
+  const whole = text.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+  const flat = whole.replace(dropped, '')
+  let known: ReturnType<Normal['places']> | undefined
+  return { whole, flat, places() {
+    if (known) return known
+    const at = new Uint32Array(flat.length)
+    const parted: number[] = []
+    let n = 0
+    let i = 0
+    for (const { 0: gap, index } of whole.matchAll(dropped)) {
+      while (i < index) at[n++] = i++
+      i += gap.length
+      if (/[\n|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
+    }
+    while (n < at.length) at[n++] = i++
+    return known = { at, parted }
+  } }
 }
 
-/** The forms a passage matches in, normalised. */
-function formsOf({ passages, plainPassages }: Quotation, i: number): string[] {
-  return [passages[i], plainPassages?.[i]].flatMap(form => form === undefined ? [] : normalize(form) || [])
+/** The forms a passage matches in. */
+function formsOf({ passages, plainPassages }: Quotation, i: number): Normal[] {
+  return [passages[i], plainPassages?.[i]].flatMap(form => {
+    const normal = form === undefined ? undefined : normalize(form)
+    return normal?.flat ? [normal] : []
+  })
+}
+
+/** Scripts that write no space between words: there an edge within a run of letters is no edge within a word. */
+const unspaced = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\p{scx=Yiii}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\p{scx=Tibt}\p{scx=Lana}\p{scx=Talu}\p{scx=Java}\p{scx=Bali}]/u
+/** The letter before a passage can end an escape of JSON, a script or an address, such as the one of a line break; `\x` and `%` count for a mark or a space. */
+const escapeEnd = /\\(?:[bfnrt]|u[0-9a-fA-F]{4})$|(?:\\x|%)(?:[0-2][0-9a-f]|3[a-f]|40|5[b-f]|60|7[b-f])$/i
+/** What shows nothing and ends no word, unlike the zero-width space. */
+const invisible = /(?!\u200b)\p{Cf}/gu
+
+/**
+ * Whether a place in the text is within a word or a number: between two letters, between two digits, or between a digit
+ * and a full stop or comma that a digit follows. A full stop or comma after a letter, a closing mark, `%` or
+ * another full stop belongs to no number.
+ */
+function isWithin(whole: string, at: number): boolean {
+  const before = whole.slice(Math.max(0, at - 50), at).replace(invisible, '')
+  const after = whole.slice(at, at + 50).replace(invisible, '')
+  if (/^\p{Nd}/u.test(after) ? /(?:\p{Nd}|(?<![\p{L}\p{M}\p{Pe}\p{Pf}"'%.])[.,])$/u.test(before) : /\p{Nd}$/u.test(before) && /^[.,]\p{Nd}/u.test(after)) return !escapeEnd.test(before)
+  return /^[\p{L}\p{M}]/u.test(after) && /[\p{L}\p{M}]$/u.test(before) && !unspaced.test([...after][0]! + [...before].at(-1)!) && !escapeEnd.test(before)
+}
+
+/** What one check may search: 160 walks over a page of the largest size. A place looked at costs as much as 2,000 characters and the passage. */
+const searchLimit = 160 * pageSizeLimit
+/**
+ * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
+ * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known.
+ */
+function says(text: Normal, passage: Normal, search: { left: number }): boolean | undefined {
+  const { flat } = passage
+  let from = -1
+  // The passage parts the digits too, or it is not what the text says.
+  const joinsParted = () => {
+    const { parted } = text.places()
+    const own = passage.places().at
+    let low = 0
+    for (let high = parted.length; low < high;) {
+      const middle = (low + high) >> 1
+      if (parted[middle]! > from) high = middle
+      else low = middle + 1
+    }
+    for (; parted[low]! < from + flat.length; low++) if (own[parted[low]! - from] === own[parted[low]! - from - 1]! + 1) return true
+    return false
+  }
+  while (search.left > 0) {
+    const next = text.flat.indexOf(flat, from + 1)
+    search.left -= next < 0 ? text.flat.length - from : next - from + 2_000 + flat.length
+    if (next < 0) return false
+    from = next
+    const { at } = text.places()
+    if (!joinsParted() && !isWithin(text.whole, at[from]!) && !isWithin(text.whole, at[from + flat.length - 1]! + 1)) return true
+  }
+  return undefined
+}
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' })
+function severalWords(text: string): boolean {
+  let words = 0
+  for (const { isWordLike } of segmenter.segment(text)) if (isWordLike && ++words > 1) return true
+  return false
 }
 
 /** Where a word ends: after a space or a dash, which stays with the word before it. */
@@ -265,11 +401,22 @@ function nearestPassages(text: string, passages: { plain: string; written: strin
   })
 }
 
+/** What a page of at most 300 characters says when a script has to make its text. */
+const needsJavaScript = /\b(?:enable|activate|allow|turn on|requires?|needs?) (?:JavaScript|JS)\b|\b(?:JavaScript|JS) (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
+
+/** Whether all that an HTML page shows is its title, which it does without a `body` tag, beside a script. */
+function onlyTitle(body: string, words: string): boolean {
+  if (!/<script[\s>]/i.test(body)) return false
+  const title = /<title(?:\s[^<>]*)?>[^<]*<\/title/i.exec(body.slice(0, 64 * 1024))?.[0]
+  return title !== undefined && pageText(`${title}>`).replace(/\s+/g, ' ') === words
+}
+
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress, attemptId?: string): Promise<Page> {
   const timeout = AbortSignal.timeout(pageTimeLimit)
   const signal = AbortSignal.any([attempt, timeout])
   try {
     let url = new URL(address)
+    const { pathname } = url
     for (let redirects = 0; ; redirects++) {
       signal.throwIfAborted()
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return { reason: 'unsupported scheme' }
@@ -308,21 +455,29 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           if (size > pageSizeLimit) return { reason: 'page too large' }
           chunks.push(Buffer.from(chunk))
         }
+        const place = url.origin + url.pathname
+        const moved = redirects && place !== address ? { movedTo: place } : {}
         if (pdf) {
           const read = await pdfText(Buffer.concat(chunks), { signal: attempt, seconds: pageTimeLimit / 1000, characters: pageSizeLimit, attempt: attemptId })
           attempt.throwIfAborted()
-          return 'text' in read ? { body: '', text: read.text, pdf } : read
+          return 'text' in read ? { body: '', text: read.text, partial: 'words not in the text of the PDF', ...moved } : read
         }
         const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
-        const text = type === 'text/html' ? await boundedPageText(body, attempt) : body.replace(/\s+/g, ' ').trim()
+        const text = type === 'text/html' ? await boundedPageText(body, attempt) : plainText(body)
         attempt.throwIfAborted()
         if (text === undefined) return { reason: 'page too complex' }
+        const shown = text.replaceAll('\u200b', '')
         // The length is tested first: a pattern never runs on a long string.
-        if (type === 'text/html' && text.length <= 300 && (
-          /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:)/i.test(text) ||
-          (!text && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, '')))
+        const words = type === 'text/html' && shown.length <= 300 ? shown.replace(/\s+/g, ' ') : undefined
+        if (words !== undefined && (
+          /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:|(?:Just a moment(?:\.\.\.|…)\s*)+$)/i.test(words) || body.includes('_cf_chl_opt') ||
+          (!words && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, '')))
         )) return { reason: 'browser check' }
-        return { body, text }
+        const partial = response.statusCode === 202 ? 'HTTP 202'
+          : !shown || words !== undefined && onlyTitle(body, words) ? 'no page text'
+            : words !== undefined && needsJavaScript.test(words) ? 'needs JavaScript'
+              : redirects && url.pathname === '/' && pathname !== '/' ? `redirected to the home page ${place}` : undefined
+        return { body, text, ...(partial === undefined ? {} : { partial }), ...moved }
       } finally { await agent.destroy() }
     }
   } catch (error) {
@@ -337,26 +492,33 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
  */
 export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress, earlier: { text: string }[] = [], attemptId?: string) {
   const quotations = readQuotations(input.text)
-  // Of a page, the passages it does not hold, each with the nearest words there; its text is not kept.
+  // Of a page, the passages it does not hold, each with the nearest words there, or undefined when the search met its bound; its text is not kept.
   const pages = new Map<string, { reason: string } | ReturnType<typeof compare>>()
   let searches = 40
+  const search = { left: searchLimit }
   const compare = (address: string, page: Exclude<Page, { reason: string }>) => {
     const text = normalize(page.text)
     const body = normalize(page.body)
-    const absent = new Map<Quotation, Map<number, string>>()
+    const absent = new Map<Quotation, Map<number, string | undefined>>()
     const searched: { quotation: Quotation; i: number }[] = []
     for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
-      const missed = new Map<number, string>()
+      const missed = new Map<number, string | undefined>()
       absent.set(quotation, missed)
       quotation.passages.forEach((_, i) => {
-        if (formsOf(quotation, i).some(want => text.includes(want) || body.includes(want))) return
-        missed.set(i, '')
-        if (searches > 0 && !page.pdf) { searches--; searched.push({ quotation, i }) }
+        let bounded = false
+        const holds = (where: Normal, form: Normal) => {
+          const said = says(where, form, search)
+          bounded ||= said === undefined
+          return said
+        }
+        if (formsOf(quotation, i).some(form => holds(text, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form))) return
+        missed.set(i, bounded ? undefined : '')
+        if (!bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
       })
     }
-    if (searched.length) nearestPassages(page.text, searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!, written: quotation.passages[i]! })))
+    if (searched.length) nearestPassages(page.text.normalize('NFC'), searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'), written: quotation.passages[i]!.normalize('NFC') })))
       .forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
-    return { absent, pdf: page.pdf }
+    return { absent, partial: page.partial, movedTo: page.movedTo }
   }
   const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
   const details: string[] = []
@@ -391,29 +553,30 @@ export async function checkCitations(input: { step: string; text: string }, sign
       details.push(`- not opened: ${address} (${page.reason})`)
     } else {
       const absences = page.absent.get(quotation)!
+      const unproven = page.partial ?? ([...absences.values()].includes(undefined) ? 'search limit' : undefined)
+      const proven = page.partial === undefined && [...absences.values()].some(nearest => nearest !== undefined)
       for (const [i, passage] of passages.entries()) {
         const label = `[${input.step}:${start + i}]`
         const nearest = absences.get(i)
-        if (nearest === undefined) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
-        else if (page.pdf) miss(quotation, i)
+        if (!absences.has(i)) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
+        else if (page.partial !== undefined || nearest === undefined) miss(quotation, i)
         else {
           miss(quotation, i)
-          const absent = `${label} "${excerpt(passage)}" at ${address}`
+          const absent = `${label} "${excerpt(passage)}" at ${address}${page.movedTo === undefined ? '' : ` (redirected to ${page.movedTo})`}`
           first ??= absent
           details.push(`- not found: ${absent}${nearest && `; nearest on the page: ${nearest}`}`)
         }
       }
-      if (absences.size && page.pdf) {
-        counts.notOpened++
-        details.push(`- not opened: ${address} (words not in the text of the PDF)`)
-      } else if (absences.size) counts.notFound++
-      else counts.found++
+      if (absences.size && unproven !== undefined) details.push(`- not opened: ${address} (${unproven})`)
+      if (!absences.size) counts.found++
+      else if (proven) counts.notFound++
+      else counts.notOpened++
     }
   }
   const verdict = counts.notFound ? 'fail' : quotations.length && counts.found === quotations.length ? 'pass' : 'no verdict'
   const summary = `${quotations.length} quotations: ${counts.found} found, ${counts.notFound} not found, ${counts.notOpened} not opened, ${counts.withoutSource} without a source.`
   const hash = createHash('sha256').update(input.text).digest('hex')
-  const block = [`Citation check (citations, version 5) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
+  const block = [`Citation check (citations, version 6) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
     ...(missing && missing === known ? ['The passages not found or not opened here were found by an earlier citation check of this Work.'] : []),
     "This check shows the words are on the page, not that the report's claim follows from them."].join('\n')
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
@@ -454,8 +617,8 @@ function meant<T>(sources: Map<string, T>, name: string): T | undefined {
 }
 
 const listItem = /^\s*(?:[-*+]|[0-9]+[.)])\s+/
-/** A heading, a table row, a quotation or its source, a code fence, or a rule or heading's underline. */
-const notAStatement = /^\s*(?:#{1,6}\s|\||>|Source:|```|~~~|([-=*_])(?:\s*\1){2,}\s*$)/
+/** A heading, a table row, a quotation or its source, a code fence or a line in it, or a rule or heading's underline. */
+const notAStatement = /^\0|^\s*(?:#{1,6}\s|\||>|Source:|```|~~~|([-=*_])(?:\s*\1){2,}\s*$)/
 
 interface Passage { lines: string[]; address: string; forms: string[] }
 
@@ -465,7 +628,7 @@ function checkedSources(checkedTexts: { text: string }[]): Map<string, Map<numbe
   for (const { text } of checkedTexts) {
     const { checked, found } = checkedText(text)
     const passages = parseQuotations(checked).flatMap(quotation =>
-      quotation.runs.map((lines, i) => quotation.address ? { lines, address: quotation.address, forms: formsOf(quotation, i) } : undefined))
+      quotation.runs.map((lines, i) => quotation.address ? { lines, address: quotation.address, forms: formsOf(quotation, i).map(({ flat }) => flat) } : undefined))
     for (const [step, numbers] of found) sources.set(step, new Map([...numbers].flatMap(number => {
       const passage = passages[number - 1]
       return passage ? [[number, passage] as const] : []
@@ -479,7 +642,7 @@ function foundPassages(sources: Map<string, Map<number, Passage>>): (quotation: 
   const byWords = new Map<string, Passage>()
   for (const source of sources.values()) for (const passage of source.values())
     for (const form of passage.forms) byWords.set(`${passage.address} ${form}`, passage)
-  return (quotation, i) => formsOf(quotation, i).map(form => byWords.get(`${quotation.address} ${form}`)).find(Boolean)
+  return (quotation, i) => formsOf(quotation, i).map(({ flat }) => byWords.get(`${quotation.address} ${flat}`)).find(Boolean)
 }
 
 const ownWords = 'a quotation no citation check found'
@@ -524,7 +687,7 @@ function withAllQuotationLines(lines: string[]): string[] {
 export function writeQuotations(input: { text: string }, checkedTexts: { text: string }[]): { text: string } | { reason: string } {
   const sources = checkedSources(checkedTexts)
   const foundAs = foundPassages(sources)
-  const lines = withAllQuotationLines(input.text.split(/\r?\n/))
+  const lines = withAllQuotationLines(linesOf(input.text))
   const empty = (line: string) => line.trimStart().startsWith('>') && !line.trimStart().slice(1).trim()
   /** What the lines of a quotation name, in order: each label, and each passage in words of the text's own. */
   const itemsOf = ({ start, end, address }: Written) => {
@@ -543,7 +706,7 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
     close()
     return items
   }
-  const quotations = new Map(parseQuotations(lines.join('\n')).map(quotation => [quotation.start, quotation]))
+  const quotations = new Map(quotationsOf(lines).map(quotation => [quotation.start, quotation]))
   const out: string[] = []
   let kept = 0
   const leftOut = new Set<string>()
@@ -611,5 +774,5 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
     const named = leftOut.size ? `; left out as not listed as found: ${[...leftOut].join(', ')}` : ''
     return { reason: `the text keeps no passage by its label, although the citation checks given to this step found ${found}${named}` }
   }
-  return { text: out.join('\n') }
+  return { text: out.map(line => line.startsWith(code) ? line.slice(code.length) : line).join('\n') }
 }

@@ -101,7 +101,7 @@ function addressOf(line: string): string | undefined {
   return address.slice(0, end)
 }
 
-/** Each passage of the quotations, in the order the citation check numbers them; a quotation without words has a number too. */
+/** Each passage of the quotations in lines with those of a code fence marked, in the order the citation check numbers them; a quotation without words has a number too. */
 function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   const all: { quote: string; source?: string }[] = []
   // The passages that still wait for the address below them: quotations with nothing between them share one.
@@ -133,7 +133,7 @@ function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   return all
 }
 
-function citationsOf(body: string, block: string): Shown['citations'] {
+function citationsOf(lines: string[], block: string): Shown['citations'] {
   const states = new Map<number, 'found' | 'not found'>()
   const unopened = new Map<string, string>()
   for (const line of block.split('\n')) {
@@ -142,7 +142,7 @@ function citationsOf(body: string, block: string): Shown['citations'] {
     const closed = /^- not opened: (\S+) \((.*)\)$/.exec(line)
     if (closed) unopened.set(closed[1]!, closed[2]!)
   }
-  return passagesOf(body.split('\n')).map(({ quote, source }, index): Shown['citations'][number] => {
+  return passagesOf(lines).map(({ quote, source }, index): Shown['citations'][number] => {
     const reason = source === undefined ? undefined : unopened.get(source)
     const state = states.get(index + 1) ?? (reason === undefined ? 'unchecked' : 'not opened')
     return { quote, ...(source === undefined ? {} : { source }), state, ...(state === 'not opened' ? { reason: reason! } : {}) }
@@ -298,7 +298,7 @@ export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome
     ...label,
     findings,
     ...(note === undefined ? {} : { note }),
-    citations: citationsOf(body, at < 0 ? '' : text.slice(at)),
+    citations: citationsOf(lines, at < 0 ? '' : text.slice(at)),
   }
 }
 
@@ -343,7 +343,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 7 : 6)
+const readerOf = (work: Work) => (isCounted(work) ? 9 : 8)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
