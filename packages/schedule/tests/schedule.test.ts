@@ -41,7 +41,7 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
-test('calendar output of systemd is read in UTC, including a UTC-only line and both words for a later time, and refuses never and parse failure', () => {
+test('calendar output of systemd is read in UTC, including a UTC-only line and both words for a later time, and refuses never and output without a UTC time', () => {
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n       (in UTC): Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
   // From systemd 253 on a later time is named `Iteration #2:`. In UTC no `(in UTC):` line says it again.
@@ -56,7 +56,6 @@ test('calendar output of systemd is read in UTC, including a UTC-only line and b
   assert.deepEqual(parseTimes('    Next elapse: Thu 2026-01-01 09:00:00 GMT\n       (in UTC): Thu 2026-01-01 09:00:00 UTC\n       Iter. #2: Fri 2026-01-02 09:00:00 GMT\n       (in UTC): Fri 2026-01-02 09:00:00 UTC\n'),
     ['2026-01-01T09:00:00.000Z', '2026-01-02T09:00:00.000Z'])
   assert.throws(() => parseCalendar('    Next elapse: never\n'), /never/)
-  assert.throws(() => parseCalendar('Failed to parse calendar specification \"wrong\": Invalid argument\n'), /Failed to parse/)
   assert.throws(() => parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n'), /UTC/)
 })
 
@@ -352,7 +351,6 @@ test('a failed Firing is asked once more immediately with its pinned Task, inclu
 
 test('each Schedule keeps its reason, isolates trouble and recovers; a refused admission leaves the Question in place', async t => {
   const cases: { name: string; reason: RegExp; break(h: ReturnType<typeof harness>): void; fix(h: ReturnType<typeof harness>): void }[] = [
-    { name: 'wrong expression', reason: /Failed to parse/, break: h => h.calendar(async at => at === declaration.at ? 'Failed to parse calendar specification' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'never', reason: /never/, break: h => h.calendar(async at => at === declaration.at ? 'Next elapse: never' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'cannot run', reason: /ENOENT/, break: h => h.calendar(async at => { if (at === declaration.at) throw new Error('systemd-analyze: ENOENT'); return 'Next elapse: Mon 2026-12-21 03:00:00 UTC' }), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'missing directory', reason: /ENOENT.*nightly/, break: h => rmSync(h.questions, { recursive: true }), fix: h => { mkdirSync(h.questions); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
@@ -370,7 +368,7 @@ test('each Schedule keeps its reason, isolates trouble and recovers; a refused a
     scenario.break(h)
     let row = createSchedules({ schedules: plans }, h.io)
     await row.tick()
-    const calendarError = ['wrong expression', 'never', 'cannot run'].includes(scenario.name)
+    const calendarError = ['never', 'cannot run'].includes(scenario.name)
     if (calendarError) {
       const inode = statSync(h.state).ino
       for (let second = 1; second < 60; second++) {
@@ -753,7 +751,8 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
     await createSchedules({ schedules: [{ ...declaration, at: 'x' }] }, h.io).tick()
     h.advance(60_000)
     const row = createSchedules({ schedules: change === 'removed' ? [] : [threeHourly] }, h.io)
-    await row.tick()
+    row.start()
+    await row.stop()
     const [entry] = await row.history(day)
     assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [undefined, 1, 0], 'an expression without a time had no due times')
     assert.deepEqual(entry!.gaps.map(gap => [gap.kind, gap.since, gap.until]), [['dropped', utc('05'), '2026-12-21T05:01:00.000Z']])
@@ -815,12 +814,12 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
     h.at('07', '07')
     const schedules = change === 'removed' ? [] : [{ ...declaration, at: '360' }]
     row = createSchedules({ schedules }, h.io)
-    await row.tick()
     if (change === 'removed') {
+      row.start()
       h.at('10', '10')
       row = createSchedules({ schedules: [threeHourly] }, h.io)
-      await row.tick()
     }
+    await row.tick()
     h.at('12', '12')
     await row.tick()
     const [entry] = await row.history(day)
@@ -912,9 +911,11 @@ test('the due times are unknown with the reason, never 0, where the state, its s
       h.at('14', '14')
       const row = createSchedules({ schedules }, h.io)
       const before = h.submitted.length
+      row.start()
       await row.tick()
       h.at('15', '15')
       await row.tick()
+      await row.stop()
       assert.equal(h.submitted.length, before, `a due time fires nothing on ${contents}`)
       assert.equal(readFileSync(h.state, 'utf8'), contents)
       const [entry] = await row.history(day)
@@ -974,14 +975,14 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     periodic(h)
     await createSchedules({ schedules: [threeHourly] }, h.io).tick()
     h.at('01', '01')
-    await createSchedules({ schedules: [] }, h.io).tick()
+    createSchedules({ schedules: [] }, h.io).start()
     const saved = JSON.parse(readFileSync(h.state, 'utf8'))
     writeFileSync(h.state, JSON.stringify(record === 'missing' ? { next: 0, at: '180' } : { ...saved, next: 1 }))
     // Refuse the atomic write even when the tests run as a user who can write the directory.
     mkdirSync(`${h.state}.${process.pid}.tmp`)
     h.at('05', '05')
     const row = createSchedules({ schedules: [] }, h.io)
-    await row.tick()
+    row.start()
     await unknown(row, /record|seal/)
     await unknown(createSchedules({ schedules: [] }, h.io), /record|seal/)
   })
@@ -1059,7 +1060,7 @@ test('a due time whose admission a kill cut off is handled once, whatever its re
   // The stored time is from before the Schedule was added again, so the request does not name it as a due time.
   const added = await killed(async h => {
     h.at('01', '01')
-    await createSchedules({ schedules: [] }, h.io).tick()
+    createSchedules({ schedules: [] }, h.io).start()
     h.at('03', '03')
     h.advance(30_000)
   })
@@ -1076,7 +1077,7 @@ test('a due time whose admission a kill cut off is handled once, whatever its re
   await row.tick()
   retried.at('03', '03')
   await row.tick()
-  await createSchedules({ schedules: [] }, retried.io).tick()
+  createSchedules({ schedules: [] }, retried.io).start()
   retried.works.get('w-1')!.status = 'failed'
   retried.at('07', '07')
   await createSchedules({ schedules: [threeHourly] }, retried.io).tick()

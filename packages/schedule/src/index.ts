@@ -541,11 +541,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     }
     return files.filter(file => /^[a-z0-9-]+\.json$/.test(file)).map(file => join(directory, file)).filter(path => !entries.some(entry => entry.path === path))
   }
-  /** The first start without a Schedule ends its cadence. A file that cannot be read or written makes the report say so. */
-  let retired = false
+  /** A start without a Schedule ends its cadence. A file that cannot be read or written makes the report say so. */
   function retire(): void {
-    if (retired) return
-    retired = true
     let paths: string[] = []
     try { paths = others() } catch { return }
     for (const path of paths) {
@@ -635,7 +632,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     },
     async tick() {
       if (stopped) return
-      retire()
       await Promise.all(entries.map(entry => entry.turning ??= turn(entry)
         .catch(error => { entry.unwritten ??= message(error) })
         .finally(() => { entry.turning = undefined; entry.turns.ended = io.now() })))
