@@ -1,7 +1,7 @@
 /** The next-move decision at the points a Host could have stopped: states the controller tests cannot reach without killing it. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fold, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { fold, laterEvent, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, storedReport, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
 import { failureClass } from '../src/report.ts'
 
@@ -115,6 +115,33 @@ test('a step goes on from the change of its latest earlier Attempt that kept one
   }
 })
 
+test('a change step that reached the time limit goes on once from the change it kept', () => {
+  const early = { ...change, commit: '1'.repeat(40) }
+  const cut = (number: number, over: Partial<Extract<Later, { type: 'observed' }>> = {}): Later[] => [
+    { ...dispatched('implement'), attempt: `w.implement.${number}` },
+    { type: 'observed', at, step: 'implement', attempt: `w.implement.${number}`, status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: early, ...over },
+  ]
+  const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
+  assert.deepEqual(move(...cut(1)), { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions, kept: early.commit, attempt: 'w.implement.2', tried: [] }, 'the Worker that timed out may go on itself')
+  const ends = (reason: string) => ({ kind: 'finish', status: 'failed', reason: `step implement failed: attempt timed out after 60 minutes${reason}` })
+  for (const kept of [undefined, base]) assert.deepEqual(move(...cut(1, { change: kept })), ends(''), 'without a change there is nothing to go on from')
+
+  const second = '; it is the second Attempt of the step that reached the time limit'
+  assert.deepEqual(move(...cut(1), ...cut(2, { change })), ends(second))
+  assert.deepEqual(fold(work(...cut(1), ...cut(2, { change }))).view.steps[0]!.attempts.map((attempt) => [attempt.timedOut, attempt.change?.commit]), [[true, early.commit], [true, CANDIDATE]])
+  assert.deepEqual(move(...cut(1), ...cut(2, { status: 'cancelled', change: undefined })), ends(second), 'also when the Host stopped as it ended')
+  // One that the stop of the Host left without a change was gone on from by the rule of a stop, and used up nothing.
+  const empty = cut(1, { status: 'cancelled', change: undefined })
+  const after = move(...empty, ...cut(2))
+  assert.deepEqual(after.kind === 'worker' && [after.attempt, after.kept], ['w.implement.3', early.commit])
+  assert.deepEqual(move(...empty, ...cut(2), ...cut(3, { change })), ends(second))
+  // Attempts that ended for want of a Worker or with the Host are counted by their own rules.
+  const stopped: Later[] = [{ ...dispatched('implement'), attempt: 'w.implement.2' }, { type: 'attempt-lost', at, step: 'implement', attempt: 'w.implement.2' }]
+  const third = move(...cut(1), ...stopped)
+  assert.deepEqual(third.kind === 'worker' && [third.attempt, third.kept], ['w.implement.3', early.commit])
+  assert.deepEqual(move(...cut(1), ...stopped, ...cut(3)), ends(second))
+})
+
 const titleTask = { title: { kind: 'line', required: true } }
 const fileText = (id: string, steps: unknown[], task: unknown = titleTask) => JSON.stringify({ id, version: 1, task, steps })
 test('a Workflow file is refused for a field the schema lacks, a key written twice, or a name that is not its id', () => {
@@ -127,7 +154,11 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 11, 6])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 13, 8])
+  for (const [workflow, step] of [['development', 'implement'], ['research', 'synthesis']] as const) {
+    const instructions = workflows[workflow]!.steps.flatMap(one => one.kind === 'worker' && one.id === step ? [one.instructions] : [])[0]
+    assert.match(instructions ?? '', /can be published: [^.]*nothing of the Memory/, `${workflow}: the Worker knows that its words are published, because the Host takes out only whole lines of the Memory`)
+  }
 })
 
 test('a pool becomes lanes at admission, one per provider but at least `min`, or as many as asked for, and a read of the pool reads every lane', () => {
@@ -147,10 +178,12 @@ test('a pool becomes lanes at admission, one per provider but at least `min`, or
   assert.deepEqual(expandPools(file, () => able('q/1', 'p/1'), 3).steps, [...lane(1), ...lane(2), ...lane(3), { ...end, reads: ['lanes-1.note', 'lanes-2.note', 'lanes-3.note'] }])
   assert.deepEqual(asked, ['x.report'])
   assert.equal(expandPools(file, () => able('p/1', 'p/2', 'p/3')).pools![0]!.members.length, 2, 'one provider gets the fewest lanes the pool needs')
+  assert.equal(expandPools(parseWorkflow(fileText('one', [{ ...pool, lanes: 1 }, end]), '/w/one.yml'), () => able('p/1', 'p/2')).pools![0]!.members.length, 2, '`lanes` lower than `min` counts as `min`')
+  assert.throws(() => expandPools(file, () => able('p/1')), /needs 2 Accounts with x\.report; this Host has 1: p\/1$/, 'a pool that needs two reports does not name `reports: 1`')
   assert.throws(() => parseWorkflow(fileText('one', [pool, { ...end, reads: ['report'] }]), '/w/one.yml'), /one\.yml[^]*reads/)
 })
 
-test('a step is ready since the last text it reads was there, whatever its own Attempts and other steps did', () => {
+test('a step is ready since the last text it reads was there, whatever its own Attempts and other steps did, or since its Attempt that reached the time limit ended', () => {
   const first: Admitted = { type: 'admitted', at: '1', key: 'p', request: 'p', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' }
   const ran = (step: string, number: number, times: [string, string], over: object = { status: 'succeeded', output: 'text' }): Later[] => [
     { type: 'dispatched', at: times[0], step, attempt: `w.${step}.${number}`, worker: 'a/1' },
@@ -160,6 +193,13 @@ test('a step is ready since the last text it reads was there, whatever its own A
   const events = [...ran('idea-b', 1, ['2', '3'], away), ...ran('idea-a', 1, ['4', '5'])]
   assert.equal(readySince({ id: 'w', events: [first, ...events] }, 'idea-b'), '1')
   assert.equal(readySince({ id: 'w', events: [first, ...events, ...ran('idea-b', 2, ['6', '7']), ...ran('synthesis', 1, ['8', '9'], away)] }, 'synthesis'), '7')
+
+  const since = (...events: Later[]) => readySince({ id: 'w', events: [{ ...admitted, at: '1' }, ...events] }, 'implement')
+  const stopped = { status: 'cancelled', change }
+  const limited = { status: 'failed', timedOut: true, change }
+  assert.equal(since(...ran('implement', 1, ['2', '3'], stopped)), '1')
+  assert.equal(since(...ran('implement', 1, ['2', '3'], stopped), ...ran('implement', 2, ['4', '5'], limited)), '5')
+  assert.equal(since(...ran('implement', 1, ['2', '3'], limited), ...ran('implement', 2, ['4', '5'], away)), '3', 'an unavailable Worker after it starts no new hour')
 })
 
 test('a synthesis whose quotations step fails is asked once more, and only once', () => {
@@ -214,6 +254,7 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
   assert.deepEqual(moves(1), [{ step: 'lanes-1.quotes', tried: ['q/1'] }])
   const abandoned: Later = { type: 'abandoned', at, step: 'lanes-1.quotes', reason: 'no Worker is left' }
   assert.deepEqual(moves(1, abandoned), [{ step: 'end', tried: [] }])
+  assert.deepEqual(movesOf(1, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1', 'failed')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 1 report and has 0` }])
   assert.deepEqual(moves(2, abandoned), [{ kind: 'finish', status: 'failed', reason: 'step lanes-1.quotes failed: no Worker is left; the pool lanes needs 2 reports and has 1' }])
   // A report whose check has not run is not one the pool has.
   assert.deepEqual(movesOf(2, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 2 reports and has 0` }])
@@ -278,6 +319,17 @@ test('a Work that ended on an Attempt the Host stopped reads as failed there, an
   ])
   const { view } = fold({ id: 'w', events: [prose, ...twice, { type: 'terminal', at, status: 'failed', reason: stopped }] })
   assert.deepEqual(['idea-a', 'idea-b'].map((id) => view.steps.find((step) => step.id === id)!.state), ['pending', 'failed'])
+})
+
+test('a criterion left to the Check is stored as one that is blocked, with a field a release that does not know the status passes over', () => {
+  const criteria = [{ id: 'a', status: 'met' as const, evidence: 'a.ts:1' }, { id: 'b', status: 'check' as const, evidence: 'ran b alone' }, { id: 'c', status: 'blocked' as const, evidence: 'no network' }]
+  const report = { status: 'done' as const, reason: 'done', criteria }
+  const stored = storedReport(report)
+  assert.deepEqual(stored.criteria, [criteria[0], { ...criteria[1], status: 'blocked', answeredBy: 'check' }, criteria[2]])
+  assert.equal(laterEvent.safeParse({ ...observed, report }).success, false, 'the status itself is never written')
+  const record = work(dispatched('implement'), { ...observed, report: stored } as Later)
+  assert.equal(recordSchema.safeParse(record).success, true)
+  assert.deepEqual(fold(record).view.steps[0]!.attempts[0]!.report, report)
 })
 
 test('prose Workflows refuse mixed steps and reads that are not unique earlier texts', () => {

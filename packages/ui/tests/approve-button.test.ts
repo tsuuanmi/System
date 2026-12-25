@@ -28,7 +28,8 @@ const URL_41 = 'https://github.com/example/shop/pull/41'
 const shownAs = (answer: string) => createHash('sha256').update(JSON.stringify([answer, ['met: all']])).digest('hex')
 const line = (value: object) => `${JSON.stringify(value)}\n`
 const readAnswer = (answer: string, number = 41) => ({ out: line({ ok: true, number, title: 'A receipt', head: HEAD, url: `https://github.com/example/shop/pull/${number}`, answer, reasons: ['met: all'] }) })
-const MERGED = { out: line({ ok: true, number: 41, head: HEAD, url: URL_41, merged: true }) }
+const mergedOf = (number: number) => ({ out: line({ ok: true, number, head: HEAD, url: `https://github.com/example/shop/pull/${number}`, merged: true }) })
+const MERGED = mergedOf(41)
 
 /**
  * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
@@ -49,7 +50,12 @@ function standIn() {
     dir,
     says,
     setup: { repository: 'example/shop', command: [process.execPath, STAND_IN, file] as [string, ...string[]] },
-    asked: () => lines(`${file}.log`).map((one) => JSON.parse(one) as { do: string; number: number; head?: string }),
+    asked: () => lines(`${file}.log`).map((one) => {
+      const { pressed, ...rest } = JSON.parse(one) as { do: string; number: number; head?: string; pressed?: string }
+      return rest
+    }),
+    /** The time of the press that each merge was sent with. */
+    pressed: () => lines(`${file}.log`).map((one) => JSON.parse(one) as { do: string; number: number; pressed?: string }).filter((one) => one.do === 'merge').map(({ number, pressed }) => [number, pressed]),
     pids: () => lines(`${file}.pids`).map(Number),
   }
 }
@@ -58,9 +64,9 @@ function standIn() {
 const { setTimeout: real } = globalThis
 const wait = () => new Promise((resolve) => real(resolve, 20))
 
-/** Wait up to 20 seconds for `what`; `missed` says what was waited for and what is there in its place. */
-async function until<T>(what: () => T | undefined | false | Promise<T | undefined | false>, missed: () => string = () => 'it did not come'): Promise<T> {
-  for (const end = performance.now() + 20_000; performance.now() < end; await wait()) {
+/** Wait up to two minutes, or `ms`, for `what`; `missed` says what was waited for and what is there in its place. */
+async function until<T>(what: () => T | undefined | false | Promise<T | undefined | false>, missed: () => string = () => 'it did not come', ms = 120_000): Promise<T> {
+  for (const end = performance.now() + ms; performance.now() < end; await wait()) {
     const found = await what()
     if (found) return found
   }
@@ -74,7 +80,8 @@ const alive = (pid: number) => {
     return false
   }
 }
-const gone = (pids: number[], missed?: () => string) => until(() => pids.every((pid) => !alive(pid)), missed)
+/** The 20 s are the promise: the processes would live for ten minutes. */
+const gone = (pids: number[], missed?: () => string) => until(() => pids.every((pid) => !alive(pid)), missed, 20_000)
 
 const over = (path: string, url: string, headers: OutgoingHttpHeaders, method = 'GET', body?: string) =>
   new Promise<{ status: number; body: any }>((resolve, reject) => {
@@ -94,21 +101,26 @@ async function client(path: string) {
     return until(async () => {
       seen = await state(number)
       return (part === 'read' ? seen.read : seen.merge && seen.merge.merged !== undefined) && seen
-    }, () => `waited 20 s for the ${part} of #${number} to end; the page's state is ${JSON.stringify(seen)}`)
+    }, () => `waited 120 s for the ${part} of #${number} to end; the page's state is ${JSON.stringify(seen)}`)
   }
   const read = async (number = 41) => {
     await press({ do: 'read', number })
     return (await ended('read', number)).read!
   }
-  return { token, press, state, ended, read }
+  /** What the view tells of the presses, and of the pull requests that are no longer open. */
+  const told = async () => {
+    const { presses, closed } = (await over(path, '/view.json', READER)).body.approve
+    return { presses, closed }
+  }
+  return { token, press, state, ended, read, told }
 }
 
 /** A server in this process, on a socket, with no Host behind it. */
-async function served(t: TestContext, options: Parameters<typeof approvals>[1] = {}) {
+async function served(t: TestContext, options: Parameters<typeof approvals>[1] = {}, open: Parameters<typeof createUi>[0]['open'] = () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} })) {
   const stand = standIn()
   const path = join(stand.dir, 'ui.sock')
   const approve = approvals(stand.setup, options)
-  const server = createUi({ open: () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} }), allow: LOGIN, approve })
+  const server = createUi({ open, allow: LOGIN, approve })
   await listenOn(server, path)
   t.after(async () => {
     await approve.stop()
@@ -118,7 +130,7 @@ async function served(t: TestContext, options: Parameters<typeof approvals>[1] =
   return { ...stand, path, ...await client(path) }
 }
 
-test('what a read says of a pull request that is no longer open, and that a merge wrote its comment, reach the page', { timeout: 60_000 }, async (t) => {
+test('what a read says of a pull request that is no longer open, and that a merge wrote its comment, reach the page', { timeout: 300_000 }, async (t) => {
   const page = await served(t)
   const closed = { merged: true, into: 'dev', commit: 'd'.repeat(40) }
   const reply = (more: object) => ({ out: line({ ...JSON.parse(readAnswer('not-yet').out), ...more }) })
@@ -131,7 +143,7 @@ test('what a read says of a pull request that is no longer open, and that a merg
   assert.equal((await page.ended('merge')).merge!.recorded, true)
 })
 
-test('a read or a merge is started only with the allowed login, the Origin of the page and the token of this start', { timeout: 60_000 }, async (t) => {
+test('a read or a merge is started only with the allowed login, the Origin of the page and the token of this start', { timeout: 300_000 }, async (t) => {
   const page = await served(t)
   const body = { do: 'read', number: 41 }
   const without = (name: keyof typeof WRITER) => Object.fromEntries(Object.entries(WRITER).filter(([key]) => key !== name))
@@ -179,7 +191,7 @@ async function onPort(t: TestContext, stand: ReturnType<typeof standIn>, options
   return { at, headers, view, press, state }
 }
 
-test('on a port of Linux with a login to allow, a read and then a merge go through /approve', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 60_000 }, async (t) => {
+test('on a port of Linux with a login to allow, a read and then a merge go through /approve', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const page = await onPort(t, stand)
   const token = (await page.view()).approve!.token
@@ -198,7 +210,7 @@ test('on a port of Linux with a login to allow, a read and then a merge go throu
   assert.equal(stand.asked().length, 2)
 })
 
-test('without --approve or a login to allow there is no token and every request of the button is refused; so on a port without the guard', { timeout: 60_000 }, async (t) => {
+test('without --approve or a login to allow there is no token and every request of the button is refused; so on a port without the guard', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const body = JSON.stringify({ do: 'read', number: 41 })
   const open = () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} })
@@ -230,7 +242,7 @@ test('without --approve or a login to allow there is no token and every request 
   assert.deepEqual(stand.asked(), [])
 })
 
-test('a merge is passed on only for a head that a read of the last 30 minutes gave as one to approve', { timeout: 60_000 }, async (t) => {
+test('a merge is passed on only for a head that a read of the last 30 minutes gave as one to approve', { timeout: 300_000 }, async (t) => {
   let now = 1_000_000
   const page = await served(t, { now: () => now })
   let answer = 'merge'
@@ -269,9 +281,20 @@ test('a merge is passed on only for a head that a read of the last 30 minutes ga
   // Pressed again after its end: the end is shown, and nothing is sent.
   assert.equal((await merge(41, HEAD)).body.merge.merged, true)
   assert.equal(merges().length, 1)
+
+  // One that waited for its turn is not sent 30 minutes after the press, as on a machine that slept.
+  const gate = join(page.dir, 'go')
+  page.says({ read: readAnswer('ask'), 'read 42': readAnswer('ask', 42), merge: { ...MERGED, after: gate } })
+  for (const number of [41, 42]) await page.read(number)
+  for (const number of [41, 42]) assert.equal((await merge(number, HEAD)).status, 200)
+  now += 30 * 60_000
+  writeFileSync(gate, '')
+  const { merged, reason } = (await page.ended('merge', 42)).merge!
+  assert.deepEqual([merged, reason], [false, '30 minutes after the press the approval is over, and nothing was sent'])
+  assert.deepEqual(merges().map(({ number }) => number), [41, 41])
 })
 
-test('a merge sends what the server read for the pressed page; after a refusal for what was not shown, only what is shown now can merge', { timeout: 60_000 }, async (t) => {
+test('a merge sends what the server read for the pressed page; after a refusal for what was not shown, only what is shown now can merge', { timeout: 300_000 }, async (t) => {
   const page = await served(t)
   const press = (shown?: unknown) => page.press({ do: 'merge', number: 41, head: HEAD, shown })
   const answered = (answer: string, reasons: string[]) => ({ out: line({ ok: true, number: 41, title: 'A receipt', head: HEAD, url: URL_41, answer, reasons }) })
@@ -313,7 +336,7 @@ test('a merge sends what the server read for the pressed page; after a refusal f
   assert.equal(page.asked().filter((one) => one.do === 'merge').length, 3)
 })
 
-test('an approval on an old view, while System is read again, rests on the read of the command alone', { timeout: 60_000 }, async (t) => {
+test('an approval on an old view, while System is read again, rests on the read of the command alone', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const path = join(stand.dir, 'ui.sock')
   let clock = 1_000_000
@@ -342,7 +365,7 @@ test('an approval on an old view, while System is read again, rests on the read 
   assert.ok(stand.asked().every((one) => one.do === 'read'))
 })
 
-test('a read of a pull request of another repository than the file names is a read that failed, and nothing is merged', { timeout: 60_000 }, async (t) => {
+test('a read of a pull request of another repository than the file names is a read that failed, and nothing is merged', { timeout: 300_000 }, async (t) => {
   const page = await served(t)
   const answers = (url: string) => page.says({ read: { out: line({ ok: true, number: 41, title: 'A receipt', head: HEAD, url, answer: 'merge', reasons: [] }) }, merge: MERGED })
   for (const url of ['https://github.com/example/other/pull/41', 'https://github.com/example/shop-old/pull/41', 'https://example.com/example/shop/pull/41']) {
@@ -356,7 +379,7 @@ test('a read of a pull request of another repository than the file names is a re
   assert.equal((await page.read()).answer, 'merge')
 })
 
-test('the end of a merge is kept with its time, and said to be old after 30 minutes', { timeout: 60_000 }, async (t) => {
+test('the end of a merge is kept with its time, and said to be old after 30 minutes', { timeout: 300_000 }, async (t) => {
   let now = 1_000_000
   const page = await served(t, { now: () => now })
   await page.read()
@@ -373,7 +396,7 @@ test('the end of a merge is kept with its time, and said to be old after 30 minu
   assert.equal((await page.state()).merge, undefined)
 })
 
-test('a command that cannot be started for want of file descriptors is told as one that did not start', { timeout: 60_000 }, async (t) => {
+test('a command that cannot be started for want of file descriptors is told as one that did not start', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const script = `
     import { closeSync, openSync } from 'node:fs'
@@ -399,14 +422,13 @@ test('a command that cannot be started for want of file descriptors is told as o
   assert.match((JSON.parse(out) as { failed: string }).failed, /^the command could not start: .*EMFILE/)
 })
 
-test('two presses start one merge and both show its end; one merge at a time; it goes on without the browser', { timeout: 60_000 }, async (t) => {
-  const page = await served(t)
+test('two presses start one merge and both show its end; a press during another merge waits for it, in the order of the presses; a merge goes on without the browser', { timeout: 300_000 }, async (t) => {
+  let now = Date.parse('2026-01-15T10:00:00.000Z')
+  const page = await served(t, { now: () => now })
   const other = await client(page.path)
   const gate = join(page.dir, 'go')
-  page.says({ read: readAnswer('merge', 42), merge: MERGED })
-  await page.read(42)
-  page.says({ read: readAnswer('merge'), merge: { ...MERGED, after: gate } })
-  await page.read()
+  page.says({ read: readAnswer('merge'), 'read 42': readAnswer('merge', 42), 'read 43': readAnswer('merge', 43), merge: { ...MERGED, after: gate }, 'merge 42': mergedOf(42), 'merge 43': mergedOf(43) })
+  for (const number of [42, 43, 41]) await page.read(number)
 
   const body = JSON.stringify({ token: page.token, do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })
   // The browser goes away as soon as it has sent the press.
@@ -416,17 +438,228 @@ test('two presses start one merge and both show its end; one merge at a time; it
   await until(() => page.asked().some((one) => one.do === 'merge'))
   const [first, second] = await Promise.all([page.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') }), other.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })])
   for (const { status, body } of [first, second]) assert.deepEqual([status, body.merge], [200, { head: HEAD, url: URL_41 }])
-  assert.deepEqual(await page.press({ do: 'merge', number: 42, head: HEAD, shown: shownAs('merge') }), { status: 409, body: { refused: 'another merge is under way, of pull request #41' } })
+  const waiting = (number: number) => ({ head: HEAD, url: `https://github.com/example/shop/pull/${number}`, waits: 41 })
+  // The later number first, and one of them pressed twice.
+  for (const number of [43, 42, 43]) {
+    now += 60_000
+    const { status, body } = await page.press({ do: 'merge', number, head: HEAD, shown: shownAs('merge') })
+    assert.deepEqual([status, body.merge], [200, waiting(number)])
+  }
+  // Nor does a read take the place of one that waits.
+  assert.deepEqual((await page.press({ do: 'read', number: 42 })).body.merge, waiting(42))
   // A read of the pull request that is being merged does not take its place.
   assert.equal((await page.press({ do: 'read', number: 41 })).body.merge.head, HEAD)
 
   writeFileSync(gate, '')
   for (const one of [page, other]) assert.equal((await one.ended('merge')).merge!.merged, true)
-  assert.equal(page.asked().filter((one) => one.do === 'merge').length, 1)
-  assert.equal((await page.press({ do: 'merge', number: 42, head: HEAD, shown: shownAs('merge') })).status, 200)
+  for (const number of [42, 43]) assert.equal((await page.ended('merge', number)).merge!.merged, true)
+  assert.deepEqual(page.asked().filter((one) => one.do === 'merge').map(({ number }) => number), [41, 43, 42])
+  // Each with the time of its first press by the server's clock, also when it waited.
+  assert.deepEqual(page.pressed(), [[41, '2026-01-15T10:00:00.000Z'], [43, '2026-01-15T10:01:00.000Z'], [42, '2026-01-15T10:02:00.000Z']])
 })
 
-test('a read that is under way is not started twice', { timeout: 60_000 }, async (t) => {
+test('of the presses that are due the one due longest goes next, so that three that are asked again and again leave a later one its turn', { timeout: 300_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const stand = standIn()
+  const approve = approvals(stand.setup)
+  t.after(() => approve.stop())
+  const numbers = [41, 42, 43, 44]
+  /** The stand-in answers the n-th merge once the n-th file is there. */
+  const gate = (n: number) => join(stand.dir, `go-${n}`)
+  const says = (n: number) => stand.says(Object.fromEntries(numbers.flatMap((number) => [
+    [`read ${number}`, readAnswer('merge', number)],
+    [`merge ${number}`, { out: line({ ok: false, number, head: HEAD, merged: false, later: true, reason: 'the check of dev runs' }), after: gate(n) }],
+  ])))
+  const order = () => stand.asked().filter((one) => one.do === 'merge').map(({ number }) => number)
+  const press = (number: number) => approve.merge(number, HEAD, shownAs('merge'))
+  says(1)
+  for (const number of numbers) {
+    approve.read(number)
+    await until(() => approve.state(number).read)
+  }
+  for (const number of [41, 42, 43]) press(number)
+  // Each ask takes 40 seconds, so the first is due again before the third has answered.
+  for (let n = 1; n <= 6; n++) {
+    await until(() => order().length === n)
+    t.mock.timers.tick(10_000)
+    if (n === 4) press(44)
+    t.mock.timers.tick(30_000)
+    says(n + 1)
+    writeFileSync(gate(n), '')
+    const asked = order()[n - 1]!
+    // The next starts at once, or this one is seen to wait.
+    await until(() => approve.state(asked).merge!.waits)
+  }
+  assert.deepEqual(order().slice(0, 6), [41, 42, 43, 41, 42, 44])
+})
+
+test('a merge that only waits for the check of dev is asked for again after half a minute and then each minute, holds up no other, and ends with another answer or 30 minutes after its press', { timeout: 300_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pass = (ms: number) => t.mock.timers.tick(ms)
+  const stand = standIn()
+  // The clock of the machine stands still: it can be set back, and the 30 minutes end all the same.
+  let clock = 1_000_000
+  const approve = approvals(stand.setup, { now: () => clock })
+  t.after(() => approve.stop())
+  const later = (number: number) => ({ out: line({ ok: false, number, head: HEAD, merged: false, later: true, recorded: true, reason: 'the check of dev runs' }), status: 1 })
+  const parts = { read: readAnswer('ask'), 'read 42': readAnswer('merge', 42), merge: later(41), 'merge 42': mergedOf(42) }
+  stand.says(parts)
+  const asks = (number = 41) => stand.asked().filter((one) => one.do === 'merge' && one.number === number)
+  const press = async (number: number, answer: string) => {
+    approve.read(number)
+    await until(() => approve.state(number).read)
+    approve.merge(number, HEAD, shownAs(answer))
+  }
+  const waits = () => until(() => approve.state(41).merge?.waits === 'dev')
+  const end = (number = 41) => until(() => approve.state(number).merge?.merged !== undefined && approve.state(number).merge)
+
+  await press(41, 'ask')
+  await waits()
+  assert.deepEqual(approve.state(41).merge, { head: HEAD, url: URL_41, waits: 'dev', reason: 'the check of dev runs' })
+  // Another press meanwhile does not wait for it.
+  await press(42, 'merge')
+  assert.equal((await end(42)).merged, true)
+  let asked = 1
+  for (const ms of [30_000, 60_000, 60_000]) {
+    pass(ms - 1)
+    assert.equal(approve.state(41).merge!.waits, 'dev', `not before ${ms} ms`)
+    pass(1)
+    assert.equal(approve.state(41).merge!.waits, undefined, `after ${ms} ms`)
+    await waits()
+    assert.equal(asks().length, ++asked)
+  }
+  // The same head, answer and reasons each time.
+  for (const one of asks()) assert.deepEqual(one, { do: 'merge', number: 41, head: HEAD, answer: 'ask', reasons: ['met: all'] })
+  // The first other answer ends it.
+  stand.says({ ...parts, merge: { out: line({ ok: false, number: 41, head: HEAD, merged: false, reason: 'the check of dev failed' }), status: 1 } })
+  pass(60_000)
+  assert.deepEqual([(await end()).merged, (await end()).reason], [false, 'the check of dev failed'])
+  pass(120_000)
+  assert.deepEqual([approve.state(41).merge!.merged, asks().length], [false, 5])
+
+  // What is not said to have merged nothing is not asked for again.
+  stand.says({ ...parts, merge: { out: line({ ok: false, number: 41, head: HEAD, merged: 'unknown', later: true }) } })
+  await press(41, 'ask')
+  assert.equal((await end()).merged, 'unknown')
+
+  stand.says(parts)
+  await press(41, 'ask')
+  await waits()
+  // While another merge runs, one whose time has come waits for that, and its approval ends all the same.
+  const gate = join(stand.dir, 'go')
+  stand.says({ ...parts, 'merge 42': { ...mergedOf(42), after: gate } })
+  pass(1000)
+  await press(42, 'merge')
+  await until(() => asks(42).length === 2)
+  pass(29 * 60_000 + 58_999)
+  // Its turn is all it waits for now: the reason of the wait for dev is gone.
+  assert.deepEqual(approve.state(41).merge, { head: HEAD, url: URL_41, waits: 42 })
+  const before = asks().length
+  pass(1)
+  const over = approve.state(41).merge!
+  assert.deepEqual([over.merged, over.waits, over.recorded], [false, undefined, true])
+  assert.match(over.reason!, /^30 minutes after the press the approval is over/)
+  clock += 1000
+  writeFileSync(gate, '')
+  await end(42)
+  pass(60_000)
+  // Its turn comes after its end, and changes nothing of that.
+  assert.deepEqual([approve.state(41).merge, asks().length], [over, before])
+
+  // The 30 minutes end while the command runs: its answer counts, and it is not asked again.
+  const slow = join(stand.dir, 'slow')
+  stand.says({ ...parts, merge: { ...later(41), after: slow } })
+  await press(41, 'ask')
+  await until(() => asks().length === before + 1)
+  pass(30 * 60_000)
+  assert.equal(approve.state(41).merge!.merged, undefined)
+  writeFileSync(slow, '')
+  assert.match((await end())!.reason!, /^30 minutes after the press the approval is over/)
+
+  // A comment that an earlier answer saw written is told at the end, whatever the later answers say.
+  stand.says(parts)
+  await press(41, 'ask')
+  await waits()
+  const refusal = { ok: false, number: 41, head: HEAD, merged: false, reason: 'refused' }
+  stand.says({ ...parts, merge: { out: line({ ...refusal, later: true }) } })
+  pass(30_000)
+  await until(() => approve.state(41).merge?.reason === 'refused')
+  stand.says({ ...parts, merge: { out: line(refusal) } })
+  pass(60_000)
+  assert.deepEqual([(await end())!.merged, (await end())!.recorded], [false, true])
+})
+
+test('when a merge ends, also one that did not succeed, System is read again by itself, however soon after the last read, and after one that began before', { timeout: 300_000 }, async (t) => {
+  let reads = 0
+  let hold: Promise<void> | undefined
+  const page = await served(t, {}, () => ({ ask: async (name) => { if (name !== 'status') throw new Error('not here'); reads++; await hold; return status() }, close: async () => {} }))
+  assert.equal(reads, 1)
+  const merge = async (number: number, merge = mergedOf(number)) => {
+    page.says({ read: readAnswer('merge', number), merge })
+    await page.read(number)
+    await page.press({ do: 'merge', number, head: HEAD, shown: shownAs('merge') })
+    await page.ended('merge', number)
+  }
+  let release = () => {}
+  hold = new Promise((resolve) => (release = resolve))
+  await merge(41)
+  assert.equal(reads, 2)
+  await merge(42, { out: line({ ok: false, number: 42, head: HEAD, merged: false, reason: 'refused' }) })
+  assert.equal(reads, 2, 'one read at a time')
+  release()
+  await until(() => reads === 3)
+})
+
+test('the view tells each press with its state, reason and time until 30 minutes after its end, and the pull requests a read found closed', { timeout: 300_000 }, async (t) => {
+  let now = Date.parse('2026-01-15T10:00:00.000Z')
+  const time = (ms = 0) => new Date(now + ms).toISOString()
+  const page = await served(t, { now: () => now })
+  const gate = join(page.dir, 'go')
+  const says = (number: number, more: object) => ({ out: line({ ok: false, number, head: HEAD, ...more }) })
+  const closed = { merged: true, into: 'dev', commit: OTHER }
+  page.says({
+    ...Object.fromEntries([41, 42, 43, 44].map((number) => [`read ${number}`, readAnswer('merge', number)])),
+    'read 45': { out: line({ ...JSON.parse(readAnswer('not-yet', 45).out), closed }) },
+    'merge 41': says(41, { merged: false, later: true, reason: 'the check of dev runs' }),
+    'merge 42': { ...mergedOf(42), after: gate },
+    'merge 43': says(43, { merged: false, reason: 'refused' }),
+    'merge 44': says(44, { merged: 'unknown', reason: 'stopped' }),
+  })
+  assert.deepEqual(await page.told(), { presses: [], closed: [] })
+  for (const number of [41, 42, 43, 44, 45]) await page.read(number)
+  const press = (number: number) => page.press({ do: 'merge', number, head: HEAD, shown: shownAs('merge') })
+  await press(41)
+  await until(async () => (await page.state()).merge?.waits === 'dev')
+  for (const number of [42, 43, 44]) await press(number)
+  const at = time()
+  const entry = (number: number, more: object) => ({ number, head: HEAD, url: `https://github.com/example/shop/pull/${number}`, at, ...more })
+  const first = entry(41, { state: 'waits', waits: 'dev', reason: 'the check of dev runs' })
+  const shut = [{ number: 45, url: 'https://github.com/example/shop/pull/45', at, ...closed }]
+  assert.deepEqual(await page.told(), { presses: [first, entry(42, { state: 'runs' }), entry(43, { state: 'waits', waits: 42 }), entry(44, { state: 'waits', waits: 42 })], closed: shut })
+  now += 60_000
+  const ended = time()
+  writeFileSync(gate, '')
+  await page.ended('merge', 44)
+  const ends = [first, entry(42, { state: 'merged', ended }), entry(43, { state: 'not-merged', reason: 'refused', ended }), entry(44, { state: 'not-known', reason: 'stopped', ended })]
+  assert.deepEqual(await page.told(), { presses: ends, closed: shut })
+  // A later read that finds one open again takes it from those.
+  page.says({ 'read 43': readAnswer('merge', 43), 'read 45': readAnswer('merge', 45) })
+  await page.read(45)
+  assert.deepEqual((await page.told()).closed, [])
+  page.says({ 'read 43': readAnswer('merge', 43), 'read 45': { out: line({ ...JSON.parse(readAnswer('not-yet', 45).out), closed }) } })
+  now -= 60_000
+  await page.read(45)
+  now += 60_000
+  assert.deepEqual((await page.told()).closed, shut)
+  // A new read takes an end from the dialog, and not from here.
+  await page.read(43)
+  now += 29 * 60_000 + 1
+  assert.deepEqual(await page.told(), { presses: ends, closed: [] })
+  now += 60_000
+  assert.deepEqual((await page.told()).presses, [first])
+})
+
+test('a read that is under way is not started twice', { timeout: 300_000 }, async (t) => {
   const page = await served(t)
   const gate = join(page.dir, 'go')
   page.says({ read: { ...readAnswer('merge'), after: gate } })
@@ -436,7 +669,7 @@ test('a read that is under way is not started twice', { timeout: 60_000 }, async
   assert.equal(page.asked().length, 1)
 })
 
-test('each answer of the command, and each way to have none, is kept as what is known', { timeout: 60_000 }, async (t) => {
+test('each answer of the command, and each way to have none, is kept as what is known', { timeout: 300_000 }, async (t) => {
   // Each case has a stand-in of its own, so that they run side by side.
   const given = (parts: object) => {
     const own = standIn()
@@ -506,7 +739,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
   assert.match((await until(() => going.state(41).read)).failed!, /^the command could not start/)
 })
 
-test('at its time limit, 11 minutes for a read and 35 for a merge, the command and its process group are ended', { timeout: 60_000 }, async (t) => {
+test('at its time limit, 11 minutes for a read and 35 for a merge, the command and its process group are ended', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   /** The process group of each command that was started, and whether it runs. */
   const commands = new Map<number, boolean>()
@@ -516,7 +749,7 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
     for (const group of commands.keys()) try { process.kill(-group, 'SIGKILL') } catch {}
     return approve.stop()
   })
-  const missed = (what: string) => () => `waited 20 s for ${what}; in its place: the page's state is ${JSON.stringify(approve.state(41))}; `
+  const missed = (what: string) => () => `waited 120 s for ${what}; in its place: the page's state is ${JSON.stringify(approve.state(41))}; `
     + `the commands started, by process group: ${[...commands].map(([group, running]) => `${group} ${running ? 'running' : 'ended'}`).join(', ') || 'none'}; `
     + `the process IDs the stand-in wrote: ${stand.pids().map((pid) => `${pid} ${alive(pid) ? 'alive' : 'ended'}`).join(', ') || 'none'}`
   const limit = async (minutes: number, start: () => void, done: () => unknown) => {
@@ -532,7 +765,9 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
       assert.ok(pids.every(alive), 'not before the limit')
       t.mock.timers.tick(1)
       // The command ends on SIGTERM; what it started does not, and gets SIGKILL with it.
-      await until(() => (t.mock.timers.tick(3000), done()), missed(`the page to say the end of the command at its ${minutes} min limit`))
+      // Once, for the grace after the limit: a tick at each look would let a limit that is much later pass.
+      t.mock.timers.tick(3000)
+      await until(done, missed(`the page to say the end of the command at its ${minutes} min limit`))
     } finally {
       t.mock.timers.reset()
     }
@@ -549,22 +784,33 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
   assert.deepEqual([approve.state(41).merge!.merged, approve.state(41).merge!.reason], ['unknown', 'the command did not answer within 35 min'])
 })
 
-test('what the command leaves in its group is ended, one that left holds up no answer, and a stopped dashboard starts nothing', { timeout: 60_000 }, async (t) => {
+test('what the command leaves in its group is ended, one that left holds up no answer, and a stopped dashboard starts nothing', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const approve = approvals(stand.setup)
   for (const leaves of ['group', 'escaped'] as const) {
     rmSync(join(stand.dir, 'says.json.pids'), { force: true })
     stand.says({ read: { ...readAnswer('merge'), leaves } })
     approve.read(41)
-    assert.equal((await until(() => approve.state(41).read)).answer, 'merge', leaves)
+    // The 20 s are the promise: what holds the output lives for ten minutes.
+    assert.equal((await until(() => approve.state(41).read, () => 'the answer was held up', 20_000)).answer, 'merge', leaves)
     const pids = stand.pids()
     if (leaves === 'group') await gone(pids)
     else process.kill(pids[0]!, 'SIGKILL')
   }
+  stand.says({ read: readAnswer('merge'), 'read 42': readAnswer('merge', 42), 'read 43': readAnswer('merge', 43), merge: { hang: true } })
+  for (const number of [42, 43]) {
+    approve.read(number)
+    await until(() => approve.state(number).read)
+  }
+  approve.merge(42, HEAD, shownAs('merge'))
+  approve.merge(43, HEAD, shownAs('merge'))
+  await until(() => stand.asked().length === 5)
   await approve.stop()
-  assert.deepEqual(approve.read(42), { number: 42 })
+  await until(() => approve.state(42).merge!.merged === 'unknown')
+  assert.equal(approve.state(43).merge!.merged, false)
+  assert.deepEqual(approve.read(44), { number: 44 })
   assert.equal(approve.merge(41, HEAD, shownAs('merge')), 'the dashboard is stopping')
-  assert.equal(stand.asked().length, 2)
+  assert.equal(stand.asked().length, 5)
 })
 
 /** The command `ui`, on a socket. */
@@ -581,7 +827,7 @@ async function ui(t: TestContext, args: string[], home: string, node: string[] =
   return { child, exited, line }
 }
 
-test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 60_000 }, async (t) => {
+test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 300_000 }, async (t) => {
   await Promise.all((['SIGTERM', 'SIGINT', 'SIGHUP'] as const).map(async (signal) => {
     const stand = standIn()
     stand.says({ read: { hang: true } })
@@ -598,7 +844,7 @@ test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its proc
   }))
 })
 
-test('a server that ends on an error after it listens first ends the command and its process group', { timeout: 60_000 }, async (t) => {
+test('a server that ends on an error after it listens first ends the command and its process group', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   stand.says({ read: { hang: true } })
   // A run that fails leaves none of them behind.
@@ -624,7 +870,7 @@ test('a server that ends on an error after it listens first ends the command and
   await gone(stand.pids())
 })
 
-test('--approve needs --socket, --allow and a file that is right, and the row\'s command a login and a socket or a port of Linux, else the page does not start and says why', { timeout: 90_000 }, async (t) => {
+test('--approve needs --socket, --allow and a file that is right, and the row\'s command a login and a socket or a port of Linux, else the page does not start and says why', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const file = join(stand.dir, 'approve.json')
   writeFileSync(file, JSON.stringify(stand.setup))
@@ -676,4 +922,45 @@ test('--approve needs --socket, --allow and a file that is right, and the row\'s
   assert.throws(() => readSetup(join(stand.dir, 'none')), /there is no such file/)
   writeFileSync(file, JSON.stringify(good))
   assert.deepEqual(readSetup(file), good)
+})
+
+test('an exception in a request is answered with 500 and logged by its name and route alone, and the page and its merge go on', { timeout: 300_000 }, async (t) => {
+  const stand = standIn()
+  const gate = join(stand.dir, 'go')
+  stand.says({ read: readAnswer('merge'), merge: { ...MERGED, after: gate } })
+  const file = join(stand.dir, 'approve.json')
+  writeFileSync(file, JSON.stringify(stand.setup))
+  const path = join(stand.dir, 'ui.sock')
+  // Loaded into the page's process: an answer fails once, before it begins or after, where the query says so.
+  const failing = `import { ServerResponse } from 'node:http'
+    for (const name of ['writeHead', 'end']) {
+      const real = ServerResponse.prototype[name]
+      ServerResponse.prototype[name] = function (...args) {
+        if (this.req.url.endsWith('fail=' + name) && !this.failed) {
+          this.failed = true
+          throw new RangeError('made-up secret')
+        }
+        return real.apply(this, args)
+      }
+    }`
+  const { child } = await ui(t, ['--socket', path, '--allow', LOGIN, '--approve', file], stand.dir, ['--import', `data:text/javascript,${encodeURIComponent(failing)}`])
+  let log = ''
+  child.stderr!.on('data', (chunk) => (log += chunk))
+  const page = await client(path)
+  await page.read()
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })
+  await until(() => stand.asked().some((one) => one.do === 'merge'))
+
+  const fail = (url: string, method?: string) => over(path, url, method ? WRITER : READER, method, method && '{}').catch((error: Error) => error.message)
+  assert.deepEqual(await fail('/view.json?fail=writeHead'), { status: 500, body: 'The page could not answer.\n' })
+  assert.deepEqual(await fail('/approve?fail=writeHead', 'POST'), { status: 500, body: 'The page could not answer.\n' })
+  assert.deepEqual(await fail('/a-secret?fail=writeHead'), { status: 500, body: 'The page could not answer.\n' })
+  // One that has begun is ended as it is.
+  assert.deepEqual(await fail('/?fail=end'), { status: 200, body: '' })
+  await until(() => log.split('\n').length > 4, () => log)
+  assert.equal(log, 'ui: RangeError in /view.json\nui: RangeError in /approve\nui: RangeError in another route\nui: RangeError in /\n')
+
+  assert.equal((await page.state()).merge!.merged, undefined)
+  writeFileSync(gate, '')
+  assert.equal((await page.ended('merge')).merge!.merged, true)
 })

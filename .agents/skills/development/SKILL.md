@@ -54,9 +54,12 @@ Fastest first, each green before the next: the affected tests, then
 acceptance holds and all of them are green on the final tree.
 
 In a Work, do not run the whole Check: the Host runs it on the exact result. What you
-cannot make green, report as unmet or blocked and say what failed. A session outside
-a Work has no Host Check: it runs `pnpm check` once on the final tree before the push,
-or has a green CI run before the merge.
+cannot make green, report as unmet or blocked and say what failed. A test that is red
+without your change too, or only because of your sandbox, makes no criterion unmet: name
+it in the report, with what it printed and how you know. A criterion that names such a
+test, or asks that the Check passes, is `check`, as the prompt says. A session outside a
+Work has no Host Check: it runs `pnpm check` once on the final tree before the push, or
+has a green CI run before the merge.
 
 A change at a boundary with the outside (an agent CLI, the git host, the update
 path) also needs one real run on a Host booted on its own `SYSTEM_HOME`
@@ -76,5 +79,7 @@ opens one pull request to `dev`. Its body has the headings of the
 [template](../../../.github/pull_request_template.md): What changes, Why, How it was
 checked, and To look at. How it was checked and the report say which behaviours
 you saw fail first, which you did not, and which tests you ran
-([Your report](../../../AGENTS.md#work-in-the-workspace)). Merging is the
+([Your report](../../../AGENTS.md#work-in-the-workspace)). A change the operator will notice
+also has the line `Changelog: <sentence>`, anywhere in the body: when, how and an example are under
+"A line for the operator" in [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task). Merging is the
 Coordinator's ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).

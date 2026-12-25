@@ -1,8 +1,11 @@
 /** The fields `research.list` and `research.show` read off the records and the final texts, over Works made here, and what the store keeps of them. */
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { operations } from '@system/api'
 import type { Facts } from '@system/work'
+import { checkCitations } from '../../verification/src/citations.ts'
 import { listResearch, readResult, showResearch, type Fields, type Handled, type Store } from '../src/results.ts'
 
 type Work = Facts['works'][number]
@@ -45,12 +48,13 @@ Source: https://closed.example/x
 - Keep the limit.
 
 ---
-Citation check (citations, version 5) of step quotations, sha256 ab: fail
+Citation check (citations, version 6) of step quotations, sha256 ab: fail
 5 quotations: 2 found, 1 not found, 1 not opened, 1 without a source.
 - found: [quotations:1] "Monitor the queue latency. Not the backlog."
 - found: [quotations:2] "Second passage."
 - not found: [quotations:4] "Words nobody has." at https://example.org/other
 - not opened: https://closed.example/x (HTTP 403)
+- not opened: https://closed.example/x (quotation limit)
 - found: [quotations:6] "Monitor the queue latency."
 This check shows the words are on the page, not that the report's claim follows from them.`
 
@@ -86,7 +90,7 @@ It is cheap.
 - Not a finding.
 
 ---
-Citation check (citations, version 5) of step quotations, sha256 ab: fail
+Citation check (citations, version 6) of step quotations, sha256 ab: fail
 - found: [quotations:2] "Words on the page."
 - not found: [quotations:3] "Words nobody has."`],
   ['counted', 'Decision: no change needed\n\nThe age is shown already.\n\nEvidence: 1 of 3 found; missing: the cost in `ms`; a measurement\n\n## Findings\n\nThe answer suggests no change.'],
@@ -348,11 +352,15 @@ test('a result waits until it is marked, is overdue once it waited longer than t
 
 test('a result that succeeded without a proposal that can be read says so in research.show and in the list', async () => {
   texts.set('empty', 'Yes.\n\n## Findings\n\n- Left out: a statement, as no citation check lists its passage as found ([r:9]).')
-  const all = [work('none', 3, { result: 'short' }), work('empty', 2, { result: 'empty' }), work('some', 1), work('failed', 0, { status: 'failed' })]
+  texts.set('lead', 'Yes.\n\n## Findings\n\n**Two changes follow:**\n\n> Words on the page.\n\nSource: https://example.org/other')
+  texts.set('item', 'Yes.\n\n## Findings\n\n- Change this line:\n  > Words on the page.')
+  texts.set('titled', 'Yes.\n\n## Findings\n\n### Change this line\n\nIt says:\n\n> Words on the page.')
+  const all = [work('none', 6, { result: 'short' }), work('empty', 5, { result: 'empty' }), work('lead', 4, { result: 'lead' }), work('item', 3, { result: 'item' }), work('titled', 2, { result: 'titled' }), work('some', 1), work('failed', 0, { status: 'failed' })]
   const own = keeping()
   const { results } = operations['research.list'].result.parse(await listResearch(all, artifacts, own, operations['research.list'].params.parse({})))
-  const notes = ['the final text has no section Findings', 'the section Findings of the final text gives no proposal', undefined, undefined]
+  const notes = ['the final text has no section Findings', 'the section Findings of the final text gives no proposal', 'the section Findings of the final text gives only a line that leads into something else', undefined, undefined, undefined, undefined]
   assert.deepEqual(results.map(({ note }) => note), notes)
+  assert.equal(results[2]!.findings, 1, 'the line itself stays, for a reader to see')
   assert.deepEqual(await Promise.all(all.map(async ({ view }) => operations['research.show'].result.parse(await showResearch(all, artifacts, own, view.id)).note)), notes)
 })
 
@@ -394,4 +402,23 @@ test('a replay of a research, or of a brainstorm of a Schedule, is neither liste
     const { conclusion, overdue } = await showResearch(all, artifacts, keeping(), id, NOW + DAY)
     assert.deepEqual([conclusion, overdue], ['Use the oldest waiting age first.\nIt beats depth.', undefined], id)
   }
+})
+
+test('a passage has in the result the state that the citation check gave it, whatever a code fence holds', async t => {
+  const server = createServer((_, res) => { res.setHeader('content-type', 'text/plain'); res.end('It helps adults.') })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const source = `http://page.test:${(server.address() as AddressInfo).port}/`
+  const text = `Use it.\n\n\`\`\`sh\n> out.txt\n\`\`\`\n\n> It helps adults.\nSource: ${source}\n\n- ~~~\n  > b\n  ~~~\n\n> It helps children.\nSource: ${source}\n\n\`\`\`\n> It helps\nSource: ${source}`
+  const checked = await checkCitations({ step: 'report', text }, new AbortController().signal, async () => '127.0.0.1')
+  assert.match(checked.text, /^3 quotations: 2 found, 1 not found/m)
+  assert.deepEqual(readResult(checked.text, false).citations, [
+    { quote: 'It helps adults.', source, state: 'found' }, { quote: 'It helps children.', source, state: 'not found' }, { quote: 'It helps', source, state: 'found' },
+  ])
+  // A block of a version below 6 numbers what a code fence holds too.
+  const older = `${text}\n\n---\nCitation check (citations, version 5) of step report, sha256 ab: fail\n- found: [report:2] "It helps adults."\n- not found: [report:4] "It helps children." at ${source}\n- found: [report:5] "It helps"\n`
+  assert.deepEqual(readResult(older, false).citations, [
+    { quote: 'out.txt', state: 'unchecked' }, { quote: 'It helps adults.', source, state: 'found' }, { quote: 'b', state: 'unchecked' },
+    { quote: 'It helps children.', source, state: 'not found' }, { quote: 'It helps', source, state: 'found' },
+  ])
 })

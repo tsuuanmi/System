@@ -20,7 +20,7 @@ chooses no finding, merges nothing and closes no pull request: whoever starts a 
 | --- | --- |
 | `src/run.ts` | The limits, the Tasks of the steps and one pure function, `next`: what to do next for a run, from its Works. |
 | `src/index.ts` | The row: the store, starting, listing, and one turn a second for each open run. |
-| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about or two Accounts review, in a thread of its own with 30 seconds. |
+| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about, two Accounts review or one review reads for its tests, in a thread of its own with 30 seconds. |
 
 ## A run
 
@@ -46,15 +46,14 @@ Work of the next step before it submits one.
 4. **repair**: when the review has an important finding, a `development` Work of tier
    `frontier` with `repairs`, then a review again. Of a review that would make this Task longer
    than 50000 characters the Task holds the beginning and the end, says that the middle is
-   left out and names the Work that holds the whole: the git host takes no comment above
-   65536, and what the Worker says of the repair is posted with the Task. The review after
+   left out and names the Work that holds the whole. The review after
    the repair is given the whole earlier review and the head that one read. It reads what
    changed since, or the whole change when more than half is new, and reports each earlier
    finding that is still open.
 
 What a check or a review wrote is made fit to publish before it becomes part of a Task, with
-the redaction of [a review's comment](../work/README.md#review): the Host posts the Task of
-a change or a repair as it is written, so a line of the Memory quoted verbatim or a path of
+the redaction of [the comment on reviews](../work/README.md#the-comment-on-reviews-and-repairs): the Host posts the Task of
+a change as it is written, so a line of the Memory quoted verbatim or a path of
 the machine is in neither the stored Task nor the pull request. The
 redaction takes any word that begins with a slash for such a path.
 
@@ -91,8 +90,10 @@ the whole change from git, from the merge base of the newest candidate and the b
 as the remote has it then, so that what a join of the base branch brought in does not count
 as the run's own. These stop it:
 
-- a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, whether
-  the operator is asked about it or two Accounts review it, or a weakened test;
+- a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, when
+  the operator is asked about it or two Accounts review it, a weakened test, or a test file that
+  the merge rule wants [reviewed once](../gate/README.md#what-it-reads): fewer tests or
+  assertions, or a new line that names a skip;
 - any file of `docs/decisions/` or of this package.
 
 A review that names a weakened test or any kind, that does not end with

@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
+import { answerToken, proofConfig } from '../src/providers/chatgpt/protocol.ts'
 
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
 const COOKIE = 'oai-did=device-0123456789abc; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
@@ -38,6 +39,10 @@ function validProof(header: string | undefined, prefix: string, seed: string, di
 
 const assistant = (parts: string[], extra: Record<string, unknown> = {}) =>
   ({ message: { author: { role: 'assistant' }, content: { content_type: 'text', parts }, metadata: { model_slug: 'gpt-6' }, ...extra }, conversation_id: 'c_test' })
+const finished = { status: 'finished_successfully' }
+const writing = { status: 'in_progress' }
+/** The turn's stream; a string is sent as it is, such as [DONE]. */
+const frames = (...sent: unknown[]) => (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(sent.map(frame => `data: ${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n\n`).join('')) }
 // The delta encoding: a message is added, then strings and patches extend it; [DONE] ends the turn.
 const add = (role: string) => ({ p: '', o: 'add', v: { message: { author: { role }, content: { content_type: 'text', parts: [''] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } })
 const defaultStream = (res: ServerResponse) => {
@@ -86,7 +91,8 @@ async function setup(t: TestContext, options: Options = {}) {
         return res.writeHead(400).end('bad requirements request')
       }
       res.setHeader('Content-Type', 'application/json')
-      return res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, seed: SEED, difficulty: DIFFICULTY } }))
+      // The website asks for Turnstile and `so` too, which the Worker does not answer.
+      return res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, seed: SEED, difficulty: DIFFICULTY }, turnstile: { required: true, dx: 'a-turnstile-program' }, so: { required: true, collector_dx: 'a-collector-program' } }))
     }
     if (req.method === 'POST' && req.url === '/backend-api/f/conversation') {
       const seen = { headers: req.headers, body: JSON.parse(body) }
@@ -152,6 +158,8 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(result.summary!, /c_test/)
   assert.match(result.log!, /c_test/)
   assert.equal(turns.length, 1)
+  assert.deepEqual(Object.keys(turns[0]!.headers).filter(name => name.startsWith('openai-sentinel-')).sort(), ['openai-sentinel-chat-requirements-token', 'openai-sentinel-proof-token'], 'no Turnstile or `so` token is sent')
+  assert.doesNotMatch(JSON.stringify(result), /one@example\.org/, 'the email of the session stays out of the record')
   assert.equal(turns[0]!.body.model, 'auto')
   assert.equal('thinking_effort' in turns[0]!.body, false, '`auto` names no effort')
   assert.equal(turns[0]!.body.conversation_mode.kind, 'primary_assistant', 'a turn is a Chat turn')
@@ -176,10 +184,8 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
 })
 
-test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
+test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed or a hex difficulty is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
-  const finished = { status: 'finished_successfully' }
-  const frames = (...sent: unknown[]) => (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(sent.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('')) }
   const cut = /ended before the turn completed/
   // A message without text parts; by default it says nothing of its end.
   const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({ message: { author: { role: 'assistant' }, content: { content_type }, ...extra } })
@@ -197,6 +203,16 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep']), textless('reasoning_recap', finished)) }, 'overloaded', cut],
     [{ turn: frames(assistant(['Let me search.'], finished), textless('reasoning_recap')) }, 'overloaded', cut],
     [{ turn: frames(assistant(['Let me search.'], finished), textless('thoughts'), textless('reasoning_recap', finished)) }, 'overloaded', cut],
+    // [DONE] does not finish a message that says it is not.
+    [{ turn: frames(assistant(['Half of the rep'], writing), '[DONE]') }, 'overloaded', cut],
+    [{ turn: frames(add('assistant'), { v: 'Half of the rep' }, { p: '/message/status', o: 'replace', v: 'finished_partial_completion' }, '[DONE]') }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Half of the rep'], writing), textless('reasoning_recap', finished), '[DONE]') }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Half of the rep'], writing), assistant([''], finished), '[DONE]') }, 'overloaded', cut],
+    // A string that continues a patch names no place, so what it says would be missing from the answer.
+    ...[
+      { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The' }] },
+      { p: '/message/metadata', o: 'patch', v: { title: 'Release' } },
+    ].map(patch => [{ turn: frames(add('assistant'), { v: 'So: ' }, patch, { v: ' reply' }, finish, '[DONE]') }, 'overloaded', /a text without its place/] as const),
   ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
@@ -227,17 +243,77 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     [textless('thoughts'), { v: 'Let me think.' }, add('assistant'), { v: 'The reply' }, finish],
     // A message sent again under its ID is the same message.
     [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
+    // A message that names no status is ended by [DONE], whatever was left open before it.
+    [textless('thoughts', writing), textless('reasoning_recap'), assistant(['The reply']), '[DONE]'],
+    // A message without text, whatever its status, does not cost the finished one before it.
+    [assistant(['The reply'], finished), textless('thoughts', writing), '[DONE]'],
+    [assistant(['The reply'], finished), assistant([''], writing), '[DONE]'],
+    // A string that continues a patch of a thinking message is no text of the answer.
+    [assistant(['The reply'], finished), textless('thoughts'), { p: '', o: 'patch', v: [] }, { v: 'Let me think.' }, finish],
+    // A string without a path continues the field named last, by the operation named last.
+    [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'A draft' }, { p: '/message/content/parts/0', o: 'replace', v: 'The ' }, { p: '/message/content/parts/0', o: 'append', v: 're' }, { v: 'ply' }, finish],
+    [add('assistant'), { v: 'A draft' }, { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'replace', v: 'The reply' }] }, finish],
+    [add('assistant'), { v: 'The reply' }, { p: '/message/metadata/title', o: 'append', v: 'Release' }, { v: ' notes' }, finish],
   ]) {
     const { worker } = await setup(t, { turn: frames(...sent) })
     const result = await worker.run(request())
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, 'The reply')
   }
-  const unseeded = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true } })) } })
-  const result = await unseeded.worker.run(request())
+  // Without a seed or a hex difficulty the proof-of-work cannot be answered.
+  for (const sent of [{}, { seed: SEED }, { seed: SEED, difficulty: 'zz' }]) {
+    const unusable = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, ...sent } })) } })
+    const result = await unusable.worker.run(request())
+    assert.equal(result.status, 'failed')
+    assert.match(result.reason!, /without a seed or a hex difficulty/, JSON.stringify(sent))
+    assert.equal(unusable.posts(), 0)
+  }
+})
+
+test('where a report is asked for, a closing line does not replace a finished message with a quotation line, nor a short one any finished report', { timeout: 300_000 }, async t => {
+  const report = 'The limit is 20.\n\n> at most 20 events'
+  const closing = 'That is the full report, see https://example.org/limits.'
+  const asked = { stepInstructions: 'Give each quotation with its Source: address.', inputs: [] }
+  const addressed = 'The limit is 20, by https://example.org/limits.'
+  const short = 'That is the full report.'
+  for (const [over, first, expected, last = closing] of [
+    [asked, assistant([report], finished), report],
+    [asked, assistant([report]), report],
+    [asked, assistant([report], writing), closing],
+    [{}, assistant([report], finished), closing],
+    // Without a quotation line, the last text that is a report is taken; a citation marker is judged as the address it becomes.
+    [asked, assistant([addressed], finished), addressed, short],
+    [asked, assistant([addressed], finished), closing],
+    [asked, assistant(['The limit is 20.<Cite ref="r1"/>'], finished), 'The limit is 20. (https://example.org/limits)', short],
+    [asked, assistant([addressed], finished), 'It is 20. (https://example.org/limits)', 'It is 20.<Cite ref="r1"/>'],
+    [{}, assistant([addressed], finished), short, short],
+  ] as const) {
+    const source = { type: 'sources', items: [{ ref_id: 'r1', url: 'https://example.org/limits' }] }
+    const { worker } = await setup(t, { turn: frames(first, assistant([last], finished), source, '[DONE]') })
+    const result = await worker.run(request(over as Partial<WorkerRequest>))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, expected, JSON.stringify([over, first, last]))
+  }
+})
+
+test('a proof-of-work search leaves the thread to other work, ends when the turn is stopped, and one without a result is a plain failure', { timeout: 300_000 }, async t => {
+  // No hash begins with this many zeros, so a search ends only when it has made all its tries or is stopped.
+  const hopeless = '0'.repeat(32)
+  const stop = new AbortController()
+  let turns = 0
+  const next = () => { if (++turns === 5) stop.abort(); if (turns < 1_000 && !over) setImmediate(next) }
+  let over = false
+  setImmediate(next)
+  try {
+    await assert.rejects(async () => answerToken(SEED, hopeless, proofConfig(UA), stop.signal), { name: 'AbortError' })
+  } finally { over = true }
+  assert.ok(turns <= 7, `the search ended ${turns - 5} turns after the stop`)
+  const { worker, posts } = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, seed: SEED, difficulty: hopeless } })) } })
+  const result = await worker.run(request())
   assert.equal(result.status, 'failed')
-  assert.match(result.reason!, /proof-of-work/)
-  assert.equal(unseeded.posts(), 0)
+  assert.match(result.reason!, /proof-of-work .*the turn was not sent/)
+  assert.equal(result.unavailable, undefined, 'as any proof-of-work a row cannot answer')
+  assert.equal(posts(), 0)
 })
 
 test('the Account says which email its session belongs to, without a turn', { timeout: 300_000 }, async t => {
@@ -298,7 +374,7 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
   }
 })
 
-test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 60_000 }, async t => {
+test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 300_000 }, async t => {
   for (const [status, headers] of [[403, { 'cf-mitigated': 'challenge' }], [302, { Location: '/login' }]] as const) {
     let closed!: () => void
     const over = new Promise<void>(resolve => { closed = resolve })

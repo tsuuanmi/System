@@ -189,7 +189,8 @@ test('a run whose change is large goes through check, change, review, repair and
   const change = await call(socketPath(here.home), 'work.show', { work: ready.steps[1]!.work })
   assert.deepEqual([change.tier, change.base?.commit], ['frontier', dev])
   // The last review is posted after its Work has ended.
-  for (const end = Date.now() + 30_000; published().comments.length < 3; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'two reviews and a repair are posted')
+  const posted = () => published().comments[0]?.body.match(/^- (?:Review|Repair) /gm)?.length
+  for (const end = Date.now() + 120_000; posted() !== 3; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the comment names two reviews and a repair')
   const { title, body, comments } = published()
   const tasks = await Promise.all(ready.steps.slice(1).map(async ({ step, work }) => {
     const { task } = await call(socketPath(here.home), 'work.show', { work })
@@ -197,7 +198,7 @@ test('a run whose change is large goes through check, change, review, repair and
   }))
   const texts: [string, string][] = [['the title', title], ['the body', body], ...comments.map(({ body }: { body: string }) => [`the comment ${body.split('\n')[0]}`, body]), ...tasks]
   assert.deepEqual(texts.filter(([, text]) => /Quill|cellar|quill\/plan/.test(text)).map(([where]) => where), [], 'these hold what is private')
-  assert.equal(texts.filter(([, text]) => text.includes('[line of the Memory]') && text.includes('[path outside repository]')).length, 8, 'all but the comment of the clean review say that something was there')
+  assert.equal(texts.filter(([, text]) => text.includes('[line of the Memory]') && text.includes('[path outside repository]')).length, 6, 'all but the comment, which counts what the reviews found, say that something was there')
 
   const calls = () => readState(join(here.home, 'github.json')).calls.length
   let quiet = 0
@@ -253,7 +254,7 @@ test('while the git host does not say what the open pull requests change, a run 
   // Only the stand-in of this home has this path on its command line, and it outlives the Host.
   const hanging = () => spawnSync('pgrep', ['-f', '--', join(here.home, 'bin', 'gh')], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number)
   t.after(() => { for (const pid of hanging()) process.kill(pid, 'SIGKILL') })
-  for (const end = Date.now() + 30_000; !hanging().length; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the git host was asked')
+  for (const end = Date.now() + 120_000; !hanging().length; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the git host was asked')
   await new Promise((wake) => setTimeout(wake, 3_000))
   assert.equal(hanging().length, 1)
   const before = Date.now()

@@ -21,7 +21,7 @@ const none = new Map<string, PullRequestState>()
 const BASE = { repository: '/r', commit: SHA, tree: SHA }
 const first = (id: string, over: Partial<WorkView> = {}) => view(id, { base: BASE, ...over })
 const report = ({ views, pullRequests, all }: { views: WorkView[]; pullRequests: Map<string, PullRequestState>; all?: WorkView[] }) => build({ views, all: all ?? views, pullRequests })
-const met = (...statuses: Array<'met' | 'unmet' | 'blocked'>) => ({ status: 'done' as const, reason: '', criteria: statuses.map((status, i) => ({ id: `c${i}`, status, evidence: 'e' })) })
+const met = (...statuses: Array<'met' | 'unmet' | 'blocked' | 'check'>) => ({ status: 'done' as const, reason: '', criteria: statuses.map((status, i) => ({ id: `c${i}`, status, evidence: 'e' })) })
 
 test('pull requests, repairs, accepted outcomes and time to merge come from the groups, and each Workflow gets what its Works took', () => {
   const views = [
@@ -179,11 +179,11 @@ test('criteria are counted over the first Works, from the last report each gave'
     view('review', { workflow: { id: 'review', version: 1 }, steps: [worker({ report: met('met', 'met') })] }),
     view('brainstorm', { workflow: { id: 'brainstorm', version: 1 }, steps: [worker({ report: met('met') })] }),
     opened('opened', 1, { base: BASE, steps: [worker({ report: met('met', 'met', 'met') }), check('succeeded')] }),
-    first('unmet', { status: 'failed', integration: { state: 'pending' }, steps: [worker({ report: met('met', 'unmet', 'met') }, 'failed')] }),
+    first('unmet', { status: 'failed', integration: { state: 'pending' }, steps: [worker({ report: met('met', 'unmet', 'check') }, 'failed')] }),
     first('silent', { status: 'failed', integration: { state: 'pending' }, steps: [worker({}, 'failed')] }),
     first('repair', { repairs: 'opened', steps: [worker({ report: met('met', 'met') })] }),
   ]
-  assert.deepEqual(report({ views, pullRequests: none }).criteria, { declared: 6, met: 5, worksWithoutReport: 1 })
+  assert.deepEqual(report({ views, pullRequests: none }).criteria, { declared: 6, met: 4, worksWithoutReport: 1 })
 })
 
 test('a failed Work falls in the class its record shows, whatever its reason says', () => {
@@ -197,6 +197,7 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     failed('lost-check', { steps: [worker(), check('failed', { status: 'lost' })] }),
     failed('no-worker', { steps: [{ id: 'implement', kind: 'worker', state: 'pending', attempts: [{ id: 'a', status: 'failed', unavailable: 'quota' }] }, { id: 'check', kind: 'check', state: 'pending', attempts: [] }] }),
     failed('branch', { steps: [worker(), check('succeeded')] }),
+    failed('not-captured', { steps: [worker({ report: met('met', 'check'), reason: 'could not capture the change' }, 'failed')] }),
     failed('crash', { steps: [worker({ reason: 'the Worker could not be run: boom' }, 'failed')] }),
     failed('crash-too', { steps: [worker({ reason: 'the Worker could not be run: boom' }, 'failed')], reason: 'the Worker could not be run: boom' }),
     failed('slow', { steps: [worker({}, 'failed')], reason: 'no answer in 3 s' }),
@@ -210,6 +211,7 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     { class: 'attempt-lost', works: ['lost', 'lost-check'] },
     { class: 'no-worker', works: ['no-worker'] },
     { class: 'branch-not-made', works: ['branch'] },
+    { class: 'other', works: ['not-captured'], reason: 'reason of not-captured' },
     { class: 'other', works: ['crash'], reason: 'reason of crash' },
     { class: 'other', works: ['crash-too'], reason: 'the Worker could not be run: boom' },
     { class: 'other', works: ['slow'], reason: 'no answer in 3 s' },

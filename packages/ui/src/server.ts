@@ -44,11 +44,13 @@ export interface Options {
   table?: string
 }
 
+type Send = (status: number, type: string, body: string | Buffer) => void
+
 /** A view this old is read again when it is asked for. Under the 5 minutes after which the page asks again, so that a view that one ask read is read again by the next. */
 const STALE_MS = 4.5 * 60_000
-/** No read begins sooner than this after the one before began. */
+/** No read that is asked for begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
-/** After a read that failed, only a press on Refresh begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
+/** After a read that failed, only a press on "Read again" begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
 const RETRY_MS = 60_000
 /** The most Works of a task one answer holds. */
 const WORKS = 10
@@ -67,22 +69,29 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let reading: Promise<void> | undefined
   /** The writes of the settings so far. */
   let writes = 0
+  /** A merge ended during the read that runs, which may not show it. */
+  let another = false
+  const begin = () => {
+    const at = (began = now())
+    const after = writes
+    reading = (async () => read(open(), readMs, names))()
+      .then((view) => { good = { view, began: after === writes ? at : -Infinity }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = after === writes ? now() : undefined })
+      .finally(() => {
+        reading = undefined
+        if (another) begin()
+      })
+    another = false
+  }
   /**
    * The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for.
    * A read that began before a write does not show it, so the next ask begins another.
    */
-  const view = async (refresh: boolean): Promise<Partial<View> & { error?: string; reading?: true }> => {
+  const view = async (asked?: 'refresh' | 'open'): Promise<Partial<View> & { error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
-    const wanted = refresh || !good || (past(good.began, STALE_MS) && (failedAt === undefined || past(failedAt, RETRY_MS)))
-    if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
-      began = at
-      const after = writes
-      reading = read(open(), readMs, names)
-        .then((view) => { good = { view, began: after === writes ? at : -Infinity }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = after === writes ? now() : undefined })
-        .finally(() => (reading = undefined))
-    }
+    const wanted = asked === 'refresh' || !good || ((asked === 'open' || past(good.began, STALE_MS)) && (failedAt === undefined || past(failedAt, RETRY_MS)))
+    if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) begin()
     if (!good) await reading
     return { ...good?.view, ...(error === undefined ? {} : { error }), ...(good && reading ? { reading: true as const } : {}) }
   }
@@ -101,7 +110,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const params = new URLSearchParams(query)
     const from = params.get('from') ?? '0'
     if ([...params.keys()].some((key) => !['from', ...keys].includes(key)) || !/^\d{1,6}$/.test(from)) return
-    if (!good) await view(false)
+    if (!good) await view()
     // Without a view it is not known whether the task is listed.
     if (!good) return { failed: error ?? 'System was not read' }
     const all = listed(good.view, params)
@@ -118,8 +127,10 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   }
   // After a write of the settings the next ask reads System again, however soon.
   const written = () => { writes++; began = failedAt = undefined; if (good) good.began = -Infinity }
+  /** After a merge System is read again by itself: at once, or when the read that runs is over. */
+  const merged = () => { written(); if (reading) another = true; else begin() }
   /** The Accounts and the Projects are those of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, written })
+  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, written, merged })
 }
 
 /**
@@ -165,6 +176,9 @@ function policyOf(page: string): string {
 const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
+/** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
+const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/approve', '/label', '/schedule', ...HOME_SCREEN.keys()]
+
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
  * name this machine or one of a tailnet, so that a website whose name resolves here reads nothing; without a login to
@@ -181,6 +195,7 @@ export function createUi(options: Options): Server {
   const page = readFileSync(join(import.meta.dirname, 'page.html'), 'utf8')
   const policy = policyOf(page)
   const view = keeper(options)
+  options.approve?.onEnd(view.merged)
   const questions = options.schedules && createQuestions(options.schedules)
   /** Given only in the view, so that a write comes from a page that could read it. */
   const token = randomBytes(32).toString('hex')
@@ -188,13 +203,22 @@ export function createUi(options: Options): Server {
   const guarded = options.allow !== undefined && (options.platform ?? process.platform) === 'linux'
   /** May this server write: only behind a login that no other user of the machine can send. A socket has a path for address. */
   const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
-  const server = createServer(async (request, response) => {
-    const send = (status: number, type: string, body: string | Buffer) => {
+  const under = options.path === undefined ? '' : `/${options.path}`
+  const server = createServer((request, response) => {
+    const send: Send = (status, type, body) => {
       response.writeHead(status, { 'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
+    // Without this an exception would end the process, and with it a merge that runs. Its message can hold a line of a file.
+    answer(request, send).catch((error: unknown) => {
+      const route = (request.url ?? '').slice(under.length).split('?')[0]!
+      process.stderr.write(`ui: ${error instanceof Error ? error.name : 'an exception'} in ${ROUTES.includes(route) ? route : 'another route'}\n`)
+      if (response.headersSent) response.end()
+      else send(500, 'text/plain', 'The page could not answer.\n')
+    })
+  })
+  async function answer(request: IncomingMessage, send: Send): Promise<void> {
     const url = request.url ?? ''
-    const under = options.path === undefined ? '' : `/${options.path}`
     if (!allowed(request, options.allow, typeof server.address() !== 'string') || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`))) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = url.slice(under.length).split('?')
     const writes = mayWrite() ? options.names : undefined
@@ -209,10 +233,10 @@ export function createUi(options: Options): Server {
     const file = HOME_SCREEN.get(path!)
     if (file) return send(200, ...file())
     if (path === '/view.json') {
-      const answer = await view(query === 'refresh')
+      const answer = await view(query === 'refresh' || query === 'open' ? query : undefined)
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
       const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
-      return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token } } : scheduled])
+      return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token, ...approve.told() } } : scheduled])
     }
     if (questions && path === '/questions.json') {
       const listed = await questions.list(new URLSearchParams(query).get('schedule')).catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
@@ -225,7 +249,7 @@ export function createUi(options: Options): Server {
     const number = /^number=([1-9]\d{0,14})$/.exec(query ?? '')?.[1]
     if (approve && path === '/approve' && number) return json([200, approve.state(Number(number))])
     send(404, 'text/plain', 'Not found.\n')
-  })
+  }
   /** The body of a write that comes from this page, or the status and the reason of its refusal. */
   async function written(request: IncomingMessage, most = MOST_BODY): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers

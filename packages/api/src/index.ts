@@ -62,8 +62,11 @@ export const usage = z
   .strict()
 export type Usage = z.infer<typeof usage>
 
-/** A Worker's report is a statement, not a Verdict. */
-export const criterionReport = z.object({ id: z.string(), status: z.enum(['met', 'unmet', 'blocked']), evidence: z.string().trim().min(1) }).strict()
+/**
+ * A Worker's report is a statement, not a Verdict. `check`: the change is complete for the criterion as far as the Worker
+ * could see, and what is left is only what the Check runs, so the Check answers it and not the Worker.
+ */
+export const criterionReport = z.object({ id: z.string(), status: z.enum(['met', 'unmet', 'blocked', 'check']), evidence: z.string().trim().min(1) }).strict()
 export type CriterionReport = z.infer<typeof criterionReport>
 export const workerReport = z.object({ status: z.enum(['done', 'blocked']), reason: z.string(), criteria: z.array(criterionReport) }).strict()
 export type WorkerReport = z.infer<typeof workerReport>
@@ -77,6 +80,8 @@ export const attemptView = z
     reason: z.string().optional(),
     /** Set when the Worker was out of quota or signed out: the step went on to another Worker. */
     unavailable: unavailable.optional(),
+    /** Set when the Attempt reached its time limit: a change step goes on once from the change such an Attempt kept. */
+    timedOut: z.boolean().optional(),
     summary: z.string().optional(),
     report: workerReport.optional(),
     /** The change kept from an Attempt that failed, was cancelled or was lost; a successful change is the Work's candidate. */
@@ -138,14 +143,14 @@ export const pullRequestDestination = z.object({ remote: z.string().min(1).regex
 export const publicationAttempt = z.object({
   at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
   commit: sha.optional(), number: count.optional(), url: z.string().optional(),
-  /** The URL of the comment a review Work posted. */
+  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
   comment: z.string().optional(),
 }).strict()
 export const publicationView = z.object({
   destination: pullRequestDestination.optional(), owner: id.optional(),
   attempts: z.array(publicationAttempt), number: count.optional(), url: z.string().optional(),
   repository: z.string().optional(),
-  /** The URL of the one comment a review Work posted on the pull request. */
+  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
   comment: z.string().optional(),
   /** Observed only for this response, never stored. */
   state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(), reason: z.string().optional(),
@@ -408,10 +413,10 @@ export const operations = {
   status: operation({
     summary:
       'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
-      'The items of a list that wait or are in progress stand first, then those to do or unknown, then at most 5 done, the last done first. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
+      'The items of a list that wait or are in progress stand first, with those that are unknown and else wait or, without done, have doing set or a last Work that failed or was not published, then those to do, then the other unknown ones, then at most 5 done, the last done first. No other unknown item is shown while one of the earlier ones of any list is left out. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names the running Works and open pull requests that belong to no item. ' +
-      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked at most twice for each repository, both at once, for at most 10 seconds; nothing is stored and no Account is asked.',
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names what belongs to no item: the running Works, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
+      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
     result: z.object({
@@ -464,13 +469,13 @@ export const operations = {
       /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
       todo: cutList(z.object({
         project: z.string(),
-        /** What waits or is in progress first, then what is to do or unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
+        /** What waits or is in progress first, with what is unknown and else waits, then what is to do, then what else is unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
         list: cutList(z.object({ id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional() }).strict()).extend({ omittedNotDone: count, doneEarlier: count }).optional(),
         none: z.literal(true).optional(),
         unknown: z.string().optional(),
       }).strict()).extend({
         unknown: z.string().optional(),
-        /** Running Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. `unknown` names the repositories whose open pull requests were not read. */
+        /** Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. The Works that run, oldest first, then those that failed or were not published in the last 7 days, the last one first, without those of a change whose last repair ended well. `unknown` names the repositories whose open pull requests were not read. */
         unlisted: z.object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() }).strict(),
       }),
     }).strict(),
@@ -485,7 +490,7 @@ export const operations = {
     summary:
       'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
       'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page, so a page can hold fewer items than limit, or none, and still have next. ' +
-      'Texts are cut and emails taken out as in status. The git host is asked once for each repository of the pull requests of the page, for at most 10 seconds; nothing is stored.',
+      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
     params: z.object({
       project,
@@ -545,18 +550,18 @@ export const operations = {
   }),
   'work.submit': operation({
     summary:
-      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report written elsewhere against its sources; sort merges the research results in its Task and says which findings are new, reading no repository; engineering says whether a running system keeps the limits of a case in the repository. ' +
+      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report written elsewhere against its sources; sort merges the research results in its Task and says which findings are new, reading no repository; engineering says whether a running system keeps the limits of a case in the repository. ' +
       'The same key returns the Work already admitted instead of a second one; without a key, the same request does so only while the commit it pins has not moved.',
     read: false,
     params: z
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest', 'sort', 'engineering']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.'),
+        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest', 'sort', 'engineering']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development, investigate and engineering. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
-        reports: z.number().int().min(1).optional().describe('How many reports a research asks for, each of another Account, preferably of different providers: at least 2. Without one, one for each provider of a regular Account (stand-by ones are counted only when those are fewer than 2), and at least 2. A busy Account of an unused provider is waited for only while fewer than 2 providers have a report running or done.'),
+        reports: z.number().int().min(1).optional().describe('How many reports a research asks for, each of another Account, preferably of different providers: at least 1. Without a number, one for each provider of a regular Account (stand-by ones are counted only when those are fewer than 2), and at least 2. A busy Account of an unused provider is waited for only while fewer than 2 providers have a report running or done.'),
         replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),
         key: z.string().min(1).optional().describe('An idempotency key. Without one, the request and the commit it pins make the key, so the same request finds the same Work only while that commit has not moved; pass a new key to run the same Task again.'),
       })
@@ -750,7 +755,7 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, what the Works of each Workflow took, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion and with criteria left to the Check), how long a Task took to reach its merge, why Works failed, what the Works of each Workflow took, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
       'Computed when asked from the Work records, the git host and the quota readings the Host keeps for 90 days; the report itself is not stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),

@@ -1,6 +1,6 @@
 /**
  * Stands in for the command of `--approve`: it logs its line to `<file>.log` and answers as `<file>` says, by the verb of
- * the line. It never calls GitHub or `ssh`.
+ * the line, or by verb and number, such as `merge 42`, where the file has that. It never calls GitHub or `ssh`.
  */
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -27,7 +27,9 @@ const file = process.argv[2]!
 const line = await text(process.stdin)
 appendFileSync(`${file}.log`, line)
 appendFileSync(`${file}.env`, `${JSON.stringify(process.env)}\n`)
-const part = (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Part>)[(JSON.parse(line) as { do: string }).do]!
+const parts = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Part>
+const { do: verb, number } = JSON.parse(line) as { do: string; number: number }
+const part = parts[`${verb} ${number}`] ?? parts[verb]!
 if (part.deaf) process.on('SIGTERM', () => {})
 if (part.tidies) process.on('SIGTERM', () => { writeFileSync(`${file}.term`, ''); process.exit() })
 if (part.hang) {

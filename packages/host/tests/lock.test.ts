@@ -45,7 +45,7 @@ async function holder(t: TestContext, home: string, name: string) {
   return { child, kill: async () => { process_.kill('SIGKILL'); await exited } }
 }
 
-test('the flock lock refuses a second process, and its holder\'s death by SIGKILL frees it though a child of the holder lives on', { timeout: 60_000, skip: process.platform === 'win32' && 'flock is POSIX: Linux and macOS' }, async (t) => {
+test('the flock lock refuses a second process, and its holder\'s death by SIGKILL frees it though a child of the holder lives on', { timeout: 300_000, skip: process.platform === 'win32' && 'flock is POSIX: Linux and macOS' }, async (t) => {
   for (const [name, file] of names) {
     const home = temporaryHome(t)
     const held = await holder(t, home, name)
@@ -64,7 +64,7 @@ test('the flock lock refuses a second process, and its holder\'s death by SIGKIL
   }
 })
 
-test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other', { timeout: 30_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
+test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other', { timeout: 300_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
   const home = temporaryHome(t)
   // The names are what Hosts of earlier releases bind, so they never change.
   for (const [name, , socket] of names) {

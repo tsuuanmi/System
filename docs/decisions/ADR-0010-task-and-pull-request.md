@@ -2,7 +2,7 @@
 id: ADR-0010
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "The Task is the unit of work: a structured request the Host checks. A Work that changed a repository has one pull request: its record, the place it is reviewed and what is merged."
 related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
 ---
@@ -52,12 +52,18 @@ approved workspace. The Host records the version of the schema itself.
 - **The Host refuses a Task that does not fit**, when it is submitted, and names the
   path of what is missing or wrong, such as `acceptance[1].id`. It checks that required
   fields are present and not empty and that the IDs are unique, and judges nothing else.
-- **A Worker reports every acceptance criterion**: its `id`, one of `met`, `unmet` and
-  `blocked`, and its evidence, which is never empty and for `met` names something a
+- **A Worker reports every acceptance criterion**: its `id`, one of `met`, `unmet`,
+  `blocked` and `check`, and its evidence, which is never empty and for `met` names something a
   reader can open: a test, a file and line, a command with its output. The step is done
-  only when every criterion is `met`; otherwise it is blocked and the Work names the IDs.
+  only when every criterion is `met` or `check`; otherwise it is blocked and the Work names
+  the IDs that are `unmet` or `blocked`.
   A report is the Worker's statement, not a Verdict: whether it is true is for the Check
   and for review.
+- **`check` leaves a criterion to the Check.** It means that the change is complete for it as
+  far as the Worker could see, and that only what the Check runs is left: the criterion asks that the
+  Check passes, or names a test that fails without the change too, or only because of the Worker's sandbox. The Check's Verdict
+  answers it, never the Worker, and it is shown as that and never as met. It is not for a test that the
+  Worker could have run and did not. Without it, an honest Worker ended a Work whose change was whole.
 
 ### The pull request
 
@@ -75,7 +81,10 @@ approved workspace. The Host records the version of the schema itself.
   changes no repository. Its record is in the Host. A report worth keeping is submitted
   as a Work that adds it to the repository.
 - **A `review` Work reads the pull request of a recorded Work** at the head the Host
-  pinned, on a login that wrote none of it, and the Host posts its text as one comment.
+  pinned, on a login that wrote none of it.
+- **One comment of the Host says what the reviews found.** It names each review and each
+  repair of the pull request and says whether the newest head is clean. The Host makes it
+  anew from its records and changes no comment but its own.
 - **A research round is one pull request, opened by a Coordinator, that many research
   Works report to.** A `research` Task may name its `round`, the number of that pull
   request. When such a Work succeeds, the Host posts its stored result there as one
@@ -90,7 +99,8 @@ approved workspace. The Host records the version of the schema itself.
 
 ### Review and merge
 
-- **Review lives on the pull request and nowhere else.** Any session reviews with
+- **The text of a `review` Work lives in the Host, and what a session reviews itself is
+  written on the pull request.** A session reviews with
   a comment review: every session acts under the operator's GitHub account, and
   GitHub lets no account approve its own pull request. A comment an agent writes
   begins with a line that names its role and its model, so a comment without that
@@ -162,6 +172,10 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-25: a Worker can leave a criterion to the Check, so that a finished change is not lost
+  over what only the Host runs.
+- 2026-12-25: a pull request has one short comment on its reviews and repairs, kept up to date,
+  so that its reader sees the state of the newest head at once.
 - 2026-12-24: a command of `ui` merges what the operator approved, at exactly the head they
   saw, so that an approval needs no chat with a Coordinator.
 - 2026-12-23: the body of a pull request puts the result first, for its reader.

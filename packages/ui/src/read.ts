@@ -103,6 +103,13 @@ const asker = (session: Session) => async <N extends OperationName>(name: N, par
   }
 }
 
+/** An `asker` whose operations have failed when they are not in after nine tenths of `ms`, so that the rest of the read still comes. */
+function timely(session: Session, ms: number): ReturnType<typeof asker> {
+  const answer = asker(session)
+  const late = new Promise<{ failed: string }>((resolve) => void setTimeout(resolve, ms * 0.9, { failed: 'it did not answer within the time of a read' }).unref())
+  return (name, params) => Promise.race([answer(name, params), late])
+}
+
 /**
  * The first page of `work.list` joined with the further ones, until one ends before `since`. A further page that fails,
  * or is not in within `ms` with those before it, ends them: the Works so far are given, with why.
@@ -163,10 +170,10 @@ async function listsOf(answer: ReturnType<typeof asker>, projects: string[], ms:
 
 async function answers(session: Session, namesFile: string | undefined, ms: number): Promise<View> {
   const began = performance.now()
-  const answer = asker(session)
-  const status = await answer('status', {})
+  const status = await asker(session)('status', {})
   // Nothing else is asked of a Host that cannot be read.
   if ('failed' in status) throw new Error(status.failed)
+  const answer = timely(session, ms - (performance.now() - began))
   /** How long the lists, and the further pages of `work.list`, have from now. */
   const spare = () => Math.max(0, Math.min(ms / 3, ms * 0.9 - (performance.now() - began)))
   // The lists have a third of the read, and end before it does also after a slow `status`.
@@ -196,11 +203,11 @@ async function within<T>(session: Session, ms: number, reading: Promise<T>): Pro
 export const read = (session: Session, ms = READ_MS, namesFile?: string): Promise<View> => within(session, ms, answers(session, namesFile, ms))
 
 /**
- * `work.show` of each of these Works, within `ms`. A title that is not known yet is looked for in the pages of
- * `work.list` after `next`. `unconfirmed` are the Attempts that the read of the view did not know to be stopped.
+ * `work.show` of each of these Works, within `ms`; one that does not answer in that time is a failed one. A title that is
+ * not known yet is looked for in the pages of `work.list` after `next`. `unconfirmed` are the Attempts that the read of the view did not know to be stopped.
  */
 export function readWorks(session: Session, works: { id: string; title?: string | undefined }[], next: string | undefined, ms = READ_MS, unconfirmed?: string[]): Promise<(Work | { id: string; failed: string; missing?: true })[]> {
-  const answer = asker(session)
+  const answer = timely(session, ms)
   const titles = new Map(works.map(({ id, title }) => [id, title]))
   const untitled = async () => {
     /** Those not found yet: a Work the list names without a title has none, and is not looked for further. */

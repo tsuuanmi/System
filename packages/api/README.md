@@ -18,14 +18,14 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest and sort refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: its status and what it waits for, its steps and Attempts with their reports and Artifacts, the candidate or the text `result`, the Check Verdict, the integration and the [publication](../../docs/operations/work-and-clients.md#from-a-work-to-dev). |
 | `work.wait` | No | A wait of at most 20 seconds for a Work to end; the command line repeats it up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
-| `work.publish` | Yes | Tries the publication of a finished Work again: the draft pull request of a candidate that passed its Check, the comment of a review, or the comment of a research Work on the pull request of its round. |
+| `work.publish` | Yes | Tries the publication of a finished Work again: the draft pull request of a candidate that passed its Check, the comment on the reviews and repairs of a pull request for a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title`, `workflow`, `admittedAt` and, where it has one, its `project`, `repository`, pull request read (`reviews`) and `reason`. |
-| `research.list` | No | The results of `research` Works and of the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages), narrowed by Project, topic, status, time, words or mark. See [a research result](#a-research-result). |
+| `research.list` | No | The results of `research` Works and of the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages), narrowed by Project, topic, status, time, words or mark. A `project` the Host [does not know](../research/README.md#findings-and-insights) is `not_found`, here and in the three below that take one. See [a research result](#a-research-result). |
 | `research.show` | No | One [research result](#a-research-result), field by field and whole. |
 | `research.change` | Yes | Marks research results as handled, or takes the mark away. Every Work named is checked before the first is marked. |
 | `research.findings` | No | The [findings](../research/README.md#findings-and-insights) of a `project` by Topic and number, 50 at a time without a `limit` and at most 100; `next`, sent as `after`, gives those that follow. |
 | `research.insights` | No | The insights of a `project` that are not done or closed, or those of a `state`, by `rank` and then by number. |
-| `research.record` | Yes | [Writes](../research/README.md#findings-and-insights) `findings` and `insights` of a `project`, and marks the results they came from (`handled`). All or none. |
+| `research.record` | Yes | [Writes](../research/README.md#findings-and-insights) `findings` and `insights` of a `project`, and marks the results they came from (`handled`). All or none. A new finding without an `id` from a result that is already marked is [`refused`](../research/README.md#findings-and-insights). |
 | `research.cleanable` | No | What `research.clean` would remove now, by [rule](../research/README.md#what-cleaning-removes): Artifacts, Works and bytes. `bytes` counts each text whole, also one that stays because a kept Artifact has it too. |
 | `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, [in parts and within limits](../research/README.md#what-cleaning-removes). Refused until the operator's settings allow it, and while a backup or another cleaning runs. |
 | `evolution.start` | Yes | Starts the [run](../evolution/README.md) that carries one `finding` of a `project` through its check, change, review and repairs. The same finding with the same Task finds its run (`duplicate`). [Refused](../evolution/README.md#starting) while the operator has the row off or a limit is reached. |
@@ -91,7 +91,7 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 
 `research.change`, `research.clean` and `evolution.start` are as safe to send again as `todo.change`. Before another
 `research.record` with an entry that has no `id`, look with `research.findings` or `research.insights` whether the first was
-written: such an entry gets a new number each time. After `internal`, follow the message.
+written: such an entry gets a new number each time, unless it is a finding from a result that the first marked, which is `refused`. After `internal`, follow the message.
 
 ### Exit statuses
 
@@ -158,7 +158,7 @@ Work, whenever it ended. The final text itself is the Artifact
 | `findings` | The items and paragraphs of the section headed `Findings`, the first of the shallowest level where one with no further words comes before one with more, without a paragraph that ends in a colon and only leads into a list or a heading. A heading with nothing below it but quotations and `Source:` lines is one, and so is a numbered one over a list. Headings of the section's own level that are numbered from 1 belong to it. Nothing inside a code fence is a heading or an item. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
 | `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
 | `handled`, `overdue` | The mark `research.change` recorded; or, on a result that succeeded and has none, that it has waited longer than the row's `overdueDays`. A replay is never overdue. |
-| `note` | Why fields are missing: the result succeeded and gives no finding that could be read, or a text of the Work could not be read ([when](../research/README.md#what-is-here)). |
+| `note` | Why fields are missing: the result succeeded and gives no finding that could be read, or only a line that ends in a colon, or a text of the Work could not be read ([when](../research/README.md#what-is-here)). |
 
 #### A line that gives no field
 
@@ -189,7 +189,7 @@ by its own admission, so a repair in the period whose first Work is before it is
 | `workflows` | [What the Works of each Workflow took](#the-workflows-of-the-report). |
 | `pullRequests` | `recorded`, and `open`, `merged` and `closed` now; `mergedWithoutRepair`; `repairWorks` and `repairsPerPullRequest`; `unknown`, with the reason: those the git host does not name, every one of a call that fails (`gh` missing or signed out, the git host out of reach, no answer in 10 seconds), and those without an answer when the 20 seconds for all calls end. The rest of the report is given all the same. [A long list is cut](#the-unknown-pull-requests-of-the-report). |
 | `acceptedOutcomes` | The groups whose pull request is merged, and the tokens, cost and Worker time of every Worker Attempt of them, failed ones and repairs included. |
-| `criteria` | Of the first Works, those that start from a commit of a repository and are no repair: how many criteria the last report of a Worker Attempt gave (`declared`) and how many it called `met`. A Work without a report is in `worksWithoutReport` only. It is the Workers' own statement, not a Verdict, and moves only with the Works that failed on a criterion, which open no pull request. |
+| `criteria` | Of the first Works, those that start from a commit of a repository and are no repair: how many criteria the last report of a Worker Attempt gave (`declared`) and how many it called `met`. A Work without a report is in `worksWithoutReport` only. It is the Workers' own statement, not a Verdict, and moves only with the Works that failed on a criterion, which open no pull request, and with the criteria left to the Check, which are declared and not met. |
 | `timeToMerge` | For merged groups, from the first Work's admission to the merge time the git host gives. |
 | `failures` | The failed Works by [class](#the-classes-of-failures), with their IDs; those of class `other` by reason too. [A long list is grouped and cut](#the-failures-of-a-long-report). |
 | `workers` | Each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus` (`succeeded`, `failed`, `cancelled`, `lost` or `running`), `unavailable` (how many ended out of quota, signed out or as another kind the Worker reported) and `medianDurationMs` over the Attempts that reported a duration. It shows which Accounts carry the work and which fail, and says nothing of the quality of a text. |
@@ -353,7 +353,7 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset), `signedOutSince` and `noReadingSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
-| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell; `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
+| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell. The notes that ask something stand first, the longest waiting first: since the earliest time their items [say](../../docs/operations/coordinator-notes.md#the-notes), else since the file changed. `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
 | `todo` | The work each Project lists in its [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work): [below](#the-work-list). | 8 Projects; 60 items in all that are not done and 5 done ones of each list, fewer where [the size](#the-size) leaves no room; 30 `unlisted` Works and 15 pull requests |
 
 <a id="the-work-list"></a>**`todo`** has for each Project its `list`, `none: true`
@@ -365,18 +365,25 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   numbers, or the text of `waiting` or `doing`. The
   [states and what belongs to an item](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
   are in the notes' own guide.
-- The items `waiting` or `in progress` stand first, then those `to do` or
-  `unknown`, each in the order of the file, then the `done` ones, the last done first.
+- The items `waiting` or `in progress` stand first, with the `unknown` ones that have
+  `waiting` set or, without `done`, have `doing` set or a last Work that failed or was
+  [not published](#not-published), then those `to do`, then the other
+  `unknown` ones, each in the order of the file, then the `done` ones, the last done
+  first. So without the git host, items merged long ago, which are then `unknown`, stand
+  after those that wait or are known not to be finished.
 - The lists take one item each in turn, so they share equally and what one does not
-  need goes to the others. No done item is shown while an item that is not done is
-  left out of any list. `omittedNotDone` says how many of the `omitted` items of a
+  need goes to the others. They do so first for the items that wait, are in progress or
+  are to do, then for the other `unknown` ones, then for the done ones: none of a later
+  part is shown while one of an earlier part is left out of any list. `omittedNotDone` says how many of the `omitted` items of a
   list are not done.
   `doneEarlier` counts the ones done more than 7 days ago, which are not shown.
 - `released`, on a done item with merged pull requests, says whether the commit the
   Host runs contains all of them: `yes`, `no`, or `unknown` when that cannot be told,
   as for a repository that is not the `origin` of the code the Host runs.
-- `unlisted` names the running Works that no Schedule submitted, and the open pull
-  requests, that belong to no item. Those of a Project whose list is `unknown` are
+- `unlisted` names the Works that no Schedule submitted, and the open pull requests,
+  that belong to no item: the running Works, oldest first, then those that failed or were
+  [not published](#not-published) in the last 7 days, the last one first, unless the last
+  repair of the same change ended well. Those of a Project whose list is `unknown` are
   left out. Its `unknown` names the repositories whose open pull requests were not
   read, and `atLeast` says that more are open than were read.
 
@@ -407,8 +414,8 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   asked never has it. It is only in the memory of the Host: after a restart it counts
   from the next such question. A Host that does not report it leaves it out.
 - **The git host** is asked once for each repository, for its newest 101 open pull
-  requests, and at the same time once for the state of the pull requests that items
-  of `todo` have, if any. Each call has 10 seconds. With 101 more may be open:
+  requests, and at the same time for the state of the pull requests that items of
+  `todo` have, if any, once for every 100 of them. Each call has 10 seconds. With 101 more may be open:
   `atLeast` then says that `omitted` is a lower bound. A failure leaves every other
   part as it is; an item whose state needs the answer is `unknown`, and `because`
   says why.
@@ -458,8 +465,8 @@ call `status` may call it.
   too: list again from the start, as after a change of the order, which can give an
   item twice or not at all.
 - Texts are cut and emails taken out as in `status`.
-- The git host is asked once for each repository that the pull requests of the page are
-  in, for at most 10 seconds, and not for the open ones; nothing is stored.
+- The git host is asked once for each 100 pull requests of the page in each repository
+  they are in, all of a repository at once, for at most 10 seconds each, and not for the open ones; nothing is stored.
 
 ### The operations of the work list
 

@@ -1,8 +1,8 @@
 # verification
 
 Runs a repository's one Check on one exact commit and reports what happened. It decides nothing: the Work Controller
-turns the result into a Verdict. The enabled `verifiers` row also registers deterministic Workers: three that check and write quotations in research reports, and three that measure and judge the limits of an engineering case. Containment, under bubblewrap and [on macOS](#the-containment-on-macos) under `sandbox-exec`, is there and **off** in the
-Development phase ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
+turns the result into a Verdict. The enabled `verifiers` row also registers deterministic Workers: three that check and write quotations in research reports, and three that measure and judge the limits of an engineering case. Containment, under bubblewrap and [on macOS](#the-containment-on-macos) under `sandbox-exec`, is there and **off** by
+default ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
 run it, and `sandbox: true` on the row turns the containment on.
 
 ## Built on
@@ -17,7 +17,7 @@ with inline formatting so headings, links and lists do not change the words or p
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the rules of a macOS profile for the same policy (`containRules`), the directories to hide on each (`dataRoots`, `dataRootsMacos`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
-| `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, the calls over `ssh`, and the way back to the Host's own machine. |
+| `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, when a Check goes to one, and the way back to the Host's own machine. The calls over `ssh` and the git bundle are made by [`@system/work/ssh`](../work/README.md#calls-to-another-machine). |
 | `src/protocol.ts` | The requests and answers of those calls, and their version. |
 | `bin/check-machine.ts` | The program that runs on the other machine. |
 | `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, the checkout in it, its removal and its settlement. |
@@ -92,7 +92,8 @@ the others `note` reads are texts of the same Work with their own result blocks.
 Which steps run them, and on which texts: [`work`](../work/README.md#investigate-and-research).
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
-space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
+space before `>` and `Source:` is ignored. Lines in a closed code fence are no quotation, and `citations.quote` returns them as written;
+a fence that nothing closes is none. A block of a version below 6 numbers the quotations in a closed code fence too, and its labels are read so. A `Source:` line follows after at most one empty
 line. Quotations separated by at most one empty line share the `Source:` line after the last;
 prose or a second empty line breaks the run. A quotation or run without a source stays without one.
 Only the first HTTP(S) address on the `Source:` line is read, ending before white space,
@@ -157,9 +158,10 @@ an HTML page is read in the first known encoding declared by the `meta` elements
 1024 bytes, in `charset` or as that parameter of the media type in the `content` of an `http-equiv="Content-Type"`.
 Without a known encoding, or when the one a `meta` element gives is UTF-16, the page is read as UTF-8 all the same.
 
-HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
-read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
-and square bracket is removed, in the quotation, page text and body as served.
+HTML tags and entities are handled by the page-text parser. Before matching, both sides are brought to composed
+characters (NFC), `‘` and `’` are read as `'`, and `“` and `”` as `"`, and then every white space character, backtick,
+asterisk, pipe, square bracket and invisible format character (`\p{Cf}`: a soft hyphen, a word joiner, a zero-width
+non-joiner) is removed, in the quotation, page text and body as served.
 An empty quotation line separates passages of one quotation; an empty last line adds none. A quotation
 is found when every passage is found, in any order on the page; every passage not found is named, and
 the first one is reported in the gate's reason.
@@ -170,27 +172,59 @@ Numbers and `#` inside a line and parentheses outside links remain text. Every p
 match in full in one of these forms; words between its parts cannot be dropped. An absent
 passage is reported as written. The HTML page text omits MathML `annotation` and
 `annotation-xml` elements so machine-readable formula sources do not repeat the drawn formula.
-A match in either the page text or the body as served counts as found. A quotation empty after
-this removal is not found on an opened page, a PDF aside. Case, dashes and all other characters
+A match in the page text counts as found, and for a passage of several words one in the body as served too. It counts only
+where the page says the passage:
+
+- It does not begin or end within a word or a number of one text, as the page reads before anything is removed: not between two letters,
+  not between two digits, and not between a digit and a `.` or `,` that a digit follows. `5% of patients` is not found in
+  `45% of patients` or `4.5% of patients`, `effective` not in `ineffective`. A `.` or `,` after a letter, a closing bracket or
+  quotation mark, `%` or another `.` belongs to no number: `adults.` is found in `adults.12 Then`. A letter beside a digit is an edge (`10` in `10mg`, a word
+  before its footnote number), and so is any place between letters of a script that writes no space between words, such as
+  Chinese, Japanese or Thai. In the body as served, so is the place before an escape and the place after one (`\n`, `\u003e`, or `\x3e` and
+  `%3E` when they stand for a mark or a space). In the body of an HTML page, an entity beside the passage counts as the character it stands
+  for, and a comment as nothing: `effective` is not found in `in&shy;effective`, nor `5% of patients` in `4<!-- -->5% of patients`.
+- Where an element of HTML begins or ends the passage can begin and end, whatever stands beside it: `We asked` is found in
+  `<b>METHODS</b>We asked`, `in 2020` in `in 2020<sup>12</sup>`.
+- Digits that the passage writes side by side are not parted on the page by a table cell, a block, a line break, a tab, a
+  pipe or more than one space: `Deaths 35` is not found in the cells `Deaths`, `3` and `5`, `Deaths 3 5` is.
+
+Two results of this rule are accepted. A word that an element parts can be cut there: `tension fell` is found in
+`<b>Hyper</b>tension fell`. And a year with its footnote number written as plain text reads as a decimal: `in 2020` is not found in
+`in 2020.12 Then`.
+
+All passages of one check, whichever quotation holds them, share one bound: as many characters as 160 walks over a page of 8 MiB, where
+each place looked at counts as 2,000 characters and the length of the passage. A passage not decided when it is met is neither found nor absent: it has no
+line of its own, and its address has a `not opened` line with reason `search limit`. The check of a page of 8 MiB that holds its passages only
+within other words or numbers held the Host's process for 3 to 5 s on a loaded machine, the normalising of the page included, with 40 passages as with 2,000.
+
+A quotation empty after
+this removal is not found on an opened page that can prove a passage absent. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short
 reason; they do not fail the Attempt. HTML browser-check pages are also not opened, with reason
 `browser check`: at most 300 characters of page text that begins with “Checking your browser before
-accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, or empty page text
+accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, that is only “Just a moment...”, or whose
+body holds `_cf_chl_opt`, the settings of a Cloudflare challenge; or empty page text
 with a body of at most 1000 characters that has a script element outside HTML comments
 with an attribute named exactly `src` whose value starts with
 `/_Incapsula_Resource?`. Text signs are case-insensitive.
-The check does not try to pass, wait out or retry these pages. Entailment is not judged.
+The check does not try to pass, wait out or retry these pages.
+
+A page can also open and still prove no passage absent. Then a quotation with a passage that is not on it counts as not opened, as with a PDF,
+while a passage that is on it is found. The reasons are `HTTP 202`; `no page text`, for a page that only holds a script, for example, or a script and a title without a `body` tag;
+`needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript, or JS, to be enabled; and
+`redirected to the home page <address>`, when a redirect led from another path to the path `/`, on any host. After any other redirect
+the `not found` line names the final address. Both are written without the query, which can hold a token. Entailment is not judged.
 
 The output Artifact appends this block, using the earlier step's ID and SHA-256 of its exact text:
 
 ```text
 ---
-Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+Citation check (citations, version 6) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
-- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[; nearest on the page: "<words of the page, at most 200 characters>"[ (the quotation goes on, and its further words differ from the page)]]
+- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[ (redirected to <final address>)][; nearest on the page: "<words of the page, at most 200 characters>"[ (the quotation goes on, and its further words differ from the page)]]
 - not opened: <address> (<reason>)
 The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
@@ -198,7 +232,7 @@ This check shows the words are on the page, not that the report's claim follows 
 
 A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
 checked text in reading order. Every passage found on an opened page has a `found` line, including
-those of a quotation with another passage absent; every absent one has a `not found` line, but those of a PDF.
+those of a quotation with another passage absent; every absent one has a `not found` line, but those of a page that proves none absent.
 For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
 has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside.
 The search takes the first stretch of the page, as long as those words, that shares most words with them in any order, and
@@ -278,7 +312,8 @@ A command ended by its own signal is shown as [a Check is](#what-a-run-does): `f
 
 `verdict` returns its verdict and table first: each limit with its value, source and `met`, `broken` or `not measured`.
 The text of `report` follows as written, under a line that says a Worker wrote it. A value equal to its bound is met.
-When both commands measured a limit, the value that breaks it counts. A command failed as a whole when it did not end
+When both commands measured a limit, the value that breaks it counts. When one measured it and the other said why it could not, or gave something
+that is no measurement, that reason stands beside the source and changes no result. A command failed as a whole when it did not end
 with exit status 0 in time, left processes that could not be ended, or its last line could not be used; the verdict then
 names it and the reason beside its summary line. The case holds only when every limit is met and neither command failed.
 The Work succeeds whatever the table says.
@@ -301,7 +336,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 ## What a run does
 
 1. Makes a scratch directory (`system-check-<attempt>` under the system temp directory, mode 0700), and a linked worktree of the
-   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit. Replacement refs
+   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit. Every file of the commit is there,
+   also where the repository's own checkout is sparse: that one stays as it is, and its patterns do not hold in the worktree. Replacement refs
    (`git replace`) of the repository are not followed, because `rev-parse` does not show them: neither here nor by git in
    the command, as long as that keeps the variable `GIT_NO_REPLACE_OBJECTS`. An abort, or a checkout that takes longer than
    30 minutes, ends git and every process it started that carries the Attempt's mark, such as a filter.
@@ -335,7 +371,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    the machine and the scratch directory there, once ([left behind](#left-behind)).
    After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
    nothing of its own in the operator's `HOME`, however it ends. An abort of
-   `request.signal` stops the checkout or the command and rejects with the signal's reason. A checkout that fails or a containment that
+   `request.signal` stops the checkout, the command or the making of a [bundle](#a-check-there) and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
 
 ### The limit on macOS
@@ -460,21 +496,21 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
 | `start` | Keeps the request and starts the Check, which outlives the connection. Sent again with the same Attempt ID it starts nothing, and after a `stop` of that ID it is refused. |
 | `status` | `running`, `done`, `gone` (it ended without a result) or `unknown`. |
 | `fetch` | The result, as often as it is asked. |
-| `stop` | Ends the Check and removes everything of the Attempt. May be repeated. |
+| `stop` | Marks the Attempt as stopped, ends the Check and removes everything else of the Attempt. May be repeated. Where the mark cannot be written, as on a full disk, it does the rest, tries the mark again, and is refused when that fails too. |
 
 - **What travels.** The commit as a git bundle without what the repository kept there has, a digest that names that
   repository, the Attempt ID, the Check's name, command and limit, the row's `env`, and with the sandbox on the row's `network` and the entry's `readable`; back come the exit and the last 16 KiB of each stream. No
-  login, home or variable of the Host goes along, and `ssh` itself gets only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the
-  Attempt's mark, so a `SendEnv` finds nothing to send. A bundle over 256 MiB is not sent, and the Check runs on the Host's machine.
+  login, home or variable of the Host goes along ([what `ssh` is given](../work/README.md#calls-to-another-machine)).
+  A bundle over the limit there is not sent, and the Check runs on the Host's machine.
+  Making the bundle may take 5 minutes, then the Check does not go to that machine.
 - **What is checked there.** An Attempt ID that is not a plain name is refused before it is used in a path, and so is a
   bundle that holds another commit than the one asked for. The Check runs through the same `checkRunner`.
 - **What is kept there**, in `~/.system-checks`: `attempts/<Attempt ID>` and the checkout in `tmp` until the stop; an empty
   file `stopped/<Attempt ID>` for each stop, so that a start that arrives after its stop is refused; and `repositories`,
   bare repositories that only save sending commits again: they grow with each commit checked, and can be deleted while
   no Check runs.
-- **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
-  `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
-  command. A call has 30 s, and a start 1 s more for each 256 KB of its bundle. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
+- **The calls.** Their ssh options are those of [`@system/work/ssh`](../work/README.md#calls-to-another-machine). A call has
+  30 s, and a start 1 s more for each 256 KB of its bundle.
 
 ### When it comes back
 
@@ -512,6 +548,9 @@ Files that cannot be deleted there, such as those of another user, change no res
 writes that on its stderr once for the Check, `checks: <machine>: Attempt <ID>: files cannot be deleted there and stay in <scratch directory>: <error>`,
 though it asks for the stop again. The place there stays taken [as after every stop that is not confirmed](#when-it-comes-back).
 Delete them there: the next stop, or a `hello` after the time above, removes the rest.
+
+A stop that is refused because its mark cannot be written has ended and removed the Attempt all the same. The Host asks again until the mark is
+there, so that a start still under way is refused, and the place stays taken until then in the same way.
 
 After a restart the Host asks each machine once to stop the Checks of the earlier Host, and then counts all its places
 as free. Where a machine did not answer, a Check of the earlier Host may still run beside the new ones, so for up to its

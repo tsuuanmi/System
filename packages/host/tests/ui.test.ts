@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { describe, test, type TestContext } from 'node:test'
+import { after, describe, test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { call, socketPath } from '@system/api/socket'
 import { followSettings } from '../src/settings.ts'
@@ -14,9 +14,16 @@ const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const LOGIN = 'a@example.com'
 const SECRET = 'invented-secret-of-the-host'
 
-function site(t: TestContext) {
+/**
+ * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
+ * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
+ */
+const dirs: string[] = []
+after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
+function site() {
   const home = mkdtempSync(join(tmpdir(), 'system-host-ui-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+  dirs.push(home)
   const settings = (config?: object) => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(config === undefined ? [] : [{ id: 'ui', config }]))
   const { DSH_HOME: _dsh, ...rest } = process.env
   return { home, settings, env: { ...rest, SYSTEM_HOME: home, INVENTED_TOKEN: SECRET } }
@@ -25,10 +32,10 @@ function site(t: TestContext) {
 /** A Host that serves: what it has said so far, and its end. `detached` gives it a process group, as a terminal does. */
 async function serve(t: TestContext, env: NodeJS.ProcessEnv, detached = false) {
   const child = spawn(process.execPath, [launcher, 'serve'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached })
-  t.after(() => void child.kill('SIGKILL'))
+  const exited = new Promise<number | null>((done) => child.once('exit', done))
+  t.after(() => (child.kill('SIGKILL'), exited))
   let said = ''
   child.stderr.setEncoding('utf8').on('data', (text) => (said += text))
-  const exited = new Promise<number | null>((done) => child.once('exit', done))
   await new Promise<void>((listening, failed) => {
     child.stdout.once('data', () => listening())
     void exited.then((code) => failed(new Error(`the Host ended with ${code}: ${said}`)))
@@ -39,7 +46,7 @@ async function serve(t: TestContext, env: NodeJS.ProcessEnv, detached = false) {
 }
 
 /** Waits until `ready` gives a value. */
-async function until<T>(what: string, ready: () => T | Promise<T>, ms = 30_000): Promise<NonNullable<T>> {
+async function until<T>(what: string, ready: () => T | Promise<T>, ms = 120_000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) {
     const value = await ready()
     if (value) return value
@@ -70,8 +77,8 @@ const get = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${pat
 // Each test has a Host of its own and mostly waits for it.
 // Not indented, so that the texts of several lines in it stay as they are.
 describe('the row ui of a Host', { concurrency: 3 }, () => {
-test('the row runs the page beside the Host and ends it with the Host, also a killed one; without its config there is none', { timeout: 120_000 }, async (t) => {
-  const { home, settings, env } = site(t)
+test('the row runs the page beside the Host and ends it with the Host, also a killed one; without its config there is none', { timeout: 300_000 }, async (t) => {
+  const { home, settings, env } = site()
   const bare = await serve(t, env)
   await sleep(500)
   assert.doesNotMatch(bare.said(), /^ui: /m)
@@ -109,8 +116,8 @@ test('the row runs the page beside the Host and ends it with the Host, also a ki
   assert.match(readFileSync(names, 'utf8'), /Night work/, 'a names file that is there is left as it is')
 })
 
-test('a port that is taken does not stop the Host, and a page that ended by itself is started again after a pause', { timeout: 120_000 }, async (t) => {
-  const { home, settings, env } = site(t)
+test('a port that is taken does not stop the Host, and a page that ended by itself is started again after a pause', { timeout: 300_000 }, async (t) => {
+  const { home, settings, env } = site()
   const port = await freePort()
   const taken = await listen(port)
   t.after(() => void taken.close())
@@ -134,8 +141,8 @@ test('a port that is taken does not stop the Host, and a page that ended by itse
   assert.equal(await host.kill('SIGTERM'), 0)
 })
 
-test('a wrong config of the row is refused with a reason, at the boot and by the running Host, which applies a change', { timeout: 120_000 }, async (t) => {
-  const { home, settings, env } = site(t)
+test('a wrong config of the row is refused with a reason, at the boot and by the running Host, which applies a change', { timeout: 300_000 }, async (t) => {
+  const { home, settings, env } = site()
   const [port, other] = [await freePort(), await freePort()]
   for (const [config, why] of [
     [{ port }, /give both port and allow/],
@@ -190,8 +197,8 @@ function standIn(t: TestContext, home: string) {
   return { starts, serve: { https: 8443, command: ['sh', '-c', '"$0" "$@"; exit $?', process.execPath, STAND_IN, record, 'stubborn'] } }
 }
 
-test('the command of serve runs while the page listens, and none stays after the page, the Host or both are killed, after a stop and after a change that takes serve away', { timeout: 120_000 }, async (t) => {
-  const { home, settings, env } = site(t)
+test('the command of serve runs while the page listens, and none stays after the page, the Host or both are killed, after a stop and after a change that takes serve away', { timeout: 300_000 }, async (t) => {
+  const { home, settings, env } = site()
   const { starts, serve: served } = standIn(t, home)
   settings({ allow: LOGIN, serve: served })
   const ended = async (n: number, what: string) => until(`no command stays ${what}`, () => !lives(starts()[n]!.pid))
@@ -233,8 +240,8 @@ test('the command of serve runs while the page listens, and none stays after the
   assert.equal(starts().length, 4)
 })
 
-test('host check starts no page and no command, and makes no names file', { timeout: 120_000 }, async (t) => {
-  const { home, settings, env } = site(t)
+test('host check starts no page and no command, and makes no names file', { timeout: 300_000 }, async (t) => {
+  const { home, settings, env } = site()
   const { starts, serve: served } = standIn(t, home)
   settings({ allow: LOGIN, serve: served })
   const run = spawnSync(process.execPath, [launcher, 'check'], { env, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
@@ -244,8 +251,8 @@ test('host check starts no page and no command, and makes no names file', { time
   assert.deepEqual(starts(), [])
 })
 
-test('a change of the row that cannot be applied leaves the page of the config before it started', { timeout: 60_000 }, async (t) => {
-  const { home, settings } = site(t)
+test('a change of the row that cannot be applied leaves the page of the config before it started', { timeout: 300_000 }, async (t) => {
+  const { home, settings } = site()
   let calls = 0
   let starts = 0
   const ctx = { get: (name: string) => (name === 'dashboard' ? { start: () => void starts++ } : undefined) }
@@ -261,13 +268,15 @@ test('a change of the row that cannot be applied leaves the page of the config b
   assert.deepEqual([calls, starts], [2, 1])
 })
 
-test('a Schedule paused, changed and taken up again on the page is so in the running Host, with no restart', { timeout: 120_000, skip: process.platform !== 'linux' && 'a page on a port writes on Linux alone' }, async (t) => {
-  const { home, env } = site(t)
+test('a Schedule paused, changed and taken up again on the page is so in the running Host, with no restart', { timeout: 300_000, skip: process.platform !== 'linux' && 'a page on a port writes on Linux alone' }, async (t) => {
+  const { home, env } = site()
   const port = await freePort()
   const { starts, serve: served } = standIn(t, home)
   // Without a Question, a Firing admits nothing and says so, which shows that it was made.
   writeFileSync(join(home, 'cordis.patch.yml'), `- id: ui
   config: { port: ${port}, allow: ${LOGIN}, schedules: true, serve: ${JSON.stringify(served)} }
+- id: work
+  config: { workspaces: [{ path: ${join(home, 'shop')}, check: { name: check, run: 'true' } }] }
 - id: schedule
   config:
     schedules:

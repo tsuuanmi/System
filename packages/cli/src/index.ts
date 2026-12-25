@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises'
 import { ApiError, errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
 import { ANSWER_LIMIT_MS } from '@system/api/socket'
 import { z } from 'zod'
-import { isPair, isSeq, parseDocument, visit } from 'yaml'
+import { isPair, isSeq, parseDocument, visit, type Node } from 'yaml'
 
 export interface Io {
   /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. `timeoutMs` is how long to wait for the answer, where the operation bounds it. */
@@ -109,7 +109,8 @@ function resolve(args: string[]): { name: OperationName; rest: string[] } {
 
 /**
  * The value of a YAML text. A plain value, also an empty one, with a comment after it on its line is refused: a space
- * and `#` end the value, so what the writer may have meant as text would be dropped.
+ * and `#` end the value, so what the writer may have meant as text would be dropped. So is a plain value that begins on a
+ * line below such a comment: its first line may be the one that is dropped.
  */
 function readYaml(text: string): unknown {
   const document = parseDocument(text)
@@ -117,17 +118,23 @@ function readYaml(text: string): unknown {
   visit(document, {
     Scalar(_key, node, ancestors) {
       if (node.type !== 'PLAIN' || !node.range) return
-      const end = node.range[1]
+      let end = node.range[1]
       const after = /[ \t]*(?:,[ \t]*)?#/y
       after.lastIndex = end
-      if (!after.test(text)) return
+      // From the key, or the item before, to the value: its `:` or `-`, a tag or an anchor, and comments.
+      const parent = ancestors.at(-1)
+      const from = isPair(parent) ? (parent.key as Node | null)?.range?.[1]
+        : isSeq(parent) ? (parent.items[parent.items.indexOf(node) - 1] as Node | undefined)?.range?.[2] ?? parent.range?.[0] : undefined
+      const above = from === undefined ? null : /^[ \t]*[:-][ \t]+(?:[!&]\S*[ \t]+)*#/m.exec(text.slice(from, node.range[0]))
+      if (above) end = from! + above.index + above[0].length
+      else if (!after.test(text)) return
       const path = ancestors.flatMap((parent, index): PropertyKey[] => {
         if (isPair(parent)) return [String(parent.key)]
         return isSeq(parent) ? [parent.items.indexOf(ancestors[index + 1] ?? node)] : []
       })
       const line = text.slice(0, end).split('\n').length
       // Quoted, a number, a boolean or an empty value would become a text.
-      const advice = node.source && typeof node.value === 'string'
+      const advice = !above && node.source && typeof node.value === 'string'
         ? 'Quote the value, or write it as a block with |; a comment can stand on a line of its own'
         : 'Move the comment to a line of its own; only where the # belongs to a text, quote the whole text'
       throw new Error(`${z.core.toDotPath(path) || 'the text'} on line ${line} is cut at a comment: # after a space begins one. ${advice}`)

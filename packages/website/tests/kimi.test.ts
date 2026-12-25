@@ -114,11 +114,21 @@ test('a turn refreshes the token, keeps only the answer, writes citations as add
     assert.deepEqual(seen.map(s => s.host), ['auth.kimi.com', 'www.kimi.com', 'www.kimi.com'])
     assert.deepEqual(seen[1]!.body.options, { model: 'k28-instant', thinking: false })
   })
+  await t.test('an empty line parts two texts with another block between them', async t => {
+    const text = (id: string, content: string, op = 'set') => ({ op, block: { id, text: { content } } })
+    const think = (op: string) => ({ op, block: { id: '3', think: { content: 'Hm.' } } })
+    // More of a block that began before the first text is not between the two, and a frame without text takes none away.
+    const { worker } = await setup(t, { chat: res => stream(res, [think('set'), text('4', 'I will '), think('append'), text('5', 'sea'), { op: 'set', block: { id: '6', tool: {} } }, text('7', '> at most'), text('5', 'rch.', 'append'), { op: 'set', block: { id: '5' } }, text('7', ' 20 events', 'append'), ...frames().slice(-2)]) })
+    assert.equal((await worker.run(request())).text, 'I will search.\n\n> at most 20 events')
+  })
   await t.test('a delete that fails costs no answer', async t => {
     const { worker, seen } = await setup(t, { remove: res => { res.writeHead(500).end() } })
+    // Spied on, not replaced: each limit is the real one.
+    const limits = t.mock.method(AbortSignal, 'timeout')
     const result = await worker.run(request())
     assert.equal(result.status, 'succeeded', result.reason)
     assert.ok(seen.at(-1)!.path.endsWith('/DeleteChat'))
+    assert.deepEqual(limits.mock.calls.map(call => call.arguments[0]), [900_000, 10_000], 'by default 15 minutes for the turn and 10 s for the delete')
   })
 })
 

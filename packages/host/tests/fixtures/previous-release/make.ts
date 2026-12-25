@@ -155,10 +155,10 @@ try {
   await finish('succeeded', change('Write the answer after a spent quota.', '42', { quotaTokens: ['stand-in-out-of-quota'] }))
   await stop()
 
-  // Two Accounts for two reports, one of them out of quota: its report has no Worker left.
+  // Two Accounts for two reports, both out of quota: no report has a Worker left.
   const research = ['research.investigate', 'research.synthesis', 'citations.quote']
   await serve([account(1, 'WORKS', research), account(4, 'SPENT', research)])
-  await finish('failed', question('research', 'Ask two Accounts what the answer is.', { quotaTokens: ['stand-in-out-of-quota'] }))
+  await finish('failed', question('research', 'Ask two Accounts what the answer is.', { quotaTokens: ['stand-in', 'stand-in-out-of-quota'] }))
   await stop()
 
   // The Host is killed under a synthesis; the next one records the loss and gives the step to another Account.

@@ -226,6 +226,51 @@ if (process.argv[2] === 'run') {
   assert.equal(runs(ran), 1)
 })
 
+test('a stop whose mark cannot be written ends the Check and removes it, and is refused until the mark is there; a start that came before a late mark is ended too', LINUX, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const other = elsewhere(t)
+  const ran = join(other.dir, 'ran')
+  const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; sleep 600`, 600))
+  const stop = { request: 'stop', attempt: start.attempt }
+  const stopped = join(other.kept, 'stopped')
+  mkdirSync(stopped, { recursive: true })
+  chmodSync(stopped, 0o500)
+  other.ask(start)
+  await until(() => runs(ran) === 1, 'the Check')
+  assert.match(other.ask(stop).refused, /^Attempt .* was ended and removed, but its stop could not be marked: EACCES/)
+  await other.assertClean('after a stop without its mark', 'at once')
+  chmodSync(stopped, 0o700)
+  assert.deepEqual(other.ask(stop), { state: 'stopped' })
+  assert.match(other.ask(start).refused, /was stopped/)
+
+  // The disk is full at the first mark. Before the second one, a start finds no mark.
+  const late = { ...start, attempt: `${start.attempt}.late` }
+  other.ask(late)
+  await until(() => runs(ran) === 2, 'the Check')
+  const [full, request] = [join(other.dir, 'full.mjs'), join(other.dir, 'late.json')]
+  writeFileSync(request, JSON.stringify(late))
+  writeFileSync(full, `import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const write = fs.writeFileSync
+let marks = 0
+fs.writeFileSync = (file, ...rest) => {
+  if (String(file).startsWith('${stopped}/')) {
+    if (++marks === 1) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+    const { NODE_OPTIONS, ...env } = process.env
+    const { stdout } = spawnSync(process.execPath, ['${program}'], { input: fs.readFileSync('${request}'), env, encoding: 'utf8' })
+    write('${request}.answer', stdout)
+  }
+  return write(file, ...rest)
+}
+syncBuiltinESMExports()
+`)
+  assert.deepEqual(other.ask({ request: 'stop', attempt: late.attempt }, { NODE_OPTIONS: `--import=${full}` }), { state: 'stopped' })
+  assert.deepEqual(JSON.parse(readFileSync(`${request}.answer`, 'utf8')), { state: 'started' })
+  await other.assertClean('after a start before the late mark', 'at once')
+  assert.match(other.ask(late).refused, /was stopped/)
+})
+
 test('the program refuses an Attempt ID that is not a plain name, and a bundle that holds another commit than the one asked for', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' }, { 'a.txt': 'two\n' })
   const other = elsewhere(t)
@@ -415,6 +460,11 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   const old = elsewhere(t)
   const differing = await runner([old.machine]).run(request(trees[0]!, check('true'))).finally(() => rmSync(found))
   assert.equal(differing.returned, `other: it has Node ${process.version}, and this Host v1.2.3`)
+  // When the run here fails too, the error says why it did not run there.
+  const away = elsewhere(t)
+  away.faults({ hello: 'down' })
+  const broken: Checker = { run: async () => { throw new Error('the disk is full') } }
+  await assert.rejects(withMachines(broken, { machines: [away.machine], env: {} }, { askMs: 50, askMostMs: 200 }).run(request(trees[0]!, check('true'))), { message: 'the disk is full (before that, other: it could not be reached)' })
   // The next machine is asked when nothing was started on the first. A patch release is no other version.
   const [first, second] = [elsewhere(t), elsewhere(t)]
   first.faults({ hello: 'down' })
@@ -534,6 +584,42 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   hours(1.5, join(other.kept, 'attempts', recent!.attempt, 'request.json'))
   other.ask(hello)
   await other.assertClean('after the hello')
+})
+
+test('a stop while the commit is bundled, and a git that hangs there past the limit, end git with what it started and leave no temporary directory', LINUX, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const other = elsewhere(t)
+  const hanging = mkdtempSync(join(bin, 'hanging-'))
+  const begun = join(hanging, 'begun')
+  const pids = join(hanging, 'pids')
+  const nap = `sleep 8${randomInt(1e8, 1e9)}`
+  const sleeping = () => spawnSync('pgrep', ['-fx', nap], { encoding: 'utf8' }).stdout
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(hanging, 'git'), `#!/bin/sh\ncase " $* " in *' bundle create '*) ${nap} & echo $! >> '${pids}'; touch '${begun}'; wait;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+  const saved = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR }
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : (process.env[key] = value)
+    // Only a red test leaves one, and the names of others are never matched.
+    const started = existsSync(pids) ? readFileSync(pids, 'utf8').split('\n') : []
+    for (const pid of sleeping().split('\n')) if (pid && started.includes(pid)) process.kill(Number(pid), 'SIGKILL')
+  })
+  Object.assign(process.env, { PATH: `${bin}:${hanging}:${path}`, TMPDIR: mkdtempSync(join(hanging, 'tmp-')) })
+  const left = () => [readdirSync(process.env.TMPDIR!).filter((name) => name.startsWith('system-bundle-')), sleeping()]
+  /** The sleep lasts for years, so a run that ends has not waited for it. */
+  const ended = (run: Promise<unknown>) => Promise.race([run.catch((error: Error) => error.message), delay(30_000, 'it still waits', { ref: false })])
+
+  const controller = new AbortController()
+  const pending = runner([other.machine]).run(request(trees[0]!, check('true'), { signal: controller.signal }))
+  await until(() => existsSync(begun), 'the bundle')
+  controller.abort(new Error('the stop'))
+  assert.equal(await ended(pending), 'the stop')
+  assert.deepEqual(left(), [[], ''], 'after a stop')
+
+  const result = await ended(runner([other.machine], { bundleMs: 1_000 }).run(request(trees[0]!, check(where(join(other.dir, 'ran'))))))
+  const { stdout, returned } = result as { stdout?: string; returned?: string }
+  assert.deepEqual([stdout, returned], ['here\n', 'other: the commit was not bundled within 1 s'])
+  assert.deepEqual(left(), [[], ''], 'after the limit')
+  assert.deepEqual([...new Set(other.calls().map((call) => call.request))], ['hello'], 'nothing was started there')
 })
 
 test('a mistake in the machines of the checks row is refused with the name of the field', () => {
