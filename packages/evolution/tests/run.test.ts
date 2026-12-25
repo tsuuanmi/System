@@ -46,7 +46,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a change with a review that is not clean after its last repair stops it', { ...check, 'change-1': { work: 'w-c1', status: 'failed', reason: '2 important findings are open on pull request #1' } }, /^stop the Work w-c1 of change-1 failed: 2 important findings are open/],
   ['another head than the one that was read stops it', { ...check, 'change-1': made(clean, { reason: 'the head of pull request #1 is d1, and the review read c1' }) }, /^stop something else changed the branch of the change w-c1: the head .* is d1, and the review read c1$/, 'c1'],
   ['a review without its line stops it', { ...check, 'change-1': made(clean, { text: 'Fine.' }) }, /^stop .*what it found is not known$/],
-  ['and so does a change that nobody reviewed', { ...check, 'change-1': made(clean, { text: undefined }) }, /^stop .*what it found is not known$/],
+  ['a change of an earlier release, which has no review of its own, stops it for that reason, also once it was judged', { ...check, 'change-1': made(clean, { text: undefined }) }, /^stop the change w-c1 was made by an earlier release and has no review of its own, so the run does not go on; its pull request can still be reviewed and merged by a Coordinator$/, 'c1'],
   ['an important finding stops it', { ...check, 'change-1': made('important=2; tests-weakened=0; always-asked=none') }, /^stop .*names 2 important finding/],
   ['a weakened test stops it', { ...check, 'change-1': made('important=0; tests-weakened=1; always-asked=none') }, /^stop .*names 1 test/],
   ...['credentials', 'permissions', 'merge-rule', 'check', 'ci', 'dependency', 'check, dependency'].map((kinds): (typeof cases)[number] =>

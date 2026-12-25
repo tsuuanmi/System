@@ -39,3 +39,4 @@ Research and software share the evidence contract, not a universal verifier. A q
 - 2026-12-24: the operator accepted this record.
 - 2026-12-25: a research may ask for one report and goes on with one, because of 70 stored reports of 20 questions 62 led alone to the decision of their synthesis; without a number it asks for at least two. Lanes wait for another provider while fewer than two write, whatever `min` is.
 - 2026-12-25: the inputs and the data classification of an Artifact are marked not built, because its record holds neither.
+- 2026-12-25: a Workflow may end in a review step, whose reviews and repairs the Work pins, so that a change goes on through its review in one durable Work.

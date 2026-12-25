@@ -93,8 +93,9 @@ the whole change from git, from the commit the change Work started from to its f
 
 A last review that names a weakened test, any kind or an important finding, or that does not end with
 its line, stops it too, and so does a branch with another head than the last review read when the change Work ended, or a
-pull request that was merged or closed then. The head is another one also when somebody pushed a join between the change and its
-review: the change Work fails then. What is pushed after the Work ended stops nothing, and the row does not notice it.
+pull request that was merged or closed then. The head is another one also when somebody pushed a join: before the change or a repair
+is on the pull request the change Work fails for it, and before a clean review is published that Work ends `succeeded` with both heads in
+its reason, for which the run stops. What is pushed after the Work ended stops nothing, and the row does not notice it.
 Only the last review of the change is read here, while the [gate](../gate/README.md#what-it-reads) hears every one.
 The judgement is made once for a commit: a run that is `ready` is not judged again.
 

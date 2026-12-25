@@ -301,7 +301,8 @@ test('prose Workflows refuse mixed steps and reads that are not unique earlier t
   const parse = (steps: unknown[]) => parseWorkflow(JSON.stringify({ id: 'prose', version: 1, task: { title: { kind: 'line', required: true } }, steps }), 'prose.yml')
   assert.deepEqual(parse([a, b]).steps, [a, b])
   assert.equal(parse([{ ...a, produces: 'change' }]).steps.length, 1, 'produces: change is explicit development behaviour')
-  for (const steps of [[a, { id: 'check', kind: 'check' }], [a, { ...b, produces: 'change' }], [{ ...a, produces: 'change', reads: [] }]]) {
+  for (const steps of [[a, { id: 'check', kind: 'check' }], [a, { ...b, produces: 'change' }], [{ ...a, produces: 'change', reads: [] }],
+    [{ ...a, produces: 'change' }, { ...a, id: 'b', repository: 'read' }, { id: 'check', kind: 'check' }]]) {
     assert.throws(() => parse(steps), /mix/i)
   }
   for (const reads of [['b'], ['missing'], ['a', 'a']]) assert.throws(() => parse([a, { ...b, reads }]), /reads/i)

@@ -29,7 +29,7 @@ export const KINDS = ['check', 'change'] as const
 export type Kind = (typeof KINDS)[number]
 export type StepName = `${Kind}-${number}`
 
-/** What of the Work of a step decides; `text` is its answer, that of a change its last review. */
+/** What of the Work of a step decides; `text` is its answer, that of a change its last review, which one made by an earlier release lacks. */
 export interface Step {
   work: string
   status: WorkView['status']
@@ -167,8 +167,9 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
   if ('kind' in change && change.kind === 'submit' && length > CHANGE_LENGTH) return stop(`the Task of the change that the check ${check.work} wrote has ${length} characters once it is fit to publish, and at most ${CHANGE_LENGTH} are submitted`)
   if ('kind' in change) return change
 
+  if (change.text === undefined) return stop(`the change ${change.work} was made by an earlier release and has no review of its own, so the run does not go on; its pull request can still be reviewed and merged by a Coordinator`)
   const review = `the last review of the change ${change.work}`
-  const evidence = evidenceOf(change.text ?? '')
+  const evidence = evidenceOf(change.text)
   if (!evidence) return stop(`${review} does not end with the line of its merge evidence, so what it found is not known`)
   if (evidence.weakened) return stop(`${review} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
   if (evidence.kinds !== 'none') return stop(`${review} names what a run may not touch: ${evidence.kinds}`)

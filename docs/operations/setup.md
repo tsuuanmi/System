@@ -1572,6 +1572,9 @@ prunes. Make none when you go back to an earlier release: enough of them would r
 Before an update to a release whose `development` Workflow is version 10 or later, give an Account
 the capability `review.finding` ([how, and to how many](#ask-for-a-brainstorm)). While no Account offers it, that
 release refuses each `development` submission for a workspace with a pull request destination, except a Task with `repairs` and a replay.
+Before such an update from a release whose `development` Workflow is older, also settle the open
+[runs of findings](#carry-findings-through-as-runs): with the row on, merge or close the pull request of each that has one and see that the run ended.
+A run whose pull request is still open then is `stopped` by the new release, because its change has no review of its own.
 
 The update boots the new release once on a copy of your settings and waits, without a limit and with
 no way to force it, until the Host has no unfinished Work; one that waits for a Worker to be

@@ -23,7 +23,7 @@ import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
-import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, PUBLISH_AGAIN_MS, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
@@ -183,8 +183,6 @@ interface Rest {
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
 const UNFINISHED = 'no finished candidate that passed its Check is available to publish'
-/** How long after a failed try to publish the next one is made, by how many failed. */
-const PUBLISH_AGAIN_MS = [60_000, 5 * 60_000]
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
 const TIMER_MAX_MS = 2 ** 31 - 1
 
@@ -379,7 +377,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // A pause ends with the last entry of its repository that leaves so. A move not tried for another reason keeps it.
       if (![...stalled.values()].some(other => other.repository === left.repository)) paused.delete(left.repository)
     }
-    if (event.type === 'published' && state(id)?.admitted.repair) repairsPublished++
+    if (event.type === 'published') {
+      const { repair, workflow } = state(id)!.admitted
+      if (repair || (event.step !== undefined && isRepair(workflow, event.step))) repairsPublished++
+    }
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
   const add = async (record: WorkRecord): Promise<void> => {
@@ -1885,7 +1886,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...result, repository: target }
   }
   /** When a result whose last try failed is published again. */
-  const nextTry = ({ again }: Extract<Move, { kind: 'publish' }>): number => (again ? Date.parse(again.at) + PUBLISH_AGAIN_MS[Math.min(again.tries, PUBLISH_AGAIN_MS.length) - 1]! : 0)
+  const nextTry = ({ again }: Extract<Move, { kind: 'publish' }>): number => (again ? Date.parse(again.at) + PUBLISH_AGAIN_MS[again.tries - 1]! : 0)
   /** How a Work ends once the comment names its review, when its pull request is not open any more or a clean review read another head than it has. */
   const endsAfterReview = ({ view, rounds }: WorkState, { state, head }: Seen) => {
     const [name, { commit, important }] = [`pull request #${view.publication!.number}`, rounds!.read!]

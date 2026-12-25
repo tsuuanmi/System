@@ -745,7 +745,7 @@ lists the steps of a repair once a review asked for it. As for any step, the sub
    request stay.
 
 A Work that ends `failed` after a review with important findings says in its reason how many are open and in the review of which commit, and links the
-comment once there is one. No text of a review goes into a reason.
+comment once there is one. No text of a review goes into a reason; the words of a reviewer that ends `blocked` do, as for a [`review`](#review) Work.
 
 When a review is published, the Host reads the state and the head of the pull request with it. One that is closed or merged by then ends
 the Work before a repair starts, and the reason says so: `succeeded` only after a clean review of a merged one, else `failed`. A clean end
@@ -934,7 +934,7 @@ the Host's own search for it reads it: a repair, the gate and a later review tak
 5. How the whole texts are read: `system work show --work <id>`, then `system artifact read --artifact <id>`; an Attempt ID has the Work's before its first dot.
 
 The newest head is what the branch has on the remote at that moment, asked with 10 seconds, or the last head the git host has once the branch is gone.
-The Host does not notice a push by others: the state holds for the head it names, until the next review or repair, or a `work publish` of one, writes it again.
+The Host does not notice a push by others: the state holds for the head it names, until the next review or repair, or a `work publish` of one, writes it again. Of one inside a Work, `work publish` writes only what did not reach the pull request yet.
 
 **What may stand in it.** The paths of a finding are mapped as in a pull request body (a path under the
 Attempt's working directory becomes the path in the repository, and
@@ -959,7 +959,7 @@ Other comments of the Host, such as one that begins with `Reviewer:` or `System 
 ## Routing
 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
-was submitted with a `tier`. A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
+was submitted with a `tier`, except a review [inside a `development` Work](#review-and-repairs-inside-a-work). A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
 and the last place of a login can be [kept for one](#repairs-and-publication-safety). Any other step goes to one of the
 registered Workers that offer all it asks for, are idle and may take it. For a review, in a `review` Work or [inside a `development` Work](#review-and-repairs-inside-a-work), a login that runs or gave another review of the same
 pull request at the same head, of either kind, comes after the others of its kind, regular or stand-by. An Attempt that ended without a result does not count.

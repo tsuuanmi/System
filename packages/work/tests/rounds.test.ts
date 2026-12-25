@@ -241,7 +241,7 @@ test('a Host stopped in the review and in the repair goes on with the same Works
   assert.ok(await soon(() => others.every(id => requests(id, 'implement').length > 0), 30), JSON.stringify(others.map(id => work.show(id)!.waiting)))
 })
 
-test('a reader that gave no review is not asked again, and nobody who wrote any of the change reviews it', { timeout: 300_000 }, async t => {
+test('a reader that gave no review is not asked again, and nobody who wrote any of the change reviews it; who wrote it last keeps a place while another review reads it', { timeout: 300_000 }, async t => {
   const { send, register, readers } = await rounds(t)
   readers.get('reader/2')!()
   const alone = await finished(await send({ reviews: ['No line.'] }))
@@ -249,20 +249,35 @@ test('a reader that gave no review is not asked again, and nobody who wrote any 
   assert.match(alone.reason!, /reader\/1 \(gave no review that ends with its fixed line\)/)
 
   // The writer is signed out, so a reader that can write repairs: neither may read the change after that.
-  register('second/1', { capabilities: ['develop.implement', 'review.finding', 'tier.economy'] })
+  const both = { capabilities: ['develop.implement', 'review.finding', 'tier.economy'], concurrency: 2 }
+  let beside = ''
   const passed = await finished(await send({
-    reviews: [verdictOf(1)],
+    reviews: [async request => {
+      beside = await send({ held: 'review' }, { tier: undefined, repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it too', reviews: request.work } })
+      assert.ok(await soon(() => requests(beside, 'review').length > 0))
+      for (const ref of ['third/1', 'second/1']) register(ref, both)
+      return verdictOf(1)
+    }],
     // The reader leaves during that repair, so only those who wrote are left for the next review.
-    repairs: [async () => ({ status: 'failed', reason: 'signed out', unavailable: 'signed-out' }), async request => {
+    repairs: [async () => ({ status: 'failed', reason: 'signed out', unavailable: 'signed-out' }), async request => ({ status: 'failed', reason: 'signed out', unavailable: 'signed-out', change: request.base! }), async request => {
       readers.get('reader/1')!()
       return { status: 'succeeded', change: await change(request.base!, 'second.txt'), report }
     }],
   }))
   assert.equal(passed.status, 'failed')
   assert.match(passed.reason!, /second\/1 \(wrote the change under review\)/)
+  assert.match(passed.reason!, /third\/1 \(signed out\)/, 'whose repair left the candidate as it was wrote nothing')
   const [writer, , , repairer, , last] = passed.steps
   assert.notEqual(repairer!.attempts.at(-1)!.worker, writer!.attempts[0]!.worker)
   assert.deepEqual([repairer!.state, last!.attempts], ['succeeded', []])
+
+  // The other review still runs, so the login of the repair keeps a place for the next one, and the first writer none.
+  assert.deepEqual([work.show(beside)!.status, passed.steps[3]!.attempts.map(({ worker }) => worker)], ['running', ['writer/1', 'third/1', 'second/1']])
+  const held = await send({ held: 'implement' })
+  assert.ok(await soon(() => requests(held, 'implement').length > 0))
+  const later = await send()
+  await soon(() => /^an Account/.test(work.show(later)!.waiting ?? '') || requests(later, 'implement').length > 0)
+  assert.match(work.show(later)!.waiting ?? '', new RegExp(`second/1 runs 1 of 2 Attempts, and keeps its last place for a repair of pull request #${passed.publication!.number}$`))
 })
 
 test('a pull request that is closed, merged, moved or may not be written to ends its Work at once, with the reason and nothing private in it', { timeout: 300_000 }, async t => {

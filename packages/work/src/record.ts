@@ -524,8 +524,8 @@ function triedOf(workflow: Workflow, step: StepView): string[] {
   return step.attempts.flatMap((attempt) => (attempt.worker !== undefined && spent(attempt, attempt.worker) ? attempt.worker : []))
 }
 
-/** The most tries to publish one result of a Work that goes on through its review. */
-export const PUBLISH_TRIES = 3
+/** How long after a failed try to publish a result of a Work that goes on through its review the next one is made, by how many failed. The try after the last is the last one. */
+export const PUBLISH_AGAIN_MS = [60_000, 5 * 60_000]
 
 /** The result that has to be on the pull request before the Work goes on: that of a change once its Check passed, or a review. */
 export function toPublish({ admitted, view, rounds }: WorkState): string | undefined {
@@ -579,7 +579,7 @@ function movesOf(state: WorkState): Move[] {
   if (due !== undefined && rounds) {
     if (!isText(admitted.workflow.steps.find((step) => step.id === due)) && rounds.integrated !== view.candidate!.commit) return [{ kind: 'integrate', candidate: view.candidate! }]
     const { failed } = rounds
-    if (failed && failed.tries >= PUBLISH_TRIES) return [{ kind: 'finish', status: 'failed', reason: `the result of step ${due} could not be put on the pull request in ${failed.tries} tries: ${failed.reason ?? 'no reason was recorded'}` }]
+    if (failed && failed.tries > PUBLISH_AGAIN_MS.length) return [{ kind: 'finish', status: 'failed', reason: `the result of step ${due} could not be put on the pull request in ${failed.tries} tries: ${failed.reason ?? 'no reason was recorded'}` }]
     return [{ kind: 'publish', step: due, ...(failed ? { again: failed } : {}) }]
   }
   const moves: Move[] = []

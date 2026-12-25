@@ -77,7 +77,7 @@ approved workspace. The Host records the version of the schema itself.
   one of its own. A Worker never pushes.
 - **A replay has none.** It runs a recorded Task again on its base commit, is never
   published and is counted apart in the report.
-- **A Work without such a candidate has none**: one that failed, or whose Workflow
+- **A Work without such a candidate has none**: one that failed before it had one, or whose Workflow
   changes no repository. Its record is in the Host. A report worth keeping is submitted
   as a Work that adds it to the repository.
 - **A `review` Work reads the pull request of a recorded Work** at the head the Host
@@ -173,6 +173,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-25: a repair can be a step of the Work it repairs, whose results are published between its steps, so that
+  a change is reviewed and repaired without a Coordinator's call. Such a Work can fail and have a pull request.
 - 2026-12-25: a Worker can leave a criterion to the Check, so that a finished change is not lost
   over what only the Host runs.
 - 2026-12-25: a pull request has one short comment on its reviews and repairs, kept up to date,
