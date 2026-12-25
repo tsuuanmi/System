@@ -47,6 +47,13 @@ const group = (child: ChildProcess, signal: NodeJS.Signals) => process.kill(-chi
 const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; open my $f, ">", "$ARGV[0].new"; print $f $$; close $f; rename "$ARGV[0].new", $ARGV[0]; %ENV = (); exec "/bin/sleep", "300"' '${file}' > /dev/null 2>&1; while [ ! -e '${file}' ]; do sleep 0.02; done`
 const numberIn = (file: string) => existsSync(file) && Number(readFileSync(file, 'utf8'))
 
+/** Where a second link keeps the log of a job past its directory: beside that, because the temporary directory of the test can be on another file system. */
+function keptLog(t: TestContext, directory: string): string {
+  const kept = mkdtempSync(join(dirname(directory), 'system-macos-log-'))
+  t.after(() => rmSync(kept, { recursive: true, force: true }))
+  return join(kept, 'log')
+}
+
 const jobs = (here: Here, attempt: string): Job[] => recorded(here.records, attempt).map(({ job }) => job)
 /** The process of the job that runs the command, the inside part. */
 async function inside(here: Here, { label }: Job): Promise<number> {
@@ -278,7 +285,7 @@ test('a login reaches no file when the outside part is killed while it hands ove
   const { child, ended } = start(t, here, attempt, ['true'], env)
   await reached(t, 'look')
   const { directory } = job()
-  const log = join(here.root, 'log')
+  const log = keptLog(t, directory)
   linkSync(join(directory, 'log'), log)
   // The outside part goes on only while the inside part, which has said its coalition, is stopped and reads nothing.
   child.kill('SIGSTOP')
@@ -323,7 +330,7 @@ test('the inside part ends the command, its job and itself when its socket is re
     const tools = { ...here.tools, perl: join(here.root, 'perl'), launchctl: join(here.root, 'launchctl') }
     const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, profile: 'signals', label, directory, record })]
     const plist = join(directory, 'job.plist')
-    const log = join(here.root, 'log')
+    const log = keptLog(t, directory)
     writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>${label}</string><key>ProgramArguments</key><array>${argv.map(one => `<string>${one}</string>`).join('')}</array><key>LimitLoadToSessionType</key><string>Background</string><key>RunAtLoad</key><true/><key>StandardErrorPath</key><string>${join(directory, 'log')}</string></dict></plist>`, { mode: 0o600 })
     assert.equal((await run(tools.launchctl, ['bootstrap', domain(), plist])).code, 0)
     const [control] = await Promise.all(sockets)

@@ -105,6 +105,10 @@ async function finished(home: string, work: string): Promise<Result<'work.show'>
   throw new Error(`Work ${work} did not finish`)
 }
 
+const RUN = randomInt(1e7, 1e8)
+/** The key with its number made one of this run alone: the ID of a Work follows from its key, and two Hosts of one machine, as in two runs of these tests, must not run Works of one ID. */
+const numbered = (key: string) => key.replace(/\/(?=\d)/, `/${RUN}`)
+
 /** A Task for the stand-in CLI: the line it acts on rides in the instructions. */
 const criteria = [{ id: 'sum-adds', status: 'met', evidence: 'sum.test.mjs:4' }]
 const task = (words: string, plan: object) => ({ title: words, goal: `${words}\nFAKE ${JSON.stringify({ criteria, ...plan })}`, context: 'Repository test context.', constraints: ['Use the test.'], acceptance: [{ id: 'sum-adds', requirement: 'Sum adds two numbers.' }] })
@@ -682,7 +686,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   }
   const empty = measure()
   for (const id of ['unanswered', 'first-failure', 'duration-p95']) assert.ok(empty[id]?.unknown, id)
-  const submitted = await client.call('work_submit', { key: 'schedule/case/0', workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
+  const submitted = await client.call('work_submit', { key: numbered('schedule/case/0'), workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
   assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
   const view = await finished(home, submitted.structuredContent.work)
   assert.equal(view.status, 'succeeded', view.reason)
@@ -692,13 +696,13 @@ test('brainstorm and research Works store their final texts and supply the earli
     ['schedule/case/3', 'exit3'], // no retry is recorded: the Question stays pending
   ]) {
     const receipt = await call(socketPath(home), 'work.submit', {
-      key, workflow: 'brainstorm', task: { title: key, goal: `FAKE ${JSON.stringify({ mode, texts })}` },
+      key: numbered(key!), workflow: 'brainstorm', task: { title: key, goal: `FAKE ${JSON.stringify({ mode, texts })}` },
     })
     const ended = await finished(home, receipt.work)
     assert.equal(ended.status, mode === 'text' ? 'succeeded' : 'failed', ended.reason)
   }
   const otherSchedule = await call(socketPath(home), 'work.submit', {
-    key: 'schedule/daily-watch/0', workflow: 'brainstorm', task: { title: 'Another Schedule', goal: `FAKE ${JSON.stringify({ mode: 'text', texts })}` },
+    key: numbered('schedule/daily-watch/0'), workflow: 'brainstorm', task: { title: 'Another Schedule', goal: `FAKE ${JSON.stringify({ mode: 'text', texts })}` },
   })
   await finished(home, otherSchedule.work)
   const measured = measure()
@@ -1081,7 +1085,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   writeFileSync(join(home, 'projects', 'other', 'HANDOFF.md'), '# Handoff: other\n\n## Next step\nGo on.\n')
   writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: idle, title: Do nothing yet, when: later }\n  - { id: sum, title: Have a sum, when: soon }\n')
   await serve(t, home)
-  const submit = async (words: string, plan: object, key?: string) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, plan), ...(key === undefined ? {} : { key }) })).work
+  const submit = async (words: string, plan: object, key?: string) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, plan), ...(key === undefined ? {} : { key: numbered(key) }) })).work
 
   const failed = [await submit('Add sum.', subtracts), await submit('Add sum again.', subtracts)]
   for (const work of failed) assert.equal((await finished(home, work)).check?.verdict, 'fail')
@@ -1288,7 +1292,7 @@ test('a machine the settings name submits Works for items of the work list throu
   const direct = (operation: string, params: object = {}) => request(socketPath(home), operation, params, undefined, machine)
   const refuses = (why: RegExp) => (error: unknown) => error instanceof ApiError && error.code === 'refused' && why.test(error.message)
   const release = join(dir, 'release')
-  const asked = (key?: string) => ({ repository: repo, task: task(`Add sum for ${key}.`, { ...adds, until: release }), ...(key === undefined ? {} : { key }) })
+  const asked = (key?: string) => ({ repository: repo, task: task(`Add sum for ${key}.`, { ...adds, until: release }), ...(key === undefined ? {} : { key: numbered(key) }) })
 
   for (const tool of ['status', 'work_submit']) assert.match(await refusal(tool, asked('sum/1')), /settings of this Host do not list the machine laptop-7q/, 'no list, no machine')
   // Each edit holds for the next call, with no wait for the Host to follow the file.
@@ -1329,7 +1333,7 @@ test('a machine the settings name submits Works for items of the work list throu
   writeFileSync(release, '')
   const views = []
   for (const work of [...works, own.work]) views.push(await publication(home, work))
-  const repair = await accepted('work_submit', { repository: repo, task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: works[0] }, key: 'more/2' })
+  const repair = await accepted('work_submit', { repository: repo, task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: works[0] }, key: numbered('more/2') })
   views.push(await publication(home, repair.work))
   assert.deepEqual(from(views), { ...recorded, [repair.work]: machine })
   // A Work counts as running until its publishing try has settled, a moment after the outcome is recorded.
