@@ -19,9 +19,9 @@ export interface Client {
   close(): void
 }
 
-/** Start the server with `args` against the Host of `home` and complete the 2025 handshake. */
-export async function connect(t: TestContext, home: string, args: string[] = []): Promise<Client> {
-  const child = spawn(process.execPath, [ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
+/** Start the server with `args` against the Host of `home` and complete the 2025 handshake. `node` has options of Node for its process. */
+export async function connect(t: TestContext, home: string, args: string[] = [], node: string[] = []): Promise<Client> {
+  const child = spawn(process.execPath, [...node, ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
   const lines: string[] = []
   const waiting = new Map<number, (message: any) => void>()
   createInterface({ input: child.stdout }).on('line', (line) => {
