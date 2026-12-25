@@ -712,7 +712,7 @@ provider-native Deep Research jobs. See the
 On Gemini, the build label and query signature are refreshed from the signed-in
 page with AGX's pinned fallbacks; these age with website changes. On ChatGPT,
 Turnstile and `so` are not answered, so a turn the website refuses for lack of
-them fails as `signed-out`. DeepSeek's page and Qwen's API sit behind WAF
+them fails as `signed-out`. DeepSeek's page sits behind WAF
 challenges that are not answered either; DeepSeek's API did not challenge on
 2026-12-21. Node's HTTP and TLS fingerprint is not a browser's; its effect is
 unverified. A changed private protocol or expired cookies may stop any Worker. No scheduled live probe or automatic session renewal is
