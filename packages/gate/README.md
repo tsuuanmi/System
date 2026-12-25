@@ -111,7 +111,9 @@ a time.
     [names a skip and begins with none](#skipped-and-isolated-tests), one review has read the head, whatever
     the size, and names no weakened test. For such a line only a review of version 8 or later of its
     Workflow counts, which says what to count; a lower count takes one of any version. The `met:` line names the files for the operator.
-  - With at most 20 lines, and nothing that is asked or that needs a review by the two points
+  - When the change touches what [the list](#listed-files-and-parts) says leads to one review, one
+    review has read the head, whatever the size. The `missing:` and the `met:` line name the files.
+  - With at most 20 lines, and nothing that is asked or that needs a review by the three points
     before, no review is needed. The `met:` line says so, and what the Coordinator's own reading must cover. A review of
     the head still holds the merge as above. An
     earlier review that named anything, or whose line cannot be read, makes one of the head needed.
@@ -193,6 +195,7 @@ not compared, and code behind or between comments counts with the declaration be
 | Permissions | Two reviews | `.claude/`, `packages/host/cordis.yml`, and `packages/runtime/src/claude-code.ts`, `codex.ts` and `index.ts`, which hold the settings of a sandbox beside those of a login | `docs/decisions/ADR-0009-development-phase.md`: Decision |
 | The merge rule, what keeps a reviewer independent and who may press the merge button of the dashboard | Asked | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts`, with `src/approve-button.ts`, `src/peer.ts` and `bin/guard.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1 to 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins`, and `admit`, which records the logins barred from a review. `packages/work/src/record.ts`, which declares those logins and reads them back from the store: `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`. `packages/ui/src/server.ts`: `HERE`, `TAILNET`, `allowed`, `same`, `createUi`, `guard`. `packages/ui/src/row.ts`: `APPROVE`, `GUARD`, `approveConfig`, `rowConfig` |
 | How packages are installed | Asked | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
+| What judges Research or Engineering, or a skill | One review. What a row above lists too leads to that as well | `packages/verification/src/`, `packages/work/workflows/`, `packages/schedule/bin/`, which the case of this repository runs, every case, a file `cases/<id>.yml` at the root or below any directory, `.agents/skills/`, `packages/mcp/skills/` | |
 
 `scripts/tests.ts` is no such script: a test file that also holds the table of layers imports it, so its
 code runs beside another rule of the Check. `tests/workflow.test.ts` goes red when a workflow, a
@@ -228,6 +231,7 @@ at most 20 lines without a review the Coordinator's own reading.
 - Logins, permissions, the merge rule, CI or the Check in a file or part that the table does not
   name, such as a rule written into a new section: it relies on the reviewer's line for those, and
   for a change of at most 20 lines without a review on the Coordinator's own reading.
+- What a case runs outside `packages/schedule/bin/`. It relies on the same two for that.
 - A test that was loosened with as many tests and assertions as before, a changed time limit, a removed row of a
   table that makes tests, a test that returns early, or one isolated so that it hides the
   machine. It relies on the reviewer's line, or that reading, for those too.

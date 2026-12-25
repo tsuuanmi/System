@@ -54,8 +54,9 @@ const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 const UNRUN = 'a script that neither CI nor `pnpm check` runs'
+const JUDGES = 'what judges Research or Engineering, or a skill'
 
-/** What needs reviews by two Accounts. The operator is asked about each other kind. */
+/** What needs reviews by two Accounts. The operator is asked about each other kind but `JUDGES`, which needs one review. */
 const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])
 
 /**
@@ -75,6 +76,8 @@ const FILES: [string, { test(path: string): boolean }][] = [
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/src\/(?:claude-code|codex|index)\.ts$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
+  // `packages/schedule/bin/` holds what the case of this repository runs.
+  [JUDGES, /^(?:packages\/(?:verification\/src|work\/workflows|schedule\/bin|mcp\/skills)|\.agents\/skills)\/|(?:^|\/)cases\/[^/]+\.yml$/],
 ]
 
 /** The parts of other files that count: a section of a document by its heading, a declaration of a source by its name, a key of a `package.json`. */
@@ -303,6 +306,9 @@ export const rereads = (changes: Change[]): string[] => touches(changes, kind =>
 /** Those of them that are logins, for which fewer reviews count. */
 export const logins = (changes: Change[]): string[] => touches(changes, kind => kind === LOGINS)
 
+/** Every reason the change itself gives for one review of its head, whatever its size, by what it touches. */
+export const judging = (changes: Change[]): string[] => touches(changes, kind => kind === JUDGES)
+
 /** Every reason the change itself gives for one review of its head that names no weakened test, whatever its size. */
 export const recounts = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => { const { fewer, named } = weakened(change); return [...fewer, ...named] })
 
@@ -312,7 +318,7 @@ export const guards = (changes: Change[]): string[] => changes.filter(({ path })
 /** Every reason the change itself gives to ask the operator. */
 export function asks(changes: Change[]): string[] {
   return [
-    ...touches(changes, kind => !REREAD.has(kind)),
+    ...touches(changes, kind => !REREAD.has(kind) && kind !== JUDGES),
     ...changes.flatMap(dependencies),
     ...changes.filter(({ added }) => added === undefined).map(({ path }) => `${path} is binary, so what changed in it cannot be read`),
     ...changes.filter(({ path }) => isTest(path)).flatMap(change => weakened(change).ask),

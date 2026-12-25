@@ -90,7 +90,7 @@ the whole change from git, from the merge base of the newest candidate and the b
 as the remote has it then, so that what a join of the base branch brought in does not count
 as the run's own. These stop it:
 
-- a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, whether
+- a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, when
   the operator is asked about it or two Accounts review it, a weakened test, or a test file that
   the merge rule wants [reviewed once](../gate/README.md#what-it-reads): fewer tests or
   assertions, or a new line that names a skip;
