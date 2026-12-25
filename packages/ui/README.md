@@ -656,15 +656,15 @@ when the dialog is closed, on every page, in every browser and after a reload.
 | "Not sent" | Nothing was sent: the 30 minutes were over, the dashboard was stopped or it refused the press |
 | "Not known" | The command does not know, or the press got no answer |
 
-The dialog of the row has the reason whole. The page itself holds only that a press was sent, until the view tells of
-it, or was refused or got no answer, until the view tells of a later press or end. After a start of the dashboard
-the row is as before the press. A question that names several says first what goes on, then what went wrong,
-with the number, and else how many are over: "1 of 2 merged".
+The dialog of the row has the reason whole and follows to the end. The page holds only that a press was sent, refused
+or not answered, until the view tells of it or of a later press or end. A dashboard started again knows
+no press. A question that names several says first what goes on, then what went wrong, with the number, and else how many
+are over: "1 of 2 merged" or "1 merged, 1 closed".
 
 [`src/view.ts`](src/view.ts) reads which pull requests a question names: `linked` may be open, `gone` are not in the whole
-list of their repository, and `unsure` says that it may name another. A question is settled when one was merged by a press,
-or found merged or closed by a read of the dialog, and no other may be open. It then does not count, and leaves Home with
-the view that began after that. One still in the notes 30 minutes after the end is shown again.
+list of their repository, and `unsure` says that the text holds another number, or was cut. A question is settled when one
+was merged by a press, or found merged or closed by a read, and no other may be open or an issue (`#7`). It
+does not count, and leaves Home with the view that began after that. One in the notes 30 minutes later is shown again.
 
 ### What can still reach it
 

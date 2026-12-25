@@ -215,7 +215,8 @@ const sent=new Map(),may=x=>x.repository.toLowerCase()===D.approve?.repository.t
 facts=(n,v)=>[v.approve?.presses?.filter(x=>x.number===n).at(-1),v.approve?.closed?.find(x=>x.number===n)],newest=(n,v)=>facts(n,v).flatMap(x=>[x?.at,x?.ended]).filter(Boolean).sort().at(-1)||'';
 // How the server tells of one that was never sent.
 const UNSENT=/^(30 minutes after the press the approval is over|the dashboard was stopped), and /;
-const fate=n=>{const[p,shut]=facts(n,D),f=sent.get(n)||(moves(p)||!shut?p&&{...p,at:p.ended}:{state:shut.merged?'merged':'closed',at:shut.at});
+// One found closed that a later view lists is open again. A press that goes on stands before one of this page that did not go well.
+const fate=n=>{const[p,x]=facts(n,D),own=sent.get(n),shut=x&&(x.merged||D.began<=x.at||!D.pulls.some(y=>y.number===n&&may(y)))&&x,f=own&&(moves(own)||!moves(p))?own:moves(p)||!shut?p&&{...p,at:p.ended}:{state:shut.merged?'merged':'closed',at:shut.at};
 return f?.state==='not-merged'&&UNSENT.test(f.reason)?{...f,state:'not-sent'}:f},fateAt=x=>may(x)?fate(x.number):undefined;
 const FATE={runs:'Merging…',merged:'Merged',closed:'Closed','not-merged':'Not merged','not-sent':'Not sent','not-known':'Not known'},
 fateSays=f=>f.state==='waits'?`Waiting for ${f.waits==='dev'?'dev':'PR '+f.waits}`:FATE[f.state],wrong=f=>!moves(f)&&!done(f),
@@ -227,12 +228,12 @@ const goes=()=>[...sent.values()].some(moves)||D.approve?.presses?.some(p=>moves
 const review=(x,at,says='Review',main='')=>{if(!may(x))return '';const f=at==='h'&&fate(x.number),word=f&&fateSays(f);return ` <button${main} id="review-${at}-${x.number}" data-review="${x.number}" aria-label="${word?word+', review':'Review'} PR ${x.number}">${word||says}</button>`};
 // The pull requests that a question names, with what became of each; one that is not open only where that is known.
 const fates=a=>[...a.linked||[],...(a.gone||[]).filter(fateAt)].map(x=>[x.number,fateAt(x),x]),
-// A question is settled when one was merged or closed and no other may be open. It leaves with a view begun after that.
-settled=a=>{const L=fates(a);return !a.unsure&&L.some(([,f])=>done(f))&&L.every(([,f,x])=>done(f)||a.gone?.includes(x))},leaves=a=>settled(a)&&fates(a).every(([,f])=>!done(f)||D.began>=f.at);
+// A question is settled when one was merged or closed and no other may be open, nor an issue named as #7. It leaves with a view begun after that.
+settled=a=>!a.unsure&&fates(a).some(([,f])=>done(f))&&![...a.linked||[],...(a.gone||[]).filter(x=>x.alone)].some(x=>!done(fateAt(x))),leaves=a=>settled(a)&&fates(a).every(([,f])=>!done(f)||D.began>=f.at);
 // Its row: what goes on, else what went wrong, else how many are over.
-const rowFate=a=>{const L=fates(a),[c,f]=L.find(([,f])=>moves(f))||L.find(([,f])=>f&&wrong(f))||[],shut=L.filter(([,f])=>done(f)),k=shut.length;
+const rowFate=a=>{const L=fates(a),[c,f]=L.find(([,f])=>moves(f))||L.find(([,f])=>f&&wrong(f))||[],shut=L.filter(([,f])=>done(f)),k=shut.length,m=shut.filter(([,f])=>f.state==='merged').length;
 if(f){const why=fateWhy(f);return {says:fateSays(f),bad:wrong(f),why:L[1]?'PR '+c+(why&&': '+why):why}}
-if(k){const word=shut.every(([,f])=>f.state==='merged')?'merged':'closed';return {says:k<L.length?`${k} of ${L.length} ${word}`:cap1(word)}}};
+if(k){const word=m?'merged':'closed';return {says:m&&m<k?`${m} merged, ${k-m} closed`:k<L.length?`${k} of ${L.length} ${word}`:cap1(word)}}};
 // Whether a repository is one that the Host lists or the page may approve in.
 const ours=r=>[D.approve?.repository,...D.pullsLeft.listed].some(x=>x?.toLowerCase()===r.toLowerCase());
 // The address of a pull request, and `owner/name#41` or "PR 41". That of a repository of the Host reads "PR 404": a link in a
@@ -253,11 +254,11 @@ one=m&&+m[3]===y.number&&(!r||r.toLowerCase()===y.repository.toLowerCase()),now=
 return item(k,`wait="${e(k)}"`,y?'merge':'ask',one?`Merge PR ${y.number}?`:short(flat(says)+(a.cut&&!says.endsWith('…')?' …':'')),now?.why||one&&bare(D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)?.title),now)};
 // When it was asked. A date without a time that can be read is also said as it is written.
 const askedAt=a=>{if(a.at)return `asked ${ago(a.at)} ago`;if(!a.said)return a.changedAt&&`notes changed ${ago(a.changedAt)} ago`;const day=a.said.slice(0,10),d=new Date(day),c=isNaN(d)||d.toISOString().slice(0,10)!==day?-1:Math.floor((clock()-d)/864e5);return `asked ${c<0?'':c?n(c,'day')+' ago, ':'today, '}on ${a.said}`};
-// Review of each pull request of a question, with what became of a press.
-const reviews=a=>(a.linked||[]).map(y=>{const b=review(y,'q','Review PR '+y.number,' class="main"'),f=b&&fate(y.number),why=f&&fateWhy(f);return b&&(f?`<p class="gap ${wrong(f)?'bad':'d'}">PR ${y.number}: ${fateSays(f)}${why?'. '+e(why):''}</p>`:'')+`<p class="gap">${b}</p>`}).join('');
+// What became of each pull request of a question, and Review of one that may be open.
+const reviews=a=>fates(a).map(([n,f,y])=>{const b=!done(f)&&a.linked?.includes(y)&&review(y,'q','Review PR '+n,' class="main"'),why=f&&fateWhy(f);return (f?`<p class="gap ${wrong(f)?'bad':'d'}">PR ${n}: ${fateSays(f)}${why?'. '+e(why):''}</p>`:'')+(b?`<p class="gap">${b}</p>`:'')}).join('');
 const askHtml=a=>{const L=a.linked||[],advice=short(a.recommend||'',200),say=t=>prose(t,L),note=t=>t?`<div class="note gap say">${say(t)}</div>`:'',listed=L.map(y=>D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)).filter(Boolean),
 [,yes,why='']=/^(.*?[^\s.,;:])(?=[.,;:]?$|[.,;:]\s|\s+because\s)([\s\S]*)$/.exec(advice)||[,advice],rest=(advice===a.recommend?'':note(a.recommend))+note(a.rest)+(a.cut?'<p class="d gap">There is more in this Project’s notes than is shown here.</p>':'');
-return `<h2 class="ask0 say">${say(a.question||a.note)}</h2><p class="d">${e([a.project,askedAt(a)].filter(Boolean).join(', '))}</p>${listed.map(p=>`<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes?`<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>`:''}${a.recommendCut?'<p class="gap">The recommendation was cut; see “Why”.</p>':''}${note(a.options)}${L.length?`<div id="fates">${reviews(a)}</div>`:''}${rest?fold('why '+askId(a),'Why',rest):''}<p class="d gap">You answer in your chat with the Coordinator.</p>`};
+return `<h2 class="ask0 say">${say(a.question||a.note)}</h2><p class="d">${e([a.project,askedAt(a)].filter(Boolean).join(', '))}</p>${listed.map(p=>`<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes?`<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>`:''}${a.recommendCut?'<p class="gap">The recommendation was cut; see “Why”.</p>':''}${note(a.options)}<div id="fates">${reviews(a)}</div>${rest?fold('why '+askId(a),'Why',rest):''}<p class="d gap">You answer in your chat with the Coordinator.</p>`};
 const tasks=p=>{const all=D.tasks.filter(t=>!p||t.project===p),total=D.tasks.length;
 // A filter is its id in S, its name, the word for all, the values that occur, and whether a task has one.
 const filters=[['status','Status','All statuses',COL.filter(([k])=>all.some(t=>t.column===k)),(t,v)=>t.column===v],
@@ -419,8 +420,8 @@ if(x0){const b=document.querySelector('.board');if(b)b.scrollLeft=x0}
 if(chips){const c=document.querySelector('.chips');if(c)c.scrollLeft=chips}
 if(row){const b=document.querySelector('.bar');if(b)b.scrollLeft=row}
 refate();const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).querySelector(f);if(back){if(f==='h1')back.tabIndex=-1;back.focus({preventScroll:true});if(caret!==undefined)back.setSelectionRange?.(caret,caret)}sync();if(want)bring()};
-// The open dialog of a question follows a press; `draw` gives a button there its focus again.
-const refate=()=>{const a=shownAsk&&$('dlg').open&&D.asked.find(x=>askId(x)===shownAsk);if(!a?.linked)return;$('fates').innerHTML=reviews(a);if($('dlg').contains?.(document.activeElement)===false)$('dh').focus({preventScroll:true})};
+// The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
+const refate=()=>{if(!shownAsk||!$('dlg').open)return;const a=shownAsk[1]=D.asked.find(x=>askId(x)===shownAsk[0])||shownAsk[1];$('fates').innerHTML=reviews(a);if(!$('dlg').contains(document.activeElement))$('dh').focus({preventScroll:true})};
 // The time of the view is said while System is read: by this request, or by the server while it gives the last view.
 const says=()=>{if(D?.at&&late()!==agedAs)return draw();$('sync').textContent=(D?.at&&(R.reading||fresh)?`Updated ${till(D.at)} · `:'')+(reading||fresh||R?.reading?'Reading…':'')};
 // Only the answer to the latest request is drawn. A window that is seen asks again: soon while the server reads or a press goes
@@ -447,7 +448,7 @@ if(!f)return;$('said').textContent='';if(f.dataset.typed>at)return;f.value=label
 // The fetch keeps its default mode: in another, the browser may send no Origin.
 const send=async(r,label,at)=>{const here=()=>shownAcc===r&&$('dlg').open;let why;
 try{const a=await fetch('label',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:R.write,ref:r,label})}),said=await a.json().catch(()=>({}));
-if(a.ok){const kept=Object.entries(R.labels).filter(([k])=>k!==r);R={...R,labels:Object.fromEntries(said.label?[...kept,[r,said.label]]:kept)};D=veil(R);draw();load();if(here())saved(r,said.label??'',at);return}
+if(a.ok){const kept=Object.entries(R.labels).filter(([k])=>k!==r);R={...R,tag:undefined,labels:Object.fromEntries(said.label?[...kept,[r,said.label]]:kept)};D=veil(R);draw();load();if(here())saved(r,said.label??'',at);return}
 why=said.refused||'the dashboard answered '+a.status;if(a.status===403)load()}catch{why='the dashboard did not answer'}
 if(here()&&$('said'))$('said').textContent=`Not saved: ${why}.`};
 // With emails hidden, a label that holds one has no field: what it shows is not what would be saved.
@@ -680,7 +681,7 @@ review:v=>{const n=+v;show(`<h2>Review pull request #${n}</h2><div id="appr" ari
 bynum:()=>{const v=S.num.trim();if(/^[1-9]\d{0,8}$/.test(v))return act.review(v);S.numWhy=$('numwhy').textContent='Type a number of 1 to 9 digits.'},
 reread:()=>{shownPull.lost=shownPull.sent=undefined;ask({do:'read',number:shownPull.number},++turn)},
 merge:head=>{shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head,shown:shownPull.state.read?.shown},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();first()},more:k=>{S.more[k]=true;draw()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.status=S.worker=S.when=S.project='';draw();first()},close:()=>$('dlg').close(),col:v=>$('col-'+v).scrollIntoView({inline:'start',block:'nearest'}),
-wait:k=>{const a=D.asked.find(x=>askId(x)===k);if(a){show(askHtml(a));shownAsk=k}},others:()=>show(othersHtml()),acc:r=>{show(accHtml(r));shownAcc=r},
+wait:k=>{const a=D.asked.find(x=>askId(x)===k);if(a){show(askHtml(a));shownAsk=[k,a]}},others:()=>show(othersHtml()),acc:r=>{show(accHtml(r));shownAcc=r},
 sch:k=>{const s=plans().find(x=>x.name===k),x=s.entry;show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${x?e(cap1(cadence(x.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(told(s.reason)):''}</p>${s.troubles.map(x=>`<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${x&&changes()?'<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>':''}${x?'<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div>':''}`);if(!x)return;shownSch={...x};if(changes())$('sact').innerHTML=choices();questions()},
 ask:p=>{show(qform(p));shownForm=p},qsend,qrest:f=>qmove('rest',f),qwake:f=>qmove('wake',f),
 spause:()=>write({do:'pause',name:shownSch.name},turn),sdelete:()=>{$('sact').innerHTML='<p class="gap">Delete this Schedule? It is kept aside and can be put back from this page, and its Questions, its state and its Works stay.</p><p class="row gap"><button data-ssure="1">Delete</button><button data-skeep="1">Keep it</button></p>'},
