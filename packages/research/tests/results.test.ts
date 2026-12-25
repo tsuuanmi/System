@@ -414,4 +414,10 @@ test('a passage has in the result the state that the citation check gave it, wha
   assert.deepEqual(readResult(checked.text, false).citations, [
     { quote: 'It helps adults.', source, state: 'found' }, { quote: 'It helps children.', source, state: 'not found' }, { quote: 'It helps', source, state: 'found' },
   ])
+  // A block of a version below 6 numbers what a code fence holds too.
+  const older = `${text}\n\n---\nCitation check (citations, version 5) of step report, sha256 ab: fail\n- found: [report:2] "It helps adults."\n- not found: [report:4] "It helps children." at ${source}\n- found: [report:5] "It helps"\n`
+  assert.deepEqual(readResult(older, false).citations, [
+    { quote: 'out.txt', state: 'unchecked' }, { quote: 'It helps adults.', source, state: 'found' }, { quote: 'b', state: 'unchecked' },
+    { quote: 'It helps children.', source, state: 'not found' }, { quote: 'It helps', source, state: 'found' },
+  ])
 })

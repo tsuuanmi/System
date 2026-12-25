@@ -93,7 +93,7 @@ Which steps run them, and on which texts: [`work`](../work/README.md#investigate
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
 space before `>` and `Source:` is ignored. Lines in a closed code fence are no quotation, and `citations.quote` returns them as written;
-a fence that nothing closes is none. A `Source:` line follows after at most one empty
+a fence that nothing closes is none. A block of a version below 6 numbers the quotations in a closed code fence too, and its labels are read so. A `Source:` line follows after at most one empty
 line. Quotations separated by at most one empty line share the `Source:` line after the last;
 prose or a second empty line breaks the run. A quotation or run without a source stays without one.
 Only the first HTTP(S) address on the `Source:` line is read, ending before white space,
@@ -180,9 +180,9 @@ where the page says the passage:
   `45% of patients` or `4.5% of patients`, `effective` not in `ineffective`. A `.` or `,` after a letter, a closing bracket or
   quotation mark, `%` or another `.` belongs to no number: `adults.` is found in `adults.12 Then`. A letter beside a digit is an edge (`10` in `10mg`, a word
   before its footnote number), and so is any place between letters of a script that writes no space between words, such as
-  Chinese, Japanese or Thai, and the place after an escape in the body as served (`\n`, `\u003e`, or `\x3e` and `%3E` when they stand
-  for a mark or a space). In the body as served, an entity beside the passage counts as the character it stands for, and a comment as
-  nothing: `effective` is not found in `in&shy;effective`, nor `5% of patients` in `4<!-- -->5% of patients`.
+  Chinese, Japanese or Thai. In the body as served, so is the place before an escape and the place after one (`\n`, `\u003e`, or `\x3e` and
+  `%3E` when they stand for a mark or a space). In the body of an HTML page, an entity beside the passage counts as the character it stands
+  for, and a comment as nothing: `effective` is not found in `in&shy;effective`, nor `5% of patients` in `4<!-- -->5% of patients`.
 - Where an element of HTML begins or ends the passage can begin and end, whatever stands beside it: `We asked` is found in
   `<b>METHODS</b>We asked`, `in 2020` in `in 2020<sup>12</sup>`.
 - Digits that the passage writes side by side are not parted on the page by a table cell, a block, a line break, a tab, a

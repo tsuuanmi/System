@@ -617,6 +617,13 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 6) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
   assert.equal((await quoted('> [lane.report:3]', ownBlock)).status, 'failed')
   assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
+  // A block of a version below 6 numbers what a code fence holds too, a later one does not.
+  for (const [version, n] of [[5, 2], [6, 1]] as const) {
+    const block = `Citation check (citations, version ${version}) of step lane.report, sha256 ${'0'.repeat(64)}: fail\n- found: [lane.report:${n}] "True."\n- not found: [lane.report:${n + 1}] "False." at ${address}`
+    const fenced = `\`\`\`sh\n> out.txt\n\`\`\`\n\n> True.\nSource: ${address}\n\n> False.\nSource: ${address}\n\n---\n${block}`
+    assert.equal((await quoted(`> [lane.report:${n}]`, fenced)).text, `> True.\n\nSource: ${address}`, `version ${version}`)
+    assert.equal((await quoted(`> [lane.report:${n + 1}]`, fenced)).status, 'failed', `version ${version}`)
+  }
   // A name that can mean only one checked text is read as that one: another last part, or the part before it alone.
   assert.deepEqual(await quoted('> [lane.citations:2]\n> [lane:1]', checkedLane), await quoted('> [lane.report:2]\n> [lane.report:1]', checkedLane))
   // Every other label that is not listed as found just disappears where its statement keeps a passage.

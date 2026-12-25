@@ -630,22 +630,25 @@ export async function checkCitations(input: { step: string; text: string }, sign
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
 }
 
-const blockHeader = /^Citation check \(citations, version \d+\) of step (\S+), sha256 [0-9a-f]+: /
+const blockHeader = /^Citation check \(citations, version (\d+)\) of step (\S+), sha256 [0-9a-f]+: /
 const marker = '\n\n---\nCitation check ('
 const labelPattern = /\[([^\s\[\]:]+):([0-9]+)\]/g
 
-/** The text the check appended its block to, and the labels that block lists as found: the last block counts. */
-function checkedText(text: string): { checked: string; found: Map<string, Set<number>> } {
+/** The quotations of the text the check appended its block to, as that block numbers them, and the labels it lists as found: the last block counts. */
+function checkedText(text: string): { quotations: Written[]; found: Map<string, Set<number>> } {
   const at = text.lastIndexOf(marker)
   const found = new Map<string, Set<number>>()
   let step: string | undefined
+  let version = 0
   for (const line of text.slice(at < 0 ? text.length : at).split(/\r?\n/)) {
     const header = line.match(blockHeader)
-    if (header) { step = header[1]!; found.set(step, new Set()); continue }
+    if (header) { version = Number(header[1]); step = header[2]!; found.set(step, new Set()); continue }
     const listed = line.match(/^- found: \[([^\s\[\]:]+):([0-9]+)\]/)
     if (step !== undefined && listed?.[1] === step) found.get(step)!.add(Number(listed[2]))
   }
-  return { checked: at < 0 ? text : text.slice(0, at), found }
+  const checked = at < 0 ? text : text.slice(0, at)
+  // Below version 6 the check numbered what a code fence holds too.
+  return { quotations: quotationsOf(version < 6 ? checked.split(/\r?\n/) : linesOf(checked)), found }
 }
 
 const beforeLastDot = (name: string) => name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : undefined
@@ -674,8 +677,8 @@ interface Passage { lines: string[]; address: string; forms: string[] }
 function checkedSources(checkedTexts: { text: string }[]): Map<string, Map<number, Passage>> {
   const sources = new Map<string, Map<number, Passage>>()
   for (const { text } of checkedTexts) {
-    const { checked, found } = checkedText(text)
-    const passages = parseQuotations(checked).flatMap(quotation =>
+    const { quotations, found } = checkedText(text)
+    const passages = quotations.flatMap(quotation =>
       quotation.runs.map((lines, i) => quotation.address ? { lines, address: quotation.address, forms: formsOf(quotation, i).map(({ flat }) => flat) } : undefined))
     for (const [step, numbers] of found) sources.set(step, new Map([...numbers].flatMap(number => {
       const passage = passages[number - 1]
