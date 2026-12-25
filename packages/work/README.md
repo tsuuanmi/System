@@ -1117,20 +1117,28 @@ an unnamed rest after `quota`: an Account that rests after an overloaded answer 
 
 When a provider's own words say that the account or its organization is disabled, deactivated, suspended or banned, the
 Worker says `blocked` beside `unavailable: signed-out`, and no other Account of that provider gets a step: the same use can
-get the next one blocked too. Only a line that is the provider's own counts: in doubt, as with a page, a word of an MCP server or a name
-of another service before it, the failure is read as without the block. A step goes to another provider, or fails as when no Worker is left. An Attempt that already runs on
-another Account is not stopped. An HTTP status, a redirect or a sign-in page alone is no block, and neither is an answer to
-a question for the quota. The rows `claude-code`, `codex` and `chatgpt-website` read such words; a block of an Account whose
-Attempts run on another machine counts as signed out.
+get the next one blocked too. The two CLI rows count such words only at the start of a line, or after the CLI's own words for
+an error and their JSON, as in `API Error: 403`: after other words on that line, such as the name of another service, they do
+not count. Nor do they with a tag of a page, `mcp` or a line that ends in a colon anywhere in the message that is read. Of
+the lines around them nothing else is looked at: they do count on the line below the name of another service, and at the
+start of a line of a page's text without a tag. A failure whose words do not count is read as without the block. A step goes
+to another provider, or fails as when no Worker is left. An Attempt that already runs on another Account is not stopped. An
+HTTP status, a redirect or a sign-in page alone is no block, and neither is an answer to a question for the quota. The rows
+`claude-code`, `codex` and `chatgpt-website` read such words; a block of an Account whose Attempts run on another machine
+counts as signed out.
 
 Time does not end the pause. It ends when the blocked Account
 
-- **holds another login** than the one it held as the block was said, or, when none could be read then, than the one the blocked Attempt
-  began with. For a block read back from the records it is the one held when the lane first looks after the start of the Host, and when
-  none can be read then, any that can be later is another. So a CLI that renews its login while the blocked Attempt runs does not end the
-  pause, a login stored in that time counts as the blocked one, and a login that a command renews by itself later, also during a try after
-  a restart, ends it. One that shows no values never counts as another, and one that changes again without a success since is
-  [looked at after 10 minutes](#how-long-an-account-rests);
+- **holds another login** than the one it held as the block was said, or, when none could be read then, than the one the
+  blocked Attempt began with. For a block read back from the records it is the one held when the lane first looks after the
+  start of the Host, and when none can be read then, any that can be later is another. So a CLI that renews its login while
+  the blocked Attempt runs does not end the pause, a login stored in that time counts as the blocked one, and a login that a
+  command renews by itself later, also during a try after a restart, ends it. An Attempt that still runs after that pauses
+  the provider again when it says a block, and the login held at that moment is then the blocked one. So does one whose
+  Account ended signed out and got another login meanwhile. Only an Attempt that began before the ended block was said does
+  not: its block is the one that another login, or a success, has ended. An Account that shows no values never counts as
+  holding another login, and a login that changes again without a success since is [looked at after 10
+  minutes](#how-long-an-account-rests);
 - **works**: after a restart the blocked Account is tried once, and a success ends the pause. A try that ends `unavailable`
   for any reason but `too-long` leaves it `signed-out` until the next restart or another login; one that fails for the Task's own reason, or is
   cancelled, says nothing, and the next step may try it again. A success of an Attempt that began

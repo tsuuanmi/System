@@ -179,9 +179,9 @@ interface Rest {
   login?: string | undefined | null | Promise<string | undefined>
   /** When another login last ended a rest without a success since: a command can change its login each time it is refused. */
   renewed?: number | undefined
-  /** The provider blocked the Account, which pauses the provider until another login or a success. */
-  blocked?: boolean | undefined
-  /** A block said by an Attempt that began before this time is of an earlier login, or older than a success. */
+  /** When the provider last said that it blocked the Account, which pauses the provider until another login or a success. */
+  blocked?: number | undefined
+  /** When the last block that has ended was said: one said by an Attempt that began before says nothing new. */
   ended?: number | undefined
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
@@ -641,19 +641,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const before = rests.get(ref)
     const beside = before !== undefined && begun.at <= before.began
     if (blocked && begun.at < (before?.ended ?? -Infinity)) return
-    const held = blocked || before?.blocked === true
+    const held = blocked ? at : before?.blocked
     const rested = beside && before.until > at
     // A named end replaces a guess of the same kind only: it says nothing of a login or of an overloaded service.
     if (rested && failure !== 'signed-out' && !(named && before.state === 'over')) return
     const failures = beside ? Math.max(before.failures, 1) : (before?.failures ?? 0) + 1
     const until = held ? Infinity : named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
-    rests.set(ref, { state: REST_STATE[held ? 'signed-out' : failure], began: at, until, failures, login: before?.blocked && (beside || !blocked) ? before.login : begun.login, renewed: before?.renewed, blocked: held, ended: before?.ended })
+    rests.set(ref, { state: REST_STATE[held ? 'signed-out' : failure], began: at, until, failures, login: before?.blocked && (!blocked || begun.at <= before.blocked) ? before.login : begun.login, renewed: before?.renewed, blocked: held, ended: before?.ended })
   }
   /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works, but not after a block that was said since it began. */
   const succeeded = (ref: string, begun: { at: number }, at = Date.now()): void => {
     const last = rests.get(ref)
-    if (last?.blocked && begun.at <= last.began) return
-    if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.blocked ? { blocked: false, ended: last.began } : {}), ...(last.state === 'signed-out' ? { until: Math.min(last.until, at) } : {}) })
+    if (last?.blocked && begun.at <= last.blocked) return
+    if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.blocked ? { blocked: undefined, ended: last.blocked } : {}), ...(last.state === 'signed-out' ? { until: Math.min(last.until, at) } : {}) })
   }
   /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. `attempt` is the one whose result gave it; a question has none. */
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable; blocked?: boolean }, begun: { at: number; login?: Rest['login'] }, read = begun.at, attempt?: string): void => {
@@ -712,7 +712,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (last.renewed !== undefined && Date.now() - last.renewed < REST_MS) continue
       const [held, refused] = [await loginDigest(worker), await last.login]
       if (rests.get(worker.ref) !== last || (refused !== null && (held === undefined || held === refused))) continue
-      rests.set(worker.ref, { ...last, ...(refused === null ? { login: held } : { until: Date.now(), renewed: Date.now(), blocked: false, ended: Date.now() }) })
+      rests.set(worker.ref, { ...last, ...(refused === null ? { login: held } : { until: Date.now(), renewed: Date.now(), ...(last.blocked ? { blocked: undefined, ended: last.blocked } : {}) }) })
       // What is known is of the refused login: the new one is asked before it gets a step.
       known.delete(worker.ref)
     }

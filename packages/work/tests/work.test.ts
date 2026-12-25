@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
 import { canonicalJson } from '@system/artifacts'
@@ -2354,7 +2355,7 @@ async function accounts(t: TestContext) {
     const { state, until } = work.workers().find((worker) => worker.ref === ref)!
     return until === undefined ? [state] : [state, (Date.parse(until) - Date.now()) / 60_000]
   }
-  /** Start `count` Attempts of one Account at once. The function given back ends one of them and says how the Account is marked. */
+  /** Start `count` Attempts of one Account at once. The function given back ends one of them and says how the Account is marked; its `works` are their Works. */
   const together = async (ref: string, count: number) => {
     const first = ends.length
     behave.worker = (request, by) => by !== ref ? succeed(request, by) : new Promise((done) => ends.push((result) => done(result.status === 'succeeded' ? succeed(request, by).then((well) => ({ ...well, ...result })) : { status: 'failed', reason: 'as told', ...result })))
@@ -2363,11 +2364,11 @@ async function accounts(t: TestContext) {
       works.push((await submit()).work)
       await until(() => ends.length === first + n)
     }
-    return async (n: number, result: Partial<WorkerResult>) => {
+    return Object.assign(async (n: number, result: Partial<WorkerResult>) => {
       ends[first + n]!(result)
       await finished(works[n]!)
       return marked(ref)
-    }
+    }, { works })
   }
   return { succeed, minutes, reading, spare, add, step, marked, together }
 }
@@ -2791,6 +2792,77 @@ test('a block of one Account pauses its provider, over time and a restart, until
   logins['gone/1'] = ['the login after the try']
   assert.deepEqual([await refs(), states('gone/')], [['gone/2'], ['blind', 'blind']])
   assert.deepEqual([await again(['the login after the try'], ['a login stored during the try']), states('gone/')], [['gone/1', 'gone/2'], ['blind', 'blind']])
+
+  // A block counts whatever login the lane saw while its Attempt ran, unless that Attempt began before a block that has ended.
+  /** Start Attempts of the first Account of a provider, and register the second one beside them. */
+  const begin = async (provider: string, count: number) => {
+    logins[`${provider}/2`] = ['the login of the second']
+    const end = await together(`${provider}/1`, count)
+    account(`${provider}/2`)
+    minutes(1)
+    return end
+  }
+  /** A provider whose first Account was blocked before a restart, and then began `count` tries. */
+  const tries = async (provider: string, count: number) => {
+    logins[`${provider}/1`] = ['the login of the block']
+    await restart(`${provider}/1`)
+    await (await begin(provider, 1))(0, block)
+    minutes(1)
+    await restart(`${provider}/1`)
+    return begin(provider, count)
+  }
+  const renewed = async (provider: string) => {
+    logins[`${provider}/1`] = ['a login stored meanwhile']
+    wakeLane()
+    await until(() => isDeepStrictEqual(states(`${provider}/`), ['blind', 'blind']))
+    minutes(1)
+  }
+  /** Where the step of the last of these Attempts went, and how the provider stands. */
+  const outcome = (provider: string) => [work.show(ending.works.at(-1)!)!.steps[0]!.attempts.map(({ worker }) => worker), states(`${provider}/`)]
+  const pausedAgain = (provider: string) => [[`${provider}/1`, 'spare/1'], ['signed-out', 'paused']]
+  let ending = await tries('try', 1)
+  await renewed('try')
+  await ending(0, block)
+  assert.deepEqual(outcome('try'), pausedAgain('try'), 'the one try after a restart')
+  logins['pair/1'] = ['the login that is refused']
+  await restart('pair/1')
+  ending = await begin('pair', 2)
+  await ending(0, { unavailable: 'signed-out' })
+  await renewed('pair')
+  await ending(1, block)
+  assert.deepEqual(outcome('pair'), pausedAgain('pair'), 'beside an Attempt that ended signed out')
+  // Of two tries after a restart the first ends signed out, which is no block: the other one's word counts, of the login it leaves.
+  ending = await tries('both', 2)
+  await ending(0, { unavailable: 'signed-out' })
+  await renewed('both')
+  await ending(1, block)
+  assert.deepEqual(outcome('both'), pausedAgain('both'), 'beside a try that ended signed out')
+  ending = await tries('own', 2)
+  await ending(0, { unavailable: 'signed-out' })
+  logins['own/1'] = ['the login, renewed by the CLI of the second try']
+  await ending(1, block)
+  behave.worker = succeed
+  assert.deepEqual([await refs(), states('own/')], [['spare/1'], ['signed-out', 'paused']])
+  ending = await tries('well', 2)
+  await ending(0, { unavailable: 'signed-out' })
+  await ending(1, { status: 'succeeded' })
+  assert.deepEqual(states('well/'), ['blind', 'blind'], 'a success of a try ends the pause')
+  // An Attempt older than a block that a success has ended does not bring the pause back, for the next Host neither.
+  logins['won/1'] = ['the login of the block']
+  await restart('won/1')
+  ending = await together('won/1', 2)
+  minutes(1)
+  await ending(0, block)
+  minutes(1)
+  logins['won/1'] = ['the login that works']
+  behave.worker = succeed
+  assert.deepEqual(await refs(), ['won/1'])
+  minutes(1)
+  await ending(1, block)
+  assert.deepEqual(states('won/'), ['blind'])
+  minutes(1)
+  await restart('won/1', 'won/2')
+  assert.deepEqual(states('won/'), ['blind', 'blind'])
 
   // A block that is said while the lane reads the repository for another Account of the provider comes before that dispatch.
   await restart()
