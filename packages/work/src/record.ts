@@ -403,14 +403,14 @@ export type Move =
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
 
 /**
- * For each pool whose reports are all by one provider, the sentence that names it. A report counts when every step of its
- * lane succeeded: those are the ones a later step reads.
+ * For each pool whose reports, two or more, are all by one provider, the sentence that names it. A report counts when
+ * every step of its lane succeeded: those are the ones a later step reads.
  */
 export function oneProvider({ admitted, view }: WorkState): string[] {
   return (admitted.workflow.pools ?? []).flatMap((pool) => {
     const lanes = pool.members.map((member) => view.steps.filter((step) => member.steps.includes(step.id)))
-    const providers = new Set(lanes.filter((steps) => steps.every((step) => step.state === 'succeeded')).flatMap(([first]) => (first?.writer === undefined ? [] : [providerOf(first.writer)])))
-    return providers.size === 1 ? [`all ${pool.id} are by one provider: ${[...providers][0]}`] : []
+    const writers = lanes.filter((steps) => steps.every((step) => step.state === 'succeeded')).flatMap(([first]) => (first?.writer === undefined ? [] : [providerOf(first.writer)]))
+    return writers.length > 1 && new Set(writers).size === 1 ? [`all ${pool.id} are by one provider: ${writers[0]}`] : []
   })
 }
 
@@ -429,7 +429,7 @@ function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went
     const left = pool.members.filter((member) => !out.includes(member))
     if (left.length < pool.min) {
       const has = left.filter((member) => member.steps.every((id) => stepOf(id).state === 'succeeded')).length
-      for (const member of out) for (const step of member.steps) short.set(step, `the pool ${pool.id} needs ${pool.min} reports and has ${has}`)
+      for (const member of out) for (const step of member.steps) short.set(step, `the pool ${pool.id} needs ${pool.min} report${pool.min === 1 ? '' : 's'} and has ${has}`)
       continue
     }
     if (out.length === 0) continue

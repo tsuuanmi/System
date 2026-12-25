@@ -36,9 +36,9 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
     assert.throws(() => validateSchedules({ schedules: [bad] }), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
     assert.throws(() => createSchedules({ schedules: [bad] }, io), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
   }
-  for (const reports of [1, 2.5, '3']) assert.throws(() => validateSchedules({ schedules: [{ ...declaration, reports }] }), /^Error: Schedule nightly: reports: expected a whole number from 2 to 100/)
+  for (const reports of [0, 2.5, '3']) assert.throws(() => validateSchedules({ schedules: [{ ...declaration, reports }] }), /^Error: Schedule nightly: reports: expected a whole number from 1 to 100/)
   assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
-  assert.doesNotThrow(() => validateSchedules({ schedules: [declaration] }))
+  assert.doesNotThrow(() => validateSchedules({ schedules: [declaration, { ...declaration, name: 'one', reports: 1 }] }))
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
