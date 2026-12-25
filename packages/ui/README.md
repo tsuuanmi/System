@@ -585,20 +585,25 @@ dialog asks for it every 3 seconds while it goes on. Closing the page or losing 
 connection stops nothing, and "Review" again shows where it is while the pull request is in
 the list. Two presses for the same head, also from two devices, are one approval.
 
-One merge runs at a time. A press while another runs is taken, and carried out after it, in the
-order of the presses. When the command answers `merged: false` with `later: true`, nothing is
-wrong and only the check of the newest `dev` has not ended: the server keeps the approval and
-asks the command again with the same head, answer and reasons, half a minute after that answer and
-then a minute after each further one, until it answers anything else. Meanwhile other presses go on. An
+One merge runs at a time. A press while another runs is taken and waits for its turn: of those that
+are due, the one that has been due longest goes next, and a new press is due at once. When the
+command answers `merged: false` with `later: true`, nothing is
+wrong and only the check of the newest `dev` has not run or not ended: the server keeps the approval and
+asks the command again with the same head, answer, reasons and time of the press. It is due for that half a minute after that answer and
+then a minute after each further one, until the command answers anything else. Meanwhile other presses go on. An
 approval holds for 30 minutes after its press, waiting included: then nothing more is sent, and
 the end says "Not merged" and why. A merge that runs at that moment goes on, and its answer counts.
 While a press waits, a new read of that pull request is not started. A stop of the
-dashboard sends none of those that wait. The dialog shows a press that waits as one that merges.
+dashboard sends none of those that wait. The dialog shows a press that waits as one that merges,
+until the page shows what `/view.json` tells of it. The time of the press is that of the server's own clock when
+it took the press, never one of the browser, and [the comment](#what-a-merge-needs) names it.
 
 The server passes a merge on only for a number and head that a read since its start
 answered with `merge` or `ask` within the last 30 minutes, and only from a page that showed
 that answer with those reasons: a page that shows an older read, such as one that another
-device has read again since, is refused and then shows the newer one. The server sends the
+device has read again since, is refused and then shows the newer one. Those 30 minutes of a read limit
+the press, not the sending: a press that waits can be sent up to 30 minutes after it, when the read is older
+than that. The server sends the
 command the answer and reasons it read, never text of the page, and sends a merge again by
 itself only after `later`. A merge that was stopped for what was not shown counts as a read of the
 new answer and reasons. A read may take 11 minutes and a merge 35; the command is then ended with its
@@ -1097,8 +1102,8 @@ which fails after 60 seconds. A Work that does not answer in nine tenths of that
 could not be read, beside the others, and a title that is not found by then is left out.
 
 The server keeps the last good view in memory. It reads again when that view is 4.5
-minutes old, or from a time after now, as with a clock set back, and is asked for, when a
-page is opened or reloaded, which asks with `?open`, or when
+minutes old, or from a time after now, as with a clock set back, and is asked for, when it is
+asked for with `?open`, which is for a page that is opened and which the page does not send, or when
 the page's Refresh asks, but not sooner than 15 seconds after the last read began, and,
 while there is a good view, not sooner than a minute after a read that failed ended, but
 for a press on Refresh. After a change of a Schedule the next ask reads at once. When
@@ -1221,7 +1226,7 @@ such a key to the dashboard alone. It does not know who asks.
 | Request | Answer, beside `ok` |
 | --- | --- |
 | `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons`. Of a pull request that is no longer open, before the gate or once it has run, `closed` holds `merged`, `into` (its base) and, when merged, `commit`, beside `answer` `not-yet` and the one line that it is closed, which a page that knows no `closed` shows |
-| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown; `recorded: true` when it did not succeed after the command saw the comment written |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"],"pressed":"2026-01-15T10:00:00.000Z"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown; `later: true` when nothing was sent and only [the end of `check` on the newest `dev`](#what-a-merge-needs) is missing; `recorded: true` when it did not succeed after the command saw the comment written |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
 then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
@@ -1229,7 +1234,10 @@ then 1, and otherwise 0. An answer to something that failed or was stopped holds
 `url`. A request with another field or `do`, a number that is no positive
 whole number, a head that is not 40 lowercase hexadecimal digits, a second line or a line
 over 2 MiB is refused before anything is asked. So is a `merge` without `answer`, `merge` or
-`ask`, and `reasons`, a list of texts: what the operator was shown of the gate.
+`ask`, and `reasons`, a list of texts: what the operator was shown of the gate. `pressed` is the time
+of the press, in UTC and in the form above, and may be left out. One of another form, one in the future and one more
+than 40 minutes ago are refused too, by the clock of the Host's machine: on a dashboard on another device
+whose clock runs ahead, a press can be refused.
 
 ### What a merge needs
 
@@ -1247,7 +1255,10 @@ It merges when all of this holds, and otherwise merges nothing:
   `dev` is then at: in each check suite of that commit, such as one of a push and one of a
   pull request, its newest run. So while `dev` is red or its run still goes,
   nothing is merged here, also not the repair: a Coordinator
-  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge);
+  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge). Where nothing else is in the
+  way and `check` has not run on that commit or a newest run is `queued`, `in_progress`, `waiting`,
+  `requested` or `pending`, the answer has `later: true`: the same request can be sent again. It has not
+  when a run ended other than well or its state is another one;
 - after a draft was marked ready, and again right before the merge, after the comment, the
   pull request is still open, goes into `dev` and has that head;
 - the comment that records the approval is seen to be written.
@@ -1260,7 +1271,8 @@ So no merge of this command is without its record. A merge that fails or is refu
 pull request ready, not a draft again.
 
 **A comment without a merge** says that the operator approved the merge of the head it names,
-and when: the time, in UTC, at which the command read its request, before it waited for the lock
+and when: the time of the press in UTC, as `pressed` gives it, however long the press waited, or, without
+`pressed`, the time at which the command read its request, before it waited for the lock
 and ran the gate. A review that ended after that time was not there at the press. The comment
 does not say that the pull request was merged, and it holds for that head alone: whether it was
 merged is what GitHub shows. It is left when a step after it refused or failed,

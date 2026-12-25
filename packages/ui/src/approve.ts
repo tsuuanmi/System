@@ -13,6 +13,8 @@ import type { Readable } from 'node:stream'
 const USAGE = 'usage: approve [--gate <file>] [--limit <seconds>] <checkout>'
 export const BASE = 'dev'
 const CHECK = 'check'
+/** The states of a run that GitHub will still end. */
+const GOING = ['queued', 'in_progress', 'waiting', 'requested', 'pending']
 /** The longest request, without the end of its line: a merge brings the reasons that were shown, and a read is at most 1 MiB. */
 const LINE = 2 * 1024 * 1024
 /** How often the pull request is read after the merge call, until one read answers. */
@@ -21,14 +23,16 @@ const READS = 3
 const PAUSE = 1000
 /** The most a program may print. */
 const OUTPUT = 4 * 1024 * 1024
+/** The oldest press that is carried out: a dashboard sends one for 30 minutes, and the start of the command takes a while. */
+const PRESS_MINUTES = 40
 /** What `gh` says when GitHub refused a merge. A failure that says none of this can have reached GitHub and still go through. */
 const REFUSED = /(Head|Base) branch was modified|is not mergeable|is still a draft|base branch policy prohibits/i
 /** The seconds each step may take, when `--limit` names no other. */
 export const SECONDS = { input: 30, git: 30, gh: 60, gate: 600, lock: 900 }
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 
-/** For `merge`, `answer` and `reasons` are what the operator was shown of the gate. */
-export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string; answer: 'merge' | 'ask'; reasons: string[] }
+/** For `merge`, `answer` and `reasons` are what the operator was shown of the gate, and `pressed` is the ISO time of the press. */
+export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string; answer: 'merge' | 'ask'; reasons: string[]; pressed?: string }
 
 export interface Reply {
   ok: boolean
@@ -42,6 +46,8 @@ export interface Reply {
   unshown?: true
   /** For `merge`: whether the pull request was merged, `unknown` when GitHub could not be asked. */
   merged?: boolean | 'unknown'
+  /** For `merge`: nothing was sent, and only the end of `check` on the newest `dev` is missing. */
+  later?: true
   reason?: string
   /** For `merge`: the command saw the comment that records the approval written. */
   recorded?: true
@@ -152,16 +158,23 @@ function requestOf(line: string): Request {
     throw new Error('the line is not JSON')
   }
   if (typeof found !== 'object' || found === null || Array.isArray(found)) throw new Error('the line is not an object')
-  const { do: verb, number, head, answer, reasons } = found as Record<string, unknown>
+  const { do: verb, number, head, answer, reasons, pressed } = found as Record<string, unknown>
   if (verb !== 'read' && verb !== 'merge') throw new Error('`do` is `read` or `merge`')
-  const fields = verb === 'read' ? ['do', 'number'] : ['do', 'number', 'head', 'answer', 'reasons']
+  const fields = verb === 'read' ? ['do', 'number'] : ['do', 'number', 'head', 'answer', 'reasons', 'pressed']
   if (Object.keys(found).some(key => !fields.includes(key))) throw new Error(`the request of \`${verb}\` has a field it does not know`)
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error('`number` is a positive whole number')
   if (verb === 'read') return { do: verb, number }
   if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) throw new Error('`head` is 40 lowercase hexadecimal digits')
   if (answer !== 'merge' && answer !== 'ask') throw new Error('`answer` is `merge` or `ask`, as it was shown')
   if (!Array.isArray(reasons) || !reasons.every(one => typeof one === 'string')) throw new Error('`reasons` is a list of texts, as they were shown')
-  return { do: verb, number, head, answer, reasons }
+  if (pressed === undefined) return { do: verb, number, head, answer, reasons }
+  const at = typeof pressed === 'string' ? new Date(pressed) : undefined
+  // Another text can be read as a time that it does not name, such as one of 30 February.
+  if (!at || Number.isNaN(at.getTime()) || at.toISOString() !== pressed) throw new Error('`pressed` is an ISO time of the form 2026-01-15T10:00:00.000Z')
+  const age = Date.now() - at.getTime()
+  if (age < 0) throw new Error('`pressed` lies in the future')
+  if (age > PRESS_MINUTES * 60_000) throw new Error(`\`pressed\` is more than ${PRESS_MINUTES} minutes ago`)
+  return { do: verb, number, head, answer, reasons, pressed }
 }
 
 /** The one line of a stream. No more is read than a line may hold. */
@@ -245,22 +258,24 @@ export async function reader(setup: Setup, progress: Progress) {
       { check_runs: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[] }
     return [...new Map(runs.check_runs.filter(one => one.name === CHECK).sort((a, b) => a.id - b.id).map(one => [one.check_suite.id, one])).values()]
   }
-  /** Why nothing may be merged into `dev` now: nothing when `check` succeeded on its newest commit. */
-  const red = async (): Promise<string | undefined> => {
+  /** What stops a merge into `dev` now, nothing when `check` succeeded on its newest commit. `later`: only its end is missing. */
+  const stop = async (): Promise<{ reason: string; later: boolean } | undefined> => {
     const newest = await checks(`heads/${BASE}`, BASE)
-    if (!newest.length) return `\`${CHECK}\` has not run on the newest ${BASE}`
-    for (const { status, conclusion } of newest) {
-      if (status !== 'completed') return `\`${CHECK}\` on ${BASE} is ${status}`
-      if (conclusion !== 'success') return `\`${CHECK}\` on ${BASE} ended ${conclusion}`
-    }
-    return undefined
+    if (!newest.length) return { reason: `\`${CHECK}\` has not run on the newest ${BASE}`, later: true }
+    const open = newest.filter(({ status, conclusion }) => status !== 'completed' || conclusion !== 'success')
+    // One that no wait mends is told before one that still goes.
+    const found = open.find(({ status }) => !GOING.includes(status)) ?? open[0]
+    if (!found) return undefined
+    return { reason: `\`${CHECK}\` on ${BASE} ${found.status === 'completed' ? `ended ${found.conclusion}` : `is ${found.status}`}`, later: GOING.includes(found.status) }
   }
-  return { repository, gh, view, gate, checks, red }
+  /** Why nothing may be merged into `dev` now. */
+  const red = async (): Promise<string | undefined> => (await stop())?.reason
+  return { repository, gh, view, gate, checks, stop, red }
 }
 
 /**
- * Answer one request. A merge waits for the lock, unless it is for a program, which holds it. `asked` is when the request was
- * read, the time the comment of an approval names.
+ * Answer one request. A merge waits for the lock, unless it is for a program, which holds it. `asked` is the time that the
+ * comment of an approval names: that of the press, or without one that at which the request was read.
  */
 export async function perform(setup: Setup, request: Request, asked: Date, progress: Progress, program?: Program): Promise<Reply> {
   const { number } = request
@@ -336,7 +351,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
   }
 
   /** The answer when a step before the merge failed or refused: what the pull request is now, read once more. */
-  const stopped = async (reason: string): Promise<Reply> => {
+  const stopped = async (reason: string, later = false): Promise<Reply> => {
     let pull: Pull
     try {
       pull = await look()
@@ -347,7 +362,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     // Merged by someone else: the answer is `ok`, and still says that the comment failed.
     if (done) return uncommented ? { ...done, reason: `${done.reason}; ${uncommented}` } : done
     const added = earlier(pull.headRefOid)
-    return no(added ? `${reason}; the head is now ${pull.headRefOid}${added}` : reason)
+    return no(added ? `${reason}; the head is now ${pull.headRefOid}${added}` : reason, later && !wrong(pull) ? { later } : {})
   }
 
   /** Write the comment that records the approval: nothing when it is seen to be written, else why no merge may be sent. */
@@ -405,8 +420,8 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
       if (added.length) return unshown(`the gate now answers ask with what was not shown: ${added.join('; ')}`)
       if (request.answer !== 'ask') return unshown('the gate now answers ask, where merge was shown')
     }
-    const red = await github.red()
-    if (red) return { reply: await stopped(red) }
+    const stop = await github.stop()
+    if (stop) return { reply: await stopped(stop.reason, stop.later) }
 
     if (now.isDraft) {
       readied = true
@@ -531,7 +546,7 @@ export async function approve(args: string[], input: Readable): Promise<number> 
     const [checkout] = rest
     if (rest.length !== 1 || !checkout || !gate || (limit !== undefined && !(limit > 0))) throw new Error(USAGE)
     const request = requestOf(await lineOf(input, limit ?? SECONDS.input))
-    const asked = new Date()
+    const asked = new Date(request.do === 'merge' && request.pressed || Date.now())
     verb = request.do
     const reply = await perform({ checkout, gate, seconds: step => limit ?? SECONDS[step] }, request, asked, progress)
     tell(reply)

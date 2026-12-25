@@ -2,8 +2,8 @@
  * The dashboard's side of an approval: it starts the operator's command, which reaches `bin/approve.ts`, writes one JSON
  * line to it and reads one back. A read or a merge is not held by a request of the browser: it goes on here, and what is
  * known of it is kept in memory. A merge is passed on only for a head that a read of this start showed as one to approve,
- * with the answer and reasons of the gate that the pressed page showed. One merge runs at a time: a press waits for those
- * before it, and one that the command says has only to wait for `dev` is sent again, until 30 minutes after the press.
+ * with the answer and reasons of the gate that the pressed page showed. One merge runs at a time: a press waits for those due
+ * before it, and one that the command says has only to wait for `dev` is due again later, until 30 minutes after the press.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -63,8 +63,6 @@ interface Press {
   answer: 'merge' | 'ask'
   reasons: string[]
   at: number
-  /** It waits for nothing but its turn; else for the check of `dev`. */
-  due: boolean
   /** How often the command has answered. */
   asks: number
   /** Its 30 minutes are over. */
@@ -73,6 +71,7 @@ interface Press {
   again?: NodeJS.Timeout
   /** Of the last answer that said to wait. */
   reason?: string | undefined
+  /** Of any answer. */
   recorded?: true | undefined
   end?: Omit<Merge, 'head' | 'url'> & { ended: string }
 }
@@ -253,6 +252,8 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   const merges = new Map<number, Press>()
   /** Every press in its order, until it is no longer told of. */
   let presses: Press[] = []
+  /** Those that wait for nothing but their turn, the one that has done so longest first. */
+  const due: Press[] = []
   /** What a read here found merged or closed. */
   const shut = new Map<number, { url: string; closed: NonNullable<Read['closed']>; at: number }>()
   /** The press whose merge runs. */
@@ -274,7 +275,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
 
   const recent = (at: number) => now() - at <= GOOD_MS
   const waits = (press: Press): Pick<Merge, 'waits' | 'reason'> =>
-    press === merging ? {} : { ...(press.due ? { waits: merging!.number } : { waits: 'dev' as const }), ...(press.reason === undefined ? {} : { reason: press.reason }) }
+    press === merging ? {} : due.includes(press) ? { waits: merging!.number } : { waits: 'dev', ...(press.reason === undefined ? {} : { reason: press.reason }) }
   const mergeOf = (press: Press): Merge => {
     const { head, url, end } = press
     return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}) }
@@ -290,18 +291,19 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   const finish = (press: Press, end: Omit<Merge, 'head' | 'url'>) => {
     clearTimeout(press.hold)
     clearTimeout(press.again)
-    press.end = { ...end, ended: new Date(now()).toISOString() }
+    press.end = { ...end, ...(press.recorded ? { recorded: true } : {}), ended: new Date(now()).toISOString() }
   }
   /** The end of an approval that was not carried out: nothing is sent for it any more. */
   const drop = (press: Press, why: string) =>
-    finish(press, { ok: false, merged: false, reason: `${why}, and ${press.asks ? 'the command had merged nothing' : 'nothing was sent'}${press.reason === undefined ? '' : `: ${press.reason}`}`, ...(press.recorded ? { recorded: true } : {}) })
+    finish(press, { ok: false, merged: false, reason: `${why}, and ${press.asks ? 'the command had merged nothing' : 'nothing was sent'}${press.reason === undefined ? '' : `: ${press.reason}`}` })
   const expire = (press: Press) => drop(press, '30 minutes after the press the approval is over')
 
-  /** Start the merge of the first press that waits for nothing but its turn. */
+  /** Start the merge of the press that has been due longest. */
   const next = (): void => {
     if (merging || stopping) return
-    const press = presses.find((one) => !one.end && one.due)
+    const press = due.shift()
     if (!press) return
+    if (press.end) return next()
     // A machine that slept has not run the timer yet.
     if (press.over || now() - press.at >= GOOD_MS) {
       expire(press)
@@ -309,16 +311,15 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     }
     merging = press
     const { number, head, answer, reasons } = press
-    void start({ do: 'merge', number, head, answer, reasons }, mergeMs).then((ran) => {
+    void start({ do: 'merge', number, head, answer, reasons, pressed: new Date(press.at).toISOString() }, mergeMs).then((ran) => {
       const { later, ...end } = mergeIn(ran, number, head)
       merging = undefined
       press.asks++
+      press.recorded ??= end.recorded
       if (later && !stopping) {
-        press.due = false
         press.reason = end.reason
-        press.recorded = end.recorded
         if (press.over || now() - press.at >= GOOD_MS) expire(press)
-        else press.again = setTimeout(() => { press.due = true; next() }, press.asks === 1 ? AGAIN_MS / 2 : AGAIN_MS).unref()
+        else press.again = setTimeout(() => { due.push(press); next() }, press.asks === 1 ? AGAIN_MS / 2 : AGAIN_MS).unref()
       } else {
         finish(press, end)
         if (end.unshown) {
@@ -382,10 +383,11 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       if (granted.shown !== shown) return 'another read of this pull request gave another answer: look at what is shown now'
       grants.delete(number)
       const { url, answer, reasons } = granted
-      const press: Press = { number, head, url, answer, reasons, at: now(), due: true, asks: 0 }
+      const press: Press = { number, head, url, answer, reasons, at: now(), asks: 0 }
       press.hold = setTimeout(() => { press.over = true; if (press !== merging) expire(press) }, GOOD_MS).unref()
       merges.set(number, press)
       presses.push(press)
+      due.push(press)
       next()
       return state(number)
     },

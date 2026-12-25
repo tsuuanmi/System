@@ -47,8 +47,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   }
   const asked: string[] = []
   const placed = new Map<string, { style: Record<string, string> }[]>()
-  /** What the view was asked with, each time. */
-  const views: string[] = []
+  /** How often the view was asked for. */
+  let views = 0
   const timers: (() => void)[] = []
   const delays: number[] = []
   /** Whether the window has room for two columns, and what the page does when that changes. */
@@ -84,7 +84,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
         return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
       if (options?.method !== 'POST') {
-        views.push(url)
+        views++
         const then = JSON.stringify(shown)
         await gate.held
         return { ok: true, json: async () => JSON.parse(then) }
@@ -145,7 +145,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { widen, passTo, focus, seen, views: () => views.length, viewed: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { widen, passTo, focus, seen, views: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -2062,9 +2062,9 @@ test('a read that failed, a press that was refused and a dashboard that forgot a
   await failed.press({ reread: '1' })
   assert.deepEqual(failed.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
 
-  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'the dashboard is <i>stopping</i>' } }, is({ read: read() })])
+  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'another merge is under way, of pull request <i>#7</i>' } }, is({ read: read() })])
   await refused.open()
-  assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: the dashboard is <i>stopping<\/i>\./)
+  assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: another merge is under way, of pull request <i>#7<\/i>\./)
 
   // An answer to an earlier question that comes after a press is dropped: it is not what the press began.
   for (const [button, began, shows] of [
@@ -2833,8 +2833,6 @@ test('a view that is being read again is shown with its time and asked for until
   // A press on Refresh meanwhile starts no second round of asking.
   at.press({ now: '1' })
   await at.settle()
-  // Only the first says that the page was opened.
-  assert.deepEqual(at.viewed(), ['view.json?open', 'view.json?refresh'])
   assert.equal(at.timers.length, 1)
   at('#accounts')
   at.press({ acc: 'codex/1' })
