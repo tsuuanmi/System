@@ -1,7 +1,7 @@
 /**
- * `host backup`: a copy of what a Host knows, taken while it serves and opened before it counts. The store is copied with
- * SQLite's online backup and the files after it, so every file a record names is in the copy, but those
- * of Artifacts whose bytes a cleaning removed. The copy is made under a
+ * `host backup`: a copy of what a Host knows, taken while it serves and opened before it counts. The Schedule state is
+ * copied first, so that it names no Work the store lacks; then the store, with SQLite's online backup; then the other
+ * files, so every file a record names is in the copy, but those of Artifacts whose bytes a cleaning removed. The copy is made under a
  * temporary name and renamed once its records and attachments were read back. Logins are never copied, no symlink below
  * a copied entry is followed, and nothing is written to the Host home.
  */
@@ -13,6 +13,7 @@ import {
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
+import { resolve as commitOf } from '@system/git'
 import { acquireLock } from './lock.ts'
 import { quote } from './release.ts'
 
@@ -22,8 +23,10 @@ export class BackupFailed extends Error {}
 export const NOT_INCLUDED =
   'no login is in the copy: not .credentials.yaml and not accounts/. After a restore, sign in to every Account again: store each token and website login in .credentials.yaml, and sign in to each Account directory under accounts/'
 
-/** What is copied from the Host home beside the store. `schedules` is the Schedule state. */
-const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'reports.yml', 'schedules']
+/** The Schedule state. */
+const SCHEDULES = 'schedules'
+/** What is copied from the Host home beside the store. */
+const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'reports.yml', SCHEDULES]
 /** Where the attachment store stages a file before it publishes it: no record names one. */
 const STAGING = join('attachments', 'v1', 'tmp')
 const STORE = 'state.sqlite'
@@ -306,10 +309,11 @@ function orSay(path: string, removal: () => void, say: (line: string) => void): 
 
 /**
  * Back up the Host home `home` into a new directory of `to`, and keep the newest `keep` complete backups of it there.
+ * `root` is the directory of the running code, whose commit the backup names.
  * `say` gets a line for each older backup and leftover that cannot be removed.
  * Rejects with LockHeld when a backup of this home, or into this destination, is running, or a cleaning of this home.
  */
-export async function backupHome({ home, to = `${home}-backups`, keep, say }: { home: string; to?: string; keep: number; say: (line: string) => void }): Promise<Report> {
+export async function backupHome({ home, root, to = `${home}-backups`, keep, say }: { home: string; root: string; to?: string; keep: number; say: (line: string) => void }): Promise<Report> {
   if (!existsSync(join(home, STORE))) throw new BackupFailed(`there is no ${STORE} in ${home}: no Host has served this home`)
   const source = realpathSync(home)
   const destination = resolve(to)
@@ -345,28 +349,36 @@ export async function backupHome({ home, to = `${home}-backups`, keep, say }: { 
           findLogins(login, logins)
         }
       }
-      // Before the store is copied, for a login that is moved or replaced meanwhile, and after it, for one saved meanwhile.
+      // Before anything is copied, for a login that is moved or replaced meanwhile, and after it, for one saved meanwhile.
       look()
-      // The store before the files: an attachment is written before the record that names it.
-      await copyStore(realpathSync(join(source, STORE)), join(partial, STORE))
-      chmodSync(join(partial, STORE), 0o600)
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
         excluded, logins, roots: [], copied: new Map(), leftOut: [], bytes: 0,
       }
-      look()
       // The entries themselves may be links, and are followed.
-      for (const entry of ENTRIES) {
-        if (reach(() => lstatSync(join(source, entry))) === undefined) continue
-        const real = reach(() => realpathSync(join(source, entry)))
-        if (real !== undefined) state.roots.push({ entry, real })
-        else state.leftOut.push(entry)
+      const copyEntries = (chosen: (entry: string) => boolean) => {
+        const there = ENTRIES.filter((entry) => reach(() => lstatSync(join(source, entry))) !== undefined)
+          .map((entry) => ({ entry, real: reach(() => realpathSync(join(source, entry))) }))
+        state.roots = there.flatMap(({ entry, real }) => real === undefined ? [] : [{ entry, real }])
+        for (const { entry, real } of there.filter(({ entry }) => chosen(entry))) {
+          if (real !== undefined) copy(state, entry, real)
+          else state.leftOut.push(entry)
+        }
       }
-      for (const { entry, real } of state.roots) copy(state, entry, real)
+      // The Schedule state before the store: a Firing in between is sent again after a restore, under the same key, and
+      // answered with its Work. The other way round the state would count a Question as asked whose Work is in no store.
+      copyEntries((entry) => entry === SCHEDULES)
+      // The store before the other files: an attachment is written before the record that names it.
+      await copyStore(realpathSync(join(source, STORE)), join(partial, STORE))
+      chmodSync(join(partial, STORE), 0o600)
+      look()
+      copyEntries((entry) => entry !== SCHEDULES)
       const counted = check(partial)
       flush(join(partial, STORE))
       report = { path, ...counted, bytes: state.bytes + statSync(join(partial, STORE)).size, notIncluded: NOT_INCLUDED, leftOut: state.leftOut.sort() }
-      writeFileSync(join(partial, MANIFEST), `${JSON.stringify({ made: MADE_BY, home: source, at, ...counted, bytes: report.bytes }, null, 2)}\n`, { mode: 0o600 })
+      // Left out where git does not tell it.
+      const release = await commitOf(root, 'HEAD').catch(() => undefined)
+      writeFileSync(join(partial, MANIFEST), `${JSON.stringify({ made: MADE_BY, release, home: source, at, ...counted, bytes: report.bytes }, null, 2)}\n`, { mode: 0o600 })
       flush(join(partial, MANIFEST))
       flush(partial)
       renameSync(partial, path)

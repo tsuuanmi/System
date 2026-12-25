@@ -1591,6 +1591,50 @@ function attachment(text: string): string {
   return join('attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
 }
 
+/** A backup that has copied `what` and stands there until `goOn`, which gives what it prints. */
+async function heldBackup(t: TestContext, dir: string, home: string, what: 'the store' | 'the store or a Schedule state, whichever is first'): Promise<{ goOn(): Promise<string> }> {
+  const held = join(dir, 'held')
+  const goes = join(dir, 'goes')
+  // Loaded into the backup's process. The first `chmodSync` of the copy of the store follows that copy.
+  const hold = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { chmodSync, copyFileSync } = fs
+function stand() {
+  if (fs.existsSync(${JSON.stringify(held)})) return
+  fs.writeFileSync(${JSON.stringify(held)}, '')
+  const sleeper = new Int32Array(new SharedArrayBuffer(4))
+  for (const end = Date.now() + 60_000; !fs.existsSync(${JSON.stringify(goes)}); Atomics.wait(sleeper, 0, 0, 20)) {
+    if (Date.now() > end) throw new Error('the test did not let the backup go on')
+  }
+}
+fs.chmodSync = (path, ...rest) => {
+  chmodSync(path, ...rest)
+  if (String(path).endsWith('state.sqlite')) stand()
+}
+fs.copyFileSync = (from, ...rest) => {
+  copyFileSync(from, ...rest)
+  if (${what !== 'the store'} && String(from).startsWith(${JSON.stringify(join(home, 'schedules/'))})) stand()
+}
+syncBuiltinESMExports()`
+  const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(hold)}`, launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(() => void child.kill('SIGKILL'))
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk) => (stdout += chunk))
+  child.stderr.on('data', (chunk) => (stderr += chunk))
+  const ended = new Promise<number | null>((done) => child.once('close', done))
+  for (const end = Date.now() + 60_000; !existsSync(held) && child.exitCode === null && Date.now() < end;) await new Promise((wake) => setTimeout(wake, 20))
+  assert.ok(existsSync(held), `the backup was not held after its copy of ${what}: ${stderr}`)
+  return {
+    goOn: async () => {
+      assert.equal(child.exitCode, null, 'the backup still ran')
+      writeFileSync(goes, '')
+      assert.equal(await ended, 0, stderr)
+      return stdout
+    },
+  }
+}
+
 test('a backup taken while the Host serves and admits a Work holds no login, leaves the home as it was, and a Host opens the restored copy', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n', { mode: 0o600 })
@@ -1640,36 +1684,9 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
 
   await serve(t, home)
   const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
-  // Loaded into the backup's process: once it has copied the store, it stands until the Work is admitted. The first
-  // `chmodSync` of the copy of the store follows that copy.
-  const held = join(dir, 'held')
-  const admitted = join(dir, 'admitted')
-  const hold = `import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const chmod = fs.chmodSync
-fs.chmodSync = (path, ...rest) => {
-  chmod(path, ...rest)
-  if (!String(path).endsWith('state.sqlite') || fs.existsSync(${JSON.stringify(held)})) return
-  fs.writeFileSync(${JSON.stringify(held)}, '')
-  const sleeper = new Int32Array(new SharedArrayBuffer(4))
-  for (const end = Date.now() + 60_000; !fs.existsSync(${JSON.stringify(admitted)}); Atomics.wait(sleeper, 0, 0, 20)) {
-    if (Date.now() > end) throw new Error('the test did not say that the Work was admitted')
-  }
-}
-syncBuiltinESMExports()`
-  const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(hold)}`, launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
-  t.after(() => void child.kill('SIGKILL'))
-  let stdout = ''
-  let stderr = ''
-  child.stdout.on('data', (chunk) => (stdout += chunk))
-  child.stderr.on('data', (chunk) => (stderr += chunk))
-  const ended = new Promise<number | null>((done) => child.once('close', done))
-  for (const end = Date.now() + 60_000; !existsSync(held) && child.exitCode === null && Date.now() < end;) await new Promise((wake) => setTimeout(wake, 20))
-  assert.ok(existsSync(held), `the backup was not held after its copy of the store: ${stderr}`)
+  const running = await heldBackup(t, dir, home, 'the store')
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum second.', adds) })
-  assert.equal(child.exitCode, null, 'the Work was admitted while the backup ran')
-  writeFileSync(admitted, '')
-  assert.equal(await ended, 0, stderr)
+  const stdout = await running.goOn()
   const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string; leftOut: string[] }
   assert.equal(join(report.path, '..'), `${home}-backups`, 'the default destination is beside the home')
   assert.match(report.path, /\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z$/)
@@ -1717,12 +1734,51 @@ syncBuiltinESMExports()`
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })
 
+test('a Firing between the copies of the Schedule state and of the store has its Work after a restore', { timeout: 300_000 }, async (t) => {
+  const { dir, home } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }])
+  const signIn = (home: string) => writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  signIn(home)
+  const name = `watch-${RUN}`
+  const at = '2199-01-01'
+  const settings = join(home, 'cordis.patch.yml')
+  writeFileSync(settings, JSON.stringify([...JSON.parse(readFileSync(settings, 'utf8')), { id: 'schedule', config: { schedules: [{ name, project: 'repo', workflow: 'brainstorm', at }] } }]))
+  mkdirSync(join(home, 'projects', 'repo', 'schedules', name), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'schedules', name, '1.yml'), JSON.stringify({ title: 'What is new?', goal: 'Say what is new.' }))
+  // Due already, so the Schedule fires as soon as a Host serves.
+  mkdirSync(join(home, 'schedules'))
+  writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 0, at, nextAt: '2026-01-01T00:00:00.000Z' }))
+  new DatabaseSync(join(home, 'state.sqlite')).close()
+  const fired = async (home: string) => {
+    let schedule: Result<'host.status'>['schedules'][number] | undefined
+    for (const end = Date.now() + 30_000; Date.now() < end && !schedule?.reason; await new Promise((wake) => setTimeout(wake, 50))) {
+      schedule = (await call(socketPath(home), 'host.status', {})).schedules[0]
+      if (schedule?.last) return schedule.last.work
+    }
+    throw new Error(`the Schedule did not fire: ${JSON.stringify(schedule)}`)
+  }
+
+  const running = await heldBackup(t, dir, home, 'the store or a Schedule state, whichever is first')
+  const host = await serve(t, home)
+  const work = await fired(home)
+  const { path } = JSON.parse(await running.goOn()) as { path: string }
+  // One Host at a time runs the Work of that ID.
+  host.kill('SIGTERM')
+  await exited(host)
+
+  const restored = join(dir, 'restored')
+  cpSync(path, restored, { recursive: true })
+  signIn(restored)
+  await serve(t, restored)
+  assert.equal(await fired(restored), work)
+  assert.deepEqual((await everyWork((params) => call(socketPath(restored), 'work.list', params))).map(({ id }) => id), [work], 'the Work the state names is in the store, once')
+})
+
 test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login that is linked or moved, and the documented restore puts it back', async (t) => {
   const user = realpathSync(mkdtempSync(join(tmpdir(), 'system-saved-')))
   t.after(() => rmSync(user, { recursive: true, force: true }))
   const home = join(user, '.system')
   const notes = join(home, 'projects', 'repo')
-  for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'projects', 'signed'), join(home, 'schedules'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
+  for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'projects', 'signed'), join(home, 'schedules'), join(home, 'projects', 'taken'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
   new DatabaseSync(join(home, 'state.sqlite')).close()
   for (const name of ['a', 'm', 'y', 'z']) writeFileSync(join(notes, `${name}.txt`), `${name} old`)
   writeFileSync(join(notes, 'pair-1'), 'two names')
@@ -1736,6 +1792,9 @@ test('a backup keeps each file its own when others are saved by rename meanwhile
   writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
   // The one hard link of a login that is saved meanwhile, and a login with one name, in an Account directory among the projects.
   linkSync(join(home, '.credentials.yaml'), join(notes, 'token'))
+  // One in the Schedule state, which is copied before the store.
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'state-key'), 'a login')
+  linkSync(join(home, 'accounts', 'codex', '1', 'state-key'), join(home, 'schedules', 'linked'))
   writeFileSync(join(home, 'projects', 'account', 'auth.json'), 'a login')
   symlinkSync(join(home, 'projects', 'account'), join(home, 'accounts', 'codex', '2'))
   // A login that is one file among the notes.
@@ -1814,16 +1873,16 @@ fs.chmodSync = (...args) => {
   fs.linkSync(notes + '/x-1', notes + '/x-2')
   reuse(home + '/accounts/codex/1/auth.json', 'a login', notes + '/y.txt', 'y new')
   fs.writeFileSync(home + '/projects/signed/auth.json', 'a login')
-  fs.linkSync(home + '/accounts/codex/1/key', home + '/schedules/key')
-  fs.renameSync(home + '/accounts/codex/1/moved', home + '/schedules/moved')
-  fs.renameSync(notes + '/secret', home + '/schedules/secret.bak')
-  save(notes + '/secret', 'a login')`, afterStore(`fs.renameSync(home + '/accounts/codex/1/early', home + '/schedules/early')
+  fs.linkSync(home + '/accounts/codex/1/key', home + '/projects/taken/key')
+  fs.renameSync(home + '/accounts/codex/1/moved', home + '/projects/taken/moved')
+  fs.renameSync(notes + '/secret', home + '/projects/taken/secret.bak')
+  save(notes + '/secret', 'a login')`, afterStore(`fs.renameSync(home + '/accounts/codex/1/early', home + '/projects/taken/early')
   fs.writeFileSync(home + '/accounts/codex/1/fresh', 'a login')
-  fs.linkSync(home + '/accounts/codex/1/fresh', home + '/schedules/fresh')`))
+  fs.linkSync(home + '/accounts/codex/1/fresh', home + '/projects/taken/fresh')`))
   // Each of the three can miss its number alone, and only that of `y.txt` was a login's.
   const yKept = birthsKnown || report.stderr.includes(`used again for ${notes}/y.txt`)
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
-  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(yKept ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/early', 'schedules/fresh', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
+  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(yKept ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'projects/taken/early', 'projects/taken/fresh', 'projects/taken/key', 'projects/taken/moved', 'projects/taken/secret.bak', 'schedules/linked'], 'the logins, and no note')
   assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'z new'])
   if (yKept) assert.equal(copied('y.txt'), 'y new')
   const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
@@ -1834,7 +1893,7 @@ fs.chmodSync = (...args) => {
   for (const name of ['one', 'two']) writeFileSync(join(notes, name), 'a login')
   rmSync(join(home, '.credentials.yaml'))
   symlinkSync(join(notes, 'one'), join(home, '.credentials.yaml'))
-  const { leftOut } = await during(`fs.renameSync(home + '/accounts/codex/1/later', home + '/schedules/later')`, `${afterStore(`fs.rmSync(home + '/.credentials.yaml')
+  const { leftOut } = await during(`fs.renameSync(home + '/accounts/codex/1/later', home + '/projects/taken/later')`, `${afterStore(`fs.rmSync(home + '/.credentials.yaml')
   fs.symlinkSync(notes + '/two', home + '/.credentials.yaml')`)}for (const name of ['statSync', 'lstatSync']) {
     const look = fs[name]
     fs[name] = (...args) => {
@@ -1843,7 +1902,7 @@ fs.chmodSync = (...args) => {
       return stat
     }
   }`)
-  assert.ok(leftOut.includes('schedules/later'), 'a file with the number of a login counts as the login')
+  assert.ok(leftOut.includes('projects/taken/later'), 'a file with the number of a login counts as the login')
   for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
   // The block of the recovery guide, on this home.
@@ -1986,6 +2045,11 @@ syncBuiltinESMExports()`)}`, launcher, 'backup', '--to', to, '--keep', String(ke
   const first = await run(2)
   assert.ok(existsSync(join(to, operatorDirectory, 'note.txt')), 'the operator directory stays')
   assert.equal(readFileSync(join(to, operatorDirectory, 'note.txt'), 'utf8'), 'keep this')
+  const index = join(to, first, 'backup.json')
+  const { release, ...earlier } = JSON.parse(readFileSync(index, 'utf8')) as Record<string, unknown>
+  assert.equal(release, git(import.meta.dirname, 'rev-parse', 'HEAD'), 'the commit of the code that made it')
+  // One that an earlier release made does not name it, and counts all the same: it is shared with and pruned.
+  writeFileSync(index, JSON.stringify(earlier))
   const second = await run(2)
   const inode = (name: string) => statSync(join(to, name, attachment(text))).ino
   assert.equal(inode(second), inode(first), 'an unchanged attachment is shared with the previous backup')
