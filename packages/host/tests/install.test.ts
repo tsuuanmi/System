@@ -182,6 +182,19 @@ test('one command installs a serving Host; run again it downloads, updates and r
   assert.doesNotMatch(m.called().slice(before), /systemctl .*(enable|start|daemon-reload)|^loginctl/m)
   assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
 
+  // It crashed, and systemd is in the pause before it starts it again. The script's wait is cut to 2 seconds.
+  const hasty = script.replace('SECONDS + 60', 'SECONDS + 2')
+  assert.notEqual(hasty, script)
+  m.systemctl(`'--user is-active system-host') echo activating; exit 3 ;;`)
+  const asking = m.called().length
+  const pause = await install(m, [], hasty)
+  assert.equal(pause.status, 1, pause.stderr)
+  assert.doesNotMatch(pause.stderr, /enable --now|To start it/)
+  assert.match(pause.stderr, /systemd starts a Host that crashed again a minute after each crash/)
+  assert.match(pause.stderr, /journalctl --user -u system-host has the reason/)
+  assert.ok(pause.stderr.includes(`start nothing, wait and ask again: ${launcher(m)} host status\n`), pause.stderr)
+  assert.doesNotMatch(m.called().slice(asking), /systemctl .*(enable|start|daemon-reload)/)
+
   // systemd is still starting it, as just after a login: it answers only after the script has asked. Linger is off.
   m.standIn('systemctl', `case "$*" in --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user is-active'*) exec '${fixtures}/systemctl' --user enable --now system-host ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
   m.standIn('loginctl', `[ "$1" != show-user ] || echo no`)

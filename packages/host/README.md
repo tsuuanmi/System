@@ -108,10 +108,10 @@ which another start does not cure, nor after a clean stop. A `systemctl restart`
 of an update included, does not wait for the 60 seconds. systemd starts a Host that goes on
 failing at most 5 times in 5 minutes and 1,440 times a day. A boot to ready on an empty home
 took under 2 seconds of processor time (`host check`, 2026-12-25), so a day of such starts is
-under 50 minutes of one core; a home with many Works was not measured. A start that does not
-come to serve changes no Work. One that serves and then fails cuts off what runs, and a step
-cut off [a second time](../work/README.md#slots-ownership-and-restart) fails, so no step is
-repeated without end.
+under 50 minutes of one core; a home with many Works was not measured. A start that ends
+not ready changes no Work. A ready one sets the Works going just before it listens, so one that
+fails after that cuts off what runs, and a step cut off
+[a second time](../work/README.md#slots-ownership-and-restart) fails, so no step is repeated without end.
 
 A row is `mounted`, `disabled` or `not mounted`. The Host is ready when no enabled
 row is `not mounted`. `check` writes only the report to stdout; pnpm adds its own

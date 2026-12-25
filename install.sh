@@ -218,13 +218,14 @@ Do not run these if the Host was moved to another machine: two Hosts would then 
 # Step 7: the service. A unit that is there means enable, start and reload nothing: its Host may have been stopped
 # on purpose. Else linger, then the unit file, written last so that a run cut short before it is finished by the next.
 start_unit() {
-  local unit=$HOME/.config/systemd/user/system-host.service path=$PATH user new
+  local unit=$HOME/.config/systemd/user/system-host.service path=$PATH user new state
   user=$(id -un)
   LINGER_OFF=''
   if [[ -n $UNIT ]]; then
     say "$UNIT is there; it is left as it is, and nothing is enabled or started."
-    # An active unit whose Host does not answer yet is still starting: await_host waits for it.
-    host_answers || systemctl --user is-active --quiet system-host || die "the Host does not answer. To start it: systemctl --user enable --now system-host
+    # The Host of an active unit is still starting, and systemd starts that of an activating one by itself, after the
+    # pause that follows a crash: await_host waits for both.
+    host_answers || state=$(systemctl --user is-active system-host) || [[ $state == activating ]] || die "the Host does not answer. To start it: systemctl --user enable --now system-host
 Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
     [[ $(loginctl show-user "$user" --property=Linger --value </dev/null) == yes ]] || LINGER_OFF=$user
     return
@@ -254,7 +255,9 @@ await_host() {
       return
     sleep 1
   done
-  die "the Host does not answer as ready from $release after a minute: see journalctl --user -u system-host."
+  die "the Host does not answer as ready from $release after a minute.
+systemd starts a Host that crashed again a minute after each crash, and journalctl --user -u system-host has the reason.
+While systemctl --user is-active system-host prints active or activating, start nothing, wait and ask again: $(printf %q "$HOME_DIR/bin/system") host status"
 }
 
 # Step 9: what only the person can do.
