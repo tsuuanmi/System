@@ -43,11 +43,13 @@ test('raw text goes once the days of its rule have passed, and nothing else ever
     artifact('task', 'task', ['w-1']), artifact('check', 'check-stdout', ['code', 'cli']), artifact('evidence', 'review-evidence', ['code']),
     artifact('running', 'worker-log', ['runs', 'good']), artifact('publishing', 'worker-log', ['posts', 'good']),
     artifact('stranger', 'worker-log', ['gone', 'good']), artifact('no-attempt', 'worker-log', ['w-1', 'other']),
+    // Made by an Attempt of a later step than the first.
+    artifact('synthesis-log', 'worker-log', ['w-1', 'synthesis']),
   ]
   assert.deepEqual(chosen(records, 6.99), [])
-  assert.deepEqual(chosen(records, 7), ['web-log', 'web-prompt'])
-  assert.deepEqual(chosen(records, 30), ['web-log', 'web-prompt', 'failed-log', 'code-log'])
-  assert.deepEqual(chosen(records, 9999), ['web-log', 'web-prompt', 'failed-log', 'code-log', 'report'])
+  assert.deepEqual(chosen(records, 7), ['web-log', 'web-prompt', 'synthesis-log'])
+  assert.deepEqual(chosen(records, 30), ['web-log', 'web-prompt', 'failed-log', 'code-log', 'synthesis-log'])
+  assert.deepEqual(chosen(records, 9999), ['web-log', 'web-prompt', 'failed-log', 'code-log', 'report', 'synthesis-log'])
 })
 
 test('the days of a website report count from its mark, not from the end of the Work', () => {
