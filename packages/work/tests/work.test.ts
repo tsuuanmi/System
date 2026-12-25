@@ -3728,6 +3728,40 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(await research([standby, 'a/1']), ['a/1', 'z/1'])
     succeeded(await research([standby, 'a/1', 'a/2', 'a/3'], 3), ['a/1', 'a/2', 'a/3'], /^all reports are by one provider: a$/)
   })
+  await t.test('a lane that waits for a busy Account goes to another one at its return', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+    /** Bounded by its looks: the clock stands still. */
+    const soon = async (what: string, seen: () => boolean) => {
+      for (let looks = 0; !seen() && looks < 1000; looks++) await new Promise(done => setTimeout(done, 10))
+      assert.ok(seen(), what)
+    }
+    let release = () => {}
+    const gate = new Promise<void>(open => { release = open })
+    t.after(() => release())
+    t.after(work.registerWorker({ ref: 'b/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } }))
+    const held = (await work.submit({ workflow: 'brainstorm', task: { title: 'Hold b until d is back', goal: 'Hold it.' } })).work
+    await soon('b/1 is busy', () => work.show(held)!.steps[0]!.state === 'running')
+    const resetsAt = new Date(Date.now() + 300).toISOString()
+    let percentUsed = 100
+    t.after(registerWorker('a/1', ['research.investigate']))
+    t.after(work.registerWorker({ ref: 'd/1', runtime: 'fake', capabilities: ['research.investigate'], quota: async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt } } } }), run: request => behave.worker(request, 'd/1') }))
+    // The other lane's report stays open, so that no end of an Attempt has the controller look again.
+    behave.worker = async (request, ref) => {
+      if (ref === 'a/1') await gate
+      return { status: 'succeeded', text: `Text of ${request.step}` }
+    }
+    const { work: id } = await work.submit({ workflow: 'research', task: task('Take the one that is back'), reports: 2 })
+    try {
+      await soon('the lane waits for b/1', () => work.show(id)!.waiting === 'an Account: b/1 runs 1 of 1 Attempts')
+      percentUsed = 5
+      t.mock.timers.tick(300)
+      await soon('d/1 is back and takes the lane', () => work.show(id)!.steps.some(step => step.attempts[0]?.worker === 'd/1'))
+      assert.equal(work.show(held)!.steps[0]!.state, 'running', 'b/1 never became free')
+    } finally {
+      release()
+      await Promise.all([id, held].map(finished))
+    }
+  })
   await t.test('with one provider writing, a lane waits for the busy regular Account of a second provider', async () => {
     let release = () => {}
     const gate = new Promise<void>(open => { release = open })

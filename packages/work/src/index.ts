@@ -570,11 +570,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return first && first.at <= latestReturn(work, move.step) ? { ref: first.worker.ref, step: move.step, at: first.at } : undefined
   }
   /**
-   * A step outside a pool that a busy Account holds up is looked at again when another of its Workers is back. The end
-   * of an Attempt wakes the lane for a busy one, and a return that has passed wakes nothing.
+   * A step that a busy Account holds up is looked at again when another of its Workers is back. The end of an Attempt
+   * wakes the lane for a busy one, and a return that has passed wakes nothing.
    */
   const wakeAtReturn = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, now: number): void => {
-    if (inPool(work.admitted.workflow, move.step)) return
     const next = returns(work, move, now).find(({ worker, at }) => at > now && !busy(worker, work))
     if (next) nextReturn = Math.min(nextReturn, next.at)
   }
@@ -1477,6 +1476,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return refuse(`the head of the pull request ${pr.url} could not be fetched: ${message(error)}`)
     }
     const chain = chainOf(root)
+    // A Work can go on from the commit of an earlier one, whose writers wrote a part of the change too.
+    const messages = await git(root.admitted.repository, ['log', '--format=%B', `${found.mergeBase}..${found.head.commit}`])
+      .catch((error: unknown) => refuse(`the commits of the pull request ${pr.url} could not be read: ${message(error)}`))
+    const authors = [...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].flatMap(([, id]) => state(id!) ?? [])
     const reports = await reportsOn(chain, refuse)
     const workspaceCheck = root.admitted.check
     const evidence = [
@@ -1492,7 +1495,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       boundedParts(reports),
     ].join('\n')
     return {
-      review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', writers: [...new Set(chain.flatMap(writersOf))] },
+      review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', writers: [...new Set([...chain, ...authors].flatMap(writersOf))] },
       evidence,
     }
   }
