@@ -28,8 +28,10 @@ mkdirSync(join(process.env.HOME, '.config', 'muse-cli'), { recursive: true })
 writeFileSync(join(process.env.HOME, '.config', 'muse-cli', 'cookies.txt'), RUNNERS_LOGIN)
 const runnersHome = process.env.HOME
 after(() => rmSync(runnersHome, { recursive: true, force: true }))
+/** The end of an Attempt ends every process of the user that carries its ID, so it is of this run of the tests alone. */
+const ATTEMPT = `muse-${randomUUID()}/idea-a/1`
 const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
-  work: 'w-1', attempt: 'w-1/idea-a/1', step: 'idea-a', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal, ...over,
+  work: 'w-1', attempt: ATTEMPT, step: 'idea-a', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal, ...over,
 })
 
 /** The worker steps of the research Workflow as its file gives them, those of its pool among them. */
@@ -74,7 +76,8 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number; 
   const calls = () => {
     const logged = existsSync(log) ? readFileSync(log, 'utf8') : ''
     assert.equal(logged.includes(RUNNERS_LOGIN), false, 'no call read the login of the runner')
-    return logged.trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+    // The stand-in may be writing its last line: only whole lines are read.
+    return logged.split('\n').slice(0, -1).map(line => JSON.parse(line))
   }
   return { worker: worker!, calls, command, dir }
 }

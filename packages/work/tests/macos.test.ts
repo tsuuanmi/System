@@ -1,19 +1,25 @@
 /** The macOS implementation of the process namespace: with the real programs on macOS, with stand-ins elsewhere (support/macos.ts). */
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { bootSession, domain, emptyCoalition, look, macos as macosPlatform, recorded, recordPath, run, type Job } from '../src/macos.ts'
-import { probeNamespace, settleAttempt } from '../src/processes.ts'
+import { bootSession, domain, emptyCoalition, look, macos as macosPlatform, recorded, recordPath as recordOf, run, type Job } from '../src/macos.ts'
+import { probeNamespace, settleAttempt as settleMarked } from '../src/processes.ts'
 import { macosHere } from './support/macos.ts'
 
 const BOUND = { timeout: 300_000 }
 type Here = ReturnType<typeof macosHere>
+
+const RUN = randomInt(1e6, 1e7)
+/** An Attempt ID as the tests write it, made one of this run alone: a settlement ends every process of the user with its mark. */
+const own = (attempt: string) => attempt && `${RUN}-${attempt}`
+const recordPath = (records: string, attempt: string, label: string) => recordOf(records, own(attempt), label)
+const settleAttempt = (attempt: string, platform: Here['platform']) => settleMarked(own(attempt), platform)
 
 const alive = (pid: number) => {
   try { process.kill(pid, 0) } catch { return false }
@@ -30,7 +36,7 @@ async function until<T>(t: TestContext, find: () => T | undefined | false | Prom
 /** Start a command as a caller does: in a group of its own, with exactly this environment. */
 function start(t: TestContext, here: Here, attempt: string, argv: string[], env: Record<string, string> = {}) {
   const [file, ...args] = here.platform.argv(argv, [])
-  const child = spawn(file!, args, { cwd: here.root, env: { PATH: process.env.PATH!, SYSTEM_ATTEMPT: attempt, ...env }, detached: true })
+  const child = spawn(file!, args, { cwd: here.root, env: { PATH: process.env.PATH!, SYSTEM_ATTEMPT: own(attempt), ...env }, detached: true })
   const ended = once(child, 'close').then(([code, signal]) => ({ code, signal }))
   let stderr = ''
   child.stderr!.on('data', chunk => { stderr += chunk })
@@ -54,7 +60,7 @@ function keptLog(t: TestContext, directory: string): string {
   return join(kept, 'log')
 }
 
-const jobs = (here: Here, attempt: string): Job[] => recorded(here.records, attempt).map(({ job }) => job)
+const jobs = (here: Here, attempt: string): Job[] => recorded(here.records, own(attempt)).map(({ job }) => job)
 /** The process of the job that runs the command, the inside part. */
 async function inside(here: Here, { label }: Job): Promise<number> {
   const line = (await run(here.tools.ps, ['-axww', '-o', 'pid=', '-o', 'command='])).stdout.split('\n').find(one => one.includes(' inside ') && one.includes(label))
@@ -491,8 +497,8 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.equal(alive(other.pid), false)
 
   // What is in no coalition of the Attempt is found by its mark, and one that only names the mark is not it.
-  const marked = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { SYSTEM_ATTEMPT: 'w-2.implement.1' } })
-  const naming = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'SYSTEM_ATTEMPT=w-2.implement.1'], { env: {} })
+  const marked = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { SYSTEM_ATTEMPT: own('w-2.implement.1') } })
+  const naming = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', `SYSTEM_ATTEMPT=${own('w-2.implement.1')}`], { env: {} })
   const ends = [once(marked, 'exit'), once(naming, 'exit')]
   t.after(async () => { marked.kill('SIGKILL'); naming.kill('SIGKILL'); await Promise.all(ends) })
   assert.equal(await settle('w-2.implement.1'), true)
