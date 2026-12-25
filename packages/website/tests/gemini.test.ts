@@ -469,6 +469,11 @@ test('AGX decoding handles split XSSI, escaped strings, object streams, AST text
   assert.equal(thinking.text, '', 'AGX suppresses interim canned error text')
   summarize([frame('COMPLETED', `${boilerplate} The real answer.`)], thinking)
   assert.equal(thinking.text, 'The real answer.')
+  const replaced = emptyAnswer()
+  for (const [phase, text, held] of [['RUNNING', 'I will search for the release notes.', undefined], ['RUNNING', 'The limit'], ['RUNNING', 'The limit is 20.'], ['RUNNING', 'The limit', 'The limit is 20.'], ['COMPLETED', '', 'The limit is 20.'], ['COMPLETED', 'The limit']] as const) {
+    summarize([frame(phase, text)], replaced)
+    assert.equal(replaced.text, held ?? text, 'a later snapshot replaces the text, unless it is only its beginning and the turn goes on')
+  }
   const textResponse = emptyAnswer()
   summarize([{ data: { generate: { phase: 'COMPLETED', turn: { modelResponses: [{ textResponse: { text: 'Plain text' } }] } } } }], textResponse)
   assert.equal(textResponse.text, 'Plain text')

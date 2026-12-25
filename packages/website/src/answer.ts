@@ -9,7 +9,10 @@ export const isLong = (text: string): boolean => text.trim().length > NO_REPORT_
 
 /** Whether a text has the form of no report: short, without a quotation line or an address. */
 export const isNoReport = (text: string): boolean =>
-  !isLong(text) && !/^\s*>|https?:\/\//im.test(text)
+  !isLong(text) && !hasQuotation(text) && !/https?:\/\//i.test(text)
+
+/** Whether a text has a quotation line: where a report is asked for, a later text without one does not replace it. */
+export const hasQuotation = (text: string): boolean => /^\s*>/m.test(text)
 
 /**
  * Whether a step asks for a report, so a short answer is none: it asks for quotations with their `Source:` addresses
@@ -18,6 +21,17 @@ export const isNoReport = (text: string): boolean =>
  */
 export const asksReport = ({ inputs, stepInstructions = '' }: WorkerRequest): boolean =>
   inputs?.length ? /\bby its label\b/.test(stepInstructions) : /\bSource:/.test(stepInstructions)
+
+/** The text blocks of an answer as one text, with an empty line between two that have a block of another kind, `undefined`, between them. */
+export function joinTexts(blocks: Iterable<string | undefined>): string {
+  let text = ''
+  let apart = false
+  for (const block of blocks) {
+    if (block) text += (apart && text ? '\n\n' : '') + block
+    if (block !== '') apart = block === undefined
+  }
+  return text
+}
 
 /** A text on one line, for a reason. */
 export const oneLine = (text: string): string => text.trim().replace(/\s+/g, ' ')

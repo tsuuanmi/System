@@ -48,7 +48,7 @@ const synthesis = {
 }
 
 /** The stand-in reads what to do from the directory of the name it is started by, so a case that is cancelled changes nothing another one uses. */
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'gateway' | 'hangs'; unread?: string[]; locked?: boolean; text?: string; later?: (string | { writing: string })[] } = {}, timeoutMinutes?: number) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'gateway' | 'hangs'; unread?: string[]; locked?: boolean; text?: string; status?: string; later?: (string | { writing: string; status?: string })[] } = {}, timeoutMinutes?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
@@ -87,12 +87,14 @@ function casesOf(t: TestContext) {
   return async (name: string, run: (t: TestContext) => Promise<void>) => { if (!t.signal.aborted) await t.test(name, run) }
 }
 
-/** Replaces the clock: only a pause moves the time, and it passes at once. The first pause also sets it back by `back` seconds. Returns the pauses asked for, in seconds. */
-function clock(t: TestContext, back = 0): number[] {
+/** Replaces the clocks: only a pause moves the time, and it passes at once. The first pause also sets the wall clock on by `jump` seconds. Returns the pauses asked for, in seconds. */
+function clock(t: TestContext, jump = 0): number[] {
   const pauses: number[] = []
-  let now = Date.now()
-  t.mock.method(Date, 'now', () => now)
-  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { pauses.push(ms / 1000); now += ms - back * 1000; back = 0; return setImmediate(done) }) as unknown as typeof setTimeout)
+  let now = 1_000
+  let wall = Date.now()
+  t.mock.method(performance, 'now', () => now)
+  t.mock.method(Date, 'now', () => wall)
+  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { pauses.push(ms / 1000); now += ms; wall += ms + jump * 1000; jump = 0; return setImmediate(done) }) as unknown as typeof setTimeout)
   return pauses
 }
 
@@ -161,13 +163,20 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.deepEqual(pauses, [5, 30, 5, 5, 5, 5], 'each event restarts the quiet, and the one without text does not hold the turn')
     assert.equal(calls().filter(call => call.command === 'send').length, 1)
   })
-  await one('a message is written for over five minutes, and a report comes after it', async t => {
-    const pauses = clock(t, 60)
+  for (const jump of [-60, 3600]) await one(`a message is written for over five minutes, and a report comes after it, while the wall clock jumps by ${jump} s`, async t => {
+    const pauses = clock(t, jump)
     const { worker } = setup(t, 'says', { waitSeconds: 600 }, { text: announcement, later: [...Array(12).fill({ writing: 'I am' }), 'I am still checking.', report] })
     const result = await worker.run(request(quoting))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, report)
-    assert.deepEqual(pauses, [30, 1, ...Array(13).fill(30)], 'a clock set back leaves a pause of 1 s')
+    assert.deepEqual(pauses, Array(15).fill(30))
+  })
+  await one('a closing message with an address comes after a report with a quotation line', async t => {
+    clock(t)
+    const { worker } = setup(t, 'says', { settleSeconds: 5 }, { text: announcement, later: [report, 'That is the full report, see https://example.org/limits.'] })
+    const result = await worker.run(request(quoting))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, report)
   })
   await one('the research synthesis is only announced, and comes later', async t => {
     clock(t)
@@ -213,13 +222,13 @@ test('a reply written for longer than settleSeconds is taken at the first read a
     })
   }
   await one('the limit of the Attempt comes before waitSeconds ends, after a slow start', async t => {
-    let now = Date.now()
+    let now = 1_000
     const start = now
     const limits: { at: number; end: AbortController }[] = []
     const pauses: number[] = []
     const { worker, calls } = setup(t, 'says', { settleSeconds: 60, waitSeconds: 60 }, { text: 'One idea.' }, 1)
     let slow = 20_000
-    t.mock.method(Date, 'now', () => {
+    t.mock.method(performance, 'now', () => {
       if (slow && calls().length) { now += slow; slow = 0 }
       return now
     })
@@ -292,6 +301,25 @@ test('a read of the side chat that failed is made again after the next pause unt
     assert.match(result.reason!, reason)
     assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', ...Array(reads).fill('history'), 'session-delete'])
     if (failure === '503') assert.equal(result.log!.match(/status=503/g)!.length, 1, 'the log keeps the last failure alone')
+  })
+})
+
+test('only a completed reply is an answer: one with a failure word is none, and one with any other status is still being written', { timeout: 300_000 }, async t => {
+  const one = casesOf(t)
+  const half = 'The limit, by https://example.org/limits, is'
+  const report = `${half} 20.`
+  for (const [name, over, says, expected] of [
+    ['a report still being written', quoting, { text: 'Next I check the late cases.', later: [...Array(4).fill({ writing: half, status: 'in_progress' }), report] }, report],
+    ['a report that failed', quoting, { text: 'Next I check the late cases.', later: [{ writing: half, status: 'failed' }] }, /Muse had given no report, only: "Next I check the late cases\."/],
+    ['the first reply still being written, by the history', {}, { text: half, status: 'in_progress' }, /the reply was still being written/],
+    ['the first reply failed, by the history', {}, { text: half, status: 'failed' }, /after 10 s Muse had given no finished reply; the message was not sent again/],
+  ] as const) await one(name, async t => {
+    clock(t)
+    const { worker } = setup(t, 'says', { settleSeconds: 10, waitSeconds: 60 }, says as Parameters<typeof setup>[3])
+    const result = await worker.run(request(over))
+    if (typeof expected === 'string') return assert.deepEqual([result.status, result.text], ['succeeded', expected], result.reason)
+    assert.deepEqual([result.status, result.unavailable], ['failed', 'overloaded'], result.text)
+    assert.match(result.reason!, expected)
   })
 })
 

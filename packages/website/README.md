@@ -257,7 +257,8 @@ Memory, Task, earlier texts and evidence, followed by a request for Markdown tex
 It includes no working directory, command rules or structured-result instructions.
 The Worker sends it in a new conversation, in the way of the row's own section, and
 returns the website's answer as `text`, unchanged but for credential redaction and what
-that section names, such as citation markers written as addresses. It does not parse
+that section names, such as citation markers written as addresses. In a step that asks for a report, an answer
+with the [form of no report](#when-an-answer-is-no-answer) fails the Attempt. It does not parse
 the answer as a CLI's structured final result.
 
 The Worker records the sent prompt, the requested mode separately from the
@@ -295,7 +296,8 @@ A failed turn ends the Attempt, and why it failed says what happens to the step,
   time limit, a connection that failed or broke off (Node's `fetch failed` and `terminated`), a stream that ends before
   the turn completed, an error the website reports on the turn (a content filter included, since another provider may
   answer), a completed turn without text or, on Gemini, with nothing but one of the
-  [error sentences](#protocol-and-qualification) it is known to write, a refused fresh XSRF token, and the
+  [error sentences](#protocol-and-qualification) it is known to write, [no report](#when-an-answer-is-no-answer) where
+  one is asked for, a ChatGPT proof-of-work search without a result, a refused fresh XSRF token, and the
   [Muse](#muse) failures that say the service did not answer. The Worker does not repeat the turn; the controller may
   give the step to another Worker while this one rests. That is safe even when the website may have accepted the turn,
   since a website step only writes a text.
@@ -320,7 +322,8 @@ on `gemini.google.com`; AGX's `DEFAULT_PA_HOST` and SAPISIDHASH authorization
 belong to its other transport and are not sent by `chat_http_mode`. The prompt is
 one BG3 GraphQL HTTP subscription in a new temporary conversation (`isTemporaryChat`,
 set where the website's own client sets it); its streamed snapshots hold the answer
-and the `c_…` conversation ID.
+and the `c_…` conversation ID. A later snapshot replaces the text before it, unless it is only the beginning of that
+text; the one that ends the turn always does, when it has text. The turn must end with the phase `COMPLETED`.
 
 Gemini reports some faults as the text of its answer, such as "I seem to be encountering an error. Can I try something
 else for you?". The sentences known from AGX are in [`protocol.ts`](src/providers/gemini/protocol.ts) (`CANNED`). They are
@@ -338,20 +341,28 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
 3. The Worker computes the proof-of-work the web client computes — a SHA3-512
    search over a base64 config, as the official client does — and sends the turn
    to `POST /backend-api/f/conversation` with the requirements and proof tokens.
+   The search gives the Host's thread back after every thousand tries and stops when
+   the Attempt is cancelled or times out. One without a result after 500,000 tries
+   fails as `overloaded`, before the turn is sent.
 4. The streamed answer, its `conversation_id` and its `model_slug` (`auto`
    resolves to the website's default, `gpt-6` on 2026-12-20) are read from the
    event stream. The stream sends whole messages or deltas against the message
    it last added; only the text of an assistant message with text parts is the
-   answer, so what extends a thinking message is not. When the
+   answer, so what extends a thinking message is not. A delta names a field and
+   an operation (`replace` puts a new text in place of the old one); one that names
+   neither continues the field named last. When the
    website searched the web, the text marks each citation (`<Cite ref="…"/>`)
    and the message metadata holds the reference's address. The Worker writes
    each marker as its address in parentheses, without `utm_source`, and drops
    a marker whose address the stream did not give.
 
-The turn is complete when the stream ends with `[DONE]`. Without it, the last
-assistant message with text parts must be finished and no assistant message after
-it unfinished, whether the stream says so in the message or by a later patch. A
-stream that ends otherwise fails, even with partial text. An error in the stream
+The answer is the last assistant message with text parts. The turn is complete when that
+message and every assistant message after it are finished, whether the stream says so in the
+message or by a later patch. When the stream ends with `[DONE]`, a message that names no
+status counts as finished too; one whose status is another than `finished_successfully` does not. A
+stream that ends otherwise fails, even with partial text. In a step that
+[asks for a report](#when-an-answer-is-no-answer), a last message without a quotation line does not replace an
+earlier one that has one, unless that one named a status and was not finished. An error in the stream
 may be a sentence or an object; an object is read by its `message`, `code`, `type`,
 `detail` and `error`, for the kinds [every row](#one-attempt) has.
 A proof-of-work challenge without a seed or a hex difficulty fails
@@ -408,7 +419,8 @@ Storage; that path was not tried for this text.
    the session; the log records the result. Only the session this turn created is
    ever deleted.
 
-The stream must end with the status `FINISHED`. A WAF challenge
+The stream must end with the status `FINISHED`. The answer is the text of its `RESPONSE` fragments, with an empty
+line between two that have another fragment between them. A WAF challenge
 (`x-amzn-waf-action`) fails the Attempt without solving it, 401, 403 and the
 codes 40002 and 40003 report `signed-out`, and 429 reports `quota`. A code from 40000
 to 49999, such as 40301 for a proof-of-work, names the request as wrong, even under
@@ -451,7 +463,8 @@ answers, were run on a free Account on 2026-12-21. An agent model (an ID that
 contains `agent`) spends the Account's monthly credits and is refused. A free Account
 has a limit over five hours beside them ([seen live](../../docs/research/RES-0013-website-workers.md#live-runs-of-the-rows)). Kimi's
 Deep Research is a separate assistant, not a model, and this row does not call it. The answer is the text blocks of
-the reply, without the thinking blocks; each `<REF>…</REF>` citation is written
+the reply, without the thinking blocks, with an empty line between two that have
+another block between them; each `<REF>…</REF>` citation is written
 as the addresses of its search results in parentheses, or dropped when the
 stream gave none. The turn is complete when the message reports
 `MESSAGE_STATUS_COMPLETED`. After the turn
@@ -491,18 +504,23 @@ the model.
 Muse is an agent: its first reply may only announce the work ("Synthesizing the three
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
-the agent pushes of its own (one that names itself as the message it answers). In a step that asks for no
+the agent pushes of its own (one that names itself as the message it answers). Only a reply with the status `completed`
+is finished. One whose status is a word for a failure, such as `failed` or `cancelled` (`FAILED` in
+[`index.ts`](src/providers/muse/index.ts)), is no reply; one with no status or any other word is still being written. The failure
+words are a guess, not read from muse.ai. That holds for the reply `send` returned too, once the side chat shows it: when no
+finished reply is left, the Attempt fails as `overloaded`. In a step that asks for no
 report, a last reply with the [form of no report](#when-an-answer-is-no-answer), such as "Tell me if you want
 more detail.", does not replace a longer answer: when an earlier finished reply has more than 300 characters, the
 last such one is the answer. A reply still
 being written when that wait ends fails the Attempt as `overloaded`, and the reason gives the time waited since the send. An assistant event without
 text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
 
+The quiet and the wait are measured on a clock that a change of the machine's time does not move.
 Each new event of the side chat restarts the quiet; more text in a reply still being written, and its
 end, do not. So a reply written for longer than `settleSeconds` is taken at the first read after its end.
 
-In a step that [asks for a report](#when-an-answer-is-no-answer) the answer is the last finished reply that is a report, so a
-closing message after it ("That is the full report.") does not replace it. While every reply is
+In a step that [asks for a report](#when-an-answer-is-no-answer) the answer is the last finished reply with a quotation line, else the
+last that is a report, so a closing message after it ("That is the full report, see https://…") does not replace it. While every reply is
 [no report](#when-an-answer-is-no-answer), the side chat is read on until a report comes, the side
 chat has been quiet for 5 minutes with no reply still being written, or the wait for
 the answer ends, whichever is first. Without a report the Attempt fails as `overloaded`, and the reason gives the time
@@ -582,20 +600,22 @@ no quotation line (`>`) and no `http://` or `https://` address. Of the 1716 succ
 on the operator's Host, read on 2026-12-22, 47 had that form (12 of 375 from Gemini, 35 of 758 from Muse) and
 none was a report: the longest had 212 characters, and the next shortest text without a quotation and
 an address had 1798. A report that found or could open nothing is told the same way, so one of that
-form is handed on too. The form is judged in two places:
+form is handed on too. The form is judged in three places:
 
 - **Gemini**, in every step: the answer holds the address of a card with a button
   (`http://googleusercontent.com/action_card_content/<number>`), and what is left without that
   address has the form. The reason says only that the answer was a card with a button and a short text.
 - **Muse**, in a step that asks for a report: every finished reply has the form when the
-  [wait for a report](#muse) ends. A step asks for a report when its Workflow instructions
-  ask for `Source:` addresses and it reads no earlier text, such as `report` of `research` and the first
-  step of `attest`, or when it reads earlier texts and its instructions tell it to keep passages "by its
-  label", as `synthesis` of `research` does. Any other step (a check of a report, a sort, a brainstorm and
-  its synthesis) may be answered in a line, so its reply is taken as it is.
+  [wait for a report](#muse) ends.
+- **Every row**, in a step that asks for a report: the answer of the completed turn has the form.
+
+A step asks for a report when its Workflow instructions
+ask for `Source:` addresses and it reads no earlier text, such as `report` of `research` and the first
+step of `attest`, or when it reads earlier texts and its instructions tell it to keep passages "by its
+label", as `synthesis` of `research` does. Any other step (a check of a report, a sort, a brainstorm and
+its synthesis) may be answered in a line, so its reply is taken as it is.
 
 An announcement that holds a source's address is taken as an answer.
-The other rows do not judge the form.
 
 ## Known limits
 
@@ -645,7 +665,8 @@ node --test packages/host/tests/boot.test.ts
 stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
 command, with fixed protocol inputs, without contacting
 any website. [`contract.test.ts`](tests/contract.test.ts) runs all five rows under the cases every Worker
-passes, and mounts each from its module and looks for a Worker of each Account.
+passes, mounts each from its module and looks for a Worker of each Account, and gives the four that use `fetch` a short text
+where a report is asked for.
 Together they cover config
 rejection, Account registration, text-only requests, streamed readback and
 reported model, send-once, unavailable classes, redaction, cancellation and the

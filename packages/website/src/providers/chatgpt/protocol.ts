@@ -12,7 +12,8 @@
  * base64 config, never its contents.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { outOfQuota, signedOut, type WebsiteError } from '../../errors.ts'
+import { hasQuotation } from '../../answer.ts'
+import { noAnswer, outOfQuota, signedOut, type WebsiteError } from '../../errors.ts'
 
 /** The opaque preimage for the proof-of-work. The two mutated slots are index 3 and 9. */
 export function proofConfig(userAgent: string): (string | number)[] {
@@ -23,28 +24,36 @@ export function proofConfig(userAgent: string): (string | number)[] {
   ]
 }
 
+/** Tries made between two turns of the event loop: a few milliseconds of hashing. */
+const BATCH = 1_000
+
 /**
  * Search for a base64(JSON config) whose SHA3-512, prefixed by the seed, has a hex
- * prefix at most `difficulty`. Returns the base64 string, or throws after 500,000 tries.
+ * prefix at most `difficulty`. Returns the base64 string, or rejects after 500,000 tries.
+ * The search gives the thread back to the Host after every batch, and rejects once the signal is aborted.
  * The hex-prefix comparison is the form a live turn accepted on 2026-12-20 (see the
  * package README).
  */
-function solveProof(seed: string, difficulty: string, config: (string | number)[]): string {
+async function solveProof(seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> {
   for (let i = 0; i < 500_000; i++) {
+    if (i % BATCH === 0) {
+      await new Promise(resolve => setImmediate(resolve))
+      signal.throwIfAborted()
+    }
     config[3] = i
     config[9] = i >> 1
     const encoded = Buffer.from(JSON.stringify(config)).toString('base64')
     const hash = createHash('sha3-512').update(seed + encoded).digest('hex')
     if (hash.slice(0, difficulty.length) <= difficulty) return encoded
   }
-  throw new Error('could not compute the proof-of-work within the bound')
+  throw noAnswer('the proof-of-work was not found within 500,000 tries; the turn was not sent')
 }
 
 /** The token sent with the chat-requirements request, as the web client sends it. */
-export const requirementsToken = (config: (string | number)[]): string => 'gAAAAAC' + solveProof(String(Math.random()), '0fffff', config)
+export const requirementsToken = async (config: (string | number)[], signal: AbortSignal): Promise<string> => 'gAAAAAC' + await solveProof(String(Math.random()), '0fffff', config, signal)
 
 /** The proof-of-work answer token for a turn's seed and difficulty. */
-export const answerToken = (seed: string, difficulty: string, config: (string | number)[]): string => 'gAAAAAB' + solveProof(seed, difficulty, config)
+export const answerToken = async (seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> => 'gAAAAAB' + await solveProof(seed, difficulty, config, signal)
 
 export interface ChatAnswer {
   text: string
@@ -54,6 +63,15 @@ export interface ChatAnswer {
   finished: boolean
   /** Whether the last text, and each assistant message after it and before the current one, is finished. */
   earlierFinished: boolean
+  /** The status of the message the stream is extending, empty when it named none. */
+  status: string
+  /** Whether the last text, or an assistant message after it and before the current one, named a status and is not finished. */
+  earlierCut: boolean
+  /** The last earlier text with a quotation line whose message was not cut. */
+  quoting: string
+  /** The path and the operation the stream named last, which a string without them continues. */
+  path: string
+  op: string
   /** The ID of the last assistant message the stream sent whole. */
   messageId: unknown
   errors: string[]
@@ -65,7 +83,7 @@ export interface ChatAnswer {
   sources: Record<string, string>
 }
 export function emptyChatAnswer(): ChatAnswer {
-  return { text: '', model: '', conversationId: '', finished: false, earlierFinished: false, messageId: undefined, errors: [], role: '', hasText: false, sources: {} }
+  return { text: '', model: '', conversationId: '', finished: false, earlierFinished: false, status: '', earlierCut: false, quoting: '', path: '', op: '', messageId: undefined, errors: [], role: '', hasText: false, sources: {} }
 }
 
 /** Collect every `{ ref_id, url }` pair a frame holds, wherever the website nests it. */
@@ -101,9 +119,13 @@ export function isComplete(answer: ChatAnswer): boolean {
   return answer.earlierFinished && answer.finished
 }
 
+/** Whether the last text or an assistant message after it says that it is not finished, which `[DONE]` does not mend. */
+export function isCut(answer: ChatAnswer): boolean {
+  return answer.earlierCut || (answer.status !== '' && !answer.finished)
+}
+
 /** Whether a patch operation marks the current message as finished. */
-function finishes(operation: unknown): boolean {
-  const { p, v } = (operation ?? {}) as Record<string, unknown>
+function finishes({ p, v }: Record<string, unknown>): boolean {
   return (p === '/message/status' && v === 'finished_successfully')
     || (p === '/message/metadata' && (v as Record<string, unknown> | null | undefined)?.is_complete === true)
 }
@@ -116,10 +138,13 @@ function errorText(error: unknown, depth = 0): string {
   return [message, code, type, detail, inner].filter(value => value !== undefined && value !== null).map(value => errorText(value, depth + 1)).join('. ')
 }
 
+/** The path of an answer's text. */
+const TEXT = '/message/content/parts/0'
+
 /**
  * Fold one parsed event frame into the answer. The stream delivers either whole
- * assistant messages or deltas against the last of them: a string appended to the first content part, or an
- * array of JSON-patch operations against it.
+ * assistant messages or deltas against the last of them: a value for the field at a path, or an array of
+ * JSON-patch operations. A value without a path continues the field named last; after a message, its text.
  */
 function fold(frame: unknown, answer: ChatAnswer): void {
   if (typeof frame !== 'object' || frame === null) return
@@ -139,34 +164,34 @@ function fold(frame: unknown, answer: ChatAnswer): void {
       const again = message.id !== undefined && message.id === answer.messageId
       answer.messageId = message.id
       if (answer.hasText) {
+        if (!again && hasQuotation(answer.text) && !isCut(answer)) answer.quoting = answer.text
         answer.text = (parts as unknown[]).filter(p => typeof p === 'string').join('')
         const slug = metadata?.model_slug
         if (typeof slug === 'string' && slug) answer.model = slug
         answer.earlierFinished = true
+        answer.earlierCut = false
       } else if (!again) {
         answer.earlierFinished &&= answer.finished
+        answer.earlierCut = isCut(answer)
       }
+      answer.status = typeof message.status === 'string' ? message.status : ''
       answer.finished = message.status === 'finished_successfully' || metadata?.is_complete === true
     }
   }
-  const path = f.p
-  const op = f.o
-  const value = f.v
+  // A path without an operation appends, as the stream's strings do.
+  if (message) [answer.path, answer.op] = [TEXT, 'append']
+  else if (typeof f.p === 'string') [answer.path, answer.op] = [f.p, typeof f.o === 'string' ? f.o : 'append']
+  else if (typeof f.o === 'string') answer.op = f.o
   collectSources(f, answer.sources)
   if (f.error) answer.errors.push(errorText(f.error))
   if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
   if (answer.role !== 'assistant') return
-  for (const entry of Array.isArray(value) ? value : [f]) {
-    if (finishes(entry)) answer.finished = true
-  }
-  if (!answer.hasText) return
-  if ((path === '/message/content/parts/0' || (path === '' && op === 'append') || (path === undefined && typeof value === 'string')) && typeof value === 'string') {
-    answer.text += value
-  }
-  if (Array.isArray(value)) for (const entry of value) {
-    if (typeof entry === 'object' && entry && (entry as Record<string, unknown>).p === '/message/content/parts/0' && typeof (entry as Record<string, unknown>).v === 'string') {
-      answer.text += (entry as Record<string, unknown>).v as string
-    }
+  for (const operation of Array.isArray(f.v) ? f.v : [{ p: answer.path || TEXT, o: answer.op, v: f.v }]) {
+    if (typeof operation !== 'object' || operation === null) continue
+    const { p, o, v } = operation as Record<string, unknown>
+    if (p === '/message/status' && typeof v === 'string') answer.status = v
+    if (finishes({ p, v })) answer.finished = true
+    if (answer.hasText && p === TEXT && typeof v === 'string' && o !== 'patch') answer.text = o === 'replace' ? v : answer.text + v
   }
 }
 

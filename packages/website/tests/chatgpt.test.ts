@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
+import { answerToken, proofConfig } from '../src/providers/chatgpt/protocol.ts'
 
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
 const COOKIE = 'oai-did=device-0123456789abc; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
@@ -38,6 +39,10 @@ function validProof(header: string | undefined, prefix: string, seed: string, di
 
 const assistant = (parts: string[], extra: Record<string, unknown> = {}) =>
   ({ message: { author: { role: 'assistant' }, content: { content_type: 'text', parts }, metadata: { model_slug: 'gpt-6' }, ...extra }, conversation_id: 'c_test' })
+const finished = { status: 'finished_successfully' }
+const writing = { status: 'in_progress' }
+/** The turn's stream; a string is sent as it is, such as [DONE]. */
+const frames = (...sent: unknown[]) => (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(sent.map(frame => `data: ${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n\n`).join('')) }
 // The delta encoding: a message is added, then strings and patches extend it; [DONE] ends the turn.
 const add = (role: string) => ({ p: '', o: 'add', v: { message: { author: { role }, content: { content_type: 'text', parts: [''] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } })
 const defaultStream = (res: ServerResponse) => {
@@ -178,8 +183,6 @@ test('a text step answers the website prompt, returns the streamed answer, repor
 
 test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
-  const finished = { status: 'finished_successfully' }
-  const frames = (...sent: unknown[]) => (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(sent.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('')) }
   const cut = /ended before the turn completed/
   // A message without text parts; by default it says nothing of its end.
   const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({ message: { author: { role: 'assistant' }, content: { content_type }, ...extra } })
@@ -197,6 +200,10 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep']), textless('reasoning_recap', finished)) }, 'overloaded', cut],
     [{ turn: frames(assistant(['Let me search.'], finished), textless('reasoning_recap')) }, 'overloaded', cut],
     [{ turn: frames(assistant(['Let me search.'], finished), textless('thoughts'), textless('reasoning_recap', finished)) }, 'overloaded', cut],
+    // [DONE] does not finish a message that says it is not.
+    [{ turn: frames(assistant(['Half of the rep'], writing), '[DONE]') }, 'overloaded', cut],
+    [{ turn: frames(add('assistant'), { v: 'Half of the rep' }, { p: '/message/status', o: 'replace', v: 'finished_partial_completion' }, '[DONE]') }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Half of the rep'], writing), textless('reasoning_recap', finished), '[DONE]') }, 'overloaded', cut],
   ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
@@ -227,6 +234,12 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     [textless('thoughts'), { v: 'Let me think.' }, add('assistant'), { v: 'The reply' }, finish],
     // A message sent again under its ID is the same message.
     [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
+    // A message that names no status is ended by [DONE], whatever was left open before it.
+    [textless('thoughts', writing), textless('reasoning_recap'), assistant(['The reply']), '[DONE]'],
+    // A string without a path continues the field named last, by the operation named last.
+    [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'A draft' }, { p: '/message/content/parts/0', o: 'replace', v: 'The ' }, { p: '/message/content/parts/0', o: 'append', v: 're' }, { v: 'ply' }, finish],
+    [add('assistant'), { v: 'A draft' }, { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'replace', v: 'The reply' }] }, finish],
+    [add('assistant'), { v: 'The reply' }, { p: '/message/metadata/title', o: 'append', v: 'Release' }, { v: ' notes' }, finish],
   ]) {
     const { worker } = await setup(t, { turn: frames(...sent) })
     const result = await worker.run(request())
@@ -238,6 +251,43 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   assert.equal(result.status, 'failed')
   assert.match(result.reason!, /proof-of-work/)
   assert.equal(unseeded.posts(), 0)
+})
+
+test('where a report is asked for, a closing line does not replace a finished message with a quotation line', { timeout: 300_000 }, async t => {
+  const report = 'The limit is 20.\n\n> at most 20 events'
+  const closing = 'That is the full report, see https://example.org/limits.'
+  const asked = { stepInstructions: 'Give each quotation with its Source: address.', inputs: [] }
+  for (const [over, first, expected] of [
+    [asked, assistant([report], finished), report],
+    [asked, assistant([report]), report],
+    [asked, assistant([report], writing), closing],
+    [{}, assistant([report], finished), closing],
+  ] as const) {
+    const { worker } = await setup(t, { turn: frames(first, assistant([closing], finished), '[DONE]') })
+    const result = await worker.run(request(over as Partial<WorkerRequest>))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, expected, JSON.stringify([over, first]))
+  }
+})
+
+test('a proof-of-work search leaves the thread to other work, ends when the turn is stopped, and one without a result lets another Worker take the step', { timeout: 300_000 }, async t => {
+  // No hash begins with this many zeros, so a search ends only when it has made all its tries or is stopped.
+  const hopeless = '0'.repeat(32)
+  const stop = new AbortController()
+  let turns = 0
+  const next = () => { if (++turns === 5) stop.abort(); if (turns < 1_000 && !over) setImmediate(next) }
+  let over = false
+  setImmediate(next)
+  try {
+    await assert.rejects(async () => answerToken(SEED, hopeless, proofConfig(UA), stop.signal), { name: 'AbortError' })
+  } finally { over = true }
+  assert.ok(turns <= 7, `the search ended ${turns - 5} turns after the stop`)
+  const { worker, posts } = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, seed: SEED, difficulty: hopeless } })) } })
+  const result = await worker.run(request())
+  assert.equal(result.status, 'failed')
+  assert.match(result.reason!, /proof-of-work .*the turn was not sent/)
+  assert.equal(result.unavailable, 'overloaded')
+  assert.equal(posts(), 0)
 })
 
 test('the Account says which email its session belongs to, without a turn', { timeout: 300_000 }, async t => {
