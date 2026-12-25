@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, test, type TestContext } from 'node:test'
+import { after, describe, test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
@@ -36,10 +36,17 @@ function git(cwd: string, ...args: string[]): string {
 }
 const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
 
+/**
+ * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
+ * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
+ */
+const dirs: string[] = []
+after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
 /** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
-function site(t: TestContext, accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
+function site(accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  dirs.push(dir)
   const home = join(dir, 'home')
   const repo = join(dir, 'repo')
   mkdirSync(home)
@@ -134,7 +141,7 @@ const subtracts = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b
 // Not indented, so that the texts of several lines in it stay as they are.
 describe('Works on a real Host', { concurrency: 4 }, () => {
 test('a client submits a Task through MCP: a Worker changes a worktree, the Check passes on the exact candidate, and a new client reopens the Work by its ID', { timeout: 300_000 }, async (t) => {
-  const { home, repo } = site(t)
+  const { home, repo } = site()
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
   const hostProcess = await serve(t, home)
@@ -194,7 +201,7 @@ test('a client submits a Task through MCP: a Worker changes a worktree, the Chec
 })
 
 test('a Work whose Account is out of quota goes on with the next Account, each signed in with its own token, and the next Work starts where there is quota', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t, [
+  const { dir, home, repo } = site([
     { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', models: { economy: 'haiku' } },
   ])
@@ -255,7 +262,7 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
 })
 
 test('a candidate that fails the Check is not integrated: the Work fails and no branch is made', { timeout: 300_000 }, async (t) => {
-  const { home, repo } = site(t)
+  const { home, repo } = site()
   await serve(t, home)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', subtracts) })
   const view = await finished(home, receipt.work)
@@ -269,7 +276,7 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
 })
 
 test('a Host killed under a running Attempt settles it, replaces its Account in the same Work and publishes once', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t, [
+  const { dir, home, repo } = site([
     { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' },
   ], 3, true)
@@ -324,7 +331,7 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
 })
 
 test('a command of an Attempt and of a Check that kills by name reaches no process of another Attempt, of a running Check or of the Host, and the next Host ends what a killed one left of them and removes the scratch directory of the Check', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 3)
+  const { dir, home, repo } = site([1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 3)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: stand-in\n  TOKEN_2: another\n', { mode: 0o600 })
   // No other process of the machine has it: the title of the Host, and an argument of the two processes started below.
   const name = `system-named-${process.pid}-${Date.now()}`
@@ -404,7 +411,7 @@ test('a pass on another machine is the Verdict of a Work; a Check that fails or 
   const there = (run: string) => `case $SYSTEM_ATTEMPT in *.*) ;; *) ${run};; esac; echo fine`
   const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600', 'failing there': there('seq 9999; echo broken; echo because >&2; exit 128'), 'late there': there('echo begun; sleep 600') }
   const outcomes = async (named: boolean) => {
-    const { dir, home, repo } = site(t)
+    const { dir, home, repo } = site()
     checkWith(home, 'sh check.sh', 15)
     const other = named ? elsewhere(dir, home, 5) : undefined
     await serve(t, home)
@@ -452,7 +459,7 @@ test('a pass on another machine is the Verdict of a Work; a Check that fails or 
 })
 
 test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site()
   // No answer until three Checks have asked: one place here and three there.
   const other = elsewhere(dir, home, 3, { hello: { gather: 3 } })
   const [running, overlapped] = [join(dir, 'running'), join(dir, 'overlapped')]
@@ -491,7 +498,7 @@ async function bootsWithoutServing(home: string): Promise<void> {
 }
 
 test('a Check cut by a stop of the Host runs again at the next start that serves, and a boot that does not serve leaves its record as it is', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site()
   const [began, go] = [join(dir, 'began'), join(dir, 'go')]
   checkWith(home, `: > '${began}'; while [ ! -e '${go}' ]; do sleep 0.1; done`)
   const first = await serve(t, home)
@@ -509,7 +516,7 @@ test('a Check cut by a stop of the Host runs again at the next start that serves
 })
 
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site()
   // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
   const pid = join(dir, 'pid')
   const asked = join(dir, 'asked')
@@ -556,7 +563,7 @@ exec '${realGit}' "$@"
 
 test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed, leaves nothing behind and names what it cannot remove', { timeout: 300_000 }, async (t) => {
   const account = (n: number) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })
-  const { dir, home, repo } = site(t, [account(2), account(3)])
+  const { dir, home, repo } = site([account(2), account(3)])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_2: stand-in\n', { mode: 0o600 })
   mkdirSync(join(home, 'accounts', 'claude-code', '2'), { recursive: true })
   writeFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'kept')
@@ -643,7 +650,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 })
 
 test('a scratch Host adds the installed home to what its Workers may not read, for Codex with its sandbox on', async (t) => {
-  const { home } = site(t)
+  const { home } = site()
   const denyRead = ['/srv/private']
   const given = async (codex: object) => {
     const rows = [
@@ -679,7 +686,7 @@ function asksForm(prompt: string) {
 }
 
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
-  const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
+  const { home, dir } = site([{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // A second Account, so the research pool has the two it needs.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
@@ -838,7 +845,7 @@ test('brainstorm and research Works store their final texts and supply the earli
 })
 
 test('investigate reads the pinned repository and Project Memory, returns text and keeps no change', { timeout: 300_000 }, async t => {
-  const { home, repo, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['investigate.report'] }], 1, true)
+  const { home, repo, dir } = site([{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['investigate.report'] }], 1, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   writeFileSync(join(repo, 'answer.txt'), 'Evidence only at the pinned commit.\n')
   git(repo, 'add', '--all')
@@ -880,7 +887,7 @@ test('investigate reads the pinned repository and Project Memory, returns text a
 })
 
 test('engineering judges a running system by the limits of a case at the pinned commit, whatever its report claims', { timeout: 300_000 }, async t => {
-  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
+  const { home, repo } = site([{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   const limit = (id: string) => ({ id, statement: `the ${id} time is short`, unit: 's', max: 10 })
   mkdirSync(join(repo, 'cases'))
@@ -934,7 +941,7 @@ ${claim}`)
 })
 
 test('an engineering command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed', { timeout: 300_000 }, async t => {
-  const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
+  const { dir, home, repo } = site([{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   mkdirSync(join(repo, 'cases'))
   const steps = ['faults', 'measure'] as const
@@ -988,7 +995,7 @@ test('an engineering command that a kill or a stop of the Host cut off runs agai
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
-  const { home, repo } = site(t)
+  const { home, repo } = site()
   await serve(t, home)
   for (const [report, expected, mode = 'write'] of [
     [[{ id: 'unknown', status: 'met', evidence: 'test.ts:1' }], /invalid structured final result.*unknown.*sum-adds/],
@@ -1024,7 +1031,7 @@ async function publication(home: string, work: string) {
 }
 
 test('the Host publishes from Task and evidence after ending, exposes CLI and MCP, repairs once and recovers between push and opening', { timeout: 300_000 }, async t => {
-  const { home, repo } = site(t, [], 1, true)
+  const { home, repo } = site([], 1, true)
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'PRIVATE MEMORY NEVER PUBLISHED')
   const child = await serve(t, home)
@@ -1079,7 +1086,7 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
 })
 
 test('a review by another Account reads the pull request of a Work at its head and stands in the one comment of the Host', { timeout: 300_000 }, async t => {
-  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'], models: { standard: 'reader-model' } }], 1, true)
+  const { home, repo } = site([{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'], models: { standard: 'reader-model' } }], 1, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in\n', { mode: 0o600 })
   await serve(t, home)
   const written = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum for review.', adds) })
@@ -1106,7 +1113,7 @@ test('a review by another Account reads the pull request of a Work at its head a
 })
 
 test('status tells in one answer, alike through both routes, what runs and waits, what failed and why, the pull requests and what the notes say was asked; without the git host the rest stands', { timeout: 300_000 }, async t => {
-  const { dir, home, repo } = site(t, [], 2, true)
+  const { dir, home, repo } = site([], 2, true)
   for (const project of ['repo', 'other']) mkdirSync(join(home, 'projects', project), { recursive: true })
   // A shell comment in a fenced block looks like a heading; so does the heading asked for, in a template.
   const fenced = '- Run this?\n  ```sh\n# build it\n  ```\n~~~~md\n## Next step\n~~~\n## Asked of the operator\n~~~~\n'
@@ -1192,7 +1199,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
 })
 
 test('a Coordinator adds, changes, moves and removes items of the work list through both routes and status shows it at once; calls at once and an edit by hand lose nothing, and what does not fit is refused with the file unchanged', { timeout: 300_000 }, async t => {
-  const { dir, home } = site(t, [], 1, true)
+  const { dir, home } = site([], 1, true)
   const notes = join(home, 'projects', 'repo')
   const file = join(notes, 'TODO.yml')
   mkdirSync(notes, { recursive: true })
@@ -1299,7 +1306,7 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
 
 test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses the next call once the name is taken out', { timeout: 300_000 }, async t => {
   const machine = 'laptop-7q'
-  const { dir, home, repo } = site(t, [], 1, true)
+  const { dir, home, repo } = site([], 1, true)
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: sum, title: Have a sum, when: now }\n')
   const path = join(home, 'cordis.patch.yml')
@@ -1396,7 +1403,7 @@ test('a machine the settings name submits Works for items of the work list throu
 test('a machine is refused the Workflow whose commands run outside every sandbox, which the Host admits on its own machine, and is admitted with every other bundled one', { timeout: 300_000 }, async t => {
   const machine = 'laptop-7q'
   const capabilities = [...new Set(Object.values(workflows).flatMap(({ steps }) => steps.flatMap((step) => (step.kind === 'pool' ? step.steps : step.kind === 'worker' ? [step] : []))).filter((step) => step.instructions !== undefined).map((step) => step.capability))]
-  const { home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities })), 2, true)
+  const { home, repo } = site([1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities })), 2, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: each, title: Each Workflow, when: now }\n')
@@ -1427,7 +1434,7 @@ test('a machine is refused the Workflow whose commands run outside every sandbox
 })
 
 test('an Account whose last Attempts were signed out stays named for the operator when its state has expired, until an Attempt succeeds', { timeout: 300_000 }, async t => {
-  const { home, repo } = site(t)
+  const { home, repo } = site()
   const run = async (words: string, plan: object) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, plan) })).work)
   const seen = async () => {
     const { accounts, operator } = await call(socketPath(home), 'status', {})
@@ -1456,7 +1463,7 @@ test('an Account whose last Attempts were signed out stays named for the operato
 })
 
 test('settings apply Schedule cadence live without restarting the Host or its Work', { timeout: 300_000, skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask' }, async t => {
-  const { home, repo } = site(t)
+  const { home, repo } = site()
   mkdirSync(join(home, 'bin'))
   writeFileSync(join(home, 'bin', 'systemd-analyze'), `#!${process.execPath}
 if (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)
@@ -1521,7 +1528,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
 })
 
 test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit, a work row that the restart would refuse and none that a start would not load, and stops on SIGTERM', { timeout: 300_000 }, async t => {
-  const { home } = site(t)
+  const { home } = site()
   const path = join(home, 'cordis.patch.yml')
   const patches = JSON.parse(readFileSync(path, 'utf8'))
   const inGroup = (id: string, config?: object) => ({ id, name: '@system/website/kimi', ...(config && { config }) })
@@ -1580,7 +1587,7 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
 })
 
 test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', { timeout: 300_000, skip: process.platform === 'darwin' && 'macOS refuses the sandbox' }, async t => {
-  const { home } = site(t)
+  const { home } = site()
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
   const example = /^## Turn the sandbox on or off\n[^]*?```yaml\n([^]*?)```/m.exec(guide)![1]!.replace(/^ {3}/gm, '')
   const line = 'sandbox: &sandbox true'
@@ -1625,7 +1632,7 @@ function attachment(text: string): string {
 }
 
 test('a backup taken while the Host serves and admits a Work holds no login, leaves the home as it was, and a Host opens the restored copy', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site()
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n', { mode: 0o600 })
   mkdirSync(join(home, 'accounts', 'codex'), { recursive: true })
   mkdirSync(join(dir, 'linked-account'))
@@ -1914,7 +1921,7 @@ function withLaterFields(value: unknown, names = false): unknown {
 }
 
 test('a Host opens the store of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, and the Work it left running goes on', { timeout: 300_000 }, async (t) => {
-  const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }], 1, true)
+  const { home } = site([{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }], 1, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // Made by `make.ts` beside it, which also wrote down what the release answers on it.
   const store = resolve(import.meta.dirname, 'fixtures', 'previous-release')
@@ -1962,7 +1969,7 @@ test('a Host opens the store of the previous release: its Works, Attempts, Verdi
 })
 
 test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination and a destination that is not closed to others, keeps the newest n, and removes only what it made and can', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site()
   const host = await serve(t, home)
   const view = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })).work)
   const { text } = await call(socketPath(home), 'artifact.read', { artifact: view.task })
@@ -2122,7 +2129,7 @@ syncBuiltinESMExports()`)}`, launcher, 'backup', '--to', to, '--keep', String(ke
 test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers', { timeout: 300_000 }, async t => {
   const one = { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' }
   const two = { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }
-  const { dir, home, repo } = site(t, [one], 3)
+  const { dir, home, repo } = site([one], 3)
   const path = join(home, 'cordis.patch.yml')
   const boot = JSON.parse(readFileSync(path, 'utf8'))
   const save = (accounts: object[], ...others: object[]) => writeFileSync(path, JSON.stringify([boot[0], { id: 'claude-code', config: { ...boot[1].config, accounts } }, ...others]))
@@ -2241,7 +2248,7 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
 })
 
 test('work wait follows a running Work through repeated calls, returns only its outcome, and keeps exit statuses', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site()
   await serve(t, home)
   const until = join(dir, 'finish')
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Wait for sum.', { ...adds, until }) })
@@ -2311,7 +2318,7 @@ test('work wait follows a running Work through repeated calls, returns only its 
 })
 
 test('a waiting caller does not hold Host stop', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site()
   const child = await serve(t, home)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Hold sum.', { ...adds, until: join(dir, 'finish') }) })
   const socket = socketConnect(socketPath(home))
