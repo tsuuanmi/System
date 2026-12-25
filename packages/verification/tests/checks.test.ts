@@ -215,7 +215,9 @@ test('settling one Attempt is not done while its processes stay, then ends its C
   unheard.mock.restore()
   assert.equal(settled, false)
   assert.deepEqual([scratches().length, running(nap(9))], [2, 1])
-  assert.equal(await checker.settle!(ending), true)
+  // With the repository, as the Work Controller asks: settlement can end the run's `git worktree remove`, and then
+  // only the settlement itself is left to remove the registration.
+  assert.equal(await checker.settle!(ending, repository), true)
   assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [[`system-check-${other}`], 0, 1])
   await ended
   // Git names a checkout by its real path, and /var is a symlink on macOS.
