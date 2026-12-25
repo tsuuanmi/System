@@ -30,7 +30,6 @@ interface Turns {
   calendarError?: { at: number; reason: string }
 }
 interface Serving { since?: number; turns: Map<string, Turns> }
-const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export interface ScheduleService {
   start(): void

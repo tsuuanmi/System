@@ -112,7 +112,8 @@ async function site(t: TestContext, settings = SETTINGS) {
 const chosen = (more: object = {}) => ({ do: 'ask', project: 'shop', schedule: 'weekly', ...BRIEF, ...more })
 const fresh = (more: object = {}, added: object = {}) => ({ do: 'ask', project: 'shop', added: { name: 'retries', at: '*-*-* 0/3:00:00', ...added }, ...BRIEF, ...more })
 const TASK = { ...BRIEF, constraints: ['At most 700 words.', 'Cite what you opened.'] }
-const SAME_TITLE = 'title: another Question of this Project, active or resting, has this title: choose another title'
+const sameTitle = (schedule: string) => `title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`
+const SAME_TITLE = sameTitle('weekly')
 
 test('a Question added on the page, in a chosen Schedule and in a new one, is admitted by a real Host', { timeout: 180_000, ...linux }, async (t) => {
   const at = home(t, '')
@@ -254,7 +255,7 @@ test('an added Question is a new file after the others, that holds the brief and
   // Also of a new Schedule whose directory holds it, with a round that the page's own list refuses.
   mkdirSync(dir('retries'), { recursive: true })
   writeFileSync(join(dir('retries'), 'older.yml'), `${admitted('Held')}round: 3\n`)
-  assert.equal((await press(fresh({ title: 'Held' }))).body.refused, SAME_TITLE)
+  assert.equal((await press(fresh({ title: 'Held' }))).body.refused, sameTitle('retries'))
   assert.deepEqual(readdirSync(dir('retries')), ['older.yml'])
   assert.equal(settingsText(), SETTINGS)
 
@@ -292,10 +293,32 @@ test('a title that another Question of the Project has, active or resting, is re
       const answer = await press(body)
       const what = `${title} beside ${project}/${schedule}/${file}`
       got![what] = [answer.status, answer.body.refused, isDeepStrictEqual(tree(home), before)]
-      wanted![what] = taken ? [422, SAME_TITLE, true] : [200, undefined, false]
+      wanted![what] = taken ? [422, sameTitle(schedule), true] : [200, undefined, false]
     }
   }
   assert.deepEqual(got, wanted)
+})
+
+test('a directory of another Schedule that the page may not open holds up no press, and what it may open there counts', { skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory') }, async (t) => {
+  const { dir, put, press } = await site(t)
+  put('stays.yml')
+  put('x.yml', admitted('held'), 'sorting')
+  put('retired/x.yml', admitted('rests there'), 'sorting')
+  const got: Record<string, unknown> = {}
+  // Closed, one that gives its names and nothing in it, and one whose resting Questions are closed.
+  for (const [what, closed, mode] of [['closed', dir('sorting'), 0o000], ['names only', dir('sorting'), 0o400], ['retired closed', join(dir('sorting'), 'retired'), 0o000]] as const) {
+    put('rests.yml', admitted(`rests, ${what}`))
+    put('retired/wakes.yml', admitted(`wakes, ${what}`))
+    chmodSync(closed, mode)
+    try {
+      for (const body of [chosen({ title: `new, ${what}` }), { do: 'rest', name: 'weekly', file: 'rests.yml' }, { do: 'wake', name: 'weekly', file: 'wakes.yml' }]) got[`${what}: ${body.do}`] = (await press(body)).body.refused
+      if (what === 'retired closed') assert.equal((await press(chosen({ title: 'held' }))).body.refused, sameTitle('sorting'))
+    } finally {
+      chmodSync(closed, 0o700)
+      for (const file of ['wakes.yml', 'retired/rests.yml']) rmSync(join(dir(), file), { force: true })
+    }
+  }
+  assert.deepEqual(got, Object.fromEntries(Object.keys(got).map((press) => [press, undefined])))
 })
 
 test('where the files are numbered the new one gets the number after the highest, also past the width', linux, async (t) => {
@@ -451,6 +474,11 @@ test('a Question rests and wakes, and the last one of a Schedule does not rest',
   for (const verb of ['rest', 'wake']) assert.match((await move(verb, 'a.yml')).body.refused, /there is a file of this name/)
   assert.equal(readFileSync(join(dir(), 'a.yml'), 'utf8'), admitted('a.yml'))
   assert.equal(readFileSync(join(dir(), 'retired', 'a.yml'), 'utf8'), 'title: an older one\n')
+  // A resting one does not wake beside an active one of its title.
+  put('retired/c.yml', admitted('a.yml'))
+  const before = tree(home)
+  assert.deepEqual((await move('wake', 'c.yml')).body, { refused: SAME_TITLE })
+  assert.deepEqual(tree(home), before)
   // A link stays where it is: a relative one would point elsewhere from retired/.
   symlinkSync('a.yml', join(dir(), 'link.yml'))
   assert.match((await move('rest', 'link.yml')).body.refused, /is a link/)

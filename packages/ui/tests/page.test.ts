@@ -1743,11 +1743,11 @@ test('the dialog knows each `missing:` line that the source of the gate can prin
     const found = isIdentifier(node) ? declared(node.text) : undefined
     return found && isVariableDeclaration(found) && found.initializer ? texts(found.initializer) : ['7']
   }
-  const calls = (form: RegExp) => all.filter(isCallExpression).filter((node) => form.test(node.expression.getText())).map((node) => node.arguments[0]!)
-  const pushed = calls(/\bmissing\b.*\.push$/)
+  const calls = (form: RegExp) => all.filter(isCallExpression).filter((node) => form.test(node.expression.getText()))
+  const pushed = calls(/\bmissing\b.*\.push$/).flatMap((node) => [...node.arguments])
   const literal = (node: Node) => isStringLiteralLikeNode(node) || isTemplateExpression(node)
   // The ways in that hold no text themselves. Another one is to be followed here too.
-  assert.deepEqual([...pushed.filter((node) => !literal(node)), ...calls(/^need$/)].map((node) => node.getText()), ['...failures', 'join.missing', 'red', 'await open(repository, number)'])
+  assert.deepEqual([...pushed.filter((node) => !literal(node)), ...calls(/^need$/).map((node) => node.arguments[0]!)].map((node) => node.getText()), ['...failures', 'join.missing', 'red', 'await open(repository, number)'])
   const given = [...pushed, ...all.filter(isPropertyAssignment).filter((node) => node.name.getText() === 'missing').map((node) => node.initializer), ...['checked', 'open'].flatMap((name) => nodes(declared(name)!))]
   const lines = given.filter(literal).flatMap(texts).filter((text) => text.includes(' '))
   assert.ok(lines.length >= MISSING.length, lines.join('\n'))

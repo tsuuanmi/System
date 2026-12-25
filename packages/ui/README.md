@@ -429,8 +429,9 @@ A title that another Question of the Project has is refused, active or resting, 
 [reports](../reports/README.md) matches a result to a Question by its title alone, so the titles are compared as it
 compares them, character for character. A late answer to one of two such Questions would be written as the answer to the
 other, also when one rests. Each directory in the Project's `schedules/` counts, also that of a Schedule that is paused
-or deleted; another Project's does not. The refusal names the title and says to choose another, and the form keeps what
-was typed. The page does not compare with what it does not read: a file over 1 MiB, or a link out of `schedules/`.
+or deleted; another Project's does not. The refusal names the title and the Schedule where the other Question stands, and
+says to choose another title; the form keeps what was typed. The page does not compare with what it does not read: a
+file over 1 MiB, a link out of `schedules/`, or a directory there that it may not open.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page

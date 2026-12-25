@@ -5,7 +5,7 @@
  * of the page is taken only when the directory lists it.
  */
 import { randomBytes } from 'node:crypto'
-import { closeSync, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { accessSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -21,7 +21,7 @@ const MOST_LISTED = 200
 const MOST_FIELD = 20_000
 const MOST_TITLE = 300
 const MOST_SLUG = 60
-const SAME_TITLE = 'title: another Question of this Project, active or resting, has this title: choose another title'
+const sameTitle = (schedule: string) => refused(`title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`)
 
 /** `unread`: a file the page does not read and the Host asks. */
 type Read = { title: string; task: Record<string, unknown> } | { why: string; unread?: true }
@@ -58,12 +58,14 @@ function below(parent: string, part: string, create: boolean, within?: string, m
   throw refused(`${what} is a link to another place, or no directory`)
 }
 
-/** The directory as `below` gives it, or nothing for an entry that is none the page reads. */
+/** The directory as `below` gives it, or nothing for an entry that is none the page reads or may open. */
 function readable(parent: string, part: string, within?: string): string | undefined {
   try {
-    return below(parent, part, false, within)
+    const directory = below(parent, part, false, within)
+    if (directory !== undefined) accessSync(directory, constants.R_OK | constants.X_OK)
+    return directory
   } catch (error) {
-    if (error instanceof Refused) return undefined
+    if (error instanceof Refused || codeOf(error) === 'EACCES') return undefined
     throw error
   }
 }
@@ -107,11 +109,11 @@ async function question(within: string, path: string, round: boolean): Promise<R
 }
 
 /**
- * Whether a Question of the Project, active or resting, has this title, compared as `@system/reports` compares them: it
- * matches a result to a Question by the title alone. `within` holds the directories of the Schedules, also of those that
+ * The Schedule where a Question of the Project, active or resting, has this title, compared as `@system/reports` compares
+ * them: it matches a result to a Question by the title alone. `within` holds the directories of the Schedules, also of those that
  * the settings do not hold now. `but` is the file of the Question itself, which may be under more names.
  */
-async function titled(within: string, title: string, but?: { ino: number; dev: number }): Promise<boolean> {
+async function titled(within: string, title: string, but?: { ino: number; dev: number }): Promise<string | undefined> {
   for (const schedule of within === '' ? [] : readdirSync(within)) {
     const active = readable(within, schedule, within)
     for (const directory of active === undefined ? [] : [active, readable(active, 'retired')]) {
@@ -121,11 +123,11 @@ async function titled(within: string, title: string, but?: { ino: number; dev: n
         if (found && found.ino === but.ino && found.dev === but.dev) continue
         // Also one that holds its own round, which the Host refuses to ask and still counts the title of.
         const one = await question(within, path, false)
-        if ('title' in one && one.title === title) return true
+        if ('title' in one && one.title === title) return schedule
       }
     }
   }
-  return false
+  return undefined
 }
 
 /** The fields of a new Question as a Task of `research`, checked as the Host checks it at admission. */
@@ -316,7 +318,8 @@ export function createQuestions(schedules: Schedules) {
       if (!another) throw refused('the last Question of a Schedule cannot rest: pause the Schedule instead')
     }
     const moved = await question(within, source, false)
-    if ('title' in moved && (await titled(within, moved.title, found))) throw refused(SAME_TITLE)
+    const used = 'title' in moved ? await titled(within, moved.title, found) : undefined
+    if (used !== undefined) throw sameTitle(used)
     const target = join(to === 'rest' ? below(directory!, 'retired', true)! : directory!, file)
     try {
       linkSync(source, target)
@@ -390,7 +393,7 @@ export function createQuestions(schedules: Schedules) {
           const there = ymls(directory).find((one) => same(join(directory!, one)))
           // The settings hold this very entry, and its directory not this brief: the name is another Schedule's.
           if (added !== undefined && !save && there === undefined) throw refused('name: the settings have a Schedule of this name')
-          if (there === undefined && used) throw refused(SAME_TITLE)
+          if (there === undefined && used !== undefined) throw sameTitle(used)
           const file = there ?? add(directory!, below(directory!, 'retired', false), task.title as string, text, made)
           save?.()
           return { within, directory: directory!, file }
