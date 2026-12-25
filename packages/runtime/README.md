@@ -3,7 +3,7 @@
 Runs one Attempt of a Worker: a git worktree at the pinned base commit or at the
 files an earlier Attempt of the step left on it, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
-cleanup. A text step instead runs in an empty directory and returns its text
+cleanup. A text step instead runs in an empty directory, or in a worktree of a commit it is to read, and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
 
 Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest is in the
@@ -17,7 +17,7 @@ Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest i
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
-| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code or a prompt that is too long from any other failure. |
+| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code, a prompt that is too long, a missing toolchain or a refused model name from any other failure. |
 | `bin/worker-machine.ts` | The program that runs a Claude Code Attempt [on another machine](#an-attempt-on-another-machine). |
 | `src/remote.ts` | The Host side of it: which Attempts go to another machine, the waiting for it, and the way back of the change. |
 | `src/machine-protocol.ts` | The requests and answers of the two, and the bounds of an answer. |

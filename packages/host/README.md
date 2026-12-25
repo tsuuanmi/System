@@ -6,8 +6,8 @@ Work ledger; that is the `work` row's.
 
 Built on Cordis and DSH, used as a library of plugins and not as an application:
 DSH's boot library (`@deepseek-ai/dsh-app-boot`) starts Cordis and its Loader on
-one configuration file, and DSH's own plugins are the store, the attachments and
-the process supervisor. There is no DSH launcher, profile directory or bundle, and
+one configuration file, and DSH's own plugins are the store, the attachments, the
+credentials and the process supervisor. There is no DSH launcher, profile directory or bundle, and
 only the plugins the Profile names are installed.
 
 ## What is here
@@ -89,7 +89,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 
 | Exit status | Meaning |
 | --- | --- |
-| 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
+| 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `unit`, `update` and `backup`: done. |
 | 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`, `serve`, `scratch`: no process namespace can be made, or on macOS no [launchd job](../runtime/README.md#in-place-of-the-namespace-on-macos) for a command. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `serve`, `scratch`: the stop took over 10 seconds. `update`: the update failed and `current` names what it named before, with two exceptions, in which the message says what it names: after a restart that failed, the release the Host ran before, also when `current` named another; and the new release, when only the launcher could not be written. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. An older one that cannot be removed is no failure: [Kept](#backup). |
 | 2 | Usage, an empty `--to` included. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
 | 3 | `check` and `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
@@ -119,14 +119,14 @@ row is `not mounted`. A row that the Loader left out because its options are wro
 [`settings.reason`](#edits-while-the-host-serves) says what is wrong. `check` writes only the report to stdout; pnpm adds its own
 banner unless called as `pnpm --silent host check`.
 
-`serve` listens on `host.sock` in the Host home and prints one line,
+`serve` listens on `host.sock` in the Host home, a path refused over 100 bytes, and prints one line,
 `{"listening": "<socket>", "pid": <pid>}`, when it does. Clients reach it through
 the [MCP server](../mcp/README.md) or the [command line](../cli/README.md). On a
 signal it stops listening and Schedules, cancels every running Attempt, waits for its outcome,
 disposes the rows and exits 0. A stop that takes over 10 seconds is cut off with exit 1. After a Host that was killed or cut off so, the controller
 [settles running Attempts](../work/README.md#slots-ownership-and-restart) before
 recording them lost. A lost or cancelled Attempt reopens its step once: after restart
-the same Work goes on with another Worker, or the same one for a step of a program, or repeats its Check on the same candidate.
+the same Work goes on with another Worker (the same one for a step of a program, any for a review or repair step inside a `development` Work), or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
 outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks for the next time of each, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)). A Host whose `schedule` row is disabled serves without Schedules.
 
@@ -378,7 +378,7 @@ repository outside every sandbox. Of the bundled Workflows that is `engineering`
 ### The install
 
 The install is these paths in the Host home. `host update` keeps the first four:
-they follow `origin/main` of the repository the running code is in, and only
+they follow `origin/main` as `source/` fetches it (the running code's origin counts for its first clone), and only
 `host update` changes them. `node/` is written by
 [`install.sh`](../../docs/operations/setup.md#install-with-one-command) alone.
 

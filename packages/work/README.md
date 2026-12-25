@@ -72,7 +72,7 @@ Artifact of kind `memory` and pins its ID in the `admitted` event, so a Work kee
 pinned when the file changes later. A missing or empty file is no Memory; a file that
 cannot be read refuses the admission, with its path in the message.
 
-At most 16 KiB of UTF-8 is kept. A longer file is cut at the last line that fits,
+At most 16 KiB of UTF-8 is kept. A longer file is cut at the last line that fits, or inside the next line when that is longer than half of the limit,
 and one line is added that says how many bytes were left out. Every Attempt's
 `WorkerRequest` carries the text as `memory`, which the prompt has after what the Workflow
 says of the step and before the Task. `work.show` has `memory`, the Artifact ID, absent when
@@ -603,7 +603,7 @@ again on the same candidate; the ended Attempt has no Verdict.
 
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
-reason (no Verdict for a Check). Other failures still end the Work, but for an [`unavailable`](#routing) Worker and the
+reason (no Verdict for a Check), or in a [lane](#lanes) may only drop the lane. Other failures still end the Work (in a lane they may only drop it), but for an [`unavailable`](#routing) Worker and the
 time limit below. A stored terminal event stays terminal: where its reason is that of a first such Attempt, the step reads as
 failed, not as open.
 
@@ -697,7 +697,7 @@ steps:
 | --- | --- |
 | `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
-| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended, but for one [exception](#routing). |
+| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended, but for one [exception](#routing) and a [lane](#lanes) that only drops out. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
@@ -899,7 +899,7 @@ step of such a Work, unless each such Attempt is recorded to have left nothing: 
 change in its record is the commit it was given: the Work's base or, in a repair inside a Work, the candidate before it. A report or a partial answer alone is not
 writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
 whose record names no change (also one whose change could not be captured) makes its
-login a writer, whatever its status. When no Worker is registered or left, the Work fails and
+login a writer, whatever its status. When no Worker is left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **Its publication.** When the Work ended `succeeded`, the Host brings the comment below up to date. The whole text stays the
@@ -1035,7 +1035,7 @@ changes nothing about the Worker: it takes the next step whose text fits. The st
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same provider, because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
-Worker. Any other failure of a Worker ends the Work, with two exceptions: the first Attempt of a change step that
+Worker. Any other failure of a Worker ends the Work, with three exceptions: in a [lane](#lanes) it only drops the lane while enough reports can still come, the first Attempt of a change step that
 [reached the time limit](#an-attempt-that-reached-the-time-limit) with a change is gone on from, and the first time a
 `citations.quote` step that reads a text fails, the step it reads first (the synthesis of `research`) is asked once
 more, of any able Worker, the one that wrote it included, and the step then runs on the new text. A
@@ -1058,7 +1058,7 @@ branch is made, no Work ends, no Attempt of an earlier Host is settled and nothi
 record of a Work, and the next Host that serves goes on from there.
 
 Steps of one Work that ask for the same capability are answered by Workers of
-different providers. A Worker's **provider** is the part of its ref before the slash:
+different providers, except in a Work that reviews its change. A Worker's **provider** is the part of its ref before the slash:
 `gemini-website/2` is of `gemini-website`. When a Worker step is routed, the providers
 of the Workers that answer or answered another Worker step of the Work with
 the same capability (its latest Attempt runs or succeeded) are taken, read from

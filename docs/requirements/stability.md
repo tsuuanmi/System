@@ -61,7 +61,7 @@ Host cut off, or whose end the Host did not record before it stopped, may
 [run again once](../operations/recovery-and-releases.md#recover-safely): a Check on the
 same candidate, a [citation step](../../packages/verification/README.md#citation-workers) or a
 [program step](../operations/work-and-clients.md#judge-a-running-system) of an Engineering
-Work on the same Worker, any other step where another Worker offers it. Where none does, or
+Work on the same Worker, a review or repair step inside a `development` Work on any, any other step where another Worker offers it. Where none does, or
 where the case does not let its faults run again, the step fails, and a Work that ends failed for it is submitted again.
 What counts is that no Work, record, evidence or outside effect is lost, and no Work or
 outside effect is doubled: a Work that ends failed this way is not lost, because its

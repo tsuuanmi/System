@@ -15,7 +15,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `todo.list` | No | The [whole work list](#the-whole-work-list) of one Project, [in pages](#lists-in-pages). |
 | `todo.add` | Yes | Adds an item to the [work list](#the-operations-of-the-work-list) of a Project. |
 | `todo.change` | Yes | Changes, moves or removes an item of that list. |
-| `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest and sort refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
+| `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest, sort and review refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: its status and what it waits for, its steps and Attempts with their reports and Artifacts, the candidate or the text `result`, the Check Verdict, the integration and the [publication](../../docs/operations/work-and-clients.md#from-a-work-to-dev). |
 | `work.wait` | No | A wait of at most 20 seconds for a Work to end; the command line repeats it up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again: the draft pull request of a candidate that passed its Check, the comment on the reviews and repairs of a pull request for a review, or the comment of a research Work on the pull request of its round. |
@@ -83,7 +83,7 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | --- | --- | --- |
 | `invalid_params` | The parameters do not fit the operation's schema. Nothing was done. | Safe, with the same answer: correct the parameters. |
 | `unknown_operation` | The Host offers no operation of this name. Nothing was done. | Safe, with the same answer. |
-| `not_found` | The Host holds no Work or Artifact of this ID, or no such Project, `TODO.yml` or item. Nothing was done. | Safe, with the same answer. |
+| `not_found` | The Host holds no Work, Artifact or evolution run of this ID, or no such Project, `TODO.yml` or item. Nothing was done. | Safe, with the same answer. |
 | `refused` | The Host will not carry out the request as things stand. This request changed nothing. | Safe; it succeeds only once what the message names has changed. |
 | `internal` | The Host or the route failed. A write may have been carried out in part or whole. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`: sending exactly the same request again is safe when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref` ([it stays one Work](../../docs/operations/work-and-clients.md#after-a-late-answer)). Otherwise, or if that fails too, do not send it: find the Work with `work.list` among those admitted since you first sent it, by its `title` and then its Task (`work.show`, `artifact.read`); if it is not there, look again, then ask the operator. |
 | `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
@@ -113,7 +113,8 @@ parameter does. For such a request the Host:
 - answers only while [its settings](../host/README.md#other-machines) list the name, read
   at each request;
 - allows `machineOperations`: every operation that changes nothing except `account.list`,
-  and `work.submit`, `todo.add` and `todo.change`;
+  and `work.submit`, `todo.add` and `todo.change`, but no
+  [Workflow that runs outside every sandbox](../host/README.md#other-machines);
 - admits a Work only [for an item of the work list and within a limit](../work/README.md#works-from-another-machine).
 
 Anything else is `refused` with the reason. `submittedFrom` in `work.show`, and in
@@ -274,7 +275,7 @@ figures not reported.
 
 - `works`, how many, and `running`, how many have not ended;
 - `waiting`, how many of the running have no Attempt running now, of a Worker or of the Check. A Work whose publication is
-  pending has ended, so it is in neither;
+  pending after its end is in neither;
 - `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works that have one.
 
 `providers` sums the Worker Attempts of both kinds by provider (the part of the Worker's ref before `/`): `attempts`,
@@ -350,11 +351,11 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 | --- | --- | --- |
 | `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), [`servingSince`](#since-when), `slots`, `unconfirmed` Attempts, rows `notMounted`, the `sandbox` of each mounted row `claude-code`, `codex` and `checks` (`on` or `off` as the row runs now, whatever the settings file says, and `unknown` where the row runs another plugin than System's), and the `settings` that wait for a restart or were refused. | 10 of each |
 | `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 30 |
-| `ended` | Counts of the Works that ended since `since`, each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key is [`schedule/<name>/<firing>`](../work/README.md#slots-ownership-and-restart), with or without `/retry`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first, each with [`lastAt`](#since-when); `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
+| `ended` | Counts of the Works that ended since `since`, `hours` before now (a parameter: default 24, at most 168), each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key is [`schedule/<name>/<firing>`](../work/README.md#slots-ownership-and-restart), with or without `/retry`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first, each with [`lastAt`](#since-when); `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset), `signedOutSince` and `noReadingSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
-| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell. The notes that ask something stand first, the longest waiting first: since the earliest time their items [say](../../docs/operations/coordinator-notes.md#the-notes), else since the file changed. `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
+| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next `#` or `##` heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell. The notes that ask something stand first, the longest waiting first: since the earliest time their items [say](../../docs/operations/coordinator-notes.md#the-notes), else since the file changed. `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
 | `todo` | The work each Project lists in its [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work): [below](#the-work-list). | 8 Projects; 60 items in all that are not done and 5 done ones of each list, fewer where [the size](#the-size) leaves no room; 30 `unlisted` Works and 15 pull requests |
 
 <a id="the-work-list"></a>**`todo`** has for each Project its `list`, `none: true`
@@ -414,7 +415,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   `blind`, so one question without an answer shows nothing. An Account that cannot be
   asked never has it. It is only in the memory of the Host: after a restart it counts
   from the next such question. A Host that does not report it leaves it out.
-- **The git host** is asked once for each repository, for its newest 101 open pull
+- **The git host** is asked once for each repository shown, at most five, for its newest 101 open pull
   requests, and at the same time for the state of the pull requests that items of
   `todo` have, if any, once for every 100 of them. Each call has 10 seconds. With 101 more may be open:
   `atLeast` then says that `omitted` is a lower bound. A failure leaves every other
@@ -500,7 +501,7 @@ those of the file. They submit, stop and publish no Work.
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
 | `src/evidence.ts` | The one reader of the fixed last line of a [review](../work/README.md#review), for the Host, the `evolution` row and the [`gate`](../gate/README.md), exported as `@system/api/evidence`. |
-| `src/questions.ts` | The one reader of a directory of [Questions](../schedule/README.md#settings-and-questions), for the Schedule and the `reports` command, exported as `@system/api/questions`. It is here because both may import this package; the caller gives the YAML parser. |
+| `src/questions.ts` | The reader of a directory of [Questions](../schedule/README.md#settings-and-questions), for the Schedule and the `reports` command, exported as `@system/api/questions`. It is here because both may import this package; the caller gives the YAML parser. |
 | `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. The socket has mode 600 from the moment it exists, whatever the umask and the mode of the home, so another user cannot open it (root can). A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport

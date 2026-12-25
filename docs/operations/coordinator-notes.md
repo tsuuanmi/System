@@ -112,7 +112,9 @@ needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), 
 Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, the `HANDOFF.md` of a Project whose
 text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
-`todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, then `to do`, then `unknown`, then the last 5 `done`;
+`todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, with the `unknown` items that
+have `waiting` set or, without `done`, have `doing` set or a last Work that failed or was not published, then `to do`,
+then the other `unknown`, then the last 5 `done`;
 `omittedNotDone` above 0 means the open list is not whole:
 [`todo_list`](../../packages/api/README.md#the-whole-work-list) gives the whole list of a Project, with the Works and pull
 requests of each item. **Never write a state:** it follows from an
