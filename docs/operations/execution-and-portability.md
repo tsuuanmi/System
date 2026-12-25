@@ -71,8 +71,9 @@ says which entries count. Names of the form `<topic>--<question>.yml` let one Sc
 whose results go to files ([reports](../../packages/reports/README.md)). At each Firing the Host rereads the files and asks the first name after the
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
-must not hold `round` themselves. To try a Question by hand, use
-`system work submit --workflow research --project <project> --task <file>` (no `--project` if the Host does not serve it).
+must not hold `round` themselves. Try one by hand with
+`system work submit --workflow research --project <project> --task <file>`, without `--project` if the Project is
+unserved or its Memory may not go to outside websites.
 For a hand trial that should post on a Round, submit a separate Task file with
 that `round` in it.
 

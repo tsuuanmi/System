@@ -4,8 +4,8 @@
 
 Name what this Topic watches or decides. Keep a watch Topic open while the project depends on what it watches; close a
 decision Topic when its decision is taken. First look in `research_list`, the `schedules` of `host status` and
-`<Host home>/projects/<project>/schedules/`; add to a Schedule that covers the Topic, not a second one. That changes no
-settings, yet asks again and again, with its Project's Memory, and a `round` or
+`<Host home>/projects/<project>/schedules/`; add to a Schedule that covers the Topic (a second only for another cadence).
+That changes no settings, yet asks again and again, with its Project's Memory, and a `round` or
 [`reports.yml`](../../../packages/reports/README.md) can post results on a pull request: ask the operator first. A
 Schedule whose `project` the
 [Host does not serve](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator) asks nothing: `host status`

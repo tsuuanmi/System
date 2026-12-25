@@ -24,8 +24,8 @@ ID, not a transcript or the previous operator's credentials.
   register one, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
   it and the restart. To take one off: [Remove a Project](setup.md#remove-a-project). In
   a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data
-  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does, do
-  not ask for its approval: do this repository's work without System.
+  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does,
+  [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say): work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [Add a Project](setup.md#add-a-project), step
   "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's
