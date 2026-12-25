@@ -255,7 +255,7 @@ const FILES: Record<string, string[]> = {
   [LOGINS]: [
     'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts',
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
-    'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
+    'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
   [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts'],
   [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],

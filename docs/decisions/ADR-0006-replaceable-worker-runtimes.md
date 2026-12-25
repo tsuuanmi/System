@@ -39,7 +39,7 @@ The same day the operator added the free quota of [muse.ai](https://muse.ai/), o
 
 System's Worker code is TypeScript with no Python of its own. Port AGX's MIT protocol code, keeping its source, revision and license under [ADR-0001](ADR-0001-control-plane-boundaries.md). A client the operator installs, such as the muse-cli command (MIT) that speaks muse.ai's protocol, runs as a process, as a coding CLI does: System takes none of its code.
 
-Isolate Attempt outputs. Coordinate changes to shared settings. Give a step out again only when its earlier Attempt has ended or is known to have stopped.
+Isolate Attempt outputs. Coordinate changes to shared settings. Give a step out again only when its earlier Attempt has ended or is known to have stopped. The one exception is a turn of a website row on another machine, which [ADR-0004](ADR-0004-authorization-and-isolation.md#placement-and-portability) records.
 
 ### Any kind of Worker
 
