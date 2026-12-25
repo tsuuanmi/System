@@ -473,13 +473,21 @@ the ledger is not written again: that of an Attempt ends the Attempt failed, and
 `work.publish` and leaves no record of the try.
 A move that fails in git or on the disk is made again when the failure is one that passes: the repository cannot be read, or
 no ref can be written beside the branch of the Work, as when the repository is away, a directory of its refs may not be
-written or the disk is full. The controller asks git both after the failure, without making a ref. The Work stays
-running and holds no Slot, Account or Check place, other Works go on with their moves, and `waiting` says
-`the <kind> move to be made again: <error>`. The lane makes the move again one second later, or sooner when it has other
-work. When it still fails 60 minutes after the first failure, the Work ends failed with the last error. A restart of the
-Host begins the 60 minutes anew. Any other failure ends the Work at once: one where the repository takes such a ref, one
-of a branch whose name has another branch in its way, and one of a Work without a base commit. This covers the moves
-before an Attempt is dispatched and the branch of the Candidate, not what fails after a dispatch.
+written or the disk is full. The controller asks git both after the failure, without making a ref. When both work, it
+makes the move once more at once, because the fault may be gone, and only a failure of that try ends the Work.
+While a failure passes, the Work stays running and holds no Slot, Account or Check place, and `waiting` says
+`the <kind> move to be made again: <error>`. The pause is per repository: one second after the first such failure, twice
+as long after each further one, up to 30 seconds. In a pause no move that needs that repository is tried. After it, the
+Works take turns, one try in each pause, until a move succeeds; the lane wakes itself for it. Works of other
+repositories go on with their moves.
+The 60 minutes of a Work run from the first time its move failed, or was passed over for a pause, and the Work ends
+failed with the last error when its move still fails at a try after them. They begin anew when the move is not tried
+for another reason, such as no free Slot or Account, and when the Host restarts.
+Some errors that last wait the 60 minutes, because they look like ones that pass: a repository deleted for good, or a
+base commit it no longer has. Some that pass end the Work, because the repository takes a ref beside the branch: a lock
+on the Work's own branch, or a reflog directory that cannot be written. So do a branch whose name has another branch in
+its way, and any failure of a Work without a base commit. This covers the moves before an Attempt is dispatched and the
+branch of the Candidate, not what fails after a dispatch.
 The text of a [text step](#workflows) that cannot be stored as an Artifact is kept in memory, not in the ledger, and
 stored again one second later until it is: the Attempt stays running, the Worker is neither blamed nor run again, and
 stderr names the Attempt and the error once. A stop of the Host waits for it, as long as the Host's stop limit allows. A

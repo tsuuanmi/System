@@ -150,6 +150,8 @@ export function workIdOf(key: string): string {
 class WriteFailed extends Error {}
 /** How long the lane waits before it makes a failed write again. */
 const WRITE_RETRY_MS = 1_000
+/** The longest pause between two tries of moves in a repository that fail for a reason that passes; the first is WRITE_RETRY_MS, and each next one twice as long. */
+const MOVE_PAUSE_MAX_MS = 30_000
 
 /** How long what routing learned about a Worker's quota is fresh. */
 const SETTLE_INTERVAL_MS = 1_000
@@ -316,8 +318,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
   }
   let settleRequested = true
-  /** The Works with a move that failed for a reason that passes: since when, in milliseconds since the epoch, and what `waiting` says. */
-  const stalled = new Map<string, { since: number; why: string }>()
+  /**
+   * By Work, the move that failed, or was passed over, for a reason that passes: since when, in milliseconds since the
+   * epoch, the turn of its last try (0 for none) and what `waiting` says. `again`: the repository was usable when asked
+   * after the failure, so the move is made once more before its error is final.
+   */
+  const stalled = new Map<string, { move: string; repository: string; since: number; tried: number; why: string; again?: true }>()
+  /** By repository, after such a failure: no move there is tried before `next`, a time of `performance.now()`. */
+  const paused = new Map<string, { next: number; pause: number; error: string }>()
 
   /** What each stored record folds to. The storage replaces a record and never changes it, so its state stands as long as it does; nobody changes a state. */
   const folded = new WeakMap<WorkRecord, WorkState>()
@@ -1093,6 +1101,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     for (const work of await inOrder()) for (const move of nextMoves(work)) {
       const { id } = work.view
       const at = Date.now()
+      const name = move.kind === 'worker' ? move.step : move.kind
+      const repository = work.admitted.base?.repository
+      const waitsFor = (error: string) => `the ${move.kind} move to be made again: ${error}`
+      /** The move is not tried for another reason: the time it kept failing ends here. */
+      const forget = () => { if (stalled.get(id)?.move === name) stalled.delete(id) }
       try {
         if (holding || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
@@ -1104,8 +1117,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return true
         }
         if (blocked(work, move, at)) {
+          forget()
           if (move.kind === 'worker') wakeAtReturn(work, move, at)
           continue
+        }
+        const pause = (move.kind === 'worker' || move.kind === 'integrate') && repository ? paused.get(repository) : undefined
+        if (repository && pause) {
+          const mine = stalled.get(id)
+          const left = pause.next - performance.now()
+          // One try in a pause, by the Work that has gone longest without one.
+          if (left > 0 || [...stalled.values()].some(other => other.repository === repository && other.tried < (mine?.tried ?? 0))) {
+            stalled.set(id, { since: at, tried: 0, ...mine, move: name, repository, why: waitsFor(pause.error) })
+            nextReturn = Math.min(nextReturn, at + Math.max(left, WRITE_RETRY_MS))
+            continue
+          }
         }
         if (move.kind === 'worker') {
           const barred = barredFor(work, move)
@@ -1130,16 +1155,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
             if (holding || staged) continue
             if (workers !== before) return true
-            stalled.delete(id)
+            if (repository) paused.delete(repository)
             if (unstartable !== undefined) {
               await append(id, { type: 'terminal', at: now(), status: 'failed', reason: unstartable })
               return true
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
+            stalled.delete(id)
             const last = writer && lastChanges.get(id)?.change
             launch(work, move, () => runWorker(work, move, worker, last && last.tier === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit } : undefined))
             return true
           }
+          forget()
           const back = awaited(work, move, at)
           if (back) {
             nextReturn = Math.min(nextReturn, back.at)
@@ -1183,6 +1210,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (move.kind === 'integrate') {
           await integrate(work, move.candidate)
           stalled.delete(id)
+          if (repository) paused.delete(repository)
           return true
         }
       } catch (error) {
@@ -1190,14 +1218,28 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (holding) continue
         // The store failed, not the move: a later pass makes the move again.
         if (error instanceof WriteFailed) throw error
-        const since = stalled.get(id)?.since ?? Date.now()
-        if (Date.now() - since < RETURN_MS && await passes(work)) {
-          stalled.set(id, { since, why: `the ${move.kind} move to be made again: ${message(error)}` })
-          retryLater()
-          continue
-        }
+        const passing = await passes(work)
         // The Host may have been told to stop while the repository was asked.
         if (holding) continue
+        // Only a Work with a base commit has a repository to wait for.
+        if (repository) {
+          const mine = stalled.get(id)
+          const failed = { move: name, repository, since: mine?.since ?? Date.now(), tried: ++turn, why: waitsFor(message(error)) }
+          if (passing) {
+            const pause = Math.min(2 * (paused.get(repository)?.pause ?? WRITE_RETRY_MS / 2), MOVE_PAUSE_MAX_MS)
+            paused.set(repository, { next: performance.now() + pause, pause, error: message(error) })
+            nextReturn = Math.min(nextReturn, Date.now() + pause)
+            if (Date.now() - failed.since < RETURN_MS) {
+              stalled.set(id, failed)
+              continue
+            }
+          } else if (!mine?.again) {
+            // The fault may have gone between the failure and the question.
+            paused.delete(repository)
+            stalled.set(id, { ...failed, again: true })
+            return true
+          }
+        }
         await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
         return true
       }
