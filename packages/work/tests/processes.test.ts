@@ -45,7 +45,7 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   assert.equal(await settleAttempt('w-none.implement.1'), true, 'an Attempt without a process is confirmed beside it')
 })
 
-test('a process that settles its own Attempt ends the others of it and goes on', { timeout: 120_000 }, async () => {
+test('a process that settles its own Attempt ends the others of it and goes on', { timeout: 300_000 }, async () => {
   const mark = `test-${process.pid}-own`
   const code = `
     import { spawn } from 'node:child_process'

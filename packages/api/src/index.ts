@@ -62,8 +62,11 @@ export const usage = z
   .strict()
 export type Usage = z.infer<typeof usage>
 
-/** A Worker's report is a statement, not a Verdict. */
-export const criterionReport = z.object({ id: z.string(), status: z.enum(['met', 'unmet', 'blocked']), evidence: z.string().trim().min(1) }).strict()
+/**
+ * A Worker's report is a statement, not a Verdict. `check`: the change is complete for the criterion as far as the Worker
+ * could see, and what is left is only what the Check runs, so the Check answers it and not the Worker.
+ */
+export const criterionReport = z.object({ id: z.string(), status: z.enum(['met', 'unmet', 'blocked', 'check']), evidence: z.string().trim().min(1) }).strict()
 export type CriterionReport = z.infer<typeof criterionReport>
 export const workerReport = z.object({ status: z.enum(['done', 'blocked']), reason: z.string(), criteria: z.array(criterionReport) }).strict()
 export type WorkerReport = z.infer<typeof workerReport>
@@ -77,6 +80,8 @@ export const attemptView = z
     reason: z.string().optional(),
     /** Set when the Worker was out of quota or signed out: the step went on to another Worker. */
     unavailable: unavailable.optional(),
+    /** Set when the Attempt reached its time limit: a change step goes on once from the change such an Attempt kept. */
+    timedOut: z.boolean().optional(),
     summary: z.string().optional(),
     report: workerReport.optional(),
     /** The change kept from an Attempt that failed, was cancelled or was lost; a successful change is the Work's candidate. */
@@ -750,7 +755,7 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, what the Works of each Workflow took, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion and with criteria left to the Check), how long a Task took to reach its merge, why Works failed, what the Works of each Workflow took, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
       'Computed when asked from the Work records, the git host and the quota readings the Host keeps for 90 days; the report itself is not stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),

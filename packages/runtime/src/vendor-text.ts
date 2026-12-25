@@ -1,7 +1,7 @@
 /**
  * THE VENDOR-TEXT EXCEPTION. Where a vendor CLI (Claude Code, Codex) offers no machine-readable error (a code, an HTTP status, a typed
  * event) its message is read here, and nowhere else; a reword by the vendor is fixed in this one file. The result is a
- * phrase for the Attempt's reason and, for a quota, a sign-out or an overload, the `unavailable` of the `WorkerResult`.
+ * phrase for the Attempt's reason and, for a quota, a sign-out, an overload or a text too long, the `unavailable` of the `WorkerResult`.
  */
 
 /**
@@ -39,7 +39,10 @@ const CODEX_OVERLOADED =
 const CLAUDE_UNCONNECTED =
   /^(?:API Error: )?(?:Unable to connect to API\b|Connection (?:error\.|refused —|lost\b|closed before the response finished)|Request timed out(?:\.|$)|Can['’]t reach the API server|No internet route|Couldn['’]t connect through your proxy|(?:Server error|Your computer went to sleep) (?:mid-response|before a response)|The response (?:stalled|stopped arriving|stream was malformed)|Part of the response never arrived)/
 
-export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'toolchain' | 'adapter'
+/** What Claude Code prints where the text it was given is more than the model takes. */
+const TOO_LONG = /\bprompt is too long\b/i
+
+export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'too-long' | 'toolchain' | 'adapter'
 
 /** The CLIs whose failures are read here. */
 export type Cli = 'claude' | 'codex'
@@ -51,6 +54,7 @@ export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailur
   if (SIGNED_OUT.test(message)) return 'signed-out'
   if (cli === 'codex' && CODEX_OVERLOADED.test(message)) return 'overloaded'
   if (cli === 'claude' && CLAUDE_UNCONNECTED.test(message)) return 'overloaded'
+  if (TOO_LONG.test(message)) return 'too-long'
   if (TOOLCHAIN.test(message)) return 'toolchain'
   if (ADAPTER.test(message)) return 'adapter'
   return undefined
@@ -64,6 +68,7 @@ export function vendorPhrase(kind: VendorFailure, cli: Cli, signIn: string): str
   if (kind === 'quota') return `${name} is out of quota or rate limited`
   if (kind === 'signed-out') return `${name} is signed out (${signIn})`
   if (kind === 'overloaded') return `${name} is overloaded or down`
+  if (kind === 'too-long') return `the prompt is too long for ${name}`
   if (kind === 'toolchain') return 'the sandbox lacks a toolchain the repository needs'
   return `${name} refused the model name`
 }

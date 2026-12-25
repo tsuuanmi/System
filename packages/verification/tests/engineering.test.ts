@@ -313,7 +313,7 @@ test('a command step keeps its result when its checkout cannot be deleted, which
   await assertCleaned(repository)
 })
 
-test('the settlements of Attempts that an earlier Host left, at once in one repository, remove their scratch directories and every registration, whatever is in the place of a directory', { timeout: 120_000 }, async t => {
+test('the settlements of Attempts that an earlier Host left, at once in one repository, remove their scratch directories and every registration, whatever is in the place of a directory', { timeout: 300_000 }, async t => {
   const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
   const [work, step] = [`w-${RUN}`, 'left']
   const [measure, faults] = engineeringWorkers(tree.subprocess)

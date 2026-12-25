@@ -90,7 +90,7 @@ As in "How is System doing?", "System đang thế nào?" or "Có gì cần mình
 1. Call `status` (`system status`). A Host without it: `host_status`, `work_list`, `worker_list` and the open
    pull requests.
 2. Then, of the project's notes, read the first page of `HANDOFF.md`, its `## Asked of the operator` and the list
-   of work (`TODO.yml`, else `TODO.md`), not the whole of a long file.
+   of work (`TODO.yml`), not the whole of a long file.
 3. Open a single Work only when the answer needs it.
 
 Answer in the operator's language and time zone, in at most about 120 words unless they ask for more: what waits
@@ -112,8 +112,8 @@ needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), 
 Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, the `HANDOFF.md` of a Project whose
 text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
-`todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, then `to do`, then `unknown` (one
-that has `waiting` or `doing` set, or whose last Work failed, stands with the first), then the last 5 `done`; `omittedNotDone` above 0 means the open list is not whole:
+`todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, then `to do`, then `unknown`, then the last 5 `done`;
+`omittedNotDone` above 0 means the open list is not whole:
 [`todo_list`](../../packages/api/README.md#the-whole-work-list) gives the whole list of a Project, with the Works and pull
 requests of each item. **Never write a state:** it follows from an
 item's Works and pull requests. Keep the list as the work moves; while answering, correct only a line shown to be
@@ -222,7 +222,7 @@ first of these:
 
 - **An approved repository** is a Project of the Host and takes the Project's
   name, also where its `AGENTS.md` gives another: the Host reads
-  `projects/<name>/memory.md` by that name. No operation lists the Projects: read
+  `projects/<name>/memory.md` by that name. No operation gives a Project's path: read
   the rows under `workspaces` of the `work` row in `cordis.patch.yml` of the Host
   home. A row's name is its `name`, or without one the last segment of its `path`
   ([Add a Project](setup.md#add-a-project)). The repository's row is the one whose

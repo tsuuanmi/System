@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 8 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 9 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -1067,7 +1067,7 @@ test('stopping the Host records cancellation without finishing, also when what i
   }
 })
 
-test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {
+test('the controller refuses wrong criterion IDs and unmet criteria before the Check, and keeps the change of either', async () => {
   for (const status of ['unmet', 'blocked', 'worker-blocked'] as const) {
     const blockedReport = { ...report, status: status === 'worker-blocked' ? 'blocked' as const : 'done' as const, criteria: [{ ...report.criteria[0]!, status: status === 'worker-blocked' ? 'unmet' as const : status }] }
     behave.worker = async request => ({ status: status === 'worker-blocked' ? 'failed' : 'succeeded', reason: status === 'worker-blocked' ? 'the Worker is blocked: needs a decision' : undefined, report: blockedReport, change: await change(request.base!) })
@@ -1103,6 +1103,12 @@ test('the controller refuses wrong criterion IDs and keeps failed changes with u
       seen.check = []
     }
   }
+  // One left to the Check does not end the step, and is not named beside those that do.
+  const mixed = (['met', 'check', 'unmet', 'blocked'] as const).map(status => ({ id: `is-${status}`, status, evidence: 'added.txt:1' }))
+  behave.worker = async request => ({ status: 'succeeded', report: { ...report, criteria: mixed }, change: await change(request.base!) })
+  const beside = await finished((await submit({ task: { ...taskObject('Report each status.'), acceptance: mixed.map(({ id }) => ({ id, requirement: 'Hold.' })) } })).work)
+  assert.equal(beside.reason, 'step implement failed: the Worker is blocked; criteria not met: is-unmet, is-blocked')
+  assert.deepEqual([beside.steps[0]!.attempts[0]!.report!.criteria, seen.check.length], [mixed, 0])
   behave.worker = async () => ({
     status: 'failed',
     reason: 'the Worker is blocked; could not capture the change: broken git',
@@ -1115,14 +1121,77 @@ test('the controller refuses wrong criterion IDs and keeps failed changes with u
     [[], /add-file.*missing/],
     [[...report.criteria, ...report.criteria], /add-file.*repeated/],
   ] as const) {
-    behave.worker = async request => ({ status: 'succeeded', report: { ...report, criteria: [...criteria] }, change: await change(request.base!) })
+    let made: Awaited<ReturnType<typeof change>> | undefined
+    behave.worker = async request => ({ status: 'succeeded', report: { ...report, criteria: [...criteria] }, change: made = await change(request.base!) })
     const view = await finished((await submit()).work)
+    assert.equal(view.steps[0]!.attempts.length, 1)
     const attempt = view.steps[0]!.attempts[0]!
-    assert.equal(attempt.status, 'failed')
+    assert.deepEqual([view.status, attempt.status, attempt.report], ['failed', 'failed', undefined])
     assert.match(attempt.reason!, reason)
     assert.equal(view.candidate, undefined)
+    assert.deepEqual(attempt.change, made, 'the change stays on the failed Attempt')
   }
+  // While the Host stops, such an Attempt is cancelled as any that fails then, and another Worker goes on from its change.
+  let left: string | undefined
+  behave.worker = async request => {
+    work.holdMoves()
+    const made = await change(request.base!, 'left.txt')
+    left = made.commit
+    return { status: 'succeeded', report: { ...report, criteria: [] }, change: made }
+  }
+  const { work: id } = await submit()
+  await until(() => work.show(id)!.steps[0]!.attempts[0]?.status === 'cancelled')
   assert.equal(seen.check.length, 0)
+  await ctx.fiber.dispose()
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!) })
+  await start(undefined, [], false, undefined, 'fake/2')
+  const carried = await finished(id)
+  assert.deepEqual([carried.status, carried.steps[0]!.attempts.map(attempt => [attempt.status, attempt.startedFrom])], ['succeeded', [['cancelled', undefined], ['succeeded', left]]], carried.reason)
+  await ctx.fiber.dispose()
+  await start()
+})
+
+test('a change step that reached the time limit runs once more from its kept change, also after a stop of the Host, and does not rest its Account', async () => {
+  const succeed = behave.worker
+  const kept: string[] = []
+  /** Reaches the time limit in the first `times` Attempts, the Host being told to stop during the first. */
+  const cut = (times: number): typeof behave.worker => async (request, ref) => {
+    const number = Number(request.attempt.split('.').at(-1))
+    if (number > times) return succeed(request, ref)
+    if (number === 1) work.holdMoves()
+    const made = await change(request.base!, `part-${number}.txt`)
+    kept.push(made.commit)
+    // As a turn that ended with a report before it was stopped can leave one: the limit still decides.
+    return { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: made, report: { ...report, criteria: [] } }
+  }
+  for (const times of [1, 2]) {
+    Object.assign(seen, { worker: [], check: [] })
+    kept.length = 0
+    behave.worker = cut(times)
+    const { work: id } = await submit()
+    const first = () => work.show(id)!.steps[0]!.attempts[0]!
+    await until(() => first()?.status !== undefined && first().status !== 'running')
+    assert.deepEqual([work.show(id)!.status, first().status, first().timedOut], ['running', 'failed', true], first().reason)
+    assert.match(first().reason!, /^attempt timed out after 60 minutes; invalid structured final result: add-file: missing ID$/)
+    await ctx.fiber.dispose()
+    await start()
+    const view = workView.parse(await finished(id))
+    const attempts = view.steps[0]!.attempts
+    assert.deepEqual(attempts.map(({ worker }) => worker), ['fake/1', 'fake/1'])
+    assert.deepEqual(seen.worker.map((request) => request.kept), [undefined, kept[0]])
+    assert.deepEqual(attempts.map((attempt) => attempt.change?.commit), [kept[0], times === 1 ? undefined : kept[1]])
+    assert.deepEqual(work.workers().map(({ state }) => state), ['blind'], 'the Account does not rest')
+    assert.equal(view.status, times === 1 ? 'succeeded' : 'failed', view.reason)
+    assert.equal(seen.check.length, times === 1 ? 1 : 0)
+    if (times === 2) assert.match(view.reason!, /; it is the second Attempt of the step that reached the time limit$/)
+  }
+
+  // A text step has no change to go on from, whatever its Worker returns.
+  const writer = registerWorker('writer/1', ['brainstorm.idea', 'brainstorm.synthesis'])
+  behave.worker = async () => ({ status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: await change({ repository: repo, commit: (await head())!, tree: (await resolve(repo, 'HEAD', 'tree'))! }) })
+  const text = await finished((await work.submit({ workflow: 'brainstorm', task: { title: 'Names', goal: 'Name it.' } })).work)
+  assert.deepEqual([text.status, text.steps.map((step) => step.attempts.length <= 1)], ['failed', text.steps.map(() => true)], text.reason)
+  writer()
 })
 
 test('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 300_000 }, async t => {
@@ -1884,6 +1953,30 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   wakeLane()
   const resumed = await finished(kept)
   assert.deepEqual([resumed.status, attempts(resumed)], ['succeeded', [['rests/1', 'overloaded'], ['rests/1', undefined]]], resumed.reason)
+  unregister.worker()
+
+  // An Attempt that reached the time limit used the hour up: the step has a new one from its end, which a restart keeps.
+  const due = inMs(65 * 60_000)
+  remove = [port('limit/1', reading(5))]
+  behave.worker = async (request) => {
+    minutes(60)
+    quotas['limit/1'] = reading(90, due)
+    return { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: await change(request.base!, 'half.txt'), quota: reading(90, due) }
+  }
+  const limited = (await submit()).work
+  await waitsFor(limited, 'limit/1', due)
+  await ctx.fiber.dispose()
+  behave.worker = succeed
+  await start(undefined, [], false, undefined, 'none/1', ['other'], false)
+  remove = [port('limit/1', reading(90, due))]
+  work.rowsMounted()
+  await waitsFor(limited, 'limit/1', due)
+  quotas['limit/1'] = reading(5)
+  minutes(5)
+  wakeLane()
+  const second = await finished(limited)
+  assert.deepEqual([second.status, attempts(second)], ['succeeded', [['limit/1', undefined], ['limit/1', undefined]]], second.reason)
+  remove.forEach((one) => one())
   unregister.worker()
 
   // So does one that waits for a Worker over its ceiling: a restarted Host asks it its quota again, once every row is
@@ -2829,6 +2922,14 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
     }
   }
   assert.equal(repositoryPaths(`${join(scratch, 'repo')}/a.ts and ${join(scratch, 'w')}/b.ts`, ['Your working directory is ' + join(scratch, 'w') + '.\n'], join(scratch, 'repo')), 'a.ts and b.ts')
+  // The path of the repository or of an Attempt's directory ends where its last name does: a directory beside it is outside, whatever stands before it.
+  for (const root of [join(scratch, 'repo'), join(homedir(), 'repo'), '/srv/repo']) for (const [text, shown] of [
+    [`${root}-feat/a.ts`, out], [`${root}.git/a`, out], [`${root}_2`, out], [`(${root}~old)`, `(${out})`],
+    [`in ${root}.`, 'in ..'], [`**${root}**, ${root}:`, '**.**, .:'], [`_${root}_`, '_._'], [`${root}/a.ts`, 'a.ts'],
+    ...['-I', '-', '~', '2>', '<a>', ')', 'file://', 'https://example.org'].map((before) => [`${before}${root}-feat/x.h, b`, `${before}${out}, b`]),
+    [`**${root}-feat/x**.`, `**${out}**.`],
+  ]) for (const [prompts, repository] of [[[], root], [[`Your working directory is ${root}.\n`], undefined]] as const) assert.equal(repositoryPaths(text!, [...prompts], repository), shown, text)
+  assert.equal(repositoryPaths('-I/srv/repo/w-2/a.h', ['Your working directory is /srv/repo/w.\n'], '/srv/repo'), '-Iw-2/a.h', 'beside the directory of an Attempt, and in the repository')
   assert.equal(repositoryPaths('https://example.org/a/b', []), 'https://example.org/a/b')
   assert.equal(repositoryPaths(`https://example.org${tmpdir()}/b`, []), `https://example.org${tmpdir()}/b`)
   // A path that is under neither directory of the machine.
@@ -2994,6 +3095,10 @@ test('a research round is asked for with a Project that names a destination, and
   const tail = cut.text.slice(cut.text.indexOf('```'))
   assert.ok(tail.split('\n').at(-1)!.startsWith('line ') && /^line \d+ of the result$/.test(tail.split('\n').at(-1)!))
 
+  // A line of the Memory is taken out before the paths in it are replaced.
+  const remembered = `Read ${homedir()}/notes before the start.`
+  assert.ok(roundComment({ admitted, view: done } as any, 'T', { id: 'artifact-r', text: `It says: ${remembered}` }, `- ${remembered}\n`).text.endsWith('It says: [line of the Memory]'))
+
   // A credential is not posted; a closed pull request is `failed` until it is open again; a failed Work posts nothing.
   // The usual form splits the second value with a code span at its mention: only the form shown as written holds it whole.
   const split = 'made-up-cookie-@alice-value-1234567890'
@@ -3091,6 +3196,12 @@ test('a publication leaves an empty part out, names the step of each of several 
   })
   await t.test('without a goal and a statement', () => {
     assert.deepEqual(outline(publicationBody(state('brainstorm', ...observed('idea-a', {})), { title: 'Nothing said' }, [])), ['## Details', ...record])
+  })
+  await t.test('the command of a Check has its paths replaced', () => {
+    const checked = state('development')
+    checked.admitted.repository = '/srv/repo'
+    checked.view.check = { name: 'check', verdict: 'pass', subject: 'c', run: 'sh /srv/repo/check.sh /srv/other/x', durationMs: 5, exitCode: 0, timedOut: false } as any
+    assert.ok(publicationBody(checked, { title: 'T', goal: 'G' }, []).includes('\nCommand: `sh check.sh [path outside repository]`\n'))
   })
   await t.test('a criterion no report names, and a requirement that would leave its cell', () => {
     const body = publicationBody(state('development'), { title: 'T', goal: 'G', acceptance: [{ id: 'plain', requirement: '# Keep `a|b`\nand **c**.' }, { id: 'raw', requirement: 'Close </details> |\n```\nnow' }] }, [])

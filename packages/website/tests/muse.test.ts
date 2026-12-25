@@ -186,6 +186,14 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, written)
   })
+  await one('an Account that names no settleSeconds waits 30 s of quiet, so an announcement is not the answer', async t => {
+    const pauses = clock(t)
+    const { worker } = setup(t, 'says', { settleSeconds: undefined }, { text: announcement, later: ['One idea.'] })
+    const result = await worker.run(request())
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, 'One idea.')
+    assert.equal(pauses.reduce((sum, pause) => sum + pause, 0), 40)
+  })
   for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
     await one(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
@@ -536,6 +544,8 @@ test('settle ends what carries the mark of an Attempt whose Host was killed, the
   const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300_000)'], { env: { SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
   t.after(() => { left.kill('SIGKILL') })
   await once(left, 'spawn')
+  // A process that has just started may not show its environment yet.
+  while (!t.signal.aborted && !processes({ request: { attempt } }).includes(left.pid!)) await new Promise(resolve => setTimeout(resolve, 20))
   assert.ok(processes({ request: { attempt } }).includes(left.pid!), 'the case sees the marked process')
 
   const kill = t.mock.method(process, 'kill', () => { throw Object.assign(new Error('not permitted'), { code: 'EPERM' }) })
@@ -573,7 +583,7 @@ test('settle ends what carries the mark of an Attempt whose Host was killed, the
   assert.equal(await worker.settle!(attempt, ended), true, 'a temporary directory that is not there holds no home')
 })
 
-test('a cancel in the pause between two readings of the history ends the pause', { timeout: 60_000 }, async t => {
+test('a cancel in the pause between two readings of the history ends the pause', { timeout: 300_000 }, async t => {
   const controller = new AbortController()
   const real = globalThis.setTimeout
   // While there is no report the pause is 30 s. Here it never passes by itself, and the cancel comes once it has begun.

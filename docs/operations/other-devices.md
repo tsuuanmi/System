@@ -101,6 +101,7 @@ Make one SSH key for each purpose, on the device that uses it, and never copy it
 | --- | --- | --- |
 | Read | A line with `restrict`, an expiry date and the fixed command `system mcp --read-only` | [Revoke a key](setup.md#revoke-a-key) |
 | Submit | The same, with `system mcp --submit <machine>` | [Take back a key that submits](setup.md#take-back-a-key-that-submits) |
+| Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#merge-what-the-operator-approved) | [Revoke a key](setup.md#revoke-a-key) |
 | Enter another machine | The key pair of [Add another machine](add-a-machine.md#1-make-the-key) | [Undo](add-a-machine.md#undo) |
 
 A key without a fixed command gives a shell as your user, and so everything System can do.
@@ -109,7 +110,8 @@ A key without a fixed command gives a shell as your user, and so everything Syst
 
 1. **Operator:** edit the [policy](https://tailscale.com/docs/features/access-control/acls). A new network starts
    with a default rule that allows all devices everything, and rules only add access: **remove that rule**. Allow your
-   own devices to reach the Host's machine on SSH (port 22), and on port 443 where `tailscale serve` is used, and
+   own devices to reach the Host's machine on SSH (port 22), and on the port of the address that `tailscale serve`
+   gives, where it is used (8443 in [Open the dashboard](setup.md#open-the-dashboard)), and
    nothing else to it. Where the Host's machine enters [another machine](add-a-machine.md), also allow port 22 from
    it to that machine. To see a port refused, listen on one you did not allow (`nc -l 127.0.0.1 8799`; with the
    package install `nc -l 8799`; stop it afterwards): from another device `nc -vz -w 5 <Host's address> 8799` must
@@ -157,7 +159,7 @@ echo '== 6 devices'; ts status
 | 2 | Your `tailscaled` with `--tun=userspace-networking` on a shared machine, and no `--socks5-server` or `--outbound-http-proxy-listen`. | Take the option out of the unit and restart it. |
 | 3 | `No serve config`, or only what you meant to serve, `tailnet only`, no `Funnel on`; each target on `127.0.0.1` or `localhost` that it passes to is in line 4 word for word, `localhost` read as `127.0.0.1`. A `unix:` target is not in line 4: it is right when the directory of its socket is `700` and yours. | **Operator:** turn off what is not so ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)): on a shared machine another account can take a free port and receive what `serve` passes on. |
 | 4 | Every address where a process of yours listens. One that begins with `127.`, `[::1]:` or `[::ffff:127.` stays on this machine (and, in userspace networking, your devices). Any other is open to the whole local network: `tailscaled` is expected there; of each other one the operator says whether it is known and meant. | Only for a process open to the local network: it is System's when its working directory (`readlink /proc/<pid>/cwd`) is in the Host home or a checkout of System; stop it by its number and start it on this machine only. A program of System started from another directory is not seen that way: where the directory does not tell, ask the operator. Stop nothing else without the operator's word. |
-| 5 | Every key for System has `restrict`, `expiry-time="…"` and `command="… system mcp --read-only"` or `… --submit <machine>"`, and no `port-forwarding`, `agent-forwarding` or `X11-forwarding`, which open forwarding again. Every other line is a login key you know; `NO OPTIONS` limits it in nothing. | [Revoke](setup.md#revoke-a-key) a key you do not know, or a key for System that lacks one of these or allows more. |
+| 5 | Every key for System has `restrict`, `expiry-time="…"` and `command="… system mcp --read-only"` or `… --submit <machine>"`; the one that approves merges has `restrict` and `command="… approve.ts <checkout>"`, and needs no date. None has `port-forwarding`, `agent-forwarding` or `X11-forwarding`, which open forwarding again. Every other line is a login key you know; `NO OPTIONS` limits it in nothing. | [Revoke](setup.md#revoke-a-key) a key you do not know, or a key for System that lacks one of these or allows more. |
 | 6 | Only devices you know. | [Take it away](#take-a-device-away). |
 
 On a Mac, line 1 is `stat -f '%Lp %Su %N'`; `ss` is not there and line 4 lists nothing:
