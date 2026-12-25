@@ -1,9 +1,9 @@
 /** Holds `.github/workflows/check.yml` to what the gate takes from it: that `check` stands for the whole Check, on the commit its log names. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
 import { SCRIPTS } from '../src/rule.ts'
@@ -100,6 +100,20 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   // A file that fails ends its shard, and only that one, as failed.
   writeFileSync(join(dir, files[0]!), 'process.exit(1)\n')
   assert.deepEqual(divided.map(command => start(command).status !== 0), shards.map(shard => shard.includes(files[0]!)))
+})
+
+test('the tests of a checkout keep what they compiled in its own `node_modules`, wherever the script is started and whatever cache the environment names', t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-compiled a-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const tests = join(dir, 'packages', 'a', 'tests')
+  mkdirSync(tests, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: scripts.test } }))
+  writeFileSync(join(tests, 'one.test.ts'), "import { getCompileCacheDir } from 'node:module'\nconsole.log(`cache <${getCompileCacheDir()}>`)\n")
+  const { NODE_TEST_CONTEXT: _, NODE_DISABLE_COMPILE_CACHE: _off, ...env } = process.env
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--run', 'test'], { cwd: tests, env: { ...env, NODE_COMPILE_CACHE: join(dir, 'shared') }, encoding: 'utf8', timeout: 120_000 })
+  assert.equal(status, 0, stdout + stderr)
+  const cache = /cache <(.*)>/.exec(stdout)?.[1] ?? ''
+  assert.ok(cache.startsWith(join(dir, 'node_modules') + sep), `the cache is ${cache}`)
 })
 
 /**
