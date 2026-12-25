@@ -39,7 +39,7 @@ Qualify each platform and mode separately. A macOS Worker pass is not Linux veri
 
 ## Consequences
 
-In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) the isolation above is deferred: Workers and candidate Checks run without a sandbox, with the operator's own access. The limits on authority hold as rules, which nothing enforces: an ordinary Coordinator or Worker may not grant approval, change its own permissions or publish directly to a protected target. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
+In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) the isolation above is not yet proven: the sandbox is a setting, and where it is off Workers and candidate Checks have the operator's own access. The limits on authority hold as rules, which nothing enforces: an ordinary Coordinator or Worker may not grant approval, change its own permissions or publish directly to a protected target. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
 
 Explicitly qualified post-install checks are a separate release stage, not permission to run arbitrary candidate code against production.
 
