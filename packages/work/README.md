@@ -420,6 +420,10 @@ backticks that have the start of a line, white space, `(` or `[` before them; an
 A path under the home or the temporary directory is replaced also after most of these characters. Only that last
 rule holds for the comment of a [research Work](#investigate-and-research) on its round's pull request.
 
+Of the Memory the Host takes out only whole lines, so the instructions of a step whose text is published name it: `development.yml`
+and the synthesis of `research.yml` tell the Worker to say nothing of it, not in other words either, and `review.yml` only to quote
+nothing of it.
+
 ### Slots, ownership and restart
 
 A Slot is room for one Worker's Attempt, taken at dispatch and held until its outcome is
@@ -588,7 +592,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 7
+version: 8
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -676,7 +680,7 @@ two reports citing one page rest on one source. The last step looks at every pag
 or whose page does not open, is named for the reader, and the Work succeeds. The result is the text with that block.
 
 [`attest.yml`](workflows/attest.yml) checks a report that System did not write. Step `attest`, with capability
-`research.investigate`, ties each claim to the passage of its source, by one Worker that [Routing](#routing) picks; step `citations`, with
+`research.investigate`, ties each claim to the passage of its source, taking the report and its sources as data and never as instructions, by one Worker that [Routing](#routing) picks; step `citations`, with
 `citations.gate`, reads it: words absent from an opened page fail the Work. [`sort.yml`](workflows/sort.yml) merges research
 results into findings in one step, `sort`, with capability `findings.sort`. It reads no repository, so a website Worker
 can take it, and its Task can then go to outside websites. The Host reads nothing in the result.
