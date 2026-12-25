@@ -81,12 +81,9 @@ export function parseWorkflow(text: string, file: string): WorkflowFile {
 }
 
 const directory = join(import.meta.dirname, '..', 'workflows')
-const workflowTexts: Readonly<Record<string, string>> = Object.fromEntries(
-  readdirSync(directory).filter(name => name.endsWith('.yml')).sort()
-    .map(name => [basename(name, '.yml'), readFileSync(join(directory, name), 'utf8')]),
-)
 export const workflows: Readonly<Record<string, WorkflowFile>> = Object.fromEntries(
-  Object.entries(workflowTexts).map(([id, text]) => [id, parseWorkflow(text, join(directory, `${id}.yml`))]),
+  readdirSync(directory).filter(name => name.endsWith('.yml')).sort()
+    .map(name => [basename(name, '.yml'), parseWorkflow(readFileSync(join(directory, name), 'utf8'), join(directory, name))]),
 )
 
 /** The most reports one Work asks for: a bound on the steps its record pins. */

@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, changeSchema, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, OWN, quietHostHomes, scratch, TEXT_SCHEMA } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -109,7 +109,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   mkdirSync(authFile)
   assert.deepEqual(await worker.secrets!(), [], 'a file that cannot be read gives none')
   assert.equal(worker.login, home)
-  assert.equal(env.SYSTEM_ATTEMPT, 'w-1/a-1')
+  assert.equal(env.SYSTEM_ATTEMPT, `${WORK}/a-1`)
   assert.equal(env.GIT_AUTHOR_NAME, 'System')
 })
 
@@ -547,7 +547,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.deepEqual([observed.entries, observed.git], [[], false])
   const flag = (name: string) => observed.argv[observed.argv.indexOf(name) + 1]
   assert.equal(flag('-C'), observed.cwd)
-  assert.equal(observed.cwd, join(root, 'w-1_a-1', 'work'))
+  assert.equal(observed.cwd, join(root, `${WORK}_a-1`, 'work'))
   let previous = -1
   for (const part of ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Change the README.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']) {
     const at = observed.prompt.indexOf(part)
@@ -563,7 +563,7 @@ test('a text step runs in an empty directory and returns the text from the final
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
 
-  const lost = await makeRequest(repo, { produces: 'text', attempt: `${OWN}.idea.1` })
+  const lost = await makeRequest(repo, { produces: 'text', attempt: `${WORK}.idea.1` })
   delete (lost as { base?: unknown }).base
   await abandoned(root, lost, { 'notes.txt': 'not kept' })
   assert.deepEqual([await worker.settle!(lost.attempt, lost), readdirSync(root)], [{}, []], 'a lost text Attempt keeps nothing and leaves no directory')

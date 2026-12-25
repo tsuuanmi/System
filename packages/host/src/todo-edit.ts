@@ -86,7 +86,10 @@ const commentAt = (text: string, at: number) => /^([ \t]*)#/.exec(text.slice(at,
 function endOf(text: string, node: unknown): number {
   if (isMap(node) && !node.flow) return endOf(text, node.items.at(-1)!.value)
   if (isSeq(node) && !node.flow) return endOf(text, node.items.at(-1))
-  return text.slice(0, (node as { range: [number, number, number] }).range[1]).replace(/[ \t\r\n]+$/, '').length
+  // By hand: a pattern anchored at the end takes time with the square of a long run of spaces before it.
+  let end = (node as { range: [number, number, number] }).range[1]
+  while (end > 0 && ' \t\r\n'.includes(text[end - 1]!)) end--
+  return end
 }
 
 interface Layout {
