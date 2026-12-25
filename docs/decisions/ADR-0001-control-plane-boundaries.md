@@ -23,7 +23,7 @@ System needs composition, storage, process lifecycle, credentials and a way to i
 Build on DSH and Cordis, and on the official MCP SDK. The operator decided this on 2026-12-19.
 
 - **Composition** is a DSH Profile on Cordis: a list of Plugin rows, each enabled or disabled. System adds no plugin framework, no discovery beyond the Profile and no agent loop of its own.
-- **Storage, process supervision, credentials and the Sandbox** come from DSH packages. **Clients** reach System through MCP, using the official SDK.
+- **Storage, process supervision, credentials and the Sandbox** come from DSH packages. Of these the Sandbox is not in use: its row is disabled, and [other means isolate an Attempt](../architecture/component-boundaries.md#proposed-placement). **Clients** reach System through MCP, using the official SDK.
 - **Work, evidence and operator authority are System's own.** A DSH session or a Cordis context never owns Work. Clients share the application contract; adapters do not import each other; Workflow definitions are data. Add a package only for a clear ownership or dependency boundary.
 - **Version candidates.** Qualify the published versions of the [stack](../architecture/system-architecture.md#stack-and-reuse) together before pinning them. Reassess each patch against the selected revision: application is not evidence that a patch is necessary or that its behavior is correct.
 - **Reuse order.** Prefer supported existing tools as supplied; adapt a proven implementation only where needed, recording its source, revision and license. Build only missing Work-spine behavior. One end-to-end run demonstrates the tested path, not readiness for every client, provider or recovery case.

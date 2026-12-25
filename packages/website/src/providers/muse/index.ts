@@ -11,7 +11,7 @@ import { basename, delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
-import { isLong, isNoReport, oneLine } from '../../answer.ts'
+import { hasQuotation, isLong, isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 
@@ -152,8 +152,11 @@ class NoJson extends WebsiteError {}
 
 interface Ran { code: number | null; stdout: string; stderr: string }
 
-/** An assistant message of the side chat, as `history --raw` prints it; a message still being written has no status. */
+/** The words for a reply that ended without being completed. Not read from muse.ai: another word counts as still being written, so an unknown one costs the wait and never gives half a text. */
+const FAILED = /^(failed|failure|error|errored|cancelled|canceled|aborted|interrupted|stopped|incomplete|rejected|expired|timed_out|timeout)$/i
+/** An assistant message of the side chat, as `history --raw` prints it; a message still being written has no status, or one that is neither `completed` nor FAILED. */
 interface Event { seq?: number; event_name?: string; message_id?: string; reply_to_message_id?: string; payload?: { status?: string; display_text?: string; content?: string; message_id?: string; reply_to_message_id?: string } }
+const isCompleted = (event: Event) => event.payload?.status === 'completed'
 const replyText = (event: Event) => event.payload?.display_text || event.payload?.content || ''
 /** A message that names itself as the one it answers is a push of the agent's own, not a reply (as muse-cli tells them apart). */
 const pushed = (event: Event) => {
@@ -201,7 +204,7 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
     kept.conversation = session
     try {
       // Sent once: a reply that does not come in time, or a fault after the send, is reported, never repeated.
-      const sentAt = Date.now()
+      const sentAt = performance.now()
       const deadline = Math.min(sentAt + o.account.waitSeconds * 1000, o.endsAt - LAST_READ_MS)
       const ran = await run(['send', '--thread', session, '--wait', String(o.account.waitSeconds)], o.signal, o.text)
       if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
@@ -211,20 +214,20 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       // `send` returns the first finished reply, and Muse, an agent, may first only announce its work
       // ("Synthesizing the three reports…") and answer in a later message. The answer is the last reply
       // once the side chat has stayed quiet for settleSeconds with every reply finished. Where a report is
-      // asked for, it is the last reply that is a report, so a closing message after it does not replace it;
+      // asked for, it is the last reply with a quotation line, else the last that is a report, so a closing message after it does not replace it;
       // while there is none, the side chat is read on until it was quiet for NO_REPORT_QUIET_MS or the deadline.
       // Where no report is asked for, a last reply with the form of none does not replace the last long one before it.
       const from = Number(sent.reply.seq ?? 0)
-      let answer: Event = { seq: from, message_id: String(sent.reply.message_id ?? ''), payload: { status: 'completed', display_text: first } }
+      let answer: Event | undefined = { seq: from, message_id: String(sent.reply.message_id ?? ''), payload: { status: 'completed', display_text: first } }
       let newest = -1
       let statuses = ''
-      let quietSince = Date.now()
+      let quietSince = performance.now()
       let writing = false
       let noReport = false
       let settled = false
       let failedReads = 0
-      const waited = () => Math.round((Date.now() - sentAt) / 1000)
-      const withoutReport = () => new WebsiteError(`after ${waited()} s Muse had given no report, only: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
+      const waited = () => Math.round((performance.now() - sentAt) / 1000)
+      const unanswered = () => new WebsiteError(`after ${waited()} s Muse had given no ${answer ? `report, only: "${oneLine(replyText(answer))}"` : 'finished reply'}; the message was not sent again`, 'overloaded')
       for (;;) {
         const logged = kept.raw
         let events: Event[] = []
@@ -241,31 +244,33 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
         if (!failure) {
           const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
             .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
-          writing = replies.some(event => !event.payload?.status)
+          writing = replies.some(event => !isCompleted(event) && !FAILED.test(event.payload?.status ?? ''))
           // The answer so far stays a candidate: `history` gives the last 20 events, and a report may no longer be among them.
-          const finished = [answer, ...replies.filter(event => event.payload?.status)]
-          const last = finished.at(-1)!
-          const report = o.asksReport ? finished.findLast(event => !isNoReport(replyText(event))) : undefined
+          // Unless `history` says now that it is not completed.
+          const held: Event | undefined = answer
+          const finished: Event[] = [...(held && !replies.some(event => event.seq === held.seq && !isCompleted(event)) ? [held] : []), ...replies.filter(isCompleted)]
+          const last = finished.at(-1)
+          const report = o.asksReport ? finished.findLast(event => hasQuotation(replyText(event))) ?? finished.findLast(event => !isNoReport(replyText(event))) : undefined
           // While a report is waited for there is no long reply either: a long one has the form of a report.
-          const long = isNoReport(replyText(last)) ? finished.findLast(event => isLong(replyText(event))) : undefined
+          const long = last && isNoReport(replyText(last)) ? finished.findLast(event => isLong(replyText(event))) : undefined
           answer = report ?? long ?? last
           noReport = o.asksReport && !report
           // A new event of any kind restarts the quiet; while a report is waited for, so does a change of a reply's status, such as its end.
           const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
           const nowStatuses = replies.map(event => event.payload?.status).join()
-          if (latest !== newest || (noReport && nowStatuses !== statuses)) quietSince = Date.now()
+          if (latest !== newest || (noReport && nowStatuses !== statuses)) quietSince = performance.now()
           newest = latest
           statuses = nowStatuses
-          const quiet = Date.now() - quietSince
+          const quiet = performance.now() - quietSince
           settled = quiet >= o.account.settleSeconds * 1000
           if (!writing && settled && !noReport) break
-          if (!writing && settled && quiet >= NO_REPORT_QUIET_MS) throw withoutReport()
+          if (!writing && settled && quiet >= NO_REPORT_QUIET_MS) throw unanswered()
         }
-        const pause = noReport && settled && Date.now() + QUIET_READ_MS <= deadline ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
-        if (Date.now() + pause > deadline) {
+        const pause = noReport && settled && performance.now() + QUIET_READ_MS <= deadline ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
+        if (performance.now() + pause > deadline) {
           if (failure) throw failure
           if (writing) throw new WebsiteError(`the reply was still being written after ${waited()} s; the message was not sent again`, 'overloaded')
-          if (noReport) throw withoutReport()
+          if (noReport) throw unanswered()
           break
         }
         // The log keeps the last failure alone, whatever their number.
@@ -278,12 +283,13 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       }
       if (failedReads) kept.raw += `reads of the side chat that failed: ${failedReads}\n`
+      if (!answer) throw unanswered()
       kept.text = replyText(answer)
       kept.raw += `reply message: ${String(answer.payload?.message_id ?? answer.message_id ?? '')}\n`
     } finally {
       // Delete the side chat this turn made, and only that one, whatever the end.
       // muse.ai refuses to delete a chat while its reply is still being finished (409 conflict): try again for a minute.
-      const until = Date.now() + 60_000
+      const until = performance.now() + 60_000
       // A cancel, before or during the delete, leaves it CANCELLED_DELETE_MS.
       const givenUp = new AbortController()
       let limit: NodeJS.Timeout | undefined
@@ -292,7 +298,7 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       else o.cancel.addEventListener('abort', cancelled, { once: true })
       const remove = () => run(['session-delete', session], AbortSignal.any([givenUp.signal, AbortSignal.timeout(60_000)]))
       let removed = await remove()
-      while (removed.code !== 0 && /conflict|active message/.test(removed.stderr) && Date.now() < until) {
+      while (removed.code !== 0 && /conflict|active message/.test(removed.stderr) && performance.now() < until) {
         await delay(DELETE_RETRY_MS, undefined, { signal: givenUp.signal }).catch(() => {})
         if (givenUp.signal.aborted) break
         removed = await remove()

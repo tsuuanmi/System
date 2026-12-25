@@ -10,7 +10,8 @@
 // `remove` there says how a delete behaves: refused (409 each time), gateway (503 each time) or hangs.
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
 // says: the first reply is `text` of behave.json, and the texts of its list `later` come as later messages, one at each read of the history from the third;
-// { "writing": text } in that list is the next message at that read, still being written.
+// { "writing": text } in that list is the next message at that read, still being written; its `status`, if it has one, is given.
+// `status` there is that of the first reply in the history, when it is not completed.
 // `unread` there is a list with one entry for each read of the history from the first, the last for all that follow: 503 (the
 // gateway answers so), connection (none is made), text (no JSON is printed), 401, 429 and 400 (as above), or ok.
 // `locked` there makes a directory in the home that its owner may not write, with a file in it.
@@ -21,7 +22,7 @@ import { dirname, join } from 'node:path'
 const [sender, command, ...rest] = JSON.parse(readFileSync(0, 'utf8'))
 const directory = dirname(process.argv[1])
 const log = join(directory, 'calls.jsonl')
-const { mode, remove, unread, locked, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
+const { mode, remove, unread, locked, text, status, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
 const cookies = `${process.env.HOME}/.config/muse-cli/cookies.txt`
 let cookie = null
 try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
@@ -60,7 +61,7 @@ if (command === 'history') {
   const user = { seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } }
   const events = mode === 'preamble' ? [user, assistant(9, preamble), reads < 2 ? assistant(10, 'One idea, half', null) : assistant(10, reply)]
     : mode === 'unfinished' ? [user, assistant(9, preamble), assistant(10, 'One idea, half', null)]
-    : [user, assistant(9, reply), ...(mode === 'ok' ? [pushed] : []), ...later.filter((one, i) => typeof one === 'string' || i === later.length - 1).map((one, i) => typeof one === 'string' ? assistant(10 + i, one) : assistant(10 + i, one.writing, null))]
+    : [user, assistant(9, reply, status), ...(mode === 'ok' ? [pushed] : []), ...later.filter((one, i) => typeof one === 'string' || i === later.length - 1).map((one, i) => typeof one === 'string' ? assistant(10 + i, one) : assistant(10 + i, one.writing, one.status ?? null))]
   console.log(JSON.stringify({ chat_events: events.reverse() })); process.exit(0)
 }
 if (command === 'send') {

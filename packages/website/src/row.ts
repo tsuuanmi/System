@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Tier } from '@system/api'
 import type { Worker, WorkerResult } from '@system/work'
-import { asksReport } from './answer.ts'
+import { asksReport, isNoReport, oneLine } from './answer.ts'
 import { websitePrompt } from './prompt.ts'
 import { WebsiteError, noAnswer } from './errors.ts'
 import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
@@ -39,7 +39,7 @@ export interface Turn<Account> {
   signal: AbortSignal
   /** The request's own signal: unlike `signal`, the time limit does not abort it. */
   cancel: AbortSignal
-  /** When the time limit aborts `signal`, on the clock of `Date.now()`, as long as nobody sets that clock. */
+  /** When the time limit aborts `signal`, on the clock of `performance.now()`, which nobody sets. */
   endsAt: number
 }
 
@@ -126,7 +126,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
           running++
           const started = performance.now()
           const limitMs = Math.ceil(config.timeoutMinutes * 60_000)
-          const endsAt = Date.now() + limitMs
+          const endsAt = performance.now() + limitMs
           const timeout = AbortSignal.timeout(limitMs)
           const signal = AbortSignal.any([request.signal, timeout])
           const mode = models[request.tier ?? 'standard'] ?? spec.defaultMode
@@ -140,8 +140,10 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             if (NOT_IN_A_HEADER.test(value)) return { status: 'failed', reason: `the Account's stored ${credentialKind} credential holds a character that no request can carry; a person must sign in again`, unavailable: 'signed-out' }
             credential = value
             text = redact(text)
-            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal, cancel: request.signal, endsAt }, kept)
+            const reporting = asksReport(request)
+            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: reporting, signal, cancel: request.signal, endsAt }, kept)
             if (!kept.text.trim()) throw noAnswer('the website completed the turn without text')
+            if (reporting && isNoReport(kept.text)) throw noAnswer(`the website gave no report, only: "${oneLine(kept.text)}"; the request was not repeated`)
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {
             if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }
