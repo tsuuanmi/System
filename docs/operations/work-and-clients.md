@@ -570,7 +570,8 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request
-   ready and squash-merges it. A yes does not lift the hold of a noted correction;
+   ready and squash-merges it, or leaves that to the
+   [merge program](../../packages/merge/README.md). A yes does not lift the hold of a noted correction;
    the merge rule says when that hold ends. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.
 

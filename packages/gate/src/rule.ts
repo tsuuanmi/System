@@ -63,7 +63,7 @@ const FILES: [string, { test(path: string): boolean }][] = [
   [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
   // The three files of the runtime hold the settings of a sandbox beside those of a login.
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/src\/(?:claude-code|codex|index)\.ts$)/],
-  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
   [JUDGES, /^(?:packages\/(?:verification\/src|work\/workflows|schedule\/bin|mcp\/skills)|\.agents\/skills)\/|(?:^|\/)cases\/[^/]+\.yml$/],
@@ -295,8 +295,11 @@ export const rereads = (changes: Change[]): string[] => touches(changes, kind =>
 /** Those of them that are logins, for which fewer reviews count. */
 export const logins = (changes: Change[]): string[] => touches(changes, kind => kind === LOGINS)
 
-/** Every reason the change itself gives for one review of its head, whatever its size, by what it touches. */
-export const judging = (changes: Change[]): string[] => touches(changes, kind => kind === JUDGES)
+/** Every reason the change itself gives for one review of its head, whatever its size: what it touches, or that it is of tests alone. */
+export function judging(changes: Change[]): string[] {
+  const tests = size(changes) ? [] : changes.filter(({ path }) => isTest(path)).map(({ path }) => path)
+  return [...touches(changes, kind => kind === JUDGES), ...(tests.length ? [`the change has 0 lines outside tests and documents, and changes tests: ${tests.join('; ')}`] : [])]
+}
 
 /** Every reason the change itself gives for one review of its head that names no weakened test, whatever its size. */
 export const recounts = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => { const { fewer, named } = weakened(change); return [...fewer, ...named] })

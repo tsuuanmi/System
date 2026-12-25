@@ -61,7 +61,7 @@ grant none for the Operator; a client can at most carry the Operator's to where 
 
 | What is approved | How the Operator approves | Who acts on it |
 | --- | --- | --- |
-| A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator |
+| A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator or, under a standing rule, the [merge program](../../packages/merge/README.md) |
 | A merge into `dev` of exactly the head shown | The [button on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | The [command](../../packages/ui/README.md#merge-what-the-operator-approved) it calls |
 | A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
 

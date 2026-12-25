@@ -113,8 +113,10 @@ approved workspace. The Host records the version of the schema itself.
   reviewer, not the Coordinator, says whether a fault is older than the change and not
   made worse by it. The Host acts on no comment; it
   only looks for its own.
-- **A Coordinator merges, or a command on the Operator's Approval; the Host never
-  does.** The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
+- **A Coordinator merges, or the merge program what needs no question, or a command on
+  the Operator's Approval; the Host never does.** The
+  [merge program](../../packages/merge/README.md) merges only a pull request that
+  is marked ready and that the gate answers `merge` for. The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
   merges only the head the Operator approved, after it has read the pull request,
   the [gate's](../../packages/gate/README.md) answer and the run of `check` on `dev`
   again. It never merges what the gate answers `not-yet`. The
@@ -142,7 +144,8 @@ per pull request. A Work without a pull request is counted from its own record.
 The role that writes Tasks, submits Works, reads their results, reviews and merges
 is the Coordinator ([glossary](../../GLOSSARY.md),
 [ADR-0003](ADR-0003-host-and-caller.md)). The one step the Operator can also take
-without it is a merge, through the [command](#review-and-merge) above. A Worker is not one: it has none of
+without it is a merge, through the [command](#review-and-merge) above. The merge program
+takes that one step too, for a pull request marked ready. A Worker is not one: it has none of
 System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Alternatives
@@ -175,6 +178,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-25: a program merges a ready pull request that needs no question, so that no
+  session stays open to wait for CI.
 - 2026-12-25: a review reads, and the writer shows that its tests went red, because running and
   breaking took about three quarters of the time of a review. What only breaking the code
   found is asked of the writer, and one aimed run stays for a doubt that reading leaves open.
