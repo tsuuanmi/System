@@ -17,7 +17,7 @@ Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest i
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
-| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex or a failed connection of Claude Code from any other failure. |
+| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code or a prompt that is too long from any other failure. |
 | `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
 ## The root
@@ -35,15 +35,18 @@ time limit**, **failed by the turn** (its reason), **succeeded**. A change step
 that ends normally with a valid final result is captured and pinned even when
 the Worker reports `blocked` or a criterion not met. So is one that is cut off:
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
-signed out or overloaded) or reaches the time limit. That Attempt stays failed;
+signed out or overloaded) or reaches the time limit, after which no process of the Attempt may be left before the
+capture, as after a cancel: while one may still run, nothing is captured and the reason says so. That Attempt stays failed;
 the result of one that reached the time limit carries `timedOut`, by which the controller
-[has the step gone on with once](../work/README.md#an-attempt-that-reached-the-time-limit);
+[has the step gone on with once](../work/README.md#an-attempt-that-reached-the-time-limit) from the change, if there is one;
 one whose files equal the base returns the base as its change, as a success does.
 Invalid-result and other CLI failures keep nothing and carry no
 change. A capture that [is not whole](#what-a-capture-takes) fails the Attempt also when the Worker reports `done`: the
 reason says `the change is not whole` and names what was left out, and the result carries the rest as its change, or none when
 nothing else was changed. If capture fails, the result carries no change either, unless the commit was made and only
-[the refs that keep it](#settlement-after-a-restart) could not be written: it is then the change of the failed Attempt. The reason
+[the refs that keep it](#settlement-after-a-restart) could not be written: it is then the change of the failed Attempt. A capture that reached its limit once those refs were
+there has failed in nothing. The reason of an Attempt whose report says `done` with a criterion not met is
+`the Worker finished without meeting every criterion`; `the Worker is blocked` is that of a report that says `blocked`. The reason
 includes both the step failure and the capture failure, and an unavailable
 Worker stays unavailable. A captured change that differs from the base is also kept under the ref of the
 Attempt before the removal starts, so a Host killed during the removal
@@ -145,7 +148,9 @@ it. Claude Code names it in the `init` event of its stream, so an alias passed w
 `--model`, such as `sonnet`, is recorded as the exact name it stood for. Where no `init`
 event names a model, also because the kept output lost it, and for Codex, `model` is what
 was passed (`--model`, `-m`), and absent when the CLI chose its own. Cancel, time limit and turn
-failure have the same order, and the Attempt directory is removed the same way.
+failure have the same order, and the Attempt directory is removed the same way. One thing differs: a text step whose CLI had
+printed its whole result, with status `done`, before the time limit stopped it succeeds with that text.
+Half a result is none, nor is that of an earlier turn when the model had begun another.
 
 ### What a capture takes
 
@@ -301,8 +306,8 @@ refs:
 An Attempt whose login is out of quota, rate limited or refused ends `failed` with
 `unavailable` set to `quota` or `signed-out`, which tells
 [`work`](../work/README.md#routing) to give the step to another Worker. The HTTP
-status the CLI reports (429, 401) decides it; the CLI's wording is read only where
-it reports none. A 5xx status (529 is the Claude API's "overloaded") ends it with
+status the CLI reports (429, 401) decides it. With any other status below 500, or none, the CLI's wording is read
+([where it stands](#where-claude-code-says-why-it-failed)). A 5xx status (529 is the Claude API's "overloaded") ends it with
 `unavailable: overloaded`: the step goes to another Worker and this one rests. So does a
 [connection that failed](#claude-code-connection-failures), which has no status. A
 `tokenRef` that holds no value is `signed-out` too. The Codex row has
@@ -316,6 +321,22 @@ The reason of a `signed-out` Attempt names the act that signs that login in agai
 | An Account with a login file in its `configDir`, [on macOS](#the-sandbox-on-macos) | Run `CLAUDE_CONFIG_DIR=<configDir> claude auth login` over SSH |
 | The operator's own | Run `claude` and log in. It is given no step until [its rest ends](../work/README.md#routing) or the Host restarts, and `status` names it ([`signedOutSince`](../api/README.md)) until an Attempt on it succeeds |
 | The operator's own, [on macOS with the sandbox on](#the-sandbox-on-macos) | List an Account in the `claude-code` row: `claude` may put the login in the Keychain, which does not count there |
+
+#### Where Claude Code says why it failed
+
+- **A failed `result` event**: its `result`, else its `errors`, all told in the reason, else its `subtype`. The `errors` can
+  hold diagnostics of the CLI, so each line is read by itself, without those that name a place in a program, and only when the CLI
+  printed no turn of the model: after one they can be about the Worker's own commands.
+- **A limit reached before it**: where there is no HTTP status, the words are not known and the `subtype` names no cause of its
+  own (as `error_max_turns` or `error_max_structured_output_retries` does), the Attempt counts as `quota` when the last
+  `rate_limit_event` has the status `rejected` and does not say that the Account goes on with extra usage (`isUsingOverage`).
+- **No `result` event**, as when the CLI refuses to start with `Not logged in`: the end of stderr, then that of the lines on stdout
+  that are no JSON, 300 characters of each. Their whole lines are read, as those of `errors` are, for `quota`, `signed-out` and
+  `overloaded`, and only when the CLI printed no turn of the model.
+- **`Prompt is too long`**: a text step ends with `unavailable: too-long`, and [another provider](../work/README.md#routing) may take it.
+  A change step only says so in its reason, because its prompt also grows with its own work.
+
+What a Worker reports, blocked or done, is never read for any of this. These cases ran with the stand-in CLI only.
 
 #### Claude Code connection failures
 
@@ -426,7 +447,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run: [Project settings](#project-settings). |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
-| An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
+| An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get `CLAUDE_CONFIG_DIR`, which only names the directory, and not the token: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets it before each command. The Read and Edit tools are refused the directory, and with the sandbox on so are commands. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
 
 ### The logins that are hidden
 
@@ -460,8 +481,8 @@ is read-only as a whole, so a command can neither change a part of it nor make o
 `packed-refs`, `config`, `config.worktree`, `hooks`, `info`, `commondir` and the worktrees of other Attempts. The CLI makes its own sandbox inside, and what it opens for
 writing stays read-only.
 
-- **Open are** `objects`, `lfs` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
-  `git add` and `git commit` work in the worktree. A branch, a tag, a stash or another worktree cannot be made.
+- **Open are**, for the commands of Claude Code, `objects`, `lfs` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
+  `git add` and `git commit` work in the worktree. The permission profile of Codex opens no part of the git directory to its commands. A branch, a tag, a stash or another worktree cannot be made.
 - `lfs` is where Git LFS keeps its files. When it is not there it is made before the CLI starts, for a repository whose configuration,
   or the operator's, names the filter `lfs`. Another filter that writes in the git directory fails, and so does Git LFS with
   an `lfs.storage` elsewhere that commands may not write.
@@ -491,14 +512,16 @@ With the sandbox off all of it applies: a command has the operator's access anyw
 ### Paths of your own: `denyRead`
 
 `denyRead` of the `claude-code` and the `codex` row lists the operator's own directories and files that a Worker may not
-read: absolute paths, `[]` by default. Each is one path, not a pattern, and a directory is hidden with all that is in it.
+read: absolute paths, `[]` by default. Each is meant as one path, not a pattern, and a directory is hidden with all that is in it.
+The `claude-code` row passes an entry on as written and checks none: name the real path, and keep `*`, `?`, `[`, `]`, `{` and `}`
+out of it, which its CLI may read as a pattern.
 
 | Row | Sandbox off | `sandbox: true` |
 | --- | --- | --- |
 | `claude-code` | Refused to the Read and Edit tools. **Hides nothing from commands** | Hidden from commands too |
 | `codex` | **Hides nothing**: the field has no effect | Hidden from commands |
 
-An entry may lie in another one or hold the Host home or the login, may hold sockets, and may be a symlink: the Codex row
+An entry may lie in another one or hold the Host home or the login, may hold sockets, and may on the `codex` row be a symlink: that row
 hides the place it leads to. One that does not exist is no obstacle. A path of `allowWrite`, or the `commandHome`, inside an
 entry stays open. The CLI itself is outside the sandbox and still reads its login.
 
@@ -582,7 +605,9 @@ What the serving Host starts outside a namespace:
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
 - `ssh`, and `node --version`, for [Checks on other machines](../verification/README.md#checks-on-other-machines).
-- The page of the [`ui` row](../ui/README.md), and on macOS `caffeinate`, which keeps the machine awake.
+- The page of the [`ui` row](../ui/README.md), with `tailscale serve` where the row
+  has `serve`, and on macOS `caffeinate`, which keeps the machine awake.
+- On macOS `launchctl`, `ps`, `perl` and `sysctl`, which start, list and end [the jobs](#in-place-of-the-namespace-on-macos).
 - `systemd-analyze`, which reads the calendar of a Schedule.
 - `chmod`, before a checkout of a Check is removed.
 - `rm`, which removes [the directories of an Attempt](#when-a-directory-cannot-be-removed).
@@ -652,8 +677,6 @@ Known limits there:
   of a `/bin/sleep` is not found. Its coalition is.
 - What another service starts for a command, such as a launchd job the command itself
   makes, is in another coalition and does not end with it.
-- A website turn has no mark and no record. When both parts of its job are killed at
-  once, no later Host finds what `muse-cli` left.
 
 ### The sandbox on macOS
 
@@ -878,8 +901,8 @@ Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where 
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in
   [`denyRead`](#paths-of-your-own-denyread).
-- The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for commands, and for
-  those of Claude Code on macOS [more of it](#the-sandbox-on-macos).
+- The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for the commands
+  of Claude Code, and on macOS [more of it](#the-sandbox-on-macos).
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
   directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
   also where `commandHome` gives its commands another.
@@ -973,7 +996,7 @@ reads what is in `auth.json` only for `secrets()`, above.
 
 One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
 --disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
-with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment; `<sandbox>` is `-s danger-full-access`
+with the prompt on stdin and `workerEnv()` plus `CODEX_HOME`, `SYSTEM_ATTEMPT` and, with the sandbox on, `TMPDIR` as the environment; `<sandbox>` is `-s danger-full-access`
 or, with the sandbox on, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
 result is the content of the `-o` file once a turn completed; `blocked` fails the
