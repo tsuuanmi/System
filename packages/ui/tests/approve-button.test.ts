@@ -107,6 +107,18 @@ async function served(t: TestContext, options: Parameters<typeof approvals>[1] =
   return { ...stand, path, ...await client(path) }
 }
 
+test('what a read says of a pull request that is no longer open, and that a merge wrote its comment, reach the page', { timeout: 60_000 }, async (t) => {
+  const page = await served(t)
+  const closed = { merged: true, into: 'dev', commit: 'd'.repeat(40) }
+  const reply = (more: object) => ({ out: line({ ...JSON.parse(readAnswer('not-yet').out), ...more }) })
+  page.says({ read: reply({ closed }) })
+  assert.deepEqual(await page.read(), { title: 'A receipt', head: HEAD, url: URL_41, closed })
+  page.says({ read: readAnswer('merge'), merge: { out: line({ ok: false, number: 41, head: HEAD, merged: false, reason: 'refused', recorded: true }) } })
+  const { shown } = await page.read()
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown })
+  assert.equal((await page.ended('merge')).merge!.recorded, true)
+})
+
 test('a read or a merge is started only with the allowed login, the Origin of the page and the token of this start', { timeout: 60_000 }, async (t) => {
   const page = await served(t)
   const body = { do: 'read', number: 41 }

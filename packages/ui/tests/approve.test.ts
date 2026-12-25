@@ -31,7 +31,7 @@ const passed = (id = 1, suite = 1) => ({ id, name: 'check', status: 'completed',
 
 interface State {
   repository: string
-  pull: { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string }
+  pull: { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string; mergeCommit?: { oid: string } | null }
   checks: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[]
   comments: string[]
   gate: { answer: string; reasons: string[]; head?: string; delay?: number; move?: string; merges?: boolean; fails?: string; hang?: boolean; leaves?: boolean; floods?: boolean; escapes?: boolean; number?: number; status?: number }
@@ -150,6 +150,16 @@ async function refused(here: Site, reason: RegExp, input: object = MERGE): Promi
 }
 
 describe('read', { concurrency: true }, () => {
+  test('a pull request that is merged or closed is told so, with its commit, and the gate is not run', async t => {
+    for (const [state, merged, commit] of [['MERGED', true, OTHER], ['CLOSED', false, undefined]] as const) {
+      const here = site(t, now => Object.assign(now.pull, { state, mergeCommit: commit ? { oid: commit } : null }))
+      const got = await here.run(READ)
+      // The answer and reason are for a dashboard that knows no `closed`.
+      assert.deepEqual(got.reply, { ok: true, number: 7, title: 'A change', head: HEAD, url: URL, answer: 'not-yet', reasons: ['missing: the pull request is closed'], closed: { merged, into: 'dev', ...(commit ? { commit } : {}) } }, got.err)
+      assert.deepEqual(here.gates(), [])
+    }
+  })
+
   test('it gives the title, head, address, and the answer and reasons of the gate, and writes nothing', async t => {
     const here = site(t)
     const got = await here.run(READ)
@@ -247,6 +257,8 @@ describe('merge', LINUX, () => {
   test('what else stops a merge stops it also when it turns up after the comment', async t => {
     const cases: [NonNullable<State['onComment']>, number, boolean, RegExp][] = [
       [{ state: 'CLOSED' }, 1, false, /^the pull request is closed$/],
+      [{ state: 'CLOSED', headRefOid: OTHER }, 1, false, new RegExp(`^the pull request is closed; the approval was written for the earlier head ${HEAD}$`)],
+      [{ baseRefName: 'main', headRefOid: OTHER }, 1, false, new RegExp(`^the pull request goes into main, not dev; the approval was written for the earlier head ${HEAD}$`)],
       [{ baseRefName: 'main' }, 1, false, /^the pull request goes into main, not dev$/],
       [{ state: 'MERGED' }, 0, true, /^it was merged already; only `gh pr ready` and the comment were sent$/],
       [{ state: 'MERGED', headRefOid: OTHER }, 1, true, new RegExp(`at the head ${OTHER}, not ${HEAD}; .*the approval was written for the earlier head ${HEAD}$`)],
@@ -256,6 +268,8 @@ describe('merge', LINUX, () => {
       const got = await here.run()
       assert.deepEqual([got.status, got.reply.merged], [status, merged], got.out)
       assert.match(got.reply.reason, reason)
+      // The comment was written, and the answer says so.
+      assert.equal(got.reply.recorded, got.reply.ok ? undefined : true, got.out)
       assert.deepEqual(here.writes(), ['ready', 'comment'])
     }
   })

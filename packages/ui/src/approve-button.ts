@@ -27,6 +27,8 @@ export interface Read {
   reasons?: string[]
   /** Stands for `answer` and `reasons`: a press of Merge gives it back, to say what was shown. */
   shown?: string
+  /** Of a pull request that is no longer open, in place of `answer` and `reasons`. */
+  closed?: { merged: boolean; into: string; commit?: string }
   /** Why there is no answer. */
   failed?: string
 }
@@ -42,6 +44,8 @@ export interface Merge {
   reasons?: string[]
   /** Nothing was sent, since the gate gave what was not shown: `answer` and `reasons` are shown now. */
   unshown?: true
+  /** The command saw the comment that records the approval written. */
+  recorded?: true
   /** When it ended. */
   ended?: string
   /** Given with a state: the end is over 30 minutes old. */
@@ -189,6 +193,11 @@ function readIn(ran: Ran, number: number, repository: string): Read {
   if (found.number !== number || !text(title) || !text(head) || !/^[0-9a-f]{40}$/.test(head) || !text(url) || !(answer === 'merge' || answer === 'ask' || answer === 'not-yet') || !texts(reasons)) return { failed: 'the command\'s answer is not one to this read' }
   // GitHub does not tell the cases of a name apart.
   if (url.toLowerCase() !== `https://github.com/${repository}/pull/${number}`.toLowerCase()) return { failed: `the command read ${url}, which is not pull request #${number} of ${repository}` }
+  if (found.closed !== undefined) {
+    const { merged, into, commit } = (found.closed ?? {}) as Record<string, unknown>
+    if (typeof merged !== 'boolean' || !text(into) || !(commit === undefined || (text(commit) && /^[0-9a-f]{40}$/.test(commit)))) return { failed: 'the command\'s answer is not one to this read' }
+    return { title, head, url, closed: { merged, into, ...(commit === undefined ? {} : { commit }) } }
+  }
   return { title, head, url, answer, reasons, shown: shownOf(answer, reasons) }
 }
 
@@ -196,10 +205,10 @@ function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | '
   const found = answerOf(ran)
   // A command that never started has merged nothing.
   if (typeof found === 'string') return { ok: false, merged: ran.unstarted === undefined ? 'unknown' : false, reason: found }
-  const { ok, merged, reason, answer, reasons, unshown } = found
+  const { ok, merged, reason, answer, reasons, unshown, recorded } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : {}) }
 }
 
 export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch } = {}) {

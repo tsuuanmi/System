@@ -1545,6 +1545,137 @@ async function approving(replies: ({ status?: number; body: object } | 'lost' | 
 const read = (answer = 'ask', more: object = {}) => ({ shown: 'as-read', title: 'A <img src=x onerror="a()"> receipt', head: HEAD, url: PULL, answer, reasons: ['met: <b>one</b>', 'ask: a test file', 'missing: a review'], ...more })
 const is = (state: object) => ({ body: { number: 41, ...state } })
 
+// The lines of the gate, as `packages/gate/src/index.ts` and `rule.ts` print them.
+const DEV = 'c3214f263763bde2a3c645318cee89016f3ebceb'
+const TESTED = '7f81e622917dc21e744a17daf44310536fff7e16'
+const REVIEWED_BY = 'w-9eea4a1eb5dbe233'
+const behind = `missing: the head does not hold the newest dev ${DEV}`
+const MISSING: [string, string][] = [
+  [`missing: the check \`check\` did not run on ${HEAD}`, 'CI has not run on this commit'],
+  ['missing: the check `check` is in_progress', 'CI is still running'],
+  ['missing: the check `docs` ended failure', 'CI did not succeed'],
+  ['missing: the status `ci/other` is pending', 'CI is still running'],
+  ['missing: the status `ci/other` is failure', 'CI did not succeed'],
+  [`missing: the head conflicts with the newest dev, ${DEV}`, 'it conflicts with the newest dev'],
+  [`${behind}, and no run of \`check\` that succeeded on it covers the join`, 'no successful CI run covers it together with the newest dev'],
+  [`${behind}, and which dev the run of \`check\` tested cannot be told: its log names ${TESTED}, which is not a commit of dev`, 'which dev CI tested cannot be told'],
+  [`missing: the run of \`check\` tested the join with dev ${TESTED}, which is out of date: since then dev, now ${DEV}, changed pnpm-lock.yaml`, 'CI ran before the newest dev'],
+  ['missing: a conversation is open on packages/a/b.ts', 'a conversation is open'],
+  [`missing: the review Work ${REVIEWED_BY} of this head is still running`, 'a review is still running'],
+  ['missing: no review Work that succeeded has read this pull request', 'no review that succeeded has read it'],
+  [`missing: the review Work ${REVIEWED_BY} read ${TESTED}, and the commits after it are not all clean merges of dev`, 'it changed after a review read it'],
+  [`missing: the review Work ${REVIEWED_BY} does not end with the fixed line, so what it found is not known`, 'what a review found is not known'],
+  [`missing: the review Work ${REVIEWED_BY} names 2 important finding(s)`, 'a review names an important finding'],
+  ['missing: 250 lines outside tests and documents are more than 200: reviews by two Accounts are needed, and there is claude-code/1', 'it is large and needs reviews by two Accounts'],
+]
+/** What the dialog shows without opening a fold. */
+const unfolded = (html: string) => html.replace(/<details[\s\S]*?<\/details>/g, ' ')
+const why = (html: string) => text(/<p id="why">([\s\S]*?)<\/p>/.exec(html)![1]!)
+const shownOf = async (answer: string, reasons: string[]) => (await approving([is({ read: read(answer, { title: 'A receipt', reasons }) })])).open()
+
+test('the dialog says in one sentence why it cannot be merged yet, with each cause once and nothing of a hash, a Work or a path', async () => {
+  for (const [line, cause] of MISSING) assert.equal(why(await shownOf('not-yet', [line])), `Not yet: ${cause}; you have nothing to do now, and the decision comes when the rest is there.`, line)
+  const both = [MISSING[10]![0], MISSING[10]![0].replace(REVIEWED_BY, 'w-a623a27dc1896a97'), MISSING[8]![0], 'missing: the sky is <grey>']
+  assert.equal(why(await shownOf('not-yet', both)), 'Not yet: a review is still running, CI ran before the newest dev, and something else that is shown below; you have nothing to do now, and the decision comes when the rest is there.')
+  // What closed it is not said to be waited for.
+  const closed = await shownOf('not-yet', ['missing: the pull request is closed'])
+  assert.equal(why(closed), 'It is closed, so it cannot be merged.')
+  assert.doesNotMatch(text(closed), /yet/i)
+})
+
+test('the answers read as whether it can be merged, and a dialog that waits shows no commit but its own, no Work and no word of the gate', async () => {
+  const asks = ['ask: the change touches the merge rule: packages/gate/README.md; packages/gate/bin/gate.ts', `ask: the review Work ${REVIEWED_BY} names 1 test(s) deleted, skipped, loosened or isolated`, `ask: the review Work ${REVIEWED_BY} does not end with the fixed line, so what it found is not known`]
+  for (const [answer, words, sentence] of [
+    ['merge', 'Can be merged', 'Nothing is missing: press Approve and merge to merge it.'],
+    ['ask', 'Can be merged if you agree', 'Nothing is missing: if you agree to what is yours to decide, press Approve and merge.'],
+    ['not-yet', 'Cannot be merged yet', 'Not yet: CI did not succeed; you have nothing to do now, and the decision comes when the rest is there.'],
+  ] as const) {
+    const html = await shownOf(answer, answer === 'merge' ? ['met: all'] : answer === 'ask' ? asks : [...MISSING.map(([line]) => line), ...asks])
+    assert.ok(html.includes(`<b>${words}</b>`), html)
+    if (answer !== 'not-yet') assert.equal(why(html), sentence)
+    const seen = text(unfolded(html))
+    assert.doesNotMatch(seen.replaceAll(HEAD.slice(0, 12), ''), /[0-9a-f]{12}|w-[0-9a-f]|\b(join|gate|head)\b|packages\//i, seen)
+  }
+})
+
+test('what is still waited for and what is the operator\'s to decide stand apart, each only when it has something', async () => {
+  const asks = [
+    'ask: the change touches the merge rule: packages/gate/README.md; packages/gate/bin/gate.ts; packages/gate/src/rule.ts (a); packages/gate/src/rule.ts (b)',
+    'ask: fewer tests are in packages/a/tests/one.test.ts', 'ask: fewer tests are in packages/a/tests/two.test.ts', 'ask: a test may be skipped or isolated: packages/a/tests/one.test.ts',
+    'ask: a test file is removed: packages/a/tests/three.test.ts', 'ask: fewer assertions are in packages/a/tests/one.test.ts',
+    'ask: pnpm-lock.yaml: adds or changes left@1.0.0', 'ask: packages/a/package.json changes its scripts, and an install script may run', 'ask: packages/a/logo.png is binary, so what changed in it cannot be read',
+    'ask: the pull request goes into main, not dev', `ask: the review Work ${REVIEWED_BY} names what the operator is asked about: dependency`, 'ask: a new kind of <question>',
+  ]
+  const html = await shownOf('not-yet', [MISSING[10]![0], 'missing: a new kind of want', ...asks])
+  const seen = text(unfolded(html))
+  assert.match(seen, /Still waited for A review is still running missing: a new kind of want Yours to decide Not now: you decide when the rest is there\. The change touches the merge rule \(3 files\) Fewer tests \(2 files\) A test may be skipped or isolated \(1 file\) A test file is removed \(1 file\) Fewer assertions \(1 file\) The lock file adds or changes left@1\.0\.0 \(1 file\) Scripts of a package change, and an install script may run \(1 file\) A binary file changed, so what changed in it cannot be read \(1 file\) It goes into main, not dev A review names what you are asked about: dependency ask: a new kind of <question> /)
+  // The paths are there, folded.
+  assert.match(html, /<li>packages\/gate\/bin\/gate\.ts<\/li>/)
+  const waited = text(unfolded(await shownOf('not-yet', [MISSING[10]![0]])))
+  assert.ok(waited.includes('Still waited for') && !waited.includes('Yours to decide'), waited)
+  const yours = await shownOf('ask', [asks[0]!])
+  assert.ok(!text(yours).includes('Still waited for') && !text(yours).includes('Not now'), yours)
+  // Above the button, and without opening anything.
+  assert.match(text(unfolded(yours)), /Yours to decide The change touches the merge rule \(3 files\) .*Approve and merge/)
+})
+
+test('the lines of the gate stand whole in a fold, which stays open over a new paint', async () => {
+  const reasons = [MISSING[8]![0], `ask: the review Work ${REVIEWED_BY} names what the operator is asked about: check`, 'note: of <another> form']
+  const merge = { head: HEAD, url: PULL }
+  const state = is({ read: read('not-yet', { reasons }), merge: { ...merge, ok: false, merged: false, reason: 'refused' } })
+  const { at, open } = await approving([state, state])
+  let html = await open()
+  const fold = /<details data-note="([^"]*)"><summary>The lines as they were given<\/summary>([\s\S]*?)<\/details>/.exec(html)!
+  assert.deepEqual([...fold[2]!.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((one) => text(one[1]!)), reasons)
+  // A line of a form that has no side is shown outside the fold as well.
+  assert.ok(text(unfolded(html)).includes('note: of <another> form'), html)
+  at.emit('toggle', { open: true, dataset: { note: fold[1]!.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))) } })
+  at.press({ close: '1' })
+  html = await open()
+  assert.match(html, /<details data-note="[^"]*" open><summary>The lines as they were given/)
+})
+
+test('a read of a pull request that is merged or closed says so, and nothing of what a merge would need', async () => {
+  const commit = 'd'.repeat(40)
+  const cases: [object, RegExp][] = [
+    [{ merged: true, into: 'dev', commit }, /Merged It is merged into dev, as commit dddddddddddd \./],
+    [{ merged: true, into: 'release' }, /Merged It is merged into release, not dev\./],
+    [{ merged: false, into: 'dev' }, /Closed It was closed without a merge, so there is nothing to merge\./],
+  ]
+  for (const [closed, said] of cases) {
+    const { open } = await approving([is({ read: { title: 'A receipt', head: HEAD, url: PULL, closed } })])
+    const html = await open()
+    assert.match(text(html), said)
+    assert.doesNotMatch(text(html), /Evidence|Cannot|Can be|missing|waited|decide|Approve/)
+    assert.doesNotMatch(html, /data-merge/)
+    if ('commit' in closed) assert.ok(html.includes(`<a href="https://github.com/example/shop/commit/${commit}"><code>dddddddddddd</code></a>`), html)
+  }
+})
+
+test('the dialog says that the comment of the approval is there where the command wrote it, and else only that it may be missing', async () => {
+  const end = { head: HEAD, url: PULL, ok: false, reason: 'why' }
+  for (const [merge, said] of [
+    [{ ...end, merged: false, recorded: true }, /Not merged\. why The pull request holds the comment that records your approval\./],
+    [{ ...end, merged: true, recorded: true }, /The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval is\. The command said: why/],
+    [{ ...end, merged: false }, /Not merged\. why Read again/],
+    [{ ...end, merged: true }, /where the comment that records your approval may be missing\./],
+  ] as const) assert.match(text(await (await approving([is({ merge })])).open()), said)
+})
+
+test('Approve and merge alone is filled, readable in both schemes, and a field in view stands above the bar of pages', () => {
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+  const [, ground, ink] = /dialog button\[data-merge\]\{background:var\((--\w+)\);border-color:var\(\1\);color:var\((--\w+)\);font-weight:600\}/.exec(html)!
+  const light = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0)
+  const schemes = [...html.matchAll(/\{color-scheme:(?:light|dark);([^}]*)\}/g)].map(([, set]) => new Map(set!.split(';').map((one) => one.split(':') as [string, string])))
+  assert.equal(schemes.length, 3)
+  for (const colors of schemes) {
+    const [a, b] = [light(colors.get(ground!)!), light(colors.get(ink!)!)]
+    assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${colors.get(ground!)} on ${colors.get(ink!)}`)
+  }
+  const phone = html.split('@media (max-width:820px),(max-height:500px) and (pointer:coarse){')[1]!.split('\n/* A finger')[0]!
+  assert.match(phone, /\nhtml\{scroll-padding-bottom:calc\(64px \+ env\(safe-area-inset-bottom\)\)\}/)
+})
+
 test('after a merge stopped for what was not shown, the dialog shows what the gate gives now, and a press on that merges', async () => {
   const before = read('merge', { reasons: ['met: all'], shown: 'first' })
   const after = read('ask', { reasons: ['ask: a test was removed'], shown: 'second' })
@@ -1554,15 +1685,16 @@ test('after a merge stopped for what was not shown, the dialog shows what the ga
   await press({ merge: HEAD })
   assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'first' })
   const html = await next()
-  assert.match(text(html), /Yours to decide ask: a test was removed .*Approve and merge .*Not merged\. the gate now answers ask with what was not shown/)
-  assert.equal(text(html).match(/ask: a test was removed/g)!.length, 2)
+  assert.match(text(html), /Can be merged if you agree .*Yours to decide ask: a test was removed .*Approve and merge .*Not merged\. the gate now answers ask with what was not shown/)
+  // Outside the fold, in the fold and in what the command said.
+  assert.equal(text(html).match(/ask: a test was removed/g)!.length, 3)
   assert.match(html, new RegExp(`<button data-merge="${HEAD}">Approve and merge</button>`))
   await press({ merge: HEAD })
   assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'second' })
   assert.match(text(at.byId('appr').innerHTML), /Merging into dev/)
   // Once the read is over 30 minutes old it is not given, and the reasons stand with the end of the merge.
   const later = await approving([is({ merge: stopped })])
-  assert.match(text(await later.open()), /Not merged\. the gate now answers ask with what was not shown: ask: a test was removed ask: a test was removed/)
+  assert.match(text(await later.open()), /Not merged\. the gate now answers ask with what was not shown: ask: a test was removed Yours to decide ask: a test was removed/)
 })
 
 test('after any other refusal of a merge the dialog has no button to merge', async () => {
@@ -1588,17 +1720,17 @@ test('Review stands on each open pull request of the repository, on Health and o
 })
 
 test('the dialog shows what the read says as text, the missing first, and has the button only for merge and ask', async () => {
-  for (const [answer, words, button] of [['merge', 'Everything is there', true], ['ask', 'Yours to decide', true], ['not-yet', 'Evidence is missing', false]] as const) {
+  for (const [answer, words, button] of [['merge', 'Can be merged', true], ['ask', 'Can be merged if you agree', true], ['not-yet', 'Cannot be merged yet', false]] as const) {
     const { at, sent, open, next } = await approving([is({}), is({ reading: true }), is({ read: read(answer) })])
     at('#health')
     assert.match(text(await open()), /Reading the pull request/)
     const html = await next()
     assert.deepEqual(sent, ['approve?number=41', { token: 'made-up', do: 'read', number: 41 }, 'approve?number=41'])
     assert.ok(!html.includes('<img') && !html.includes('<b>one'), html)
-    assert.match(text(html), /A <img src=x onerror="a\(\)"> receipt PR #41 , head 0123456789ab /)
+    assert.match(text(html), new RegExp(`A <img src=x onerror="a\\(\\)"> receipt ${words} .*PR #41 , commit 0123456789ab `))
     assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/41">PR #41<\/a>/)
     assert.match(html, new RegExp(`<a href="https://github\\.com/example/shop/commit/${HEAD}"><code>0123456789ab</code></a>`))
-    assert.match(text(html), new RegExp(`${words} missing: a review met: <b>one</b> ask: a test file`))
+    assert.match(text(html), /Still waited for missing: a review Yours to decide .*ask: a test file .*The lines as they were given met: <b>one<\/b> ask: a test file missing: a review/)
     assert.equal(html.includes(`<button data-merge="${HEAD}">Approve and merge</button>`), button, answer)
     assert.equal(/merges this commit into dev/.test(text(html)), button, answer)
     // The read has ended: nothing more is asked.
@@ -1635,7 +1767,7 @@ test('each end of a merge has its own sentence, none says merged or failed when 
     // A signal or the time limit after its own merge, and a pull request that was merged before at another head.
     [{ ok: false, merged: true, reason: 'stopped by SIGTERM during gh pr view' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: stopped by SIGTERM during gh pr view$/],
     [{ ok: false, merged: true, reason: 'it was merged already, at the head <i>other</i>' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: it was merged already, at the head <i>other<\/i>$/],
-    [{ ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] }, /^Not merged\. the gate answers <i>not-yet<\/i> missing: a review$/],
+    [{ ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] }, /^Not merged\. the gate answers <i>not-yet<\/i> Still waited for missing: a review The lines as they were given missing: a review$/],
     [{ ok: false, merged: 'unknown', reason: 'gh pr merge <i>failed</i>' }, /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge <i>failed<\/i>$/],
     [{ ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' }, /^The outcome is not known\./],
     [{ ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' }, /^The outcome is not known\./],

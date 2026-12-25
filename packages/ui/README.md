@@ -524,11 +524,29 @@ with no SSH.
 
 ### What the dialog does
 
-"Review" asks the command to read the pull request, and shows its title, a link to it, the
-head (12 digits, linked to the commit), the gate's answer in words (`merge`: "Everything is
-there"; `ask`: "Yours to decide"; `not-yet`: "Evidence is missing") and the reasons, the
-missing ones first. Under `merge` and `ask` stands "Approve and merge", which merges that
-commit into `dev`; `approve.ts` reads CI and the reviews again right before.
+"Review" asks the command to read the pull request, and shows, from the top:
+
+- its title, then the gate's answer in words (`merge`: "Can be merged"; `ask`: "Can be merged
+  if you agree"; `not-yet`: "Cannot be merged yet");
+- one sentence on whether it can be merged and who acts next. Under `not-yet` it names each
+  cause once, in words without a hash, a Work ID or a path, and says that the operator has
+  nothing to do now and decides when the rest is there;
+- a link to it and its head (12 digits, linked to the commit);
+- under "Still waited for", what the `missing:` lines say, each cause once;
+- under "Yours to decide", an item for each `ask:` line, in words that name what it is about
+  and, where it has paths, the number of files. Lines in the same words are one item, and the
+  paths are folded. Under `not-yet` it says that the decision is not for now;
+- under `merge` and `ask`, "Approve and merge", the one filled button of the dialog, which
+  merges that commit into `dev`; `approve.ts` reads CI and the reviews again right before;
+- in a fold, "The lines as they were given", every line of the gate, whole.
+
+A `missing:` or `ask:` line of a form the page does not know is also shown whole on its side,
+outside the folds, and so is a line that begins with none of `met:`, `missing:` and `ask:`.
+
+Of a pull request that is no longer open the command does not run the gate, and the dialog
+says that it is merged, into which branch and as which commit, or that it was closed without a
+merge. A command that does not say this gives the gate's `missing: the pull request is
+closed`, and the dialog then says that it is closed.
 
 When the gate then gives [what the dialog did not show](#what-a-merge-needs), nothing is
 merged: the dialog says "Not merged" with the new reasons, shows the gate's answer and
@@ -558,7 +576,9 @@ merged and why; or, when no answer came or it does not know, that the outcome is
 with a link to look. When the pull request is merged and the command did not carry out the
 request, as when the merge was of another head or into another branch, the dialog
 says that it is merged, gives the reason and says to look at it on GitHub, where the comment
-that records the approval may be missing, as for a merge by someone else. Only a refusal of the server says that a press
+that records the approval is, or, where the command did not see it written, may be missing, as
+for a merge by someone else. "Not merged" says that the pull request holds that comment where
+the command wrote it before the merge was refused. Only a refusal of the server says that a press
 started nothing: after any other failure of one, the dialog says that this is not known and
 asks for the state, with no button until it has it. A refusal in plain text, with status
 403, 404 or 405, as of a server that was started again without the button, ends the asking:
@@ -967,7 +987,8 @@ such as a phone on its side.
   scrolls sideways where it does not fit, until the filters are opened.
 - A dialog comes up from the bottom at full width. Its heading stays in sight at the
   top while its content scrolls, with "Close" at its right, and "Approve and merge" stays at
-  the bottom, away from it; "Save" stays beside its field.
+  the bottom, away from it; "Save" stays beside its field. A field that is brought into view
+  stands above the bar of pages.
   The page behind does not scroll. How far the keyboard of the phone leaves the buttons in
   sight is up to the browser.
 - Where the pointer is coarse, at any width, buttons, fields, links and folds are at least
@@ -1120,8 +1141,8 @@ such a key to the dashboard alone. It does not know who asks.
 
 | Request | Answer, beside `ok` |
 | --- | --- |
-| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons` |
-| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown |
+| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons`. Of a pull request that is no longer open the gate is not run: `closed` holds `merged`, `into` (its base) and, when merged, `commit`, beside `answer` `not-yet` and the one line that it is closed |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown; `recorded: true` when it did not succeed after the command saw the comment written |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
 then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
@@ -1163,8 +1184,9 @@ pull request ready, not a draft again.
 and when. It does not say that the pull request was merged, and it holds for that head alone:
 whether it was merged is what GitHub shows. It is left when a step after it refused or failed,
 or the command was ended there. When the head has moved since and the command reads the pull
-request, the reason says that the approval was written for the earlier head, where the command saw
-the comment written. It cannot say so where that read fails. A
+request, also one that was closed or retargeted, the reason says that the approval was written
+for the earlier head, where the command saw the comment written. The answer then has
+`recorded: true`, as it has for any merge that did not succeed after that comment. It cannot say so where that read fails. A
 [signal](#after-something-goes-wrong) leaves no time to read, so the answer after one does not say
 whether the head moved, and a command killed with SIGKILL gives none. A second press on the same
 head writes a second comment.
@@ -1211,9 +1233,9 @@ head writes a second comment.
 - Each step has a time limit: 30 seconds for the request and for `git`, 60 for each call of
   `gh`, 10 minutes for the gate. The answer names the step that did not end.
 - Each program it starts is ended with its process group, also when the command gets
-  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`
-  unless the pull request was already seen merged. A process that left that group, such as a connection that
-  `ssh` keeps open for later use, is not ended. When the command is killed with SIGKILL it
+  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`.
+  A process that left that group, such as a connection that `ssh` keeps open for later use, is
+  not ended. When the command is killed with SIGKILL it
   ends nothing: a step that runs goes on, so read the pull request before asking again.
 
 `tests/approve.test.ts` runs the command with a stand-in `gh` and a stand-in gate, on a

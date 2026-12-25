@@ -43,12 +43,16 @@ export interface Reply {
   /** For `merge`: whether the pull request was merged, `unknown` when GitHub could not be asked. */
   merged?: boolean | 'unknown'
   reason?: string
+  /** For `merge`: the command saw the comment that records the approval written. */
+  recorded?: true
+  /** For `read`: the pull request is no longer open. `into` is its base, and `commit` what its merge made. */
+  closed?: { merged: boolean; into: string; commit?: string }
 }
 
 interface Setup { checkout: string; gate: string; limit?: number }
 
-/** What is known so far, for a stop halfway: the state of the pull request is unknown until it is seen merged. */
-interface Progress { step: string; merged: boolean | 'unknown' }
+/** Where the command is, for a stop halfway. */
+interface Progress { step: string }
 
 /** The process groups that run now. Each program leads a group of its own, so what it starts in that group ends with it. */
 const groups = new Set<number>()
@@ -118,7 +122,7 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
 /** What a program said of a failure, on one line and not without end. */
 const said = ({ err, status }: Ran): string => err.trim().replace(/\s+/g, ' ').slice(0, 500) || `it ended with status ${status}`
 
-interface Pull { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string }
+interface Pull { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string; mergeCommit?: { oid: string } | null }
 
 /** The request of one line, or an error that says why it is none. */
 function requestOf(line: string): Request {
@@ -207,7 +211,7 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     return ran.out
   }
   const of = [String(number), '--repo', repository]
-  const view = async (): Promise<Pull> => JSON.parse(await gh('gh pr view', ['pr', 'view', ...of, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid'])) as Pull
+  const view = async (): Promise<Pull> => JSON.parse(await gh('gh pr view', ['pr', 'view', ...of, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit'])) as Pull
 
   const gate = async () => {
     const ran = await start('the gate', process.execPath, [setup.gate, String(number)], limit('gate'))
@@ -220,6 +224,12 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
 
   if (request.do === 'read') {
     const pull = await view()
+    // Of one that is no longer open the gate has nothing to add. `answer` and `reasons` are for a dashboard that knows no `closed`.
+    if (pull.state !== 'OPEN') {
+      const commit = pull.state === 'MERGED' ? pull.mergeCommit?.oid : undefined
+      const closed = { merged: pull.state === 'MERGED', into: pull.baseRefName, ...(commit ? { commit } : {}) }
+      return { ok: true, number, title: pull.title, head: pull.headRefOid, url: pull.url, answer: 'not-yet', reasons: ['missing: the pull request is closed'], closed }
+    }
     const { answer, head, reasons } = await gate()
     if (head !== pull.headRefOid) throw new Error('the head moved while the pull request was read; read it again')
     return { ok: true, number, title: pull.title, head, url: pull.url, answer, reasons }
@@ -227,7 +237,7 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
 
   const { head } = request
   let url: string | undefined
-  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...more })
+  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...more })
   const look = async (): Promise<Pull> => {
     const pull = await view()
     url = pull.url
@@ -245,7 +255,6 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
   /** The answer for a pull request that is merged already, when nothing more is to be sent. */
   const already = (pull: Pull): Reply | undefined => {
     if (pull.state !== 'MERGED') return undefined
-    progress.merged = true
     const steps = [...(readied ? ['`gh pr ready`'] : []), ...(commentSent ? ['the comment'] : [])]
     const sent = steps.length ? `only ${steps.join(' and ')} ${steps.length > 1 ? 'were' : 'was'} sent` : 'nothing was sent'
     const elsewhere = pull.baseRefName === BASE ? '' : `, into ${pull.baseRefName}, not ${BASE}`
@@ -255,8 +264,8 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     return { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}${look}` }
   }
   const wrong = (pull: Pull): string | undefined => {
-    if (pull.state !== 'OPEN') return 'the pull request is closed'
-    if (pull.baseRefName !== BASE) return `the pull request goes into ${pull.baseRefName}, not ${BASE}`
+    if (pull.state !== 'OPEN') return `the pull request is closed${earlier(pull.headRefOid)}`
+    if (pull.baseRefName !== BASE) return `the pull request goes into ${pull.baseRefName}, not ${BASE}${earlier(pull.headRefOid)}`
     if (pull.headRefOid !== head) return `the head is ${pull.headRefOid}, not ${head}${earlier(pull.headRefOid)}`
     return undefined
   }
@@ -432,10 +441,9 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       const moved = after.headRefOid === head ? '' : `; the head is now ${after.headRefOid}${earlier(after.headRefOid)}`
       return no(`${failure ?? 'gh pr merge ended without a failure'}; GitHub, read after it, does not say that this head was merged${moved}${pending}`, { merged })
     }
-    progress.merged = true
     const elsewhere = after.baseRefName !== BASE ? `it was merged into ${after.baseRefName}, not ${BASE}` : undefined
 
-    return { ok: !elsewhere, number, head, url: last.url, merged: true, ...(elsewhere ? { reason: elsewhere } : {}) }
+    return { ok: !elsewhere, number, head, url: last.url, merged: true, ...(elsewhere ? { reason: elsewhere, recorded: true as const } : {}) }
   } finally {
     held.close()
   }
@@ -443,7 +451,7 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
 
 /** One request from `input`, one line of answer on standard output. The exit status is 0 when `ok`. */
 export async function approve(args: string[], input: Readable): Promise<number> {
-  const progress: Progress = { step: 'reading the request', merged: 'unknown' }
+  const progress: Progress = { step: 'reading the request' }
   // Written at once, so that an exit cannot cut it. A reader that went away is no reason to stop halfway.
   const tell = (reply: Reply) => {
     try {
@@ -452,7 +460,7 @@ export async function approve(args: string[], input: Readable): Promise<number> 
   }
   process.on('exit', () => groups.forEach(end))
   for (const signal of SIGNALS) process.on(signal, () => {
-    tell({ ok: false, merged: progress.merged, reason: `stopped by ${signal} during ${progress.step}` })
+    tell({ ok: false, merged: 'unknown', reason: `stopped by ${signal} during ${progress.step}` })
     process.exit(1)
   })
 
@@ -475,7 +483,7 @@ export async function approve(args: string[], input: Readable): Promise<number> 
     return reply.ok ? 0 : 1
   } catch (error) {
     // A request that was refused named no pull request.
-    tell({ ok: false, ...(verb === 'read' ? {} : { merged: verb ? progress.merged : false }), reason: (error as Error).message })
+    tell({ ok: false, ...(verb === 'read' ? {} : { merged: verb ? 'unknown' : false }), reason: (error as Error).message })
     return 1
   }
 }
