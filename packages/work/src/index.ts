@@ -1323,7 +1323,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async ({ prompt }) => prompt ? (await artifacts.readText(prompt))?.text ?? '' : ''))
     return text => repositoryPaths(withoutMemory(text, memory?.text), prompts)
   }
-  /** The text of a succeeded review as it is posted, and the Attempt that wrote it. */
+  /** The whole text of a succeeded review with its paths and lines of the Memory replaced, and the Attempt that wrote it. */
   const reviewText = async ({ view }: WorkState) => {
     const attempt = view.steps.at(-1)!.attempts.findLast(one => one.status === 'succeeded')
     const text = await artifacts.readText(view.result!)

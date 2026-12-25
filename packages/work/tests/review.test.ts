@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { operations } from '@system/api'
 import { git, resolve, type GitTree } from '@system/git'
-import { findingsOf, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
+import { findingsOf, newestHead, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
 import { type WorkRecord } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
 import type { WorkerResult } from '../src/index.ts'
@@ -468,6 +468,8 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
     setGithub(s => { delete s.staleHead })
   }
 
+  assert.equal(await newestHead(repo, 'origin', { headRefName: 'gone', headRefOid: b }), b, 'the branch is gone, as after a merge: the last head the git host has')
+
   // Deleted between the read and the edit: made again. A lost answer: found again.
   setGithub(s => { s.mode = 'delete-before-edit' })
   assert.equal((await publishAgain(third.id)).outcome, 'opened')
@@ -547,6 +549,11 @@ test('the comment on reviews and repairs says clean only of numbers it could rea
     assert.ok(body.includes(`\n- ${60 - named} earlier one(s) are left out here;`) && body.includes(`- Repair \`${entries.at(-1)!.work}\``), 'the newest keep their line')
   }
   assert.ok(cleaned < 100, 'only what can be shown is made fit to publish')
+  // A long finding is cut; one too long to be made fit to publish at a bounded cost is only counted.
+  const long = (length: number) => { const read: number[] = []; return { body: summaryBody([{ work: 'w-0', head, found: findingsOf(short(`important: ${'y'.repeat(length)}`)), clean: text => { read.push(text.length); return text } }], head), read } }
+  assert.ok(long(1_000).body.includes(`\n- \`w-0\`: ${'y'.repeat(300)}…\n`), long(1_000).body)
+  assert.deepEqual(long(1_001).read, [])
+  assert.match(long(1_001).body, /^- 1 important finding\(s\) are left out here; they are in the text of `w-0`\.$/m)
   // A finding is made fit to publish before it is cut: a cut path would no longer be known as one.
   const cut = summaryBody([{ work: 'w-0', head, found: findingsOf(short(`important: ${'y'.repeat(290)} SECRET-PATH-THAT-GOES-ON`)), clean: text => text.replace('SECRET-PATH-THAT-GOES-ON', '[path]') }], head)
   assert.ok(cut.includes(' [path]') && !cut.includes('SECRET'), cut)
