@@ -1,0 +1,154 @@
+/**
+ * The text a `diff-review` gives its readers, who have no checkout: the Tasks of a change, then its diff, within what the
+ * smallest website takes. Every changed file is either shown or named as not shown.
+ */
+import { git, GitError } from '@system/git'
+import { asPushed } from './publish.ts'
+
+/** The most a whole prompt may take, as `sentSize` counts it: Muse takes 64,511 (`SEND_LIMIT` in packages/website/src/providers/muse), less the lines a website row puts around a step. */
+export const PROMPT_ROOM = 64_511 - 1_024
+/** The most the Host takes apart of one answer of git, on its own thread. */
+const DIFF_MIB = 8
+/** The lines of code around each change, the widest first; `function` is the whole function. */
+const CONTEXTS = ['--function-context', '--unified=60', '--unified=25', '--unified=10', '--unified=3']
+
+const WHOLE = 'This text holds the Task of a change and then its whole diff.'
+const PART = 'This text holds the Task of a change and then a part of its diff: some changed files are not shown, and are named after the Task.'
+/** Whether a stored text says that a part of the change is not shown. Its first line is the Host's, whatever the Task and the diff hold. */
+export const saysPart = (text: string): boolean => text.startsWith(`${PART}\n`)
+
+/** The bytes a text takes as Muse is sent it, in JSON of printable ASCII. No provider counts more for it. */
+export function sentSize(text: string): number {
+  let size = text.length
+  for (let at = 0; at < text.length; at++) {
+    const code = text.charCodeAt(at)
+    if (code === 34 || code === 92 || (code >= 8 && code <= 13 && code !== 11)) size += 1
+    else if (code < 32 || code > 126) size += 5
+  }
+  return size
+}
+
+/** The lines of a text that fit, with a line that says it was cut; a line too long for half of the room is cut inside. */
+function cut(text: string, most: number): string {
+  if (sentSize(text) <= most) return text
+  const note = '[The Task is cut here.]'
+  let end = 0
+  for (let left = most - sentSize(note) - 2; end < text.length && (left -= sentSize(text[end]!)) >= 0;) end++
+  const line = text.lastIndexOf('\n', end)
+  return `${text.slice(0, line > end / 2 ? line : end).replace(/[\uD800-\uDBFF]$/, '')}\n${note}`
+}
+
+interface Changed { path: string; patch: string }
+
+/** Each changed file with its patch, in git's order; undefined when git writes more than the Host takes apart. */
+async function patches(repository: string, from: string, to: string, context: string): Promise<Changed[] | undefined> {
+  const read = (...form: string[]) => git(repository, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--find-renames', '--submodule=short', '--ignore-submodules=none', '--src-prefix=a/', '--dst-prefix=b/', ...form, from, to, '--'], asPushed, { maxBytes: DIFF_MIB * 1024 * 1024 })
+  let names: string[]
+  let text: string
+  try {
+    names = (await read('--name-status', '-z')).split('\0')
+    text = await read('--patch', context)
+  } catch (error) {
+    if (error instanceof GitError && error.tooLarge) return undefined
+    throw error
+  }
+  // A line of a file has a mark before it, so only a header begins so.
+  const parts = text.split(/^(?=diff --git )/m).filter(Boolean)
+  const found: Changed[] = []
+  for (let at = 0, part = 0; names[at]; at += 2) {
+    const status = names[at]!
+    if (/^[RC]/.test(status)) at++
+    // A file that became a link, or the other way round, is one removed and one added.
+    const next = part + (status === 'T' ? 2 : 1)
+    found.push({ path: names[at + 1]!, patch: parts.slice(part, next).join('').trimEnd() })
+    part = next
+  }
+  if (found.reduce((sum, { patch }) => sum + (patch.match(/^diff --git /gm)?.length ?? 0), 0) !== parts.length || found.some(({ patch }) => !patch)) throw new Error('the diff and the names of the changed files do not agree')
+  return found
+}
+
+const isTest = (path: string) => /(?:^|\/)(?:tests?|__tests__|specs?)\/|[._-](?:test|spec)\.[^/]+$|(?:^|\/)test_[^/]+$/i.test(path)
+const isDocument = (path: string) => /\.(?:md|mdx|rst|adoc)$/i.test(path)
+/** git says so in place of the lines of a file, as of a picture. */
+const isBinary = ({ patch }: Changed) => /^(?:Binary files .* differ|GIT binary patch)$/m.test(patch)
+
+/** The forms of a secret, whoever it belongs to. Each repetition is bounded, so that a long line takes no longer than its length. */
+const FORMS: [string, RegExp][] = [
+  ['a private key', /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY/],
+  ['a token', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22}|glpat-[\w-]{20}|npm_[A-Za-z0-9]{36}|sk-[\w-]{20}|xox[abeprs]-[\w-]{10}|A(?:KIA|SIA)[A-Z0-9]{16}\b|AIza[\w-]{35}|eyJ[\w-]{10,2000}\.eyJ[\w-]{10,4000}\.[\w-]{10})/],
+  ['a token', /\bBearer [\w.~+/-]{20}/i],
+  // In quotes, but not in backticks, which hold names in prose; one that is only a name to fill in, as '${TOKEN}' or '<token>', is none.
+  ['a password assignment', /(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)(?:[_-]?(?:value|\d{1,3}))?["']?\s{0,20}(?::[^\S\n]{0,20}string\s{0,20})?[:=]\s{0,20}(["'])(?![$<{])[^"'`\s]{8,1000}\1/i],
+  // Without quotes, as in an environment file or YAML: a value with a letter and a digit.
+  ['a password assignment', /(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Z0-9_]{0,40}(?:=|:[ \t]{1,20})(?=[^\s\d]{0,200}\d)(?=[^\sA-Za-z]{0,200}[A-Za-z])[^\s"'`$<>(){}[\],;.]{8,1000}[ \t]{0,20}\r?$/im],
+]
+
+/** Throws when a text has the form of a secret or `guard` finds a login value in it. The error names `where`, never the value. */
+export function refuseSecrets(text: string, where: string, guard: (text: string, location: string) => void): void {
+  guard(text, where)
+  const form = FORMS.find(([, pattern]) => pattern.test(text))
+  if (form) throw new Error(`${where} holds what has the form of ${form[0]}; nothing was given to a Worker`)
+}
+
+/** The same for a patch: the file as it was and as it is, each without the marks of the lines, so that a value over two lines is whole. */
+function refuseIn({ path, patch }: Changed, guard: (text: string, location: string) => void): void {
+  refuseSecrets(path, 'the name of a changed file', guard)
+  const lines = patch.split('\n')
+  for (const mark of ['-', '+']) refuseSecrets(lines.filter(line => !line.startsWith(mark)).map(line => line.slice(1)).join('\n'), `the diff of ${path}`, guard)
+}
+
+const named = (path: string) => (/[\p{C}`]/u.test(path) ? JSON.stringify(path) : `\`${path}\``)
+
+/**
+ * The text for the readers, of at most `room` as `sentSize` counts. First the Tasks, up to a third of it. Then the code, with
+ * the widest context with which all of it fits, else as many files as fit, the smallest first; then in the same way the
+ * tests and the documents, with 3 lines. It throws when a secret is found, also in a file that is not shown, and when
+ * no file can be shown. `clean` takes the paths of the machine out of a text.
+ */
+export async function diffText({ repository, mergeBase, head, tasks, room, clean, guard }: {
+  repository: string; mergeBase: string; head: string; tasks: string; room: number
+  clean: (text: string) => string; guard: (text: string, location: string) => void
+}): Promise<string> {
+  const least = await patches(repository, mergeBase, head, CONTEXTS.at(-1)!)
+  if (!least) throw new Error(`the diff is larger than the ${DIFF_MIB} MiB the Host looks through`)
+  if (least.length === 0) throw new Error('the head changes no file')
+  for (const file of least) refuseIn(file, guard)
+  const task = cut(tasks.trimEnd(), Math.floor(room / 3))
+
+  const shown = new Map<string, string>()
+  const compose = () => {
+    const missing = least.filter(({ path }) => !shown.has(path)).map(({ path }) => named(path))
+    return [
+      missing.length ? PART : WHOLE, '', task, '',
+      ...(missing.length ? [`These files were changed too, and their diff is not shown here: ${missing.join(', ')}.`, ''] : []),
+      'The diff:', ...least.flatMap(({ path }) => shown.get(path) ?? []),
+    ].join('\n')
+  }
+  let left = room - sentSize(compose())
+  if (left < 0) throw new Error(`the names of its ${least.length} changed files do not fit into the text`)
+  /** What showing a file takes: its patch and a line end, less its name among those not shown. */
+  const cost = ({ path, patch }: Changed) => sentSize(patch) + 2 - sentSize(named(path)) - 2
+  const show = (files: Changed[]) => { for (const file of files) { shown.set(file.path, file.patch); left -= cost(file) } }
+  const total = (files: Changed[]) => files.reduce((sum, file) => sum + cost(file), 0)
+  const cleaned = (files: Changed[]) => files.map(({ path, patch }) => ({ path, patch: clean(patch) }))
+  const readable = least.filter(file => !isBinary(file))
+  const code = (files: Changed[]) => files.filter(({ path }) => !isTest(path) && !isDocument(path))
+  const wanted = new Set(code(readable).map(({ path }) => path))
+
+  for (const context of wanted.size ? CONTEXTS : []) {
+    const all = await patches(repository, mergeBase, head, context)
+    const files = cleaned((all ?? []).filter(({ path }) => wanted.has(path)))
+    if (!files.length || total(files) > left) continue
+    // The lines around a change were not looked at yet.
+    for (const file of files) refuseIn(file, guard)
+    show(files)
+    break
+  }
+  for (const files of [code(readable).filter(({ path }) => !shown.has(path)), readable.filter(({ path }) => isTest(path)), readable.filter(({ path }) => isDocument(path) && !isTest(path))]) {
+    for (const file of cleaned(files).sort((a, b) => cost(a) - cost(b))) {
+      if (cost(file) <= left) show([file])
+    }
+  }
+  if (!shown.size) throw new Error('the diff of none of its files is text that fits')
+  return compose()
+}

@@ -128,7 +128,7 @@ first. When there are more, the result has `next`: pass it as `after`, with any
 `next` to the end gives each Work once; a Work admitted meanwhile is newer than the
 pages still to come, so list again from the start to see it. A `title` holds at
 most the first 200 characters, and is absent only when the Task cannot be read or
-parsed. `reviews` is on the row of a `review` Work, whatever its `status`: the pull
+parsed. `reviews` is on the row of a `review` or `diff-review` Work, whatever its `status`: the pull
 request it was admitted to read, from its record, so listing asks the git host nothing.
 In code, `everyWork` follows the pages for a
 caller that needs every Work.

@@ -16,7 +16,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. A Task need not be split into multiple steps. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
-| Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine; the Host gives them to every Worker. What is true of the repository is written in the repository. |
+| Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine; the Host gives them to every Worker, but for the readers of a [`diff-review`](packages/work/README.md#diff-review). What is true of the repository is written in the repository. |
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what is merged, by a Coordinator or on the Operator's Approval. A Work that changes no repository has none. |
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |

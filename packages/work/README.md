@@ -30,6 +30,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
 | `src/ssh.ts` | The [calls to a program on another machine](#calls-to-another-machine) over `ssh`, exported as `@system/work/ssh`. |
 | `src/elsewhere.ts` | What the programs that carry a Check ([`verification`](../verification/README.md#checks-on-other-machines)) or an Attempt ([`runtime`](../runtime/README.md#an-attempt-on-another-machine)) on another machine do alike: the files of an Attempt there, the runner that runs once, the order in which a stop is marked and carried out, the removal of what was abandoned, and one request answered. Exported as `@system/work/elsewhere`. |
+| `src/diff-text.ts` | The text of a [`diff-review`](#diff-review): what of a diff fits, which files are named instead, and the search for the form of a secret. |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares, and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
 
 ## Config
@@ -82,7 +83,8 @@ changes it.
 A Work with a repository is about that workspace's Project. A prose Work without a
 repository may name an approved workspace with `project`: its Memory is pinned and given to
 every step, and its repository is neither read nor changed. An unknown name, or `project`
-together with `repository`, is refused. Without `project` such a Work has no Memory.
+together with `repository`, is refused. Without `project` such a Work has no Memory. A [`diff-review`](#diff-review) has the Project of the Work it reads
+and never a Memory.
 `work.show` gives the Project's name as `project` when one is pinned.
 
 ## Works from another machine
@@ -766,7 +768,7 @@ publishes what is due; it does not start the review. A repair of the ended Work 
 Everything the next step depends on is in the Work record, so a Host that starts again goes on from there. Between two steps the Work holds no
 Slot and no Attempt, and no process waits for it. The Host merges nothing.
 
-`work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
+`work.submit` takes `workflow: development` (the default), `brainstorm`, `review`, `diff-review`,
 `investigate`, `research`, `attest`, `sort` or `engineering`. What each asks of its Worker is in its file. In
 [`brainstorm.yml`](workflows/brainstorm.yml) `idea-a` and `idea-b`, with capability `brainstorm.idea`, run at once and get
 no input from each other, of different providers where two offer it ([Routing](#routing)); `synthesis`,
@@ -909,10 +911,42 @@ that reason, and the comment names it all the same, so that it says `Clean` of n
 comment (`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base). The Host never merges,
 approves or requests changes, and a review is no Verdict.
 
+### `diff-review`
+
+[`diff-review.yml`](workflows/diff-review.yml) has the change of a pull request read by Workers that have no checkout, such as
+those of a website. It is no review: the [`gate`](../gate/README.md) counts only Works of the Workflow `review` and the review
+steps of a `development` Work, and the state of the head in the comment is made without it. Its findings inform whoever merges. The Host starts
+none by itself; a Coordinator [submits it](../../docs/operations/work-and-clients.md#ask-for-a-review) with `title` and `reviews`, the ID
+of the Work whose pull request is read.
+
+It has one pool, `readings`, of the step `read` with the capability `review.diff`, which no Account offers by default. Without `reports` it
+has one [lane](#lanes) for each provider of a regular Account that offers it, and it goes on with one reading when the others fail; the reason of the Work then names
+the lanes that are missing. It has no `result`: each reading is the `output` of its Attempt.
+
+**Admission** is that of a [`review`](#review), with the same head, merge base and logins that may not read. It is refused as well:
+
+- when the git host does not say that the repository of the pull request is public, or does not answer;
+- when a [login value](#repairs-and-publication-safety) of 20 characters or more, or something of the form of a token, a private key or a password
+  assignment, stands in the title, in a Task it is given, in the name of a changed file or in the diff, also of a file that would not be shown. The reason names the
+  file or the Work, and never the value. The forms are a list (`src/diff-text.ts`), so one it does not know is not found, and a made-up value
+  in a test is refused like a real one;
+- when no part of the diff fits as text, the names of the changed files alone do not fit, or the diff is larger than 8 MiB;
+- when the title holds an absolute path.
+
+**What a reader is given** is its instructions, the Task of the reading and one text: the Tasks of the Work and of each repair whose commit is
+on the pull request, then the diff from the merge base to the head. No Memory, report, Check Verdict or Worker is in it. In the Tasks, lines of the Memory and absolute
+paths are replaced as in [published text](#paths-in-published-text); in the diff only paths under the repository, the Host home, the home and
+the temporary directory of the machine are, so that the code stays readable. The text is an Artifact, `reviews.diff` in `work show`, and every
+lane gets the same.
+
+With it a prompt stays within the 64,511 bytes that the [Muse row](../website/README.md) can send. The Tasks take a third at most, and say where they are cut. Then come
+the files outside tests and documents, all with the widest context with which they fit together: the whole function, else 60, 25, 10 or 3 lines. When they do not fit with 3, the smallest are shown first. The tests and then the
+documents follow with 3 lines, as far as there is room. One sentence names each changed file whose diff is not shown, a binary one too, and the first line of the text says whether there is one.
+
 ### The comment on reviews and repairs
 
-A pull request carries one comment of the Host on its reviews and repairs, with at most 2,500 characters. The Host makes it
-anew from its records each time a review is published or a repair was pushed, never from its earlier text, and nothing but
+A pull request carries one comment of the Host on its reviews and repairs, with at most 2,500 characters, and up to 1,200 more once a [`diff-review`](#diff-review) read it. The Host makes it
+anew from its records each time a review or a `diff-review` is published or a repair was pushed, never from its earlier text, and nothing but
 the Host's own search for it reads it: a repair, the gate and a later review take the whole texts from the records. It holds, in this order:
 
 1. The fixed line `System Host: the reviews and repairs of this pull request`, by which the Host finds it.
@@ -933,7 +967,10 @@ the Host's own search for it reads it: a repair, the gate and a later review tak
 4. The important findings that the reviews of the newest head name in their short part, one line each, cut at 300 characters.
    What does not fit, a line of more than 1,000 characters, and the findings of a review that holds a login value or
    cannot be cleaned are counted, with the Work IDs of up to four reviews that hold them.
-5. How the whole texts are read: `system work show --work <id>`, then `system artifact read --artifact <id>`; an Attempt ID has the Work's before its first dot.
+5. Once a [`diff-review`](#diff-review) succeeded, one line for each of its readings: the provider, the Attempt, the head, that it read only the diff and does not
+   count, the numbers of its findings, and whether a part of the change was not shown to it. The newest take 700 characters, and a line counts the
+   others. Then the important findings of those that read the newest head, in what 1 to 4 and 6 leave of the 2,500 characters. Nothing in 1 to 4 changes for them.
+6. How the whole texts are read: `system work show --work <id>`, then `system artifact read --artifact <id>`; an Attempt ID has the Work's before its first dot.
 
 The newest head is what the branch has on the remote at that moment, asked with 10 seconds, or the last head the git host has once the branch is gone.
 The Host does not notice a push by others: the state holds for the head it names, until the next review or repair, or a `work publish` of one, writes it again. Of one inside a Work, `work publish` writes only what did not reach the pull request yet.

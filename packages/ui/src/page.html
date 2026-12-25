@@ -592,7 +592,7 @@ if(!said.refused){shownPull.unsure=true;return silent(mine,false,'Whether anythi
 const old=()=>!D?.at||clock()-new Date(D.at)>=3e5;
 // The open task: its Project and ID, the rows its dialog shows, what was asked for, and the Works that were read.
 let T;
-const KIND={development:'Change',review:'Review',research:'Research',brainstorm:'Proposals',investigate:'Investigation',attest:'Check of a report',sort:'Sorting of results',engineering:'Measurement'},
+const KIND={development:'Change',review:'Review','diff-review':'Reading of the diff',research:'Research',brainstorm:'Proposals',investigate:'Investigation',attest:'Check of a report',sort:'Sorting of results',engineering:'Measurement'},
 NAME={implement:'Writing the change',check:'Running the Check',review:'Review',report:'Report',citations:'Check of the citations',synthesis:'Synthesis',quotations:'Quotations',sort:'Sorting',attest:'Checking the claims',measure:'Measuring',faults:'Trying faults',verdict:'Judging the limits','idea-a':'Proposal A','idea-b':'Proposal B'},
 ENDED={running:'Running',succeeded:'Succeeded',failed:'Failed'};
 const stepName=id=>{const m=/^\w+-(\d+)\.(.+)$/.exec(id),one=m?m[2]:id;return (own(NAME,one)||cap(one))+(m?`, lane ${m[1]}`:'')};
@@ -604,7 +604,7 @@ return `<li>${e([a.worker&&called(a.worker),a.model,dur(a.ms),...tokens,a.status
 const steps=w=>`<ol>${w.steps.map(s=>`<li><b>${e(stepName(s.id))}</b><span class="d">: ${s.state==='pending'?'not begun':e(s.state)}</span>${dim(s.reason&&times(s.reason))}${dim(s.earlier&&s.earlier+' earlier Attempts not shown.')}${s.attempts.length?`<ul>${s.attempts.map((a,i)=>attempt(a,`crit ${w.id} ${s.id} ${i}`)).join('')}</ul>`:''}${s.kind==='check'&&w.check?`<p class="${w.check.verdict==='pass'?'':'bad'}">Check ${w.check.verdict==='pass'?'passed':'failed'} in ${dur(w.check.ms)}</p>`:''}</li>`).join('')}</ol>`;
 const published=w=>{const p=w.published;return (p?`<p>Published: ${[p.url&&out0(p.url,p.number?`PR ${e(p.number)}`:'pull request'),p.comment&&out0(p.comment,'comment')].filter(Boolean).join(', ')}</p>`:'')+bad(w.notPublished&&'Not published: '+times(w.notPublished))};
 // A row of a Work: what the list says of it, and what was read of it once that is there.
-const workRow=(info,w,under)=>{const k=`work ${info.id}`,read=w&&!w.failed?w:{},x={...info,admittedAt:info.at,...read},kind=info.reviews?'Review':info.repairs?'Repair':own(KIND,x.workflow)||cap(x.workflow);
+const workRow=(info,w,under)=>{const k=`work ${info.id}`,read=w&&!w.failed?w:{},x={...info,admittedAt:info.at,...read},kind=info.reviews?own(KIND,x.workflow)||'Review':info.repairs?'Repair':own(KIND,x.workflow)||cap(x.workflow);
 // The list is read again and a Work of the dialog once: an end that the list tells is the newer state.
 if(info.status!=='running')x.status=info.status;const stale=read.status==='running'&&x.status!=='running';
 const head=`<b>${e(kind)}</b>${kind.toLowerCase()===x.workflow?'':` <span class="d">${e(x.workflow)}</span>`}${x.pr?` <span class="tag">PR ${e(x.pr)}</span>`:''} ${e(x.title||'')}<br><span class="d">${e([own(ENDED,x.status)||x.status,x.admittedAt&&'began '+till(x.admittedAt),x.took!==undefined&&'took '+dur(x.took)].filter(Boolean).join(', '))}</span>`;

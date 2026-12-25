@@ -137,8 +137,8 @@ to that home before starting.
    can still read most of the disk. The Host opens draft pull requests to the destination its row names.
    Approve only a workspace holding nothing sensitive
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The Task and the
-   Project's Memory reach every Worker of the Work, including a website Worker:
-   keep secrets out of both.
+   Project's Memory reach every Worker of the Work, including a website Worker
+   (but for a `diff-review`, which is given no Memory): keep secrets out of both.
 
    With the sandbox on, a Claude Code Worker's commands reach only the hosts of
    `allowedDomains`, and a Codex Worker's none. For a repository of another

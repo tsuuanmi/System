@@ -25,7 +25,7 @@ System is doing has [its own order](#answer-how-system-is-doing).
 | --- | --- | --- |
 | `HANDOFF.md` | The work in progress: branches, pull requests, the Work in flight, what the operator was asked and answered, the next step, and under `## Merge order` the [order of ready pull requests](../../.agents/skills/orchestration/SKILL.md#6-merge). About one page. | After every submitted Work, merge, release and answer from the operator, and before you stop. |
 | `coordinator.md` | What stays true for whoever coordinates: the operator's standing decisions and preferences, the machine, how the work is done. | In the turn a fact proves durable, or stops being true. |
-| `memory.md` | The Memory, which the Host gives to every Worker with its Task: facts about this machine and this Host that stay true and that a Worker needs, such as where the toolchain is and what never to touch. Nothing only a Coordinator needs. | When every Worker needs a fact, or one stops being true. |
+| `memory.md` | The Memory, which the Host gives to every Worker with its Task, but for the readers of a `diff-review`: facts about this machine and this Host that stay true and that a Worker needs, such as where the toolchain is and what never to touch. Nothing only a Coordinator needs. | When every Worker needs a fact, or one stops being true. |
 
 The operator and coordinating sessions write them. What the Host does there is in
 [The Host home](../../packages/host/README.md#the-host-home), and how `memory.md`

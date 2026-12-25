@@ -22,12 +22,14 @@ import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
+import { diffText, PROMPT_ROOM, refuseSecrets, saysPart, sentSize } from './diff-text.ts'
 import { places } from './places.ts'
-import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, PUBLISH_AGAIN_MS, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
-import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } from './workflows.ts'
-import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
+import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readsDiff, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, PUBLISH_AGAIN_MS, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows, type WorkflowFile } from './workflows.ts'
+import { destinationRepository, diffFindingsOf, isPublic, machinePaths, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
+import { textStepContent } from './step-text.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
@@ -470,8 +472,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .flatMap((attempt) => { const login = loginOf(work, attempt); return login === undefined ? [] : [[login, first.id] as const] })))
   /** The logins that may not take a step: those that wrote the change under review, and those of the other lanes. */
   const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [...work.admitted.review?.writers ?? [], ...(work.rounds && move.produces === 'text' ? [...work.rounds.writers ?? [], ...gaveNone(work, move.step)] : []), ...laneLogins(work, move.step).keys()]
-  /** The pull request a Work's reviews read: that of the reviewed Work, or its own where it goes on through its review. */
-  const pullRead = ({ admitted, rounds, view }: WorkState): string | undefined => admitted.review?.url ?? (rounds && view.publication?.url)
+  /** The pull request a Work's reviews read: that of the reviewed Work, or its own where it goes on through its review. A reading of the diff alone is no review. */
+  const pullRead = ({ admitted, rounds, view }: WorkState): string | undefined => readsDiff(admitted) ? undefined : admitted.review?.url ?? (rounds && view.publication?.url)
   /** The commit a review step reads: the pinned head, or the last change before it in the Work it is a step of. Undefined for any other step. */
   const headRead = (work: WorkState, step: string): string | undefined => {
     if (work.admitted.review) return work.admitted.review.head.commit
@@ -781,13 +783,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const pinned = work.admitted.repair?.record
     const readsChange = move.produces === 'text' && move.repository === 'read'
     const given = work.admitted.review?.evidence ?? work.rounds?.evidence
+    const takesEvidence = readsChange || readsDiff(work.admitted)
     const begun = { at: Date.now(), login: await loginDigest(worker) }
     let result: WorkerResult
     let written: string | undefined
     let findings: { important: number } | undefined
     try {
-      const evidence = given !== undefined && readsChange ? (await artifacts.readText(given))?.text : undefined
-      if (given !== undefined && readsChange && evidence === undefined) throw new Error(`the evidence ${given} is missing from the Artifact store`)
+      const evidence = given !== undefined && takesEvidence ? (await artifacts.readText(given))?.text : undefined
+      if (given !== undefined && takesEvidence && evidence === undefined) throw new Error(`the evidence ${given} is missing from the Artifact store`)
       const stored = pinned === undefined ? undefined : (await artifacts.readText(pinned))?.text
       if (pinned !== undefined && stored === undefined) throw new Error(`the record ${pinned} is missing from the Artifact store`)
       const record = stored === undefined ? isRepair(work.admitted.workflow, move.step) ? await ownRecord(work) : undefined : JSON.parse(stored) as NonNullable<WorkerRequest['record']>
@@ -807,7 +810,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
         ...(move.produces === 'text' || !criteria.length ? {} : { criteria: criteria.map(({ id }) => id) }),
-        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move) } : {}), ...(evidence === undefined ? {} : { evidence }) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(continues === undefined ? {} : { continues }),
         ...(work.view.steps.find(({ id }) => id === move.step)!.attempts.some(stoppedByHost) ? { stoppedBefore: true as const } : {}),
         ...(record === undefined ? {} : { record }),
@@ -1015,7 +1018,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const places = new Map<string, number>()
     const first = new Set<WorkState>()
     for (const work of works) {
-      const { repair, review } = work.admitted
+      const { repair } = work.admitted
+      // No repair waits for a reading of the diff, so it keeps no place.
+      const review = readsDiff(work.admitted) ? undefined : work.admitted.review
       if (work.rounds && work.view.publication?.number !== undefined) {
         const move = nextMove(work)
         if (move.kind === 'worker' && writerFor(work, move, Date.now())) first.add(work)
@@ -1547,8 +1552,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { attempt, text } = await reviewAsWritten(work, step)
     return { attempt, text: (await redaction(work.view.id))(text) }
   }
-  interface PartOn { work: WorkState; name: string; head: string; reviews: boolean; step?: string }
-  /** Each succeeded review and each pushed repair of a pull request, in the order the Works were admitted and then of their steps; `name` is that of the Work, or of the Attempt for one inside a Work. */
+  /** The steps of a Work that ended with a text, each with its Attempt: for a reading of the diff, its lanes. */
+  const readingsOf = ({ view }: WorkState) => view.steps.flatMap(({ id: step, state, attempts }) => state === 'succeeded' ? [{ step, attempt: attempts.at(-1)! }] : [])
+  interface PartOn { work: WorkState; name: string; head: string; kind: 'review' | 'repair' | 'diff'; step?: string }
+  /** Each succeeded review, each pushed repair and each succeeded reading of the diff of a pull request, in the order the Works were admitted and then of their steps; `name` is that of the Work, or of the Attempt for one inside a Work. */
   const partsOn = ({ repository, number }: { repository: string; number: number }): PartOn[] =>
     [...table.entries()].map(([, record]) => stateOf(record))
       .sort(({ view: a }, { view: b }) => (a.admittedAt < b.admittedAt ? -1 : a.admittedAt > b.admittedAt ? 1 : a.id < b.id ? -1 : 1))
@@ -1556,8 +1563,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const { view, admitted: { review, repair, workflow } } = work
         const target = review ?? repair ?? (work.rounds && view.publication)
         if (target?.repository !== repository || target.number !== number) return []
-        if (review) return view.status === 'succeeded' && view.result !== undefined ? [{ work, name: view.id, head: review.head.commit, reviews: true }] : []
-        if (repair) return landed(work) || pushed.has(view.id) ? [{ work, name: view.id, head: view.candidate!.commit, reviews: false }] : []
+        if (review && readsDiff(work.admitted)) return view.status !== 'succeeded' ? [] : readingsOf(work).map(({ step, attempt }): PartOn => ({ work, name: attempt.id, head: review.head.commit, kind: 'diff', step }))
+        if (review) return view.status === 'succeeded' && view.result !== undefined ? [{ work, name: view.id, head: review.head.commit, kind: 'review' }] : []
+        if (repair) return landed(work) || pushed.has(view.id) ? [{ work, name: view.id, head: view.candidate!.commit, kind: 'repair' }] : []
         const changes = changesOf(work)
         let head: string
         return view.steps.flatMap(({ id: step, state, attempts }): PartOn[] => {
@@ -1565,14 +1573,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (change) {
             head = change.commit
             const { attempt, landed } = change
-            return isRepair(workflow, step) && (landed || pushed.has(attempt) || view.publication!.attempts.some(one => one.step === step && one.commit !== undefined)) ? [{ work, name: attempt, head, reviews: false, step }] : []
+            return isRepair(workflow, step) && (landed || pushed.has(attempt) || view.publication!.attempts.some(one => one.step === step && one.commit !== undefined)) ? [{ work, name: attempt, head, kind: 'repair', step }] : []
           }
-          return state === 'succeeded' && attempts.at(-1)?.output !== undefined ? [{ work, name: attempts.at(-1)!.id, head, reviews: true, step }] : []
+          return state === 'succeeded' && attempts.at(-1)?.output !== undefined ? [{ work, name: attempts.at(-1)!.id, head, kind: 'review', step }] : []
         })
       })
   /** What a repair is given of its pull request: the earlier Works on it, and the text of each review of the head it starts from. */
   const recordOf = async (works: readonly WorkState[], on: { repository: string; number: number }, head: string, refuse: (why: string) => never): Promise<NonNullable<WorkerRequest['record']>> => {
-    const texts = await Promise.all(partsOn(on).filter(part => part.reviews && part.head === head).map(async ({ work, name, step }) => {
+    const texts = await Promise.all(partsOn(on).filter(part => part.kind === 'review' && part.head === head).map(async ({ work, name, step }) => {
       const { attempt, text } = await reviewText(work, step)
       return { name: `The review of ${step === undefined ? 'Work' : 'Attempt'} ${name}`, text: `Review ${step === undefined ? 'Work' : 'Attempt'} ${name} by ${attempt.worker ?? 'unknown Worker'}:\n${text.trimEnd()}\n` }
     }))
@@ -1605,8 +1613,30 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     boundedParts(reports),
   ].join('\n')
 
+  /**
+   * What the readers of the diff are given: the Tasks of these Works, the one that opened the pull request first, and the
+   * diff. It throws where a login value or the form of a secret is in it, in a file not shown or in the title.
+   */
+  const diffFor = async (chain: readonly WorkState[], head: string, mergeBase: string, { title, declared }: { title: string; declared: WorkflowFile }): Promise<string> => {
+    const guard = await publicationGuard([...workers, ...retired])
+    const repository = chain[0]!.admitted.repository!
+    refuseSecrets(title, 'the title', guard)
+    if (repositoryPaths(title, [], repository) !== title) throw new Error('the title names a path of the machine')
+    const tasks = await Promise.all(chain.map(async ({ view, admitted }) => {
+      const stored = await artifacts.readText(view.task)
+      if (!stored) throw new Error(`the Task of Work ${view.id} is missing from the Artifact store`)
+      const text = admitted.workflow.task ? taskInstructions(JSON.parse(stored.text) as Task, admitted.workflow.task) : stored.text
+      refuseSecrets(text, `the Task of Work ${view.id}`, guard)
+      return `${admitted.repair ? 'The Task of a repair of the change' : 'The Task of the change'}:\n${(await redaction(view.id))(repositoryPaths(text, [], repository)).trimEnd()}`
+    }))
+    const step = shapeOf(declared).steps[0]!
+    const around = textStepContent({ step: step.id, instructions: taskInstructions({ title, reviews: chain[0]!.view.id }, declared.task), stepInstructions: step.kind === 'worker' ? step.instructions : undefined, evidence: 'x' } as WorkerRequest)
+    const own = [repository, ...(process.env.DSH_HOME === undefined ? [] : [process.env.DSH_HOME])]
+    return diffText({ repository, mergeBase, head, tasks: tasks.join('\n\n'), room: PROMPT_ROOM - sentSize(around.join('\n')), clean: text => machinePaths(text, own), guard })
+  }
+
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */
-  const admitReview = async (named: string): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
+  const admitReview = async (named: string, diff?: { title: string; declared: WorkflowFile }): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
     const refuse = (why: string): never => { throw new ApiError('refused', `reviews: ${why}`) }
     const reviewed = state(named)
     if (!reviewed) return refuse(`unknown Work ${named}`)
@@ -1621,6 +1651,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return refuse(`the pull request of Work ${named} could not be read: ${message(error)}`)
     }
     if (pr.state !== 'OPEN') return refuse(`the pull request ${pr.url} of Work ${named} is ${pr.state.toLowerCase()}, not open`)
+    if (diff && !await isPublic(target).catch((error: unknown) => refuse(`whether the repository ${target} is public could not be learned from the git host, and only a public one is read so: ${message(error)}`))) return refuse(`the git host does not call the repository ${target} public, and only a public one is read by ${diff.declared.id}`)
     let found
     try {
       found = await reviewHead(root.admitted.repository, root.admitted.destination.remote, pr.headRefName, pr.baseRefName)
@@ -1630,7 +1661,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const chain = chainOf(root)
     const writers = await writersIn(chain, root.admitted.repository, found.mergeBase, found.head.commit)
       .catch((error: unknown) => refuse(`the commits of the pull request ${pr.url} could not be read: ${message(error)}`))
-    const evidence = evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, await reportsOn(chain.filter(landed), refuse))
+    const evidence = diff
+      ? await diffFor(chain.filter(work => work === root || landed(work)), found.head.commit, found.mergeBase, diff).catch((error: unknown) => refuse(`the change of ${pr.url} is not given to readers without a checkout: ${message(error)}`))
+      : evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, await reportsOn(chain.filter(landed), refuse))
     return {
       review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', writers },
       evidence,
@@ -1663,7 +1696,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (prose && !reading) {
       if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', reviewing ? `reviews: the Workflow ${workflow.id} changes no repository and reads the one of the pull request; repository and ref cannot be given` : `the Workflow ${workflow.id} changes no repository`)
       if (reviewing) {
-        const found = await admitReview(String(params.task.reviews))
+        const found = await admitReview(String(params.task.reviews), workflow.id === 'diff-review' ? { title: String(params.task.title), declared } : undefined)
         review = found.review
         evidence = found.evidence
       }
@@ -1771,7 +1804,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
       }
       const home = process.env.DSH_HOME
-      const file = home === undefined || project === undefined ? undefined : join(home, 'projects', project, 'memory.md')
+      // What a reading of the diff is given leaves the machine, and the Memory never does so.
+      const file = home === undefined || project === undefined || workflow.id === 'diff-review' ? undefined : join(home, 'projects', project, 'memory.md')
       let remembered = ''
       if (file !== undefined) {
         try {
@@ -1782,7 +1816,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
       const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
       const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered, MEMORY_BYTES, 'The Memory'), work: id })
-      const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
+      const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: workflow.id === 'diff-review' ? 'diff' : 'review-evidence', text: evidence, work: id })
       const recordArtifact = record === undefined ? undefined : await artifacts.putText({ kind: 'repair-record', text: canonicalJson(record), work: id })
       // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
       await add({
@@ -1824,15 +1858,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The reviews and the pushed repairs of a pull request. Only a review of its newest head has its findings made fit to publish. */
   const entriesOf = async (on: { repository: string; number: number }, head: string | undefined, guard: (text: string, location: string) => void): Promise<Entry[]> => {
     const entries: Entry[] = []
-    for (const { work, name, head: at, reviews, step } of partsOn(on)) {
-      if (!reviews) {
+    for (const { work, name, head: at, kind, step } of partsOn(on)) {
+      if (kind === 'repair') {
         entries.push({ work: name, head: at })
         continue
       }
       // What cannot be read or cleaned of one review leaves out its numbers or its findings, never the comment.
       const text = await reviewAsWritten(work, step).then(({ text }) => text, () => '')
-      const entry: Entry = { work: name, head: at, found: findingsOf(text) }
-      if (entry.head === head && entry.found!.important.length) {
+      const entry: Entry = { work: name, head: at }
+      if (kind === 'review') entry.found = findingsOf(text)
+      else {
+        const given = await artifacts.readText(work.admitted.review!.evidence).catch(() => undefined)
+        entry.diff = { provider: providerOf(work.view.steps.find(({ id }) => id === step)!.attempts.at(-1)!.worker!), part: given !== undefined && saysPart(given.text), ...diffFindingsOf(text) }
+      }
+      if (entry.head === head && (entry.found ?? entry.diff)!.important.length) {
         try {
           entry.clean = await fitFindings(work.view.id, text, guard)
         } catch {
@@ -1868,7 +1907,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const postReview = async (work: WorkState, on: { repository: string; number: number }, step?: string, seen?: (pull: Seen) => void): Promise<Posted & { refused?: boolean }> => {
     const guard = await publicationGuard([...workers, ...retired])
     // The whole text, though the comment shows little of it: the operator hears of a login value in it. The comment counts this review all the same.
-    const refused = await reviewAsWritten(work, step).then(({ text }) => fitFindings(work.view.id, text, guard)).then(() => undefined, (error: unknown) => error as Error)
+    const texts = readsDiff(work.admitted) ? readingsOf(work).map(({ step }) => step) : [step]
+    const refused = await Promise.all(texts.map(async step => fitFindings(work.view.id, (await reviewAsWritten(work, step)).text, guard))).then(() => undefined, (error: unknown) => error as Error)
     const written = await comment(work, on, guard, seen).catch((error: unknown) => {
       throw refused === undefined ? error : new Error(`${message(refused)}; the comment was not written: ${message(error)}`)
     })
@@ -1999,7 +2039,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { view, admitted } = work
     const reviewed = admitted.review
     if (reviewed) {
-      if (view.status !== 'succeeded' || view.result === undefined) return Promise.reject(new ApiError('refused', 'only a review that succeeded is posted'))
+      if (view.status !== 'succeeded' || (view.result === undefined && !readsDiff(admitted))) return Promise.reject(new ApiError('refused', 'only a review that succeeded is posted'))
       return attemptPublication(id, async () => {
         const { repository, number } = reviewed
         try {
