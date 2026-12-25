@@ -815,7 +815,10 @@ spaces or a tab between its words, a paraphrase is not caught. `ctx.work.redacti
 where such a line counts only as it stands verbatim. Each mention
 of a user is put in a code span, so it notifies nobody, and a finding that could reach past its line, as with an HTML tag, stands in one whole.
 That rewriting is exact only for the usual case, so the
-[rendering check](#repairs-and-publication-safety) follows before writing. The [login values](#repairs-and-publication-safety) are looked for before every update; where the comment itself holds one, nothing is written.
+[rendering check](#repairs-and-publication-safety) follows before writing. The [login values](#repairs-and-publication-safety) are looked for before every update: in the
+text of each review of the newest head that names an important finding, as written and with its spaces drawn together, in each such finding as it is shown, before it is cut, and in the finished comment.
+Where the finished comment holds one, it is written without any finding, each counted as left out, and `publication.reason` says so though the try did not fail.
+Where it still holds one, in the words of the Host, nothing is written.
 
 **One, and the Host's own.** The Host reads the comments of the pull request first. It changes only one that begins with
 the fixed line and that the login of `gh` wrote (`viewerDidAuthor`); one of another login is left alone. It writes for one pull request

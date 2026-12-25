@@ -727,6 +727,23 @@ describe('a lock that is not free', LINUX, () => {
     assert.match(got.reply.reason, /stopped by SIGTERM during waiting for the lock/)
   })
 
+  test('the comment has the time at which the request was read, before the wait for the lock and the gate', async t => {
+    const here = site(t, state => { state.gate.delay = 1000 })
+    const free = await holdLock(t, here)
+    const second = (time: number) => Math.floor(time / 1000)
+    const started = second(Date.now())
+    const waiter = await startWaiting(here)
+    const waiting = second(Date.now())
+    // The comment names whole seconds: the lock is free only in a later one, and the gate ends later still.
+    while (second(Date.now()) === waiting) await new Promise(resolve => setTimeout(resolve, 20))
+    free()
+    const got = await waiter.done
+    assert.equal(got.reply.merged, true, got.out + got.err)
+    const named = /, at (\S+) (\S+) UTC,/.exec(here.state().comments[0]!)!
+    const at = second(Date.parse(`${named[1]}T${named[2]}Z`))
+    assert.ok(started <= at && at <= waiting, `the comment names ${at - waiting} s after the command waited for the lock`)
+  })
+
   test('after a wait, a first read that fails is unknown', async t => {
     const here = site(t, state => { state.fail = 'view' })
     const free = await holdLock(t, here)

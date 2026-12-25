@@ -14,20 +14,25 @@ import { setTimeout as wait } from 'node:timers/promises'
 const script = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'reopen-remote-control.sh')
 const linux = { timeout: 600_000, skip: process.platform !== 'linux' && 'the script reads /proc: Linux only' }
 
-/** An old server starts no session of its own unless asked; a new one takes over the record of its directory. */
+/**
+ * An old server starts no session of its own unless asked; a new one takes over the record of its directory. With
+ * `.returns`, an old one ends only once the second server is up: in the middle of its `exec` it has no command line.
+ */
 const server = `
-trap 'if [ -e .returns ] && [ -n "$OLD" ]; then ( exec -a claude "$BASH" remote-control ) >/dev/null 2>&1 & echo $! >> "$PIDS"; fi; grep -qF "\\"$PWD\\"" "$HOME"/.local/share/claude-backup/*/*.json 2>/dev/null && echo copied > .signalled || echo uncopied > .signalled; exit 0' INT
+trap 'if [ -e .returns ] && [ -n "$OLD" ]; then ( exec -a claude "$BASH" remote-control ) >/dev/null 2>&1 & echo $! >> "$PIDS"; until [ -e ".up.$!" ]; do /bin/sleep 0.05; done; fi; grep -qF "\\"$PWD\\"" "$HOME"/.local/share/claude-backup/*/*.json 2>/dev/null && echo copied > .signalled || echo uncopied > .signalled; exit 0' INT
 if [ -z "$OLD" ] && [ ! -e .deaf ]; then
   [ -e .down ] && exit 1
   rec=$(cat .record)
   stat=$(< /proc/$$/stat); read -r -a stat <<< "\${stat##*) }"
-  [ -f "$rec" ] && sed -i "s/\\"pid\\":[0-9]*/\\"pid\\":$$/; s/\\"procStart\\":\\"[0-9]*\\"/\\"procStart\\":\\"\${stat[19]}\\"/" "$rec"
-  # The same threads under another prefix; with .park, the open ones suspended and the suspended ones gone.
-  [ -f "$rec" ] && sed -i 's/session_/cse_/g' "$rec"
-  [ -e .park ] && sed -i 's/"projectThreadSessionIds":\\(\\[[^]]*\\]\\),"parkedProjectThreadSessionIds":\\[[^]]*\\]/"projectThreadSessionIds":[],"parkedProjectThreadSessionIds":\\1/' "$rec"
-  [ -e .drop ] && sed -i 's/"projectThreadSessionIds":\\[[^]]*\\]/"projectThreadSessionIds":[]/' "$rec"
-  [ -e .silent ] && sed -i "s/\\"pid\\":[0-9]*/\\"pid\\":0/" "$rec"
+  # One \`sed -i\` replaces the file once: the script reads the old record or the finished one. The threads stay under
+  # another prefix; with .park, the open ones are then suspended and the suspended ones gone.
+  edit=(-e "s/\\"pid\\":[0-9]*/\\"pid\\":$$/; s/\\"procStart\\":\\"[0-9]*\\"/\\"procStart\\":\\"\${stat[19]}\\"/" -e 's/session_/cse_/g')
+  [ -e .park ] && edit+=(-e 's/"projectThreadSessionIds":\\(\\[[^]]*\\]\\),"parkedProjectThreadSessionIds":\\[[^]]*\\]/"projectThreadSessionIds":[],"parkedProjectThreadSessionIds":\\1/')
+  [ -e .drop ] && edit+=(-e 's/"projectThreadSessionIds":\\[[^]]*\\]/"projectThreadSessionIds":[]/')
+  [ -e .silent ] && edit+=(-e "s/\\"pid\\":[0-9]*/\\"pid\\":0/")
+  # Named before the record shows this process: the script reads a record that does, and the name is then there.
   [ -e .ends ] && echo $$ > "$TMPDIR/ending"
+  [ -f "$rec" ] && sed -i "\${edit[@]}" "$rec"
   echo 'Connected · stand-in'
 fi
 [ -e .sessions ] && { /bin/sleep 600 >/dev/null 2>&1 & echo $! >> "$PIDS"; }
@@ -151,10 +156,14 @@ function machine(t: TestContext) {
   }
   symlinkSync(join(versions, '2.0.0'), claude)
   writeFileSync(join(bin, 'tmux'), tmux)
-  // The script waits a second at a time. Each wait is counted, and the first one ends what `starting` names.
+  // The script waits a second at a time. Each wait is counted, and the first one ends what `starting` names,
+  // and returns only once that process is gone: until then its shell still has a child.
   writeFileSync(join(bin, 'sleep'), `#!/bin/sh
 echo >> "$TMPDIR/sleeps"
-if [ -f "$TMPDIR/starting" ]; then kill "$(cat "$TMPDIR/starting")"; rm "$TMPDIR/starting"; fi
+if [ -f "$TMPDIR/starting" ]; then
+  c=$(cat "$TMPDIR/starting"); rm "$TMPDIR/starting"; kill "$c"
+  while kill -0 "$c" 2>/dev/null; do /bin/sleep 0.01; done
+fi
 exec /bin/sleep 0.02
 `)
   // The script reads the copy of a record only after it has seen the new server ready.
