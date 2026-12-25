@@ -155,12 +155,12 @@ export async function run(): Promise<number> {
     return found
   }
 
-  /** The files of every entry as the run found them, but the broken ones at rest, and what of the others could not be read. */
+  /** The files of every entry as the run found them, and what keeps the list from being whole. A broken file at rest does not: its place is known, and its title is held against none. */
   const all: Listed[] = []
   let gap: string | undefined
 
   /** The Questions at rest in a Schedule's directory. Their results are carried when no other file could have the title or the place, and none is ever asked. */
-  const resting = (entry: Entry): Question[] => all.filter(one => one.entry === entry && one.rests).flatMap(({ path, real, file, topic, question, title, places }) => {
+  const resting = (entry: Entry): Question[] => all.filter(one => one.entry === entry && one.rests && one.title !== undefined).flatMap(({ path, real, file, topic, question, title, places }) => {
     const own = all.filter(one => one.entry.project === entry.project)
     // An active file has the title for itself, and of one file under two paths the first is meant.
     if (own.some(one => !one.rests && one.title === title) || own.find(one => one.real === real)!.path !== path) return []
@@ -333,14 +333,16 @@ export async function run(): Promise<number> {
         for await (const found of questionEntries(join(home, 'projects', entry.project, 'schedules', entry.schedule, rests ? 'retired' : ''), parse)) {
           const names = namesOf(found.file, entry.schedule)
           if (found.refusal !== undefined) {
-            if (rests) { fail(`${own}/${found.file}`, found.refusal); continue }
-            gap ??= `${own} ${found.file}`
+            if (rests) fail(`${own}/${found.file}`, found.refusal)
+            else gap ??= `${own} ${found.file}`
           }
           all.push({ ...found, ...names, file: `${rests ? 'retired/' : ''}${found.file}`, entry, rests, real: await realpath(found.path).catch(() => found.path), title: found.refusal === undefined ? found.task.title : undefined, places: placesOf(entry, names) })
         }
       } catch (error) {
-        if (!rests) { gap ??= own; one.lost = error }
-        else if ((error as NodeJS.ErrnoException).code !== 'ENOENT') fail(own, error)
+        if (rests && (error as NodeJS.ErrnoException).code === 'ENOENT') continue
+        gap ??= own
+        if (rests) fail(own, error)
+        else one.lost = error
       }
     }
   }

@@ -324,16 +324,13 @@ test('the results of a Topic are commits on one branch with one pull request, an
   s.ask('retired/beans--seed.yml', { ...question('How deep?'), context: 'In clay.' })
   assert.deepEqual([(await s.run()).writes, s.submitted.length], [[], asked])
 
-  // What cannot be read of the resting ones is named and holds back nothing else.
+  // A broken file at rest is named and holds back none with another place.
   s.ask('retired/beans--broken.yml', '- a list\n')
-  s.ask('retired', 'No directory.', 'kitchen/weekly')
   s.work(question('How deep?'), '2026-12-14T01:00:00.000Z', 'Three deep.')
-  s.work(question('Do peas climb?'), '2026-12-14T01:00:00.000Z', 'They climb.', { project: 'kitchen' })
   const partly = await s.run()
   assert.equal(partly.status, 1)
-  assert.match(partly.stderr, /^garden\/weekly retired\/beans--broken\.yml: is not a YAML map\nkitchen\/weekly retired: ENOTDIR.*\n$/)
+  assert.match(partly.stderr, /^garden\/weekly retired\/beans--broken\.yml: is not a YAML map\n$/)
   assert.ok(s.read('research/beans', 'beans/known.md').includes('Three deep.'))
-  assert.ok(s.read('research/peas', 'peas/known.md').includes('They climb.'))
 })
 
 test('while the Task of a Work cannot be read nothing is asked for its Project, and the results are carried', async t => {
@@ -579,7 +576,7 @@ test('a resting Question takes no result that an active one or another resting o
   assert.equal(s.submitted.length, 0)
 })
 
-test('while an entry, its directory or an active file cannot be read no resting Question is written over an answer, and one reached by a link too is carried once', async t => {
+test('while an entry, one of its directories or a file cannot be read no resting Question is written over an answer, and one reached by a link too is carried once', async t => {
   const entries = [SETTINGS, { ...SETTINGS, schedule: 'monthly' }]
   const s = await site(t, entries)
   s.push('main', { 'README.md': 'Mine.\n' })
@@ -596,19 +593,33 @@ test('while an entry, its directory or an active file cannot be read no resting 
     ['reports.yml, entry 2', () => settle([SETTINGS, { ...entries[1], more: 1 }]), () => settle(entries)],
     ['garden/monthly', () => renameSync(directory, `${directory}-away`), () => renameSync(`${directory}-away`, directory)],
     ['garden/monthly beans--water.yml', () => s.ask('beans--water.yml', '- a list\n', 'garden/monthly'), () => s.ask('beans--water.yml', question('How much water?'), 'garden/monthly')],
+    // The owner of the place rests too.
+    ['garden/monthly retired/beans--water.yml', () => { s.rest('beans--water.yml', 'garden/monthly'); s.ask('retired/beans--water.yml', '- a list\n', 'garden/monthly') }, () => s.ask('retired/beans--water.yml', question('How much water?'), 'garden/monthly')],
+    ['garden/monthly retired', () => {
+      renameSync(join(directory, 'retired'), join(directory, 'away'))
+      s.ask('retired', 'No directory.', 'garden/monthly')
+      s.ask('peas--climb.yml', question('Do peas climb?'))
+      s.work(question('Do peas climb?'), '2026-12-11T01:00:00.000Z', 'They do.')
+    }, () => { rmSync(join(directory, 'retired')); renameSync(join(directory, 'away'), join(directory, 'retired')) }],
   ]
   for (const [name, fault, mend] of faults) {
     fault()
     const run = await s.run()
     assert.equal(page(), active, name)
-    assert.ok(run.stderr.split('\n').some(line => line.includes(`Question retired/beans--water.yml, Work ${sip}: `) && line.includes(`: ${name} cannot be read`)), run.stderr)
+    assert.ok(run.stderr.startsWith(`${name}: `), run.stderr)
+    // The place of a broken file at rest is known, and its title is held against none.
+    const cause = name.includes('retired/') ? `overwrite the answers of ${name}` : `: ${name} cannot be read`
+    assert.ok(run.stderr.split('\n').some(line => line.includes(`Question retired/beans--water.yml, Work ${sip}: `) && line.includes(cause)), run.stderr)
     mend()
   }
+  // The active Question had its result in the last of these runs.
+  assert.ok(s.read('research/peas', 'peas/known.md').includes('They do.'))
   const mended = await s.run()
   assert.deepEqual([mended.status, mended.writes, page()], [1, [], active])
-  assert.match(mended.stderr, new RegExp(`^.*${sip}.*garden/monthly beans--water\\.yml\\n$`))
+  assert.match(mended.stderr, new RegExp(`^.*${sip}.*garden/monthly retired/beans--water\\.yml\\n$`))
 
   // The first entry has a file that two reach, as while it is active.
+  s.rest('peas--climb.yml')
   symlinkSync('weekly', join(s.home, 'projects', 'garden', 'schedules', 'linked'))
   settle([SETTINGS, { ...SETTINGS, schedule: 'linked' }])
   s.ask('retired/plain.yml', question('Which bed?'))
@@ -616,7 +627,7 @@ test('while an entry, its directory or an active file cannot be read no resting 
   const linked = await s.run()
   assert.deepEqual([linked.status, linked.stderr], [0, ''])
   assert.ok(s.read('research/weekly', 'weekly/known.md').includes('The long one.'))
-  assert.deepEqual(pulls(s).map(pr => pr.head).sort(), ['research/beans', 'research/weekly'])
+  assert.deepEqual(pulls(s).map(pr => pr.head).sort(), ['research/beans', 'research/peas', 'research/weekly'])
 })
 
 test('what a person wrote outside the markers stays, on the base and on the branch', async t => {
