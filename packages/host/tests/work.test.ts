@@ -1546,6 +1546,71 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   assert.equal(await exited(child), 0)
 })
 
+test('a Host boots on settings that say something else than it serves, and tells each by its row, key and line without a value of the file; the right file has no reason', { timeout: 300_000 }, async t => {
+  const { home } = site(t)
+  const path = join(home, 'cordis.patch.yml')
+  const patches = JSON.parse(readFileSync(path, 'utf8')) as { id: string; config: object }[]
+  const right = patches.map((patch) => `- ${JSON.stringify(patch)}\n`).join('')
+  const secret = 'invented-secret'
+  const schedule = (project: string) => `    - { name: ${project}-watch, project: ${project}, workflow: research, at: '2999-01-01' }\n`
+  const wrong = `${right}- id: kimi-website
+  disabled: no
+- id: gemini-website
+  accounts: [{ ref: ${secret} }]
+- { id: codex, disable: true }
+- insert:
+  - id: extras
+    name: cordis:group
+    group: true
+    config:
+    - id: within
+      name: '@system/website/kimi'
+      disabled: yes
+      model: ${secret}
+  config: ${secret}
+- id: claude-code
+  config: ${JSON.stringify(patches[1]!.config)}
+- id: schedule
+  config:
+    schedules:
+${schedule('repo')}${schedule(secret)}`
+  writeFileSync(path, wrong)
+  const child = await serve(t, home)
+  const settled = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
+    for (const deadline = Date.now() + 30_000; ; await new Promise((wake) => setTimeout(wake, 50))) {
+      const status = await call(socketPath(home), 'host.status', {})
+      if (holds(status.settings!) || Date.now() > deadline) return status
+    }
+  }
+  const told = await settled(({ reason }) => reason !== undefined)
+  const line = (text: string, from = 0) => wrong.slice(0, wrong.indexOf(text, from)).split('\n').length
+  const reason = told.settings!.reason ?? 'no reason'
+  for (const [row, key, at, rule] of [
+    ['kimi-website', 'disabled', line('disabled: no'), 'must be a boolean'],
+    ['gemini-website', 'accounts', line('accounts: [{ ref'), 'under config'],
+    ['codex', 'disable', line('- { id: codex'), 'under config'],
+    ['within', 'disabled', line('disabled: yes'), 'must be a boolean'],
+    ['within', 'model', line('model: '), 'under config'],
+    ['insert', 'config', line(`  config: ${secret}`), 'beside insert'],
+    ['claude-code', 'config', line('  config: {', wrong.indexOf('- id: claude-code')), 'last'],
+    ['schedule', 'schedules[1].project', line(schedule(secret)), 'no workspace'],
+  ] as const) assert.ok(reason.split('; ').some((one) => one.replace('cordis.patch.yml: ', '').startsWith(`${row}: ${key} (line ${at}) `) && one.includes(rule)), `${row} ${key} ${at}: ${reason}`)
+  assert.equal(reason.split('; ').length, 8, reason)
+  assert.doesNotMatch(reason, new RegExp(secret))
+  assert.equal(told.ready, true)
+  assert.deepEqual(told.rows.filter((row) => row.state === 'not mounted').map((row) => row.id).toSorted(), ['kimi-website', 'within'])
+
+  // A workspace that only the file lists is one too: the restart brings it.
+  const work = patches[0]!.config as { workspaces: { path: string }[] }
+  const later = [{ id: 'work', config: { ...work, workspaces: [...work.workspaces, { ...work.workspaces[0], name: 'later' }] } }, patches[1]]
+  writeFileSync(path, `${JSON.stringify([...later, { id: 'schedule', config: { schedules: ['repo', 'later'].map((project) => ({ name: project, project, workflow: 'research', at: '2999-01-01' })) } }])}`)
+  const { settings } = await settled(({ reason }) => reason === undefined)
+  assert.equal(settings!.reason, undefined)
+  assert.ok(settings!.pendingRestart.includes('work'))
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
+})
+
 test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', { timeout: 300_000, skip: process.platform === 'darwin' && 'macOS refuses the sandbox' }, async t => {
   const { home } = site(t)
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
