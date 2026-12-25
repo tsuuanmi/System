@@ -143,6 +143,7 @@ exec ${realGit} "$@"
   const reviews = [await review(pull, 'One'), await review(third.id, 'Two')]
   for (const id of reviews) await finished(id)
   const fourth = await publication(await repair(pull))
+  assert.deepEqual(request(fourth.id).criteria, ['add-file'], 'a repair is given the closed list of criteria')
   const { works, reviews: read } = request(fourth.id).record!
   for (const id of [pull, first, before, third.id]) for (const part of [`Task of Work ${id}, in full:`, `proved by ${id}`]) assert.ok(works.includes(part), `${part}\n${works}`)
   assert.deepEqual(reviews.map(id => read.includes(`Finding in ${id}: line 3 is wrong.`)), [true, true])
