@@ -6,8 +6,6 @@ source-roots: []
 forbidden-names: [archive, archives, deprecated, history, legacy, old, temp, temporary]
 ledger: governance/retired.md
 reachability-depth: 3
-review-days: 365
-max-lines: 500
 covers: [scripts/docs.py]
 related: [governance/documentation-architecture]
 ---
@@ -45,7 +43,7 @@ python3 scripts/docs.py trace docs/requirements/purpose.md   # a document you ch
 python3 scripts/docs.py impact "$BASE_REF"
 ```
 
-`pnpm check` runs the first and the second too; `impact` it leaves to you and to CI.
+`pnpm check` runs the first and the second too; `impact` it leaves to you and to CI, which runs it only on a pull request that touches documents or the checker.
 The link check covers inline paths in `docs/`, `README.md` and `AGENTS.md`: review
 heading anchors, and links in other Markdown files, separately.
 
