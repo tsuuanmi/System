@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row, of the `ui` row and of the Worker rows, and check that of the `machines` row, which is read at each call, and of each of these rows that waits for a restart; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row, of the `ui` row and of the Worker rows, and check that of the `machines` row, which is read at each call, of the `work` row, and of each of the first ones that waits for a restart; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
@@ -37,6 +37,8 @@ export function composition(profile: string, patches: Patches, warn?: (line: str
 const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
 /** The dashboard's row exports `rowConfig`, which refuses a config that does not fit. */
 const isDashboardRow = (row: Row) => row.name === '@system/ui/row'
+/** The `work` row exports `rowConfig` too. Its config waits for a restart. */
+const isWorkRow = (row: Row) => row.name === '@system/work'
 const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isDashboardRow(row) || isWorkerRow(row))
 /** What an error says, with every email left out: a refusal can repeat a key or a value of the file, and every client reads the reason. */
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[^\s"`/:,;<>()]+@[^\s"'`/:,;<>()]+/g, '<email>')
@@ -111,7 +113,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     const config = interpolate(ctx, row.config)
     if (row.name === '@system/host/machines') machinesConfig(config)
     else if (row.name === '@system/schedule') (await import(row.name) as typeof import('@system/schedule')).validateSchedules(config)
-    else if (isDashboardRow(row)) (await import(String(row.name)) as { rowConfig(config: unknown): unknown }).rowConfig(config)
+    else if (isDashboardRow(row) || isWorkRow(row)) (await import(String(row.name)) as { rowConfig(config: unknown): unknown }).rowConfig(config)
     else if (isWorkerRow(row)) (await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, config)
   }
 
@@ -163,7 +165,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       }
       state = { ...state, pendingRestart }
       for (const [id, row] of desired) {
-        if (!appliesLive(row)) continue
+        if (!appliesLive(row) && !isWorkRow(row)) continue
         const pending = pendingRestart.includes(id)
         if (!pending && !unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
         try {
