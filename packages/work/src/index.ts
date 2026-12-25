@@ -387,8 +387,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const known = new Map<string, { reading?: Quota; taken: number; at: number }>()
   /** What the quota probes said of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
   const probed = new Map<string, Omit<Probed, 'noReadingSince'>>()
-  /** `noReadingSince` of each Worker, by its ref. In memory. */
-  const unanswered = new Map<string, string>()
+  /** By the ref of a Worker, when its last reading arrived or, once a later question brought none, its `noReadingSince`. In memory. */
+  const unanswered = new Map<string, { readAt: number; since?: never } | { since: string; readAt?: never }>()
   /** The last rest of each Worker, also once it has ended: the next failure in the row is counted on it. */
   const rests = new Map<string, Rest>()
   const used = new Map<string, number>()
@@ -586,8 +586,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     // Only what the Worker gave, before what is known of the Account decides what of it counts.
     if (found.quota !== undefined) {
       readings.keep(ref, found.quota, attempt)
-      unanswered.delete(ref)
-    } else if (attempt === undefined && found.unavailable === undefined && !unanswered.has(ref)) unanswered.set(ref, new Date(begun.at).toISOString())
+      unanswered.set(ref, { readAt: Date.now() })
+    } else if (attempt === undefined && found.unavailable === undefined) {
+      const last = unanswered.get(ref)
+      // A reading that an Attempt brought while the question was out is later than the question.
+      if (last?.since === undefined && (last?.readAt ?? -Infinity) <= begun.at) unanswered.set(ref, { since: new Date(begun.at).toISOString() })
+    }
     const at = Date.now()
     const last = known.get(ref)
     const before = last?.reading
@@ -1774,7 +1778,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const work = stateOf(record)
           return { view: work.view, events: record.events, publishing: publishing.has(work.view.id), title: () => titleOf(work) }
         }),
-        accounts: workers.flatMap(({ ref, login }) => (login === undefined ? [] : [{ ref, login, ...probed.get(ref), ...(unanswered.has(ref) ? { noReadingSince: unanswered.get(ref)! } : {}) }])),
+        accounts: workers.flatMap(({ ref, login }) => {
+          const since = unanswered.get(ref)?.since
+          return login === undefined ? [] : [{ ref, login, ...probed.get(ref), ...(since === undefined ? {} : { noReadingSince: since }) }]
+        }),
         projects: config.workspaces.map((workspace) => ({ name: projectName(workspace), path: workspace.path, pullRequest: workspace.pullRequest })),
       }
     },

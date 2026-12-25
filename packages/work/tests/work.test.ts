@@ -880,16 +880,22 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   })
   const states = () => Object.fromEntries(work.workers().map(worker => [worker.ref, worker.state]))
   unregister.worker()
-  let remove = [port('kept/1', 'kept'), port('moved/1', 'old-login'), port('full/1', 'full'), port('tired/1', 'tired'), port('able/1', 'able')]
+  let remove = [port('kept/1', 'kept'), port('moved/1', 'old-login'), port('full/1', 'full'), port('tired/1', 'tired'), port('able/1', 'able'), port('mute/1', 'old-mute')]
+  /** The new login of `mute/1` is asked and answers only after what is known of it was read. */
+  const { promise: heard, resolve: hear } = Promise.withResolvers<void>()
+  const unread = () => Object.fromEntries(work.facts().accounts.flatMap(({ ref, noReadingSince }) => noReadingSince === undefined ? [] : [[ref, noReadingSince]]))
   try {
     quotas.set('kept', async () => ({ unavailable: 'signed-out' }))
     quotas.set('old-login', async () => ({ unavailable: 'signed-out' }))
     quotas.set('full', async () => ({ unavailable: 'quota' }))
+    quotas.set('new-mute', () => heard.then(() => ({})))
     const succeed = behave.worker
     behave.worker = (request, ref) => ref === 'tired/1' ? Promise.resolve({ status: 'failed', unavailable: 'overloaded' }) : succeed(request, ref)
     assert.equal((await finished((await submit()).work)).status, 'succeeded')
-    const marked = { 'kept/1': 'signed-out', 'full/1': 'over', 'tired/1': 'resting', 'able/1': 'blind' }
+    const marked = { 'kept/1': 'signed-out', 'full/1': 'over', 'tired/1': 'resting', 'able/1': 'blind', 'mute/1': 'blind' }
     assert.deepEqual(states(), { ...marked, 'moved/1': 'signed-out' })
+    const since = unread()
+    assert.deepEqual(Object.keys(since), ['tired/1', 'able/1', 'mute/1'])
 
     // The step becomes ready in the gap: every Worker is out and none is in yet.
     let ready = ''
@@ -898,9 +904,11 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
       ready = (await submit()).work
       await new Promise(done => setTimeout(done, 50))
       assert.deepEqual([work.show(ready)?.status, work.show(ready)?.waiting], ['running', 'the Workers: an edit of their settings is being applied'])
-      remove = [port('kept/1', 'kept'), port('moved/1', 'new-login'), port('full/1', 'full'), port('tired/1', 'tired'), port('able/1', 'able')]
+      remove = [port('kept/1', 'kept'), port('moved/1', 'new-login'), port('full/1', 'full'), port('tired/1', 'tired'), port('able/1', 'able'), port('mute/1', 'new-mute')]
     })
     assert.deepEqual(states(), { ...marked, 'moved/1': 'blind' })
+    assert.deepEqual(unread(), { 'tired/1': since['tired/1'], 'able/1': since['able/1'] }, 'the time of a question goes on with its login only')
+    hear()
     assert.equal((await finished(ready)).status, 'succeeded')
 
     // The last Worker leaves while it is asked for its quota: the step waits for a Worker instead of failing.
@@ -924,6 +932,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
     await finished(waiting)
     assert.deepEqual(states(), { 'able/1': 'blind' })
   } finally {
+    hear()
     for (const one of remove) one()
     unregister.worker = registerWorker()
   }
@@ -1365,6 +1374,8 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   // A Worker that can be asked is asked before the first step is routed, and not again within ten minutes.
   let asked = 0
   let hold: Promise<void> | undefined
+  /** What a question waits for before it is answered. */
+  let slow: Promise<void> | undefined
   let answer: Awaited<ReturnType<NonNullable<Worker['quota']>>> = { quota: reading(5) }
   /** The reading that an Attempt of it brings. */
   let carried: Pick<WorkerResult, 'quota'> = {}
@@ -1376,7 +1387,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
     concurrency: 2,
     capabilities: ['develop.implement', 'tier.frontier'],
     run: async (request) => { await hold; return { ...(await succeed(request, 'probed/1')), report, ...carried } },
-    quota: async () => (asked++, answer),
+    quota: async () => { asked++; await slow; return answer },
   })
   const third = askable()
   assert.equal(attempts(await run())[0]![0], 'probed/1', 'the asked Worker has the most headroom')
@@ -1569,7 +1580,34 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   minutes(6)
   await run({ tier: 'frontier' })
   assert.deepEqual(await unread(), ['blind', undefined], 'an Attempt is no question')
+  // An Attempt brings a reading while a question is out that then gets no answer: that question was asked before the last reading.
+  hold = new Promise((done) => { letGo = done })
+  const reads = (await submit({ tier: 'frontier' })).work
+  await until(() => work.show(reads)!.steps[0]!.attempts.length === 1)
+  minutes(11)
+  let giveUp = () => {}
+  slow = new Promise((done) => { giveUp = done })
+  const before = asked
+  const asks = (await submit({ tier: 'frontier' })).work
+  await until(() => asked > before)
+  minutes(1)
+  carried = inMinutes(5)
+  letGo()
+  await until(() => work.workers().find((one) => one.ref === 'probed/1')!.state === 'headroom')
+  carried = {}
+  giveUp()
+  for (const id of [reads, asks]) assert.equal((await finished(id)).status, 'succeeded')
+  minutes(6)
+  assert.deepEqual(await unread(), ['blind', undefined], 'the reading came after the question was asked')
+  minutes(5)
+  const nextUnread = new Date().toISOString()
+  assert.equal((await routed()).asked, 1)
+  assert.deepEqual(await unread(), ['blind', nextUnread], 'the next question without an answer gives its own time')
+  // The time leaves with its Worker.
   for (const gone of others) gone()
+  const anew = askable()
+  assert.deepEqual(await unread(), ['blind', undefined])
+  anew()
 
   // Of two Accounts, the step goes to the one running fewer Attempts, then to the one with more headroom; a full one is passed over.
   const held = new Map<string, () => void>()

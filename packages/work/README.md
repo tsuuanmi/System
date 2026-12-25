@@ -271,7 +271,8 @@ for this step, and is neither `over` nor `signed-out`:
 - When the login is full, the repair waits for a place of it, without a bound in time. `waiting` says
   `an Account: <login> runs 3 of 3 Attempts, and wrote the change`, also while every Slot is taken.
 - When it is `resting`, the repair waits for its return if that is within 60 minutes of the time the step became ready or,
-  once that login was asked for this step, of the start of its last Attempt: the wait for a place uses none of that time.
+  once that login was asked for this step, of the start of its last Attempt. So a wait for a place before its first Attempt
+  of the step uses some of that time, and that Attempt starts the 60 minutes anew.
   `waiting` names the Worker and the time, and says that it wrote the change.
 - Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
 
