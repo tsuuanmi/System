@@ -400,8 +400,8 @@ Refused afterwards:
 What stays:
 
 - the Works and their Artifacts, which `work show` and `research list` still
-  give, and `work publish` still retries a `development` Work's pull request or a
-  review's comment;
+  give, and `work publish` still retries a `development` Work's pull request or the
+  comment for a review;
 - `projects/<name>/` in the Host home, with the notes, the Memory and the
   Questions. `status` still shows what its notes ask of the operator and its
   `TODO.yml`, where an item with a pull request can show `unknown`. A workspace

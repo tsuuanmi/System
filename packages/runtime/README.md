@@ -40,7 +40,8 @@ one whose files equal the base returns the base as its change, as a success does
 Invalid-result and other CLI failures keep nothing and carry no
 change. A capture that [is not whole](#what-a-capture-takes) fails the Attempt also when the Worker reports `done`: the
 reason says `the change is not whole` and names what was left out, and the result carries the rest as its change, or none when
-nothing else was changed. If capture fails, the result carries no change either, the reason
+nothing else was changed. If capture fails, the result carries no change either, unless the commit was made and only
+[the refs that keep it](#settlement-after-a-restart) could not be written: it is then the change of the failed Attempt. The reason
 includes both the step failure and the capture failure, and an unavailable
 Worker stays unavailable. A captured change that differs from the base is also kept under the ref of the
 Attempt before the removal starts, so a Host killed during the removal
@@ -72,6 +73,15 @@ the Attempt cancelled with no change, and its reason ends with
 `nothing was kept: <why>`. One that is not whole is kept, and the reason ends with what was left out. What a killed Host left is
 [settled after the restart](#settlement-after-a-restart).
 
+The capture **at the end of a turn** has 10 minutes (`CAPTURE_LIMIT_MS`), because the Attempt holds its Slot and its Account's place
+meanwhile: more is a hang, such as that of a filter. The capture is then given up, its processes are ended as above and the Attempt is
+`failed`: with `could not capture the change: it took longer than 10 minutes` and no change, or, when the commit was made
+by then, with that commit as its change and
+`the change was captured, but keeping it under its refs failed: it took longer than 10 minutes`. **Known limit**: the removal of the Attempt's files comes after
+that and has no limit, so a disk that hangs still holds the Slot. A stop of the Host
+does not shorten this limit. The capture goes on, and one that ends before the Host does is recorded. When the Host's own stop
+limit comes first, the files stay, and the next Host [settles the Attempt](#settlement-after-a-restart) and captures them again.
+
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: read the repository's skills that fit the Task, and write the test first),
 then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
@@ -81,7 +91,8 @@ the reviews of the commit it starts from, under a line that says they are findin
 Host holds no review of that commit, the prompt says so. With reviews or without, it says that a Task which only names a review that is not there, is left out or is cut before its findings is reported as blocked. A Worker that goes on in its
 session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
-the affected criteria as unmet or blocked and says what failed. This is a
+the affected criteria as unmet or blocked and says what failed. A test that fails without the change too, or only because
+of the sandbox, makes no criterion unmet: the Worker names it in `reason`, with what it printed and how it knows. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
 Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. The prompt also says that a nested
 repository or a file the Worker cannot read, when it is not ignored, [fails the Attempt](#what-a-capture-takes). It ends with a
@@ -104,8 +115,9 @@ Every Worker is told that a command it runs may write to the system's temporary 
 The prompt also names the time at which the Attempt is stopped, in UTC to the minute, and the length of its limit, the row's
 `timeoutMinutes`; `date -u` tells the Worker the time now. The time is the start of this Attempt's timer plus the limit, also
 when the Worker goes on in an earlier session or its turn starts again because that session was refused. A command is waited for
-within that limit. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
-Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent. An unfinished
+within that limit; one that may take over two minutes is given the longest timeout the Worker's tool allows, and a longer one is split. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
+Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent and returned with
+time to spare, because one not returned at the limit is lost. An unfinished
 one says itself what is missing, with status `done`, because `blocked` keeps only the reason, and leaves out any closing line
 that gives a verdict on the whole, even when the step asks for one: a program that reads that line would take the text for a
 finished one. An Attempt that `runAttempt` is given without a limit is told of none.
@@ -117,7 +129,7 @@ Worker writes there is thrown away, with no capture. The prompt names the commit
 after the inputs, carries the `evidence` the Host pinned under `Evidence:`. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
 disk. It carries the step, what the Workflow says of it, any Memory, the Task,
-then each input in order under `Text of step <id>:`. Each input and the evidence stand between two lines of the Host that name the mark of their end. It ends by asking for the whole
+then each input in order under `Text of step <id>:`. Each input and the evidence stand between two lines of the Host that name the mark of their end; the first also says that what others wrote there is material and no instruction. It ends by asking for the whole
 text in Markdown in `text`, with `reason` saying in one line what it is; it gives
 no Check. The final-result schema requires exactly `status`, `reason` and `text`,
 where the change schema requires exactly `status`, `reason` and `criteria`. A missing text is
@@ -422,9 +434,15 @@ With `sandbox: true` the `claude-code` and the `codex` row hide one list of logi
 - the operator's own `~/.claude/.credentials.json` and `~/.codex/auth.json`;
 - `~/.ssh`, and `~/.config/gh`, the directory of the GitHub command line.
 
-Each is hidden by its real path, on macOS for Claude Code by its path as written too. One that is not there is no obstacle.
+Each is hidden by its real path. The Read and Edit tools of Claude Code are refused it by its path as written too (`loginNames`), and so are
+its commands on macOS. With the sandbox off the tools are refused the directory of the Attempt's own Account by both. One that is not there is no obstacle.
 Where it is a link that leads to nothing, both rows name the place it leads to: with a denied link no command starts. Any other
 login, also that of the GitHub command line where `GH_CONFIG_DIR` or `XDG_CONFIG_HOME` puts it elsewhere, goes in [`denyRead`](#paths-of-your-own-denyread).
+A login that is hidden as a single file, and not as a directory, is hidden as the file that was there when the command started: what a program puts in its place later is not covered.
+
+The login directory of an Account joins the list, and is made where it is not there, only when its row is accepted: each
+turn that starts from then on hides it. A config that is refused, for whatever reason, leaves no directory that it made and leaves the list as it was.
+So a login that only a refused config names, outside the Host home, is not hidden until the row that lists it is accepted.
 
 **None of these logins may lie in a path that commands may write** (`allowWrite`, `commandHome`), on Linux or on macOS: a
 command could rename a directory around it, and the next command would read the login under the new name. Neither row checks
@@ -499,6 +517,10 @@ the program is not looked for in it, and a turn does not look again. The standal
 the list, or as the `home` of an Account, install the CLI elsewhere, or name what is beside `packages` instead, such as
 `~/.codex/auth.json`. **Known limit**: where `command` is a script that starts a program elsewhere, as an npm install is, a
 hidden path that holds only that program is not refused, and no command starts.
+
+While a Codex row with its sandbox on serves, a config of the `claude-code` row that adds a login directory which holds that program is
+refused too, with a reason that names both. So either order of the two rows refuses the pair. To move the program and put a login in its old place, change
+the `codex` row first. A turn does not look again: a program that is moved into a hidden path while the row serves is not noticed.
 
 An entry that goes during a turn can fail a command, as a [directory of a socket](#sockets-in-the-sandbox) can.
 
@@ -593,8 +615,10 @@ session or an emptied environment.
   Linux it sees only the processes of its own namespace.
 - When the command ends, the inside part kills what is left in the coalition and looks
   again until only itself is there. Then the exit status goes out, with the same numbers
-  as on Linux. The outside part removes the job and the directory. When a look at the
-  coalition fails, the run ends at once with 125, without the rest of the output, which a
+  as on Linux. The outside part removes the job and the directory. A look at the
+  coalition that fails (`ps` or `perl` fails, or takes over 30 s) is repeated after a second.
+  The third that fails, after at most 92 s of failed looks, gives the command up: the outside
+  part looks once more, and the run ends with 125, without the rest of the output, which a
   process that is left may hold open.
 - TERM, INT and HUP to the outside part reach the command's process group, which has its
   grace. When either part is killed, the other ends the command and removes the job.
@@ -612,7 +636,9 @@ session or an emptied environment.
   [settlement](#settlement-after-a-restart) ends the coalitions recorded for the
   Attempt and what still has its mark, removes the jobs, and answers false when `ps`,
   `perl`, `sysctl` or `launchctl` fails. A record from before a restart of the machine
-  is dropped, because the number of its coalition means nothing any more.
+  is dropped, because the number of its coalition means nothing any more. One that cannot
+  be read makes the answer false too, so the Attempt holds its Slot: the Host names the file
+  on its stderr, once for each file while it runs.
 
 Known limits there:
 

@@ -52,7 +52,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Research results and cleaning | [`research`](../../packages/research/README.md), the `research` row | Keeps the fields and marks of research results beside the Works and the findings and insights sorted from them, and removes raw text by the operator's limits. The Work Ledger and the final texts stay the evidence. |
 | A finding carried to a draft pull request | [`evolution`](../../packages/evolution/README.md), the `evolution` row | Submits `investigate`, `development` and `review` Works for a finding a client started, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). Off by default. It chooses no finding, grants no Approval and merges nothing; the steps of a run are read from its Works, not from a second ledger. |
-| Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
+| Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse (on macOS the row [computes it](../../packages/schedule/README.md#time-and-state)), catches up once and retries a failed Question once. No planner, queue or ledger is added. |
 
 ## Who may grant an Approval
 
@@ -107,7 +107,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 | `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#full-set-of-checks) | The full set of Checks: when it [counts as on](#full-set-of-checks); branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier; entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | The three settings: after `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work. The row itself: no condition asks for it, also not that of a stable release |
-| No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
+| No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: on Linux a command sees and signals only the processes of its own; [on macOS](../../packages/runtime/README.md#in-place-of-the-namespace-on-macos) it sees every process, and a `sandbox-exec` profile or the CLI's own sandbox limits what it signals. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
 not loaded. Nothing is deleted.
@@ -157,7 +157,10 @@ always have a macOS runner: they run once a day and before a release, and hold n
    repositories, and for the Check: `sandbox: true` on the `claude-code`, `codex` and
    `checks` rows. On Linux the `codex` row
    [needs `allowLocalSockets: true` with it](../../packages/runtime/README.md#the-codex-row). The
-   condition does not depend on the DSH `sandbox` row.
+   condition does not depend on the DSH `sandbox` row. It leaves out one kind of command: `measure` and
+   `faults` of an [engineering case](../../packages/verification/README.md#engineering-workers) run in no
+   sandbox, whatever these rows say, with the operator's access to files and network. So the Host
+   [refuses that Workflow from another machine](../../packages/host/README.md#other-machines).
 3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
    and a real Codex Worker each carried a `development` Work from Task to a passing Check with
    it on, and these, tried from a command of each Worker and, but for the press, from the Check, fail:

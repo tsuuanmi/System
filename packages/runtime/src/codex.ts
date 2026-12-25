@@ -3,13 +3,13 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
  */
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { delimiter, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, keepInView, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -136,6 +136,8 @@ function programOf(command: string): string | undefined {
   for (const place of places) {
     try {
       accessSync(place, constants.X_OK)
+      // A directory may be entered, which reads as executable; the start passes over it.
+      if (!statSync(place).isFile()) continue
       return realpathSync(place)
     } catch {
       // Not here.
@@ -167,12 +169,13 @@ function unhidden(config: Settled, worktree: string): string | undefined {
 
 /**
  * Refuses the row when the sandbox hides the CLI's own program: the CLI starts itself again inside the sandbox of each command,
- * so none would start, and a program opened for reading inside a denied directory is not found.
+ * so none would start, and a program opened for reading inside a denied directory is not found. `logins` are those of the row,
+ * hidden once it is accepted.
  */
-function checkProgram(config: Settled, machine: Machine): void {
+function checkProgram(config: Settled, machine: Machine, logins: string[]): void {
   const program = config.sandbox ? programOf(config.command) : undefined
   if (program === undefined) return
-  const hidden = hiddenPaths(config, machine).find((path) => within(program, path))
+  const hidden = [...hiddenPaths(config, machine), ...logins].find((path) => within(program, path))
   if (hidden !== undefined) throw new Error(`the command of the codex row is ${program}, which lies in ${hidden}, a path that its sandbox hides, so no command would start: install it elsewhere, or, where denyRead names that path, name what is beside it`)
 }
 
@@ -216,8 +219,8 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
   if (!parsed.success) throw new Error(`the config of the codex row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
   checkAccounts('codex', config.accounts)
-  const accounts: Signed[] = config.accounts.map((account) => ({ ...account, home: openLogin(account.home ?? account.ref) }))
-  checkProgram(config, deps)
+  const homes = openLogin('codex', config.accounts.map((account) => account.home ?? account.ref), (logins) => checkProgram(config, deps, logins))
+  const accounts: Signed[] = config.accounts.map((account, index) => ({ ...account, home: homes[index]! }))
   return accounts.map((account) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
     return {
@@ -421,5 +424,8 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
 export const rowWorkers = (ctx: Context, config: unknown) => codexWorkers(config, { subprocess: ctx.subprocess })
 
 export function apply(ctx: Context, config: unknown): void {
-  for (const worker of rowWorkers(ctx, config)) ctx.effect(() => ctx.work.registerWorker(worker))
+  const workers = rowWorkers(ctx, config)
+  const { sandbox, command } = configSchema.parse(config ?? {})
+  if (sandbox && workers.length > 0) ctx.effect(() => keepInView('codex', () => programOf(command)))
+  for (const worker of workers) ctx.effect(() => ctx.work.registerWorker(worker))
 }

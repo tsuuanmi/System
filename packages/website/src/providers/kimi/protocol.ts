@@ -3,6 +3,7 @@
  * answer stream. Read from the website's own traffic on 2026-12-21; the message and envelope shapes agree
  * with paceyw/kimi-chat's PROTOCOL.md (MIT), whose code is not copied.
  */
+import { joinTexts } from '../../answer.ts'
 
 /** One Connect streaming message: a flags byte, a big-endian length, the JSON body. */
 export function envelope(body: unknown): Buffer<ArrayBuffer> {
@@ -18,8 +19,8 @@ const END_STREAM = 0x02
 export interface KimiAnswer {
   chatId: string
   model: string
-  /** Text blocks in the order the stream first named them, by block ID. */
-  blocks: Map<string, string>
+  /** The blocks in the order the stream first named them, by block ID: the text of a text block, `undefined` for another. */
+  blocks: Map<string, string | undefined>
   /** Each citation marker the answer holds, with the addresses it names. */
   references: Map<string, string[]>
   completed: boolean
@@ -62,7 +63,7 @@ function fold(frame: any, answer: KimiAnswer): void {
   if (block && typeof block.id === 'string' && block.text && typeof block.text.content === 'string') {
     const before = answer.blocks.get(block.id) ?? ''
     answer.blocks.set(block.id, frame.op === 'append' ? before + block.text.content : block.text.content)
-  }
+  } else if (block && typeof block.id === 'string' && !block.text && !answer.blocks.has(block.id)) answer.blocks.set(block.id, undefined)
   if (block?.error) answer.errors.push({ code: String(block.error.code ?? block.error.reason ?? ''), message: String(block.error.message ?? '') })
   const message = frame.message
   if (message && Array.isArray(message.references)) for (const reference of message.references) {
@@ -81,7 +82,7 @@ function fold(frame: any, answer: KimiAnswer): void {
  * reference names, in parentheses, as the ChatGPT Worker writes them, or nothing when it names none.
  */
 export function answerText(answer: KimiAnswer): string {
-  return [...answer.blocks.values()].join('').replace(/\s*<REF>[\s\S]*?<\/REF>/g, marker => {
+  return joinTexts(answer.blocks.values()).replace(/\s*<REF>[\s\S]*?<\/REF>/g, marker => {
     const urls = [...new Set(answer.references.get(marker.trimStart()) ?? [])]
     return urls.length ? ` (${urls.join(', ')})` : ''
   })
