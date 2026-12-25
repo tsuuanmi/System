@@ -59,7 +59,11 @@ if (step === 'checks') {
   updateState(file, now => { if (now.pending) now.pending-- })
   answer({ total_count: check_runs.length, check_runs })
 }
-if (step === 'comments') answer(state.comments.map((body: string) => ({ body })))
+if (step === 'comments') {
+  // Only those of since that time, as GitHub does. One that a test put there has no time, and is always given.
+  const since = Date.parse(args.at(-1)!.split('since=')[1]!)
+  answer(state.comments.flatMap((body: string, n: number) => ((state.commented?.[n] ?? Infinity) >= since ? [{ body }] : [])))
+}
 if (step === 'ready') {
   updateState(file, now => { now.pull.isDraft = false; Object.assign(now.pull, now.onReady) })
 }
@@ -76,7 +80,7 @@ if (step === 'merge') {
 if (step === 'comment') {
   const body = readFileSync(0, 'utf8')
   // What someone else did right after the comment arrived.
-  updateState(file, now => { now.comments.push(body); Object.assign(now.pull, now.onComment) })
+  updateState(file, now => { (now.commented ??= [])[now.comments.push(body) - 1] = Date.now(); Object.assign(now.pull, now.onComment) })
 }
 // The change was made, and the reply is lost.
 if (state.lost === step) fail('the answer was lost')
