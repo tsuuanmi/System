@@ -1,4 +1,4 @@
-/** What cleaning chooses over records made here, and when the row removes it. */
+/** Over records made here: what cleaning chooses and when the row removes it, when a result is listed as overdue, how marks and findings are written, how kept fields of a result are read again, and which Projects are known. */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

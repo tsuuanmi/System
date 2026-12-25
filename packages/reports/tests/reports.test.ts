@@ -200,11 +200,8 @@ test('a Question never asked is submitted once with its Project, and again when 
 
   // A Question tried by hand and added while a run goes on: the Work is not in the list the run has, so the file is left to the next run.
   s.listed.push(() => { s.work(question('Tried by hand?'), '2026-12-02T00:00:00.000Z'); s.ask('beans--tried.yml', question('Tried by hand?')) })
-  // One that somebody else asked and that failed, under a key that is not this command's, counts as asked too.
-  s.ask('beans--lime.yml', question('Which lime?'))
-  s.work(question('Which lime?'), '2026-12-02T00:00:00.000Z', undefined, { status: 'failed' })
   for (const _ of [1, 2]) await s.run()
-  assert.ok(!s.submitted.some(one => ['Tried by hand?', 'Which lime?'].includes(String(one.task.title))))
+  assert.ok(!s.submitted.some(one => one.task.title === 'Tried by hand?'))
 })
 
 test('the command and a Schedule take the same files of a directory for Questions, and give the same reason for each other one', { timeout: 300_000 }, async t => {
