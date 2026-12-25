@@ -19,8 +19,9 @@ Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest i
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code or a prompt that is too long from any other failure. |
 | `bin/worker-machine.ts` | The program that runs a Claude Code Attempt [on another machine](#an-attempt-on-another-machine). |
-| `src/machine-protocol.ts` | Its requests and answers, and the bounds of an answer. |
-| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own. |
+| `src/remote.ts` | The Host side of it: which Attempts go to another machine, the waiting for it, and the way back of the change. |
+| `src/machine-protocol.ts` | The requests and answers of the two, and the bounds of an answer. |
+| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own, and `remote.test.ts` runs an Account whose Attempts go there, through a stand-in for `ssh`. |
 
 ## The root
 
@@ -274,6 +275,7 @@ row should have.
 | `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
+| `machines` | `[]` | [Other machines](#set-up-a-machine-for-attempts) that run Attempts, each for the Accounts that name it. Refused on macOS. |
 
 ### Accounts
 
@@ -295,6 +297,7 @@ the separate `work.checks` limit ([controller](../work/README.md#slots-ownership
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CLAUDE_CONFIG_DIR`); a quota read can run beside them when the Account is not full. |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
 | `sessionDays` | none | How many days the CLI keeps the files of its sessions in `configDir`, passed as its setting `cleanupPeriodDays`. Without it System names no such setting, and a run of 2.1.354 removed none; settings in the repository itself are read as well. With it the CLI (measured with 2.1.354) removes older ones for good some six seconds into a run: transcripts, debug logs, file history, shell snapshots, to-do lists and its own backups. It leaves settings, plugins and memory. Not for a `configDir` that a person also works in. The operator's own login never gets it. |
+| `machine` | none | The name of the entry in `machines` [where its Attempts run](#where-an-attempt-runs). |
 
 The token is the one `claude setup-token` prints for that login. It goes in
 `.credentials.yaml` in the Host home, which the `credentials` row of the Profile
@@ -403,6 +406,8 @@ tells of it. A run that fails in the session for another reason fails the Attemp
 Four real repairs that went on in such a session of 54,000 to 115,000 tokens within the hour (CLI 2.1.354, 2026-12-23) cost
 0.20 to 0.44 USD, against 0.25 to 0.58 from the Task. Reading such a session again after the hour cost 0.22 to 0.40 USD by
 itself; a repair goes on in it all the same.
+
+A session stays on the machine of its Attempt, so a repair whose Attempt runs on [another one](#an-attempt-on-another-machine) starts from the Task.
 
 #### A Codex session
 
@@ -631,7 +636,7 @@ What the serving Host starts outside a namespace:
   an Attempt names in the repository's configuration, which it can write with the
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
-- `ssh`, and `node --version`, for [Checks on other machines](../verification/README.md#checks-on-other-machines).
+- `ssh`, for [Checks](../verification/README.md#checks-on-other-machines) and [Attempts](#an-attempt-on-another-machine) on other machines, and `node --version` for the first.
 - The page of the [`ui` row](../ui/README.md), with `tailscale serve` where the row
   has `serve`, and on macOS `caffeinate`, which keeps the machine awake.
 - On macOS `launchctl`, `ps`, `perl` and `sysctl`, which start, list and end [the jobs](#in-place-of-the-namespace-on-macos).
@@ -1104,20 +1109,106 @@ Attempt on the same Account.
 `bin/worker-machine.ts` runs one Attempt of the row `claude-code` at a time for whoever calls it on a second Linux machine, from a
 checkout of System there, with the same `run`, `settle` and sandbox as on the Host's machine.
 
-**No Host uses it yet.** No row names a machine for this program, so every `claude-code` Attempt of a Work runs on the Host's
-machine; [website turns](../website/README.md#turns-on-another-machine) can run elsewhere. The program is
+The Host side is `src/remote.ts`, for an Account that [names the machine](#set-up-a-machine-for-attempts). The program is
 the sibling of the one for [Checks on other machines](../verification/README.md#checks-on-other-machines), and what the two do alike is
-[`@system/work/elsewhere`](../work/src/elsewhere.ts).
+[`@system/work/elsewhere`](../work/src/elsewhere.ts) there and [`@system/work/ssh`](../work/README.md#calls-to-another-machine) here.
+
+### Where an Attempt runs
+
+An Attempt of an Account with `machine` goes there when its step has a repository that `repositories` of the entry lists, by the
+real path. Every other one runs on the Host's machine: a step without a repository, one of another repository, and the
+[quota reading](#quota-readings). Once the machine may have begun an Attempt, it runs nowhere else. The first line of its log says where it ran:
+
+| What happened | Where it runs | First line of the log |
+| --- | --- | --- |
+| The machine took it | There | `[this Attempt ran on the machine <name>]` |
+| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, or the commits could not be bundled | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
+| The repository is not listed, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
+
+- **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
+  removed once the end is proven. While it is there, only that machine says that the Attempt ended.
+- **Which machine answers.** An address can come to lead to another machine, by a changed `ssh` as by a name in the operator's ssh configuration that leads elsewhere. So
+  every request about the Attempt names the `id` in the file, and the program of any other machine refuses it before it does anything. That refusal is
+  silence for the Host, and so is whatever is neither a right answer nor a refusal of the program, as from a machine that has none: the Host asks again, counts nothing and ends nothing.
+  A machine that shares the home of the right one, as the login nodes of a cluster behind one name do, has another `id`. An `id` that cannot be read is answered as that of another machine.
+  A `start` has the token in it, so it is sent again only after the right machine has answered a `status`. Only when the address changes between two calls that follow one another does the
+  token reach another machine, whose program then drops it.
+- **Lost contact is no end.** The Host asks again after 1 s, then after twice as long each time up to a minute, until there is an answer, and
+  writes one line to its standard error for each such wait: `claude-code: <name>: Attempt <ID>: waits for the machine to answer <request>, and asks until it does: <why>`. The
+  Attempt holds its Slot and its Account meanwhile. While it runs, the Host asks every 10 s at the most.
+  A machine that keeps refusing `status` or `stop`, as when its files cannot be read, holds them in the same way, and the way out is [the same](#set-up-a-machine-for-attempts).
+- **The runner there ended** without a result, as when it was killed or the machine started again: the Host sends `stop`, takes the files, and the Attempt is `failed` with
+  `its runner on the machine <name> ended: ...`. It is `unavailable` as `overloaded`, because the Task is not at fault: the step goes to another Worker, or to this one
+  [after a rest](../work/README.md#waiting-for-a-worker-to-be-back), and starts from those files. The Account rests, also for repositories that are not listed.
+- **The Host stops**: it sends `stop` and waits at most 25 s for the files. That is longer than the 10 s after which a
+  stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again. The files have 12 s there (`STOPPED_LIMIT_MS`) and not
+  [the 3 s](#the-attempt) of an Attempt here, because the runner does not exit with the Host. With the 5 s that a Worker may use to end, that leaves the calls 8 of the 25. A Host that exited
+  before the files came finds them at its next start. The stop ends the git that takes a change here too, but not a process that this git started, as the one that
+  unpacks a bundle, which ends by itself. Before the first `start`, it waits for the git calls that move [an earlier change under the same ID](#settlement-after-a-restart) aside.
+- **Settlement.** With the file, `settle` sends `stop` to the machine and takes what `fetch` gives. It asks at the `ssh` of the entry that has the name now, and, when that is
+  another one than in the file and gives no end, at the one in the file. Once the right machine has spoken the other address is not asked, so a round costs one `fetch`. No answer is `false`, so no second Attempt begins; it is asked again at the same growing intervals.
+  Where the machine holds nothing of the Attempt, and without the file, the [settlement here](#settlement-after-a-restart) decides.
+- **The change** comes as a bundle. It is refused, and the Attempt failed with `the change <commit> from the machine <name> is refused: <why>`, when it is not one commit on the base
+  with the tree the answer names. A good one is pinned under the same refs as a change made here, and only then is `remove` sent.
+- **A result that does not come.** The program refuses a `fetch` whose bundle it could not make this time, and the Host can fail to store the change, as on a full disk. Such a
+  `fetch` is sent 6 times in all, at the growing intervals, which takes half a minute and the time of the calls; silence does not count. Then the Attempt fails with
+  `the result of the machine <name> could not be taken: <why>`, or with the refusal above.
+- **What stays there**: a change that was refused or is [too large for an answer](#the-requests) and a result that could not be taken, until a `hello` removes them 7 days after the
+  limit. The change is under `refs/system/attempts/<Attempt ID>` in the repository there.
+- **What is sent**: `sandbox`, `model` and `timeoutMinutes` of the row, `ref`, `tokenRef`, `models` and `sessionDays` of the Account, the token in `start` alone, and the fields of the entry. No path of the
+  row or of the Account is, and the repository is named by a digest. Of the repository go the base and the commit the Attempt goes on from, with their history and no branch: the Worker there sees
+  neither a branch nor `origin/dev`, and names commits by their hashes. What the texts of the Task, the Memory or the evidence say goes as it is.
+
+### Set up a machine for Attempts
+
+1. [Add the machine](../../docs/operations/add-a-machine.md). The operator's own word is needed for each Account whose token goes there. It runs Linux, as the Host does.
+2. On it: git, `flock`, `bwrap`, the Claude Code CLI and what the repository's tests need; with `sandbox: true` also `socat`. Clone System there, and in the clone run
+   `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Its `PROTOCOL` (`src/machine-protocol.ts`) has to be that of the Host's release.
+3. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run `loginctl enable-linger <user>`: an Attempt goes on after the call that started it.
+4. Name it on the row, and in each Account whose Attempts go there:
+
+   ```yaml
+   - id: claude-code
+     config:
+       accounts:
+         - { ref: claude-code/2, tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2, machine: builder }
+       machines:
+         - name: builder                               # what logs and reasons call it
+           ssh: system-builder                         # as ssh takes it
+           checkout: /home/system/System               # the checkout of System there
+           node: /home/system/node/bin/node            # its Node
+           repositories: [/home/me/workspaces/System]  # on the Host's machine; at least one
+           command: /home/system/.local/bin/claude     # from here on optional, and of that machine
+           root: /home/system/.sw
+           allowWrite: [/home/system/store]
+           commandHome: /home/system/worker
+   ```
+
+   `command`, `root`, `denyRead`, `allowWrite`, `allowedDomains`, `allowLocalSockets`, `allowNestedNamespaces` and `commandHome` mean what they do [on the row](#the-row). One
+   that is left out has its default there, never the value of the row. `command` is looked up on the `PATH` of a command over SSH, which can be shorter than that of a login.
+   An entry that no Account names is allowed. A name listed twice, an Account that names no entry, an entry without repositories and `machines` on macOS are refused with the field.
+5. Submit a Work for a listed repository and read the first line of the log of its Attempt.
+
+**To go back**, take `machine` out of the Account, or `machines` out of the row with the last one. An Attempt that is still there is settled by its file all the same. Then delete
+`~/.system-workers` there.
+
+**When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work.
+The same holds while its program answers any request about the Attempt, `fetch` too, in a wrong shape or ends with an error: nothing tells that from another machine, so the Host asks on. Put the checkout there right first. Once you know that nothing runs there any more, or
+never will be read: stop the Host, delete `elsewhere/<Attempt ID>.json` in the Host home, and start the Host. It settles the Attempt as lost with nothing kept, and the step begins
+again. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
+
+### The requests
 
 Each call is one JSON object on stdin and one on stdout, as [`src/machine-protocol.ts`](src/machine-protocol.ts) has them. Each may be
-sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
+sent twice. What cannot be done is answered as `{"refused": "<why>"}`. Every request but `hello` has the Attempt ID
+and the `id` that `hello` gave; with another `id` it is refused before the rest of it is looked at.
 
 | Request | What it does |
 | --- | --- |
-| `hello` | Gives the protocol, the platform, the versions of git, Node and the CLI, `unable` with the reason when no Attempt can run there with this config, and the newest 64 commits that a Host sent or an Attempt made there. A `hello` of another protocol is refused. First it removes what was abandoned. |
+| `hello` | Gives the protocol, the `id` of the machine, the platform, the versions of git, Node and the CLI, `unable` with the reason when no Attempt can run there with this config, and the newest 64 commits that a Host sent or an Attempt made there. A `hello` of another protocol is refused. First it removes what was abandoned. |
 | `start` | Takes the Attempt ID, a digest that names the repository, the config of the row with one Account, its token, the `WorkerRequest` and a git bundle with a ref at each commit the machine lacks. It answers once a runner lives, which outlives the connection. Sent again it starts nothing, and after a `stop` or `remove` of that ID it is refused. When no runner begins within 20 s it is refused, nothing of the Attempt is left running, and it may be sent again. |
 | `status` | `running`, `done`, `gone` (its runner ended without a result) or `unknown` (nothing of it is there). It is refused when that cannot be read, no runner has begun, or nothing is there yet and another call for the Attempt is under way. |
-| `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
+| `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files when they take no longer than 12 s, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
 | `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. Each call makes the bundle from the commit itself, so a `failed` result whose change was captured and got no ref has its bundle too. When that fails the call is refused, and a later one makes it as long as the commit is there. |
 | `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. While git cannot delete one of these refs, as when a killed git left its lock file there, it is refused after the files of the worktree went, and keeps the request and any result: once the lock is gone, the next `remove` deletes the rest. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
 
@@ -1138,8 +1229,10 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
   and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
 - **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
-  stays cancelled. Such a change stays there until the `remove`, under `refs/system/attempts/<Attempt ID>` unless that ref could not be written.
+  stays cancelled. Such a change stays there, under `refs/system/attempts/<Attempt ID>` unless that ref could not be written, until a `remove`, which the Host does not send then.
 - **What it keeps there**, in `~/.system-workers` with mode 0700:
+  - `id`: a random name, made once. The `id` of the machine, by which a request says that it is for it, is a digest of this name and `/etc/machine-id`, so it
+    outlasts a restart. Without `/etc/machine-id` the `hello` is refused.
   - `attempts/<Attempt ID>`: the request without the token and the result, until the `remove`. One that nobody
     removed goes at a `hello` 7 days after its limit.
   - `tmp/<Attempt ID>`: temporary files of the runner.
@@ -1161,8 +1254,15 @@ Limits:
 - With `sandbox` off, a command of the Worker can read and write what the user there can, `~/.system-workers` included.
 - When the ref of a change could not be written and its runner ended before the result was kept, nothing names the commit:
   its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
+- A [backup](../host/README.md#backup) does not hold `elsewhere/`. A Host restored from one settles an Attempt that ran on another machine as one of its own, and the step can begin again while the first still runs there ([before the first start](../../docs/operations/recovery-and-releases.md#back-up-and-restore)).
+- Each Attempt asks the machine first, so one that is off costs it the 10 s that `ssh` tries to connect, and one that hangs a minute.
+- A result that the program refuses for good, as when its file there cannot be read, is asked for 6 times all the same, and the Attempt holds its Slot meanwhile. One that comes in a wrong shape, or for
+  which the program ends with an error, is asked for [without an end](#set-up-a-machine-for-attempts).
+- Two machines with one `/etc/machine-id`, as clones of one image and containers can have, have one `id` when they share a home or one home is a copy of the other: give each a `/etc/machine-id` of its own.
+- When no ref of the Host's repository reaches the base any more, git can refuse the bundle of the change. Git 2.55 was seen to take it as long as the commit itself is there; no earlier one was tried.
+- A Host that is told to stop and goes on living, as one in a test can, records an unproven end after 25 s: the step can then begin again.
 
-The tests use the stand-in for the CLI on this machine. Not verified: a run with the real CLI, a run on a second machine and over SSH, and `sandbox` on with
+The tests use the stand-ins for the CLI and for `ssh` on one machine. Not verified: a run with the real CLI, a run on a second machine and over SSH, and `sandbox` on with
 the real CLI there.
 
 ## Tests
@@ -1175,6 +1275,7 @@ SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the r
 ## Settlement after a restart
 
 How the processes an Attempt left are ended is in [`work`](../work/README.md#slots-ownership-and-restart). Both Runtimes implement its `settle(attempt, ended)`.
+An Attempt that went to another machine [is settled there](#where-an-attempt-runs); what follows is of one on the Host's.
 
 Once no process is left, `settleIn` (`src/index.ts`) deals with the files
 of the Attempt, by the name the Runtime gives its directory, `<root>/<attempt>`; it never
