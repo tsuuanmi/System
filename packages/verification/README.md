@@ -1,8 +1,8 @@
 # verification
 
 Runs a repository's one Check on one exact commit and reports what happened. It decides nothing: the Work Controller
-turns the result into a Verdict. The enabled `verifiers` row also registers deterministic Workers: three that check and write quotations in research reports, and three that measure and judge the limits of an engineering case. Containment, under bubblewrap and [on macOS](#the-containment-on-macos) under `sandbox-exec`, is there and **off** in the
-Development phase ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
+turns the result into a Verdict. The enabled `verifiers` row also registers deterministic Workers: three that check and write quotations in research reports, and three that measure and judge the limits of an engineering case. Containment, under bubblewrap and [on macOS](#the-containment-on-macos) under `sandbox-exec`, is there and **off** by
+default ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
 run it, and `sandbox: true` on the row turns the containment on.
 
 ## Built on
