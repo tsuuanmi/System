@@ -179,7 +179,7 @@ exists. A release without the record reads the file, ignores these fields and
 keeps them.
 
 `history({ since, until })` gives `dueTimes` of
-[`work.report`](../../docs/operations/work-and-clients.md#read-the-report), one entry
+[`work.report`](../api/README.md#the-schedules-of-the-report), one entry
 for each state file, a removed Schedule's included. For each cadence in the period it
 asks for the due times from a given time (on Linux `systemd-analyze calendar` with
 `--base-time` and `--iterations`), and counts those with neither a first Work admitted from that due time to
@@ -230,7 +230,7 @@ that Host, never opens the database and creates no measurement storage.
 
 The window is an admission cohort, not a historical snapshot: a later call may
 observe a retry settling a Question. The
-[report](../../docs/operations/work-and-clients.md#read-the-report) defines
+[report](../api/README.md#the-schedules-of-the-report) defines
 cohort and pending counts. With no ended Questions the two percentages are
 unknown, and without ended Schedule Works duration is unknown. The source of
 each percentage, or its reason, states how many Questions ended, how many are
@@ -238,7 +238,7 @@ still pending in the window and how many of those have a failed first Work.
 The source of a value also says why: for each Schedule with a failed Work in the
 window, its `unanswered` or `firstFailures` of the Questions that ended, and the failed
 Works of those Schedules, retries included, counted by the
-[report's classes](../../docs/operations/work-and-clients.md#read-the-report).
+[report's classes](../api/README.md#the-classes-of-failures).
 Those of the class `other` are counted again by the step that ended them.
 It names no Work, so it stays one short line however many failed; `work.report` lists their IDs.
 A Host that does not report the classes or those steps is said so in the source.
