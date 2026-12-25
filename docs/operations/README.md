@@ -5,6 +5,9 @@ related: [governance/documentation]
 # Operations
 
 Guides for setting up, running, observing and recovering System.
+Two are drafts, as their `status` says: [Use System through a client](work-and-clients.md) and
+[Recover Work or change a release](recovery-and-releases.md) describe the intended operating
+contract, not steps that have all been tried.
 Publish provider commands, service units and release-specific troubleshooting only
 when they are supported and tested.
 

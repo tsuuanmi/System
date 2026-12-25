@@ -56,6 +56,7 @@ test('calendar output of systemd is read in UTC, including a UTC-only line and b
   assert.deepEqual(parseTimes('    Next elapse: Thu 2026-01-01 09:00:00 GMT\n       (in UTC): Thu 2026-01-01 09:00:00 UTC\n       Iter. #2: Fri 2026-01-02 09:00:00 GMT\n       (in UTC): Fri 2026-01-02 09:00:00 UTC\n'),
     ['2026-01-01T09:00:00.000Z', '2026-01-02T09:00:00.000Z'])
   assert.throws(() => parseCalendar('    Next elapse: never\n'), /never/)
+  assert.throws(() => parseCalendar('Failed to parse calendar specification "wrong": Invalid argument\n'), /gave no next UTC time/)
   assert.throws(() => parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n'), /UTC/)
 })
 
@@ -351,6 +352,7 @@ test('a failed Firing is asked once more immediately with its pinned Task, inclu
 
 test('each Schedule keeps its reason, isolates trouble and recovers; a refused admission leaves the Question in place', async t => {
   const cases: { name: string; reason: RegExp; break(h: ReturnType<typeof harness>): void; fix(h: ReturnType<typeof harness>): void }[] = [
+    { name: 'wrong expression', reason: /gave no next UTC time/, break: h => h.calendar(async at => at === declaration.at ? 'Failed to parse calendar specification' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'never', reason: /never/, break: h => h.calendar(async at => at === declaration.at ? 'Next elapse: never' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'cannot run', reason: /ENOENT/, break: h => h.calendar(async at => { if (at === declaration.at) throw new Error('systemd-analyze: ENOENT'); return 'Next elapse: Mon 2026-12-21 03:00:00 UTC' }), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'missing directory', reason: /ENOENT.*nightly/, break: h => rmSync(h.questions, { recursive: true }), fix: h => { mkdirSync(h.questions); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
@@ -368,7 +370,7 @@ test('each Schedule keeps its reason, isolates trouble and recovers; a refused a
     scenario.break(h)
     let row = createSchedules({ schedules: plans }, h.io)
     await row.tick()
-    const calendarError = ['never', 'cannot run'].includes(scenario.name)
+    const calendarError = ['wrong expression', 'never', 'cannot run'].includes(scenario.name)
     if (calendarError) {
       const inode = statSync(h.state).ino
       for (let second = 1; second < 60; second++) {
