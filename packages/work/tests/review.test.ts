@@ -375,6 +375,65 @@ test('a review pins the head of a recorded open pull request while others fetch 
   })
 })
 
+test('a review goes to a login that has not read the same head of the pull request before one that reads or read it, and to that one when it is the only one', { timeout: 300_000 }, async t => {
+  await gitHost(t)
+  await ctx.fiber.dispose()
+  await start(4, [], true)
+  const originals = [await publication((await submit()).work), await publication((await submit()).work)]
+  const [original, other] = originals as [typeof originals[0], typeof originals[0]]
+  const held = Promise.withResolvers<void>()
+  t.after(() => held.resolve())
+  /** By its quota the first login is preferred to the second; each has places left. */
+  const reader = (ref: string, login: string, percentUsed: number) => {
+    const remove = work.registerWorker({
+      ref, login, runtime: 'fake', concurrency: 4, capabilities: ['review.finding'],
+      quota: async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed } } } }),
+      run: request => behave.worker(request, ref),
+    })
+    t.after(remove)
+    return remove
+  }
+  const removeFirst = reader('first/1', 'one', 5)
+  const removeSecond = reader('second/1', 'two', 60)
+  let serial = 0
+  const review = async (of = original) => (await work.submit({ workflow: 'review', task: { title: `Read ${++serial}`, reviews: of.id } })).work
+  const readBy = (id: string) => work.show(id)!.steps[0]!.attempts[0]?.worker
+  const ended = async (id: string) => { await finished(id); return readBy(id) }
+  const push = async (file: string) => {
+    const { commit } = await change(original.candidate!, file)
+    for (const { id } of originals) await git(repo, ['push', '--force', 'origin', `${commit}:system/${id}`])
+  }
+
+  behave.worker = async () => ({ status: 'failed', reason: 'nothing' })
+  assert.equal(await ended(await review()), 'first/1')
+  behave.worker = async () => ({ status: 'succeeded', text: short(), model: 'm' })
+  assert.equal(await ended(await review()), 'first/1', 'an Attempt without a result does not count')
+  await push('second-head.txt')
+  assert.equal(await ended(await review()), 'first/1', 'a review of another head does not count')
+  assert.equal(await ended(await review()), 'second/1', 'given after the first had ended')
+
+  // Two reviews together, while the second login runs more: reviews of another pull request at the same head, which do not count.
+  await push('third-head.txt')
+  behave.worker = async () => { await held.promise; return { status: 'succeeded', text: short(), model: 'm' } }
+  removeFirst()
+  const load = [await review(other), await review(other)]
+  await until(() => load.every(id => readBy(id) === 'second/1'))
+  const firstAgain = reader('first/1', 'one', 5)
+  const together = await Promise.all([review(), review()])
+  await until(() => together.every(id => readBy(id) !== undefined))
+  assert.deepEqual(together.map(readBy).sort(), ['first/1', 'second/1'], 'given together')
+  held.resolve()
+  await Promise.all([...load, ...together].map(finished))
+
+  removeSecond()
+  firstAgain()
+  reader('renamed/1', 'one', 5)
+  const removeThird = reader('third/1', 'three', 60)
+  assert.equal(await ended(await review()), 'third/1', 'the login counts, whatever the ref it read under')
+  removeThird()
+  assert.equal(await ended(await review()), 'renamed/1', 'the only login takes a further review')
+})
+
 test('the reviews and repairs of a pull request stand in one comment of the Host in their order, under the state of the newest head', { timeout: 900_000 }, async t => {
   await gitHost(t)
   const remove = registerWorker('reader/1', ['review.finding'])
