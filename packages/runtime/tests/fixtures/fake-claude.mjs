@@ -8,9 +8,12 @@
  * command run before the mode, whose exit status goes to the file `ran`.
  * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
  * `session` is what the mode `hang` leaves in the file of its own session, in the Account's config directory, once it is stopped.
- * `message` and `apiStatus` are the text and the HTTP status of the mode `apierror`; `reason` is that of the final result of `text`, `noop` and `blocked`.
+ * `message`, `errors`, `subtype` and `apiStatus` are the text, the list of errors, the subtype and the HTTP status of the mode `apierror`; `reason` is that of the final result of `text`, `noop` and `blocked`.
  * `refuseResume` makes it refuse to go on in a session. `last` is what one more `result` event after those of the mode says, and
  * `exit` the status it ends with after them.
+ * `turn` is a text the model says before the mode. `stdout` and `stderr` are what the mode `exit3` prints there. `stays` is a file
+ * written once everything is printed, after which the CLI does not end; with `half` only half of its `result` line was printed.
+ * `after` is a list of events printed after the results, as those of a turn that has begun.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -35,7 +38,10 @@ try {
 } catch {}
 const plan = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
 const settingsPath = argv[argv.indexOf('--settings') + 1]
-const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
+const say = (event) => {
+  const line = `${JSON.stringify(event)}\n`
+  process.stdout.write(plan.half && event.type === 'result' ? line.slice(0, line.length / 2) : line)
+}
 
 if (plan.out) {
   let settings
@@ -56,12 +62,12 @@ if (plan.refuseResume && argv.includes('--resume')) {
 // `model` is the model the real CLI announces in the init event; without it the event names none.
 say({ type: 'system', subtype: 'init', model: plan.model, mcp_servers: [], plugins: [], tools: ['Bash'] })
 // `rate` is the `rate_limit_info` of the line the real CLI prints in every run.
-// `rates` is the same by token, so two Accounts can report different shares used.
+// A list gives one line for each. `rates` is the same by token, so two Accounts can report different shares used.
 const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
 // `timed` puts an event that names its time before that line and one after `run`, as the CLI does for a tool's result.
 const timed = () => plan.timed && say({ type: 'user', timestamp: new Date().toISOString() })
 timed()
-if (rate) say({ type: 'rate_limit_event', rate_limit_info: rate })
+for (const info of [rate ?? []].flat()) say({ type: 'rate_limit_event', rate_limit_info: info })
 
 const result = (extra) => {
   if (extra.structured_output && mode !== 'text') extra.structured_output.criteria = (plan.criteria ?? []).map(criterion => plan.absoluteEvidence ? { ...criterion, evidence: `${process.cwd()}/${criterion.evidence}` } : criterion)
@@ -85,6 +91,7 @@ if (plan.run) {
   writeFileSync(plan.ran, String(status))
 }
 timed()
+if (plan.turn) say({ type: 'assistant', message: { content: [{ type: 'text', text: plan.turn }] } })
 switch (mode) {
   case 'text': {
     const step = prompt.match(/^Step: (.+)$/m)?.[1]
@@ -124,7 +131,7 @@ switch (mode) {
     break
   case 'apierror':
     writeFileSync('half.txt', 'interrupted edit\n')
-    say({ type: 'result', subtype: 'success', is_error: true, result: plan.message, api_error_status: plan.apiStatus ?? null, usage: {}, total_cost_usd: 0 })
+    say({ type: 'result', subtype: plan.subtype ?? 'success', is_error: true, result: plan.message, errors: plan.errors, api_error_status: plan.apiStatus ?? null, usage: {}, total_cost_usd: 0 })
     process.exit(1)
     break
   case 'overloaded':
@@ -137,7 +144,8 @@ switch (mode) {
     process.exit(1)
     break
   case 'exit3':
-    process.stderr.write('boom: the fake CLI crashed\n')
+    if (plan.stdout) process.stdout.write(plan.stdout)
+    process.stderr.write(plan.stderr ?? 'boom: the fake CLI crashed\n')
     process.exit(3)
     break
   case 'hang': {
@@ -162,4 +170,9 @@ switch (mode) {
     throw new Error(`unknown mode ${plan.mode}`)
 }
 if (plan.last) result(plan.last)
+for (const event of plan.after ?? []) say(event)
+if (plan.stays) {
+  writeFileSync(plan.stays, '')
+  setInterval(() => {}, 1000)
+}
 if (plan.exit) process.exit(plan.exit)

@@ -276,6 +276,8 @@ interface ClaudeResult {
   /** The HTTP status of the API error behind a failed result: 401 for a login the API refuses, 429 for a limit. */
   api_error_status?: number | null
   result?: unknown
+  /** What went wrong, in a failed result that has no `result`. */
+  errors?: unknown
   structured_output?: unknown
   subtype?: string
   usage?: Record<string, number>
@@ -328,7 +330,13 @@ interface Parsed {
   noResult?: true
   /** The Worker ended the Task as blocked: `message` holds its own words, not the CLI's. */
   blocked?: true
+  /** What may say that the Account or the prompt is why it failed, each text by itself, where its result says that it failed. */
+  said?: string[]
+  /** The Account had reached a limit when the CLI failed. */
+  limited?: true
   apiStatus?: number
+  /** The model began another turn after the last result. */
+  later?: true
   text?: string
   usage?: Usage
   quota?: Quota
@@ -390,6 +398,30 @@ function readModel(stdout: string): string | undefined {
   return undefined
 }
 
+/** Whether the last `rate_limit_event` says that the Account reached a limit and does not go on past it on extra usage. */
+function isLimited(stdout: string): boolean {
+  const last = [...jsonLines(stdout, (line) => line.includes('"rate_limit_event"'))].findLast((event) => event?.type === 'rate_limit_event')?.rate_limit_info
+  return last?.status === 'rejected' && last.isUsingOverage !== true
+}
+
+/** Whether the CLI printed a turn of the model, also on a line that was cut: after one, its diagnostics can be of the Worker's own commands. */
+const worked = (stdout: string) => stdout.includes('"type":"assistant"')
+
+/** Whether a turn began after the last whole `result`. */
+function beganLater(stdout: string): boolean {
+  let later = false
+  for (const line of stdout.split('\n')) {
+    if (/"type":"(?:assistant|user)"|"subtype":"init"/.test(line)) later = true
+    else if ([...jsonLines(line, (one) => one.includes('"result"'))].some((event) => event?.type === 'result')) later = false
+  }
+  return later
+}
+
+/** The subtypes of a failed `result` that name no cause of their own, as `error_max_turns` does. */
+const NO_CAUSE: unknown[] = [undefined, '', 'success', 'error_during_execution']
+
+const spoken = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+
 /** `stream-json` prints one `result` per turn, so a follow-up turn adds one. */
 function parse(stdout: string, started: number, produces?: WorkerRequest['produces']): Parsed {
   const results: ClaudeResult[] = [...jsonLines(stdout, (line) => line.includes('"result"'))].filter((event) => event?.type === 'result')
@@ -405,13 +437,42 @@ function parse(stdout: string, started: number, produces?: WorkerRequest['produc
   const base = { ...(usage ? { usage } : {}), ...(quota ? { quota } : {}) }
   if (last.is_error !== false) {
     const apiStatus = typeof last.api_error_status === 'number' ? { apiStatus: last.api_error_status } : {}
-    return { ...base, ...apiStatus, ok: false, message: String(last.result ?? last.subtype ?? 'Claude Code reported an error') }
+    const errors = Array.isArray(last.errors) ? last.errors.filter(spoken) : []
+    const told = spoken(last.result) ? [last.result] : errors.length > 0 ? errors : [last.subtype || 'Claude Code reported an error']
+    const said = spoken(last.result) ? told : worked(stdout) ? [] : told.flatMap(linesToRead)
+    return { ...base, ...apiStatus, ok: false, said, ...(NO_CAUSE.includes(last.subtype) && isLimited(stdout) ? { limited: true } : {}), message: told.join('; ') }
   }
   const final = finalResult(last.structured_output, produces)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   const report = final.criteria === undefined ? undefined : { status: final.status, reason: final.reason, criteria: final.criteria }
   if (final.status === 'blocked') return { ...base, report, ok: false, blocked: true, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
-  return { ...base, report, ok: true, message: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  return { ...base, report, ok: true, message: final.reason, ...(beganLater(stdout) ? { later: true } : {}), ...(final.text === undefined ? {} : { text: final.text }) }
+}
+
+/** The first kind of failure that one of the texts names. */
+const kindOf = (texts: string[], cli?: 'claude') => texts.map((text) => vendorFailure(text, cli)).find((kind) => kind !== undefined)
+
+/** How much of the end of an output is read and told. */
+const END_CHARS = 300
+/** A line that names a place in a program, whose number may read as an HTTP status. */
+const PLACE = /^\s*at |:\d+$/
+const linesToRead = (text: string) => text.split('\n').filter((line) => !PLACE.test(line))
+/** The whole lines at the end of an output: a line that the cut left in part no longer shows that it names a place. */
+const wholeEnd = (text: string) => (text.length > END_CHARS ? text.slice(-END_CHARS - 1).replace(/^.*\n?/, '') : text)
+
+/**
+ * What a CLI that printed no `result` event said at its end, and whether that blames its Account: on stderr or, where it is no
+ * JSON, on stdout. Only a CLI that printed no turn of the model is read for that: after one the words can be the Worker's.
+ */
+function lastWords(stdout: string, stderr: string): { words: string; unavailable?: Unavailable } {
+  const errors = stderr.slice(-END_CHARS)
+  if (worked(stdout)) return { words: errors }
+  const plain = stdout.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('{')).join('\n')
+  for (const output of [stderr, plain]) {
+    const kind = kindOf(linesToRead(wholeEnd(output)), 'claude')
+    if (kind === 'quota' || kind === 'signed-out' || kind === 'overloaded') return { words: output.slice(-END_CHARS), unavailable: kind }
+  }
+  return { words: errors || plain.slice(-END_CHARS) }
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
@@ -598,7 +659,7 @@ async function turnOf(
   const both = (paths: string[]) => paths.flatMap((path) => [path, resolved(path)])
   // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by the place it leads to.
   const denied = [...new Set(onMac ? both([...named, ...(config.sandbox ? loginNames() : logins)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
-  // The tools have no mounts: with the sandbox on, they are refused a login by every name it has.
+  // The tools have no mounts: with the sandbox on, they are refused a login by its real path and by the path as its row names it.
   const refused = [...new Set([...denied, ...(config.sandbox ? both(loginNames()) : [])])]
   // The worktree is named by its real path; an entry may be a symlink or end in a slash.
   const inside = denied.find((path) => within(worktree, resolved(path)))
@@ -614,8 +675,8 @@ async function turnOf(
   }
   config = resolveWritable(config)
   const settingsFile = join(dir, 'settings.json')
-  // The CLI keeps its state in the Account's directory. Its commands get neither that nor a token: the CLI sources
-  // CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
+  // The CLI keeps its state in the Account's directory. Its commands get CLAUDE_CONFIG_DIR, which only names
+  // it, and no token: the CLI sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment.
   const login: Record<string, string> = { ...signed.env }
   if (temporary !== undefined) login.CLAUDE_CODE_TMPDIR = temporary
   const commandEnv = [
@@ -638,6 +699,8 @@ async function turnOf(
   // Not recursive, so that it throws for a directory or a link that is there already.
   if (temporary !== undefined) mkdirSync(temporary, { mode: 0o700 })
   const started = Date.now()
+  // The time of day can be set back, and a negative duration would cost the whole usage.
+  const from = performance.now()
   let handle: Spawned | undefined
   let outcome: { exitCode: number | null; signal: string | null }
   try {
@@ -658,7 +721,7 @@ async function turnOf(
     if (temporary !== undefined) await removeTemporary(temporary, request.attempt)
   }
   const log = handle.stdout()
-  const durationMs = Date.now() - started
+  const durationMs = Math.round(performance.now() - from)
   const parsed = parse(log, started, request.produces)
   // A CLI stopped before its result leaves what it used in its session file. A file from before this run is not this run's.
   const left = parsed.noResult && !taken ? since(earlier?.used, await usedBy(sessionFile(configDirOf(account), own))) : undefined
@@ -671,20 +734,25 @@ async function turnOf(
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
   if (!parsed.ok) {
-    // The CLI's own account, when it gave one; without a result event its exit status and the end of stderr are all there is.
-    if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
+    // The CLI's own account, when it gave one; without a result event its exit status and the end of what it printed are all there is.
+    if (parsed.noResult) {
+      const { words, unavailable } = lastWords(log, stderr)
+      const ended = `${config.command} ${exited ? status : 'printed no result event'}${words ? `: ${words}` : ''}`
+      return { ...kept, ...(unavailable ? { unavailable } : {}), failure: clip(unavailable ? `${vendorPhrase(unavailable, 'claude', signInAct(account, onMac))}: ${ended}` : ended) }
+    }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     if (parsed.blocked) return { ...kept, completed: !exited, failure: clip(parsed.message) }
     // The HTTP status the CLI reports says it first. Its words for a connection that failed are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
-    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message, parsed.apiStatus === undefined ? 'claude' : undefined)
-    // None of these is about the Task: the controller may ask another Worker.
-    const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
+    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined) ?? (parsed.limited && parsed.apiStatus === undefined ? 'quota' : undefined)
+    // None of these is about the Task: the controller may ask another Worker. A change is not one text: its prompt also grows with the work.
+    const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' || (kind === 'too-long' && request.produces === 'text') ? { unavailable: kind } : {}
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude', signInAct(account, onMac))}: ${parsed.message}` : parsed.message) }
   }
-  if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
-  return { ...kept, completed: true, ...(parsed.text === undefined ? {} : { text: parsed.text }), summary: parsed.message }
+  // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`), unless a later turn was running.
+  const answer = { ...kept, ...(parsed.text === undefined || (signal.aborted && parsed.later) ? {} : { text: parsed.text }), summary: parsed.message }
+  return exited ? { ...answer, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-END_CHARS)}` : ''}`) } : { ...answer, completed: true }
 }
 
 /** The Workers a config gives, without registering them; it throws when the row refuses the config. */
