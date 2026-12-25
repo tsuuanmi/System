@@ -375,6 +375,41 @@ test('a review pins the head of a recorded open pull request while others fetch 
   })
 })
 
+test('a review goes to no login that wrote a commit of the change in an earlier Work, and to one whose commits are only in the base', { timeout: 300_000 }, async t => {
+  await gitHost(t)
+  unregister.worker()
+  const both = ['develop.implement', 'review.finding']
+  const passes = behave.check
+  /** The commit a Worker leaves, with the message the Runtime gives it. */
+  const commit = (base: GitTree, id: string) => change(base, `${id}.txt`, 'new\n', `system: implement of ${id}\n\nWork: ${id}\nAttempt: ${id}.implement.1`)
+  const write = async (ref: string, from: string) => {
+    const remove = registerWorker(ref, both)
+    behave.worker = async request => ({ status: 'succeeded', change: await commit(request.base!, request.work), report })
+    try { return await finished((await submit({ ref: from })).work) } finally { remove() }
+  }
+  const merged = await write('merged/1', 'HEAD')
+  const dev = await resolve(repo, 'refs/remotes/origin/dev')
+  t.after(() => git(repo, ['push', '--force', 'origin', `${dev}:dev`]))
+  await git(repo, ['push', '--force', 'origin', `${merged.candidate!.commit}:dev`])
+  behave.check = async request => ({ ...await passes(request), exitCode: 1 })
+  const earlier = await write('earlier/1', merged.candidate!.commit)
+  assert.equal(earlier.check!.verdict, 'fail')
+  behave.check = passes
+  // A commit of a Work this Host does not hold bars nobody and does not stop the review.
+  const foreign = await commit(earlier.candidate!, 'w-0123456789abcdef')
+  const later = await publication((await write('later/1', foreign.commit)).id)
+
+  behave.worker = async () => ({ status: 'succeeded', text: short(), model: 'm' })
+  const review = async (title: string) => finished((await work.submit({ workflow: 'review', task: { title, reviews: later.id } })).work)
+  for (const ref of ['earlier/1', 'later/1']) t.after(registerWorker(ref, both))
+  const barred = await review('Only writers.')
+  assert.equal(barred.reviews!.mergeBase, merged.candidate!.commit)
+  assert.deepEqual([barred.status, barred.reason], ['failed', 'step review failed: no Worker is left for review.finding: earlier/1 (wrote the change under review), later/1 (wrote the change under review)'])
+  t.after(registerWorker('merged/1', both))
+  const read = await review('One whose commit is in the base.')
+  assert.deepEqual([read.status, read.steps[0]!.attempts[0]?.worker], ['succeeded', 'merged/1'], read.reason)
+})
+
 test('a review goes to a login that has not read the same head of the pull request before one that reads or read it, and to that one when it is the only one', { timeout: 300_000 }, async t => {
   await gitHost(t)
   await ctx.fiber.dispose()
