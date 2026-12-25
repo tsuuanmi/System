@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { abandoned, bootTree, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -43,12 +43,11 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
-  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { tier: 'economy', continues: { attempt: 'w-0/a-1', commit: 'c0ffee' }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' } })
+  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { criteria: ['readme-edited'], tier: 'economy', continues: { attempt: 'w-0/a-1', commit: 'c0ffee' }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' } })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
   assert.equal(result.model, 'small', 'the model passed to the CLI is reported')
-  assert.equal(Object.hasOwn(seen().schema, '$schema'), false)
-  assert.deepEqual(seen().schema.required, ['status', 'reason', 'criteria'])
+  assert.deepEqual(seen().schema, changeSchema({ enum: ['readme-edited'] }), 'only the keyword this CLI is known to take')
   assert.deepEqual(result.report?.criteria, criteria)
   const change = result.change!
   assert.equal(git(repo, 'show', `${change.commit}:README.md`), 'edited by the worker\n')
@@ -114,11 +113,12 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
-  const { repo, run } = await setup(t)
+  const { repo, run, seen } = await setup(t)
   const base = (await makeRequest(repo)).base.commit
   const failed = (message: string) => run({ mode: 'failed', message })
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
   const blocked = await run({ mode: 'blocked', criteria })
+  assert.deepEqual(seen().schema, changeSchema(), 'a request that names no criteria')
   assert.deepEqual(blocked.report, { status: 'blocked', reason: 'the schema is missing', criteria })
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
 
@@ -526,9 +526,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.doesNotMatch(observed.prompt, /Check|worktree|commit/i)
   assert.match(observed.prompt, /Markdown/)
   assert.equal(result.prompt, observed.prompt)
-  assert.deepEqual(observed.schema.required, ['status', 'reason', 'text'])
-  assert.equal(observed.schema.additionalProperties, false)
-  assert.equal(Object.hasOwn(observed.schema, '$schema'), false)
+  assert.deepEqual(observed.schema, TEXT_SCHEMA)
   assert.deepEqual(readdirSync(root), [])
 
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
