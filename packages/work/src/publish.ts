@@ -14,7 +14,7 @@ import type { Criterion, Task } from './task.ts'
 
 const run = promisify(execFile)
 const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
-const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), mergedAt: z.string().nullable().optional(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string() })).optional() })
+const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string() })).optional() })
 type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -256,8 +256,7 @@ async function chosen(repository: string, usual: string, safe: () => string): Pr
 }
 
 /** A round's comment refers to no issue, pull request or discussion and notifies nobody: the usual text if its rendering does neither, else each address it links written in a code span, else the text as written. */
-async function roundPosting(repository: string, line: string, body: string, why: string): Promise<string> {
-  const usual = `${line}\n\n${inertMentions(body)}\n`
+async function roundPosting(repository: string, line: string, body: string, usual: string, safe: string): Promise<string> {
   const first = await rendering(repository, usual)
   if (!first.mention && !first.addresses.length) return usual
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -267,7 +266,7 @@ async function roundPosting(repository: string, line: string, body: string, why:
     const second = await rendering(repository, coded)
     if (!second.mention && !second.addresses.length) return coded
   }
-  return `${line}\n\n${why}\n\n${fenced(body)}\n`
+  return safe
 }
 
 /** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
@@ -288,7 +287,7 @@ export async function postReview(repository: string, number: number, line: strin
     const safe = `${line}\n\n${round ? roundShownAsWritten : shownAsWritten}\n\n${fenced(body)}\n`
     guard(usual, round ? 'the research result' : 'the review')
     guard(safe, round ? 'the research result' : 'the review')
-    const posting = round ? await roundPosting(repository, line, body, roundShownAsWritten) : await chosen(repository, usual, () => safe)
+    const posting = round ? await roundPosting(repository, line, body, usual, safe) : await chosen(repository, usual, () => safe)
     await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
     pr = await readPullRequest(repository, number, true)
     const posted = found(pr)
@@ -318,7 +317,7 @@ export async function findPullRequest(repository: string, branch: string, base: 
 }
 
 export async function readPullRequest(repository: string, number: number, comments = false): Promise<PullRequest> {
-  return prSchema.parse(JSON.parse(await gh(['view', String(number), '--repo', repository, '--json', `${fields},mergedAt,closed${comments ? ",comments" : ""}`])))
+  return prSchema.parse(JSON.parse(await gh(['view', String(number), '--repo', repository, '--json', `${fields}${comments ? ",comments" : ""}`])))
 }
 
 /** A check run has `status` and `conclusion`; a commit status has `context` and `state`. */
@@ -395,7 +394,7 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
 const OUTSIDE = '[path outside repository]'
 
 /** A path under the machine's home or temporary directory becomes `[path outside repository]`; every other path is left as written. */
-export function machinePaths(text: string): string {
+function machinePaths(text: string): string {
   for (const machine of [homedir(), tmpdir()]) {
     if (machine.length <= 1) continue
     const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

@@ -44,7 +44,7 @@ function spentOn(attempts: ReturnType<typeof workerAttempts>) {
 }
 
 /** Why a failed Work failed, taken from the structure of its record and not from the words of its reason. */
-export function failureClass(view: WorkView): Exclude<Report['failures'][number]['class'], never> {
+export function failureClass(view: WorkView): Report['failures'][number]['class'] {
   const failed = view.steps.find((step) => step.state === 'failed')
   const last = failed?.attempts.at(-1)
   if (last?.status === 'lost') return 'attempt-lost'
@@ -237,10 +237,9 @@ export function report(input: ReportInput): Report {
   const repairsOf = Map.groupBy(input.all, (view) => view.repairs)
   const groups = openers.map((first) => ({ first, repairs: repairsOf.get(first.id) ?? [], state: pullRequests.get(first.id) }))
 
-  const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0 }
+  const count = { open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
   const accepted: ReturnType<typeof workerAttempts> = []
-  let merged = 0
   const times: number[] = []
   for (const { first, repairs, state } of groups) {
     if (!state || state.state === 'unknown') {
@@ -250,13 +249,10 @@ export function report(input: ReportInput): Report {
     count[state.state]++
     if (state.state !== 'merged') continue
     if (repairs.length === 0) count.mergedWithoutRepair++
-    merged++
     accepted.push(...[first, ...repairs].flatMap(workerAttempts))
     times.push(Date.parse(state.mergedAt) - Date.parse(first.admittedAt))
   }
   times.sort((a, b) => a - b)
-
-  const criteria = criteriaOf(views)
 
   const failures = new Map<string, Report['failures'][number]>()
   for (const view of views.filter((one) => one.status === 'failed')) {
@@ -268,13 +264,12 @@ export function report(input: ReportInput): Report {
     else failures.set(key, { class: kind, works: [view.id], ...(reason === undefined ? {} : { reason }) })
   }
 
-  const recorded = groups.length
   const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length, 0)
   return {
     works: { total: views.length, byWorkflow, byStatus },
-    pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown: cutUnknown(unknown) },
-    acceptedOutcomes: { count: merged, ...spentOn(accepted) },
-    criteria,
+    pullRequests: { recorded: groups.length, ...count, repairWorks, repairsPerPullRequest: groups.length === 0 ? 0 : repairWorks / groups.length, unknown: cutUnknown(unknown) },
+    acceptedOutcomes: { count: count.merged, ...spentOn(accepted) },
+    criteria: criteriaOf(views),
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
     failures: [...failures.values()],
     workers: workersOf(views),

@@ -152,8 +152,8 @@ class WriteFailed extends Error {}
 const WRITE_RETRY_MS = 1_000
 
 /** How long what routing learned about a Worker's quota is fresh. */
-export const SETTLE_INTERVAL_MS = 1_000
-export const QUOTA_TTL_MS = 10 * 60_000
+const SETTLE_INTERVAL_MS = 1_000
+const QUOTA_TTL_MS = 10 * 60_000
 /** How long what routing learned about a Worker over the ceiling is fresh: a provider can give quota back before the reset it announced, and asking can cost a small prompt. */
 const OVER_TTL_MS = 30 * 60_000
 /** How long an Account rests after a failure that names no end; each further failure in a row doubles it, up to `REST_DOUBLINGS` times. */
@@ -276,17 +276,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   if (ctx.fiber.uid === null) return close()
   const table = domain.table('work')
 
-  // Repository identity is a cache of git facts, never a ledger of ownership.
-  const repositories = new Map<string, string>()
-  const repositoryKey = async (path: string): Promise<string> => {
-    let key = repositories.get(path)
-    if (!key) {
-      const common = (await git(path, ['rev-parse', '--git-common-dir'])).replace(/\n$/, '')
-      key = realpathSync(resolvePath(path, common))
-      repositories.set(path, key)
-    }
-    return key
-  }
+  /** The identity of a repository: its resolved git common directory. */
+  const repositoryKey = async (path: string): Promise<string> =>
+    realpathSync(resolvePath(path, (await git(path, ['rev-parse', '--git-common-dir'])).replace(/\n$/, '')))
 
   /** Replaced, never mutated, so a reader can tell that it changed across an await. */
   let workers: readonly Worker[] = []
@@ -744,7 +736,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(continues === undefined ? {} : { continues }),
         ...(record === undefined ? {} : { record: JSON.parse(record) as NonNullable<WorkerRequest['record']> }),
-        ...(move.tier === undefined ? {} : { tier: move.tier }),
+        ...(work.admitted.tier === undefined ? {} : { tier: work.admitted.tier }),
         signal: stopping.signal,
       }), move.attempt)
       if (move.produces === 'text') {
@@ -1395,11 +1387,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const declared = workflows[params.workflow]
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
     const workflow = shapeOf(declared)
-    if (!workflow.task) throw new ApiError('refused', `the Workflow ${workflow.id} declares no Task`)
     const wrong = params.reports === undefined ? undefined : reportsRefusal(workflow.id, params.reports)
     if (wrong !== undefined) throw new ApiError('refused', wrong)
-    const errors = taskErrors(params.task, workflow.task)
-    if (errors.length) throw new ApiError('refused', `Task does not fit ${workflow.id}: ${errors.join('; ')}. Declared fields: ${Object.entries(workflow.task).map(([key, field]) => `${key} (${field.kind}${field.required ? ', required' : ''})`).join(', ')}`)
+    const errors = taskErrors(params.task, declared.task)
+    if (errors.length) throw new ApiError('refused', `Task does not fit ${workflow.id}: ${errors.join('; ')}. Declared fields: ${Object.entries(declared.task).map(([key, field]) => `${key} (${field.kind}${field.required ? ', required' : ''})`).join(', ')}`)
     const prose = workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
     let repository: string | undefined
     let base: GitTree | undefined
@@ -1409,7 +1400,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let destination: Admitted['destination']
     let review: (NonNullable<Admitted['review']> & { evidence: string }) | undefined
     let evidence = ''
-    const reviewing = workflow.task.reviews !== undefined
+    const reviewing = declared.task.reviews !== undefined
     if (params.replay !== undefined && (reviewing || params.task.repairs !== undefined)) throw new ApiError('refused', `replay: a ${reviewing ? 'review' : 'repair'} exists only on a pull request and cannot be a replay`)
     const reading = !reviewing && workflow.steps.some(step => step.kind === 'worker' && step.repository === 'read')
     if (prose && !reading) {
@@ -1573,6 +1564,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     return { ...view, publication }
   }
+  /** One try to publish a Work: what `post` returns, or why it failed, is recorded through the lane. */
+  const attemptPublication = (id: string, post: () => Promise<Omit<Extract<WorkEvent, { type: 'published' }>, 'type' | 'at'>>): Promise<WorkView> => {
+    const posting = Promise.resolve().then(async () => {
+      const result = await post().catch((error: unknown) => ({ outcome: 'failed' as const, reason: message(error) }))
+      const outcome = { type: 'published' as const, at: now(), ...result }
+      await inLane(() => append(id, outcome))
+      return (await inspect(id))!
+    }).finally(() => publishing.delete(id))
+    publishing.set(id, posting)
+    return posting
+  }
   const publish = (id: string): Promise<WorkView> => {
     // A Worker of a row still to mount could not be asked for its login values. `rowsMounted()` starts what waits.
     if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
@@ -1584,74 +1586,47 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const reviewed = admitted.review
     if (reviewed) {
       if (view.status !== 'succeeded' || view.result === undefined) return Promise.reject(new ApiError('refused', 'only a review that succeeded is posted'))
-      const posting = Promise.resolve().then(async () => {
-        let outcome: Extract<WorkEvent, { type: 'published' }>
-        try {
-          const { attempt, text } = await reviewText(work)
-          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), text, await publicationGuard([...workers, ...retired]))
-          outcome = { type: 'published', at: now(), ...result, repository: reviewed.repository }
-        } catch (error) {
-          outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
-        }
-        await inLane(() => append(id, outcome))
-        return (await inspect(id))!
-      }).finally(() => publishing.delete(id))
-      publishing.set(id, posting)
-      return posting
+      return attemptPublication(id, async () => {
+        const { attempt, text } = await reviewText(work)
+        const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), text, await publicationGuard([...workers, ...retired]))
+        return { ...result, repository: reviewed.repository }
+      })
     }
     if (admitted.destination && admitted.repository === undefined) {
       if (view.status !== 'succeeded' || view.result === undefined) return Promise.reject(new ApiError('refused', 'only a research Work that succeeded is posted'))
-      const posting = Promise.resolve().then(async () => {
-        let outcome: Extract<WorkEvent, { type: 'published' }>
-        try {
-          const task = await artifacts.readText(view.task)
-          const text = await artifacts.readText(view.result!)
-          if (!task || !text) throw new Error('the Task or the result is missing from the Artifact store')
-          const structured = JSON.parse(task.text) as Task
-          const number = Number(structured.round)
-          const workspace = config.workspaces.find(one => projectName(one) === admitted.project)
-          if (!workspace) throw new Error(`the Project ${admitted.project} is no longer a workspace of this Host`)
-          const target = view.publication?.repository ?? await destinationRepository(workspace.path, admitted.destination!)
-          const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-          const comment = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
-          const result = await postReview(target, number, comment.line, comment.text, await publicationGuard([...workers, ...retired]), true)
-          outcome = { type: 'published', at: now(), ...result, repository: target }
-        } catch (error) {
-          outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
-        }
-        await inLane(() => append(id, outcome))
-        return (await inspect(id))!
-      }).finally(() => publishing.delete(id))
-      publishing.set(id, posting)
-      return posting
+      return attemptPublication(id, async () => {
+        const task = await artifacts.readText(view.task)
+        const text = await artifacts.readText(view.result!)
+        if (!task || !text) throw new Error('the Task or the result is missing from the Artifact store')
+        const structured = JSON.parse(task.text) as Task
+        const number = Number(structured.round)
+        const workspace = config.workspaces.find(one => projectName(one) === admitted.project)
+        if (!workspace) throw new Error(`the Project ${admitted.project} is no longer a workspace of this Host`)
+        const target = view.publication?.repository ?? await destinationRepository(workspace.path, admitted.destination!)
+        const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
+        const comment = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
+        const result = await postReview(target, number, comment.line, comment.text, await publicationGuard([...workers, ...retired]), true)
+        return { ...result, repository: target }
+      })
     }
     if (admitted.repository === undefined && admitted.replay !== undefined) return Promise.reject(new ApiError('refused', 'a replay is never published'))
     if (view.status !== 'succeeded' || !view.candidate || view.check?.verdict !== 'pass' || view.check.subject !== view.candidate.commit || view.integration.state !== 'done') {
       return Promise.reject(new ApiError('refused', 'no finished candidate that passed its Check is available to publish'))
     }
     if (!admitted.destination) return Promise.reject(new ApiError('refused', admitted.replay === undefined ? 'the workspace names no pull request destination' : 'a replay is never published'))
-    const task = Promise.resolve().then(async () => {
-      let outcome: Extract<WorkEvent, { type: 'published' }>
-      try {
-        const target = admitted.repair?.repository ?? view.publication?.repository ?? await destinationRepository(admitted.repository!, admitted.destination!)
-        const task = await artifacts.readText(view.task)
-        if (!task) throw new Error('the Task Artifact is missing')
-        const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
-        const structured = JSON.parse(task.text) as Task
-        const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-        const guard = await publicationGuard([...workers, ...retired])
-        // The body holds a requirement in the form of a table cell, where a value may be written another way.
-        for (const { requirement } of taskCriteria(structured, admitted.workflow.task ?? {})) guard(requirement, 'the Task')
-        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard)
-        outcome = { type: 'published', at: now(), ...result, repository: target }
-      } catch (error) {
-        outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
-      }
-      await inLane(() => append(id, outcome))
-      return (await inspect(id))!
-    }).finally(() => publishing.delete(id))
-    publishing.set(id, task)
-    return task
+    return attemptPublication(id, async () => {
+      const target = admitted.repair?.repository ?? view.publication?.repository ?? await destinationRepository(admitted.repository!, admitted.destination!)
+      const task = await artifacts.readText(view.task)
+      if (!task) throw new Error('the Task Artifact is missing')
+      const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
+      const structured = JSON.parse(task.text) as Task
+      const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
+      const guard = await publicationGuard([...workers, ...retired])
+      // The body holds a requirement in the form of a table cell, where a value may be written another way.
+      for (const { requirement } of taskCriteria(structured, admitted.workflow.task ?? {})) guard(requirement, 'the Task')
+      const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard)
+      return { ...result, repository: target }
+    })
   }
 
   const service: WorkService = {
@@ -1838,7 +1813,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   timer.unref()
 
   ctx.effect(() => async () => {
-    clearInterval(timer)
     await service.stop()
     await close()
   }, 'work controller')
