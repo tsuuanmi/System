@@ -61,6 +61,30 @@ carry many Topics. The command does not need the Schedule to exist.
   directory cannot be listed, the second is asked and carried: this is accepted.
   Two entries may name one directory, to carry its results to two places. A link to a directory
   counts as another directory, so its files have the titles of the first. A replay is no result.
+- **At rest.** The files in the directory's `retired/` are Questions
+  [at rest](../../.agents/skills/research/schedules.md): none is ever asked, and a result the repository does not
+  hold yet is carried as that of any other, also when its Work ended after the move. A missing
+  `retired/` is nothing to say. One that cannot be listed, or a file in it that cannot be read, is
+  named, and holds back no active Question. The files of all entries are read once, as a run begins: a
+  Question moved after that is at rest from the next run on. As for an active Question, a result
+  whose pull request was closed without a merge comes back with the Topic's next new one.
+- **At rest, and another file.** An active file of the Project with the same title has the results,
+  and nothing is said of the resting one. Otherwise a resting one gives way, whatever the order of
+  the entries. Its result is not written, and is named with its Work and the cause in each run, while
+
+  - another resting file of the Project has the same title: neither gets the result;
+  - another file, active or at rest, gives the same place for its answers, as one of the same name can.
+    A broken file at rest keeps its place, and its title holds back none;
+  - an entry of the settings, its directory, a `retired/` that is there or an active file cannot be
+    read, which could have either.
+
+  Renaming, retitling or removing one of the files ends the first two. A result that the entry's
+  `directory` in the repository already holds, for this Question or the other of its title, is not
+  named, nor is one that a newer result of the same day replaces. One that only another entry's
+  `directory` holds is still named, until one of the two files is removed. A result goes with its
+  Question's title: when the file whose Topic holds it is removed or renamed to another Topic, the
+  file that then has the title carries it once more, to its own Topic. A file at rest that links reach by
+  two paths is one file, of the first entry that has it.
 
 ## What it writes
 
@@ -108,7 +132,7 @@ the place on a page, write the two lines there yourself, with any one word of le
 digits in both. Inside, `system:result <question> <Work ID>` opens each Question's part, where a name
 that gives no Topic stands in lowercase letters and digits with a digest,
 and `system:written` on the page lists every Work written for the Topic, which is how the
-next run knows what the repository holds. The part of a Question whose file is gone stays.
+next run knows what the repository holds. The part of a Question whose file is gone or at rest stays.
 
 **A refused file.** The marker lines of a file must be exactly one whole part: one opening,
 one closing with the same word, and whole Questions between them. Any other file is refused
@@ -191,7 +215,8 @@ still going.
 **Limit.** Each run opens every `research` Work of the Projects in its settings, and the
 Host asks GitHub about each of those that has a pull request, such as a round. It also lists
 the pull requests of each repository, 100 a call. With many of either, run the timer less
-often. It follows every page of `work.list`. A Host whose `work.list` names no Workflow is
+often. A Topic whose Questions all rest costs the same calls of GitHub as any other while the Host
+holds a result of it. The command follows every page of `work.list`. A Host whose `work.list` names no Workflow is
 refused, because what was asked is then not known.
 
 **Known limit: credentials.** The command does not look for credentials in what it carries. A
