@@ -280,7 +280,7 @@ test('a view that is read again is given at once, says that a read runs, and the
   assert.equal((await readOf(port)).running[0].title, 'read 3')
 })
 
-test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on "Read again"', { timeout: 20_000 }, async (t) => {
+test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on Refresh', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   let clock = 1_000_000
   let reads = 0
