@@ -148,10 +148,36 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.equal(rival.status, 3, rival.stderr)
   assert.match(rival.stderr, /already running/)
 
+  // A Host that falls silent during the wait fails the update before it switches.
+  writeFileSync(join(s.home, 'silent'), '99')
+  const silenced = await waiting.done
+  assert.equal(silenced.status, 1, silenced.stderr)
+  assert.match(silenced.stderr, /listens and does not answer/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  rmSync(join(s.home, 'silent'))
+
+  // Which process the unit runs is asked again after the wait: by then it is another one, so nothing is restarted.
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  t.after(() => void other.kill('SIGKILL'))
+  const replaced = update(s)
+  await until('the update to wait', () => replaced.stderr().includes('waiting for 1 running Work'))
+  writeFileSync(join(s.home, 'host.pid'), String(other.pid))
+  writeFileSync(join(s.home, 'running'), '0')
+  const beside = await replaced.done
+  assert.deepEqual(JSON.parse(beside.stdout), { release: second, previous: s.first, restarted: false }, beside.stderr)
+  assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
+  // Back to the first release and the Host of the unit, with a Work that runs.
+  writeFileSync(join(s.home, 'host.pid'), String(firstPid))
+  writeFileSync(join(s.home, 'running'), '1')
+  rmSync(join(s.home, 'current'))
+  symlinkSync(join('releases', s.first), join(s.home, 'current'))
+  const afterwards = update(s)
+  await until('the update to wait', () => afterwards.stderr().includes('waiting for 1 running Work'))
+
   // One status the Host leaves unanswered does not end the wait.
   writeFileSync(join(s.home, 'silent'), '1')
   writeFileSync(join(s.home, 'running'), '0')
-  const done = await waiting.done
+  const done = await afterwards.done
   assert.equal(done.status, 0, done.stderr)
   assert.deepEqual(JSON.parse(done.stdout), { release: second, previous: s.first, restarted: true })
   assert.equal((await ask(s.home)).root, root(second), 'the Host answers from the new release')
@@ -159,7 +185,26 @@ test('an update waits for the running Works, then restarts the Host on the new r
   const secondLauncher = readFileSync(join(s.home, 'bin', 'system'), 'utf8')
 
   const third = commit(s.origin)
-  assert.equal((await update(s).done).status, 0)
+  // `current` is there after each step that could take it away.
+  const looks = join(s.home, 'looks.log')
+  const watch = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { appendFileSync, lstatSync } = fs
+for (const call of ['rmSync', 'symlinkSync', 'renameSync']) {
+  const real = fs[call]
+  fs[call] = (...args) => {
+    const made = real(...args)
+    let there = 'there'
+    try { lstatSync(${JSON.stringify(join(s.home, 'current'))}) } catch { there = 'missing' }
+    appendFileSync(${JSON.stringify(looks)}, call + ' ' + args.at(call === 'rmSync' ? 0 : 1) + ': current is ' + there + '\\n')
+    return made
+  }
+}
+syncBuiltinESMExports()`
+  assert.equal((await update({ ...s, env: { ...s.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(watch)}` } }).done).status, 0)
+  const looked = readFileSync(looks, 'utf8')
+  assert.ok(looked.includes(`renameSync ${join(s.home, 'current')}: current is there`), looked)
+  assert.doesNotMatch(looked, /current is missing/)
   assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [second, third].sort(), 'the first release is gone, the second is kept')
   const back = await update(s, '--to', second).done
   assert.deepEqual(JSON.parse(back.stdout), { release: second, previous: third, restarted: true }, back.stderr)

@@ -29,7 +29,11 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
   const remote = join(dir, 'answers.git')
   await gitAsync(remote, ['init', '--quiet', '--bare'])
   const tip = async (branch: string): Promise<string | undefined> => {
-    try { return (await gitAsync(remote, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).trim() } catch { return undefined }
+    try { return (await gitAsync(remote, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).trim() } catch (error) {
+      // Only exit status 1 says that there is no branch: a git that failed or was killed at its limit gave no answer.
+      if ((error as { code?: unknown }).code === 1) return undefined
+      throw error
+    }
   }
   // One process for the whole commit, however many files it has.
   const commit = async (files: Record<string, string | Buffer>, parent: string | undefined): Promise<string> => {

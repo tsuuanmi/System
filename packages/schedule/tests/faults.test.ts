@@ -6,20 +6,23 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { describe, test, type TestContext } from 'node:test'
+import { after, describe, test, type TestContext } from 'node:test'
 import type { WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
 import { exercise, lostOrTwice, unsupported } from '../bin/faults.ts'
 
 const command = resolve(import.meta.dirname, '../bin/faults.ts')
+/** The directories go after all tests, when the command that each test started has ended. */
+const directories: string[] = []
+after(() => directories.forEach((directory) => rmSync(directory, { recursive: true, force: true })))
 /** An empty HOME and a private TMPDIR, as the case's commands get them. */
 function site(t: TestContext) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'system-ft-')))
   t.after(() => {
     // What a failing test found left is this test's own to end. Where the command refuses, it started nothing.
     if (!unsupported) for (const { pid } of processes(join(directory, 'tmp'))) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
-    rmSync(directory, { recursive: true, force: true })
   })
+  directories.push(directory)
   const [home, temporary] = [join(directory, 'home'), join(directory, 'tmp')]
   mkdirSync(home)
   mkdirSync(temporary)
@@ -29,10 +32,11 @@ function site(t: TestContext) {
 /** Run the command, and give what it printed once it ended. */
 function start(t: TestContext, env: NodeJS.ProcessEnv) {
   const child = spawn(process.execPath, [command], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  t.after(() => child.kill('SIGTERM'))
   const printed = { stdout: '', stderr: '' }
   for (const name of ['stdout', 'stderr'] as const) child[name].on('data', chunk => { printed[name] += chunk })
-  return { child, ended: once(child, 'close').then(([status]) => ({ status: status as number | null, ...printed })) }
+  const ended = once(child, 'close').then(([status]) => ({ status: status as number | null, ...printed }))
+  t.after(() => (child.kill('SIGTERM'), ended))
+  return { child, ended }
 }
 const lastLine = (stdout: string) => JSON.parse(stdout.trim().split('\n').at(-1)!)
 /** The environments of the processes of the scratch Hosts under a directory, their Workers included. */

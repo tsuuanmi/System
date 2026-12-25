@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { after, test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { call, socketPath } from '@system/api/socket'
 
@@ -18,9 +18,13 @@ echo "$$ $*" >> "$0.log"
 while kill -0 "$3" 2>/dev/null; do sleep 0.1; done
 `
 
-function machine(t: TestContext, platform: string, script = STAND_IN) {
+/** The homes go after all tests: a test's clean-ups run in the order they were asked for, and its Host ends after this one. */
+const homes: string[] = []
+after(() => homes.forEach((home) => rmSync(home, { recursive: true, force: true })))
+
+function machine(platform: string, script = STAND_IN) {
   const home = mkdtempSync(join(tmpdir(), 'system-awake-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+  homes.push(home)
   const caffeinate = join(home, 'caffeinate')
   const log = `${caffeinate}.log`
   writeFileSync(caffeinate, script, { mode: 0o755 })
@@ -58,8 +62,9 @@ const alive = (pid: number) => {
 }
 
 test('on macOS serve starts caffeinate once for its own pid, and none is left after the Host stops', { timeout: 300_000 }, async (t) => {
-  const { env, log, started } = machine(t, 'darwin')
+  const { env, log, started, caffeinate } = machine('darwin')
   const host = await serve(t, env)
+  assert.ok(existsSync(`${caffeinate}.asked`), 'caffeinate is started before the Host says that it listens')
   await until(() => started().length > 0, 'caffeinate was not started')
   const [pid, ...args] = started()[0]!.split(' ')
   assert.deepEqual(args, ['-i', '-w', String(host.pid)])
@@ -73,7 +78,7 @@ test('on macOS serve starts caffeinate once for its own pid, and none is left af
 
 test('a caffeinate that ends early or cannot be started is told once, and the Host serves all the same', { timeout: 300_000 }, async (t) => {
   for (const fault of ['ends early', 'cannot be started']) {
-    const { home, caffeinate, env } = machine(t, 'darwin', '#!/bin/sh\nexit 1\n')
+    const { home, caffeinate, env } = machine('darwin', '#!/bin/sh\nexit 1\n')
     if (fault === 'cannot be started') rmSync(caffeinate)
     const host = await serve(t, env)
     await until(() => host.output.stderr.includes('\n'), `${fault}: nothing was told`)
@@ -84,11 +89,11 @@ test('a caffeinate that ends early or cannot be started is told once, and the Ho
 })
 
 test('nothing starts caffeinate on Linux, nor does another command than serve on macOS', { timeout: 300_000 }, async (t) => {
-  const linux = machine(t, 'linux')
+  const linux = machine('linux')
   assert.equal(await (await serve(t, linux.env)).stop(), 0)
   assert.equal(existsSync(linux.log), false, 'no caffeinate log on Linux')
 
-  const mac = machine(t, 'darwin')
+  const mac = machine('darwin')
   for (const command of ['check', 'unit']) {
     const run = spawnSync(process.execPath, ['--import', macos, launcher, command], { env: mac.env, encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' })
     assert.equal(run.status, 0, `${command}: ${run.stderr}`)
