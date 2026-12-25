@@ -35,8 +35,14 @@ jobs:
       - run: sudo apt-get install --yes --no-install-recommends bubblewrap && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      # The files of `pnpm test`, each in one shard.
-      - run: node --test --test-shard=${{ matrix.shard }}/3 "packages/*/tests/*.test.ts"
+      # The files of `pnpm test`, each in one shard. The slowest are dealt first, in this order, and the others by their
+      # names: by names alone several of the slowest came into one shard, and the run took as long as that one.
+      - run: |
+          slow='host/tests/work gate/tests/gate schedule/tests/faults verification/tests/checks work/tests/work verification/tests/remote'
+          files=$(printf '%s\n' packages/*/tests/*.test.ts | awk -v shard=${{ matrix.shard }} -v slow="$slow" '
+            BEGIN { split(slow, names, " "); for (n in names) at["packages/" names[n] ".test.ts"] = n }
+            ($0 in at ? at[$0] : ++others) % 3 == shard % 3')
+          node --test $files
 
   rest:
     runs-on: ubuntu-24.04
