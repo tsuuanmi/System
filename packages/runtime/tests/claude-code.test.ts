@@ -753,10 +753,11 @@ test("an Account signs the CLI in with its own token and config directory, keeps
 
   const link = join(scratch(t), 'login')
   symlinkSync(dir, link)
-  const [linked] = claudeCodeWorkers({ command: fakeClaude, root, accounts: [{ ref: 'claude-code/3', tokenRef: 'TOKEN_ONE', configDir: `${link}/` }] }, { subprocess, credentials })
+  const [linked] = claudeCodeWorkers({ command: fakeClaude, root, accounts: [{ ref: 'claude-code/3', tokenRef: 'TOKEN_ONE', configDir: `${link}/` }], denyRead: ['/store'] }, { subprocess, credentials })
   await run(linked!)
   for (const path of [link, dir])
     for (const tool of ['Read', 'Edit']) assert.ok(seen().settings.permissions.deny.includes(`${tool}(/${path}/**)`), `with the sandbox off too, ${tool} is refused the login of the Account by either name: ${path}`)
+  for (const tool of ['Read', 'Edit']) assert.ok(seen().settings.permissions.deny.includes(`${tool}(//store/**)`), `with the sandbox off too, ${tool} is refused what denyRead names`)
 
   // A repair goes on in the session of the Attempt that wrote the change while the CLI keeps it, and else starts its own.
   const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
@@ -853,6 +854,23 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
   assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
   assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
+  // A reading that hangs is ended by the caller's abort and by its limit, which the test brings about itself.
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  for (const end of ['abort', 'limit'] as const) {
+    const pids = join(scratch(t), 'pids')
+    const caller = new AbortController()
+    const ceiling = new AbortController()
+    const limit = t.mock.method(AbortSignal, 'timeout', (ms: number) => (ms === 60_000 ? ceiling.signal : timeout(ms)))
+    writeFileSync(plan, JSON.stringify({ mode: 'hang', pids }))
+    const reading = one!.quota!(caller.signal)
+    while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
+    assert.ok(limit.mock.calls.some((call) => call.arguments[0] === 60_000), 'the reading is limited to 60 seconds')
+    ;(end === 'abort' ? caller : ceiling).abort()
+    // The wait only ends a hang: a reading that this did not end says so.
+    assert.deepEqual(await Promise.race([reading, delay(120_000, 'still running', { ref: false, signal: t.signal })]), {}, `the ${end} ends the reading`)
+    limit.mock.restore()
+    assert.equal(runs(pids), false, `the process that the CLI started is ended by the ${end}`)
+  }
   chmodSync(root, 0o775)
   rmSync(out)
   const said: string[] = []
@@ -1033,6 +1051,10 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
+  const unknown = 'words that no pattern knows'
+  assert.equal(vendorFailure(unknown, 'claude'), undefined)
+  const busy = await run({ mode: 'apierror', message: unknown, apiStatus: 429 })
+  assert.deepEqual([busy.status, busy.unavailable], ['failed', 'quota'], 'the status 429 alone says it')
   const connection = 'API Error: Unable to connect to API (ECONNRESET)'
   const cut = await run({ mode: 'apierror', message: connection })
   assert.deepEqual([cut.status, cut.unavailable, cut.reason], ['failed', 'overloaded', `Claude Code is overloaded or down: ${connection}`])

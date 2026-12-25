@@ -186,6 +186,14 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, written)
   })
+  await one('an Account that names no settleSeconds waits 30 s of quiet, so an announcement is not the answer', async t => {
+    const pauses = clock(t)
+    const { worker } = setup(t, 'says', { settleSeconds: undefined }, { text: announcement, later: ['One idea.'] })
+    const result = await worker.run(request())
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, 'One idea.')
+    assert.equal(pauses.reduce((sum, pause) => sum + pause, 0), 40)
+  })
   for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
     await one(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
