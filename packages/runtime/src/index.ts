@@ -10,7 +10,7 @@ import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
+import { addWorktree, type Captured, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
@@ -448,23 +448,26 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     const cutOff = timedOut || outcome.unavailable !== undefined
     if (failure !== undefined && (text || !(outcome.completed || cutOff))) return failed(failure)
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
+    const { repository, commit } = request.base!
+    let captured = undefined as Captured | undefined
+    let unkept: string | undefined
     try {
-      const { repository, commit } = request.base!
-      const { leftOut, ...change } = await limited(CAPTURE_LIMIT_MS, async (signal) => {
-        const captured = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv, signal)
+      await limited(CAPTURE_LIMIT_MS, async (signal) => {
+        captured = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv, signal)
         await pin(repository, captured.commit, attemptEnv)
         if (captured.commit !== commit) await keepChange(request.attempt, captured, attemptEnv, signal)
-        return captured
       })
-      const { reason } = notWhole(leftOut)
-      // With something left out, the base as its change would wrongly say that nothing was changed.
-      if (reason !== undefined) return { ...failed(failure === undefined ? reason : `${failure}; ${reason}`), ...(change.commit === commit ? {} : { change }) }
-      if (failure !== undefined) return { ...failed(failure), change }
-      return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
       const remains = (await settleAttempt(request.attempt)) ? '' : `; ${MAY_RUN}`
-      return failed(`${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}${remains}`)
+      unkept = `${captured ? 'the change was captured, but keeping it under its refs failed' : 'could not capture the change'}: ${message(error)}${remains}`
     }
+    const reasons = [failure, unkept, captured && notWhole(captured.leftOut).reason].filter((reason) => reason !== undefined)
+    if (!captured) return failed(reasons.join('; '))
+    // A commit that was made is given, also when its refs could not be written.
+    const { leftOut, ...change } = captured
+    if (reasons.length === 0) return { ...carry(outcome), status: 'succeeded', change }
+    // With something left out, the base as its change would wrongly say that nothing was changed.
+    return { ...failed(reasons.join('; ')), ...(leftOut !== undefined && change.commit === commit ? {} : { change }) }
   } finally {
     clearTimeout(timer)
     await clear(place, request.attempt, request.base)
@@ -552,11 +555,19 @@ const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 export const accountDirectory = (given: string) => (isAbsolute(given) ? given : join(hostHome(), 'accounts', given))
 
 const known = new Set<string>()
+/** The same directories as the rows name them, for the tools of a CLI: a link on the way is not followed. */
+const written = new Set<string>()
 /**
  * Every login a sandboxed command is denied, by both rows and on every platform: the directories of each Account that a row of
  * this process has listed, of both CLIs, and the operator's own of the two CLIs, of SSH and of the GitHub command line.
  */
 export const loginPaths = (): string[] => [...known, ...['.claude/.credentials.json', '.codex/auth.json', '.ssh', '.config/gh'].map((path) => join(homedir(), path))]
+
+/** Every login by each name it has: those of `loginPaths`, and the directories of the Accounts as written. */
+export const loginNames = (): string[] => [...loginPaths(), ...written]
+
+/** An absolute path of a login directory as its row names it, without a `/` at its end. */
+export const asWritten = (given: string) => resolvePath(accountDirectory(given))
 
 /** For each row that serves and whose sandbox must not hide the CLI's own program: where that program is now. */
 const serving = new Map<string, () => string | undefined>()
@@ -569,8 +580,8 @@ export function keepInView(row: string, program: () => string | undefined): () =
 }
 
 /**
- * Makes the login directories of the Accounts of `row` and returns their real paths, which every sandboxed command is denied
- * from then on. `check` is given them first and throws to refuse the row. A row that is refused, or one of whose directories
+ * Makes the login directories of the Accounts of `row` and returns their real paths, which each turn that starts from then on
+ * denies to its sandboxed commands. `check` is given them first and throws to refuse the row. A row that is refused, or one of whose directories
  * cannot be made, leaves none that it made and hides none.
  */
 export function openLogin(row: string, given: readonly string[], check: (logins: string[]) => void = () => {}): string[] {
@@ -582,23 +593,27 @@ export function openLogin(row: string, given: readonly string[], check: (logins:
     const login = program === undefined ? undefined : logins.find((path) => within(program, path))
     if (login !== undefined) throw new Error(`the ${row} row lists the login directory ${login} of an Account, which holds ${program}, the command of the ${other} row: every login is hidden from the commands of that row, so none would start. Keep the login elsewhere, or install the program elsewhere`)
   }
-  /** The first directory that each call made, and the last. */
-  const made: [string, string][] = []
+  /** The directories that were not there, each before the one it is in. */
+  const missing: string[] = []
   try {
     const real = directories.map((directory) => {
-      const first = mkdirSync(directory, { recursive: true, mode: 0o700 })
-      if (first !== undefined) made.push([first, directory])
+      // Listed before the call, which can fail with only the outer ones made.
+      const absent: string[] = []
+      for (let path = directory; !existsSync(path); path = dirname(path)) absent.push(path)
+      missing.unshift(...absent)
+      mkdirSync(directory, { recursive: true, mode: 0o700 })
       // Native, because macOS compares names in the case the disk has.
       return realpathSync.native(directory)
     })
     for (const path of real) known.add(path)
+    for (const name of given) written.add(asWritten(name))
     return real
   } catch (error) {
-    for (const [first, last] of made.reverse()) {
+    for (const path of missing) {
       try {
         // Only while empty: a directory that something was put in stays.
-        for (let path = last; within(path, first); path = dirname(path)) rmdirSync(path)
-      } catch { /* The reason is that of the refusal. */ }
+        rmdirSync(path)
+      } catch { /* It was not made. The reason is that of the refusal. */ }
     }
     throw error
   }

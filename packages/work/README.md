@@ -494,7 +494,7 @@ its resources: `true`, or what the Attempt left, which a Worker captures and rem
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
 why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.
 Both Runtimes [limit the time](../runtime/README.md#settlement-after-a-restart) of the capture and of the removal, 30 seconds each, then answer without a change;
-the capture at the end of a turn holds its Slot for [at most 10 minutes](../runtime/README.md#the-attempt). An answer that comes
+the capture at the end of a turn [is given up after 10 minutes](../runtime/README.md#the-attempt), and the removal after it has no limit. An answer that comes
 while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
 is confirmed stopped.
 

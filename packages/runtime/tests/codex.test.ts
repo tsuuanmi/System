@@ -422,6 +422,7 @@ test('a refused config of either row makes no directory and hides nothing more, 
   for (const [name, refused, why] of [
     ['codex, its program hidden', () => start(at('new/login'), at('packages')), /lies in .*packages, a path that its sandbox hides/],
     ['codex, a login that cannot be made', () => start(at('new/login'), inFile), /ENOTDIR/],
+    ['claude-code, a login of which only the parents can be made', () => startClaude(at(`new/parent/${'x'.repeat(300)}`)), /ENAMETOOLONG/],
     ['claude-code, a login that cannot be made', () => startClaude(at('new/login'), inFile), /ENOTDIR/],
   ] as const) {
     assert.throws(refused, why, name)

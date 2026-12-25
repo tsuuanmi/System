@@ -14,7 +14,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { absolute, accountDirectory, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { absolute, accountDirectory, accountFields, asWritten, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginNames, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -94,8 +94,8 @@ const configOn = (machine: Machine) => configSchema.superRefine((config, ctx) =>
     if (!onMac && tokenRef === undefined) refuse(at, `the Account ${ref} needs the name of the credential that holds its token`)
   }
 })
-/** An Account with its config directory settled. */
-type Signed = Settled['accounts'][number] & { configDir: string }
+/** An Account with its config directory settled: `configDir` is the real path, `named` the path as written. */
+type Signed = Settled['accounts'][number] & { configDir: string; named: string }
 
 /** The credentials service, as far as this row uses it. */
 export interface Credentials {
@@ -484,7 +484,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   const configDirs = openLogin('claude-code', config.accounts.map((account) => account.configDir ?? account.ref))
   return config.accounts.map((account, index) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
-    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: configDirs[index]! })
+    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: configDirs[index]!, named: asWritten(account.configDir ?? account.ref) })
   })
 }
 
@@ -593,13 +593,13 @@ async function turnOf(
   if ('signedOut' in signed) return { failure: signed.signedOut, unavailable: 'signed-out', prompt: text }
   const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
   // With the sandbox off, only the tools are refused what is named, and of the logins only the CLI's own.
-  const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), ...(account ? [account.configDir] : [])]
+  const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), ...(account ? [account.configDir, account.named] : [])]
   const named = [...hostHomes(), ...config.denyRead]
   const both = (paths: string[]) => paths.flatMap((path) => [path, resolved(path)])
   // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by the place it leads to.
-  const denied = [...new Set(onMac ? both([...named, ...logins]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
-  // The tools have no mounts: with the sandbox on, they are refused a login by either name.
-  const refused = [...new Set([...denied, ...(config.sandbox ? both(logins) : [])])]
+  const denied = [...new Set(onMac ? both([...named, ...(config.sandbox ? loginNames() : logins)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
+  // The tools have no mounts: with the sandbox on, they are refused a login by every name it has.
+  const refused = [...new Set([...denied, ...(config.sandbox ? both(loginNames()) : [])])]
   // The worktree is named by its real path; an entry may be a symlink or end in a slash.
   const inside = denied.find((path) => within(worktree, resolved(path)))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }

@@ -302,7 +302,9 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   const shared = sharedDirectory(t)
   const homes = quietHostHomes(t)
   const codexHome = scratch(t)
-  codexWorkers({ accounts: [{ ref: 'codex/1', home: codexHome }] }, { subprocess })
+  const codexLink = join(scratch(t), 'login')
+  symlinkSync(codexHome, codexLink)
+  codexWorkers({ accounts: [{ ref: 'codex/1', home: codexLink }] }, { subprocess })
   // Links in the home, as dotfiles kept elsewhere are: to a directory, to a file and to nothing.
   const kept = scratch(t)
   const [ssh, own, gh] = ['.ssh', '.claude/.credentials.json', '.config/gh'].map((path) => join(process.env.HOME!, path)) as [string, string, string]
@@ -317,8 +319,9 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.deepEqual([settings.sandbox.network.allowAllUnixSockets, settings.sandbox.allowNestedUserNamespaces], [true, true])
   // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
   for (const path of ['/run', '/tmp', ...homes, ...logins, codexHome, program, messages]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
-  assert.deepEqual([...links.keys()].filter((link) => settings.sandbox.filesystem.denyRead.includes(link)), [], 'a login is named by the place its link leads to, there or not: bubblewrap may fail on a denied link')
-  for (const path of [...links.keys(), ...links.values()]) assert.ok(settings.permissions.deny.includes(`Read(/${path})`), `the tools are refused ${path}, a login by either name`)
+  assert.deepEqual([codexLink, ...links.keys()].filter((link) => settings.sandbox.filesystem.denyRead.includes(link)), [], 'a login is named by the place its link leads to, there or not: bubblewrap may fail on a denied link')
+  for (const path of [codexLink, codexHome, ...links.keys(), ...links.values()])
+    for (const tool of ['Read', 'Edit']) assert.ok(settings.permissions.deny.includes(`${tool}(/${path}/**)`), `${tool} is refused ${path}, a login by either name`)
   assert.equal(settings.sandbox.filesystem.denyRead.includes(opened), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
   assert.equal(settings.sandbox.filesystem.denyRead.includes(closed), false, 'a socket this user may not open hides nothing')
   // The sandbox reaches its own network proxy through a socket in /tmp, and the worktree stays open to it and to the Read tool.
@@ -748,6 +751,13 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
   assert.equal(announced.model, 'claude-sonnet-9-9', 'the model the CLI announces is recorded, not the alias it was passed')
 
+  const link = join(scratch(t), 'login')
+  symlinkSync(dir, link)
+  const [linked] = claudeCodeWorkers({ command: fakeClaude, root, accounts: [{ ref: 'claude-code/3', tokenRef: 'TOKEN_ONE', configDir: `${link}/` }] }, { subprocess, credentials })
+  await run(linked!)
+  for (const path of [link, dir])
+    for (const tool of ['Read', 'Edit']) assert.ok(seen().settings.permissions.deny.includes(`${tool}(/${path}/**)`), `with the sandbox off too, ${tool} is refused the login of the Account by either name: ${path}`)
+
   // A repair goes on in the session of the Attempt that wrote the change while the CLI keeps it, and else starts its own.
   const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
   const { started, stop } = fastClock(t, 60)
@@ -871,7 +881,9 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   const commandHome = scratch(t)
   const elsewhere = scratch(t)
   const codexHome = scratch(t)
-  codexWorkers({ accounts: [{ ref: 'codex/1', home: codexHome }] }, { subprocess })
+  const codexLink = join(scratch(t), 'login')
+  symlinkSync(codexHome, codexLink)
+  codexWorkers({ accounts: [{ ref: 'codex/1', home: codexLink }] }, { subprocess })
   const credentials = { resolve: async () => ({ value: 'made-up-token' }) }
   const options = { command: fakeClaude, root, denyRead: [linked], commandHome, allowedDomains: ['registry.npmjs.org'] }
   const [one, two] = claudeCodeWorkers({ ...options, sandbox: true, accounts: [{ ref: 'claude-code/1' }, { ref: 'claude-code/2', configDir: elsewhere }] }, { subprocess, credentials, ...machine })
@@ -904,7 +916,7 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   const { filesystem, ...rest } = settings.sandbox
   assert.deepEqual(rest, { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: ['registry.npmjs.org'], allowAllUnixSockets: false, allowLocalBinding: false } })
   // Seatbelt compares resolved paths.
-  for (const path of [...homes, ...operatorLogins(), dir, elsewhere, codexHome, linked, secret]) {
+  for (const path of [...homes, ...operatorLogins(), dir, elsewhere, codexHome, codexLink, linked, secret]) {
     assert.ok(filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
     assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
   }
@@ -1207,9 +1219,25 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   while (written(pids).length < 2) await delay(20, undefined, { signal: t.signal })
   stopped.abort()
   const hung = await hanging
-  quick.mock.restore()
   assert.deepEqual([hung.status, hung.change, hung.reason], ['failed', undefined, 'could not capture the change: it took longer than 10 minutes'])
   assert.deepEqual([written(pids).length, alive(pids), readdirSync(root), worktrees(repo)], [2, [], [], 1])
+
+  // The last call of git hangs, with the commit made and before its ref is written: the limit costs no commit.
+  git(repo, 'config', 'filter.slow.clean', 'cat')
+  rmSync(pids)
+  const { PATH } = process.env
+  onPath(t, 'git', (real) => `case "$*" in *update-ref*refs/system/attempts/*) echo $$ >> '${pids}'; exec sleep 20;; esac\nexec '${real}' "$@"`)
+  const late = await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.8` }), turn: async ({ worktree }) => {
+    writeFileSync(join(worktree, 'half.txt'), 'a finished edit\n')
+    return { completed: true }
+  } })
+  process.env.PATH = PATH
+  quick.mock.restore()
+  assert.equal(late.status, 'failed')
+  assert.ok(late.change, `the commit is given: ${late.reason}`)
+  assert.equal(git(repo, 'show', `${late.change.commit}:half.txt`), 'a finished edit\n')
+  assert.equal(late.reason, 'the change was captured, but keeping it under its refs failed: it took longer than 10 minutes')
+  assert.deepEqual([written(pids).length, alive(pids), readdirSync(root)], [1, [], []])
 
   // A filter that fails leaves what it started too, at the end of a turn as after a cancel.
   git(repo, 'config', 'filter.slow.clean', `sleep 20 >/dev/null 2>&1 & echo $! >> '${pids}'; exit 1`)
