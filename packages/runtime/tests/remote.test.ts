@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, describe, mock, test, type TestContext } from 'node:test'
 import { captureTree } from '@system/git'
@@ -386,33 +386,28 @@ describe('an Account that names a machine', LINUX, () => {
 
   test('ends the git that takes its change when the Host stops', async (t) => {
     const s = await site(t, { clocks: { partingMs: 3_000 } })
-    const alternates = join(s.repo, '.git', 'objects', 'info', 'alternates')
-    git(s.repo, 'config', 'core.filesRefLockTimeout', '-1')
-    t.after(() => { for (const pid of holding('cmdline', s.repo)) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ } })
-    /** What the first git that reads the repository waits for, and the last one, that writes the ref of the Attempt. */
-    const holds: ((attempt: string) => unknown)[] = [
-      () => assert.equal(spawnSync('mkfifo', [alternates]).status, 0),
-      (attempt) => {
-        mkdirSync(join(s.repo, '.git', 'refs', 'system', 'attempts'), { recursive: true })
-        writeFileSync(join(s.repo, '.git', 'refs', 'system', 'attempts', `${attempt}.lock`), '')
-      },
-    ]
-    for (const [index, hold] of holds.entries()) {
+    const [real, hold, held] = [spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(s.out, 'hold'), join(s.out, 'held')]
+    // Found before the real one by the Host alone, as the other machine has another PATH. The other tests run at the same time with it: it holds only a git of this repository, and it stays.
+    writeFileSync(join(bin, 'git.new'), `#!/bin/sh\n[ -e '${hold}' ] && case "$*" in *'${s.repo}'*"$(cat '${hold}')"*) echo $$ > '${held}'; exec sleep 600;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+    renameSync(join(bin, 'git.new'), join(bin, 'git'))
+    // The first git that reads the repository, and the last one, that writes the ref of the Attempt.
+    for (const [index, command] of ['fetch --quiet', 'update-ref refs/system/attempts/'].entries()) {
       const release = join(s.out, `release-${index}`)
       const stopper = new AbortController()
       const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } }, { signal: stopper.signal })
       let result: WorkerResult | undefined
       void s.worker.run(request).then((ended) => (result = ended))
       await until(() => s.ran().length === index + 1, 'the start of the CLI')
-      hold(request.attempt)
+      writeFileSync(hold, command)
       writeFileSync(release, '')
-      const waiting = () => holding('cmdline', s.repo).filter((pid) => holding('cmdline', index ? 'update-ref' : 'fetch').includes(pid))
-      await until(() => waiting().length > 0, 'the git that waits')
+      await until(() => existsSync(held) && readFileSync(held, 'utf8') !== '', 'the git that waits')
+      const pid = Number(readFileSync(held, 'utf8'))
+      t.after(() => { if (holding('cmdline', 'sleep').includes(pid)) process.kill(pid, 'SIGKILL') })
       stopper.abort()
       await until(() => result !== undefined, 'the end of the Attempt')
       assert.match(result!.reason!, /did not say in time/)
-      await until(() => waiting().length === 0, 'the end of git')
-      rmSync(alternates, { force: true })
+      await until(() => !holding('cmdline', 'sleep').includes(pid), 'the end of git')
+      for (const path of [hold, held]) rmSync(path)
     }
   })
 
