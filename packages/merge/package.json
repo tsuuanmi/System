@@ -1,0 +1,9 @@
+{
+  "name": "@system/merge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@system/ui": "workspace:*"
+  }
+}

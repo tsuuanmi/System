@@ -18,6 +18,7 @@ that enable them.
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | `machines`, the [other machines](host/README.md#other-machines) that may submit Works. It also loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
+| [`merge`](merge/README.md) | One pass over the ready pull requests into `dev`: merging one that the gate answers `merge` for, or joining `dev` into one. It decides nothing that the gate does not answer, and only prints without `--merge`. One command for a timer. | None; a client. |
 | [`reports`](reports/README.md) | Carrying the results of research Topics into private repositories, one pull request a Topic, and asking a Question that was never asked. One command for a timer. | None; a client. |
 | [`research`](research/README.md) | The stored fields of each research result, the mark of what became of it, the findings and insights of each Project, and the choice of raw text that may be removed. The Work and its final text stay the evidence. | `research`, which provides the store of results. It starts no Work. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
@@ -46,6 +47,7 @@ someone else. What System writes itself is what the package owns, above.
 | `git` | The `git` executable |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk); the operation table of `api` |
+| `merge` | The merge command of `ui`, from its lock to its merge call; the `gate`, `gh` and `git` commands, run as processes. No scheduler: a systemd timer starts it |
 | `reports` | The operations of `api`; the `gh` command for the GitHub REST API; `yaml`; zod |
 | `research` | The DSH storage domain; `artifacts` for the removal of bytes; `work` for the records and the state of pull requests; zod |
 | `runtime` | The Claude Code CLI and the Codex CLI: the agents, their own sandboxes and permission rules, their structured results; the DSH subprocess and credentials services; `git` |
@@ -79,6 +81,7 @@ name with a path only that entry. The general rule of dependency direction is in
 | Clients, outside the Host | `mcp`, `cli`, `reports` | `api`; they reach a Host through its socket |
 | A client that also edits the Schedules | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of `work` only what checks a Task, `work/task` and `work/workflows`; it reaches a Host through its socket, or through `mcp` run as a command |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
+| A client that merges what the gate allows | `merge` | the merge command of the dashboard, `ui/approve`; it reaches the Host only through the `gate`, run as a process |
 
 The `ui` package is a client also where the Profile names its row: the row runs the page as a
 process of its own and loads no code of the `work` service. When the settings file changes, the Host asks the
