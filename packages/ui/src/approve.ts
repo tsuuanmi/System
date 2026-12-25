@@ -223,14 +223,29 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
   }
 
   if (request.do === 'read') {
-    const pull = await view()
-    // Of one that is no longer open the gate has nothing to add. `answer` and `reasons` are for a dashboard that knows no `closed`.
-    if (pull.state !== 'OPEN') {
-      const commit = pull.state === 'MERGED' ? pull.mergeCommit?.oid : undefined
-      const closed = { merged: pull.state === 'MERGED', into: pull.baseRefName, ...(commit ? { commit } : {}) }
-      return { ok: true, number, title: pull.title, head: pull.headRefOid, url: pull.url, answer: 'not-yet', reasons: ['missing: the pull request is closed'], closed }
+    /** Of one that is no longer open the gate has nothing to add. `answer` and `reasons` are for a dashboard that knows no `closed`. */
+    const over = (pull: Pull): Reply | undefined => {
+      if (pull.state === 'OPEN') return undefined
+      const merged = pull.state === 'MERGED'
+      const commit = merged ? pull.mergeCommit?.oid : undefined
+      return { ok: true, number, title: pull.title, head: pull.headRefOid, url: pull.url, answer: 'not-yet', reasons: ['missing: the pull request is closed'], closed: { merged, into: pull.baseRefName, ...(commit ? { commit } : {}) } }
     }
-    const { answer, head, reasons } = await gate()
+    const pull = await view()
+    const early = over(pull)
+    if (early) return early
+    let judged: Awaited<ReturnType<typeof gate>>
+    try {
+      judged = await gate()
+    } catch (error) {
+      // Someone else may have merged or closed it while the gate ran. A read that fails leaves the first failure.
+      const now = await view().catch(() => undefined)
+      const late = now && over(now)
+      if (late) return late
+      throw error
+    }
+    const late = over(await view())
+    if (late) return late
+    const { answer, head, reasons } = judged
     if (head !== pull.headRefOid) throw new Error('the head moved while the pull request was read; read it again')
     return { ok: true, number, title: pull.title, head, url: pull.url, answer, reasons }
   }

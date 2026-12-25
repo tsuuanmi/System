@@ -536,16 +536,20 @@ with no SSH.
 
 "Review" asks the command to read the pull request, and shows, from the top:
 
-- its title, then the gate's answer in words (`merge`: "Can be merged"; `ask`: "Can be merged
-  if you agree"; `not-yet`: "Cannot be merged yet");
-- one sentence on whether it can be merged and who acts next. Under `not-yet` it names each
-  cause once, in words without a hash, a Work ID or a path, and says that the operator has
-  nothing to do now and decides when the rest is there;
-- a link to it and its head (12 digits, linked to the commit);
-- under "Still waited for", what the `missing:` lines say, each cause once;
+- its title, with a link to it and its head (12 digits, linked to the commit);
+- the gate's answer in words (`merge`: "Can be merged"; `ask`: "Can be merged if you agree";
+  `not-yet`: "Cannot be merged yet");
+- one sentence on who acts next. Under `not-yet` it is "You have nothing to do now." only when
+  each `missing:` line has a cause that ends without the operator, such as a run of CI, a review
+  or a repair. With an open conversation, or a line of a form the page does not know, it says that
+  it may wait for the operator;
+- under "Still waited for", what the `missing:` lines say, each cause once and nowhere else, in
+  short words without a hash, a Work ID or a path;
 - under "Yours to decide", an item for each `ask:` line, in words that name what it is about
-  and, where it has paths, the number of files. Lines in the same words are one item, and the
-  paths are folded. Under `not-yet` it says that the decision is not for now;
+  and, where it has paths, the number of files. Lines that differ only in their path are one item,
+  and the paths are folded; an item on the lock file or the workspace file names that file, and
+  one on a version that moves names the package it moves in. Under `not-yet` it says that the
+  decision is not for now;
 - under `merge` and `ask`, "Approve and merge", the one filled button of the dialog, which
   merges that commit into `dev`; `approve.ts` reads CI and the reviews again right before;
 - in a fold, "The lines as they were given", every line of the gate, whole.
@@ -553,15 +557,20 @@ with no SSH.
 A `missing:` or `ask:` line of a form the page does not know is also shown whole on its side,
 outside the folds, and so is a line that begins with none of `met:`, `missing:` and `ask:`.
 
-Of a pull request that is no longer open the command does not run the gate, and the dialog
-says that it is merged, into which branch and as which commit, or that it was closed without a
-merge. A command that does not say this gives the gate's `missing: the pull request is
-closed`, and the dialog then says that it is closed.
+Of a pull request that is no longer open, also one that was merged or closed while the gate ran,
+the dialog says that it is merged, into which branch and as which commit, or that it was closed
+without a merge. A command that does not say this gives the gate's `missing: the pull request is
+closed`, and the dialog then says that it is no longer open. In neither case does it say what a merge
+would need, outside the fold, or have a button to merge.
 
-When the gate then gives [what the dialog did not show](#what-a-merge-needs), nothing is
-merged: the dialog says "Not merged" with the new reasons, shows the gate's answer and
-reasons as they are now, and has "Approve and merge" again, for a press on those. Where the read
-is no longer kept, the reasons stand with the end of the merge.
+From a press of "Approve and merge" on, the dialog no longer shows the answer, the sentence and the
+lists of the read before it: not while the merge runs, nor after it ended, nor when the outcome is
+not known. The lines of that read stay in the fold, "The lines as they were given before the press",
+unless the end of the merge brings lines of its own, which then stand for them.
+The exception is a gate that gives [what the dialog did not show](#what-a-merge-needs): nothing is
+merged, and the dialog shows the gate's answer and reasons as they are now, says "Not merged: what
+is yours to decide has changed", and has "Approve and merge" again, for a press on those. Where the
+read is no longer kept, the reasons stand with the end of the merge.
 
 A read takes seconds to minutes and a merge can take over ten, so neither waits on a
 request of the browser: the server starts it, keeps its state in memory, and the open
@@ -1153,7 +1162,7 @@ such a key to the dashboard alone. It does not know who asks.
 
 | Request | Answer, beside `ok` |
 | --- | --- |
-| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons`. Of a pull request that is no longer open the gate is not run: `closed` holds `merged`, `into` (its base) and, when merged, `commit`, beside `answer` `not-yet` and the one line that it is closed |
+| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons`. Of a pull request that is no longer open, before the gate or once it has run, `closed` holds `merged`, `into` (its base) and, when merged, `commit`, beside `answer` `not-yet` and the one line that it is closed, which a page that knows no `closed` shows |
 | `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown; `recorded: true` when it did not succeed after the command saw the comment written |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is

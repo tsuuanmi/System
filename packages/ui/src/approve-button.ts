@@ -25,9 +25,9 @@ export interface Read {
   url?: string
   answer?: 'merge' | 'ask' | 'not-yet'
   reasons?: string[]
-  /** Stands for `answer` and `reasons`: a press of Merge gives it back, to say what was shown. */
+  /** Of one that is open, stands for `answer` and `reasons`: a press of Merge gives it back, to say what was shown. */
   shown?: string
-  /** Of a pull request that is no longer open, in place of `answer` and `reasons`. */
+  /** Of a pull request that is no longer open. `answer` and `reasons` beside it are for a page that knows no `closed`. */
   closed?: { merged: boolean; into: string; commit?: string }
   /** Why there is no answer. */
   failed?: string
@@ -195,8 +195,8 @@ function readIn(ran: Ran, number: number, repository: string): Read {
   if (url.toLowerCase() !== `https://github.com/${repository}/pull/${number}`.toLowerCase()) return { failed: `the command read ${url}, which is not pull request #${number} of ${repository}` }
   if (found.closed !== undefined) {
     const { merged, into, commit } = (found.closed ?? {}) as Record<string, unknown>
-    if (typeof merged !== 'boolean' || !text(into) || !(commit === undefined || (text(commit) && /^[0-9a-f]{40}$/.test(commit)))) return { failed: 'the command\'s answer is not one to this read' }
-    return { title, head, url, closed: { merged, into, ...(commit === undefined ? {} : { commit }) } }
+    if (answer !== 'not-yet' || typeof merged !== 'boolean' || !text(into) || !(commit === undefined || (text(commit) && /^[0-9a-f]{40}$/.test(commit)))) return { failed: 'the command\'s answer is not one to this read' }
+    return { title, head, url, answer, reasons, closed: { merged, into, ...(commit === undefined ? {} : { commit }) } }
   }
   return { title, head, url, answer, reasons, shown: shownOf(answer, reasons) }
 }

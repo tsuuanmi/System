@@ -34,7 +34,7 @@ interface State {
   pull: { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string; mergeCommit?: { oid: string } | null }
   checks: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[]
   comments: string[]
-  gate: { answer: string; reasons: string[]; head?: string; delay?: number; move?: string; merges?: boolean; fails?: string; hang?: boolean; leaves?: boolean; floods?: boolean; escapes?: boolean; number?: number; status?: number }
+  gate: { answer: string; reasons: string[]; head?: string; delay?: number; move?: string; merges?: boolean; closes?: boolean; fails?: string; hang?: boolean; leaves?: boolean; floods?: boolean; escapes?: boolean; number?: number; status?: number }
   hang?: string
   fail?: string
   /** What `gh` says of the call that `fail` names. */
@@ -151,13 +151,27 @@ async function refused(here: Site, reason: RegExp, input: object = MERGE): Promi
 
 describe('read', { concurrency: true }, () => {
   test('a pull request that is merged or closed is told so, with its commit, and the gate is not run', async t => {
-    for (const [state, merged, commit] of [['MERGED', true, OTHER], ['CLOSED', false, undefined]] as const) {
-      const here = site(t, now => Object.assign(now.pull, { state, mergeCommit: commit ? { oid: commit } : null }))
+    // A commit that GitHub names for one that was not merged is not what its merge made.
+    for (const [state, merged, into, commit] of [['MERGED', true, 'dev', OTHER], ['MERGED', true, 'release', OTHER], ['CLOSED', false, 'dev', undefined]] as const) {
+      const here = site(t, now => Object.assign(now.pull, { state, baseRefName: into, mergeCommit: { oid: OTHER } }))
       const got = await here.run(READ)
       // The answer and reason are for a dashboard that knows no `closed`.
-      assert.deepEqual(got.reply, { ok: true, number: 7, title: 'A change', head: HEAD, url: URL, answer: 'not-yet', reasons: ['missing: the pull request is closed'], closed: { merged, into: 'dev', ...(commit ? { commit } : {}) } }, got.err)
+      assert.deepEqual(got.reply, { ok: true, number: 7, title: 'A change', head: HEAD, url: URL, answer: 'not-yet', reasons: ['missing: the pull request is closed'], closed: { merged, into, ...(commit ? { commit } : {}) } }, got.err)
       assert.deepEqual(here.gates(), [])
     }
+  })
+
+  test('a pull request that is merged or closed while the gate runs is told so, whatever the gate answers', async t => {
+    await Promise.all([{ merges: true }, { closes: true }, { closes: true, answer: 'not-yet' }, { merges: true, move: OTHER }, { closes: true, fails: 'it is gone' }].map(async gate => {
+      const here = site(t, state => { Object.assign(state.gate, gate); state.pull.mergeCommit = { oid: OTHER } })
+      const got = await here.run(READ)
+      assert.deepEqual([got.status, got.reply.answer, got.reply.reasons, got.reply.closed], [0, 'not-yet', ['missing: the pull request is closed'], 'merges' in gate ? { merged: true, into: 'dev', commit: OTHER } : { merged: false, into: 'dev' }], got.out)
+      assert.equal(here.gates().length, 1)
+    }))
+    // Of one that is still open, a gate that failed is told as that.
+    const open = await site(t, state => { state.gate.fails = 'it is gone' }).run(READ)
+    assert.deepEqual([open.status, open.reply.ok, open.reply.closed], [1, false, undefined])
+    assert.match(open.reply.reason, /the gate gave no answer: gate: it is gone/)
   })
 
   test('it gives the title, head, address, and the answer and reasons of the gate, and writes nothing', async t => {
