@@ -1,7 +1,8 @@
 name: check
 
-# The Check of the Development phase (ADR-0009): one job, the same command a
-# contributor runs. A clean runner also proves the setup guide's steps.
+# The Check of the Development phase (ADR-0009), divided over jobs that run at once: the parts of `pnpm check`, the command
+# a contributor runs, and `pnpm host check`. The job `check` stands for all of them. packages/gate/tests/workflow.test.ts
+# holds this file to that. A clean runner also proves the setup guide's steps.
 on:
   pull_request:
   push:
@@ -17,9 +18,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      # A red shard does not end the others.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -29,5 +35,35 @@ jobs:
       - run: sudo apt-get install --yes --no-install-recommends bubblewrap && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      # The files of `pnpm test`, each in one shard.
+      - run: node --test --test-shard=${{ matrix.shard }}/3 "packages/*/tests/*.test.ts"
+
+  rest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # The Host does not start without bubblewrap and unprivileged user namespaces.
+      - run: sudo apt-get install --yes --no-install-recommends bubblewrap && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: node --run docs
+      - run: node --run typecheck
       - run: pnpm host check
+
+  # The one required check. It always runs, because GitHub counts a required job that was skipped as passed.
+  check:
+    needs: [tests, rest]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The gate reads from the log of this step which commit of `dev` the run tested (packages/gate/README.md).
+      - uses: actions/checkout@v7
+      - run: test "$TESTS $REST" = 'success success'
+        env:
+          TESTS: ${{ needs.tests.result }}
+          REST: ${{ needs.rest.result }}
