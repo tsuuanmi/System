@@ -11,7 +11,6 @@ import { recordSchema } from '../../work/src/record.ts'
 /** What the schema has and the release that wrote the store does not write, named as the test names it. */
 const newerThanTheStore: string[] = [
   'admitted.submittedFrom',
-  'attempt-lost.change',
   'attempt-lost.reason',
   'verified.machine',
   'verified.returned',

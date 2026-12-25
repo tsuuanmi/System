@@ -415,7 +415,7 @@ the older release cannot read: once the new release has written such a record, o
 [backup](setup.md#go-back-with-a-backup) leads back. Tell the operator before the update.
 
 **What it does not show:** a kind of record that `make.ts` does not make, among them those that
-`newerThanTheStore` in `packages/host/tests/store.test.ts` names, except `attempt-lost.change`
+`newerThanTheStore` in `packages/host/tests/store.test.ts` names
 ([what closes the way back](setup.md#what-closes-the-way-back)); every record of research,
 evolution, quota readings and removed Artifacts, of which the store has none; settings; Works that go on
 under the older release, since no Worker runs; and the update after going back.
