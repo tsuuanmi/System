@@ -1017,7 +1017,7 @@ What to know about the unit:
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
 | A unit without `KillMode=mixed` or `StartLimitIntervalSec=0` | An older release wrote it; without the second line systemd gives up on a Host that keeps failing. No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the lines only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
-| Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, or the Check runs again on the same candidate; the Work fails only when no other Worker can take it or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
+| Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, a step of a program for the same one, or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
 
@@ -1536,9 +1536,20 @@ not known ([Removal](../../packages/host/README.md#the-install)). It switches co
 reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
 a newer one wrote. Interrupting it while it waits for the Works is safe: running it again finishes it.
 One interrupted after the switch, as while it waits for the new Host, does not go back, and neither does the next run:
-`current` stays on the new release. When that Host does not come up, run `system update --to <commit>` with the release
-before, which is still under `~/.system/releases`; when that prints `"restarted": false`, also run
-`systemctl --user restart system-host`, because an update that finds no Host only switches.
+`current` stays on the new release. When that Host does not come up, or listens and does not answer, go back by hand.
+Stop it first: an update changes nothing while a Host listens and does not answer, and only switches when none listens.
+
+```sh
+systemctl --user stop system-host
+system update --to <commit>
+systemctl --user start system-host
+```
+
+`<commit>` is the release before, still under `~/.system/releases`: the one
+[noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host). Without a note, and with more than
+two releases there, nothing names it for certain: the store does not hold it, and `ls -lt ~/.system/releases` shows
+about when each was installed, not which one served. Try the newest that `current` does not name, then the next.
+
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
 
@@ -1621,13 +1632,20 @@ one before the update too, and a restore of one made before the cleaning brings 
 back. While that release serves, and for the backup before the next update, make it from
 a checkout of the newer release: `pnpm --silent host backup --to <directory>`.
 
+A release without commit `7f81e62` opens the store and carries repairs, but gives the Worker of
+a repair no review text and no record of the earlier Works, and does not say so. While it serves,
+write each finding whole into the repair Task; naming the review,
+[as otherwise](work-and-clients.md#write-a-task), is not enough.
+
 ### Go back with a backup
 
 Only when the older release, `<commit>` below, does not come up because it cannot read the
 store, whether you went back to it or a failed update did so by itself. The Host's log says so
 (`journalctl --user -u system-host`); a release that reads the store needs no restore.
-This gives up every Work and setting that came after a backup that the older release made
-or reads. Submit nothing until the last step is done. The steps of a restore are those of
+This gives up every Work that came after a backup that the older release made or reads. The
+settings with the Schedules, the notes with the work list, and the Questions go back to that
+backup too, being [in it](../../packages/host/README.md#backup). Copy nothing away first: step 3
+sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until the last step is done. The steps of a restore are those of
 [Back up and restore](recovery-and-releases.md#back-up-and-restore):
 
 1. Stop the Host and the backup timer, as in step 1 of a restore.
@@ -1635,8 +1653,21 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
    the home, so there is nothing to sign in to.
-4. The settings are now those of the backup, with the Schedules it held, but for a `reports.yml`
-   that the backup does not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
+4. Put back what came after the backup, from the directory that the block made in
+   `~/.system-replaced`, `<set aside>` below:
+   - The notes, the work list and the Questions, all in `projects/`. The notes then name Works
+     that the store no longer has.
+
+     ```sh
+     mv ~/.system/projects ~/.system-replaced/<set aside>/projects-of-the-backup &&
+     cp -a ~/.system-replaced/<set aside>/projects ~/.system/
+     ```
+
+   - The later settings in `cordis.patch.yml`, by hand, without those that
+     [close the way back](#what-closes-the-way-back), and a `reports.yml` that the backup does
+     not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
+   - Not `schedules/`: that state belongs to the store it was written with.
+
    Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
    time has passed would fire at the start.
@@ -1644,7 +1675,8 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
    as in its step 5.
 6. In this order: move the [machines that run Checks](#update-and-go-back) to this release,
    connect the `system` MCP server again in each open session (`/mcp` in Claude Code), put
-   the Schedules back, and submit again.
+   the Schedules back, as the `cordis.patch.yml` in `<set aside>` lists them, and submit again.
+   Those paused or deleted on the dashboard are in `ui/`, which a restore leaves as it is.
 
 ## Back up every day
 
@@ -1764,7 +1796,7 @@ uses in this repository and the one plugin to install.
 | `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; when no answer comes, `journalctl --user -u system-host` says why, such as a Host that crashes and is [started again each minute](#install-the-host). Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
 | A Work failed | Follow [After a failure](work-and-clients.md#after-a-failure). With one Account for a step, a Host stop can end the Work (`stopped with the Host`): submit it again with a new `--key`. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
-| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. |
+| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. Before you call the release bad, look there for a start that was only slow: one that needs longer than [the wait](../../packages/host/README.md#the-install) counts as failed, and shows no error between its start and its stop. Then find what slowed it and run the update again. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system update` exits 1 with "listens and does not answer" | A Host serves the home and left three asks in a row unanswered. Nothing was switched. Run the update again once the Host answers or is stopped. |

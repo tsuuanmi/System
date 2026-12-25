@@ -6,11 +6,8 @@ Code CLI or the Codex CLI in it, the result captured as one exact commit, and th
 cleanup. A text step instead runs in an empty directory and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
 
-Built on the Claude Code CLI and the Codex CLI, which are the agents and brings its own sandbox,
-permission rules and structured result; on the DSH subprocess service, which owns
-the process group, the signals and the bounded output; on the DSH credentials
-service, which holds the token of each Account; and on
-[`git`](../git/README.md) for the worktree and the capture.
+Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest is in the
+[package layout](../README.md#built-on).
 
 ## What is here
 
@@ -21,7 +18,7 @@ service, which holds the token of each Account; and on
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex or a failed connection of Claude Code from any other failure. |
-| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
+| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
 ## The root
 
@@ -269,7 +266,7 @@ row should have.
 An Account is one login of the CLI other than the operator's own. Both Runtime
 rows pass its `maxConcurrentAttempts` as `Worker.concurrency`. Workers sharing
 one login share the smallest limit: Claude Code identifies it by `tokenRef`, or by the
-resolved `configDir` where there is none, Codex by the resolved `home`. The operator's own Claude Code login stays at one Attempt,
+resolved `configDir` where there is none, Codex by the resolved `home`. The operator's own Claude Code login, `claude-code/operator`, stays at one Attempt,
 regardless of the row's default. Host Slots also bound Worker Attempts; Checks use
 the separate `work.checks` limit ([controller](../work/README.md#slots-ownership-and-restart)).
 
@@ -373,10 +370,9 @@ in the same Attempt when the CLI answers that it cannot go on in the session
 (`startup_failure_reason`: `resume_target_not_found`), before any model was asked; the log
 tells of it. A run that fails in the session for another reason fails the Attempt, as any run does.
 
-Seen with the CLI 2.1.354 in the sandbox, 2026-12-23: four real repairs done again from the sessions of their writers,
-which held 54,000 to 115,000 tokens, less than an hour after the last read. They cost 0.29, 0.20, 0.40 and 0.44 USD, against 0.39, 0.25, 0.47 and 0.58
-when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself;
-a repair goes on in it all the same.
+Four real repairs that went on in such a session of 54,000 to 115,000 tokens within the hour (CLI 2.1.354, 2026-12-23) cost
+0.20 to 0.44 USD, against 0.25 to 0.58 from the Task. Reading such a session again after the hour cost 0.22 to 0.40 USD by
+itself; a repair goes on in it all the same.
 
 The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task, for a repair with the whole record.
 
@@ -448,7 +444,8 @@ So a login that only a refused config names, outside the Host home, is not hidde
 
 **None of these logins may lie in a path that commands may write** (`allowWrite`, `commandHome`), on Linux or on macOS: a
 command could rename a directory around it, and the next command would read the login under the new name. Neither row checks
-this. For `denyRead` the Codex row does.
+this. For `denyRead` the Codex row does. The Codex row also refuses an entry of `denyRead` with a character that its CLI
+[reads as a pattern](#paths-of-your-own-denyread); a login path has no such check, so keep those characters out of it.
 
 ### The git directory of the repository
 
@@ -512,7 +509,9 @@ An Attempt fails before the CLI starts when an entry, its symlinks resolved and 
 With the sandbox on, the Codex row is refused when it starts, with a reason that names both, when the CLI's own program, its
 symlinks resolved, lies in any path that is hidden: an entry, a Host home, [a login](#the-logins-that-are-hidden), `/tmp` or a
 [directory of the machine's sockets](#sockets-in-the-sandbox) that is always hidden. The CLI starts itself again inside the
-sandbox of each command, so no command would start. The standalone installer puts it in `~/.codex/packages`: with `~/.codex` in
+sandbox of each command, so no command would start: seen with bubblewrap on Linux. The row is refused on macOS too, where this is
+untried. Of the logins, the start looks at those listed so far: a login directory that a row lists later is hidden too, but
+the program is not looked for in it, and a turn does not look again. The standalone installer puts it in `~/.codex/packages`: with `~/.codex` in
 the list, or as the `home` of an Account, install the CLI elsewhere, or name what is beside `packages` instead, such as
 `~/.codex/auth.json`. **Known limit**: where `command` is a script that starts a program elsewhere, as an npm install is, a
 hidden path that holds only that program is not refused, and no command starts.
@@ -577,6 +576,8 @@ What the serving Host starts outside a namespace:
   an Attempt names in the repository's configuration, which it can write with the
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
+- `ssh`, and `node --version`, for [Checks on other machines](../verification/README.md#checks-on-other-machines).
+- The page of the [`ui` row](../ui/README.md), and on macOS `caffeinate`, which keeps the machine awake.
 - `systemd-analyze`, which reads the calendar of a Schedule.
 - `chmod`, before a checkout of a Check is removed.
 - `rm`, which removes [the directories of an Attempt](#when-a-directory-cannot-be-removed).
@@ -692,15 +693,11 @@ takes back from the repository's own `.claude/settings.json` are [those of Linux
   sandbox of Claude Code. A script writes `mktemp "$TMPDIR/x.XXXXXX"`.
 - `ps` is refused in both sandboxes. A command of Claude Code can commit; one of Codex cannot, as `.git` is read-only.
 
-**Not yet run on a Mac with a real login.** On GitHub's macOS 15 and 26, 2026-12-23, the rows ran with made-up logins:
-Claude Code 2.1.357 in a turn whose model was a stand-in, and the commands of Codex through `codex sandbox` with the row's own
-arguments (0.180.0). A command read no login file, also through a symlink, wrote only where the table says, had no login in its
-environment and could not signal the Host. Claude Code's reached the allowed domain and no other, Codex's none, and
-no process was left after the turn of Claude Code.
-Before that, without the rows: a sandbox inside `sandbox-exec` failed with `sandbox_apply: Operation not permitted`. `codex sandbox`, with a
-profile that extends `:workspace` and denies a directory, and Claude Code's `@anthropic-ai/sandbox-runtime` with
-`denyRead` refused a login file, also through a symlink, a write outside, every domain not allowed, a signal to a
-process outside and `launchctl submit`; the second did so in a launchd job too.
+**Not yet run on a Mac with a real login.** On GitHub's macOS 15 and 26, 2026-12-23, with made-up logins, a command
+read no login file, also through a symlink, wrote only where the table says, reached no network but an allowed domain of Claude
+Code, and could not signal the Host: for Claude Code 2.1.357 in a turn
+whose model was a stand-in, and for the commands of Codex 0.180.0 through `codex sandbox` with the row's own arguments. Both
+sandboxes, tried without the rows, also refused `launchctl submit`.
 
 ### Sockets in the sandbox
 
@@ -737,25 +734,14 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
   one is named and stays hidden. **Known limit**: with one more writable directory around the outer hidden one, no command starts.
   A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
-  could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
+  could not unmount, rebind or remount any of it (tried with the library named below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
 
-What each sandbox does on Linux with what the head of its column says, inside the [process
-namespace](#the-process-namespace), 2026-12-22. These probes used no real CLI; the real
-Claude Code run is recorded below. Claude Code: runs of its
-sandbox library, `@anthropic-ai/sandbox-runtime` 0.0.84, with bubblewrap 0.4.0, and the [settings
-reference](https://code.claude.com/docs/en/settings-reference) and the strings of the installed
-2.1.354, which name the same settings. Codex: read in the source of the installed version,
-[`rust-v0.171.0`](https://github.com/openai/codex/tree/rust-v0.171.0/codex-rs/linux-sandbox)
-(`seccomp.rs`, `bwrap.rs`).
-
-| A command that | Claude Code, `sandbox: true` | Codex, `sandbox: true` and the `allowLocalSockets: true` it needs |
-| --- | --- | --- |
-| connects to a Unix socket outside the worktree | Refused: `socket` gives "Operation not permitted" | Opened, so the directories of the machine's are hidden |
-| listens on a Unix socket of its own | Refused, the same way; `allowLocalSockets` opens it | Opened |
-| listens on a loopback port of its own and connects to it | Works, on an interface of its own | Opened, in a network of its own |
-| starts bubblewrap | Refused: "No permissions to creating new namespace"; `allowNestedNamespaces` opens it | No rule against it. It worked under the mounts Codex makes, built by hand with its own `bwrap` and without its filter |
-| installs from the pnpm store | See below: the store must be writable and named | Files outside the worktree and the temporary directory are read-only; `allowWrite` opens the store |
+On Linux, a command of Claude Code with neither field set is refused every Unix socket ("Operation not permitted") and every
+bubblewrap of its own ("No permissions to creating new namespace"), and may listen on a loopback port of its own. A command
+of Codex, with the `allowLocalSockets` it needs, may use Unix sockets and loopback ports, and no rule refuses it bubblewrap.
+Found on 2026-12-22 in runs of Claude Code's sandbox library (`@anthropic-ai/sandbox-runtime` 0.0.84) and in the
+[source of Codex 0.171.0](https://github.com/openai/codex/tree/rust-v0.171.0/codex-rs/linux-sandbox), not with the CLIs.
 
 ### Work on this repository in the sandbox
 
@@ -778,28 +764,22 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
   writable path of the sandbox is, and then ignores the default one and downloads. A read-only
   store fails the same way.
 - A package that is not in the store needs `allowedDomains: [registry.npmjs.org]` (Claude Code
-  only), or a new install by you. With the registry allowed the default home and no store also
-  installed, in 43 s.
+  only), or a new install by you.
 - **A changed lockfile needs the registry even when every package is in the store.** pnpm checks a
   lockfile it has not verified yet against the registry, and remembers those it has in
   `.cache/pnpm/lockfile-verified.jsonl` of the command home. Without the registry
-  `corepack pnpm install --frozen-lockfile` failed after 7 minutes with `ERR_PNPM_META_FETCH_FAIL`.
-  So a Claude Code row for a repository whose lockfile can change needs
-  `allowedDomains: [registry.npmjs.org]`. A Codex row has no such field: after each change of the
-  lockfile, run the install above again yourself, with the new lockfile.
+  the install fails after minutes with `ERR_PNPM_META_FETCH_FAIL`.
+  So a Claude Code row for a repository whose lockfile can change needs that domain too. A Codex row has
+  no such field: after each change of the lockfile, run the install above again yourself, with the new lockfile.
 - The home is shared by the Attempts and the Accounts of the rows that name it: what one Worker
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
-A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
-with `sandbox: true`, `allowLocalSockets: true`, `allowNestedNamespaces: true`, `allowWrite: [/var/tmp]`,
-`commandHome`, the default root and the CLI's own choice of temporary directory:
-`corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
-in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
-(the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
-token in their environment. Writes in the operator's home and `/etc` failed read-only.
-`/run` was empty, Docker's socket was unreachable (curl exit 7), machine loopback port 22
-refused, and the registry returned 403 from the proxy without `allowedDomains`.
-`/tmp` exposed the Attempt, the proxy socket and the shared `/tmp/claude-<uid>` (252 entries).
+**The whole suite does not pass in the Codex sandbox**: with a `root` in `/tmp` a store cannot sync its hidden parent
+directory, and with one in `/var/tmp` most of the tests that fail have a path too long for a socket. In that of Claude Code it passed.
+
+Turns on a scratch Host with `sandbox`, `allowLocalSockets` and `commandHome` set, 2026-12-23, installed the packages and passed the typecheck and the tests named in
+their Task: `development` with Codex CLI 0.171.0, and `development`, `review` and `investigate` with Claude Code 2.1.354.
+**Not tried with a real CLI**: a `review` or an `investigate` turn of Codex. Its sandbox arguments do not depend on the step.
 
 #### Temporary directories
 
@@ -809,10 +789,9 @@ With the sandbox on, the row gives the CLI a temporary directory of the Attempt 
 `CLAUDE_CODE_TMPDIR`. The CLI makes `claude-<uid>` in it, keeps its own files there and names that
 to each command as `TMPDIR`.
 
-- **The path of the CLI's own directory, `<CLAUDE_CODE_TMPDIR>/claude-<uid>`, has at most 44 bytes.**
-  Measured with the real CLI 2.1.354, 2026-12-23: with 42, 43 and 44 bytes the `TMPDIR` of a command
-  is that directory; with 45, 48 and 54 bytes it is the shared directory, and only the debug log
-  (`--debug-file`) says so ("too long for AF_UNIX sockets"). A sandboxed Attempt whose path would be
+- **The path of the CLI's own directory, `<CLAUDE_CODE_TMPDIR>/claude-<uid>`, has at most 44 bytes**
+  (measured with 2.1.354). With a longer one the CLI gives a command the shared directory, and only its debug log
+  says so. A sandboxed Attempt whose path would be
   longer therefore fails before the CLI starts, and its reason names the path, its length and how
   long `root` may be on this machine.
 - **It is `<root>/<name>`, beside the Attempt's directory**, because an Attempt ID such as
@@ -839,19 +818,6 @@ to each command as `TMPDIR`.
   for reading: `denyWrite` takes back the writing only.
 - An Attempt whose `root` is inside the shared directory fails and says so.
 
-Seen with the real CLI 2.1.354, 2026-12-23, `sandbox: true`, `allowLocalSockets: true` and
-`CLAUDE_CODE_TMPDIR=/tmp/sw/t19685`, without a denial of the shared directory: `TMPDIR`,
-`CLAUDE_TMPDIR` and `CLAUDE_CODE_TMPDIR` of each command were `/tmp/sw/t19685/claude-<uid>`, on disk
-and writable; a file there and a `cd` lasted to the next command; no command was reported as failed;
-`/tmp/claude-<uid>` showed no entries and refused a write.
-
-Seen the same day with the directory this row makes and its denial of the shared one, with and
-without `allowLocalSockets`: a command was reported right, `cd` and files in `TMPDIR` lasted from one
-command to the next, and a write in the shared directory was refused. Without `allowLocalSockets` the
-names in it could be listed; with it, it showed no entries. The whole test run of this repository
-passed inside that sandbox. The row's tests cover the environment, the directory and the settings
-only.
-
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)), and without `allowLocalSockets` the [shared directory](#temporary-directories)
 of the Claude Code sessions; writing `/var/tmp` and the command home; a socket anywhere that is not
@@ -861,116 +827,34 @@ not say where it is, or one with a line break in its path, which the scan cannot
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-Seen on a scratch Host, 2026-12-23, each with `allowLocalSockets` and `commandHome`. In every turn the probes of
-the Host home, the login, the home, `/etc`, `/opt` and the Docker sockets were refused:
-
-| CLI | Turns | What passed |
-| --- | --- | --- |
-| Codex CLI 0.171.0, the login inside the Host home, `root` under `/tmp` | `development` | An offline install, `codex.test.ts` (8 of 8) and the typecheck |
-| Claude Code 2.1.354, the settings of the setup guide | `development`, `review` and `investigate` | The install, the typecheck and the named tests; in the `development` turn the whole suite too (502 pass) |
-
-The whole suite does not pass in the Codex sandbox: 94 tests failed with a `root` in `/tmp`, where a store cannot sync
-its hidden parent directory, and 18 with one in `/var/tmp`, most of them for a path too long for a socket.
-
-**Not tried with a real CLI**: a `review` or an `investigate` turn of Codex. Its sandbox arguments do not depend on the step.
-
 ### Seen with the real CLI
 
-Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19, with the
-sandbox on:
+Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where nothing else is said:
 
-- A change step's report schema with `$schema` was refused before the Worker ran:
-  exit status 1, `Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https://json-schema.org/draft/2020-12/schema"`.
-  The text schema carried the same unsupported declaration. Both schemas now omit it;
-  the repaired schemas await a real-CLI run.
-- Edits, `node --test` and `git status` work in the linked worktree. Compound Bash
-  commands were refused without `--allowedTools Bash`.
-- A denied path: the Read tool and `cat` are refused by rule; `sh -c cat` and Node's
-  `readFileSync` get "No such file or directory", because the sandbox hides it.
-- A write outside the worktree fails with "Read-only file system"; `curl` is blocked.
-- The CLI opens the git directory of the repository to the commands of a worktree, so the row
-  [guards it](#the-git-directory-of-the-repository) around the CLI.
-- Without the isolation flags a run loaded 27 MCP servers, 76 skills and the
-  operator's hooks; with them none.
-- The CLI opens a temporary directory for writing by itself, `/tmp/claude-<uid>` unless it is given
-  [another](#temporary-directories), so a probe of "outside" placed there proves nothing; the test
-  uses `/var/tmp`.
-- `CLAUDE_CONFIG_DIR` set to an empty directory, with no token: "Not logged in ·
-  Please run /login", exit status 1, no cost. The operator's login is not used.
-- A token the API refuses: `api_error_status: 401`, "Failed to authenticate. API
-  Error: 401 Invalid bearer token".
-- A variable that the `CLAUDE_ENV_FILE` unsets is absent from a Bash command's
-  environment, and present without the file. A command sees four processes in
-  `/proc`, none of them the CLI. Tried with a stand-in variable on the operator's
-  login.
-- Bash commands run with the CLI's config directory denied; `ls` shows it empty.
+- Compound Bash commands were refused without `--allowedTools Bash`, so the row passes it.
+- A denied path: the Read tool and a plain `cat` are refused by rule; `sh -c cat` and Node's `readFileSync` get "No such file or
+  directory", because the sandbox hides it, and `ls` shows a hidden directory empty.
+- With an empty `CLAUDE_CONFIG_DIR` and no token the CLI is not logged in: it does not use the operator's login.
 - `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, the CLI's own switch for keeping its login
-  from its commands, broke its sandbox here (`bwrap: Can't create file at
+  from its commands, broke its sandbox (`bwrap: Can't create file at
   /run/docker.sock`, bubblewrap 0.4.0), so it is not used.
-- An Attempt on an Account, signed in with the token the credentials service
-  holds: a `development` step that returned a report for each criterion (13 s on
-  the standard model), one that ended `blocked` naming the criterion it could not
-  meet, and the `synthesis` of a `brainstorm` as a text step.
-- A login over its weekly limit: the CLI reaches the API, which answers 429,
-  "You've hit your weekly limit · resets 2am (Asia/Ho_Chi_Minh)". The Attempt ended
-  `unavailable: quota`, and the next step passed that Worker over until the reset
-  time its `rate_limit_event` gave.
-
-Programs and the git directory, Claude Code 2.1.354, 2026-12-24, the sandbox on, throwaway repositories, an empty `HOME`, no login. A
-stand-in for the API on a loopback port asked for one Bash command, so tool hooks were reached too:
-
-- With `disableAllHooks: true` in the file of `--settings` no hook of the project settings ran, also where those say `false`:
+- With `disableAllHooks: true` in the settings of the run no hook of the project settings ran, also where those say `false`:
   tried with `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolBatch`, `Stop` and `SessionEnd`. With an empty
-  `apiKeyHelper` and an empty `BASH_ENV` in the same file, those of the project settings did not run either.
+  `apiKeyHelper` and an empty `BASH_ENV` there, those of the project settings did not run either.
 - `enabled: false`, `excludedCommands` and `allowWrite` in the project settings had no effect on the sandbox. A shell
   command in the text of a skill ran in the sandbox. A command could not write `.claude/settings.json`.
 - `--restricted`, and other `--setting-sources`, leave out `CLAUDE.md`, the skills and the agents of the repository with its hooks, so
   the row uses neither.
-- `denyWrite` is not used for the git directory on Linux: with the whole directory denied `git add` failed, also with `objects` in
+- `denyWrite` is not used for the git directory on Linux: with it `git add` failed, also with `objects` in
   `allowWrite`, and with a `commondir` denied that is not there git failed in the worktree.
-- A turn of the row as it is, with and without `allowLocalSockets`: no program of the project settings ran; `commondir`, `packed-refs`,
-  `config`, `config.worktree`, a ref, a hook and a worktree could not be written; `git add` and `git commit` worked, the commit with a line on standard error about
-  `packed-refs.lock`; and the change was captured.
-- Not tried: a project setting that names a program and is not in the list above.
-
-What a Worker starts with, Claude Code 2.1.353, `--model sonnet`, the sandbox off, a
-`development` Task that asked the Worker to list the skills, instruction files and
-tools it was given at its start, on a scratch Host, 2026-12-20:
-
-- It had the Skill tool and was offered the repository's skills of that day (`test`, `verify`, `lean`,
-  `dsh-doc`, through `.claude/skills/<name>`) and sixteen skills built into the command line,
-  and none of the operator's plugins or personal skills: `--setting-sources project`
-  and the Account's own directory keep those out.
-- This run named the tools a Worker may not use, in place of those it may: `CronCreate`, `CronDelete`,
-  `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide`, `PushNotification`,
-  `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. None of the first eight was offered. It had `Agent`,
-  `Bash`, `Edit`, `ListAgents`, `Read`, `ReportFindings`, `ScheduleWakeup`, `Skill`,
-  `StructuredOutput`, `ToolSearch`, `Workflow` and `Write`, and, loaded on demand,
-  `EnterWorktree`, `ExitWorktree`, `NotebookEdit`, `SendMessage` and `TaskStop`.
-- Its instruction files are `CLAUDE.md` and `AGENTS.md` of its worktree.
-- Not tried: the same listing of skills and instruction files with the sandbox on, or by a Worker of another model.
-
-The tool list of the [Confinement](#confinement) table, Claude Code 2.1.354, 2026-12-24:
-
-- Three whole Attempts through the adapter, the sandbox on, `--model sonnet`, succeeded. Each was offered `Task`, `Bash`,
-  `Edit`, `Read`, `Skill`, `Write` and the `StructuredOutput` that the CLI adds. One loaded a repository skill and worked by it;
-  one started two subagents at once and got both answers; in one `git push`, `curl` to the network and a `Write` outside the
-  worktree were refused. The Claude Code test of `real-cli.test.ts` passed too, with the sandbox on and `haiku`.
-- **The list binds a subagent too.** In a direct call, the sandbox off, a subagent listed `Agent`, `Bash`, `Edit`, `Read`,
-  `Skill` and `Write`, and had no `WebFetch`, `WebSearch`, `CronCreate`, `Workflow` or `SendMessage`. With the twelve names
-  above forbidden in place of the list, the subagent of the same call also had `ListAgents`, `ReportFindings`, `ToolSearch`,
-  `SendMessage`, `EnterWorktree`, `ExitWorktree`, `NotebookEdit` and `TaskStop`, and used `SendMessage`.
-- In direct calls, the fixed context of a turn was about 13,100 tokens, against about 19,300 with the tools forbidden by name.
-- Not tried: a subagent's own listing of its tools with the sandbox on.
+- `git commit` works, with a line on standard error about `packed-refs.lock`.
+- The list of tools in [Confinement](#confinement) binds a subagent too: seen with the sandbox off. Not tried with the sandbox
+  on: what a subagent lists as its tools, and what a Worker lists as its skills and instruction files; nor that
+  listing by a Worker of another model.
 
 ### Known limits
 
-- A process that clears its environment is invisible to the Attempt mark; it ends with
-  the [process namespace](#the-process-namespace) it is in. Settlement on Linux
-  requires `/proc`; without it the answer is false. A process that hides its
-  environment from its own user is not seen. The mark is cleanup identity, not
-  containment against a hostile process.
-
+- The Attempt mark is no containment, and [some processes are not found by it](../work/README.md#slots-ownership-and-restart).
 - Only what a Worker changed is pinned in the repository, not the Work's base commit. When no
   branch holds that commit, because its branch was rewritten while the Work waits or because a repair or a review
   fetched it, git may remove it; no test covers it.
@@ -990,8 +874,7 @@ The tool list of the [Confinement](#confinement) table, Claude Code 2.1.354, 202
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
   directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
   also where `commandHome` gives its commands another.
-- A Codex Worker has a web tool and a Claude Code Worker has none; whether a Worker
-  may search the web is decided with the `research` Workflow.
+- A Codex Worker is offered a web tool and image generation; a Claude Code Worker has neither.
 - With the sandbox on, the network is off unless `allowedDomains` names a domain, so
   a Worker installs packages from a registry named there or from a store it may write
   ([how](#work-on-this-repository-in-the-sandbox)).
@@ -1053,30 +936,27 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
         models: { economy: gpt-5-mini }
 ```
 
+`timeoutMinutes`, `commandHome` and `maxConcurrentAttempts` are those of [the `claude-code` row](#the-row). The others:
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `command` | `codex` | The CLI. |
-| `timeoutMinutes` | `60` | The backstop for one Attempt, told in the prompt as for Claude Code. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: [a directory of your own](#the-root). |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: a permission profile, which extends `:workspace` and denies the Host homes, [every login](#the-logins-that-are-hidden), `denyRead`, `/tmp` and, but [on macOS](#the-sandbox-on-macos), the [directories of the machine's sockets](#sockets-in-the-sandbox), naming only the outermost of them. **It needs `allowLocalSockets: true`, but on macOS**: without it the row is refused and the field named. |
 | `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and [every login](#the-logins-that-are-hidden). Needs the sandbox: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
 | `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. It must then be `true`, but on macOS, where it [is refused](#the-sandbox-on-macos). |
-| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
-| `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
 
-An unknown or wrong field is refused with its name. An Account:
+An unknown or wrong field is refused with its name. Of an Account, `capabilities`, `standby` and `quotaCeilingPercent` are those of
+[Claude Code](#accounts). The others:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `ref` | required | `codex/<number>`; listed twice is refused. |
 | `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it. |
 | `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
-| `capabilities` | `[develop.implement]` | The steps the Account may take. |
-| `standby` | none | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
-| `quotaCeilingPercent` | the `work` row's value | The Account's own [quota ceiling](../work/README.md#routing), in percent used, 1 to 100. A number outside that is refused with the Account named. |
-| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CODEX_HOME`); a quota read can run beside them when the Account is not full. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
+| `maxConcurrentAttempts` | the row's value (`1` when unset) | As for Claude Code, with `CODEX_HOME` as the shared directory. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
 Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
 no `auth.json` fails the Attempt as `signed-out` before the CLI is started. System
@@ -1113,78 +993,32 @@ name.
 
 ### Seen with the real CLI
 
-`codex-cli 0.171.0`, 2026-12-19:
+`codex-cli 0.171.0`, 2026-12-19 to 2026-12-24:
 
-- The criterion report schema, including `$schema` and `minLength`, was accepted
-  and the Worker returned a report by criterion. The schemas now omit `$schema`
-  for compatibility with Claude Code; that repair awaits a real-CLI run.
-- The prompt is read from stdin with `-`; a prompt argument with stdin left open makes
-  the CLI wait for stdin.
-- `-s` takes `read-only`, `workspace-write` or `danger-full-access`.
-- `--json` prints one object per line. A successful run was `thread.started`,
-  `turn.started`, `item.completed` (an `agent_message` whose `text` is the final
-  JSON), and `turn.completed` with `usage` (`input_tokens`, `cached_input_tokens`,
-  `cache_write_input_tokens`, `output_tokens`, `reasoning_output_tokens`).
-  `input_tokens` already includes `cached_input_tokens`. No cost is reported. The `-o`
-  file held `{"status":"done","reason":"ok"}`, the last message, shaped by
-  `--output-schema`.
-- A failed turn printed `{"type":"turn.failed","error":{"message":"..."}}`; an
-  `{"type":"error","message":"..."}` line can appear for something the stream recovers
-  from (a reconnect). An error carries nothing but its message.
 - With `CODEX_HOME` under `/tmp` the CLI warns on stderr; that is not a failure.
-- `codex app-server` speaks line-delimited JSON on stdin and stdout with `CODEX_HOME`
-  naming the login; no turn is run. After `initialize` (`clientInfo`) and the
-  `initialized` notification, `{"id":1,"method":"account/rateLimits/read"}` answered
-  `{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797697780},"secondary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":1797916823},...},...}}`
-  within 2 s (`codex-cli 0.171.0`, 2026-12-19). Notifications can come in between; the
-  process does not exit by itself; a failed request answers `{"id":1,"error":{"code":...,"message":"..."}}`.
-- Two Accounts asked the same answered `"rateLimitResetCredits":{"availableCount":0,"credits":[]}`
-  beside `rateLimits` (`codex-cli 0.171.0`, 2026-12-24). No answer with a credit in it has
-  been seen: how a filled one is read is known only from the schema that
+- No answer with a free limit reset in it has been seen: how a filled one is read is known only from the schema that
   `codex app-server generate-json-schema` of that version writes.
-- One Work through a Host that listed only a Codex Account, at the `economy` tier:
-  the Worker wrote a function and its test in 39 s (102,923 input and 1,017 output
-  tokens), the Check passed on the exact commit and the branch was created.
-  `auth.json` was unchanged afterwards.
 - The CLI keeps state of its own beside `auth.json`, also with `--ephemeral`: SQLite
-  files, a model cache and a few directories, 3 MB after that one run. Nothing of it
+  files, a model cache and a few directories. Nothing of it
   is read by System, and nothing but `auth.json` is needed to move an Account.
+- With the sandbox off a Worker was offered the repository's skills, those built into the command line, one personal skill
+  ([known limit](#known-limits)), the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
+  installs plugins. Its instruction file is `AGENTS.md`. Not tried: the same with the sandbox on, or a Worker of another model.
 
-The sandbox alone, `codex sandbox` of `codex-cli 0.171.0` with an empty `CODEX_HOME`, no login and the permission
-profile of the row, bubblewrap messages as printed, 2026-12-23:
+The sandbox alone, through `codex sandbox` with no login and the permission profile of the row, bubblewrap messages as printed:
 
-- A denied directory inside a denied one starts no command: `bwrap: Can't mkdir parents for <path>: Read-only file
-  system`, or `Can't mkdir <path>` directly inside, also in `/tmp` beside `:slash_tmp`. So does a denied symlink: `Can't mount tmpfs on <path>`. A denied path
+- No command starts with a denied directory inside a denied one (`bwrap: Can't mkdir parents for <path>: Read-only file
+  system`, or `Can't mkdir <path>` directly inside), with a denied symlink (`Can't mount tmpfs on <path>`), or with a denied
+  directory that holds the CLI's program (`bwrap: execvp <program>: Permission denied`), also with the program named `read`. A denied path
   that does not exist when the command starts is no obstacle.
-- A denied directory in `/var/tmp` that goes while a command starts: `bwrap: Can't mkdir <path>: Read-only file system`, and
-  that command does not start. Seen in three runs of three beside a program that kept 200 socket directories there and replaced
-  one every 50 ms. That the CLI looks again for each command is read in the source of the installed version (`bwrap.rs`,
+- A denied directory that goes while a command starts: `bwrap: Can't mkdir <path>: Read-only file system`, and
+  that command does not start. That the CLI looks again for each command is read in its source (`bwrap.rs`,
   `append_unreadable_root_args`), not tried in a turn of `codex exec`.
-- With the arguments the row builds for a login inside the Host home, a command starts, reads neither
-  `.credentials.yaml` of that home nor `auth.json` of the login, cannot list `/tmp` or write the home, and writes its working
-  directory.
-- A denied file is there without its content, "Permission denied", and so is a denied socket: `connect` is refused.
-- A denied directory that holds the CLI's program: `bwrap: execvp <program>: Permission denied`, and no command starts, also
-  with the program or its directory named `read`.
+- A denied file or socket is there and refused: "Permission denied".
 - A denied file in a directory inside a writable one: `mv` of that directory works, and the next command reads the file under
   the new name.
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
-
-`real-cli.test.ts` runs the sandbox inside the namespace of an Attempt. It asks that `commondir`, `packed-refs`, `config.worktree`, a ref and a worktree cannot be made in the [git directory](#the-git-directory-of-the-repository) where `allowWrite` holds the repository. It repeats the third and the first half of the last, and a `denyRead` of each kind of entry, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
-those of the machine's other programs, so the limit in the second cannot decide its result.
-
-What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
-the same Task on a scratch Host, 2026-12-20:
-
-- `codex exec` is passed `--disable apps --disable plugins`. It was offered the
-  repository's skills of that day, `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
-  one personal skill from `.agents/skills` of the home directory (`HOME` stays the
-  operator's), the web tool and image generation.
-- It is offered no app connector of the login, no skill of a plugin and no tool that
-  installs plugins.
-- Its instruction file is `AGENTS.md`.
-- Not tried: the same with the sandbox on, or a Worker of another model.
 
 Neither adapter's Worker is offered a skill of a plugin that
 [`.agents/README.md`](../../.agents/README.md) names; those reach a session of the
@@ -1204,20 +1038,9 @@ SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the r
 
 ## Settlement after a restart
 
-Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
-its children. Quota reads carry no Attempt mark. The ports implement
-`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
-user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
-one-second grace, and confirm only when a fresh scan finds none. However long a
-scan takes, a process that outlives its KILL is reported as remaining only by a
-scan that started at least a second after the first KILL: about two seconds and
-four scans in all, and five scans more when new marked processes keep appearing. Only
-processes whose environment this user can read are looked at: a process that
-hides its environment from its own user is not seen and never keeps an Attempt
-unconfirmed. Where the processes cannot be listed at all, the answer is false and
-the controller retains ownership and retries.
+How the processes an Attempt left are ended is in [`work`](../work/README.md#slots-ownership-and-restart). Both Runtimes implement its `settle(attempt, ended)`.
 
-Once no process is left, `settleIn` (`src/index.ts`, for both Runtimes) deals with the files
+Once no process is left, `settleIn` (`src/index.ts`) deals with the files
 of the Attempt, by the name the Runtime gives its directory, `<root>/<attempt>`; it never
 looks through the root:
 
@@ -1265,7 +1088,3 @@ else here makes the answer false. A change that could not be kept is a `reason`,
 Files that could not be removed are named in the Host's standard error, and nothing looks for them again.
 So are those under an earlier `root`, when the row's `root` was changed while the Host was down:
 their Attempt reads as one whose directory was gone.
-
-The Codex Worker's `login` is the resolved login directory. Claude Code uses the
-credential name for a configured Account and `claude-code/operator` for the
-operator's own login; aliases of one login therefore share one limit ([Accounts](#accounts)).

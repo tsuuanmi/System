@@ -356,6 +356,7 @@ The Host opens no pull request, commits nothing and never merges it: read it for
    or `<directories>/cases/<id>.yml`, such as beside the package whose commands it runs
    ([format](../../packages/verification/README.md#engineering-workers)). Review its two commands as code that runs
    as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself.
+   Write `faultsRepeatable: true` when `faults` may run again after a stop of the Host cut it off at any point.
 2. **Submit** with `system work submit --workflow engineering --repository <workspace> --ref <commit> --task judge.yml`,
    naming the commit the system runs:
 
@@ -372,15 +373,14 @@ The Host opens no pull request, commits nothing and never merges it: read it for
    the case does not hold. For a limit `not measured`, the table gives the reason; the outputs of `measure` and `faults`
    hold the end of what each command printed. The report's proposals are for you to turn into Tasks.
 
-A Work whose Host stops during a program step fails, because no second Worker offers that step: submit it again with
-another `--key`. The same holds for a [citation step](../../packages/verification/README.md#citation-workers), unless it is
-of a pool that goes on without it.
+A program step that a stop of the Host cut off runs again once, but `faults` only where the case says `faultsRepeatable: true`:
+otherwise the Work fails with a reason that says so. Look at what `faults` left, then submit the Task again with another `--key`.
 
 ## Reopen and decide
 
 | What the record says | What to do |
 |---|---|
-| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers the step, as for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system) of an Engineering Work, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
+| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker, the same one for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system), or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers any other step, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
 | Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 

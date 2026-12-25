@@ -7,17 +7,9 @@ run it, and `sandbox: true` on the row turns the containment on.
 
 ## Built on
 
-Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment (on macOS its own `sandbox-exec`), `timeout` of coreutils for the limit
-(on macOS, which has none, [a `perl` script](#the-limit-on-macos)), the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
-A Check on another machine is reached through the installed OpenSSH client, and its commit travels as a git bundle.
-Citation fetching reuses `undici` with a pinned lookup, and Node's `net.BlockList` for address ranges.
-Page text uses MIT [html-to-text](https://github.com/html-to-text/node-html-to-text), version 10.0.1,
+What it is built on is in the [package layout](../README.md#built-on). Page text uses MIT
+[html-to-text](https://github.com/html-to-text/node-html-to-text), version 10.0.1,
 with inline formatting so headings, links and lists do not change the words or punctuation.
-Against a few lines stripping script/style and tags with regular expressions, the library decoded
-`&amp;`, `&copy;`, `&#x2014;` and `&#169;`, and handled `>` inside an attribute; the small prototype
-left entities and part of the attribute in the text. The maintained parser is worth its
-dependencies for these cases. `tests/citations.test.ts` serves those HTML cases;
-no implementation was copied. The package has no install script.
 
 ## What is here
 
@@ -50,68 +42,54 @@ usage, model or quota. Instructions do not select their behaviour. `note` and `g
 text of `inputs`, and return it unchanged followed by their result block. `gate` reads no other text;
 the others `note` reads are texts of the same Work with their own result blocks.
 
-- `citations.note` always succeeds after a completed check, even with a `fail` Verdict. `research`
-  runs it after each lane's `report`, so its synthesis reads each lane's report and check together,
-  and as its last step, on the text `citations.quote` wrote: a page that answers differently than it
-  did for the checks of the reports is told to the reader and does not fail the Work. That step also
-  reads the checked reports. When they list as found, at the same address, every passage that is now
+- `citations.note` always succeeds after a completed check, even with a `fail` Verdict. When the other texts it
+  reads list as found, at the same address, every passage that is now
   not found or not opened, the block says so in one line.
 - `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
-  its address in one line. `attest` ends with it: there an absent quotation is the answer, and ends the Work.
-  Aborting either Worker cancels its Attempt and stops fetches.
+  its address in one line. Aborting either Worker cancels its Attempt and stops fetches.
   After the Host was killed during a citation step, the next one records that Attempt [lost](#settlement-after-a-restart).
-  Each of the three capabilities has this one Worker, which is not asked again for a step it was stopped in, so the step then fails:
-  an `attest` Work ends failed, and a `research` one too, unless the step is of a lane its pool [can go on without](../work/README.md#workflows).
+  A step that a kill or a stop of the Host cut off [runs again once](../work/README.md#slots-ownership-and-restart) on the same Worker.
+  A second such stop fails the step: an `attest` Work ends failed, and a `research` one too, unless the step is of a lane its pool
+  [can go on without](../work/README.md#lanes).
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
   text to complete, the others carry a citation result block. The result quotes only passages those
-  blocks list as found. In the first text, a quotation line that
-  holds a label (a label line) is replaced by quotations of the labelled passages: every label on it
-  counts, and what stands beside them is dropped. Apart from what is left out, as below, every line
-  that is no quotation is returned as written. The `Source:` line of a quotation goes with it.
-  An empty quotation line (`>` and nothing else) in a quotation with other lines is dropped, and
-  label lines with nothing between them but such lines form one group. A group's labels are taken in
-  order: passages next to each other with the same address form one quotation (each passage as its
-  checked text wrote it, one empty quotation line between passages, an empty line and one `Source:`
-  line with the address), and a passage with another address starts a new quotation. Label lines with
-  other text between them are separate groups. Only the block the check appended, the last one in a
-  checked text, lists labels; a block inside the report gives none, and the checked text is what
-  stands before that block. The passage and address are read from the checked text by the label's
-  number, not from the block. A label whose name no checked text has is read as the label of the one
-  checked text whose name is the same before its last dot (`x.citations` for `x.report`), or is the
-  label's name followed by a dot and a last part (`x` for `x.report`), if exactly one is; no other
+  blocks list as found.
+
+  In the first text, a quotation line that holds a label (a label line) is replaced by quotations of the
+  labelled passages, in the order of the labels, each as its checked text wrote it. Label lines with nothing but empty quotation
+  lines between them form one group; in a group, passages next to each other with the same address share one `Source:` line. Every label on the line
+  counts, and what stands beside them is dropped, as are empty quotation lines among them and the quotation's own `Source:` line.
+  Every line that is no quotation is returned as written, apart from what is left out, as below.
+  Only the last block of a checked text, the one the check appended, lists labels; passage and address are read from
+  the text before it. A label whose name no checked text has is read as the label of the one checked text whose name is the same before its last dot (`x.citations` for
+  `x.report`), or is the label's name followed by a dot and a last part (`x` for `x.report`), if exactly one is; no other
   likeness counts.
 
-  Only in this first text, two more lines count as quotation lines. One opens in a list item
-  (`- > words`): it is a quotation, unless it holds no label and the next line that is not blank is
-  a label line; then it is a statement (`- > 50% more was sold.`) and stays. The other has no `>` and
-  continues the paragraph of a quotation line directly above it. Such lines count only when a
-  `Source:` line ends them, directly or after one blank line, with no label, quotation line, other
-  blank line, list item, heading or other line that is never part of a statement (below) between.
-  Otherwise they are prose and stay, as does a line directly under a label line.
+  Only in this first text, two more lines count as quotation lines: one that opens in a list item (`- > words`), unless it
+  holds no label and the next line that is not blank is a label line (`- > 50% more was sold.`), and one without `>` that
+  continues the paragraph of a quotation line without a label. Lines of the second kind count only when a `Source:` line ends
+  them, directly or after one blank line. Where a line that holds a label, a list item, a heading or another line that is
+  never part of a statement (below), or another blank line stands before that `Source:` line, they do not count. Other lines without `>` are prose and stay.
 
-  Quotation lines without a label are the text's own quotation. Its passages are read as
-  the check reads them. One with the words, normalised as for matching, and the address of a found
-  passage counts as that passage and is written as its report wrote it. Any other counts as a wrong
-  label.
+  Quotation lines without a label are the text's own quotation. One with the words, normalised as for matching, and the
+  address of a found passage counts as that passage and is written as its report wrote it. Any other counts as a wrong label.
 
   A label that is not listed as found is left out. Quotations that only blank lines part count
   together: with one found passage among them, the others just disappear. With none, the statement
   directly above gives way to one line, which says that a statement was left out and names the
-  labels. The statement is all the neighbouring lines there that are not blank, list items included,
-  as one label line may bear a whole list; the line takes the form of the first of them. A heading, a
+  labels; for a quotation of the text's own it says that no citation check found it, and repeats none of its words.
+  The statement is all the neighbouring lines there that are not blank, list items included,
+  as one label line may bear a whole list; the line that replaces it takes the form of the first of them. Empty quotation
+  lines between the statement and the labels do not part them. A heading, a
   table row, a quotation, a `Source:` line, a code fence and a rule or heading's underline are never
   part of it, and a statement whose last line ends in a colon stays. Where no statement is left to
-  give way, as at the start of the text, the line says that a passage was left out and stands in place
-  of the labels. Empty quotation lines between the statement and the labels do not part them. A blank
-  line is added between a "Left out" line and text directly below it that is no list item, so the two
-  do not render as one paragraph. For a quotation of the text's own the line says that no citation
-  check found it, and repeats none of its words.
+  give way, the line says that a passage was left out and stands in place of the labels. A blank
+  line parts a "Left out" line from text directly below it that is no list item.
 
   A text that keeps no passage fails the step when the given blocks list any passage as found, naming
-  how many and the wrong labels: it rests on nothing the checks found, as a synthesis that only
-  announced its work did on a live Host (2 of 14). With no passage found, such a text succeeds.
-  `research` runs it after `synthesis`, reading `synthesis` and every `reports-<n>.citations`, so the
-  last step looks up only passages that a check of the Work found.
+  how many and the wrong labels: it rests on nothing the checks found. With no passage found, such a text succeeds.
+
+Which steps run them, and on which texts: [`work`](../work/README.md#investigate-and-research).
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
 space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
@@ -133,9 +111,7 @@ Source: https://example.org/page
 Each run makes one GET per distinct address, including failed opens, with no retry or cache between
 runs. It reads at most 40 quotations and 20 addresses; further sourced quotations are not opened.
 The download of a page, including its redirects, has 20 seconds and an 8 MiB body limit; one that
-takes longer is not opened, with reason `timed out`. The page-text parser uses the same 8 MiB input
-limit. This admits the 6.0 MB changelog pages cited by research reports with room for growth, while
-bounding fetch and parsing cost; larger pages are refused rather than increasing that cost further.
+is larger is not opened, and one that takes longer has reason `timed out`. The page-text parser uses the same 8 MiB input limit.
 
 A PDF (`application/pdf`) is turned into text by `pdftotext` of Poppler, when the Host finds it on its `PATH`. A PDF of the
 web is untrusted input, so the program runs under bubblewrap: it has the PDF on its standard input, the system directories
@@ -146,8 +122,7 @@ with reason `no PDF reader`; one that gives no text,
 fails or passes a limit has reason `unreadable PDF`, a scan or one with a password included. The text can lack words that
 the page shows, in a table or a formula for example, so it can prove a passage found, never absent: a quotation with a
 passage that is not in it counts as not opened, with reason `words not in the text of the PDF`, and its other passages
-keep their `found` lines. In a trial of 2026-12-24 with 27 PDFs that earlier research had cited, 93 of 105 passages were
-found, and an invented one in none.
+keep their `found` lines.
 
 HTML of more than 65,536 characters is turned into text in a thread of its own, so the Host goes on
 with its other work meanwhile. The thread has 20 seconds of its own, however long the download took,
@@ -158,13 +133,11 @@ reason `page too complex`: one nested tens of thousands of levels deep, or some 
 short. The parser's time is quadratic in the nesting. No number of levels is fixed, because `<li>` and
 `<p>` without end tags can nest in the parser on an ordinary long page.
 
-Measured on Node 24, a changelog page of 8 MiB fits into 256 MiB of heap; `x<br>` repeated to 8 MiB, among
-the hungriest pages tried, needs more than 768 and fits into 1,024. A lower limit is not a safer one:
+A page of 8 MiB on Node 24, among the hungriest tried, needs more than 768 MiB of heap and fits into 1,024. A lower limit is not a safer one:
 V8 can end the whole process when a thread runs out, as it did in 1 of 5 runs of that page with 512 MiB.
 A V8 heap flag on the Host's command, such as `--max-old-space-size`, replaces the limit of the thread.
-The search for the nearest words of absent passages runs in the Host's process and holds it for some seconds on the worst
-pages: with 8 MiB of short words and 40 absent passages the longest stall was about 8 s on a loaded machine, against about
-4 s without the search.
+The search for the nearest words of absent passages runs in the Host's process and can hold it for some seconds on the worst
+pages, about 8 s with 8 MiB of short words and 40 absent passages on a loaded machine.
 
 Each opened page's text and body are normalised once
 per run and compared with all its quotations at once; the run's page map retains only the passages it does not hold. Only HTTP(S), and text,
@@ -234,10 +207,7 @@ unfound when a jumbled copy of them comes first.
 Spaces and dashes part words; `"` is written as `'`, and control and format characters are taken out. When the line cuts
 the passage and its words from the cut on are not those of the page at that place, marks and case aside, the note in
 parentheses says so, whatever differs before the cut. An uncut passage gets no note. No nearest words does not prove a
-quotation invented, and the Verdict is the same either way. Version 5
-adds these labels and the per-passage lines. Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
-MathML annotations from page text, raises the shared fetch/parser limit to 8 MiB, and
-prepares each page once per run.
+quotation invented, and the Verdict is the same either way.
 
 Only applicable detail lines appear. This block is the Verdict record; `work.show` has no new field.
 
@@ -262,11 +232,18 @@ limits:
     max: 10                     # a number under max or under min, one of the two
 measure: node measure.mjs       # one command
 faults: node faults.mjs         # one command
+faultsRepeatable: true          # optional: faults may run again after a stop of the Host
 ```
 
 A case that is missing, is no YAML, has an unknown or missing field, repeats a limit ID or gives a limit neither or
 both of `max` and `min` fails the Attempt before any command runs, with a reason that names the file and the field. So
 does a Task whose `since` and `until` are not ISO times with a zone, in that order.
+
+A step that a kill or a stop of the Host cut off [runs again once](../work/README.md#slots-ownership-and-restart). `measure`
+only reads and `verdict` only compares, so both always do. `faults` may have been cut off with a fault in place, and nothing
+here can see that. It runs again only where the case says `faultsRepeatable: true`: a second run is safe wherever the first
+one ended. Without that its second Attempt fails before the command runs, with a reason that says so, also when the first was
+cut off before its command began. A release that does not know the field refuses a case that has it.
 
 `measure` and `faults` run their command with `/bin/sh -c` in a checkout of the pinned commit, in a
 [process namespace](../runtime/README.md#the-process-namespace) of its own. A trial namespace is made first: when that
@@ -550,17 +527,11 @@ limit there can be more Checks there than `checks`. It writes only in its own ch
   - `LANG`, which is that of a command over SSH there, and the git settings of the user and the machine there.
 - **Workers.** Only Checks run on another machine.
 
-The tests use a stand-in for `ssh` that runs the real program in another home of the same machine; the option list was read
-by the parser of OpenSSH 8.2.
-
-A trial over a real SSH connection between two Linux machines ran 29 whole Checks of this repository there:
-
-- 28 passed there, in 152 to 184 s. One ended there with exit status 1, ran again on the Host's machine and passed. What
-  failed there is not known: that trial kept no output.
-- Cuts of the connection of 30 s and 60 s were ridden out. A cut of 200 s gave the Check back after 120 s.
-- A stop left nothing there.
-
-Those Checks ran with the sandbox off. Not verified: a contained Check over a real SSH connection, and a repository of hundreds of MiB.
+The tests use a stand-in for `ssh` that runs the real program in another home of the same machine. Over a real
+SSH connection between two Linux machines, 28 of 29 whole Checks of this repository, run with the sandbox off, passed there, and the other
+passed when it ran again on the Host's machine (why it failed there is not known: that trial kept no output); cuts of 30 s and 60 s were ridden out, one of 200 s gave the Check back after 120 s,
+and a stop left nothing there.
+Not verified: a contained Check over a real SSH connection, and a repository of hundreds of MiB.
 
 ## What the containment enforces
 
@@ -729,38 +700,19 @@ their own, and `python3` for a socket whose name is not UTF-8. They connect to `
 
 ## Verified
 
-On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4, git 2.55, Node 24.22.3:
-
-- The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, backstop, output
-  tail, abort and cleanup, a settlement that is not done, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts, Worker registration and a step that ran when the Host was killed.
-  Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
-  end of a command's processes.
-- This repository's own Check under the containment, through `checkRunner`, with the config
-  [above](#what-a-repositorys-check-needs-from-the-operator) and an empty home (everything downloaded): exit 0 in 328 s, 362
-  tests passed and one skipped, the real CLI's, which runs only when asked for. The machine was busy (a load of 300 on 256
-  processors). Another run there exceeded the time limits of four tests, as runs without the containment did.
-- With `network: true` a contained command resolved `registry.npmjs.org` and got status 200 from it; with `network: false`
-  neither. The container daemon answered a version request with the sandbox off, and could not be reached with it on.
-- Bubblewrap inside bubblewrap works here: the tests that start `bwrap` themselves passed in that Check.
+On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4, git 2.55, Node 24.22.3: the suite, a citation
+step that ran when the Host was killed included, and this repository's own Check under the containment, with the config
+[above](#what-a-repositorys-check-needs-from-the-operator) and an empty home. The tests that start `bwrap` themselves passed in
+it, so bubblewrap inside bubblewrap works there.
 
 Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a Check that uses a display server or Docker.
 The macOS script was run on Linux with `dash` and `bash --posix` 5.0 as the shell, and by its tests on GitHub's macOS 15 and 26.
 
 ## Settlement after a restart
 
-Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
-its children. Of a citation step that is only the program that reads a PDF: the fetches and the thread for a long page are
-part of the Host's process and end with it, and the step leaves no file. Quota reads carry no Attempt mark. The ports implement
-`settle(attempt, repository?)` using the shared helper in `work/src/processes.ts`: scan this
-user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
-one-second grace, and confirm only when a fresh scan finds none. However long a
-scan takes, a process that outlives its KILL is reported as remaining only by a
-scan that started at least a second after the first KILL: about two seconds and
-four scans in all, and five scans more when new marked processes keep appearing. Only
-processes whose environment this user can read are looked at: a process that
-hides its environment from its own user is not seen and never keeps an Attempt
-unconfirmed. Where the processes cannot be listed at all, the answer is false and
-the controller retains ownership and retries.
+How the processes an Attempt left are ended is in [`work`](../work/README.md#slots-ownership-and-restart). Of a citation step only the
+program that reads a PDF carries the Attempt's mark: the fetches and the thread for a long page are
+part of the Host's process and end with it, and the step leaves no file.
 
 Once the processes of an Attempt of a Check or a case are confirmed gone, its `settle` also removes the checkout, its
 registration in the repository, and the scratch directory, which is named by the Attempt, so that no other Attempt's is
@@ -789,13 +741,10 @@ have, the SHA-256 of the Attempt ID stands for the ID: `printf %s <ID> | sha256s
 
 ### Known limits
 
-A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
+What the mark does not find is in [`work`](../work/README.md#slots-ownership-and-restart).
 Only the scratch directory itself is held open during its removal: a directory in it is reached by name, so one that a live
 process replaces by a link at the moment it is emptied can still be followed.
 Git goes by the name of the checkout, which the removal looks at for the last time just before git starts: where a live
 process puts a link there after that look and before git is done, git can delete a checkout it finds behind the link.
 A scratch directory is looked for under the system temp directory of the settling Host: one left by a Host with another
-`TMPDIR` stays. Settlement on Linux requires `/proc`; without it the answer is false.
-[macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that
-hides its environment from its own user is not seen. This mark is cleanup
-identity, not containment against a hostile process.
+`TMPDIR` stays. [macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has limits of its own.
