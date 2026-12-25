@@ -1,6 +1,7 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -9,7 +10,7 @@ import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { loginNames, loginPaths } from '../src/index.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, changeSchema, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, LEFT_TO_CHECK, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -77,15 +78,17 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual(readdirSync(root), [], 'nothing is left behind')
 
   const { argv, cwd, env, prompt, auth } = seen()
-  for (const part of ['Report of an earlier Work.', 'Line 3 is wrong.']) assert.ok(prompt.includes(part), 'a Worker that keeps no session is given the whole record')
+  for (const part of ['Report of an earlier Work.', 'Line 3 is wrong.']) assert.ok(prompt.includes(part), 'a Worker without the earlier session is given the whole record')
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
   assert.match(prompt, /^This Attempt is stopped at \d{4}-\d\d-\d\d \d\d:\d\d UTC, 45 minutes after it started, /m, 'the Worker is told when the time limit of the row stops it')
-  assert.ok(!prompt.includes('c0ffee'), 'the CLI keeps no session, so the Worker is told of none')
+  assert.match(prompt, LEFT_TO_CHECK)
+  assert.ok(!prompt.includes('c0ffee'), 'this Account keeps no such session, so the Worker is told of none')
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   assert.deepEqual([overrides(argv), env.TMPDIR], [[], undefined], 'the options of the sandbox do nothing while it is off')
-  for (const name of ['--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config']) assert.ok(argv.includes(name), name)
+  assert.ok(!argv.includes('--ephemeral'), 'the CLI keeps the session')
+  for (const name of ['--json', '--skip-git-repo-check', '--ignore-user-config']) assert.ok(argv.includes(name), name)
   // No app connector and no plugin of the login.
   assert.deepEqual(argv.flatMap((arg: string, at: number) => (arg === '--disable' ? [argv[at + 1]] : [])), ['apps', 'plugins'])
   for (const file of [flag('--output-schema'), flag('-o')]) assert.ok(!file.startsWith(`${cwd}/`), `${file} is outside the worktree`)
@@ -134,6 +137,7 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const blocked = await run({ mode: 'blocked', criteria })
   assert.deepEqual(seen().schema, changeSchema(), 'a request that names no criteria')
   assert.deepEqual(blocked.report, { status: 'blocked', reason: 'the schema is missing', criteria })
+  assert.deepEqual([blocked.model, seen().argv[seen().argv.indexOf('-m') + 1]], ['mid', 'mid'], 'without a tier, the standard model of the Account')
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
 
   for (const [result, file, content] of [
@@ -145,6 +149,9 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
     assert.ok(result.change, 'a final result keeps the change')
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
   }
+  const left = [{ id: 'finish-edit', status: 'check', evidence: 'ran the test alone' }]
+  const toCheck = await run({ mode: 'edit', criteria: left })
+  assert.deepEqual([toCheck.status, toCheck.report?.criteria], ['succeeded', left], 'what is left to the Check does not end the step')
   // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
   const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
@@ -196,6 +203,141 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const crash = await run({ mode: 'exit3' })
   assert.deepEqual([crash.status, crash.unavailable], ['failed', undefined])
   assert.match(crash.reason!, /exited with status 3: boom: the fake CLI crashed/)
+
+  const spent = await run({ mode: 'erroronly', message: "You've hit your usage limit." })
+  assert.deepEqual([spent.status, spent.unavailable], ['failed', 'quota'], 'an error line with no completed turn after it says why')
+})
+
+/** The session files under `sessions` of a login, without the notes of the Attempts. */
+const rollouts = (home: string) => (readdirSync(join(home, 'sessions'), { recursive: true }) as string[]).filter((path) => path.endsWith('.jsonl')).map((path) => join(home, 'sessions', path))
+
+test('a repair goes on in a fork of the session of the earlier Attempt, also after a restart, and starts from the Task where that cannot be', BOUND, async (t) => {
+  const first = 'w-0/a-1'
+  // With the sandbox on where it can be: a turn that is started again meets what the refused one made.
+  const { repo, root, home, subprocess, run, seen } = await setup(t, { sandbox, allowLocalSockets: sandbox })
+  const out = join(scratch(t), 'seen.json')
+  // A new Worker for each Attempt, as after a restart of the Host.
+  const repair = async (from: string, plan: Record<string, unknown> = {}, attempt = `${WORK}/a-9`) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root, sandbox, allowLocalSockets: sandbox, accounts: [{ ref: 'codex/1', home }] }, { subprocess })
+    const result = await worker!.run(await makeRequest(repo, { attempt, continues: { attempt: from, commit: 'c0ffee' }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'edit', ...plan })}` }))
+    const { argv, prompt, cwd } = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[]; prompt: string; cwd: string }
+    assert.ok(prompt.includes('Line 3 is wrong.') && prompt.includes(`Your working directory is ${cwd}.`))
+    const forked = argv.includes('fork') ? argv.slice(argv.indexOf('fork')) : undefined
+    assert.deepEqual([prompt.includes('git diff c0ffee HEAD'), prompt.includes('Report of an earlier Work.')], [!!forked, !forked], 'the short prompt in the session, else the whole record')
+    assert.equal(argv[argv.indexOf('-C') + 1], cwd)
+    if (sandbox) assert.equal(access(argv)[':slash_tmp'], 'deny', 'the profile is that of any Attempt')
+    const { durationMs, ...used } = result.usage!
+    const told = /^\[the session of (\S+) could not be gone on in: (.*)\]$/m.exec(result.log!)
+    return { result, forked, used, told: told && [told[1], told[2]] }
+  }
+  const session = (log: string) => /"thread_id":"([^"]+)"/.exec(log)![1]!
+  const alone = { inputTokens: 13463, cacheReadTokens: 9000, outputTokens: 19 }
+
+  const written = session((await run({ mode: 'edit' }, { attempt: first })).log!)
+  assert.ok(!seen().argv.includes('fork'))
+  const [file] = rollouts(home)
+  const bytes = readFileSync(file!, 'utf8')
+  const one = await repair(first)
+  assert.deepEqual([one.result.status, one.forked, one.told], ['succeeded', ['fork', written, '-'], null], one.result.reason)
+  assert.deepEqual(one.used, alone, 'the CLI counts from the start of the earlier session')
+  const two = await repair(`${WORK}/a-9`, {}, `${WORK}/a-10`)
+  assert.deepEqual([two.forked, two.used], [['fork', session(one.result.log!), '-'], alone], 'a second repair goes on from the session of the first')
+  assert.equal(readFileSync(file!, 'utf8'), bytes, 'the earlier session is as it was')
+  assert.deepEqual((await repair(first, { cached: [null] })).used, { inputTokens: 13463, outputTokens: 19 })
+  assert.deepEqual((await repair(first, { cached: [9000, 400] })).used, {}, 'each of two turns may count the earlier session')
+
+  // The last one prints more than the 64 MiB that are kept, so its first event is lost.
+  for (const [message, flood] of [['the model exploded'], ['thread/fork failed'], ['thread/fork failed', 0], ['thread/fork failed', 65]] as const) {
+    // With a number the CLI crashes and says it on stderr; without one the model's turn failed with these words.
+    const failed = await repair(first, { mode: flood === undefined ? 'failed' : 'exit3', message, flood })
+    assert.equal(failed.result.log!.includes('"type":"thread.started"'), !flood)
+    assert.deepEqual([failed.result.status, failed.result.reason!.endsWith(message), failed.forked?.[1]], ['failed', true, written], 'a turn that failed in the session is not done twice')
+  }
+
+  const unstarted = await repair(first, { unstarted: true })
+  assert.deepEqual([unstarted.result.status, unstarted.forked?.[1]], ['failed', written], 'nor is one that failed for another reason before it began')
+
+  // An earlier session that does not say what it used is gone on in, and the figures are left out.
+  await run({ mode: 'edit', uncounted: true }, { attempt: 'w-0/a-2' })
+  const untold = await repair('w-0/a-2')
+  assert.deepEqual([untold.forked?.length, untold.used], [3, {}])
+
+  const anew = async (from: string, why: RegExp) => {
+    const { result, forked, used, told } = await repair(from)
+    assert.deepEqual([result.status, forked, used, told?.[0]], ['succeeded', undefined, alone, from], result.reason)
+    assert.match(told![1]!, why)
+  }
+  writeFileSync(file!, '')
+  await anew(first, /^thread\/fork failed: failed to read thread: .*rollout at .* is empty \(code -32603\)$/)
+  rmSync(file!)
+  await anew(first, /no rollout found for thread id/)
+  await anew('w-0/never', /no session of it is known/)
+  // The ID is given again, as after a restore, and that Attempt ends before it has a session.
+  await run({ mode: 'edit', unstarted: true }, { attempt: 'w-0/a-2' })
+  await anew('w-0/a-2', /no session of it is known/)
+  // A login in which no Attempt can be noted costs only the way back to the session.
+  rmSync(join(home, 'sessions/system'), { recursive: true })
+  writeFileSync(join(home, 'sessions/system'), '')
+  await anew(`${WORK}/a-9`, /no session of it is known/)
+})
+
+test('an Attempt removes the session files of its Account that are older than 30 days, and nothing else', BOUND, async (t) => {
+  const { home, run } = await setup(t)
+  const outside = scratch(t)
+  const at = (...parts: string[]) => join(home, ...parts)
+  const day = 86_400_000
+  /** Writes a file last changed so many days ago. */
+  const aged = (path: string, days: number) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, '')
+    const then = new Date(Date.now() - days * day)
+    utimesSync(path, then, then)
+    return path
+  }
+  await run({ mode: 'noop' }, { attempt: 'w-0/a-1' })
+  const mine = readdirSync(at('sessions'), { recursive: true }).map(String).filter((path) => /[0-9a-f]{64}$|jsonl$/.test(path)).map((path) => at('sessions', path))
+  assert.equal(mine.length, 2, 'the session and what names it')
+  for (const path of mine) aged(path, 31)
+  const old = ['x', 'z'].map((name) => aged(at(`sessions/2026/01/02/rollout-${name}.jsonl`), 31))
+  const stay = [aged(at('sessions/2026/01/02/rollout-y.jsonl'), 29), aged(at('history.jsonl'), 99), aged(at('archived/rollout-z.jsonl'), 99), aged(join(outside, 'rollout-o.jsonl'), 99)]
+  symlinkSync(outside, at('sessions/2026/linked'))
+  symlinkSync(stay[3]!, at('sessions/2026/link.jsonl'))
+  symlinkSync(at('nowhere'), at('sessions/2026/nothing'))
+  for (const name of ['link.jsonl', 'nothing']) lutimesSync(at('sessions/2026', name), 1, 1)
+  const held = aged(at('sessions/2026/closed/rollout-h.jsonl'), 31)
+  chmodSync(dirname(held), 0)
+  /** Runs `act` while the call `name` of `node:fs/promises` is `make` of the real one. */
+  const instead = async <N extends 'opendir' | 'unlink'>(name: N, make: (real: (typeof promises)[N]) => unknown, act: () => ReturnType<typeof run>) => {
+    const mocked = t.mock.method(promises, name, make(promises[name]) as never)
+    syncBuiltinESMExports()
+    const { status } = await act()
+    mocked.mock.restore()
+    syncBuiltinESMExports()
+    return status
+  }
+  let refused = false
+  const once = (real: typeof promises.unlink) => async (path: string) => {
+    if (refused || !old.includes(path)) return real(path)
+    refused = true
+    throw new Error('EPERM')
+  }
+  const status = await instead('unlink', once, () => run({ mode: 'noop' }))
+  chmodSync(dirname(held), 0o700)
+  assert.equal(status, 'succeeded', 'a directory that cannot be read and a file that cannot be removed cost nothing')
+  assert.deepEqual([mine.filter((path) => existsSync(path)), old.filter((path) => existsSync(path)).length], [[], 1], 'the file beside the one that stays is removed')
+  assert.deepEqual([...stay, held].filter((path) => !existsSync(path)), [])
+  assert.deepEqual(readdirSync(at('sessions/2026')).filter((name) => /^(link|nothing)/.test(name)), ['link.jsonl', 'linked', 'nothing'])
+
+  // A stop ends the walk, however much there is.
+  const stop = new AbortController()
+  aged(old[0]!, 31)
+  const stopping = (real: typeof promises.opendir) => (path: string) => (stop.abort(), real(path))
+  assert.deepEqual([await instead('opendir', stopping, () => run({ mode: 'noop' }, { signal: stop.signal })), existsSync(old[0]!)], ['cancelled', true])
+
+  const linked = await setup(t)
+  symlinkSync(outside, join(linked.home, 'sessions'))
+  await linked.run({ mode: 'noop' })
+  assert.ok(existsSync(stay[3]!), 'nor through a link in the place of `sessions`')
 })
 
 test('a home without auth.json is signed out and the CLI is not started', BOUND, async (t) => {

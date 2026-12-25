@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -184,6 +184,13 @@ test('a command ends only when all it started has, its output and exit status ar
   const missing = start(t, here, 'w-1/a-3', ['no-such-command'])
   assert.deepEqual(await missing.ended, { code: 127, signal: null })
   assert.match(missing.stderr(), /not found/)
+  // A file the command makes gets the modes of the caller's umask, not those of launchd.
+  const made = join(here.root, 'made')
+  const umask = process.umask(0o077)
+  let masked: ReturnType<typeof start>
+  try { masked = start(t, here, 'w-1/a-4', ['/bin/sh', '-c', `: > '${made}'`]) } finally { process.umask(umask) }
+  assert.deepEqual(await masked.ended, { code: 0, signal: null }, masked.stderr())
+  assert.equal(statSync(made).mode & 0o777, 0o600)
 })
 
 test('TERM and the settlement give the command its grace, one whose caller is gone ends or never runs, and a KILL of the outside or the inside part leaves nothing behind', BOUND, async t => {

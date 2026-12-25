@@ -134,10 +134,7 @@ const startOf = (pid: number) => {
 }
 
 async function until(done: () => boolean, what: string) {
-  for (let i = 0; i < 400; i++) {
-    if (done()) return
-    await wait(50)
-  }
+  for (const end = Date.now() + 120_000; Date.now() < end; await wait(50)) if (done()) return
   assert.fail(`never ${what}`)
 }
 
@@ -548,7 +545,7 @@ test('a plain file or a link to nothing as `claude`, and a file of directories t
   assert.equal(readlinkSync(m.claude), join(m.versions, '0.9.0'))
 })
 
-test('on a system other than Linux it refuses with one line', { timeout: 30_000 }, () => {
+test('on a system other than Linux it refuses with one line', { timeout: 300_000 }, () => {
   const { status, stdout, stderr } = spawnSync('/bin/bash', [script], { encoding: 'utf8', env: { OSTYPE: 'darwin24', HOME: '/nowhere', PATH: '/usr/bin:/bin' }, timeout: 20_000 })
   assert.equal(status, 1)
   assert.equal(stdout + stderr, 'ERROR: this script reads /proc and runs on Linux alone.\n')

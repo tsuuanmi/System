@@ -1,6 +1,6 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
 id: development
-version: 8
+version: 9
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }

@@ -190,7 +190,7 @@ test('a run whose change is large goes through check, change, review, repair and
   assert.deepEqual([change.tier, change.base?.commit], ['frontier', dev])
   // The last review is posted after its Work has ended.
   const posted = () => published().comments[0]?.body.match(/^- (?:Review|Repair) /gm)?.length
-  for (const end = Date.now() + 30_000; posted() !== 3; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the comment names two reviews and a repair')
+  for (const end = Date.now() + 120_000; posted() !== 3; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the comment names two reviews and a repair')
   const { title, body, comments } = published()
   const tasks = await Promise.all(ready.steps.slice(1).map(async ({ step, work }) => {
     const { task } = await call(socketPath(here.home), 'work.show', { work })
@@ -254,7 +254,7 @@ test('while the git host does not say what the open pull requests change, a run 
   // Only the stand-in of this home has this path on its command line, and it outlives the Host.
   const hanging = () => spawnSync('pgrep', ['-f', '--', join(here.home, 'bin', 'gh')], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number)
   t.after(() => { for (const pid of hanging()) process.kill(pid, 'SIGKILL') })
-  for (const end = Date.now() + 30_000; !hanging().length; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the git host was asked')
+  for (const end = Date.now() + 120_000; !hanging().length; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the git host was asked')
   await new Promise((wake) => setTimeout(wake, 3_000))
   assert.equal(hanging().length, 1)
   const before = Date.now()

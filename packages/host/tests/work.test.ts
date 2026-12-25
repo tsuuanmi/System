@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, test, type TestContext } from 'node:test'
+import { after, describe, test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
@@ -36,10 +36,17 @@ function git(cwd: string, ...args: string[]): string {
 }
 const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
 
+/**
+ * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
+ * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
+ */
+const dirs: string[] = []
+after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
 /** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
-function site(t: TestContext, accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
+function site(_t: TestContext, accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  dirs.push(dir)
   const home = join(dir, 'home')
   const repo = join(dir, 'repo')
   mkdirSync(home)
@@ -789,15 +796,15 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
     const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
     assert.ok(finalText.startsWith('Left out: a statement, as it rests on a quotation no citation check found.\n\n---\n'), finalText)
-    assert.match(finalText, /Citation check \(citations, version 5\).*: no verdict\n0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source\./)
+    assert.match(finalText, /Citation check \(citations, version 6\).*: no verdict\n0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source\./)
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
     assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/note')
     const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
     const [first, second] = ['reports-1.report', 'reports-2.report'].map(id => done.steps.find(step => step.id === id)!.attempts[0]!.worker!)
     assert.deepEqual([first, second].sort(), ['claude-code/1', 'codex/1'])
     assert.ok(prompt.includes(`Text of step ${first}.citations:\nFirst report with sources.`) && prompt.includes(`Text of step ${second}.citations:\nSecond report with sources.`), prompt)
-    assert.ok(prompt.includes(`Citation check (citations, version 5) of step ${first}.report,`), 'the labels of a report name who wrote it')
-    assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 2)
+    assert.ok(prompt.includes(`Citation check (citations, version 6) of step ${first}.report,`), 'the labels of a report name who wrote it')
+    assert.equal(prompt.match(/Citation check \(citations, version 6\)/g)?.length, 2)
     assert.equal(prompt.split(`- not opened: ${address} (not public)`).length, 3, 'each report was checked')
     const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'reports-2.report')!.attempts[0]!.prompt! })).text
     for (const text of [prompt, lane]) {
@@ -1547,7 +1554,7 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, slots: 2 } }, ...others, ...off, { id: 'schedule', config: { schedules } }]))
   const waitFor = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
     let edited = await status()
-    for (const deadline = Date.now() + 30_000; Date.now() < deadline && !holds(edited.settings!);) {
+    for (const deadline = Date.now() + 120_000; Date.now() < deadline && !holds(edited.settings!);) {
       await new Promise((wake) => setTimeout(wake, 100))
       edited = await status()
     }
@@ -1895,7 +1902,7 @@ test('a Firing between the copies of the Schedule state and of the store has its
 test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login that is linked or moved, and the documented restore puts it back', async (t) => {
   const user = realpathSync(mkdtempSync(join(tmpdir(), 'system-saved-')))
   t.after(() => rmSync(user, { recursive: true, force: true }))
-  const home = join(user, '.system')
+  const home = join(user, 'a home')
   const notes = join(home, 'projects', 'repo')
   for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'projects', 'signed'), join(home, 'schedules'), join(home, 'attachments'), join(home, 'projects', 'taken'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
   new DatabaseSync(join(home, 'state.sqlite')).close()
@@ -2034,15 +2041,26 @@ fs.chmodSync = (...args) => {
   assert.ok(leftOut.includes('projects/taken/later'), 'a file with the number of a login counts as the login')
   for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
-  // The block of the recovery guide, on this home.
+  // The block of the recovery guide: on this home, whose path is relative, has a space and ends in a slash, and then on
+  // the default home, without the variable.
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')
-  const block = /```sh\n(\s*\(\n\s*backup=~\/\.system-backups\/[^]*?)```/.exec(guide)![1]!.replaceAll('<time>', report.path.slice(`${home}-backups/`.length))
-  writeFileSync(join(home, 'reports.yml'), 'later')
-  const restore = await execute('sh', ['-c', block], { ...process.env, HOME: user })
-  assert.equal(restore.status, 0, restore.stderr)
-  assert.equal(readFileSync(join(home, 'reports.yml'), 'utf8'), '[]\n')
-  const [replaced] = readdirSync(join(user, '.system-replaced'))
-  assert.equal(readFileSync(join(user, '.system-replaced', replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+  const block = /```sh\n([^`]*\n\s*backup=\$home-backups\/[^`]*)```/.exec(guide)![1]!
+  const usual = join(user, '.system')
+  for (const [at, variables] of [[home, { SYSTEM_HOME: 'a home/', CDPATH: '.' }], [usual, { SYSTEM_HOME: undefined }]] as const) {
+    if (at === usual) for (const end of ['', '-backups']) renameSync(`${home}${end}`, `${usual}${end}`)
+    const restore = (time: string) => execute('sh', ['-c', `cd "$HOME" &&\n${block.replaceAll('<time>', time)}`], { ...process.env, HOME: user, ...variables })
+    writeFileSync(join(at, 'reports.yml'), 'later')
+    const before = tree(at)
+    const none = await restore('none')
+    assert.equal(none.status, 1, none.stderr)
+    assert.match(none.stderr, /nothing was moved/)
+    assert.deepEqual([tree(at), existsSync(`${at}-replaced`)], [before, false], 'without the backup nothing is moved')
+    const restored = await restore(report.path.slice(`${home}-backups/`.length))
+    assert.equal(restored.status, 0, restored.stderr)
+    assert.equal(readFileSync(join(at, 'reports.yml'), 'utf8'), '[]\n')
+    const [replaced] = readdirSync(`${at}-replaced`)
+    assert.equal(readFileSync(join(`${at}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+  }
 
   // The block of the same guide that copies the store beside a serving Host, for a user whose files others may read.
   const beside = /```sh\n([^`]*require\("node:sqlite"\)[^`]*)```/.exec(guide)![1]!

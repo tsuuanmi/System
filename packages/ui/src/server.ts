@@ -50,7 +50,7 @@ type Send = (status: number, type: string, body: string | Buffer) => void
 const STALE_MS = 4.5 * 60_000
 /** No read that is asked for begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
-/** After a read that failed, only a press on Refresh begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
+/** After a read that failed, only a press on "Read again" begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
 const RETRY_MS = 60_000
 /** The most Works of a task one answer holds. */
 const WORKS = 10

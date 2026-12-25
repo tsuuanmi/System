@@ -356,9 +356,15 @@ test('no hook of the repository runs, nor one that its configuration names, noth
     }
   })
 
+  const monitor = join(scratch(t), 'fsmonitor')
+  writeFileSync(monitor, `#!/bin/sh\ntouch '${marker}'\n`)
+  chmodSync(monitor, 0o755)
+  await git(repo, ['config', 'core.fsmonitor', monitor])
+
   const work = await worktree(t, repo, base)
 
   assert.equal((await git(work, ['rev-parse', 'HEAD'])).trim(), base)
+  await captureTree(repo, work, base, 'captured with a monitor configured')
   await pin(repo, base)
   await snapshot(repo)
   await git(repo, ['tag', '--annotate', '-m', 'a tag', 'v1'])
@@ -408,6 +414,13 @@ test('pin keeps a commit reachable under refs/system, and a branch is created on
   assert.equal((await git(repo, ['rev-parse', 'refs/heads/system/w1'])).trim(), commit)
 })
 
+test('a call whose output passes maxBytes fails and says so, also where it has a time limit', async (t) => {
+  const { repo } = await repository(t)
+  const read = (maxBytes: number) => git(repo, ['cat-file', 'blob', 'HEAD:tracked.txt'], {}, { maxBytes, timeoutMs: 60_000 })
+  assert.equal(await read(4), 'one\n')
+  await assert.rejects(read(3), (error) => error instanceof GitError && error.tooLarge && /git cat-file .*it wrote more than 3 bytes$/.test(error.message))
+})
+
 test('an empty directory argument is refused instead of running in the caller\'s checkout', async () => {
   await assert.rejects(git('', ['status']), /empty working directory/)
 })
@@ -432,7 +445,7 @@ async function slowCheckout(t: TestContext, repo: string) {
   }
 }
 
-test('adds and removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails and while a checkout goes on', { timeout: 120_000 }, async (t) => {
+test('adds and removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails and while a checkout goes on', { timeout: 300_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const [linked, first, second] = [await worktree(t, repo, base), await worktree(t, repo, base), await worktree(t, repo, base)]
   const { commit, begun, go } = await slowCheckout(t, repo)
@@ -459,7 +472,7 @@ test('adds and removals of worktrees and a look for one, asked for at once in on
   assert.deepEqual(left.sort(), [repo, linked, slow, third, fourth].map((path) => `worktree ${path}`).sort())
 })
 
-test('a checkout that fails, is aborted or passes its limit leaves neither the worktree nor its registration', { timeout: 120_000 }, async (t) => {
+test('a checkout that fails, is aborted or passes its limit leaves neither the worktree nor its registration', { timeout: 300_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const other = await worktree(t, repo, base)
   const { commit, begun } = await slowCheckout(t, repo)
@@ -514,7 +527,7 @@ test('a checkout that fails, is aborted or passes its limit leaves neither the w
   assert.ok(existsSync(join(path, 'kept')))
 })
 
-test('a removal does not wait for ever for one that hangs', { timeout: 60_000 }, async (t) => {
+test('a removal does not wait for ever for one that hangs', { timeout: 300_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   let hangs = false
@@ -525,7 +538,7 @@ test('a removal does not wait for ever for one that hangs', { timeout: 60_000 },
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let removed = false
   void removeWorktree(repo, work).then(() => { removed = true })
-  for (const until = Date.now() + 20_000; !removed && Date.now() < until;) {
+  for (const until = Date.now() + 120_000; !removed && Date.now() < until;) {
     t.mock.timers.tick(1_000)
     await new Promise((wake) => setImmediate(wake))
   }

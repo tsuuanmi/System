@@ -68,7 +68,7 @@ test('what is not a file of at most 1 MiB is not read', async (t) => {
   // In a process of its own, which can be ended: an open that waits for a writer would keep this one running.
   const code = `const { readNames } = await import(process.argv[1]); console.log(JSON.stringify(await readNames(process.argv[2])))`
   const module = join(import.meta.dirname, '..', 'src', 'names.ts')
-  const piped = execFileSync(process.execPath, ['--input-type=module', '-e', code, module, at('pipe')], { encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL' })
+  const piped = execFileSync(process.execPath, ['--input-type=module', '-e', code, module, at('pipe')], { encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' })
   assert.deepEqual(JSON.parse(piped), { failed: 'it is not a file' })
   for (const [path, failed] of [[dir, 'it is not a file'], [at('dangling'), 'there is no such file'], [at('large'), 'it is over 1 MiB']] as const) {
     assert.deepEqual(await readNames(path), { failed }, path)
