@@ -12,20 +12,22 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 
 const script = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'reopen-remote-control.sh')
-const linux = { timeout: 300_000, skip: process.platform !== 'linux' && 'the script reads /proc: Linux only' }
+const linux = { timeout: 600_000, skip: process.platform !== 'linux' && 'the script reads /proc: Linux only' }
 
 /** An old server starts no session of its own unless asked; a new one takes over the record of its directory. */
 const server = `
 trap 'if [ -e .returns ] && [ -n "$OLD" ]; then ( exec -a claude "$BASH" remote-control ) >/dev/null 2>&1 & echo $! >> "$PIDS"; fi; grep -qF "\\"$PWD\\"" "$HOME"/.local/share/claude-backup/*/*.json 2>/dev/null && echo copied > .signalled || echo uncopied > .signalled; exit 0' INT
-if [ -z "$OLD" ]; then
+if [ -z "$OLD" ] && [ ! -e .deaf ]; then
   [ -e .down ] && exit 1
   rec=$(cat .record)
-  [ -f "$rec" ] && sed -i "s/\\"pid\\":[0-9]*/\\"pid\\":$$/" "$rec"
+  stat=$(< /proc/$$/stat); read -r -a stat <<< "\${stat##*) }"
+  [ -f "$rec" ] && sed -i "s/\\"pid\\":[0-9]*/\\"pid\\":$$/; s/\\"procStart\\":\\"[0-9]*\\"/\\"procStart\\":\\"\${stat[19]}\\"/" "$rec"
   # The same threads under another prefix; with .park, the open ones suspended and the suspended ones gone.
   [ -f "$rec" ] && sed -i 's/session_/cse_/g' "$rec"
   [ -e .park ] && sed -i 's/"projectThreadSessionIds":\\(\\[[^]]*\\]\\),"parkedProjectThreadSessionIds":\\[[^]]*\\]/"projectThreadSessionIds":[],"parkedProjectThreadSessionIds":\\1/' "$rec"
   [ -e .drop ] && sed -i 's/"projectThreadSessionIds":\\[[^]]*\\]/"projectThreadSessionIds":[]/' "$rec"
   [ -e .silent ] && sed -i "s/\\"pid\\":[0-9]*/\\"pid\\":0/" "$rec"
+  [ -e .ends ] && echo $$ > "$TMPDIR/ending"
   echo 'Connected · stand-in'
 fi
 [ -e .sessions ] && { /bin/sleep 600 >/dev/null 2>&1 & echo $! >> "$PIDS"; }
@@ -56,7 +58,7 @@ const fail = () => process.exit(1)
 const pane = () => state.panes.find((p) => p.id === flags['-t']) ?? fail()
 const save = () => fs.writeFileSync(file, JSON.stringify(state))
 const start = (p, run) => {
-  const log = fs.openSync(file + '.' + p.id, 'w')
+  const log = fs.openSync(file + '.' + p.id, 'a')
   const env = { ...process.env }
   delete env.SYSTEM_HOME
   const child = spawn('/bin/sh', ['-c', run], { cwd: flags['-c']?.replace(/#(.)/g, (_, c) => (c === '#' ? '#' : '')), env, detached: true, stdio: ['ignore', log, log] })
@@ -75,11 +77,13 @@ if (command === 'has-session') state.session || fail()
 else if (command === 'new-session') { state.session ? fail() : (state.session = true); open(flags['-n'], words[0]) }
 else if (command === 'new-window') state.session ? open(flags['-n'], words[0]) : fail()
 else if (command === 'split-window') state.panes.some((p) => p.window === 'rc') ? open('rc', words[0]) : fail()
-else if (command === 'respawn-pane') { const p = pane(); flags['-k'] || fail(); try { process.kill(-p.pid, 'SIGKILL') } catch {} start(p, words[0]); save() }
+else if (command === 'respawn-pane') { const p = pane(); flags['-k'] || fail(); try { process.kill(-p.pid, 'SIGKILL') } catch {} p.from = fs.existsSync(file + '.' + p.id) ? fs.statSync(file + '.' + p.id).size : 0; p.cleared = false; start(p, words[0]); save() }
+// What a pane showed before its last respawn is its history: kept until cleared.
+else if (command === 'clear-history') { pane().cleared = true; save() }
 else if (command === 'list-panes') for (const p of state.panes) console.log(shown(p.id + ' ' + p.pid + ' ' + p.rc))
 else if (command === 'list-windows') for (const p of state.panes) console.log(p.window)
 else if (command === 'set-option' && flags['-p']) { pane().rc = words[1]; save() }
-else if (command === 'capture-pane') process.stdout.write(shown(fs.readFileSync(file + '.' + pane().id, 'utf8')))
+else if (command === 'capture-pane') { const p = pane(); process.stdout.write(shown(fs.readFileSync(file + '.' + p.id).subarray(p.cleared ? p.from : 0).toString())) }
 else if (command === 'display-message') console.log(pane().pid)
 else if (!['set-option', 'select-layout', 'select-window', 'resize-window', 'attach', 'switch-client'].includes(command)) fail()
 `
@@ -100,6 +104,15 @@ const alive = (pid: number) => {
     return readFileSync(`/proc/${pid}/cmdline`).length > 0
   } catch {
     return false
+  }
+}
+
+/** Field 22 of the process's `stat`, or 0 for a process that is not there. */
+const startOf = (pid: number) => {
+  try {
+    return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)!.split(' ')[19]!
+  } catch {
+    return '0'
   }
 }
 
@@ -128,7 +141,17 @@ function machine(t: TestContext) {
   writeFileSync(join(bin, 'tmux'), tmux)
   // The script waits a second at a time, up to sixty times.
   writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexec /bin/sleep 0.05\n')
-  for (const name of ['tmux', 'sleep']) chmodSync(join(bin, name), 0o755)
+  // The script reads the copy of a record only after it has seen the new server ready.
+  writeFileSync(join(bin, 'python3'), `#!/bin/sh
+case "$*" in *claude-backup*)
+  if [ -f "$TMPDIR/ending" ]; then
+    p=$(cat "$TMPDIR/ending"); rm "$TMPDIR/ending"; kill -9 "$p"
+    while grep -q . "/proc/$p/cmdline" 2>/dev/null; do /bin/sleep 0.05; done
+  fi ;;
+esac
+exec /usr/bin/python3 "$@"
+`)
+  for (const name of ['tmux', 'sleep', 'python3']) chmodSync(join(bin, name), 0o755)
   writeFileSync(pids, '')
   // `run` is what the script starts in a pane of its own session.
   writeFileSync(join(dir, 'tmux.json'), JSON.stringify({ session: true, panes: [], next: 0 }))
@@ -167,9 +190,10 @@ function machine(t: TestContext) {
     await until(() => readFileSync(`/proc/${pid}/cmdline`, 'utf8').startsWith(`${argv.join('\0')}\0\0`), 'posing')
     return pid
   }
-  const remember = (path: string, pid: number, { open = ['session_01OpenThreadAAAAAAAA'], parked = ['cse_01ParkedThreadBBBBBBBB'], hours = 0 } = {}) => {
+  /** A record as Claude Code writes it: an empty list is left out, and `procStart` with `pid` names one process. */
+  const remember = (path: string, pid: number, { open = ['session_01OpenThreadAAAAAAAA'], parked = ['cse_01ParkedThreadBBBBBBBB'], hours = 0, dir = path, procStart = startOf(pid) } = {}) => {
     mkdirSync(dirname(record(path)), { recursive: true })
-    writeFileSync(record(path), JSON.stringify({ pid, dir: path, projectThreadSessionIds: open, parkedProjectThreadSessionIds: parked }))
+    writeFileSync(record(path), JSON.stringify({ pid, procStart, dir, ...(open.length ? { projectThreadSessionIds: open } : {}), ...(parked.length ? { parkedProjectThreadSessionIds: parked } : {}) }))
     const then = new Date(Date.now() - hours * 3_600_000)
     utimesSync(record(path), then, then)
   }
@@ -193,58 +217,67 @@ function machine(t: TestContext) {
   return { dir, user, home, versions, claude, env, list, record, project, old, posing, remember, run, panes, reopened, copies, state: env.TMUX_STATE }
 }
 
-test('each listed directory has its old server moved, found by directory or by its record, and no other process is signalled; a second run changes nothing', linux, async (t) => {
+test('each listed directory has its own server moved, whatever its record leaves out, and no other process is signalled; a second run changes nothing', linux, async (t) => {
   const m = machine(t)
-  // A space, a `#`, letters outside ASCII, two directories with one last name, and one whose directory was renamed under its server.
-  const spaced = m.project('my work/dự án #1')
-  const twin = m.project('other/app')
-  const renamed = m.project('renamed/app')
-  const current = m.project('current/app')
-  const pids = [await m.old(spaced), await m.old(twin), await m.old(renamed)]
-  const kept = await m.old(current, { version: '2.0.0' })
-  // Just inside the 3.5 hours.
-  for (const [i, path] of [spaced, twin, renamed].entries()) m.remember(path, pids[i]!, { hours: 3.4 })
-  renameSync(renamed, `${renamed}-moved`)
-  m.project('renamed/app')
+  // A space, a `#`, letters outside ASCII; `same/name` and the unlisted `same-name` have one record name.
+  const [spaced, twin, quiet, bare, broken, same, reused] = ['my work/dự án #1', 'other/app', 'quiet/app', 'bare', 'broken', 'same/name', 'reused'].map(m.project) as [string, string, string, string, string, string, string]
+  const [current, elsewhere, another] = [m.project('current'), m.project('same-name'), m.project('another')]
+  const pids = [await m.old(spaced), await m.old(twin), await m.old(quiet), await m.old(bare), await m.old(broken)]
   const bystanders = [
     await m.posing(spaced, ['claude', '--remote-control']),
     await m.posing(spaced, ['other-tool', 'remote-control']),
     await m.posing(spaced, ['claude', 'mcp', 'serve', 'remote-control']),
-    kept,
+    await m.old(current, { version: '2.0.0' }),
+    await m.old(elsewhere),
+    await m.old(another),
   ]
-  writeFileSync(join(twin, '.park'), '')
-  m.list(spaced, twin, renamed, current)
+  // Just inside the 3.5 hours. Then records that leave out one list, and both.
+  m.remember(spaced, pids[0]!, { hours: 3.4 })
+  m.remember(twin, pids[1]!, { open: [] })
+  m.remember(bare, pids[3]!, { open: [], parked: [] })
+  m.remember(broken, pids[4]!)
+  writeFileSync(m.record(broken), '[]')
+  // `quiet` has no record. An old one names its process ID, which was another process then.
+  m.remember(join(m.dir, 'gone'), pids[2]!, { procStart: '1' })
+  // The record that `same/name` has is that of the unlisted directory, and the one of `reused` has an ID now another's.
+  m.remember(same, bystanders[4]!, { dir: elsewhere })
+  m.remember(reused, bystanders[5]!, { procStart: '1' })
+  writeFileSync(join(spaced, '.park'), '')
+  const moved = [same, reused, spaced, twin, quiet, bare, broken]
+  m.list(...moved, current)
 
   const first = await m.run()
+  assert.deepEqual(bystanders.map(alive), bystanders.map(() => true), first.output)
   assert.match(first.output, /DONE/)
-  for (const [path, missing] of [[spaced, 0], [twin, 1], [renamed, 0]] as const) assert.ok(first.output.includes(`${path}: done, 1 open threads are back; suspended threads missing: ${missing}\n`), first.output)
+  const counted = (missing: number) => `done, 1 open threads are back; suspended threads missing: ${missing}`
+  for (const [path, said] of [[same, 'done'], [reused, counted(0)], [spaced, counted(1)], [twin, 'done'], [quiet, 'done'], [bare, 'done'], [broken, 'done']]) assert.ok(first.output.includes(`${path}: ${said}\n`), first.output)
+  assert.ok(first.output.includes(`${broken}: ${m.record(broken)} cannot be read: suspended threads could not be checked\n`), first.output)
   assert.ok(first.output.includes(`${current}: runs the installed version, left alone\n`), first.output)
-  assert.deepEqual(pids.map(alive), [false, false, false])
-  assert.deepEqual(bystanders.map(alive), [true, true, true, true])
+  assert.deepEqual(pids.map(alive), pids.map(() => false))
   assert.equal(readFileSync(join(spaced, '.signalled'), 'utf8'), 'copied\n')
-  assert.equal(m.copies().length, 3)
-  assert.deepEqual(m.panes().map((p) => p.rc), [spaced, twin, renamed])
-  const servers = [spaced, twin, renamed].map(m.reopened)
-  for (const [i, path] of [spaced, twin, renamed].entries()) {
+  assert.equal(m.copies().length, 6)
+  assert.deepEqual(m.panes().map((p) => p.rc), moved)
+  const servers = moved.map(m.reopened)
+  for (const [i, path] of moved.entries()) {
     assert.equal(readlinkSync(`/proc/${servers[i]}/exe`), join(m.versions, '2.0.0'))
     assert.equal(readlinkSync(`/proc/${servers[i]}/cwd`), path)
   }
 
   const second = await m.run()
   assert.match(second.output, /DONE/)
-  assert.equal(second.output.match(/left alone/g)?.length, 4, second.output)
-  assert.equal(m.panes().length, 3)
-  assert.deepEqual([...servers, ...bystanders].map(alive), Array(7).fill(true))
+  assert.equal(second.output.match(/left alone/g)?.length, 8, second.output)
+  assert.equal(m.panes().length, 7)
+  assert.deepEqual([...servers, ...bystanders].map(alive), Array(13).fill(true))
 
   // Its server gone, as after a run that stopped there: the pane of the project is taken again.
-  process.kill(servers[0]!, 'SIGKILL')
-  await until(() => !alive(servers[0]!), 'gone')
+  process.kill(servers[2]!, 'SIGKILL')
+  await until(() => !alive(servers[2]!), 'gone')
   assert.match((await m.run()).output, /DONE/)
-  assert.equal(m.panes().length, 3)
+  assert.equal(m.panes().length, 7)
   assert.equal(alive(m.reopened(spaced)), true)
 })
 
-test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was given, and is refused while another run goes', linux, async (t) => {
+test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was given; `run` without that session and a second run beside it are refused', linux, async (t) => {
   const m = machine(t)
   const path = m.project('app')
   const pid = await m.old(path)
@@ -252,6 +285,8 @@ test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was 
   const output = () => readFileSync(`${m.state}.%0`, 'utf8')
   // No tmux session yet: the script makes it.
   rmSync(m.state)
+  assert.match((await m.run(['run'])).output, /ERROR: .*run the script without an argument/)
+  assert.equal(alive(pid), true)
 
   assert.equal((await m.run([])).status, 0)
   await until(() => existsSync(`${m.state}.%0`) && /DONE/.test(output()), 'done')
@@ -269,91 +304,96 @@ test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was 
   for (const args of [[], ['run']]) assert.match((await m.run(args)).output, /ERROR: another run has not ended/)
 })
 
-for (const [why, marker, message] of [
-  ['a new server that does not come up', '.down', 'not ready after 60 seconds'],
-  ['an open thread missing from the new record', '.drop', 'opened again, but the record does not show every thread that was open'],
-  ['a record that the new server does not take over', '.silent', 'opened again, but the record does not show every thread that was open'],
-] as const) {
-  test(`${why} stops the run before the next project`, linux, async (t) => {
-    const m = machine(t)
-    const [first, next] = [m.project('first'), m.project('next')]
-    const [a, b] = [await m.old(first), await m.old(next)]
-    m.remember(first, a)
-    m.remember(next, b)
+test('the run stops before the next project unless the new server is ready, has the open threads and still lives', linux, async (t) => {
+  const m = machine(t)
+  const next = m.project('next')
+  const b = await m.old(next)
+  m.remember(next, b)
+  const lost = 'opened again, but the record does not show every thread that was open'
+  for (const [marker, message] of [
+    ['.down', 'not ready after 60 seconds'],
+    ['.deaf', 'not ready after 60 seconds'],
+    ['.ends', 'the new server ended'],
+    ['.drop', lost],
+    ['.silent', lost],
+  ] as const) {
+    const first = m.project(marker.slice(1))
     writeFileSync(join(first, marker), '')
+    if (marker === '.deaf') {
+      // Its pane of an earlier run, where the server of then said it was connected.
+      const state = JSON.parse(readFileSync(m.state, 'utf8'))
+      state.panes.push({ id: '%99', window: 'rc', rc: first, pid: 4194305 })
+      writeFileSync(m.state, JSON.stringify(state))
+      writeFileSync(`${m.state}.%99`, 'Connected · earlier\n')
+    } else if (marker !== '.down') m.remember(first, 0)
     m.list(first, next)
     const { output } = await m.run()
     assert.ok(output.includes(`ERROR: ${first}: ${message}`), output)
     assert.doesNotMatch(output, /DONE/)
-    assert.deepEqual([alive(a), alive(b)], [false, true])
-  })
-}
+    assert.equal(alive(b), true)
+  }
+})
 
-type Machine = ReturnType<typeof machine>
-const guards: [string, RegExp, (m: Machine, path: string) => Promise<number[]>][] = [
-  ['a record with open threads that is older than 3.5 hours', /older than 3\.5 hours/, async (m, path) => {
-    const pid = await m.old(path)
-    m.remember(path, pid, { hours: 3.6 })
-    return [pid]
-  }],
-  ['running sessions and no record', /running sessions and no record/, async (m, path) => {
-    writeFileSync(join(path, '.sessions'), '')
-    return [await m.old(path)]
-  }],
-  ['a record that is not JSON', /cannot be read, or does not have the form/, async (m, path) => {
-    const pid = await m.old(path)
-    m.remember(path, pid)
-    writeFileSync(m.record(path), 'not JSON')
-    return [pid]
-  }],
-  ['a record that names its threads another way', /cannot be read, or does not have the form/, async (m, path) => {
-    const pid = await m.old(path)
-    m.remember(path, pid, { open: ['another way'] })
-    return [pid]
-  }],
-  ['a record with no directory in it', /cannot be read, or does not have the form/, async (m, path) => {
-    const pid = await m.old(path)
-    m.remember(path, pid)
-    writeFileSync(m.record(path), JSON.stringify({ pid, projectThreadSessionIds: [], parkedProjectThreadSessionIds: [] }))
-    return [pid]
-  }],
-  ['a record that cannot be copied', /the record could not be copied/, async (m, path) => {
-    const pid = await m.old(path)
-    m.remember(path, pid)
-    writeFileSync(join(m.user, '.local', 'share', 'claude-backup'), '')
-    return [pid]
-  }],
-  ['a second server in the directory', /more than one server/, async (m, path) => [await m.old(path), await m.old(path, { version: '2.0.0' })]],
-  ['a server started with --no-create-session-in-dir', /--no-create-session-in-dir/, async (m, path) => [await m.old(path, { args: ['--no-create-session-in-dir'] })]],
-]
-for (const [why, message, arrange] of guards) {
-  test(`a server is not stopped with ${why}`, linux, async (t) => {
-    const m = machine(t)
-    const path = m.project('app')
-    const pids = await arrange(m, path)
-    m.list(path)
-    const { output } = await m.run()
-    assert.match(output, new RegExp(`ERROR: ${path}: .*${message.source}`))
-    assert.deepEqual(pids.map(alive), pids.map(() => true))
-    assert.deepEqual(m.panes(), [])
-  })
-}
-
-for (const [why, marker, message] of [
-  ['an old server that does not end', '.stays', 'did not end within 60 seconds'],
-  ['a server that is there again after the old one ended', '.returns', 'another server is there'],
-] as const) {
-  test(`${why} stops the run, and no server is started beside it`, linux, async (t) => {
-    const m = machine(t)
-    const path = m.project('app')
+test('a server is not stopped, and none is started beside it, when a guard says so', linux, async (t) => {
+  const m = machine(t)
+  const backup = join(m.user, '.local', 'share', 'claude-backup')
+  type Arrange = (path: string) => Promise<{ pids: number[]; message: string }>
+  const one = (message: string, then: (path: string, pid: number) => void, args: string[] = []): Arrange => async (path) => {
+    const pid = await m.old(path, { args })
+    then(path, pid)
+    return { pids: [pid], message }
+  }
+  const mark = (marker: string, message: string): Arrange => async (path) => {
     writeFileSync(join(path, marker), '')
-    await m.old(path)
+    return { pids: [await m.old(path)], message }
+  }
+  const form = 'does not have the form'
+  const guards: Record<string, Arrange> = {
+    old: one('older than 3.5 hours', (path, pid) => m.remember(path, pid, { hours: 3.6 })),
+    unrecorded: mark('.sessions', 'running sessions and no record'),
+    unreadable: async (path) => {
+      writeFileSync(join(path, '.sessions'), '')
+      return one('running sessions and its record', (path, pid) => {
+        m.remember(path, pid)
+        writeFileSync(m.record(path), 'not JSON')
+      })(path)
+    },
+    otherwise: one(form, (path, pid) => m.remember(path, pid, { open: ['another way'] })),
+    // Each is a record of the real form but for one field, left out or of another kind.
+    ...Object.fromEntries(Object.entries({ pid: undefined, procStart: undefined, dir: undefined, projectThreadSessionIds: { session_01OpenThreadAAAAAAAA: 1 } }).map(([key, value]) => [key, one(form, (path, pid) => {
+      m.remember(path, pid)
+      writeFileSync(m.record(path), JSON.stringify({ ...JSON.parse(readFileSync(m.record(path), 'utf8')), [key]: value }))
+    })])),
+    second: async (path) => ({ pids: [await m.old(path), await m.old(path, { version: '2.0.0' })], message: 'more than one server' }),
+    archives: one('--no-create-session-in-dir', () => {}, ['--no-create-session-in-dir']),
+    // Its directory was renamed after the server started; an old record of the new name has its ID from another time.
+    renamed: async (path) => {
+      const was = m.project('was')
+      const pid = await m.old(was)
+      m.remember(was, pid)
+      rmSync(path, { recursive: true })
+      renameSync(was, path)
+      m.remember(path, pid, { procStart: '1' })
+      return { pids: [pid], message: `the record ${m.record(was)} names` }
+    },
+    stays: mark('.stays', 'did not end within 60 seconds'),
+    returns: async (path) => ({ ...(await mark('.returns', 'another server is there')(path)), pids: [] }),
+    uncopied: one('the record could not be copied', (path, pid) => {
+      m.remember(path, pid)
+      rmSync(backup, { recursive: true, force: true })
+      writeFileSync(backup, '')
+    }),
+  }
+  for (const [name, arrange] of Object.entries(guards)) {
+    const path = m.project(name)
+    const { pids, message } = await arrange(path)
     m.list(path)
     const { output } = await m.run()
-    assert.match(output, new RegExp(`ERROR: ${path}: .*${message}`))
-    assert.deepEqual(m.panes(), [])
-  })
-}
+    assert.ok(output.split('\n').some((line) => line.startsWith(`ERROR: ${path}: `) && line.includes(message)), `${name}: ${output}`)
+    assert.deepEqual(pids.map(alive), pids.map(() => true), name)
+    assert.deepEqual(m.panes(), [], name)
+  }
+})
 
 test('a pane of an earlier run in which something else runs is left as it is, unless the command is typed in it', linux, async (t) => {
   const m = machine(t)
@@ -378,27 +418,20 @@ test('a pane of an earlier run in which something else runs is left as it is, un
   assert.equal(m.panes().length, 4)
 })
 
-test('an old record that names no open thread does not hold the run, and with no server a record that old is not waited for', linux, async (t) => {
+test('a record older than 3.5 hours is not waited for when it names no open thread or no server runs; a recent one is, also with no server', linux, async (t) => {
   const m = machine(t)
-  const [quiet, gone] = [m.project('quiet'), m.project('gone')]
+  const [quiet, gone, halfway] = [m.project('quiet'), m.project('gone'), m.project('halfway')]
   const pid = await m.old(quiet)
   m.remember(quiet, pid, { open: [], hours: 5 })
   m.remember(gone, 0, { hours: 5 })
-  writeFileSync(join(gone, '.drop'), '')
-  m.list(quiet, gone)
+  // As after a run that stopped between the old server and the new one.
+  m.remember(halfway, 0)
+  for (const path of [gone, halfway]) writeFileSync(join(path, '.drop'), '')
+  m.list(quiet, gone, halfway)
   const { output } = await m.run()
-  assert.match(output, /DONE/)
+  assert.equal(alive(pid), false, output)
   assert.ok(output.includes(`${gone}: no server runs and its record is older than 3.5 hours`), output)
-  assert.equal(alive(pid), false)
-})
-
-test('with no server, as after a run that stopped halfway, the open threads of a recent record are still waited for', linux, async (t) => {
-  const m = machine(t)
-  const path = m.project('app')
-  m.remember(path, 0)
-  writeFileSync(join(path, '.drop'), '')
-  m.list(path)
-  assert.match((await m.run()).output, /ERROR: .*does not show every thread that was open/)
+  assert.ok(output.includes(`ERROR: ${halfway}: opened again, but the record does not show every thread that was open`), output)
 })
 
 test('a plain file or a link to nothing as `claude`, and a file of directories that says nothing usable, stop it before anything changes', linux, async (t) => {
