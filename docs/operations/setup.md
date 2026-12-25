@@ -1551,10 +1551,12 @@ A release from before the `ui` row runs no page. For its entry, which can stay, 
 (`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
+# The directory of the backup is beside the Host home, where a restore looks:
+home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
 # Once no Work runs, to the head of origin/main; a backup that fails starts no update:
-system backup --to ~/.system-backups/before-update && system update
+system backup --to "$home-backups/before-update" && system update
 # Instead, to <commit>, one that is not on main yet:
-#   system backup --to ~/.system-backups/before-update && system update --to <commit>
+#   system backup --to "$home-backups/before-update" && system update --to <commit>
 # With --to <branch> it is the head of that branch on origin.
 # Back to <commit>, an earlier release, without a backup:
 #   system update --to <commit>
@@ -1695,13 +1697,13 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
    the home, so there is nothing to sign in to.
 4. Put back what came after the backup, from the directory that the block made in
-   `~/.system-replaced`, `<set aside>` below:
+   `<Host home>-replaced` (`~/.system-replaced` by default), `<set aside>` below:
    - The notes, the work list and the Questions, all in `projects/`. The notes then name Works
      that the store no longer has.
 
      ```sh
      (
-       home=${SYSTEM_HOME:-~/.system}
+       home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) || { echo "no Host home there; nothing was moved" >&2; exit 1; }
        aside=$home-replaced/'<set aside>'
        [ -d "$aside/projects" ] || { echo "no projects in $aside; nothing was moved" >&2; exit 1; }
        if [ -e "$home/projects" ]; then mv "$home/projects" "$aside/projects-of-the-backup" || exit 1; fi

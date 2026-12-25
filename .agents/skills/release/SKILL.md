@@ -103,8 +103,8 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
    shows no `nextAt`, set the Schedules aside until step 9, as
    [steps 3 and 10 of a move](../../../docs/operations/recovery-and-releases.md#move-the-host-to-another-machine)
    do on one Host; one whose time passes meanwhile fires once when it is back.
-4. Wait for `works.running` 0 there, then `system backup --to ~/.system-backups/before-update`,
-   where no daily backup removes it: it can be the only way back
+4. Wait for `works.running` 0 there, then `system backup --to <Host home>-backups/before-update`
+   (`~/.system-backups/before-update` by default), where no daily backup removes it: it can be the only way back
    ([why](../../../docs/operations/setup.md#what-closes-the-way-back)). Note the `path` it
    prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
    without `research.clean` after a cleaning, make it with `pnpm --silent host backup` and the same `--to`,

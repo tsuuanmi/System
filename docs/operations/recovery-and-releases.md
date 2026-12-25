@@ -76,8 +76,10 @@ To restore one:
 
    A backup without `reports.yml`, such as one an earlier release made, puts none
    back, so the block leaves the home without the one it set aside: to keep those
-   settings, copy `reports.yml` from the new directory in `~/.system-replaced/`
-   back into `~/.system/`.
+   settings, copy `reports.yml` from the new directory in `<Host home>-replaced/`
+   (`~/.system-replaced/` by default) back into the Host home. If the block is
+   interrupted, run it again before the Host is started: what it set aside is then
+   in two directories there.
 
 3. **Sign in again**, for every Account the settings list and whose login is not
    in the home any more: each Claude Code token (`claude setup-token`) and each
