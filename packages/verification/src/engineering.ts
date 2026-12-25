@@ -90,9 +90,12 @@ async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; fil
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
+/** Of a limit that a command leaves to the other one. */
+const leftOut = 'gave nothing for it'
+
 /** What a command gave for one limit. Anything but a finite number with its source is unknown. */
 function measurement(given: unknown): Measurement {
-  if (given === undefined) return { unknown: 'gave nothing for it' }
+  if (given === undefined) return { unknown: leftOut }
   if (isObject(given)) {
     const { value, source, unknown } = given
     const fields = Object.keys(given).sort().join()
@@ -210,14 +213,16 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
   const outputs = ['measure', 'faults'].map(step => ({ step, ...JSON.parse(input(step)) as { results: Record<string, unknown>; failure?: string } }))
   const count = { met: 0, broken: 0, 'not measured': 0 }
   const rows = found.limits.map(({ id, statement, unit, max, min }) => {
-    const given = outputs.map(({ step, results }) => ({ step, ...measurement(results[id]) }))
+    const given = outputs.map(({ step, results, failure }) => ({ step, failure, ...measurement(results[id]) }))
     const values = given.filter(one => 'value' in one).map(one => ({ ...one, met: max === undefined ? one.value >= min! : one.value <= max }))
     // Of two values, the one that breaks the limit counts.
     const judged = values.find(one => !one.met) ?? values[0]
     const result = judged === undefined ? 'not measured' : judged.met ? 'met' : 'broken'
     count[result]++
     const why = given.map(one => ('unknown' in one ? `${one.step}: ${one.unknown}` : '')).join('; ')
-    return `| ${cell(`${id}: ${statement} (${max === undefined ? `min ${min}` : `max ${max}`} ${unit})`)} | ${cell(judged === undefined ? why : `${judged.value} ${unit}`)} | ${judged === undefined ? '—' : cell(`${judged.step}: ${judged.source}`)} | ${result} |`
+    // Beside a value of the other command. The reason of a command that failed as a whole is in the summary.
+    const without = given.map(one => ('unknown' in one && one.failure === undefined && one.unknown !== leftOut ? `; ${one.step} did not measure it: ${one.unknown}` : '')).join('')
+    return `| ${cell(`${id}: ${statement} (${max === undefined ? `min ${min}` : `max ${max}`} ${unit})`)} | ${cell(judged === undefined ? why : `${judged.value} ${unit}`)} | ${judged === undefined ? '—' : cell(`${judged.step}: ${judged.source}${without}`)} | ${result} |`
   })
   // A command that failed as a whole may have left out what would break a limit, whatever the other one measured.
   const failed = outputs.flatMap(({ step, failure }) => (failure === undefined ? [] : [` The ${step} command failed: ${one(failure)}.`]))
