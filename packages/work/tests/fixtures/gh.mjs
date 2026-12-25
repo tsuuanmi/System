@@ -44,6 +44,14 @@ if (args[0] === 'api' && args[1] === 'markdown') {
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)
 }
+// The repository itself, as the REST API gives it: public unless the state says otherwise.
+if (args[0] === 'api' && args[1] === 'repos/test/project' && args.length === 2) {
+  state.calls.push({ args })
+  writeState(file, state)
+  if (state.visibility === 'unknown') fail('gh: Bad Gateway (HTTP 502)')
+  process.stdout.write(JSON.stringify({ full_name: 'test/project', private: state.visibility === 'private', visibility: state.visibility ?? 'public' }))
+  process.exit(0)
+}
 // The files of a pull request, page after page as `--paginate` asks for them, each as `--jq` writes it: the real one stops at 3000.
 const filesOf = args[0] === 'api' && /^repos\/test\/project\/pulls\/(\d+)\/files\?per_page=100$/.exec(args.at(-1))?.[1]
 if (filesOf) {

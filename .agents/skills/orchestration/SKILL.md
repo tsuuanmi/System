@@ -69,7 +69,7 @@ a change, follow [Before a Task is submitted](../../../packages/mcp/skills/inten
 As `system` says in [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) and
 [Submit once, then follow the ID](../../../packages/mcp/skills/system/SKILL.md#submit-once-then-follow-the-id).
 Read the Task as the Worker will: it has the Task, the Memory and its checkout, and a website
-Worker has only the first two.
+Worker has only the first two, or, as a reader of a `diff-review`, the Task and the diff.
 
 ## 4. Follow it
 

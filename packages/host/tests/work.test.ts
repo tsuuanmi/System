@@ -1568,6 +1568,7 @@ test('a machine is refused the Workflow whose commands run outside every sandbox
   const others: Record<string, object> = {
     attest: { project: 'repo', task: { title: 'T', report: 'R' } },
     brainstorm: { project: 'repo', task: text },
+    'diff-review': { task: { title: 'T', reviews: developed.work } },
     investigate: { repository: repo, task: asks },
     research: { project: 'repo', task: asks },
     review: { task: { title: 'T', reviews: developed.work } },

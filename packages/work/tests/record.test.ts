@@ -169,7 +169,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(`${text}    skills: [test, gone]\n`, '/w/one.yml'), /\/w\/one\.yml names the skill gone, which this release does not have/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.equal(await sharedText(['gone'], undefined), await sharedText([], undefined), 'the pinned Workflow of another release can name one: the Attempt goes on without it')
-  assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
+  assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'diff-review', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
   assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 13, 9])
   for (const [workflow, step] of [['development', 'implement'], ['research', 'synthesis']] as const) {
     const instructions = workflows[workflow]!.steps.flatMap(one => one.kind === 'worker' && one.id === step ? [one.instructions] : [])[0]
