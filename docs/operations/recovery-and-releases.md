@@ -99,7 +99,8 @@ To restore one:
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
-   again. Then start the timer again.
+   again. Then start the timer again. A Schedule whose `reason` there names a key already
+   admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
 
 ## Move the Host to another machine
 
