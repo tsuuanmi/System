@@ -1082,9 +1082,17 @@ wrote the change also when others can take it now, and counts the 60 minutes by 
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
-A step that a busy Account holds up, the step of a [lane](#lanes) included, waits for that Account without this bound, and `waiting` names the Account. The
-timer also wakes the controller at the first known return of another Worker the step may go to, so whichever is free
-first takes it.
+A step that a busy Account holds up, the step of a [lane](#lanes) included, waits for that Account without this bound, and `waiting` names the Account.
+
+While a step waits for a busy Account or a return, or has no Worker left while another step of its Work runs, the timer wakes the
+controller at the first of these times, so whichever Worker is free first takes the step:
+
+- the known return of an idle Worker the step may go to;
+- the time an idle one that is `over` or `resting` is to be asked its quota again, by the ages under [Routing](#routing):
+  an `over` one at the latest 30 minutes after it was last asked, though its window resets later. With room in the answer it gets the step.
+
+A step that no answer could help asks nobody: while every Slot is taken, or while a repair waits for the busy login that wrote the change.
+A time that has passed sets no timer.
 
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
@@ -1111,7 +1119,7 @@ Worker on the operator's own login and the website Workers cannot. After the sta
   `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
   can fail before the time it waited for.
 
-When no busy Account holds it up, a step of a pool does not wait for a return, and it asks no Worker again: its [lane](#lanes) drops out, and the other reports go on.
+A step of a pool never asks a Worker again whose Attempt of it was unavailable. When no busy Account holds it up and no other step of the Work runs, it does not wait for a return: its [lane](#lanes) drops out, and the pool goes on with the other reports.
 
 ### Lanes
 
