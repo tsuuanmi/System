@@ -545,3 +545,42 @@ test('a removal does not wait for ever for one that hangs', { timeout: 300_000 }
   assert.ok(removed, 'the removal went on')
   assert.equal(await hasWorktree(repo, work), false)
 })
+
+/** For each git process that a trace2 event file holds, its command, and how often it flushed the disk and wrote a file out without that. */
+function traced(file: string): [command: string, flushes: number, writeouts: number][] {
+  const processes = new Map<string, [string, number, number]>()
+  for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
+    const event = JSON.parse(line) as { event: string; sid: string; name?: string; category?: string; count?: number }
+    const found = processes.get(event.sid) ?? ['', 0, 0]
+    processes.set(event.sid, found)
+    if (event.event === 'cmd_name') found[0] = event.name!
+    else if (event.category === 'fsync') found[event.name === 'hardware-flush' ? 1 : 2] += event.count!
+  }
+  return [...processes.values()]
+}
+
+test('git flushes the objects of a capture to the disk, in one batch for its files, its pin and a new branch, whatever the repository sets', async (t) => {
+  const { repo, base } = await repository(t)
+  // By itself git flushes refs, and a repository can turn that off.
+  await git(repo, ['config', 'core.fsync', 'none'])
+  const work = await worktree(t, repo, base)
+  for (const name of ['one.txt', 'two.txt']) writeFileSync(join(work, name), `${name}\n`)
+  const home = scratch(t)
+  const trace = join(home, 'trace')
+  // `createBranch` takes no environment: git finds the trace in the configuration of the user.
+  writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
+  const saved = process.env.HOME
+  t.after(() => { process.env.HOME = saved })
+  process.env.HOME = home
+  const flushed = async <T>(run: () => Promise<T>) => {
+    writeFileSync(trace, '')
+    const result = await run()
+    return { result, by: traced(trace).filter(([, flushes, writeouts]) => flushes + writeouts > 0) }
+  }
+
+  const { result: { commit }, by } = await flushed(() => captureTree(repo, work, base, 'system: capture'))
+  assert.deepEqual(by.map(([command]) => command), ['add', 'write-tree', 'commit-tree'])
+  assert.deepEqual(by[0], ['add', 1, 2], 'one flush of the disk for all the files, not one for each')
+  for (const [name, run] of [['pin', () => pin(repo, commit)], ['branch', () => createBranch(repo, 'feat/kept', commit)]] as const)
+    assert.deepEqual((await flushed<void>(run)).by.map(([command]) => command), ['update-ref'], name)
+})

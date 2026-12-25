@@ -9,14 +9,14 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 
 | Function | What it does |
 | --- | --- |
-| `git(dir, args, env?, options?)` | Runs git in `dir` with no hooks, no signing ([how](#hooks-and-signing)) and no prompt, in an environment built from `PATH` and `HOME` alone, as the author `System`. It reads a commit as it is: `refs/replace` is not followed. A failure is a `GitError` with the exit status and output. |
+| `git(dir, args, env?, options?)` | Runs git in `dir` with no hooks, no signing ([how](#hooks-and-signing)) and no prompt, in an environment built from `PATH` and `HOME` alone, as the author `System`. The objects and refs it writes are [flushed to the disk](#what-is-flushed-to-the-disk), but not with `flush: false`. It reads a commit as it is: `refs/replace` is not followed. A failure is a `GitError` with the exit status and output. |
 | `snapshot(path, ref)` | The exact commit and tree `ref` names in the repository holding `path`. |
 | `pin(repository, commit, env?)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. |
 | `addWorktree(repository, path, commit, env?, { signal, timeoutMs, whole }?)` | A detached, locked worktree at a commit: registered [in turn](#calls-that-read-every-registration), then its files checked out. Git gives it the patterns of the repository's sparse checkout; with `whole` it gets none, so every file of the commit is there and stays when git runs in it later. A checkout that fails, is aborted or takes longer than `timeoutMs` leaves nothing, and neither does a registration that takes longer, [but for two cases](#calls-that-read-every-registration). |
 | `removeWorktree(repository, path, env?, timeoutMs?)` | Removes a worktree with its registration, also one whose checkout was cut short. Git is ended after `timeoutMs`. What git cannot remove is not reported. |
 | `hasWorktree(repository, path, env?, signal?)` | Whether the path is registered as a linked worktree of the repository, its directory present or not. |
 | `inTurn(repository, env, run)` | Does `run` one at a time with the other calls of this process in the same repository, as [below](#calls-that-read-every-registration). |
-| `captureTree(repository, worktree, base, message, env?, signal?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not changed. What git cannot read and a nested repository are left out, and the result then has `leftOut`, the first three of their paths and how many more, which the message of the commit repeats as `Left-Out`; without it the capture is whole. A file that the worktree's own sparse checkout leaves out is not a deletion; where that cannot be told, the capture fails. What a nested repository or the worktree's own git directory configures is not read, or runs nothing ([what a capture takes](../runtime/README.md#what-a-capture-takes)). An aborted `signal` fails the capture. |
+| `captureTree(repository, worktree, base, message, env?, signal?, flush?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not changed. What git cannot read and a nested repository are left out, and the result then has `leftOut`, the first three of their paths and how many more, which the message of the commit repeats as `Left-Out`; without it the capture is whole. A file that the worktree's own sparse checkout leaves out is not a deletion; where that cannot be told, the capture fails. What a nested repository or the worktree's own git directory configures is not read, or runs nothing ([what a capture takes](../runtime/README.md#what-a-capture-takes)). An aborted `signal` fails the capture. `flush` is that of `git()`, for each call that writes. |
 | `leftOutOf(repository, commit)` | The `leftOut` of the capture that made the commit, read from its message. |
 | `worktreeGitDirectory(common, worktree)` | The git directory that `git worktree add` made for the worktree in the repository's common one, found without running git. A `.git` that names anything else throws. |
 | `createBranch(repository, name, commit)` | Creates the branch at the commit. An existing branch is never moved. |
@@ -36,6 +36,36 @@ repository has, as one on a server does.
 
 `commit.gpgSign`, `tag.gpgSign` and `push.gpgSign` are `false`. Filter drivers and credential helpers of the
 configuration do run ([what the Host starts](../runtime/README.md#the-process-namespace)).
+
+## What is flushed to the disk
+
+A record of System can name a commit, so the commit has to be on the disk before the record is. Git flushes what it writes
+itself, by two settings (`FLUSHED`) that are in no configuration file and win over every one:
+
+| Setting | What it does |
+| --- | --- |
+| `core.fsync=committed` | Flushes the objects (commits, trees and files, loose or in a pack) and the refs that git writes: the commit of a capture, the refs under `refs/system/` and a branch. By itself git flushes no loose object. An index is not flushed: it records nothing. |
+| `core.fsyncMethod=batch` | Writes the loose files of one `git add` out and flushes the disk once for all of them. One flush for each file would make a large `git add` many times slower. |
+
+`git()` sets them on the command line of each call. A Worker's own git gets them
+[through its environment](../runtime/README.md#confinement), because git does not write again, and so does not
+flush, an object that the repository has: what the Worker's `git add` or `git commit` stored is flushed then or not at all.
+
+**A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. It has
+[3 seconds](../runtime/README.md#the-attempt) at a cancel, a flush of some thousand files can take longer, and a capture
+that is lost is worse than a power cut soon after it. What git flushes by itself, such as a ref, it still does.
+
+What is not covered:
+
+- What a Worker stores with a git that lacks the variables, because it or its CLI dropped or replaced them, and objects it
+  writes without git. Whether the sandbox of Claude Code keeps them is [not known](../runtime/README.md#seen-with-the-real-cli).
+- Objects that were there before, such as a base that the user's own git stored.
+- The content that a Git LFS filter stores itself, outside the objects of git.
+- Objects that the repository takes from another one (`objects/info/alternates`).
+- A git older than `core.fsync` (2.36), which ignores both settings.
+- The name of the last ref, until a later flush: git flushes what is in a file, not the directory that names it. For the
+  files before it that relies on the file system keeping a new name once a later flush has returned, as ext4 does with its
+  journal in order. A real power cut was not tried.
 
 ## Calls that read every registration
 

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { gitMounts } from '../src/index.ts'
+import { gitMounts, workerEnv } from '../src/index.ts'
 import { inNamespace } from '@system/work/processes'
 import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
@@ -68,7 +68,7 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   const accounts = join(hostHome, 'accounts')
   const login = join(accounts, 'codex/2')
   // As in a turn, where the login is in the hidden Host home.
-  const env = { ...process.env, CODEX_HOME: login }
+  const env = { ...process.env, ...workerEnv(), CODEX_HOME: login }
   const secrets = [join(hostHome, '.credentials.yaml'), join(login, 'auth.json')]
   mkdirSync(login, { recursive: true })
   for (const file of secrets) writeFileSync(file, '{"stand-in":"SECRET-CANARY-31337"}')
@@ -93,6 +93,10 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   assert.equal(hidden.stdout, 'started\nworktree\n', hidden.stderr)
   const reopened = await sandboxed({ allowWrite: [accounts] }, `echo started; ${read}; cat '${accounts}/open.txt'`)
   assert.equal(reopened.stdout, 'started\nopened', reopened.stderr)
+
+  // The CLI can keep a variable from its commands by its name, and one that is missing would fail every git.
+  const settings = await sandboxed({}, 'git config core.fsync; git config core.fsyncMethod')
+  assert.equal(settings.stdout, 'committed\nbatch\n', settings.stderr)
 
   // Each kind of entry an operator's list has, in one list.
   const at = (...parts: string[]) => join(operator, ...parts)
