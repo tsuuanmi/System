@@ -121,7 +121,8 @@ test('a step run through the program gives the result of the row itself, in its 
   // The commits there need not be sent again, also as the files of a stopped Attempt.
   assert.deepEqual(new Set(other.hello().has), new Set([request.base.commit, there.result.change.commit]))
   const { criteria: _c, ...plainRequest } = request
-  const goesOn = other.question({ ...plainRequest, ...told({ mode: 'noop' }), kept: there.result.change.commit })
+  // As a repair inside its Work asks, whose earlier session is not on that machine.
+  const goesOn = other.question({ ...plainRequest, ...told({ mode: 'noop' }), kept: there.result.change.commit, continues: { attempt: 'w-0.implement.1', commit: request.base.commit, say: 'Close the findings.' } })
   const reads = other.question({ ...plainRequest, ...told({ mode: 'text', read: 'README.md' }), produces: 'text' })
   for (const question of [goesOn, reads]) assert.deepEqual(other.ask(question), { state: 'started' })
   assert.equal((await other.done(goesOn.attempt)).result.change.tree, there.result.change.tree)

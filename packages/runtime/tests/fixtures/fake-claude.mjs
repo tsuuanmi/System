@@ -15,6 +15,7 @@
  * `turn` is a text the model says before the mode. `stdout` and `stderr` are what the mode `exit3` prints there. `stays` is a file
  * written once everything is printed, after which the CLI does not end; with `half` only half of its `result` line was printed.
  * `after` is a list of events printed after the results, as those of a turn that has begun.
+ * A review step reads the plan of the change in its evidence: any mode but `text` is then a clean review.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -41,7 +42,8 @@ let planFile
 try {
   planFile = JSON.parse(readFileSync(`${process.env.CLAUDE_CONFIG_DIR}/fake-plan.json`, 'utf8'))
 } catch {}
-const plan = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
+const told = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
+const plan = /^Step: review/m.test(prompt) && told.mode !== 'text' ? { mode: 'text', text: 'It holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none' } : told
 const settingsPath = argv[argv.indexOf('--settings') + 1]
 const say = (event) => {
   const line = `${JSON.stringify(event)}\n`

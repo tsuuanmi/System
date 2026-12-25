@@ -23,14 +23,32 @@ const poolSchema = z.object({
   lanes: z.number().int().positive().optional(),
   steps: z.array(fileWorkerStep).min(1),
 }).strict()
+/**
+ * The rounds a change goes through once its pull request is open: the step of the `review` Workflow, and after each review
+ * with an important finding a repair, the Check and a review again, `repairs` times at most. `say` is the one line a repair
+ * is told in the session that wrote the change.
+ */
+const roundsSchema = z.object({
+  id: z.literal('review'),
+  kind: z.literal('review'),
+  repairs: z.number().int().positive(),
+  say: z.string().regex(/^[^\r\n]+$/, 'say is one line'),
+}).strict()
 const fileSchema = z.object({
   id: z.string().min(1),
   version: z.number().int().positive(),
   task: taskDeclaration,
-  steps: z.array(z.discriminatedUnion('kind', [fileWorkerStep, checkStepSchema, poolSchema])).min(1),
-}).strict()
+  steps: z.array(z.discriminatedUnion('kind', [fileWorkerStep, checkStepSchema, poolSchema, roundsSchema])).min(1),
+}).strict().refine(({ steps }) => {
+  const at = steps.findIndex((step) => step.kind === 'review')
+  return at === -1 || (at === steps.length - 1 && steps[at - 1]?.kind === 'check' && steps[at - 2]?.kind === 'worker')
+}, 'a review step is the last, behind a change step and its Check')
 /** A Workflow as its file declares it, before admission expands its pools. */
 export type WorkflowFile = z.infer<typeof fileSchema>
+
+/** The steps of a Workflow without the rounds of its pull request, which only `withRounds` adds. */
+type OwnStep = Exclude<WorkflowFile['steps'][number], { kind: 'review' }>
+const ownSteps = (file: WorkflowFile): OwnStep[] => file.steps.filter((step): step is OwnStep => step.kind !== 'review')
 
 /** The fewest lanes a pool gets when a Work asks for no number. */
 const fewest = (pool: z.infer<typeof poolSchema>): number => Math.max(pool.min ?? 1, pool.lanes ?? 1)
@@ -39,7 +57,7 @@ const fewest = (pool: z.infer<typeof poolSchema>): number => Math.max(pool.min ?
 export function expandPools(file: WorkflowFile, ableOf: (capability: string, least: number) => readonly { account: string; provider: string }[], lanes?: number): Workflow {
   const members = new Map<string, string[]>()
   const pools: NonNullable<Workflow['pools']> = []
-  const steps = file.steps.flatMap((step) => {
+  const steps = ownSteps(file).flatMap((step) => {
     if (step.kind !== 'pool') return [step.kind === 'worker' && step.reads !== undefined ? { ...step, reads: step.reads.flatMap((read) => members.get(read) ?? [read]) } : step]
     const capability = step.steps[0]!.capability
     const min = step.min ?? 1
@@ -61,9 +79,26 @@ export function expandPools(file: WorkflowFile, ableOf: (capability: string, lea
   return workflowSchema.parse({ ...file, steps, ...(pools.length ? { pools } : {}) })
 }
 
+/** The Workflow with the rounds its file declares, for a Work that opens a pull request: every step it may take is pinned. */
+export function withRounds(file: WorkflowFile, workflow: Workflow): Workflow {
+  const rounds = file.steps.find((step) => step.kind === 'review')
+  if (!rounds) return workflow
+  const review = ownSteps(workflows.review!)[0]!
+  const change = workflow.steps.findLast((step) => step.kind === 'worker')!
+  const again = Array.from({ length: rounds.repairs }, (_, index) => index + 1).flatMap((round) => [
+    // Behind the line stands what `implement` is told, for a Worker that did not write the change.
+    { ...change, id: `repair-${round}`, instructions: `${rounds.say}\n${change.instructions ?? ''}` },
+    { id: `check-${round}`, kind: 'check' },
+    { ...review, id: `review-${round}` },
+  ])
+  return workflowSchema.parse({ ...workflow, steps: [...workflow.steps, { ...review, id: rounds.id }, ...again] })
+}
+/** The one line of a repair's instructions that a Worker is told in the session that wrote the change. */
+export const lineOf = (instructions: string): string => instructions.split('\n', 1)[0]!
+
 /** The file expanded over stand-in Accounts, as many as its largest pool needs: the shape of its steps, whichever Accounts answer. */
 export function shapeOf(file: WorkflowFile): Workflow {
-  const most = Math.max(1, ...file.steps.map((step) => (step.kind === 'pool' ? fewest(step) : 1)))
+  const most = Math.max(1, ...ownSteps(file).map((step) => (step.kind === 'pool' ? fewest(step) : 1)))
   return expandPools(file, () => Array.from({ length: most }, (_, index) => ({ account: `account-${index + 1}`, provider: `provider-${index + 1}` })))
 }
 

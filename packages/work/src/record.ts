@@ -43,9 +43,10 @@ const poolSchema = z.object({
 /** A Workflow as a Work pins it. Task is optional only so records admitted without it remain readable. */
 export const workflowSchema = z.object({ id, version: z.number().int().positive(), task: taskDeclaration.optional(), steps: z.array(stepSchema).min(1), pools: z.array(poolSchema).optional() }).strict().superRefine((workflow, ctx) => {
   if (new Set(workflow.steps.map(step => step.id)).size !== workflow.steps.length) ctx.addIssue({ code: 'custom', path: ['steps'], message: 'step IDs must be distinct' })
-  const prose = workflow.steps.some((step) => step.kind === 'worker' && (step.produces === 'text' || step.reads !== undefined))
-  if (prose && !workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')) {
-    ctx.addIssue({ code: 'custom', message: 'a Workflow cannot mix prose steps with change or check steps' })
+  const prose = workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
+  const mixed = workflow.steps.some((step, index) => step.kind === 'worker' && (step.reads !== undefined || (step.produces === 'text' && (step.repository !== 'read' || workflow.steps[index - 1]?.kind !== 'check'))))
+  if (!prose && mixed) {
+    ctx.addIssue({ code: 'custom', message: 'a Workflow cannot mix prose steps with change or check steps, except one that reads the change right after its Check' })
   }
   if (workflow.task) {
     const title = workflow.task.title
@@ -125,7 +126,11 @@ const reportOf = (stored: StoredReport): WorkerReport =>
   ({ ...stored, criteria: stored.criteria.map(({ answeredBy, ...one }) => answeredBy === undefined ? one : { ...one, status: answeredBy }) })
 
 export const laterEvent = z.discriminatedUnion('type', [
-  publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional() }).strict(),
+  /**
+   * With `step`, a try of a Work that goes on through its review; `evidence` is what the review of that change is given, and `writers` the logins that may not read it.
+   * `ends` is how the Work ends after this try, whatever is left of it: its pull request takes nothing more, or has another head.
+   */
+  publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional(), evidence: id.optional(), writers: z.array(z.string()).optional(), ends: z.object({ status: z.enum(['succeeded', 'failed']), reason: z.string() }).strict().optional() }).strict(),
   z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
   z
     .object({
@@ -146,6 +151,8 @@ export const laterEvent = z.discriminatedUnion('type', [
       prompt: id.optional(),
       usage: usage.optional(),
       model: z.string().optional(),
+      /** What the fixed line of a review counts as important. */
+      findings: z.object({ important: z.number().int().nonnegative() }).strict().optional(),
     })
     .strict(),
   z
@@ -223,7 +230,25 @@ export const storedRecordSchema = z.custom<WorkRecord>().superRefine((record, ct
 type StepView = WorkView['steps'][number]
 type AttemptView = StepView['attempts'][number]
 
+/** What the rounds of a pull request have come to: see `withRounds`. */
+export interface Rounds {
+  /** The steps whose result is on the pull request, and the last tries that failed for the one that is not. */
+  published: Set<string>
+  failed?: { step: string; tries: number; at: string; reason?: string }
+  /** The commit a local branch holds. */
+  integrated?: string
+  /** What the next review is given, and the logins that wrote a part of the pull request. */
+  evidence?: string
+  writers?: string[]
+  /** The last review that ended with its fixed line, the commit it read and, once posted, its comment. */
+  read?: { step: string; commit: string; important: number; comment?: string }
+  /** How the last try to publish ends the Work, if it does. */
+  ends?: { status: 'succeeded' | 'failed'; reason: string }
+}
+
 export interface WorkState {
+  /** Only for a Work whose Workflow reviews its change. */
+  rounds?: Rounds
   admitted: Admitted
   /** The Work as a client sees it, without `waiting`: that depends on what the Host is doing now. */
   view: WorkView
@@ -231,6 +256,8 @@ export interface WorkState {
 
 /** Whether a stop of the Host ended an Attempt: killed with it, or cut off or failed while it was stopping. */
 export const stoppedByHost = (attempt: AttemptView) => attempt.status === 'lost' || attempt.status === 'cancelled'
+/** An Attempt of a review that ended by itself without a review to act on: an Account that was unavailable was not asked. */
+export const gaveNoReview = (attempt: AttemptView) => attempt.status === 'failed' && attempt.unavailable === undefined
 const opensAfterStop = (step: StepView) => step.attempts.filter(stoppedByHost).length === 1
 
 /** Whether an Attempt reached its time limit with a change on `base` that another can go on from. */
@@ -242,12 +269,24 @@ const keptBy = (step: StepView): string | undefined => step.attempts.findLast((a
 
 const short = (commit: string) => commit.slice(0, 12)
 
+const isText = (step: Workflow['steps'][number] | undefined): boolean => step?.kind === 'worker' && step.produces === 'text'
+/** Whether a Work goes on through the review of its change: its Workflow has a step that reads it. */
+export const hasRounds = ({ steps }: Workflow): boolean => steps.some(isText) && steps.some((step) => step.kind === 'check')
+/** Whether a step repairs what a review of the same Work found. */
+export const isRepair = (workflow: Workflow, id: string): boolean => {
+  const at = workflow.steps.findIndex((step) => step.id === id)
+  return at > 0 && hasRounds(workflow) && workflow.steps[at]!.kind === 'worker' && !isText(workflow.steps[at])
+}
+
 /** Read the state of a Work off its events. */
 export function fold(stored: WorkRecord): WorkState {
   // The view and the admission go on to clients and into new records, which take no unknown field.
   const { record } = known(stored)
   const [first, ...later] = record.events
   const steps: StepView[] = first.workflow.steps.map((step) => ({ id: step.id, kind: step.kind, state: 'pending', attempts: [] }))
+  const rounds: Rounds | undefined = hasRounds(first.workflow) ? { published: new Set() } : undefined
+  // The steps of a round are part of the Work once the review before them asks for a repair.
+  let reached = rounds ? first.workflow.steps.findIndex(isText) + 1 : steps.length
   const view: WorkView = {
     id: record.id,
     status: 'running',
@@ -289,10 +328,12 @@ export function fold(stored: WorkRecord): WorkState {
       }
       case 'observed': {
         const { step, attempt } = find(event.step, event.attempt)
-        // A development step that leaves the base as it was has produced nothing to check or integrate.
-        const unchanged = first.base !== undefined && step.kind === 'worker' && event.status === 'succeeded' && event.change?.commit === first.base.commit
+        // A step that leaves the commit it was given has produced nothing to check or integrate. Of a repair the report says why.
+        const from = view.candidate ?? first.base
+        const same = from !== undefined && event.change?.commit === from.commit
+        const unchanged = same && step.kind === 'worker' && event.status === 'succeeded'
         attempt.status = unchanged ? 'failed' : event.status
-        const reason = unchanged ? 'the Worker finished without changing anything' : event.reason
+        const reason = !unchanged ? event.reason : view.candidate ? 'the writer changed nothing for the open findings, so whoever submitted the Work decides' : 'the Worker finished without changing anything'
         if (reason !== undefined) attempt.reason = reason
         // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for
         // another Worker or, outside a pool, once more for one that was out of quota or overloaded, when it is back.
@@ -300,14 +341,21 @@ export function fold(stored: WorkRecord): WorkState {
         if (open) attempt.unavailable = event.unavailable
         // One that reached the time limit with a change is gone on from once; the next to reach it ends the step, whatever else ended it.
         const secondLimit = event.timedOut === true && step.attempts.some((other) => other !== attempt && other.timedOut === true && other.change !== undefined)
-        const goesOn = timedOutWithChange(event, first.base) && !secondLimit
+        const goesOn = timedOutWithChange(event, from) && !secondLimit
         if (secondLimit) attempt.reason = `${event.reason ?? 'the Attempt reached the time limit'}; it is the second Attempt of the step that reached the time limit`
-        if (event.status !== 'succeeded' && event.change !== undefined && event.change.commit !== first.base?.commit) attempt.change = event.change
-        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, report, ...told } = event
+        if (event.status !== 'succeeded' && event.change !== undefined && !same) attempt.change = event.change
+        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, findings, report, ...told } = event
         Object.assign(attempt, told, report === undefined ? {} : { report: reportOf(report) })
-        step.state = attempt.status === 'succeeded' ? 'succeeded' : open || goesOn || (attempt.status === 'cancelled' && opensAfterStop(step) && !secondLimit) ? 'pending' : 'failed'
+        const text = isText(first.workflow.steps[steps.indexOf(step)])
+        // A review that gave no fixed line is asked for once more, of another Account.
+        const unread = rounds !== undefined && text && attempt.status === 'failed' && step.attempts.filter(gaveNoReview).length === 1
+        step.state = attempt.status === 'succeeded' ? 'succeeded' : open || goesOn || unread || (attempt.status === 'cancelled' && opensAfterStop(step) && !secondLimit) ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
-        if (step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
+        if (rounds && text && attempt.status === 'succeeded') {
+          rounds.read = { step: step.id, commit: view.candidate!.commit, ...(findings ?? { important: 1 }) }
+          if (rounds.read.important > 0) reached = Math.min(steps.length, steps.indexOf(step) + 4)
+        }
+        if (!rounds && step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
         break
       }
       case 'verified': {
@@ -321,12 +369,15 @@ export function fold(stored: WorkRecord): WorkState {
           attempt.status = 'failed'
           attempt.reason = event.timedOut ? `timed out after ${Math.round(event.durationMs / 1000)} s` : event.exitCode === null ? `ended by ${event.signal ?? 'a signal'}` : exitStatus(event.exitCode)
           step.state = 'failed'
-          view.integration = { state: 'blocked' }
+          // A repair that fails its Check leaves the pull request at the commit before it.
+          if (view.integration.state !== 'done') view.integration = { state: 'blocked' }
         }
         break
       }
       case 'integrated':
-        view.integration = { state: 'done', branch: event.branch }
+        // The pull request keeps the branch it was opened from.
+        view.integration = { state: 'done', branch: view.integration.branch ?? event.branch }
+        if (rounds) rounds.integrated = event.commit
         break
       case 'abandoned': {
         const step = steps.find((candidate) => candidate.id === event.step)
@@ -344,7 +395,7 @@ export function fold(stored: WorkRecord): WorkState {
         break
       }
       case 'published': {
-        const { type: _, repository, ...attempt } = event
+        const { type: _, repository, evidence, writers, ends, ...attempt } = event
         view.publication ??= { attempts: [] }
         view.publication.attempts.push(attempt)
         if (event.number !== undefined) view.publication.number = event.number
@@ -353,6 +404,17 @@ export function fold(stored: WorkRecord): WorkState {
         if (event.comment !== undefined) view.publication.comment = event.comment
         if (event.reason !== undefined) view.publication.reason = event.reason
         else delete view.publication.reason
+        if (!rounds || event.step === undefined) break
+        if (ends !== undefined) rounds.ends = ends
+        if (event.comment !== undefined && rounds.read?.step === event.step) rounds.read.comment = event.comment
+        if (event.outcome === 'failed') {
+          rounds.failed = { step: event.step, tries: (rounds.failed?.step === event.step ? rounds.failed.tries : 0) + 1, at: event.at, ...(event.reason === undefined ? {} : { reason: event.reason }) }
+          break
+        }
+        rounds.published.add(event.step)
+        delete rounds.failed
+        if (evidence !== undefined) rounds.evidence = evidence
+        if (writers !== undefined) rounds.writers = writers
         break
       }
       case 'terminal':
@@ -386,7 +448,8 @@ export function fold(stored: WorkRecord): WorkState {
     const writer = steps.find((step) => step.id === member.steps[0])?.attempts.find((attempt) => attempt.status === 'succeeded')?.worker
     if (writer !== undefined) for (const step of steps) if (member.steps.includes(step.id)) step.writer = writer
   }
-  return { admitted: first, view }
+  view.steps = steps.slice(0, reached)
+  return { admitted: first, view, ...(rounds ? { rounds } : {}) }
 }
 
 type Pool = NonNullable<Workflow['pools']>[number]
@@ -420,6 +483,8 @@ export type Move =
   | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
+  /** Put the result of this step on the pull request; `again` when tries of it failed, the last one then. */
+  | { kind: 'publish'; step: string; again?: { tries: number; at: string; reason?: string } }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
 
 /**
@@ -472,9 +537,33 @@ export const endingStep = ({ admitted, view }: WorkState, pools = dropped(admitt
 function triedOf(workflow: Workflow, step: StepView): string[] {
   const away = step.attempts.filter((attempt) => attempt.unavailable === 'quota' || attempt.unavailable === 'overloaded')
   const onceMore = (attempt: AttemptView) => away.includes(attempt) && !inPool(workflow, step.id) && away.filter((other) => other.worker === attempt.worker).length === 1
+  // A stop of the Host says nothing of the Account, and a pull request under review has few: its writer, and who did not write.
+  const kept = hasRounds(workflow) && step.id !== workflow.steps[0]!.id
   // A Worker that answered may be asked again, as the one `citations/quote` Worker is.
-  const spent = (attempt: AttemptView, worker: string) => attempt.unavailable !== undefined ? !onceMore(attempt) : stoppedByHost(attempt) && !isProgram(worker)
+  const spent = (attempt: AttemptView, worker: string) => attempt.unavailable !== undefined ? !onceMore(attempt) : stoppedByHost(attempt) && !isProgram(worker) && !kept
   return step.attempts.flatMap((attempt) => (attempt.worker !== undefined && spent(attempt, attempt.worker) ? attempt.worker : []))
+}
+
+/** How long after a failed try to publish a result of a Work that goes on through its review the next one is made, by how many failed. The try after the last is the last one. */
+export const PUBLISH_AGAIN_MS = [60_000, 5 * 60_000]
+
+/** The result that has to be on the pull request before the Work goes on: that of a change once its Check passed, or a review. */
+export function toPublish({ admitted, view, rounds }: WorkState): string | undefined {
+  if (!rounds) return undefined
+  for (const [index, step] of view.steps.entries()) {
+    if (step.state !== 'succeeded') return undefined
+    const owner = step.kind === 'check' ? view.steps[index - 1]!.id : isText(admitted.workflow.steps[index]) ? step.id : undefined
+    if (owner !== undefined && !rounds.published.has(owner)) return owner
+  }
+  return undefined
+}
+
+/** A reason with what the last review left open on the pull request behind it, so that an operator can decide on it. */
+export function withOpen({ view, rounds }: WorkState, reason: string): string {
+  const number = view.publication?.number
+  if (!rounds?.read?.important || number === undefined) return reason
+  const { important, commit, comment } = rounds.read
+  return `${reason}; ${important} important finding${important === 1 ? ' is' : 's are'} open on pull request #${number}, in the review of ${short(commit)}${comment === undefined ? '' : `; the comment on it is ${comment}`}`
 }
 
 /**
@@ -484,7 +573,11 @@ function triedOf(workflow: Workflow, step: StepView): string[] {
  * its pool member drops out and the pool goes on: a step that reads the pool then reads the members left.
  */
 export function nextMoves(state: WorkState): Move[] {
-  const { admitted, view } = state
+  return movesOf(state).map((move) => (move.kind === 'finish' && move.status === 'failed' ? { ...move, reason: withOpen(state, move.reason ?? '') } : move))
+}
+
+function movesOf(state: WorkState): Move[] {
+  const { admitted, view, rounds } = state
   if (view.status !== 'running') return [{ kind: 'none' }]
   const prose = admitted.workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
   const pools = dropped(admitted.workflow, view)
@@ -496,10 +589,18 @@ export function nextMoves(state: WorkState): Move[] {
     const below = pools.short.get(failed.id)
     const why = `${failed.reason ?? last?.reason ?? 'no reason was recorded'}${below === undefined ? '' : `; ${below}`}`
     if (failed.kind === 'check' && view.check?.verdict === 'fail') {
-      return [{ kind: 'finish', status: 'failed', reason: `the Check "${view.check.name}" failed on ${short(view.check.subject)} (${why}); integration is blocked` }]
+      return [{ kind: 'finish', status: 'failed', reason: `the Check "${view.check.name}" failed on ${short(view.check.subject)} (${why}); ${view.integration.state === 'done' ? 'the pull request stays at the commit before' : 'integration is blocked'}` }]
     }
     if (failed.kind === 'check') return [{ kind: 'finish', status: 'failed', reason: `the Check gave no Verdict: ${why}` }]
     return [{ kind: 'finish', status: 'failed', reason: last?.status === 'lost' ? why : `step ${failed.id} failed: ${why}` }]
+  }
+  if (rounds?.ends) return [{ kind: 'finish', ...rounds.ends }]
+  const due = toPublish(state)
+  if (due !== undefined && rounds) {
+    if (!isText(admitted.workflow.steps.find((step) => step.id === due)) && rounds.integrated !== view.candidate!.commit) return [{ kind: 'integrate', candidate: view.candidate! }]
+    const { failed } = rounds
+    if (failed && failed.tries > PUBLISH_AGAIN_MS.length) return [{ kind: 'finish', status: 'failed', reason: `the result of step ${due} could not be put on the pull request in ${failed.tries} tries: ${failed.reason ?? 'no reason was recorded'}` }]
+    return [{ kind: 'publish', step: due, ...(failed ? { again: failed } : {}) }]
   }
   const moves: Move[] = []
   for (const [index, step] of view.steps.entries()) {
@@ -514,7 +615,8 @@ export function nextMoves(state: WorkState): Move[] {
     // A reopened step retains every Attempt.
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
     if (definition.kind === 'worker') {
-      const { tier: asked } = admitted
+      // The tier is of who writes; a review of the change is read by the standard model.
+      const asked = rounds && definition.produces === 'text' ? undefined : admitted.tier
       const kept = keptBy(step)
       moves.push({
         kind: 'worker',
@@ -546,6 +648,7 @@ export function nextMoves(state: WorkState): Move[] {
     if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'every step succeeded and none produced a candidate' }]
     return [{ kind: 'integrate', candidate: view.candidate }]
   }
+  if (rounds?.read?.important) return [{ kind: 'finish', status: 'failed', reason: 'no repair is left and the last review is not clean' }]
   return [{ kind: 'finish', status: 'succeeded' }]
 }
 
@@ -562,10 +665,10 @@ export function readySince(record: WorkRecord, step: string): string {
   let since = record.events.at(-1)!.at
   for (let count = later.length; count >= 0; count--) {
     const state = fold({ ...record, events: [first, ...later.slice(0, count)] })
-    if (state.view.steps.find((one) => one.id === step)!.state !== 'running' && !nextMoves(state).some((move) => move.kind === 'worker' && move.step === step)) break
+    if (state.view.steps.find((one) => one.id === step)?.state !== 'running' && !nextMoves(state).some((move) => move.kind === 'worker' && move.step === step)) break
     const event = record.events[count]!
     since = event.at
-    if (event.type === 'observed' && event.step === step && timedOutWithChange(event, first.base)) break
+    if (event.type === 'observed' && event.step === step && timedOutWithChange(event, state.view.candidate ?? first.base)) break
   }
   return since
 }

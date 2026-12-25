@@ -65,6 +65,11 @@ function site(_t: TestContext, accounts: object[] = [], slots = 1, publish = fal
     symlinkSync(resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs'), join(home, 'bin', 'gh'))
     writeState(join(home, 'github.json'), { remote, prs: [], calls: [] })
   }
+  // What a Host opens a pull request for is read by another Account.
+  if (publish && accounts.length === 0) {
+    accounts = [{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'] }]
+    writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in-too\n', { mode: 0o600 })
+  }
   // The operator's settings: YAML, of which JSON is a part.
   const settings = [
     { id: 'work', config: { slots, workspaces: [{ path: repo, ...(publish ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}), check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
@@ -377,8 +382,9 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
   const { dir, home, repo } = site(t, [
     { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' },
+    { ref: 'claude-code/3', tokenRef: 'READER', capabilities: ['review.finding'] },
   ], 3, true)
-  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n', { mode: 0o600 })
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n  READER: token-three\n', { mode: 0o600 })
   const out = join(dir, 'seen.json')
   const pids = join(dir, 'pids')
   const first = await serve(t, home)
@@ -415,7 +421,7 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
   assert.equal(view.steps[0]!.attempts[1]!.startedFrom, kept.commit)
   assert.deepEqual(git(repo, 'diff', '--name-only', view.base!.commit, view.candidate!.commit).split('\n').filter((path) => /^(half\.txt|sum\.mjs)$/.test(path)), ['half.txt', 'sum.mjs'], 'the replacement goes on from the interrupted edit')
   assert.equal(view.check!.subject, view.candidate!.commit)
-  assert.equal(view.publication!.attempts.length, 1)
+  assert.deepEqual(view.publication!.attempts.map(({ step }) => step), ['implement', 'review'])
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened')
   assert.equal(view.publication!.attempts[0]!.commit, view.candidate!.commit)
   assert.equal(github(home).prs.length, 1)
@@ -1146,7 +1152,7 @@ async function publication(home: string, work: string) {
   throw new Error(`Work ${work} did not record its publishing outcome`)
 }
 
-test('the Host publishes from Task and evidence after ending, exposes CLI and MCP, repairs once and recovers between push and opening', { timeout: 300_000 }, async t => {
+test('the Host publishes from Task and evidence once the Check passed, exposes CLI and MCP, repairs once and recovers between push and opening', { timeout: 300_000 }, async t => {
   const { home, repo } = site(t, [], 1, true)
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'PRIVATE MEMORY NEVER PUBLISHED')
@@ -1166,7 +1172,7 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   profile[0].config.workspaces[0].pullRequest.base = 'another-base'
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(profile))
   await serve(t, home)
-  const view = await publication(home, receipt.work)
+  const view = await finished(home, receipt.work)
   assert.equal(view.status, 'succeeded', view.reason)
   assert.equal(view.publication?.attempts[0]?.outcome, 'opened')
   assert.equal(view.publication?.attempts[0]?.commit, view.candidate?.commit)
@@ -1175,7 +1181,7 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.equal(state.prs.length, 1)
   assert.deepEqual([pr.title, pr.isDraft, pr.baseRefName, pr.headRefName], [instructions.title, true, 'dev', `system/${view.id}`])
   assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], view.candidate?.commit)
-  assert.ok(state.calls[0].statuses.some(([id, status]: string[]) => id === view.id && status === 'succeeded'), 'the Work ended before the first remote act')
+  assert.ok(state.calls[0].statuses.some(([id, status]: string[]) => id === view.id && status === 'running'), 'the Work goes on after its pull request')
   // The parts of a text of the Host in their order: its headings and its folded parts, outside what is fenced.
   const parts = (text: string) => text.replace(/^(`{3,})\n[^]*?\n\1$/gm, '').match(/^## .*|^<summary>[^:<]*|^<\/details>/gm)
   const ordered = ['## What changes', '## Acceptance criteria', '## Check', '## Details', '<summary>The other fields of the Task', '</details>', "<summary>The Worker's evidence for each criterion", '</details>', '<summary>The record of the Work', '</details>']
@@ -1206,7 +1212,7 @@ test('a review by another Account reads the pull request of a Work at its head a
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in\n', { mode: 0o600 })
   await serve(t, home)
   const written = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum for review.', adds) })
-  const original = await publication(home, written.work)
+  const original = await finished(home, written.work)
   assert.equal(original.publication?.attempts[0]?.outcome, 'opened', original.reason)
   const branches = git(repo, 'branch', '--list')
   writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds.\n\nShort findings:\n- important: $CWD/sum.mjs:3: @someone See /home/someone/notes\nMerge evidence: important=1; tests-weakened=0; always-asked=none' })}` }))
@@ -1218,7 +1224,7 @@ test('a review by another Account reads the pull request of a Work at its head a
   assert.equal(view.steps[0]!.attempts[0]!.model, 'reader-model')
   const [pr] = github(home).prs
   assert.equal(pr.comments.length, 1)
-  assert.ok(pr.comments[0].body.includes(`**Not clean:** 1 of 1 review(s) name an important finding on the newest head \`${original.candidate!.commit}\`.`), pr.comments[0].body)
+  assert.ok(pr.comments[0].body.includes(`**Not clean:** 1 of 2 review(s) name an important finding on the newest head \`${original.candidate!.commit}\`.`), pr.comments[0].body)
   assert.ok(pr.comments[0].body.includes(`\n- \`${view.id}\`: sum.mjs:3: \`@someone\` See [path outside repository]\n`), pr.comments[0].body)
   assert.ok(!pr.comments[0].body.includes('/home/someone') && !pr.comments[0].body.includes(home), 'no path of the machine is posted')
   assert.equal(JSON.parse((await system(home, 'work', 'show', '--work', view.id)).stdout).publication.comment, pr.comments[0].url)
@@ -1243,7 +1249,8 @@ test('status tells in one answer, alike through both routes, what runs and waits
   for (const work of failed) assert.equal((await finished(home, work)).check?.verdict, 'fail')
   const scheduled = await submit('Fire.', { mode: 'write', files: {}, criteria: [{ ...criteria[0], status: 'unmet' }] }, 'schedule/watch/1')
   assert.equal((await finished(home, scheduled)).status, 'failed')
-  const opened = await publication(home, await submit('Publish sum.', adds, 'sum/1'))
+  const opened = await finished(home, await submit('Publish sum.', adds, 'sum/1'))
+  assert.equal(opened.status, 'succeeded', opened.reason)
   setGithub(home, (state) => {
     // `check` failed first and passed when it was run again; another run of its workflow, which a newer one replaced, was cancelled. `lint` still runs in the second pull request. In the third `check` failed in another run of its workflow, as for another event. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
     const run = (name: string, conclusion: string, startedAt: string, id = 1) => ({ __typename: 'CheckRun', workflowName: 'CI', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt, detailsUrl: `https://github.com/test/project/actions/runs/${id}/job/${startedAt.length}` })
@@ -1281,7 +1288,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   assert.deepEqual(status.ended.latest.items.map(({ id, title, status, pullRequest }) => [id, title, status, pullRequest]), [
     [opened.id, 'Publish sum.', 'succeeded', opened.publication!.url], [failed[1], 'Add sum again.', 'failed', undefined], [failed[0], 'Add sum.', 'failed', undefined],
   ])
-  assert.deepEqual(status.accounts.items, [{ account: 'claude-code/1', state: 'blind', used: {} }], 'a built-in program is no Account')
+  assert.deepEqual(status.accounts.items.map(({ noReadingSince, ...account }) => [account, typeof noReadingSince]), ['claude-code/1', 'claude-code/2'].map((account) => [{ account, state: 'blind', used: {} }, 'string']), 'a built-in program is no Account')
   assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[5, false, 'pending'], [4, false, 'pending'], [3, false, 'failing'], [2, false, 'pending'], [1, true, 'passed']]]])
   assert.equal(status.pullRequests.items[0]!.open!.items.at(-1)!.title, 'Publish sum.')
 
@@ -1493,7 +1500,7 @@ test('a machine the settings name submits Works for items of the work list throu
   assert.deepEqual(from((await call(socketPath(home), 'status', {})).ended.latest.items), { ...recorded, [repair.work]: machine })
 
   const { prs } = github(home)
-  assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 1], 'each Work was published, the repair in a comment')
+  assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 5], 'each Work was published, with one comment on its reviews and the repair')
   const prompts = await Promise.all(views.map(async (view) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text))
   for (const text of [readFileSync(join(home, 'github.json'), 'utf8'), git(join(dir, 'remote.git'), 'log', '--all', '--format=%D %an %ae %cn %ce %B'), ...prompts]) {
     assert.ok(text.length > 0)

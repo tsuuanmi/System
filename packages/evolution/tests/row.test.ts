@@ -1,9 +1,5 @@
 /** Runs the real `apply` of the row on a stand-in store, Artifacts and Work service, where a test says when a Work changes and counts what the row reads. */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import type { WorkView } from '@system/api'
@@ -16,22 +12,22 @@ const GO = `Findings\n\n\`\`\`json\n${JSON.stringify(answer)}\n\`\`\``
 const REVIEW = 'Fine.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none'
 const PULL = 'https://github.com/test/project/pull/1'
 
-/** The row with these runs. `set` says what the Work of a step is from now on, with its text. */
+/** The row with these runs, whose change was judged already. `set` says what the Work of a step is from now on, with its text. */
 async function row(t: TestContext, runs: string[], on = true) {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'] })
-  const store = new Map<string, Run>(runs.map((id) => [id, { id, finding: 'loops/F1', project: 'repo', task: { title: 'Look', goal: 'Look.' }, began: '2026-12-24T00:00:00.000Z' }]))
+  const store = new Map<string, Run>(runs.map((id) => [id, { id, finding: 'loops/F1', project: 'repo', task: { title: 'Look', goal: 'Look.' }, began: '2026-12-24T00:00:00.000Z', judged: 'made' }]))
   const works = new Map<string, WorkView>()
   const texts = new Map<string, string>()
-  const seen = { reads: 0, redactions: 0, asked: 0, published: 0, facts: 0, cleaned: [] as string[] }
+  const seen = { reads: 0, redactions: 0, asked: 0, cleaned: [] as string[] }
   const host = {
-    works, seen, state: 'draft', repository: '', onRead: (_result: string) => {},
+    works, seen, state: 'draft', onRead: (_result: string) => {},
     set(run: string, step: StepName, status: WorkView['status'], text?: string) {
       const id = workIdOf(`evolution/${run}/${step}`)
       if (text !== undefined) texts.set(`of-${id}`, text)
       works.set(id, {
-        id, status, admittedAt: `2026-12-24T00:00:0${works.has(id) ? [...works.keys()].indexOf(id) : works.size}.000Z`, steps: [], ...(status === 'succeeded' ? { result: `of-${id}` } : {}),
-        ...(step.startsWith('change') ? { candidate: { commit: 'made' }, publication: { number: 1, url: PULL, attempts: [{ outcome: 'opened' }] } } : {}),
-        ...(step.startsWith('review') ? { reviews: { head: 'made' } } : {}),
+        id, status, admittedAt: `2026-12-24T00:00:0${works.has(id) ? [...works.keys()].indexOf(id) : works.size}.000Z`, steps: [],
+        // The answer of a change is the text of its last review.
+        ...(step.startsWith('change') ? { steps: [{ attempts: [{ status: 'succeeded', ...(status === 'succeeded' ? { output: `of-${id}` } : {}) }] }], candidate: { commit: 'made' }, publication: { number: 1, url: PULL, attempts: [{ outcome: 'opened' }] } } : status === 'succeeded' ? { result: `of-${id}` } : {}),
       } as unknown as WorkView)
       return `of-${id}`
     },
@@ -59,14 +55,7 @@ async function row(t: TestContext, runs: string[], on = true) {
     work: {
       show: (id: string) => works.get(id),
       inspect: async (id: string) => (seen.asked++, { ...works.get(id), publication: { ...works.get(id)!.publication, state: host.state, reason: 'no answer' } }),
-      facts: () => (seen.facts++, { projects: [{ name: 'repo', path: host.repository, pullRequest: { remote: 'origin', base: 'dev' } }] }),
-      // As the Host does it: a failed try is written to the record of the Work.
-      publish: async (id: string) => {
-        seen.published++
-        const view = works.get(id)!
-        works.set(id, { ...view, publication: { ...view.publication, attempts: [...view.publication!.attempts, { outcome: 'failed', reason: `try ${seen.published}` }] } } as WorkView)
-        return works.get(id)
-      },
+      facts: () => ({ projects: [{ name: 'repo', pullRequest: { remote: 'origin', base: 'dev' } }] }),
       redaction: async (id: string) => (seen.redactions++, (text: string) => (seen.cleaned.push(`${id} ${text}`), text)),
     },
     effect: (made: () => () => unknown) => { dispose = made() },
@@ -92,38 +81,36 @@ test('a run that waits, is ready or has a step running reads, parses and redacts
     assert.deepEqual(done(), before)
   }
 
-  host.state = 'unknown'
   set('e-1', 'check-1', 'succeeded', GO)
-  set('e-1', 'change-1', 'succeeded', 'Made.')
-  await seconds(1)
-  await idle(298, 'waiting', /does not say whether the pull request .* is open: no answer/)
-  set('e-1', 'review-1', 'running')
+  set('e-1', 'change-1', 'running')
   await seconds(1)
   await idle(400, 'running')
+  host.state = 'unknown'
+  set('e-1', 'change-1', 'succeeded', REVIEW)
+  await seconds(1)
+  await idle(299, 'ready', /does not say whether the pull request .* is open: no answer/)
   host.state = 'draft'
-  set('e-1', 'review-1', 'succeeded', REVIEW)
   await seconds(1)
   await idle(299, 'ready')
   const { asked } = seen
   await seconds(1)
   assert.equal(seen.asked, asked + 1, 'after five minutes the git host is asked again')
-  assert.deepEqual([seen.reads, seen.redactions], [3, 3])
+  assert.deepEqual([seen.reads, seen.redactions], [2, 1])
   assert.ok(seen.cleaned.some((text) => text.endsWith(' Keep b.')))
   assert.deepEqual(seen.cleaned.filter((text, at) => seen.cleaned.indexOf(text) !== at), [], 'these were redacted more than once')
 })
 
-test('a run whose pull request was merged or closed while a review ran ends so, also when that review would stop it, and is not stopped while the git host does not say', async (t) => {
+test('a run whose pull request was merged or closed while its change ran ends so, also when the last review would stop it, and is not stopped while the git host does not say', async (t) => {
   for (const [state, expected, why] of [
     ['merged', 'merged', /is merged$/], ['closed', 'closed', /is closed$/], ['draft', 'stopped', /names 1 test/], ['unknown', 'waiting', /does not say whether the pull request .* is open/],
   ] as const) {
     await t.test(state, async (t) => {
       const { host, set, seconds, list } = await row(t, ['e-1'])
       set('e-1', 'check-1', 'succeeded', GO)
-      set('e-1', 'change-1', 'succeeded', 'Made.')
-      set('e-1', 'review-1', 'running')
+      set('e-1', 'change-1', 'running')
       await seconds(1)
       host.state = state
-      set('e-1', 'review-1', 'succeeded', REVIEW.replace('weakened=0', 'weakened=1'))
+      set('e-1', 'change-1', 'succeeded', REVIEW.replace('weakened=0', 'weakened=1'))
       await seconds(1)
       const [run] = await list()
       assert.equal(run!.state, expected, run!.reason)
@@ -132,52 +119,14 @@ test('a run whose pull request was merged or closed while a review ran ends so, 
   }
 })
 
-test('a failed publication pauses the run for five minutes, and the third ends it at once', async (t) => {
-  const { host, works, seen, set, seconds, list } = await row(t, ['e-1'])
-  const dir = mkdtempSync(join(tmpdir(), 'system-evolution-row-'))
-  const { PATH } = process.env
-  t.after(() => {
-    process.env.PATH = PATH
-    rmSync(dir, { recursive: true, force: true })
-  })
-  // No pull request is open.
-  mkdirSync(join(dir, 'bin'))
-  writeFileSync(join(dir, 'bin', 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 })
-  process.env.PATH = `${join(dir, 'bin')}:${PATH}`
-  for (const args of [['init', '--quiet'], ['remote', 'add', 'origin', 'https://github.com/test/project.git']]) assert.equal(spawnSync('git', args, { cwd: dir }).status, 0)
-  host.repository = dir
-  /** What the run says after its next try; no second passes for the row meanwhile. */
-  const after = async (reason: string) => {
-    for (const end = performance.now() + 120_000; ; await new Promise((done) => setTimeout(done, 20))) {
-      const [run] = await list()
-      if (run!.reason?.endsWith(reason) && run!.state !== 'running') return run!
-      assert.ok(performance.now() < end, `the run stayed ${JSON.stringify(run)}`)
-    }
-  }
-  set('e-1', 'check-1', 'succeeded', GO)
-  const change = workIdOf('evolution/e-1/change-1')
-  set('e-1', 'change-1', 'succeeded', 'Made.')
-  // The Host itself made the first try.
-  works.set(change, { ...works.get(change)!, publication: { attempts: [{ outcome: 'failed', reason: 'try 0' }] } } as unknown as WorkView)
-  await seconds(1)
-  assert.equal((await after('try 1')).state, 'waiting')
-  // Each look of the run asks for the Project before anything that takes real time.
-  const { facts } = seen
-  await seconds(299)
-  assert.deepEqual([seen.facts - facts, seen.published], [0, 1], 'it is left alone')
-  await seconds(1)
-  assert.equal((await after('try 2')).state, 'stopped')
-})
-
-test('a review that ends while the text of an earlier step is read is seen with its text at the next turn', async (t) => {
+test('a change that ends while the text of the check is read is seen with its text at the next turn', async (t) => {
   const { host, set, seconds, list } = await row(t, ['e-1'])
-  set('e-1', 'check-1', 'succeeded', GO)
-  const change = set('e-1', 'change-1', 'succeeded', 'Made.')
-  set('e-1', 'review-1', 'running')
-  host.onRead = (result) => { if (result === change) set('e-1', 'review-1', 'succeeded', REVIEW) }
+  const check = set('e-1', 'check-1', 'succeeded', GO)
+  set('e-1', 'change-1', 'running')
+  host.onRead = (result) => { if (result === check) set('e-1', 'change-1', 'succeeded', REVIEW) }
   await seconds(2)
   const [run] = await list()
-  assert.deepEqual([run!.state, run!.reason, run!.steps.at(-1)], ['ready', undefined, { step: 'review-1', work: workIdOf('evolution/e-1/review-1'), status: 'succeeded' }])
+  assert.deepEqual([run!.state, run!.reason, run!.steps.at(-1)], ['ready', undefined, { step: 'change-1', work: workIdOf('evolution/e-1/change-1'), status: 'succeeded' }])
 })
 
 test('a run with a text whose bytes are missing says so, and the others are listed', async (t) => {

@@ -243,6 +243,13 @@ test('a repair goes on in a fork of the session of the earlier Attempt, also aft
   const two = await repair(`${WORK}/a-9`, {}, `${WORK}/a-10`)
   assert.deepEqual([two.forked, two.used], [['fork', session(one.result.log!), '-'], alone], 'a second repair goes on from the session of the first')
   assert.equal(readFileSync(file!, 'utf8'), bytes, 'the earlier session is as it was')
+  // A repair inside its Work goes the same way: the session has the Task, so it is told one line and the reviews.
+  const say = `Close the findings.\nFAKE ${JSON.stringify({ out })}`
+  const [inside] = codexWorkers({ command: fakeCodex, root, sandbox, allowLocalSockets: sandbox, accounts: [{ ref: 'codex/1', home }] }, { subprocess })
+  await inside!.run(await makeRequest(repo, { attempt: `${WORK}/a-11`, continues: { attempt: first, commit: 'c0ffee', say }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, instructions: 'The whole Task.' }))
+  const told = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[]; prompt: string }
+  assert.deepEqual(told.argv.slice(told.argv.indexOf('fork')), ['fork', written, '-'])
+  assert.deepEqual([told.prompt.startsWith(`${say}\n`), told.prompt.includes('Line 3 is wrong.'), told.prompt.includes('The whole Task.'), told.prompt.includes('Report of an earlier Work.')], [true, true, false, false])
   assert.deepEqual((await repair(first, { cached: [null] })).used, { inputTokens: 13463, outputTokens: 19 })
   assert.deepEqual((await repair(first, { cached: [9000, 400] })).used, {}, 'each of two turns may count the earlier session')
 

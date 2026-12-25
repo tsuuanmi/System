@@ -40,7 +40,7 @@ const worker = z
     stepInstructions: z.string().optional(),
     memory: z.string().optional(),
     base: gitTree.omit({ repository: true }).optional(),
-    continues: z.object({ attempt: z.string(), commit: sha }).strict().optional(),
+    continues: z.object({ attempt: z.string(), commit: sha, say: z.string().optional() }).strict().optional(),
     record: z.object({ works: z.string(), reviews: z.string() }).strict().optional(),
     stoppedBefore: z.literal(true).optional(),
     kept: sha.optional(),
