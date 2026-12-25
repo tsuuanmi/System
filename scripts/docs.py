@@ -420,7 +420,7 @@ class Graph:
             print(f"docs/{rel}" + (f" [{doc.doc_id}]" if doc.doc_id else ""))
         return 0
 
-    def impact(self, base: str, waiver_file: str | None = None) -> int:
+    def impact(self, base: str) -> int:
         try:
             diff_out = subprocess.check_output(
                 ["git", "diff", "-z", "--name-only", base],
@@ -440,11 +440,7 @@ class Graph:
             return 1
         changed = {p for p in diff_out.split("\0") + untracked_out.split("\0") if p}
         pr_body = os.environ.get("PR_BODY")
-        text = pr_body or ""
-        if waiver_file and os.path.exists(waiver_file):
-            with open(waiver_file, encoding="utf-8") as handle:
-                text += "\n" + handle.read()
-        waivers = {m.group(1) for m in WAIVER.finditer(text)}
+        waivers = {m.group(1) for m in WAIVER.finditer(pr_body or "")}
         waivers |= {m.group(1) for line in trailers.splitlines() if (m := TRAILER.fullmatch(line))}
         errors = []
         for doc in self.docs:
@@ -493,7 +489,6 @@ def main() -> int:
     trace.add_argument("target")
     impact = sub.add_parser("impact")
     impact.add_argument("base")
-    impact.add_argument("--waivers", help="file with docs-unchanged: <path> — <reason> lines")
     opts = parser.parse_args()
     try:
         graph = Graph()
@@ -504,7 +499,7 @@ def main() -> int:
         if opts.command == "trace":
             return graph.trace(opts.target)
         if opts.command == "impact":
-            return graph.impact(opts.base, opts.waivers)
+            return graph.impact(opts.base)
     except (OSError, ValueError) as exc:
         print(f"docs: {exc}", file=sys.stderr)
         return 1
