@@ -442,14 +442,16 @@ recorded as above is asked again.
 ## Read a failed Worker's change
 
 An Attempt of a change step that did not succeed can leave a kept commit: one that ended `blocked` or with a criterion `unmet`
-or `blocked`, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
+or `blocked`, whose report had a wrong, missing or repeated criterion ID, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
 unavailable Worker, the time limit or a stop of the Host. Which ones keep nothing is in the
 [Runtime's README](../../packages/runtime/README.md#the-attempt). The kept commit is never the Work's
 candidate: no Check, branch or pull request follows from it. After an unavailable Worker or a stop of the Host another Worker
-goes on from it (`startedFrom` in `work show`), so the Work can still succeed. Use the steps below when the Work has failed.
+goes on from it (`startedFrom` in `work show`), so the Work can still succeed. After the time limit (`timedOut` on the Attempt)
+any able Worker does, the same one included, [once for the step](../../packages/work/README.md#an-attempt-that-reached-the-time-limit);
+a second Attempt that reaches the limit ends the Work, and its reason says so. Use the steps below when the Work has failed.
 
 1. Run `system work show --work <work id>`. Read the Attempt,
-   its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
+   its reason, report (absent when it was cut off or its criterion IDs were wrong) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
    When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.

@@ -137,6 +137,7 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const blocked = await run({ mode: 'blocked', criteria })
   assert.deepEqual(seen().schema, changeSchema(), 'a request that names no criteria')
   assert.deepEqual(blocked.report, { status: 'blocked', reason: 'the schema is missing', criteria })
+  assert.deepEqual([blocked.model, seen().argv[seen().argv.indexOf('-m') + 1]], ['mid', 'mid'], 'without a tier, the standard model of the Account')
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
 
   for (const [result, file, content] of [
@@ -202,6 +203,9 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const crash = await run({ mode: 'exit3' })
   assert.deepEqual([crash.status, crash.unavailable], ['failed', undefined])
   assert.match(crash.reason!, /exited with status 3: boom: the fake CLI crashed/)
+
+  const spent = await run({ mode: 'erroronly', message: "You've hit your usage limit." })
+  assert.deepEqual([spent.status, spent.unavailable], ['failed', 'quota'], 'an error line with no completed turn after it says why')
 })
 
 /** The session files under `sessions` of a login, without the notes of the Attempts. */

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Stands in for the `codex` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
- * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `text` or `texts` (by step) the text, `message` the text of a failure (in `errorthendone` that of a failed turn before the completed one), `exit` the status it ends with after the mode, `out` a file to
+ * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, erroronly, exit3), `text` or `texts` (by step) the text, `message` the text of a failure (in `errorthendone` that of a failed turn before the completed one), `exit` the status it ends with after the mode, `out` a file to
  * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`), `run` a command run before the mode,
  * `cached` the cached input of each completed turn, null for a turn that does not say, `stays` a file written once everything
  * is printed, after which the CLI does not end, `after` a list of events printed after those of the mode, `unstarted` an end
@@ -118,6 +118,11 @@ switch (plan.mode) {
     say(plan.message === undefined ? { type: 'error', message: 'Reconnecting... 1/5' } : { type: 'turn.failed', error: { message: plan.message } })
     final('done', 'recovered')
     turn()
+    break
+  case 'erroronly':
+    // An error that ends the run, with no turn after it.
+    say({ type: 'error', message: plan.message })
+    process.exit(1)
     break
   case 'exit3':
     process.stderr.write(`${plan.message ?? 'boom: the fake CLI crashed'}\n`)

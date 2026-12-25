@@ -73,6 +73,10 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
   - Faults from pull requests merged without a review of their own can end
     [the trial of the merge rule](../orchestration/SKILL.md#6-merge), which says how
     many do. When they end it, tell the operator.
+- Run `corepack pnpm audit --prod` in a checkout of the release commit: it lists the known
+  security faults of the packages the Host runs, and exits 0 when there is none. One rated
+  `high` or `critical` holds step 4 until it is repaired or the operator decides; name the
+  others to the operator. When the audit cannot be asked, say that the release goes out without it.
 - [Rehearse the release](../../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)
   on a Host of its own.
 - [Open a copy of the store](../../../docs/operations/recovery-and-releases.md#open-a-copy-of-the-store)

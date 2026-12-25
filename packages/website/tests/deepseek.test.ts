@@ -151,9 +151,12 @@ test('a turn answers with the proof-of-work, keeps only the answer, writes citat
   })
   await t.test('a delete that fails costs no answer', async t => {
     const { worker, posts } = await setup(t, { remove: res => { res.writeHead(403).end() } })
+    // Spied on, not replaced: each limit is the real one.
+    const limits = t.mock.method(AbortSignal, 'timeout')
     const result = await worker.run(request())
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
+    assert.deepEqual(limits.mock.calls.map(call => call.arguments[0]), [900_000, 10_000], 'by default 15 minutes for the turn and 10 s for the delete')
   })
 })
 

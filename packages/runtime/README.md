@@ -37,6 +37,8 @@ the Worker reports `blocked` or a criterion `unmet` or `blocked`. So is one that
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit, after which no process of the Attempt may be left before the
 capture, as after a cancel: while one may still run, nothing is captured and the reason says so. That Attempt stays failed;
+the result of one that reached the time limit carries `timedOut`, by which the controller
+[has the step gone on with once](../work/README.md#an-attempt-that-reached-the-time-limit) from the change, if there is one;
 one whose files equal the base returns the base as its change, as a success does.
 Invalid-result and other CLI failures keep nothing and carry no
 change. A capture that [is not whole](#what-a-capture-takes) fails the Attempt also when the Worker reports `done`: the
@@ -111,7 +113,8 @@ CLI for a schema without `$schema`, for change and text steps. The schema of a c
 make it longer than 100 KiB. The Runtime checks
 the final result's shape, fails a change with any criterion `unmet` or `blocked`, and returns
 the report even when the Worker ends blocked. The controller matches criterion
-IDs against the pinned Task and blocks a step with any such criterion; it checks presence and IDs, never the truth of
+IDs against the pinned Task, fails a step whose report has a wrong, missing or repeated ID, whose change it keeps
+on the failed Attempt, and blocks a step with any criterion `unmet` or `blocked`; it checks presence and IDs, never the truth of
 evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
