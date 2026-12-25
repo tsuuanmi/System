@@ -1049,7 +1049,7 @@ test('stopping the Host records cancellation without finishing, also when what i
   }
 })
 
-test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {
+test('the controller refuses wrong criterion IDs and unmet criteria before the Check, and keeps the change of either', async () => {
   for (const status of ['unmet', 'blocked', 'worker-blocked'] as const) {
     const blockedReport = { ...report, status: status === 'worker-blocked' ? 'blocked' as const : 'done' as const, criteria: [{ ...report.criteria[0]!, status: status === 'worker-blocked' ? 'unmet' as const : status }] }
     behave.worker = async request => ({ status: status === 'worker-blocked' ? 'failed' : 'succeeded', reason: status === 'worker-blocked' ? 'the Worker is blocked: needs a decision' : undefined, report: blockedReport, change: await change(request.base!) })
@@ -1097,14 +1097,60 @@ test('the controller refuses wrong criterion IDs and keeps failed changes with u
     [[], /add-file.*missing/],
     [[...report.criteria, ...report.criteria], /add-file.*repeated/],
   ] as const) {
-    behave.worker = async request => ({ status: 'succeeded', report: { ...report, criteria: [...criteria] }, change: await change(request.base!) })
+    let made: Awaited<ReturnType<typeof change>> | undefined
+    behave.worker = async request => ({ status: 'succeeded', report: { ...report, criteria: [...criteria] }, change: made = await change(request.base!) })
     const view = await finished((await submit()).work)
+    assert.equal(view.steps[0]!.attempts.length, 1)
     const attempt = view.steps[0]!.attempts[0]!
-    assert.equal(attempt.status, 'failed')
+    assert.deepEqual([view.status, attempt.status, attempt.report], ['failed', 'failed', undefined])
     assert.match(attempt.reason!, reason)
     assert.equal(view.candidate, undefined)
+    assert.deepEqual(attempt.change, made, 'the change stays on the failed Attempt')
   }
   assert.equal(seen.check.length, 0)
+})
+
+test('a change step that reached the time limit runs once more from its kept change, also after a stop of the Host, and does not rest its Account', async () => {
+  const succeed = behave.worker
+  const kept: string[] = []
+  /** Reaches the time limit in the first `times` Attempts, the Host being told to stop during the first. */
+  const cut = (times: number): typeof behave.worker => async (request, ref) => {
+    const number = Number(request.attempt.split('.').at(-1))
+    if (number > times) return succeed(request, ref)
+    if (number === 1) work.holdMoves()
+    const made = await change(request.base!, `part-${number}.txt`)
+    kept.push(made.commit)
+    // As a turn that ended with a report before it was stopped can leave one: the limit still decides.
+    return { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: made, report: { ...report, criteria: [] } }
+  }
+  for (const times of [1, 2]) {
+    Object.assign(seen, { worker: [], check: [] })
+    kept.length = 0
+    behave.worker = cut(times)
+    const { work: id } = await submit()
+    const first = () => work.show(id)!.steps[0]!.attempts[0]!
+    await until(() => first()?.status !== undefined && first().status !== 'running')
+    assert.deepEqual([work.show(id)!.status, first().status, first().timedOut], ['running', 'failed', true], first().reason)
+    assert.match(first().reason!, /^attempt timed out after 60 minutes; invalid structured final result: add-file: missing ID$/)
+    await ctx.fiber.dispose()
+    await start()
+    const view = workView.parse(await finished(id))
+    const attempts = view.steps[0]!.attempts
+    assert.deepEqual(attempts.map(({ worker }) => worker), ['fake/1', 'fake/1'])
+    assert.deepEqual(seen.worker.map((request) => request.kept), [undefined, kept[0]])
+    assert.deepEqual(attempts.map((attempt) => attempt.change?.commit), [kept[0], times === 1 ? undefined : kept[1]])
+    assert.deepEqual(work.workers().map(({ state }) => state), ['blind'], 'the Account does not rest')
+    assert.equal(view.status, times === 1 ? 'succeeded' : 'failed', view.reason)
+    assert.equal(seen.check.length, times === 1 ? 1 : 0)
+    if (times === 2) assert.match(view.reason!, /; it is the second Attempt of the step that reached the time limit$/)
+  }
+
+  // A text step has no change to go on from, whatever its Worker returns.
+  const writer = registerWorker('writer/1', ['brainstorm.idea', 'brainstorm.synthesis'])
+  behave.worker = async () => ({ status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: await change({ repository: repo, commit: (await head())!, tree: (await resolve(repo, 'HEAD', 'tree'))! }) })
+  const text = await finished((await work.submit({ workflow: 'brainstorm', task: { title: 'Names', goal: 'Name it.' } })).work)
+  assert.deepEqual([text.status, text.steps.map((step) => step.attempts.length <= 1)], ['failed', text.steps.map(() => true)], text.reason)
+  writer()
 })
 
 test('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 300_000 }, async t => {

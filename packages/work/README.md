@@ -121,8 +121,8 @@ the criteria as `criteria`, for the [schema of the final result](../runtime/READ
 A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
 each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.
 The Runtime validates the shape. Only the controller
-matches the report to the pinned Task: unknown, missing or repeated IDs fail as an
-invalid final result. Any criterion not met blocks the step, even with
+matches the report to the pinned Task: unknown, missing or repeated IDs fail the Attempt as an
+invalid final result, without its report; the change stays on that Attempt, and no candidate or Check follows. Any criterion not met blocks the step, even with
 `status: done`; no candidate or Check follows. If the Worker itself ends blocked,
 the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns
 the report on the Attempt, including a blocked one. System checks presence and IDs, never the
@@ -533,7 +533,8 @@ that signals every process of it. The unit that [`host unit`](../host/README.md)
 What an Attempt or a Check runs can be reached in the same way, so an Attempt that fails from then on is recorded
 `cancelled` with its reason, and a Check that does not pass is `cancelled` and gives no Verdict, whatever made it fail.
 The reason of either names the stop, and that of a Check that ended names the Artifacts with its output.
-A success, a pass and an Attempt that ended [`unavailable`](#routing) are recorded as they are.
+A success, a pass, an Attempt that ended [`unavailable`](#routing) and one that [reached the time limit](#an-attempt-that-reached-the-time-limit)
+with a change are recorded as they are.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -552,8 +553,22 @@ again on the same candidate; the ended Attempt has no Verdict.
 
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
-reason (no Verdict for a Check). Other failures still end the Work. A stored
-terminal event stays terminal.
+reason (no Verdict for a Check). Other failures still end the Work, but for an [`unavailable`](#routing) Worker and the
+time limit below. A stored terminal event stays terminal.
+
+#### An Attempt that reached the time limit
+
+A Worker's result says `timedOut` when the Attempt failed at its time limit; the event and the Attempt in `work.show`
+keep it. The first such Attempt of a change step opens the step again when it kept a change that differs from the
+base, also one whose capture left something out. The next Attempt [starts from that change](#the-task-and-criterion-report) and is
+[routed](#routing) and dispatched like any other: any Worker the step may go to can take it, the one that timed out
+included. The Account does not rest for the time limit.
+
+A second Attempt of the step that reaches the time limit fails the Work, its change kept, and the reason says that it
+was the second. Both are read from the record, so a restart between them changes nothing. An Attempt between them that ended
+`unavailable`, `lost` or `cancelled` counts under its own rule and not as one of the two, so a step can have more than two
+Attempts. A time limit without a change, and any of a text step, fails the step at once, unless the Host was stopping: that
+Attempt is `cancelled`, and opens its step as a stop does, but not when it is the second to reach the limit.
 
 #### What a port returns is checked
 
@@ -911,7 +926,8 @@ changes nothing about the Worker: it takes the next step whose text fits. The st
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same provider, because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
-Worker. Any other failure of a Worker ends the Work, with one exception: the first time a
+Worker. Any other failure of a Worker ends the Work, with two exceptions: the first Attempt of a change step that
+[reached the time limit](#an-attempt-that-reached-the-time-limit) with a change is gone on from, and the first time a
 `citations.quote` step that reads a text fails, the step it reads first (the synthesis of `research`) is asked once
 more, of any able Worker, the one that wrote it included, and the step then runs on the new text. A
 second failure of the step ends the Work with that reason; no third text is asked for. A step
@@ -1015,7 +1031,7 @@ A step outside a pool that a busy Account holds up waits for that Account withou
 timer also wakes the controller at the first known return of another Worker the step may go to, so whichever is free
 first takes it.
 
-A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
+A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable`, reached the time limit or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
 starts no new hour, and no step but a repair's waits for a return past that hour. When the first return is later, or nobody can say
 when it is (a window without a reset time, a refused login, which only a person renews), the Work fails at once.

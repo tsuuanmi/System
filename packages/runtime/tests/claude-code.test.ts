@@ -1583,6 +1583,7 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
     const result = await running
     assert.equal(result.status, 'failed')
     assert.match(result.reason!, /^attempt timed out after 1\.8 s$/)
+    assert.equal(result.timedOut, true)
     assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
     assert.deepEqual([runs(root), runs(pids)], [false, false])
     assert.deepEqual(readdirSync(root), [])
@@ -1603,15 +1604,15 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
   /** An Attempt whose turn blames its login once the time limit has stopped it, and is cancelled then or not. */
   const late = async (cancel: boolean) => {
     const cancelling = new AbortController()
-    const { status, reason, unavailable } = await runAttempt({ root, timeoutMs: 1, request: await makeRequest(repo, { attempt: `${WORK}.implement.1`, signal: cancelling.signal }), turn: async ({ signal }) => {
+    const { status, reason, unavailable, timedOut } = await runAttempt({ root, timeoutMs: 1, request: await makeRequest(repo, { attempt: `${WORK}.implement.1`, signal: cancelling.signal }), turn: async ({ signal }) => {
       await once(signal, 'abort')
       if (cancel) cancelling.abort()
       return { failure: 'out of quota', unavailable: 'quota' }
     } })
-    return [status, reason, unavailable]
+    return [status, reason, unavailable, timedOut]
   }
-  assert.deepEqual(await late(false), ['failed', 'attempt timed out after 0.001 s', undefined], 'the time limit says nothing about the login')
-  assert.deepEqual(await late(true), ['cancelled', 'cancelled; the Worker was stopped', undefined], 'a cancel wins over the time limit')
+  assert.deepEqual(await late(false), ['failed', 'attempt timed out after 0.001 s', undefined, true], 'the time limit says nothing about the login')
+  assert.deepEqual(await late(true), ['cancelled', 'cancelled; the Worker was stopped', undefined, undefined], 'a cancel wins over the time limit')
 })
 
 test('what outlives a command of an Attempt is terminated, and only after the whole grace of its group', BOUND, async (t) => {

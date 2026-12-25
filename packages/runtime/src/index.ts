@@ -444,7 +444,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
     const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }
-    const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away })
+    const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away, ...(timedOut ? { timedOut } : {}) })
     const cutOff = timedOut || outcome.unavailable !== undefined
     if (failure !== undefined && (text || !(outcome.completed || cutOff))) return failed(failure)
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }

@@ -115,6 +115,28 @@ test('a step goes on from the change of its latest earlier Attempt that kept one
   }
 })
 
+test('a change step that reached the time limit goes on once from the change it kept', () => {
+  const early = { ...change, commit: '1'.repeat(40) }
+  const cut = (number: number, over: Partial<Extract<Later, { type: 'observed' }>> = {}): Later[] => [
+    { ...dispatched('implement'), attempt: `w.implement.${number}` },
+    { type: 'observed', at, step: 'implement', attempt: `w.implement.${number}`, status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: early, ...over },
+  ]
+  const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
+  assert.deepEqual(move(...cut(1)), { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions, kept: early.commit, attempt: 'w.implement.2', tried: [] }, 'the Worker that timed out may go on itself')
+  const ends = (reason: string) => ({ kind: 'finish', status: 'failed', reason: `step implement failed: attempt timed out after 60 minutes${reason}` })
+  for (const kept of [undefined, base]) assert.deepEqual(move(...cut(1, { change: kept })), ends(''), 'without a change there is nothing to go on from')
+
+  const second = '; it is the second Attempt of the step that reached the time limit'
+  assert.deepEqual(move(...cut(1), ...cut(2, { change })), ends(second))
+  assert.deepEqual(fold(work(...cut(1), ...cut(2, { change }))).view.steps[0]!.attempts.map((attempt) => [attempt.timedOut, attempt.change?.commit]), [[true, early.commit], [true, CANDIDATE]])
+  assert.deepEqual(move(...cut(1), ...cut(2, { status: 'cancelled', change: undefined })), ends(second), 'also when the Host stopped as it ended')
+  // Attempts that ended for want of a Worker or with the Host are counted by their own rules.
+  const stopped: Later[] = [{ ...dispatched('implement'), attempt: 'w.implement.2' }, { type: 'attempt-lost', at, step: 'implement', attempt: 'w.implement.2' }]
+  const third = move(...cut(1), ...stopped)
+  assert.deepEqual(third.kind === 'worker' && [third.attempt, third.kept], ['w.implement.3', early.commit])
+  assert.deepEqual(move(...cut(1), ...stopped, ...cut(3)), ends(second))
+})
+
 const titleTask = { title: { kind: 'line', required: true } }
 const fileText = (id: string, steps: unknown[], task: unknown = titleTask) => JSON.stringify({ id, version: 1, task, steps })
 test('a Workflow file is refused for a field the schema lacks, a key written twice, or a name that is not its id', () => {
