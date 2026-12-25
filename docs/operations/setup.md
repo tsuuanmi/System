@@ -1528,7 +1528,9 @@ The update boots the new release once on a copy of your settings and waits, with
 no way to force it, until the Host has no unfinished Work; one that waits for a Worker to be
 [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back) is unfinished too.
 Then it switches and, when the unit `system-host` runs the Host, restarts it, and goes back by itself
-when the Host does not come up on the new release. It keeps the release before, for `--to`. It switches code only and never
+when the Host does not come up on the new release within five minutes. It keeps the release before, for `--to`, and removes
+the older ones; it removes none when no ready Host answered from a release before the switch, or when the release before is
+not known ([Removal](../../packages/host/README.md#the-install)). It switches code only and never
 reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
 a newer one wrote. Interrupting it while it waits is safe: running it again finishes it.
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install

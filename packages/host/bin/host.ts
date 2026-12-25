@@ -100,18 +100,20 @@ function closedHome(): string {
   }
 }
 
+/** End a command that failed: an expected failure by its message alone, any other error with its stack. Exit 3 says that a lock is held. */
+function fail(error: unknown): never {
+  const known = [LockHeld, UpdateFailed, BackupFailed, ScratchRefused].some((kind) => error instanceof kind)
+  process.stderr.write(`host ${command}: ${known ? (error as Error).message : (error as Error).stack ?? String(error)}\n`)
+  process.exit(error instanceof LockHeld ? 3 : 1)
+}
+
 if (command === 'update') {
   const target = closedHome()
   try {
-    process.stdout.write(`${JSON.stringify(await update({ home: target, root: ROOT, ...(to ? { to } : {}) }))}\n`)
+    process.stdout.write(`${JSON.stringify(await update({ home: target, root: ROOT, to }))}\n`)
     process.exit(0)
   } catch (error) {
-    if (error instanceof LockHeld) {
-      process.stderr.write(`host update: ${error.message}\n`)
-      process.exit(3)
-    }
-    process.stderr.write(`host update: ${error instanceof UpdateFailed ? error.message : (error as Error).stack ?? String(error)}\n`)
-    process.exit(1)
+    fail(error)
   }
 }
 
@@ -120,12 +122,7 @@ if (copying) {
     process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying, say: (line) => process.stderr.write(`host backup: ${line}\n`) }))}\n`)
     process.exit(0)
   } catch (error) {
-    if (error instanceof LockHeld) {
-      process.stderr.write(`host backup: ${error.message}\n`)
-      process.exit(3)
-    }
-    process.stderr.write(`host backup: ${error instanceof BackupFailed ? error.message : (error as Error).stack ?? String(error)}\n`)
-    process.exit(1)
+    fail(error)
   }
 }
 
@@ -143,8 +140,7 @@ if (trial) {
   try {
     scratch = await prepareScratch(hostHome(), PROFILE, trial.accounts)
   } catch (error) {
-    process.stderr.write(`host scratch: ${error instanceof ScratchRefused ? error.message : (error as Error).stack ?? String(error)}\n`)
-    process.exit(1)
+    fail(error)
   }
   // Whatever ends this process, a failed boot included, takes the scratch home with it.
   process.on('exit', scratch.remove)
