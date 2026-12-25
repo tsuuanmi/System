@@ -178,6 +178,8 @@ test('a pool becomes lanes at admission, one per provider but at least `min`, or
   assert.deepEqual(expandPools(file, () => able('q/1', 'p/1'), 3).steps, [...lane(1), ...lane(2), ...lane(3), { ...end, reads: ['lanes-1.note', 'lanes-2.note', 'lanes-3.note'] }])
   assert.deepEqual(asked, ['x.report'])
   assert.equal(expandPools(file, () => able('p/1', 'p/2', 'p/3')).pools![0]!.members.length, 2, 'one provider gets the fewest lanes the pool needs')
+  assert.equal(expandPools(parseWorkflow(fileText('one', [{ ...pool, lanes: 1 }, end]), '/w/one.yml'), () => able('p/1', 'p/2')).pools![0]!.members.length, 2, '`lanes` lower than `min` counts as `min`')
+  assert.throws(() => expandPools(file, () => able('p/1')), /needs 2 Accounts with x\.report; this Host has 1: p\/1$/, 'a pool that needs two reports does not name `reports: 1`')
   assert.throws(() => parseWorkflow(fileText('one', [pool, { ...end, reads: ['report'] }]), '/w/one.yml'), /one\.yml[^]*reads/)
 })
 
