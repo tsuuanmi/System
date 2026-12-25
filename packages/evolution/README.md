@@ -46,15 +46,14 @@ Work of the next step before it submits one.
 4. **repair**: when the review has an important finding, a `development` Work of tier
    `frontier` with `repairs`, then a review again. Of a review that would make this Task longer
    than 50000 characters the Task holds the beginning and the end, says that the middle is
-   left out and names the Work that holds the whole: the git host takes no comment above
-   65536, and what the Worker says of the repair is posted with the Task. The review after
+   left out and names the Work that holds the whole. The review after
    the repair is given the whole earlier review and the head that one read. It reads what
    changed since, or the whole change when more than half is new, and reports each earlier
    finding that is still open.
 
 What a check or a review wrote is made fit to publish before it becomes part of a Task, with
-the redaction of [a review's comment](../work/README.md#review): the Host posts the Task of
-a change or a repair as it is written, so a line of the Memory quoted verbatim or a path of
+the redaction of [the comment on reviews](../work/README.md#the-comment-on-reviews-and-repairs): the Host posts the Task of
+a change as it is written, so a line of the Memory quoted verbatim or a path of
 the machine is in neither the stored Task nor the pull request. The
 redaction takes any word that begins with a slash for such a path.
 

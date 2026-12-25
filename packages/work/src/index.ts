@@ -24,7 +24,7 @@ import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } fro
 import { places } from './places.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, storedRecordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
-import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
+import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
@@ -1555,6 +1555,55 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** The repairs whose commit this Host pushed: the record says so only once the publication has ended. */
+  const pushed = new Set<string>()
+  /** The reviews and the pushed repairs of a pull request, in the order they were admitted. Only a review of its newest head has its findings made fit to publish. */
+  const entriesOf = async ({ repository, number }: { repository: string; number: number }, head: string | undefined, guard: (text: string, location: string) => void): Promise<Entry[]> => {
+    const on = [...table.entries()].map(([, record]) => stateOf(record))
+      .filter(work => {
+        const { view, admitted: { review, repair } } = work
+        const target = review ?? repair
+        return target?.repository === repository && target.number === number && (review ? view.status === 'succeeded' && view.result !== undefined : landed(work) || pushed.has(view.id))
+      })
+      .sort(({ view: a }, { view: b }) => (a.admittedAt < b.admittedAt ? -1 : a.admittedAt > b.admittedAt ? 1 : a.id < b.id ? -1 : 1))
+    const entries: Entry[] = []
+    for (const { view, admitted: { review } } of on) {
+      if (!review) {
+        entries.push({ work: view.id, head: view.candidate!.commit })
+        continue
+      }
+      // What cannot be read or cleaned of one review leaves out its numbers or its findings, never the comment.
+      const text = (await artifacts.readText(view.result!).catch(() => undefined))?.text ?? ''
+      const entry: Entry = { work: view.id, head: review.head.commit, found: findingsOf(text) }
+      if (entry.head === head && entry.found!.important.length) {
+        try {
+          guard(text, 'the review')
+          entry.clean = await redaction(view.id)
+        } catch {
+          // Its findings are counted as left out.
+        }
+      }
+      entries.push(entry)
+    }
+    return entries
+  }
+  const commenting = new Map<string, Promise<unknown>>()
+  /** Write the one comment on the reviews and repairs of the pull request of a review or a repair, one call after the other for each pull request. */
+  const comment = (work: WorkState, target: { repository: string; number: number }, guard: (text: string, location: string) => void): ReturnType<typeof postSummary> => {
+    const key = `${target.repository}#${target.number}`
+    const { repair, review } = work.admitted
+    const named = repair?.work ?? review!.work
+    const root = state(state(named)?.admitted.repair?.work ?? named)?.admitted
+    const turn = (commenting.get(key) ?? Promise.resolve()).then(() => postSummary(target.repository, target.number, async pr => {
+      const head = root?.repository && root.destination ? await newestHead(root.repository, root.destination.remote, pr) : undefined
+      const entries = await entriesOf(target, head, guard)
+      return asWritten => summaryBody(entries, head, asWritten)
+    }, guard))
+    const settled = turn.then(() => {}, () => {}).then(() => { if (commenting.get(key) === settled) commenting.delete(key) })
+    commenting.set(key, settled)
+    return turn
+  }
+
   const publishing = new Map<string, Promise<WorkView>>()
   const inspect = async (id: string): Promise<WorkView | undefined> => {
     const view = service.show(id)
@@ -1592,9 +1641,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (reviewed) {
       if (view.status !== 'succeeded' || view.result === undefined) return Promise.reject(new ApiError('refused', 'only a review that succeeded is posted'))
       return attemptPublication(id, async () => {
-        const { attempt, text } = await reviewText(work)
-        const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), text, await publicationGuard([...workers, ...retired]))
-        return { ...result, repository: reviewed.repository }
+        const { repository, number } = reviewed
+        try {
+          const guard = await publicationGuard([...workers, ...retired])
+          // The whole text, though the comment shows little of it: the operator hears of a login value in it.
+          guard((await reviewText(work)).text, 'the review')
+          return { ...await comment(work, { repository, number }, guard), repository, number }
+        } catch (error) {
+          return { outcome: 'failed', reason: message(error), repository, number, url: reviewed.url }
+        }
       })
     }
     if (admitted.destination && admitted.repository === undefined) {
@@ -1609,8 +1664,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!workspace) throw new Error(`the Project ${admitted.project} is no longer a workspace of this Host`)
         const target = view.publication?.repository ?? await destinationRepository(workspace.path, admitted.destination!)
         const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-        const comment = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
-        const result = await postReview(target, number, comment.line, comment.text, await publicationGuard([...workers, ...retired]), true)
+        const { line, text: posted } = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
+        const result = await postRound(target, number, line, posted, await publicationGuard([...workers, ...retired]))
         return { ...result, repository: target }
       })
     }
@@ -1629,7 +1684,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const guard = await publicationGuard([...workers, ...retired])
       // The body holds a requirement in the form of a table cell, where a value may be written another way.
       for (const { requirement } of taskCriteria(structured, admitted.workflow.task ?? {})) guard(requirement, 'the Task')
-      const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard)
+      const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard, () => {
+        pushed.add(id)
+        return comment(work, admitted.repair!, guard)
+      })
       return { ...result, repository: target }
     })
   }

@@ -85,7 +85,8 @@ A Worker's report and a passing Check are not acceptance.
 
 1. Read the diff against each acceptance criterion.
 2. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
-   Work, which another Account carries, and read it.
+   Work, which another Account carries, and read its whole text: the comment on the pull
+   request only counts its findings and shows the important ones of the newest head.
 3. Break the code yourself only for a new test that no review says it broke, and see
    the test go red ([`lean.md`](../test/lean.md), [`verify`](../verify/SKILL.md)).
 4. For what is wrong, wait for every review of the head, then submit one repair Task

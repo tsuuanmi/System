@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
-import { rendersMention } from '../src/publish.ts'
+import { rendersMention, SUMMARY } from '../src/publish.ts'
 import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
@@ -364,7 +364,7 @@ exec '${realGit}' "$@"
   await work.publish(repaired.id)
   const pr = github().prs.find((p: any) => p.number === original.publication!.number)
   assert.equal(pr.comments.length, 1)
-  assert.ok(pr.comments[0].body.startsWith(`System Host: Work ${repaired.id}\n\n## What changes\n\n### Title\n\nRepair with lost comment.\n\n### Goal\n\n`))
+  assert.ok(pr.comments[0].body.startsWith(`${SUMMARY}\n\n**Not reviewed:** no review has read the newest head \`${repaired.candidate!.commit}\`.\n\n- Repair \`${repaired.id}\`, head \`${repaired.candidate!.commit.slice(0, 12)}\`\n\n`), pr.comments[0].body)
   const restoreWorker = behave.worker
   const removeRepairLogin = work.registerWorker({ ref: 'repair/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
   for (const location of ['changes', 'title', "Worker's statement"]) await t.test(`refuses a repair credential in ${location}`, async () => {
@@ -390,20 +390,19 @@ exec '${realGit}' "$@"
   setGithub(s => { s.prs.find((p: any) => p.number === pr.number).state = 'CLOSED' })
   await assert.rejects(work.submit({ workflow: 'development', repository: repo, task: repairTask }), /repairs:.*open pull request/)
   setGithub(s => { s.prs.find((p: any) => p.number === pr.number).state = 'OPEN' })
-  // The comment of a repair that names a user is fenced too.
+  // The comment names a repair, and holds nothing of its Task. A failed rendering leaves it as it was.
   setGithub(s => { s.users = ['alice']; s.mode = 'fail-render' })
   const naming2 = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Ask @alice to look.' } })).work)
   assert.match(naming2.publication!.attempts[0]!.reason!, /rendering failed/)
-  assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 1, 'no comment is posted when the rendering fails')
+  const comments = () => github().prs.find((p: any) => p.number === pr.number).comments
+  assert.deepEqual(comments(), pr.comments, 'the comment is not changed when the rendering fails')
   setGithub(s => { delete s.mode })
   await work.publish(naming2.id)
-  const comments = github().prs.find((p: any) => p.number === pr.number).comments
-  assert.equal(comments.length, 2)
-  assert.ok(comments[1].body.includes(`\n\n${sentence}\n\n## What changes\n\n### Title\n\n\`\`\`\nRepair with lost comment.\n\`\`\`\n\n### Goal\n\n\`\`\`\nAsk @alice to look.\n\`\`\``), comments[1].body)
-  noMention(comments[1].body)
+  assert.equal(comments().length, 1)
+  assert.ok(comments()[0].body.includes(`- Repair \`${naming2.id}\``) && !comments()[0].body.includes('to look'), comments()[0].body)
   const askedRepair = rendered()
   await work.publish(naming2.id)
-  assert.equal(rendered(), askedRepair, 'a comment already posted is not rendered again')
+  assert.equal(rendered(), askedRepair, 'a comment that says all already is not rendered again')
   setGithub(s => { delete s.users })
   const normalWorker = behave.worker
   let release!: () => void
@@ -420,8 +419,8 @@ exec '${realGit}' "$@"
   assert.equal(refusedPush.check?.verdict, 'pass')
   assert.match(refusedPush.publication!.attempts[0]!.reason!, /branch moved.*new repair is needed/)
   assert.equal(await git(repo, ['ls-remote', 'origin', `refs/heads/system/${original.id}`]).then(s => s.split(/\s/)[0]), moved.commit)
-  assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 2)
-  // A line of the Memory in a Worker's report is not posted in a body or in a repair comment; a Task field is posted as written. A title is mapped like the body.
+  assert.ok(comments().length === 1 && !comments()[0].body.includes(refusedPush.id), 'a repair that was not pushed is not named')
+  // A line of the Memory in a Worker's report is not posted in a body; a Task field is posted as written. A title is mapped like the body.
   const memoryFile = join(home, 'projects', 'named', 'memory.md')
   mkdirSync(join(home, 'projects', 'named'), { recursive: true })
   writeFileSync(memoryFile, '- Never push to main directly.\n')
@@ -434,10 +433,6 @@ exec '${realGit}' "$@"
   assert.equal(quotedPr.body.split('Never push').length, 2, 'only the goal says it')
   assert.ok(quotedPr.body.includes('### Goal\n\nNever push to main directly.'), 'a Task field is posted as written')
   assert.equal(quotedPr.title, 'Fix [path outside repository] now')
-  const quotedRepair = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Never push to main directly.' } })).work)
-  assert.equal(quotedRepair.publication!.attempts[0]!.outcome, 'found', quotedRepair.publication!.attempts[0]!.reason)
-  const quotedComment: string = github().prs.find((p: any) => p.number === pr.number).comments.at(-1).body
-  assert.ok(quotedComment.includes(`System Host: Work ${quotedRepair.id}`) && quotedComment.includes('I recall: [line of the Memory]') && quotedComment.includes('### Goal\n\nNever push to main directly.'), quotedComment)
   rmSync(memoryFile)
   behave.worker = normalWorker
   const calls = github().calls.length
