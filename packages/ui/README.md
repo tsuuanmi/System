@@ -431,7 +431,9 @@ compares them, character for character. A late answer to one of two such Questio
 other, also when one rests. Each directory in the Project's `schedules/` counts, also that of a Schedule that is paused
 or deleted; another Project's does not. The refusal names the title and the Schedule where the other Question stands, and
 says to choose another title; the form keeps what was typed. The page does not compare with what it does not read: a
-file over 1 MiB, a link out of `schedules/`, or a directory there that it may not open.
+file over 1 MiB, a link out of `schedules/`, or a directory there that it may not open. Where
+`schedules/` itself cannot be listed, the press is refused with its name. Where two Questions have one title already,
+a new title in the file of one of them helps.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page

@@ -10,7 +10,6 @@ import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isUtf8 } from 'node:buffer'
 import { machineCalendar, parseTimes } from '@system/schedule/calendar'
-import { stateOf } from '@system/schedule/declaration'
 import { isMap, isScalar, isSeq, parseDocument, stringify, type CST, type Pair, type Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
 /** A reason that the page says. It never repeats a line of a file: a line can hold an email. */
@@ -326,15 +325,16 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
   function resumedOf({ name, project, at }: Record<string, unknown>): { due?: string; pending?: true; retry?: true } {
     if (typeof name !== 'string' || !/^[a-z0-9-]+$/.test(name)) return {}
     try {
-      const file = read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')
-      if (!file) return {}
-      const { at: under, nextAt, pending, last, settledFiring } = stateOf(file.bytes.toString())
+      interface Request { request?: { project?: unknown }; firing?: unknown; retry?: unknown; retryAsked?: unknown; due?: unknown }
+      const state = JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? 'null') as { next?: unknown; at?: unknown; nextAt?: unknown; pending?: Request; last?: Request; settledFiring?: unknown } | null
+      if (!Number.isSafeInteger(state?.next) || (state!.next as number) < 0) return {}
+      const { nextAt, pending, last, settledFiring } = state!
       // The Host drops the stored time with the answer to the request that was made for it.
       const spent = pending !== undefined && !pending.retry && pending.due === nextAt
-      const due = !spent && under === at ? nextAt : undefined
+      const due = !spent && state!.at === at && typeof nextAt === 'string' && !Number.isNaN(Date.parse(nextAt)) ? nextAt : undefined
       // The Host drops a request for another Project, and asks nothing again in one.
-      const sends = pending?.request.project === project
-      const retry = !pending && last !== undefined && !last.retry && !last.retryAsked && last.request.project === project && settledFiring !== last.firing
+      const sends = pending !== undefined && pending.request?.project === project
+      const retry = !pending && last !== undefined && !last.retry && !last.retryAsked && last.request?.project === project && settledFiring !== last.firing
       return { ...(due === undefined ? {} : { due }), ...(sends ? { pending: true } : {}), ...(retry ? { retry: true } : {}) }
     } catch {
       return {}

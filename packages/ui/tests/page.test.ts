@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
 import type { Node } from 'typescript/ast'
-import { isCallExpression, isConditionalExpression, isFunctionDeclaration, isIdentifier, isNumericLiteral, isPropertyAssignment, isStringLiteralLikeNode, isTemplateExpression, isVariableDeclaration } from 'typescript/ast/is'
+import { isArrayLiteralExpression, isCallExpression, isConditionalExpression, isFunctionDeclaration, isIdentifier, isNumericLiteral, isPropertyAssignment, isStringLiteralLikeNode, isTemplateExpression, isVariableDeclaration } from 'typescript/ast/is'
 import { API } from 'typescript/sync'
 import type { Named } from '../src/names.ts'
 import { detail, view, type Answers } from '../src/view.ts'
@@ -1744,7 +1744,9 @@ test('the dialog knows each `missing:` line that the source of the gate can prin
     return found && isVariableDeclaration(found) && found.initializer ? texts(found.initializer) : ['7']
   }
   const calls = (form: RegExp) => all.filter(isCallExpression).filter((node) => form.test(node.expression.getText()))
-  const pushed = calls(/\bmissing\b.*\.push$/).flatMap((node) => [...node.arguments])
+  /** The lines of the first value of `missing`; a value that is no list stands for itself. */
+  const first = all.filter(isVariableDeclaration).filter((node) => node.name.getText() === 'missing').flatMap(({ initializer }) => (!initializer ? [] : isArrayLiteralExpression(initializer) ? [...initializer.elements] : [initializer]))
+  const pushed = [...first, ...calls(/\bmissing\b.*\.push$/).flatMap((node) => [...node.arguments])]
   const literal = (node: Node) => isStringLiteralLikeNode(node) || isTemplateExpression(node)
   // The ways in that hold no text themselves. Another one is to be followed here too.
   assert.deepEqual([...pushed.filter((node) => !literal(node)), ...calls(/^need$/).map((node) => node.arguments[0]!)].map((node) => node.getText()), ['...failures', 'join.missing', 'red', 'await open(repository, number)'])

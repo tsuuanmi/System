@@ -191,8 +191,8 @@ const slugOf = (title: string) => title.normalize('NFKD').replace(/\p{M}/gu, '')
 export function createQuestions(schedules: Schedules) {
   const { home, step } = schedules
 
-  /** The directory of the Schedule of an entry, and the one of the Schedules of its Project, which holds it. */
-  function folder(entry: Record<string, unknown>, create: boolean, made?: string[]): { within: string; directory: string | undefined } {
+  /** The directory of the Schedules of the Project of an entry. */
+  function parent(entry: Record<string, unknown>, create: boolean, made?: string[]): string | undefined {
     // The two names become parts of a path, so they are what the Host takes for them.
     try {
       validateSchedules({ schedules: [{ name: entry.name, project: entry.project, workflow: 'research', at: 'daily' }] })
@@ -201,7 +201,24 @@ export function createQuestions(schedules: Schedules) {
     }
     let path: string | undefined = realpathSync(home)
     for (const part of ['projects', entry.project as string, 'schedules']) path &&= below(path, part, create, undefined, made)
+    return path
+  }
+
+  /** The directory of the Schedule of an entry, and the one of the Schedules of its Project, which holds it. */
+  function folder(entry: Record<string, unknown>, create: boolean, made?: string[]): { within: string; directory: string | undefined } {
+    const path = parent(entry, create, made)
     return path === undefined ? { within: '', directory: undefined } : { within: path, directory: below(path, entry.name as string, create, path, made) }
+  }
+
+  /** What `folder` finds, for a press: it compares titles, so it needs every Schedule of the Project. */
+  function pressed(entry: Record<string, unknown>): ReturnType<typeof folder> {
+    const path = parent(entry, false)
+    try {
+      if (path !== undefined) accessSync(path, constants.R_OK | constants.X_OK)
+    } catch (error) {
+      throw refused(`the directory schedules of the Project ${entry.project} cannot be listed (${codeOf(error)})`)
+    }
+    return folder(entry, false)
   }
 
   /** The files of a directory, at most `MOST_LISTED` of them, and how many more there are. */
@@ -295,7 +312,7 @@ export function createQuestions(schedules: Schedules) {
 
   async function move(name: unknown, file: unknown, to: 'rest' | 'wake'): Promise<void> {
     const entry = schedules.entry(name)
-    const { within, directory } = folder(entry, false)
+    const { within, directory } = pressed(entry)
     const retired = directory && below(directory, 'retired', false)
     const from = to === 'rest' ? directory : retired
     if (typeof file !== 'string' || !ymls(from).includes(file)) throw refused('there is no such file here: open the Schedule again')
@@ -383,7 +400,7 @@ export function createQuestions(schedules: Schedules) {
         return found.isFile() && found.size === Buffer.byteLength(text) && readFileSync(path, 'utf8') === text
       }
       const { within, directory, file } = await inTurn(async () => {
-        const before = folder(entry, false)
+        const before = pressed(entry)
         const used = await titled(before.within, task.title as string)
         // Read and made after the last wait, and written after the Question.
         const save = added === undefined ? undefined : schedules.adding(entry as { name: string; project: string; workflow: string; at: string })

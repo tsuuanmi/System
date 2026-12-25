@@ -77,7 +77,7 @@ name with a path only that entry. The general rule of dependency direction is in
 | 2. A finding carried through Workflows | `evolution` | `work` for admission, status and publication; `gate/rule` and `gate/changes` for the merge rule, which load no client; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the rows of layer 2 and the `ui` row in the Profile and imports none of their code |
 | Clients, outside the Host | `mcp`, `cli`, `reports` | `api`; they reach a Host through its socket |
-| A client that also edits the Schedules | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the checks of an entry and of a Schedule's state, `schedule/declaration`; of `work` only what checks a Task, `work/task` and `work/workflows`; it reaches a Host through its socket, or through `mcp` run as a command |
+| A client that also edits the Schedules | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of `work` only what checks a Task, `work/task` and `work/workflows`; it reaches a Host through its socket, or through `mcp` run as a command |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
 
 The `ui` package is a client also where the Profile names its row: the row runs the page as a

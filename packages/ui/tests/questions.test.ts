@@ -321,6 +321,24 @@ test('a directory of another Schedule that the page may not open holds up no pre
   assert.deepEqual(got, Object.fromEntries(Object.keys(got).map((press) => [press, undefined])))
 })
 
+test('a press is refused with the name of the directory where the schedules/ of the Project cannot be listed', { skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory') }, async (t) => {
+  const { home, dir, put, press } = await site(t)
+  for (const name of ['a.yml', 'b.yml', 'retired/r.yml']) put(name)
+  const before = tree(home)
+  const got: unknown[] = []
+  // Closed, one whose names cannot be read, and one that gives its names and nothing in it.
+  for (const mode of [0o000, 0o300, 0o400]) {
+    chmodSync(join(dir(), '..'), mode)
+    try {
+      for (const body of [chosen(), fresh(), { do: 'rest', name: 'weekly', file: 'a.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }]) got.push((await press(body)).body.refused)
+    } finally {
+      chmodSync(join(dir(), '..'), 0o700)
+    }
+  }
+  assert.deepEqual(got, Array(12).fill('the directory schedules of the Project shop cannot be listed (EACCES)'))
+  assert.deepEqual(tree(home), before)
+})
+
 test('where the files are numbered the new one gets the number after the highest, also past the width', linux, async (t) => {
   const { files, put, press } = await site(t)
   put('02-b.yml')
