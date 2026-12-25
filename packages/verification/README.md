@@ -17,7 +17,7 @@ with inline formatting so headings, links and lists do not change the words or p
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the rules of a macOS profile for the same policy (`containRules`), the directories to hide on each (`dataRoots`, `dataRootsMacos`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
-| `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, the calls over `ssh`, and the way back to the Host's own machine. |
+| `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, when a Check goes to one, and the way back to the Host's own machine. The calls over `ssh` and the git bundle are made by [`@system/work/ssh`](../work/README.md#calls-to-another-machine). |
 | `src/protocol.ts` | The requests and answers of those calls, and their version. |
 | `bin/check-machine.ts` | The program that runs on the other machine. |
 | `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, the checkout in it, its removal and its settlement. |
@@ -465,19 +465,17 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
 
 - **What travels.** The commit as a git bundle without what the repository kept there has, a digest that names that
   repository, the Attempt ID, the Check's name, command and limit, the row's `env`, and with the sandbox on the row's `network` and the entry's `readable`; back come the exit and the last 16 KiB of each stream. No
-  login, home or variable of the Host goes along, and `ssh` itself gets only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the
-  Attempt's mark, so a `SendEnv` finds nothing to send. A bundle over 256 MiB is not sent, and the Check runs on the Host's machine.
-  Making the bundle may take 5 minutes, then the Check does not go to that machine. That limit and an abort end git and what it started, and the temporary
-  directory of the bundle goes.
+  login, home or variable of the Host goes along ([what `ssh` is given](../work/README.md#calls-to-another-machine)).
+  A bundle over the limit there is not sent, and the Check runs on the Host's machine.
+  Making the bundle may take 5 minutes, then the Check does not go to that machine.
 - **What is checked there.** An Attempt ID that is not a plain name is refused before it is used in a path, and so is a
   bundle that holds another commit than the one asked for. The Check runs through the same `checkRunner`.
 - **What is kept there**, in `~/.system-checks`: `attempts/<Attempt ID>` and the checkout in `tmp` until the stop; an empty
   file `stopped/<Attempt ID>` for each stop, so that a start that arrives after its stop is refused; and `repositories`,
   bare repositories that only save sending commits again: they grow with each commit checked, and can be deleted while
   no Check runs.
-- **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
-  `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
-  command. A call has 30 s, and a start 1 s more for each 256 KB of its bundle. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
+- **The calls.** Their ssh options are those of [`@system/work/ssh`](../work/README.md#calls-to-another-machine). A call has
+  30 s, and a start 1 s more for each 256 KB of its bundle.
 
 ### When it comes back
 

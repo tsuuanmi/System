@@ -4,14 +4,13 @@
  * says where the Host runs git: the caller names the repository.
  */
 import { addWorktree, git, GitError, inTurn } from '@system/git'
-import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, endProcesses, settleAttempt } from '@system/work/processes'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmdirSync, type Stats } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
 
 /** What the directory is for; its name begins with it. */
 type Kind = 'case' | 'check'
@@ -38,19 +37,9 @@ export const CHECKOUT_MS = 30 * 60_000
 const GIT_MS = 30_000
 /** A backstop for `chmod`, which takes a second or two for 100,000 files. */
 const CHMOD_MS = 5 * 60_000
-/** How long the processes of an Attempt may take to be gone once they are killed. */
-const GONE_MS = 30_000
 
 /** The environment of the git calls of an Attempt: its mark, and no replacement refs, which would change what the pinned commit holds. */
 export const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REPLACE_OBJECTS: '1' })
-
-/** End every process that carries the mark of the Attempt, but this one. */
-export async function endProcesses(attempt: string): Promise<boolean> {
-  let settled = await settleAttempt(attempt)
-  // On a busy machine its own time can pass before it has killed anything, so false is asked again, as the Work Controller does.
-  for (const until = Date.now() + GONE_MS; !settled && Date.now() < until; settled = await settleAttempt(attempt)) await delay(100)
-  return settled
-}
 
 /**
  * Check `commit` out at `worktree`, in the scratch directory of the Attempt, whole also where the repository's own checkout is
