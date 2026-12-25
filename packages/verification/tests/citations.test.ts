@@ -396,6 +396,12 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, '该药对儿童无效且安全。患者为45%。ยานี้ปลอดภัยสำหรับเด็ก', ['儿童无效', '安全。', '患者为', 'ปลอดภัย'], ['5%。']],
     // The markup counts for several words, and there too only for whole ones.
     [html, '<link href="app.37f2.css"><p>Text.</p><script>x = {"a":"one\\nThe drug works, 45% of all.","b":"该药对儿童有效。"}</script>', ['The drug works', '45% of all', '该药对儿童有效。'], ['37', 'drug', 'he drug works', '5% of all']],
+    // There an entity counts as the character it stands for, and a comment as nothing.
+    [html, '<p>It is in&shy;effective in adults.</p><p>The rate was 4&#46;5% of patients.</p><p>The share was 4<!-- a note -->5% of cases.</p><p>The caf&eacute;s open late.</p><p>We saw 1&shy;<!-- a --><!-- b -->2 of them.</p>',
+      ['ineffective in adults.', '4.5% of patients.', '45% of cases.', 'cafés open late.'],
+      ['effective in adults.', 'It is in', '5% of patients.', 'The rate was 4', '5% of cases.', 'The share was 4', 's open late.', 'The caf', '2 of them.', 'We saw 1']],
+    [html, '<p>one&nbsp;the drug works&mdash;now &quot;it helps all&quot;<!-- a -->.</p><script>x = "one&nbsp;The cure works&mdash;now &quot;It heals all&quot; 7<!-- a -->."; while (n-->5 of m) "in&shy;effective for all"</script><i title="4&#46;5% of all&nbsp;men"></i>',
+      ['the drug works', 'it helps all', 'The cure works', 'It heals all', '5 of m', 'of all'], ['effective for all', '5% of all']],
     ['application/json', '{"a":"one\\nThe","b":"\\u003cp\\u003eWords"}', ['The', 'Words'], ['he']],
     // The same visible words in other characters.
     [plain, 'Việt Nam có thuốc'.normalize('NFD'), ['Việt Nam có thuốc'], ['Viet Nam']],

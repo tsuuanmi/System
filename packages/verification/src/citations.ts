@@ -5,7 +5,7 @@ import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
 import { MIMEType } from 'node:util'
 import { Worker } from 'node:worker_threads'
-import { convert } from 'html-to-text'
+import { compile, convert } from 'html-to-text'
 import { pdfText } from './pdf-text.ts'
 
 interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
@@ -262,14 +262,61 @@ const escapeEnd = /\\(?:[bfnrt]|u[0-9a-fA-F]{4})$|(?:\\x|%)(?:[0-2][0-9a-f]|3[a-
 /** What shows nothing and ends no word, unlike the zero-width space. */
 const invisible = /(?!\u200b)\p{Cf}/gu
 
+/** What stands before a place in a text and what stands after it. */
+type Sides = [before: string, after: string]
+const sidesIn = (whole: string) => (at: number): Sides => [whole.slice(Math.max(0, at - 50), at), whole.slice(at, at + 50)]
+
+const readEntity = compile({ wordwrap: false })
+/** The same in HTML as served, where an entity next to the place is the character it stands for and a comment is nothing. What it reads for that counts in `search`. */
+function sidesInMarkup(whole: string, search: { left: number }): (at: number) => Sides {
+  const known = new Map<string, string>()
+  const read = (entity: string) => {
+    if (!known.has(entity)) {
+      search.left -= 5_000
+      // Between two letters, as the parser drops a space at an end.
+      known.set(entity, readEntity(`x${entity}x`).slice(1, -1))
+    }
+    return known.get(entity)!
+  }
+  const sides = sidesIn(whole)
+  return place => {
+    let [before, after] = ['', '']
+    let at = place
+    // No word has more than a few of them side by side.
+    for (let n = 0; n < 10; n++) {
+      const [left] = sides(at)
+      const entity = /&#?[a-z\d]+;$/i.exec(left)?.[0]
+      if (entity) { before = read(entity) + before; at -= entity.length; continue }
+      if (!left.endsWith('-->')) break
+      const start = whole.lastIndexOf('<!--', at - 1)
+      search.left -= 2 * (at - start)
+      if (start < 0 || whole.indexOf('-->', start + 4) !== at - 3) break
+      at = start
+    }
+    before = sides(at)[0] + before
+    at = place
+    for (let n = 0; n < 10; n++) {
+      const [, right] = sides(at)
+      const entity = /^&#?[a-z\d]+;?/i.exec(right)?.[0]
+      if (entity) { after += read(entity); at += entity.length; continue }
+      if (!right.startsWith('<!--')) break
+      const end = whole.indexOf('-->', at + 4)
+      search.left -= (end < 0 ? whole.length : end) - at
+      if (end < 0) break
+      at = end + 3
+    }
+    return [before, after + sides(at)[1]]
+  }
+}
+
 /**
  * Whether a place in the text is within a word or a number: between two letters, between two digits, or between a digit
  * and a full stop or comma that a digit follows. A full stop or comma after a letter, a closing mark, `%` or
  * another full stop belongs to no number.
  */
-function isWithin(whole: string, at: number): boolean {
-  const before = whole.slice(Math.max(0, at - 50), at).replace(invisible, '')
-  const after = whole.slice(at, at + 50).replace(invisible, '')
+function isWithin([left, right]: Sides): boolean {
+  const before = left.replace(invisible, '')
+  const after = right.replace(invisible, '')
   if (/^\p{Nd}/u.test(after) ? /(?:\p{Nd}|(?<![\p{L}\p{M}\p{Pe}\p{Pf}"'%.])[.,])$/u.test(before) : /\p{Nd}$/u.test(before) && /^[.,]\p{Nd}/u.test(after)) return !escapeEnd.test(before)
   return /^[\p{L}\p{M}]/u.test(after) && /[\p{L}\p{M}]$/u.test(before) && !unspaced.test([...after][0]! + [...before].at(-1)!) && !escapeEnd.test(before)
 }
@@ -280,7 +327,7 @@ const searchLimit = 160 * pageSizeLimit
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
  * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known.
  */
-function says(text: Normal, passage: Normal, search: { left: number }): boolean | undefined {
+function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole)): boolean | undefined {
   const { flat } = passage
   let from = -1
   // The passage parts the digits too, or it is not what the text says.
@@ -302,7 +349,7 @@ function says(text: Normal, passage: Normal, search: { left: number }): boolean 
     if (next < 0) return false
     from = next
     const { at } = text.places()
-    if (!joinsParted() && !isWithin(text.whole, at[from]!) && !isWithin(text.whole, at[from + flat.length - 1]! + 1)) return true
+    if (!joinsParted() && !isWithin(sides(at[from]!)) && !isWithin(sides(at[from + flat.length - 1]! + 1))) return true
   }
   return undefined
 }
@@ -499,6 +546,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   const compare = (address: string, page: Exclude<Page, { reason: string }>) => {
     const text = normalize(page.text)
     const body = normalize(page.body)
+    const bodySides = sidesInMarkup(body.whole, search)
     const absent = new Map<Quotation, Map<number, string | undefined>>()
     const searched: { quotation: Quotation; i: number }[] = []
     for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
@@ -506,12 +554,12 @@ export async function checkCitations(input: { step: string; text: string }, sign
       absent.set(quotation, missed)
       quotation.passages.forEach((_, i) => {
         let bounded = false
-        const holds = (where: Normal, form: Normal) => {
-          const said = says(where, form, search)
+        const holds = (where: Normal, form: Normal, sides?: (at: number) => Sides) => {
+          const said = says(where, form, search, sides)
           bounded ||= said === undefined
           return said
         }
-        if (formsOf(quotation, i).some(form => holds(text, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form))) return
+        if (formsOf(quotation, i).some(form => holds(text, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form, bodySides))) return
         missed.set(i, bounded ? undefined : '')
         if (!bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
       })
