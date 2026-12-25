@@ -284,6 +284,43 @@ test('the store reads an unknown field and a limit of the Check that the setting
   for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)
 })
 
+test('a start checks each stored record once: what the store checked is folded without another check', () => {
+  /** How often a use of a record reads a field that only the schema reads. */
+  const reads = (use: (record: WorkRecord) => void) => {
+    let count = 0
+    const { request, ...rest } = admitted
+    const first = Object.defineProperty({ ...rest }, 'request', { enumerable: true, get: () => { count++; return request } }) as Admitted
+    use({ id: 'w', events: [first, dispatched('implement'), observed] })
+    return count
+  }
+  const once = reads((record) => assert.ok(recordSchema.safeParse(record).success))
+  assert.ok(once > 0)
+  assert.equal(reads((record) => fold(storedRecordSchema.parse(record))), once)
+})
+
+test('a Work that ended on an Attempt the Host stopped reads as failed there, and one that ended for want of a Worker does not', () => {
+  const lost = (step: string): Later => ({ type: 'attempt-lost', at, step, attempt: `w.${step}.1` })
+  const cancelled: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'cancelled', reason: 'the Worker was stopped' }
+  const stopped = 'the Host stopped while the Attempt was running'
+  const ended = (reason: string, ...events: Later[]) => {
+    const { view } = fold(work(...events, { type: 'terminal', at, status: 'failed', reason }))
+    return [view.steps.map((step) => step.state), failureClass(view)]
+  }
+  const candidate = [dispatched('implement'), observed, dispatched('check')]
+  assert.deepEqual(ended(stopped, dispatched('implement'), lost('implement')), [['failed', 'pending'], 'attempt-lost'])
+  assert.deepEqual(ended(`the Check gave no Verdict: ${stopped}`, ...candidate, lost('check')), [['succeeded', 'failed'], 'attempt-lost'])
+  assert.deepEqual(ended('step implement failed: the Worker was stopped', dispatched('implement'), cancelled), [['failed', 'pending'], 'other'])
+  assert.deepEqual(ended('step implement failed: no Worker is left for develop.implement: a/1 (stopped with the Host)', dispatched('implement'), lost('implement')), [['pending', 'pending'], 'no-worker'])
+
+  // Of two steps that ran at once, the one stopped twice ended the Work: the other was still open.
+  const prose: Admitted = { type: 'admitted', at, key: 'p', request: 'p', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' }
+  const twice = [['idea-a', 1], ['idea-b', 1], ['idea-b', 2]].flatMap(([step, n]): Later[] => [
+    { type: 'dispatched', at, step: `${step}`, attempt: `w.${step}.${n}`, worker: 'a/1' }, { type: 'attempt-lost', at, step: `${step}`, attempt: `w.${step}.${n}` },
+  ])
+  const { view } = fold({ id: 'w', events: [prose, ...twice, { type: 'terminal', at, status: 'failed', reason: stopped }] })
+  assert.deepEqual(['idea-a', 'idea-b'].map((id) => view.steps.find((step) => step.id === id)!.state), ['pending', 'failed'])
+})
+
 test('a criterion left to the Check is stored as one that is blocked, with a field a release that does not know the status passes over', () => {
   const criteria = [{ id: 'a', status: 'met' as const, evidence: 'a.ts:1' }, { id: 'b', status: 'check' as const, evidence: 'ran b alone' }, { id: 'c', status: 'blocked' as const, evidence: 'no network' }]
   const report = { status: 'done' as const, reason: 'done', criteria }

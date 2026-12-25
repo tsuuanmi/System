@@ -49,8 +49,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   }
   const asked: string[] = []
   const placed = new Map<string, { style: Record<string, string> }[]>()
-  /** How often the view was asked for. */
-  let views = 0
+  /** What the view was asked with, each time. */
+  const views: string[] = []
   const timers: (() => void)[] = []
   const delays: number[] = []
   /** What `document.querySelector` finds beside `main`. */
@@ -86,7 +86,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
         return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
       if (options?.method !== 'POST') {
-        views++
+        views.push(url)
         const then = JSON.stringify(shown)
         await gate.held
         return { ok: true, json: async () => JSON.parse(then) }
@@ -146,7 +146,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { passTo, focus, seen, views: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { passTo, focus, seen, views: () => views.length, viewed: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -2848,6 +2848,8 @@ test('a view that is being read again is shown with its time, which is said only
   await at.later()
   assert.equal(at.byId('view').innerHTML, 'as it stands')
   assert.equal(at.timers.length, 1)
+  // Only the first says that the page was opened.
+  assert.deepEqual(at.viewed(), ['view.json?open', 'view.json?refresh', 'view.json'])
   // A window that nobody sees asks nothing, and does so when it is seen again, also where the view is young; not twice.
   at.seen(false)
   await at.later()

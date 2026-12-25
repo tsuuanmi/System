@@ -191,7 +191,7 @@ by its own admission, so a repair in the period whose first Work is before it is
 | `acceptedOutcomes` | The groups whose pull request is merged, and the tokens, cost and Worker time of every Worker Attempt of them, failed ones and repairs included. |
 | `criteria` | Of the first Works, those that start from a commit of a repository and are no repair: how many criteria the last report of a Worker Attempt gave (`declared`) and how many it called `met`. A Work without a report is in `worksWithoutReport` only. It is the Workers' own statement, not a Verdict, and moves only with the Works that failed on a criterion, which open no pull request, and with the criteria left to the Check, which are declared and not met. |
 | `timeToMerge` | For merged groups, from the first Work's admission to the merge time the git host gives. |
-| `failures` | The failed Works by [class](#the-classes-of-failures), with their IDs. |
+| `failures` | The failed Works by [class](#the-classes-of-failures), with their IDs; those of class `other` by reason too. [A long list is grouped and cut](#the-failures-of-a-long-report). |
 | `workers` | Each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus` (`succeeded`, `failed`, `cancelled`, `lost` or `running`), `unavailable` (how many ended out of quota, signed out or as another kind the Worker reported) and `medianDurationMs` over the Attempts that reported a duration. It shows which Accounts carry the work and which fail, and says nothing of the quality of a text. |
 | `schedules`, `scheduleDuration` | [The Questions of each Schedule](#the-schedules-of-the-report), and how long all their Works took. |
 | `dueTimes` | [What became of the due times](#the-schedules-of-the-report) of each Schedule. |
@@ -218,7 +218,8 @@ acts are in no record yet.
 
 The class is read from the record's steps, Attempts and Verdict, not from the words of a reason:
 
-- `criterion-not-met`, `check-failed`, `check-no-verdict` and `attempt-lost`;
+- `criterion-not-met`, `check-failed` and `check-no-verdict`;
+- `attempt-lost`: the last Attempt of the failed step was `lost`, also where the first `lost` Attempt of a step ended the Work, which its recorded reason tells;
 - `no-worker`: the Worker step is still pending. Accounts were out of quota or signed out, a text was too long, none was capable
   or only the writer of the change under review was, the Work's own branch was already there, or the Host could not carry out the
   move to a Worker: the class does not tell them apart;
@@ -320,8 +321,24 @@ at most 64 KiB (65,536 bytes of UTF-8). How many entries that is depends on how 
   know.
 
 Every count of the report is over all pull requests, those left out too. To see the ones left out, ask for shorter
-periods (`since`, `until`), each short enough that its list says nothing is left out. No other list of Works in the
-report is cut.
+periods (`since`, `until`), each short enough that its list says nothing is left out.
+
+### The failures of a long report
+
+`failures` of `work.report` is whole under the same bound of 64 KiB: one entry for each class, and in the class `other`
+one for each different reason, with every Work ID. A longer list is grouped and cut:
+
+- Works of one class whose reasons differ only in what [`status`](#the-status) takes out (IDs, commits, times, numbers and
+  the list of Workers) are one entry, whose reason has the same names in their place, such as `<number>`. An email in a
+  reason is `[email]`.
+- The classes without a reason come first, then the entries with the most Works.
+- An entry names its first 20 Works, and its reason is cut to at most 300 characters. When it has more Works, its `reason`
+  ends with `<number> more Works of this entry are left out`, also in a class that otherwise gives no reason.
+- The first entries that then fit in 64 KiB stay. When entries are left out, the `reason` of the last one shown ends with how
+  many Works they hold: `<number> more failed Works are left out of this list`.
+
+In code, the number of failed Works without their ID in the list is `works.byStatus.failed` less the IDs shown; it is 0 when
+none is left out. That count is over all failed Works, and shorter periods show the others. No list of Works but these two is cut.
 
 ### The status
 

@@ -23,8 +23,8 @@ export async function pdfText(pdf: Buffer, limits: { signal: AbortSignal; second
       '--proc', '/proc', '--ro-bind', program, '/pdftotext', '--remount-ro', '/', '--unshare-all', '--die-with-parent', '--new-session',
       // The time is counted inside: bubblewrap can outlive a stop that comes while it starts.
       '/bin/sh', '-c', `ulimit -v 1048576 && exec timeout -s KILL ${limits.seconds} /pdftotext -enc UTF-8 - -`], { env: limits.attempt === undefined ? {} : { [ATTEMPT_ENV]: limits.attempt }, signal: limits.signal, killSignal: 'SIGKILL', maxBuffer: limits.characters },
-    // 127: the program, or a library of it, is not there.
-    (error, stdout, stderr) => resolve(!error ? stdout : error.code === 127 || stderr.startsWith('bwrap: ') ? undefined : ''))
+    // 126: the program cannot be executed. 127: it, or a library of it, is not there.
+    (error, stdout, stderr) => resolve(!error ? stdout : error.code === 126 || error.code === 127 || stderr.startsWith('bwrap: ') ? undefined : ''))
     // A program that ends before it has read everything closes the pipe.
     child.stdin!.on('error', () => {}).end(pdf)
   })

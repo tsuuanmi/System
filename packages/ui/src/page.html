@@ -399,7 +399,7 @@ const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).querySelecto
 const says=()=>{if(D?.at&&late()!==agedAs)return draw();$('sync').textContent=(D?.at&&R.reading?`Updated ${till(D.at)} · `:'')+(reading||R?.reading?'Reading…':'')};
 // Only the answer to the latest request is drawn. While the server reads, it is asked again after each answer, in a window
 // that is seen; such an answer that says nothing new draws nothing, so that an open list of a filter stays open.
-const load=async(refresh,again)=>{clearTimeout(timer);timer=undefined;const mine=++asking;reading=true;says();let next,lost=false;try{const a=await fetch('view.json'+(refresh?'?refresh':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;const same=again&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);reading=false;if(same)says();else{prune();taken();draw()}
+const load=async(refresh,again,opened)=>{clearTimeout(timer);timer=undefined;const mine=++asking;reading=true;says();let next,lost=false;try{const a=await fetch('view.json'+(refresh?'?refresh':opened?'?open':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;const same=again&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);reading=false;if(same)says();else{prune();taken();draw()}
 awaited=!!R.reading||lost&&awaited;if(awaited)timer=setTimeout(()=>{timer=undefined;if(document.visibilityState==='visible')load(false,true)},lost?15000:3000);
 else if(twice){twice=false;for(const ms of [6000,20000])setTimeout(()=>load(true),ms)}};
 // A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.
@@ -673,7 +673,7 @@ addEventListener('input',v=>{if(v.target.id==='label')v.target.dataset.typed=++e
 // What was checked is what Save writes: any edit of the form takes the button away.
 const form=v=>{const i=v.target.id;if(shownForm!==undefined&&/^(q(title|goal|decides|evidence|context|constraints|in|name)|cad|time|expr)$/.test(i))drafts.set(shownForm,{...drafts.get(shownForm),[i]:v.target.value});if(i==='qin')return void($('qnew').hidden=!!v.target.value);if(!['cad','time','expr','reports'].includes(i))return;edits++;const next=$('next');if(next)next.innerHTML='';if(i==='cad'){$('ftime').hidden=v.target.value!=='daily';$('fexpr').hidden=v.target.value!=='custom'}};
 addEventListener('change',v=>{const i=v.target.id;form(v);if(['when','project','status','worker','sort'].includes(i)){S[i]=v.target.value;draw()}});
-draw();load();
+draw();load(false,false,true);
 setInterval(()=>{if(document.visibilityState==='visible')load()},3e5);
 addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(old())load();else if(awaited&&!timer&&!reading)load(false,true)});
 }</script></body></html>
