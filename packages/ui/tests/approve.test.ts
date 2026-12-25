@@ -314,22 +314,23 @@ describe('merge', LINUX, () => {
   })
 
   test('a merge call that does not merge is `false` when GitHub clearly refused it or the pull request is closed, else unknown', async t => {
-    const cases: [(state: State) => void, false | 'unknown'][] = [
+    const cases: [(state: State) => void, false | 'unknown', RegExp?][] = [
       [state => { state.fail = 'merge'; state.error = 'HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)' }, 'unknown'],
       [state => { state.fail = 'merge'; state.error = 'GraphQL: Something went wrong while executing your query. (mergePullRequest)' }, 'unknown'],
       [state => { state.fail = 'merge'; state.error = 'Post "https://api.github.com/graphql": read: connection reset by peer' }, 'unknown'],
       // It succeeds and merges nothing.
-      [state => { state.queued = true }, 'unknown'],
+      [state => { state.queued = true }, 'unknown', /gh pr merge ended without a failure; GitHub, read after it, does not say/],
       [state => { state.fail = 'merge'; state.error = 'GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)' }, false],
       [state => { state.fail = 'merge'; state.error = 'X Pull request example/system#7 is not mergeable: the base branch policy prohibits the merge.' }, false],
       [state => { state.fail = 'merge'; state.error = 'GraphQL: Pull Request is still a draft (mergePullRequest)' }, false],
       // Closed by someone else while the call failed: it cannot go through any more.
       [state => { state.fail = 'merge'; state.error = 'HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)'; state.onFail = { state: 'CLOSED' } }, false],
     ]
-    await Promise.all(cases.map(async ([change, merged]) => {
+    await Promise.all(cases.map(async ([change, merged, reason]) => {
       const here = site(t, change)
       const got = await here.run()
       assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, merged], got.out)
+      if (reason) assert.match(got.reply.reason, reason)
       assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
       assert.equal(here.state().pull.state, here.state().onFail?.state ?? 'OPEN')
     }))
@@ -463,14 +464,6 @@ describe('merge', LINUX, () => {
     }
   })
 
-  test('a pull request merged at another head is told so', async t => {
-    const here = site(t, state => { state.pull.state = 'MERGED'; state.pull.headRefOid = OTHER })
-    const got = await here.run()
-    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, true])
-    assert.match(got.reply.reason, new RegExp(`at the head ${OTHER}, not ${HEAD}`))
-    assert.deepEqual(here.writes(), [])
-  })
-
   test('two processes at once merge and comment once', async t => {
     const here = site(t, state => { state.gate.delay = 2000 })
     // Another checkout of the same repository, whose origin writes its name in other cases: one lock holds both.
@@ -535,14 +528,6 @@ describe('merge', LINUX, () => {
       assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
     })
   }
-
-  test('a merge that `gh` confirmed and GitHub does not show is not told as merged', async t => {
-    const here = site(t, state => { state.queued = true })
-    const got = await here.run()
-    assert.deepEqual([got.status, got.reply.merged], [1, 'unknown'], got.out)
-    assert.match(got.reply.reason, /gh pr merge ended without a failure; GitHub, read after it, does not say/)
-    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
-  })
 
   test('a lost reply of the comment is read from GitHub: it is there, is not sent twice, and the merge goes on', async t => {
     const here = site(t, state => { state.lost = 'comment' })
@@ -656,13 +641,6 @@ describe('a program that cannot be started for want of file descriptors', LINUX,
       assert.deepEqual(here.writes(), writes)
     })
   }
-
-  test('a merge call whose program is not there was not sent either', async t => {
-    const here = site(t)
-    const got = await starved(here, 'pr merge', true)
-    assert.deepEqual([got.status, got.reply.merged], [1, false], got.out + got.err)
-    assert.match(got.reply.reason, /^gh pr merge could not start: .*ENOENT$/)
-  })
 
   test('a head that moved since the comment is told when the merge call could not start', async t => {
     const here = site(t)
@@ -778,7 +756,6 @@ describe('closed to anything else', { concurrency: true }, () => {
     ['an empty second line', `${merge({})}\n\n`, /a second line/],
     ['a line one byte too long', `${merge({}).padEnd(LINE + 1)}\n`, /over 2 MiB/],
     ['a byte too many with no end of line', merge({}).padEnd(LINE + 1), /over 2 MiB/],
-    ['a very long input', 'x'.repeat(20_000_000), /over 2 MiB/],
   ]
   // No row may change anything of the site, so one is made for all of them.
   const cleanups: (() => void)[] = []

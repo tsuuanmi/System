@@ -413,13 +413,19 @@ describe('what the change itself asks', () => {
 
 // One after another: the setup runs `git` synchronously, and beside another test it would keep that test's stand-in Host from answering in time.
 describe('the command', () => {
-  test('a pull request with all its evidence is `merge` with what was met, and nothing is written', { timeout: LIMIT }, async t => {
+  test('a pull request with all its evidence is `merge` with what was met, nothing is written, and the fetch reaches the ssh agent', { timeout: LIMIT }, async t => {
     // 199 lines added and 1 deleted are not large, and those of tests and documents do not count.
     const here = await site(t, { change: { 'packages/api/src/a.ts': lines(199), 'docs/long.md': lines(500), 'packages/api/tests/b.test.ts': lines(500) } })
+    const [ssh, seen] = [join(here.dir, 'ssh'), join(here.dir, 'agent')]
+    writeFileSync(ssh, `printf %s "$SSH_AUTH_SOCK" > '${seen}'\nexec git upload-pack '${here.remote}'\n`)
+    here.local('config', 'remote.origin.url', 'git@github.com:example/system.git')
+    here.local('config', 'ssh.variant', 'simple')
+    const overSsh = { run: () => here.run(['7'], { GIT_SSH_COMMAND: `sh '${ssh}'`, SSH_AUTH_SOCK: '/run/agent.sock' }) }
     const held = () => [here.local('for-each-ref'), here.local('count-objects', '-v'), git(here.remote, ['for-each-ref'])]
     // The head is not in the checkout, so the command has to fetch it.
     const before = held()
-    await answers(here, 'merge', /met: .*`check`/, /met: .*newest dev/, /met: .*conversation/, /met: .*w-0000000000000001; 200 lines/)
+    await answers(overSsh, 'merge', /met: .*`check`/, /met: .*newest dev/, /met: .*conversation/, /met: .*w-0000000000000001; 200 lines/)
+    assert.equal(readFileSync(seen, 'utf8'), '/run/agent.sock')
     assert.deepEqual(held(), before, 'no ref and no object is written to the checkout or the remote')
     assert.deepEqual(here.calls().filter(call => !call.startsWith('GET ') && call !== 'POST graphql'), [])
   })
@@ -448,17 +454,6 @@ describe('the command', () => {
     } finally {
       process.env.PATH = path
     }
-  })
-
-  test('the fetch reaches the ssh agent', { timeout: LIMIT }, async t => {
-    const here = await site(t)
-    const [ssh, seen] = [join(here.dir, 'ssh'), join(here.dir, 'agent')]
-    writeFileSync(ssh, `printf %s "$SSH_AUTH_SOCK" > '${seen}'\nexec git upload-pack '${here.remote}'\n`)
-    here.local('config', 'remote.origin.url', 'git@github.com:example/system.git')
-    here.local('config', 'ssh.variant', 'simple')
-    const got = await here.run(['7'], { GIT_SSH_COMMAND: `sh '${ssh}'`, SSH_AUTH_SOCK: '/run/agent.sock' })
-    assert.equal(got.answer, 'merge', got.err)
-    assert.equal(readFileSync(seen, 'utf8'), '/run/agent.sock')
   })
 
   test('a `check` that ran on a merge with an older dev covers the join until dev changes a package of the change or what all packages share', { timeout: LIMIT }, async t => {

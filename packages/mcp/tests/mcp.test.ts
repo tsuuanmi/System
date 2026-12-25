@@ -118,8 +118,9 @@ test('with no Host running, a call says not connected, to ask again before the o
   assert.doesNotMatch(result.content[0].text, /not running/, 'one that is starting answers the same')
 })
 
-test('with --read-only, tools/list holds the operations that change nothing, without account.list, and the instructions say the session cannot submit', async (t) => {
-  const c = await connect(t, await withHost(t), ['--read-only'])
+test('with --read-only, tools/list holds the operations that change nothing, without account.list, and the instructions say the session cannot submit; a call of a tool that is left out is refused and does not reach the Host', async (t) => {
+  const reached: string[] = []
+  const c = await connect(t, await withHost(t, reached), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
@@ -130,11 +131,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     tools.map((tool: any) => tool.name).sort(),
     operationNames.filter((name) => operations[name].read && name !== 'account.list').map((name) => name.replace('.', '_')).sort(),
   )
-})
 
-test('with --read-only, a call of a tool that is left out is refused and does not reach the Host', async (t) => {
-  const reached: string[] = []
-  const c = await connect(t, await withHost(t, reached), ['--read-only'])
   for (const name of ['work_submit', 'work_publish', 'account_list']) {
     const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, name)
