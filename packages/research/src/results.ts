@@ -94,7 +94,8 @@ function withCodeMarked(lines: string[], checked = false): string[] {
   let next = 0
   for (let i = 0; i < lines.length; i++) {
     const [, ticks, tildes] = FENCE.exec(lines[i]!) ?? []
-    const mark = ticks ?? tildes
+    // A mark longer than 20 counts as 20, as in the citation check: fences in fences around the whole text are then few walks over it.
+    const mark = (ticks ?? tildes)?.slice(0, 20)
     if (mark === undefined) continue
     while (next < ends.length && ends[next]!.at <= i) next++
     if (next === ends.length || ends[next]!.longest[mark[0]!]! < mark.length) continue
@@ -370,7 +371,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 9 : 8)
+const readerOf = (work: Work) => (isCounted(work) ? 11 : 10)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
