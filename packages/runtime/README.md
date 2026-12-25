@@ -907,9 +907,9 @@ Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where 
 - `denyWrite` is not used for the git directory on Linux: with it `git add` failed, also with `objects` in
   `allowWrite`, and with a `commondir` denied that is not there git failed in the worktree.
 - `git commit` works, with a line on standard error about `packed-refs.lock`.
-- 2.1.358 gives its sandboxed commands a `GIT_CONFIG_COUNT` of its own, with `safe.directory` entries from number 0 on (seen
-  2026-12-25 in an Attempt that was given none). Not known: whether it adds them to those it was given or puts them in their place.
-  In their place, what a Worker's git stores in that sandbox is not flushed.
+- 2.1.358 adds its own `GIT_CONFIG_` entries after those it was given (one run on Linux, 2026-12-25). Given two, `core.fsync=committed`
+  and `core.fsyncMethod=batch`, a sandboxed command had `GIT_CONFIG_COUNT=4`: those two as numbers 0 and 1, and two of
+  `safe.directory` as 2 and 3. `git config` read `committed` and `batch` there. The flush of an object in that sandbox was not traced.
 - The list of tools in [Confinement](#confinement) binds a subagent too: seen with the sandbox off. Not tried with the sandbox
   on: what a subagent lists as its tools, and what a Worker lists as its skills and instruction files; nor that
   listing by a Worker of another model.

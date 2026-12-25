@@ -58,7 +58,8 @@ that is lost is worse than a power cut soon after it. What git flushes by itself
 What is not covered:
 
 - What a Worker stores with a git that lacks the variables, because it or its CLI dropped or replaced them, and objects it
-  writes without git. Whether the sandbox of Claude Code keeps them is [not known](../runtime/README.md#seen-with-the-real-cli).
+  writes without git. The sandbox of Claude Code
+  [was seen to keep them](../runtime/README.md#seen-with-the-real-cli).
 - Objects that were there before, such as a base that the user's own git stored.
 - The content that a Git LFS filter stores itself, outside the objects of git.
 - Objects that the repository takes from another one (`objects/info/alternates`).
