@@ -135,28 +135,38 @@ an uncertain retry receipt keeps its pending request and idempotency key.
 
 ### When the clock or the zone changes
 
-`lookup` holds the clock's time (`at`) and the `zone` in which the calendar was asked, and the `nextAt` it gave. The zone is
-the one `TZ` names where the Host has it, else a digest of `/etc/localtime` or of the file `TZ` names, so new rules for
+`lookup` holds the clock's time (`at`) and the `zone` in which the calendar was asked, and the `nextAt` it gave. After
+a step of the clock `at` can be the earlier time the calendar was asked from. The zone is the one `TZ` names where the Host has it, else a digest of `/etc/localtime` or of the file `TZ` names, so new rules for
 the same zone count as a change too.
 Each turn compares them with the machine, also the first one after a restart, before a due time fires:
 
 - **The clock reads a minute or more before the lookup.** It ran ahead and was corrected, or it is behind now, and nothing
-  tells which. The calendar is asked again from now, and the replaced lookup is kept as `replaced`. When the clock reads
-  that lookup's time again before a new due time was handled, the lookup and its `nextAt` hold again. After a
-  step back of less than a minute the stored time stays.
+  tells which. The calendar is asked again from now, and the replaced lookup is kept as `replaced` until a due time is
+  handled or the clock reads that lookup's time again. After a step back of less than a minute the stored time stays.
 - **The zone is another one**: the calendar is asked again, and the old zone's time does not fire. While the calendar
   gives no answer nothing fires, and the `reason` says why, until it answers or the zone is the old one again. A time that
   had already passed in the new zone when the change was seen is recorded as `dropped`. Only when the old zone's time has
   passed too, as when the Host was down over both, does the first time of the new zone since the lookup fire late, once;
   when that one is still ahead, nothing fires late. The old zone's time that passed is in a gap either way.
 
-`handled` holds the latest 100 due times that fired, were refused or were skipped. One of them is passed over when the
-clock reaches it again, without a new gap. Two cases remain that the row cannot tell apart from a right clock:
+`handled` holds the due times that fired, were refused or were skipped, the 100 newest by due time. After a step of the clock:
 
-- **Passed over:** a time that was handled while the clock ran ahead does not fire when the right clock reaches it, while
-  it is among the 100.
-- **Fired again:** a time older than the 100, or handled by a release that does not keep them, fires once more when a
-  clock that is behind reaches it.
+- **A due time that was never handled fires once**, late when the Host was down over it. One late Firing stands for all
+  that passed, as after any time without a Host. This holds whatever the clock reads by then.
+- **One that was handled is passed over** when the clock reaches it again, without a new gap. While the next time is such a
+  one, `nextAt` shows it, and the `reason` says that the clock was set back and through which time those that were
+  handled do not fire again. After a clock that ran a day ahead this can last a day.
+
+What the row cannot tell apart from a right clock:
+
+- **Not fired:** a time that was handled while the clock ran ahead, when the right clock reaches it. So is a time that
+  passed before the first turn after the correction, as when the clock was corrected while the Host was down. And when the
+  Schedule was declared, or its `at` edited, while the clock ran ahead, and fired on that clock too, a time from before that
+  wrong start does not fire late once the Host was down until the clock reads the replaced lookup's time.
+- **Fired late though it is from before the Schedule:** when the clock was behind for a while after the Schedule was
+  declared or `at` edited, and nothing fired since, the first time that clock would have reached.
+- **Fired again:** a time that is not among the 100, or that a release without the list handled, when a clock that was set
+  back reaches or passes it. After a clock that ran far ahead filled the list, that is each time before those.
 
 A `lookup` for another `nextAt` than the stored one says nothing of it. A release that does not know these fields leaves
 such a one: it reads the file, keeps them and moves only `nextAt`. That time, and one in a file without `lookup`, is kept until

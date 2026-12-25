@@ -57,9 +57,9 @@ interface State {
   nextAt?: string
   /** When and in which zone `nextAt` was asked for. A release that does not know it moves only `nextAt`, so it holds only while both are equal. */
   lookup?: Lookup
-  /** The lookup a step back of the clock replaced, and the start of its cadence. It holds again once the clock reads its time. */
+  /** The lookup a step back of the clock replaced, and the start of its cadence, until the clock reads its time again or a due time is handled. */
   replaced?: Lookup & { since: string }
-  /** The latest due times that were handled, so that a clock that steps back over one does not fire it again. */
+  /** The newest due times that were handled, in their order, so that a clock that steps back over one does not fire it again. */
   handled?: string[]
   lastQuestion?: string
   last?: Pending & { work: string; retryAsked?: boolean }
@@ -338,7 +338,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     }
     entry.unwritten = undefined
   }
-  const reasonOf = ({ unreadable, state, unwritten }: typeof entries[number]) => unreadable ?? joined(state.reason, state.refusedFiles, unwritten)
+  /** Why the time the Schedule waits for will not fire. */
+  const passedOver = (state: State) => state.nextAt !== undefined && Date.parse(state.nextAt) > io.now() && state.handled?.includes(state.nextAt)
+    ? `the clock was set back: the due times through ${state.handled.at(-1)} that were handled before do not fire again` : undefined
+  const reasonOf = ({ unreadable, state, unwritten }: typeof entries[number]) => unreadable ?? joined(state.reason, state.refusedFiles, passedOver(state), unwritten)
   /** Why nothing settled the due times from `since` until now, a gap for each reason. A part under a minute joins its neighbour. */
   function passed(entry: typeof entries[number], since: number, now: number): Gap[] {
     const found: Gap[] = []
@@ -363,6 +366,37 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     found.at(-1)!.until = iso(now)
     return found
   }
+  function unanswerable(entry: typeof entries[number], error: unknown): void {
+    const { turns, state } = entry
+    turns.calendarError = { at: turns.calendarError?.at ?? io.now(), reason: message(error) }
+    entry.calendarAfter = elapsed() + MINUTE
+    explain(state, { calendar: message(error) })
+  }
+  /**
+   * After a step of the clock, ask for the first time after `after` that was not handled or is still ahead. One that
+   * passed fires late. False when the calendar gave no answer.
+   */
+  async function resume(entry: typeof entries[number], after: string): Promise<boolean> {
+    const { state, plan, turns } = entry
+    const zone = machineZone()
+    let nextAt: string | undefined
+    try {
+      // One more than can have been handled.
+      const times = parseTimes(await io.calendar(plan.at, { after, count: HANDLED_KEPT + 1 }))
+      nextAt = times.find(time => !state.handled?.includes(time) || Date.parse(time) > io.now())
+      if (nextAt === undefined) throw new Error('calendar expression never elapses')
+    } catch (error) {
+      unanswerable(entry, error)
+      return false
+    }
+    state.nextAt = nextAt
+    state.at = plan.at
+    state.lookup = { at: after, zone, nextAt }
+    state.dueFrom = nextAt
+    explain(state, { calendar: undefined })
+    if (Date.parse(nextAt) > io.now()) settle(turns)
+    return true
+  }
   /**
    * Ask for the next time, or keep the reason why it is not known. After a change of zone, `rezoned` is the lookup of
    * the old one, whose time stays stored until the calendar answers.
@@ -386,9 +420,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         }
       } else nextAt = parseCalendar(await io.calendar(plan.at))
     } catch (error) {
-      turns.calendarError = { at: turns.calendarError?.at ?? io.now(), reason: message(error) }
-      entry.calendarAfter = elapsed() + MINUTE
-      explain(state, { calendar: message(error) })
+      unanswerable(entry, error)
       return
     }
     state.nextAt = nextAt
@@ -539,14 +571,31 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       const now = io.now()
       const ahead = (lookup: Lookup) => Date.parse(lookup.at) - now >= MINUTE
       const cadence = state.cadences!.at(-1)!
-      if (state.replaced && !ahead(state.replaced) && (state.nextAt === undefined || state.lookup?.nextAt === state.nextAt)) {
-        // The clock was behind, and is not any more.
-        const { since, ...lookup } = state.replaced
-        delete state.replaced
-        state.lookup = lookup
-        state.nextAt = lookup.nextAt
-        state.dueFrom = later(lookup.nextAt, since)
-        cadence.since = since
+      const { replaced } = state
+      const again = replaced !== undefined && Date.parse(replaced.at) <= now && (state.nextAt === undefined || state.lookup?.nextAt === state.nextAt)
+      const late = (time: string) => now - Date.parse(time) >= MINUTE
+      // Between a time that was handled before, or a step of the clock that got no answer, and now others may have passed.
+      if (state.nextAt === undefined ? again : late(state.nextAt) && state.handled?.includes(state.nextAt)) {
+        if (elapsed() < entry.calendarAfter) return
+        const answered = await resume(entry, state.nextAt ?? state.dueFrom!)
+        save(entry)
+        if (stopped || !answered) return
+      }
+      if (again) {
+        const { since, ...lookup } = replaced
+        const at = state.nextAt!
+        if (at < since && state.handled?.some(time => time >= since)) {
+          // The clock was behind: the time is from before the cadence, which began and fired on the right clock.
+          state.lookup = lookup
+          state.nextAt = lookup.nextAt
+          state.dueFrom = later(lookup.nextAt, since)
+          cadence.since = since
+          delete state.replaced
+        } else if (Date.parse(at) > now) {
+          // Nothing that was not handled is left before the replaced lookup.
+          cadence.since = later(cadence.since, since)
+          delete state.replaced
+        }
       }
       const { lookup } = state
       if (lookup !== undefined && lookup.nextAt === state.nextAt) {
@@ -578,7 +627,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         // The due time is not consumed: the next start finds it.
         if (stopped) return
         // Otherwise it is, also on a skipped or refused Firing. A restart never queues missed times.
-        state.handled = [...(state.handled ?? []), at].slice(-HANDLED_KEPT)
+        state.handled = [...(state.handled ?? []), at].sort().slice(-HANDLED_KEPT)
         // The clock reached a time it had not before, so it is not taken for one that is behind.
         delete state.replaced
         if (asked) {

@@ -1100,6 +1100,115 @@ test('a due time makes one Work however the clock steps back over it, and a cloc
   assert.equal(row.status()[0]!.nextAt, utc('08'))
 })
 
+/**
+ * What happens to a Schedule: the clock is set and the Host serves on, the Host serves until a time, is down until one,
+ * or has `at` edited; `broken` is a clock set while the calendar cannot answer.
+ */
+type Happening = [what: 'clock' | 'serve' | 'down' | 'edit' | 'broken', to: string]
+const tomorrow = (hour: string) => utc(hour).replace('-21T', '-22T')
+const yesterday = (hour: string) => utc(hour).replace('-21T', '-20T')
+// Every three hours, and the right day is the 21st unless told otherwise. `asked` is what the clock read at each Work.
+for (const { name, declared, then, asked, due } of [
+  // The clock ran ahead when the Schedule was declared, and was corrected: no due time of the right day was handled.
+  { name: 'ahead, corrected, served', declared: tomorrow('01'), then: [['clock', utc('01')], ['serve', utc('04')]], asked: [utc('03')] },
+  { name: 'ahead, corrected, down until before the wrong time', declared: tomorrow('01'), then: [['clock', utc('01')], ['down', utc('07')], ['serve', utc('09')]], asked: [utc('07'), utc('09')] },
+  { name: 'ahead, corrected, down past the wrong time', declared: tomorrow('01'), then: [['clock', utc('01')], ['down', tomorrow('02')], ['serve', tomorrow('03')]], asked: [tomorrow('02'), tomorrow('03')] },
+  { name: 'ahead by an hour and seconds, corrected, served over the wrong time', declared: '2026-12-21T03:00:30.000Z', then: [['clock', utc('02')], ['serve', utc('06')]], asked: [utc('03'), utc('06')] },
+  { name: 'ahead, corrected while the calendar fails, down past the wrong time', declared: tomorrow('01'), then: [['broken', utc('01')], ['down', tomorrow('02')], ['serve', tomorrow('03')]], asked: [tomorrow('02'), tomorrow('03')] },
+  // The time of 03 was handled while the clock ran ahead, and is the first one after the correction.
+  { name: 'ahead, 03 handled, corrected, served', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['serve', utc('06')]], asked: [tomorrow('01'), utc('06')] },
+  { name: 'ahead, 03 handled, corrected, down over 03 alone', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['down', utc('04')], ['serve', utc('06')]], asked: [tomorrow('01'), utc('06')] },
+  { name: 'ahead, 03 handled, corrected, down until before the wrong time', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['down', utc('07')], ['serve', utc('09')]], asked: [tomorrow('01'), utc('07'), utc('09')] },
+  { name: 'ahead, 03 handled, corrected, down past the wrong time', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['down', tomorrow('02')], ['serve', tomorrow('03')]], asked: [tomorrow('01'), tomorrow('02'), tomorrow('03')] },
+  // `at` was edited while the clock ran ahead, to every two hours.
+  { name: 'ahead, edited, corrected, served', declared: utc('01'), then: [['clock', tomorrow('01')], ['edit', '120'], ['clock', utc('05')], ['serve', utc('06')]], asked: [tomorrow('01'), utc('06')] },
+  { name: 'ahead, edited, corrected, down past the wrong time', declared: utc('01'), then: [['clock', tomorrow('01')], ['edit', '120'], ['clock', utc('05')], ['down', tomorrow('01')], ['serve', tomorrow('02')]], asked: [tomorrow('01'), tomorrow('01'), tomorrow('02')] },
+  // The clock was behind for a while.
+  { name: 'behind, right again before a due time', declared: yesterday('20'), then: [['serve', utc('03')], ['clock', yesterday('22')], ['clock', utc('04')], ['serve', utc('06')]], asked: [yesterday('21'), utc('00'), utc('03'), utc('06')] },
+  { name: 'behind, right again after a due time that passed', declared: yesterday('20'), then: [['serve', utc('03')], ['clock', yesterday('22')], ['down', utc('07')], ['serve', utc('09')]], asked: [yesterday('21'), utc('00'), utc('03'), utc('07'), utc('09')] },
+  { name: 'behind while the calendar fails, right again', declared: yesterday('20'), then: [['serve', utc('03')], ['broken', yesterday('22')], ['down', utc('04')], ['serve', utc('06')]], asked: [yesterday('21'), utc('00'), utc('03'), utc('06')] },
+  { name: 'behind until before an edit, right again', declared: utc('01'), then: [['serve', '2026-12-21T03:10:00.000Z'], ['edit', '60'], ['clock', utc('02')], ['clock', '2026-12-21T03:40:00.000Z'], ['serve', utc('04')]], asked: [utc('03'), utc('04')], due: 2 },
+  { name: 'behind, served until right', declared: utc('01'), then: [['serve', utc('03')], ['clock', utc('02')], ['serve', utc('06')]], asked: [utc('03'), utc('06')] },
+] as { name: string; declared: string; then: Happening[]; asked: string[]; due?: number }[]) test(`each due time is asked once, late after a time without a Host: ${name}`, async t => {
+  const h = harness(t)
+  periodic(h)
+  h.setClock(declared)
+  let plan = threeHourly
+  let row = createSchedules({ schedules: [plan] }, h.io)
+  const tick = async () => {
+    await row.tick()
+    for (const work of h.works.values()) work.status = 'succeeded'
+  }
+  await tick()
+  for (const [what, to] of then) {
+    if (what === 'serve') {
+      while (h.io.now() < Date.parse(to)) { h.advance(15_000); await tick() }
+      continue
+    }
+    if (what === 'edit') plan = { ...plan, at: to }
+    else if (what === 'down') h.advance(Date.parse(to) - h.io.now())
+    else h.setClock(to)
+    if (what === 'broken') h.calendar(async () => { throw new Error('cannot run') })
+    else periodic(h)
+    if (what === 'edit' || what === 'down') row = createSchedules({ schedules: [plan] }, h.io)
+    await tick()
+  }
+  assert.deepEqual([...h.works.values()].map(work => work.admittedAt), asked)
+  if (due !== undefined) assert.equal((await row.history(day))[0]!.due, due, 'no due time is counted under two cadences')
+})
+
+test('a due time that a release without the list handled is not asked again after the calendar failed on a clock that was behind', async t => {
+  const h = harness(t)
+  periodic(h)
+  h.setClock(utc('02'))
+  const row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  h.at('03', '03')
+  await row.tick()
+  h.works.get('w-1')!.status = 'succeeded'
+  h.calendar(async () => { throw new Error('cannot run') })
+  h.setClock(utc('01'))
+  await row.tick()
+  // That release handles 06 on the right clock, and its calendar fails too: it moves only what it knows.
+  writeFileSync(h.state, JSON.stringify({ ...JSON.parse(readFileSync(h.state, 'utf8')), dueFrom: utc('06') }))
+  periodic(h)
+  h.at('07', '07')
+  const upgraded = createSchedules({ schedules: [threeHourly] }, h.io)
+  await upgraded.tick()
+  assert.deepEqual([h.submitted.length, upgraded.status()[0]!.nextAt], [1, utc('09')])
+})
+
+test('of more due times than the list keeps, the newest do not fire again, and the reason says which a Schedule waits for', async t => {
+  const h = harness(t)
+  periodic(h)
+  const row = createSchedules({ schedules: [{ ...declaration, at: '1' }] }, h.io)
+  await row.tick()
+  const serve = async (minutes: number) => {
+    for (let minute = 0; minute < minutes; minute++) {
+      h.advance(60_000)
+      await row.tick()
+      for (const work of h.works.values()) work.status = 'succeeded'
+    }
+  }
+  await serve(180)
+  assert.equal(h.submitted.length, 180)
+  assert.equal(row.status()[0]!.reason, undefined)
+  h.setClock(utc('00'))
+  await row.tick()
+  await serve(80)
+  assert.equal(h.submitted.length, 260, 'the 80 oldest are not known any more')
+  assert.equal(row.status()[0]!.reason, `the clock was set back: the due times through ${utc('03')} that were handled before do not fire again`)
+  await serve(20)
+  h.advance(5 * 60_000)
+  await row.tick()
+  assert.match(row.status()[0]!.reason!, /the clock was set back/, 'also after a wait in which only handled times passed')
+  await serve(75)
+  assert.equal(h.submitted.length, 260)
+  assert.equal(row.status()[0]!.reason, undefined)
+  await serve(1)
+  assert.equal(h.submitted.length, 261)
+})
+
 test('after a change of the time zone the next Firing comes once, at the time of the new zone', async t => {
   const before = process.env.TZ
   t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before })
