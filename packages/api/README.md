@@ -198,7 +198,7 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 | `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), [`servingSince`](#since-when), `slots`, `unconfirmed` Attempts, rows `notMounted`, the `sandbox` of each mounted row `claude-code`, `codex` and `checks` (`on` or `off` as the row runs now, whatever the settings file says, and `unknown` where the row runs another plugin than System's), and the `settings` that wait for a restart or were refused. | 10 of each |
 | `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 30 |
 | `ended` | Counts of the Works that ended since `since`, each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key is [`schedule/<name>/<firing>`](../work/README.md#slots-ownership-and-restart), with or without `/retry`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first, each with [`lastAt`](#since-when); `<work>`, `<commit>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
-| `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset) and `signedOutSince`. The built-in programs are not listed. | 15 |
+| `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset), `signedOutSince` and `noReadingSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
 | `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell; `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
@@ -247,6 +247,13 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   found is only in the memory of the Host: a restart loses it. An Account a probe
   found signed out is then named once a probe or an Attempt finds it so again, and one
   that only a probe found signed in again is named until an Attempt succeeds.
+- <a id="no-reading-since"></a>**`noReadingSince`** is on a `blind` Account whose quota
+  the Host asked for and got neither a reading nor a refusal, such as a signed-out or an
+  overloaded answer: the time of the first such question since the last reading, which a
+  question or an Attempt can bring. While a reading still counts the Account is not
+  `blind`, so one question without an answer shows nothing. An Account that cannot be
+  asked never has it. It is only in the memory of the Host: after a restart it counts
+  from the next such question. A Host that does not report it leaves it out.
 - **The git host** is asked once for each repository, for its newest 101 open pull
   requests, and at the same time once for the state of the pull requests that items
   of `todo` have, if any. Each call has 10 seconds. With 101 more may be open:
