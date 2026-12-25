@@ -3,10 +3,10 @@
  * stand-in for `ssh`, against a website on localhost that is told whether the Host or the other machine asks.
  */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, describe, test, type TestContext } from 'node:test'
@@ -14,13 +14,16 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { processes } from '../../work/tests/support/worker-contract.ts'
 import { museWorkers } from '../src/providers/muse/index.ts'
-import { ANSWER_BYTES } from '../src/remote.ts'
+import { envelope } from '../src/providers/kimi/protocol.ts'
+import { ANSWER_BYTES, PARTING_MS } from '../src/remote.ts'
 import { json, websites } from './support/websites.ts'
 
 const checkout = resolve(import.meta.dirname, '..', '..', '..')
 const program = join(import.meta.dirname, '..', 'bin', 'website-machine.ts')
 /** What the README says a turn there may last once its connection has ended. */
 const ENDS_MS = 15_000
+/** What a loaded machine may add to the start and the end of a process. */
+const SPARE_MS = 10_000
 const BOUND = { timeout: 300_000 }
 
 /** Where the stand-in for ssh is, first on the PATH of this process, with the plan of each machine beside it. */
@@ -49,12 +52,13 @@ let machines = 0
 /** The website of `row`, whose turn goes as `turn` says, and its Account in the Host and on another machine. */
 async function visit(t: TestContext, row: string, turn: (res: ServerResponse) => unknown = websites[row]!.succeeds, first = websites[row]!.before) {
   const site = websites[row]!
-  const asked: { path: string; from: string; ended: boolean }[] = []
+  const asked: { path: string; from: string; ended: boolean; headers: IncomingHttpHeaders; body: string }[] = []
   const server = createServer((req: IncomingMessage, res) => {
-    const one = { path: req.url!, from: String(req.headers['x-from']), ended: false }
+    const { 'x-from': from, ...headers } = req.headers
+    const one = { path: req.url!, from: String(from), ended: false, headers, body: '' }
     asked.push(one)
     res.on('close', () => { one.ended = true })
-    req.resume().on('end', () => req.url === site.turn ? turn(res) : first(req.url!, res))
+    req.setEncoding('utf8').on('data', chunk => { one.body += chunk }).on('end', () => req.url === site.turn ? turn(res) : first(req.url!, res))
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   t.after(() => new Promise<void>(done => { server.closeAllConnections(); server.close(() => done()) }))
@@ -64,9 +68,8 @@ async function visit(t: TestContext, row: string, turn: (res: ServerResponse) =>
   mkdirSync(home)
   const [seen, log] = [join(home, 'seen'), join(bin, `${host}.log`)]
   const lines = (file: string): any[] => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line)) : []
-  const plan = (faults: object = {}) => writeFileSync(join(bin, `${host}.json`), JSON.stringify({
-    home, faults, env: { WEBSITE: website, SEEN: seen, NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fixtures', 'elsewhere.mjs')}` },
-  }))
+  const env = { WEBSITE: website, SEEN: seen, NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fixtures', 'elsewhere.mjs')}` }
+  const plan = (faults: object = {}) => writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home, faults, env }))
   plan()
   const machine = { name: 'studio', ssh: `checks@${host}`, checkout, node: process.execPath }
   const make = (more: object, config: object = {}) => site.workers({ ...config, accounts: [{ ...site.account, ...more }] }, {
@@ -79,7 +82,7 @@ async function visit(t: TestContext, row: string, turn: (res: ServerResponse) =>
     },
   })[0]!
   return {
-    asked, plan,
+    asked, plan, env,
     turns: () => asked.filter(one => one.path === site.turn),
     here: (config?: object) => make({}, config),
     there: (config?: object) => make({ machine }, config),
@@ -88,6 +91,13 @@ async function visit(t: TestContext, row: string, turn: (res: ServerResponse) =>
     programs: () => lines(seen),
   }
 }
+/**
+ * A request to the website without what differs between any two sends: random IDs, the time of sending, and the header of
+ * Gemini that holds a random ID.
+ */
+const sent = ({ headers: { 'x-goog-ext-525001261-bin': _, ...headers }, body }: { headers: IncomingHttpHeaders; body: string }) => ({
+  headers, body: body.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, 'an ID').replace(/"create_time":[0-9.]+/g, '"create_time":0'),
+})
 /** A result without what differs between any two runs. */
 const same = ({ usage: _, quota, ...result }: WorkerResult) => ({ ...result, ...(quota ? { quota: { ...quota, observedAt: 'then' } } : {}) })
 
@@ -95,12 +105,15 @@ describe('each row', { concurrency: 4 }, () => {
   for (const row of Object.keys(websites)) {
     test(`${row}: a turn on another machine gives the result of a turn in the Host`, BOUND, async t => {
       const site = await visit(t, row)
-      const step = request()
+      const step = request({ instructions: 'Nêu một ý tưởng — 「名前」 🙂, "quoted".' })
       const here = await site.here().run(step)
       assert.equal(here.status, 'succeeded', here.reason)
+      // The length header changes with what is left out of the body, so it is compared too.
+      const turns = site.turns().map(sent)
       const requests = site.asked.splice(0).map(({ path }) => path)
       assert.deepEqual(same(await site.there().run(step)), same(here))
       assert.deepEqual(site.asked.map(({ path }) => path), requests)
+      assert.deepEqual(site.turns().map(sent), turns)
       assert.ok(site.asked.every(({ from }) => from === 'elsewhere'), 'no request comes from the Host')
     })
 
@@ -129,6 +142,24 @@ describe('each row', { concurrency: 4 }, () => {
   }
 })
 
+test('where a step asks for a report, a short text without a quotation ends on another machine as it does in the Host', BOUND, async t => {
+  const message = (text: string) => ({ message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: [text] }, status: 'finished_successfully' }, conversation_id: 'c_standin' })
+  let texts: string[] = []
+  const site = await visit(t, 'chatgpt-website', res => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.end(`${texts.map(text => `data: ${JSON.stringify(message(text))}\n\n`).join('')}data: [DONE]\n\n`)
+  })
+  const step = request({ stepInstructions: 'Give each quotation with its Source: address.' })
+  const report = 'The limit is 20.\n\n> at most 20 events'
+  const short = 'That is the full report.'
+  for (const [given, status, text] of [[[short], 'failed', undefined], [[report, short], 'succeeded', report]] as const) {
+    texts = [...given]
+    const here = await site.here().run(step)
+    assert.deepEqual([here.status, here.text], [status, text], here.reason)
+    assert.deepEqual(same(await site.there().run(step)), same(here))
+  }
+})
+
 test('a machine that is away, or speaks another protocol, fails the Attempt as overloaded, names the machine and sends nothing', BOUND, async t => {
   const site = await visit(t, 'chatgpt-website')
   for (const [fault, reason] of [
@@ -154,7 +185,40 @@ const stops: [string, (worker: Worker, step: WorkerRequest, cancel: AbortControl
   ['another Host settles the Attempt', async (worker, step) => assert.equal(await worker.settle!(step.attempt, { work: 'w-1', step: 'idea' }), true), lost],
   ['the Attempt is cancelled', (_, __, cancel) => cancel.abort(), { status: 'cancelled', unavailable: undefined, reason: 'cancelled; the website request was stopped' }],
 ]
-describe('the end of a turn', { concurrency: 3 }, () => {
+/** The program as a connection starts it, with a stdin that the test holds and a stdout that nobody reads. */
+function unread(t: TestContext, env: Record<string, string>) {
+  const child = spawn(process.execPath, [program], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
+  t.after(() => { child.kill('SIGKILL'); child.stdout.destroy() })
+  child.stdin.on('error', () => {})
+  return child
+}
+
+describe('the end of a turn', { concurrency: 5 }, () => {
+  test('the program ends within 15 s of the limit of its turn when nobody reads its long answer', BOUND, async t => {
+    const { credential, hangs } = websites['kimi-website']!
+    // Far more than a pipe holds, so the last write never finishes.
+    const site = await visit(t, 'kimi-website', res => {
+      hangs(res)
+      res.write(envelope({ op: 'append', mask: 'block.text.content', block: { id: '10', text: { content: 'A'.repeat(4 * 1024 * 1024) } } }))
+    })
+    const child = unread(t, site.env)
+    // Longer than the program waits for a request, so one that keeps that time for the turn is seen.
+    const limitMs = 31_000
+    const started = performance.now()
+    child.stdin.end(JSON.stringify({ request: 'turn', row: 'kimi-website', account: {}, credential, limitMs, mode: 'k28-instant', text: 'Name one idea.', asksReport: false }))
+    await until(() => child.exitCode !== null, 'the end of the program', limitMs + PARTING_MS + SPARE_MS)
+    assert.ok(performance.now() - started >= limitMs + PARTING_MS)
+    assert.deepEqual([child.exitCode, site.turns().length, site.asked.at(-1)!.path.split('/').at(-1)], [1, 1, 'DeleteChat'])
+  })
+
+  test('the program ends within 30 s when its stdin is never closed', BOUND, async t => {
+    const site = await visit(t, 'kimi-website')
+    const child = unread(t, site.env)
+    child.stdin.write('{"request":')
+    await until(() => child.exitCode !== null, 'the end of the program', 30_000 + SPARE_MS)
+    assert.deepEqual([child.exitCode, site.asked], [1, []])
+  })
+
   for (const [how, stop, expected] of stops) test(`a turn on another machine ends there within the stated time once ${how}, and is not sent again`, BOUND, async t => {
     const site = await visit(t, 'kimi-website', websites['kimi-website']!.hangs, stuck)
     const cancel = new AbortController()

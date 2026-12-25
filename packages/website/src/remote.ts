@@ -20,7 +20,7 @@ const HELLO_MS = 30_000
 /** What an email question may take, in the Host too. */
 export const ASK_TIMEOUT_MS = 20_000
 /** What a turn that reached its time limit there may still take to delete its chat and answer. */
-const PARTING_MS = 15_000
+export const PARTING_MS = 15_000
 
 const login = {
   row: z.string(),

@@ -363,7 +363,10 @@ The program writes a space to its stdout every second, which JSON allows before 
 ended: it aborts its request, deletes the chat where the row does, and ends, within 15 seconds in all. That is how a cancelled Attempt
 and a stopped Host end the turn there; the log then lacks what the stream had brought. The time limit of the row is
 kept there, so a turn that reaches it still says how far it came; the Host waits at most 15 seconds more for that answer. The
-same limit ends a turn whose network was cut without a word, which the program there may not notice before.
+same limit ends a turn whose network was cut without a word, which the program there may not notice before. The program
+exits at most 15 seconds after that limit, also when its answer cannot be written because nobody reads it. It exits 30
+seconds after its start when by then it has read no whole request of a turn or an email question, as when its stdin is
+never closed.
 An answer over 64 MiB, the text and the whole received stream together, fails the Attempt as `overloaded` with a reason that says it was too
 long. The Host stores no text over 256 KiB, wherever the turn ran.
 

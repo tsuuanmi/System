@@ -8,16 +8,25 @@ import { spec as chatgpt } from '../src/providers/chatgpt/index.ts'
 import { spec as deepseek } from '../src/providers/deepseek/index.ts'
 import { spec as gemini } from '../src/providers/gemini/index.ts'
 import { spec as kimi } from '../src/providers/kimi/index.ts'
-import { faultOf, hello, requestSchema, type Answer } from '../src/remote.ts'
+import { faultOf, hello, PARTING_MS, requestSchema, type Answer } from '../src/remote.ts'
 import type { Kept, RowSpec } from '../src/row.ts'
 
 /** Nothing tells the program that its connection has ended but a failed write, so it writes white space, which JSON allows, this often. */
 const BEAT_MS = 1_000
 /** How long a turn without a connection may still take to delete its chat, which has a limit of 10 s. */
-const PARTING_MS = 12_000
+const LOST_MS = 12_000
+/** How long the program waits, from its start, to have its request and, for one that is no turn and no email question, to end. */
+const REQUEST_MS = 30_000
 
 const specs = Object.fromEntries([chatgpt, deepseek, gemini, kimi].map(spec => [spec.name, spec as unknown as RowSpec<{}>]))
 const lost = new AbortController()
+
+/**
+ * Ends the program whatever it is doing. Its stdin may never end, and its last write never finishes when nobody reads it,
+ * so this one timer runs from the start; a request with a limit moves it past that limit.
+ */
+const quit = () => process.exit(1)
+let end = setTimeout(quit, REQUEST_MS)
 
 async function answer(text: string): Promise<Answer[keyof Answer] | { refused: string }> {
   let given: unknown
@@ -29,6 +38,9 @@ async function answer(text: string): Promise<Answer[keyof Answer] | { refused: s
   const spec = specs[request.row]
   if (!spec) return { refused: 'it runs no turn of that row' }
   const { account, credential, limitMs } = request
+  clearTimeout(end)
+  // A longer delay than Node's timers hold would fire at once.
+  end = setTimeout(quit, Math.min(limitMs + PARTING_MS, 2 ** 31 - 1))
   const login = { http: fetch, account: account as never, credential, signal: AbortSignal.any([lost.signal, AbortSignal.timeout(limitMs)]) }
   if (request.request === 'email') {
     try { return { email: await spec.email?.(login) } } catch (error) { return { fault: faultOf(error) } }
@@ -48,7 +60,7 @@ process.stdout.on('error', () => {
   if (lost.signal.aborted) return
   clearInterval(beat)
   lost.abort()
-  setTimeout(() => process.exit(1), PARTING_MS)
+  setTimeout(quit, LOST_MS)
 })
 const said = JSON.stringify(await answer(text).catch(() => ({ refused: 'it failed in a way it did not expect' })))
 clearInterval(beat)
