@@ -25,6 +25,10 @@ const PAUSE = 1000
 const OUTPUT = 4 * 1024 * 1024
 /** The oldest press that is carried out: a dashboard sends one for 30 minutes, and the start of the command takes a while. */
 const PRESS_MINUTES = 40
+/** How far ahead of this machine's clock a press may be, for a dashboard on another device: it is taken as pressed now. */
+const AHEAD = 60_000
+/** Why a press is not carried out any more, nothing while it is. */
+const expired = (pressed: string): string | undefined => (Date.now() - Date.parse(pressed) > PRESS_MINUTES * 60_000 ? `more than ${PRESS_MINUTES} minutes ago` : undefined)
 /** What `gh` says when GitHub refused a merge. A failure that says none of this can have reached GitHub and still go through. */
 const REFUSED = /(Head|Base) branch was modified|is not mergeable|is still a draft|base branch policy prohibits/i
 /** The seconds each step may take, when `--limit` names no other. */
@@ -171,10 +175,11 @@ function requestOf(line: string): Request {
   const at = typeof pressed === 'string' ? new Date(pressed) : undefined
   // Another text can be read as a time that it does not name, such as one of 30 February.
   if (!at || Number.isNaN(at.getTime()) || at.toISOString() !== pressed) throw new Error('`pressed` is an ISO time of the form 2026-01-15T10:00:00.000Z')
-  const age = Date.now() - at.getTime()
-  if (age < 0) throw new Error('`pressed` lies in the future')
-  if (age > PRESS_MINUTES * 60_000) throw new Error(`\`pressed\` is more than ${PRESS_MINUTES} minutes ago`)
-  return { do: verb, number, head, answer, reasons, pressed }
+  const now = Date.now()
+  if (at.getTime() - now > AHEAD) throw new Error('`pressed` lies in the future')
+  const old = expired(pressed)
+  if (old) throw new Error(`\`pressed\` is ${old}`)
+  return { do: verb, number, head, answer, reasons, pressed: new Date(Math.min(at.getTime(), now)).toISOString() }
 }
 
 /** The one line of a stream. No more is read than a line may hold. */
@@ -446,6 +451,9 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     // What stops a merge is looked for before the comment, so that a refused merge leaves none where that can be seen.
     const before = await still()
     if ('reply' in before) return before
+    // The wait for the lock and the gate can outlast the press.
+    const old = request.pressed && expired(request.pressed)
+    if (old) return { reply: no(`the press is ${old}, so no comment was written and no merge was sent`) }
     // Before the merge call, so that no merge of this command is without its record.
     uncommented = await record()
     if (uncommented) return { reply: await stopped(uncommented) }

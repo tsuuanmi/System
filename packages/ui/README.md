@@ -535,6 +535,8 @@ on its input and answers one on its output, as
 4. Write the file above, with mode 0600, and start the page
    [over a socket](#over-a-socket) with `--approve <file>` beside `--socket` and `--allow`.
 
+Update the Host first, then the dashboard: an older command refuses a request it does not know, and merges nothing.
+
 On the Host's machine itself the command can name `node`, `approve.ts` and the checkout
 with no SSH.
 
@@ -592,7 +594,7 @@ wrong and only the check of the newest `dev` has not run or not ended: the serve
 asks the command again with the same head, answer, reasons and time of the press. It is due for that half a minute after that answer and
 then a minute after each further one, until the command answers anything else. Meanwhile other presses go on. An
 approval holds for 30 minutes after its press, waiting included: then nothing more is sent, and
-the end says "Not merged" and why. A merge that runs at that moment goes on, and its answer counts.
+the end says "Not merged" and why. A merge that runs at that moment goes on, within [the limit of the command](#what-a-merge-needs), and its answer counts.
 While a press waits, a new read of that pull request is not started. A stop of the
 dashboard sends none of those that wait. The dialog shows a press that waits as one that merges,
 until the page shows what `/view.json` tells of it. The time of the press is that of the server's own clock when
@@ -1103,7 +1105,7 @@ could not be read, beside the others, and a title that is not found by then is l
 
 The server keeps the last good view in memory. It reads again when that view is 4.5
 minutes old, or from a time after now, as with a clock set back, and is asked for, when it is
-asked for with `?open`, which is for a page that is opened and which the page does not send, or when
+asked for with `?open`, as a page does once when it is opened or reloaded, or when
 the page's Refresh asks, but not sooner than 15 seconds after the last read began, and,
 while there is a good view, not sooner than a minute after a read that failed ended, but
 for a press on Refresh. After a change of a Schedule the next ask reads at once. When
@@ -1235,9 +1237,9 @@ then 1, and otherwise 0. An answer to something that failed or was stopped holds
 whole number, a head that is not 40 lowercase hexadecimal digits, a second line or a line
 over 2 MiB is refused before anything is asked. So is a `merge` without `answer`, `merge` or
 `ask`, and `reasons`, a list of texts: what the operator was shown of the gate. `pressed` is the time
-of the press, in UTC and in the form above, and may be left out. One of another form, one in the future and one more
-than 40 minutes ago are refused too, by the clock of the Host's machine: on a dashboard on another device
-whose clock runs ahead, a press can be refused.
+of the press, in UTC and in the form above, and may be left out. One of another form, one more than a minute in the
+future and one more than 40 minutes ago are refused too, by the clock of the Host's machine: on a dashboard on another
+device whose clock runs ahead, a press can be refused. One up to a minute in the future is taken as pressed now.
 
 ### What a merge needs
 
@@ -1261,6 +1263,9 @@ It merges when all of this holds, and otherwise merges nothing:
   when a run ended other than well or its state is another one;
 - after a draft was marked ready, and again right before the merge, after the comment, the
   pull request is still open, goes into `dev` and has that head;
+- `pressed`, where it is given, is at most 40 minutes ago right before that comment is written. The
+  comment and the reads after it can take 3 minutes more, so a merge can still be sent up to about 43 minutes
+  after the press;
 - the comment that records the approval is seen to be written.
 
 It then, in this order, marks a draft ready, reads the pull request, writes the comment that

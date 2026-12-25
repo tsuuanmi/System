@@ -752,6 +752,28 @@ describe('a lock that is not free', LINUX, () => {
     const got = await here.run({ ...MERGE, pressed })
     assert.equal(got.reply.merged, true, got.out + got.err)
     assert.ok(here.state().comments[0]!.includes(`, at ${pressed.slice(0, 19).replace('T', ' ')} UTC,`), here.state().comments[0])
+    // A clock that runs up to a minute ahead: the comment names no time to come.
+    const ahead = site(t)
+    const taken = await ahead.run({ ...MERGE, pressed: new Date(Date.now() + 55_000).toISOString() })
+    assert.equal(taken.reply.merged, true, taken.out + taken.err)
+    const [, day, time] = /, at (\S+) (\S+) UTC,/.exec(ahead.state().comments[0]!)!
+    assert.ok(Date.parse(`${day}T${time}Z`) <= Date.now(), ahead.state().comments[0])
+    await refused(site(t), /`pressed` lies in the future/, { ...MERGE, pressed: new Date(Date.now() + 2 * 60_000).toISOString() })
+  })
+
+  test('a press that passes 40 minutes before the comment is written merges nothing; one that passes them after it is merged', async t => {
+    const pressed = new Date(Date.now() - 35 * 60_000).toISOString()
+    /** The clock of the command alone is 10 minutes on once `gh` was called with this. */
+    const on = (call: string) => ({ NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`import { readFileSync } from 'node:fs'
+      const { now } = Date
+      const called = () => { try { return readFileSync(process.env.GH_STATE + '.calls', 'utf8').includes('${call}') } catch { return false } }
+      if (process.argv[1] === '${ENTRY}') Date.now = () => now() + (called() ? 600_000 : 0)`)}` })
+    const late = site(t, state => { state.pull.isDraft = false })
+    const got = await late.run({ ...MERGE, pressed }, { more: on('check-runs') })
+    assert.deepEqual([got.status, got.reply], [1, { ok: false, number: 7, head: HEAD, url: URL, merged: false, reason: 'the press is more than 40 minutes ago, so no comment was written and no merge was sent' }], got.out + got.err)
+    assert.deepEqual(late.writes(), [])
+    const sent = site(t)
+    assert.equal((await sent.run({ ...MERGE, pressed }, { more: on('"comment"') })).reply.merged, true)
   })
 
   test('without the time of a press the comment has that at which the request was read, before the wait for the lock and the gate', async t => {
