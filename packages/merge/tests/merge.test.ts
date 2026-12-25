@@ -5,10 +5,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, test, type TestContext } from 'node:test'
+import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers } from '../../api/src/index.ts'
 import { serve, socketPath } from '../../api/src/socket.ts'
 import { commitTree, git, treeOn } from '../../reports/tests/support/remote.ts'
@@ -35,19 +35,28 @@ const lacks = { gate: { answer: 'not-yet', reasons: ['missing: no review Work ha
 /** Its head is a join with `dev`, on which `check` still runs. */
 const joined = { gate: { answer: 'not-yet', reasons: ['missing: the check `check` is in_progress'] }, parents: [{}, {}], checks: run('in_progress') }
 
+/**
+ * A checkout that each site copies. A site starts no process: while `execFileSync` holds this process, the Host that a test
+ * serves in it answers no command, which waits 30 s for that answer.
+ */
+const GIT = realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim())
+const EMPTY = mkdtempSync(join(tmpdir(), 'system-merge-empty-'))
+after(() => rmSync(EMPTY, { recursive: true, force: true }))
+execFileSync(GIT, ['init', '--quiet', EMPTY], { env: { HOME: EMPTY } })
+
 function site(t: TestContext, pulls: Record<number, object>, more: object = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-merge-'))
   const [bin, checkout, file] = [join(dir, 'bin'), join(dir, 'a checkout'), join(dir, 'gh.json')]
   mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${join(SUPPORT, 'gh.ts')}' "$@"\n`)
   chmodSync(join(bin, 'gh'), 0o755)
-  symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), join(bin, 'git'))
+  symlinkSync(GIT, join(bin, 'git'))
   const cache = process.env.NODE_COMPILE_CACHE
   const env = { HOME: dir, SYSTEM_HOME: join(dir, 'home'), PATH: bin, GH_STATE: file, ...(cache && { NODE_COMPILE_CACHE: cache }) }
   // Merges of one repository wait for each other across the machine, so each test has a repository of its own.
   const repository = `example/system-${randomUUID()}`
-  execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
-  execFileSync(join(bin, 'git'), ['-C', checkout, 'remote', 'add', 'origin', `https://github.com/${repository}.git`], { env })
+  cpSync(EMPTY, checkout, { recursive: true })
+  appendFileSync(join(checkout, '.git', 'config'), `[remote "origin"]\n\turl = https://github.com/${repository}.git\n`)
   const all = Object.entries(pulls).map(([number, change]) => [number, {
     number: Number(number), title: 'A change', url: `https://github.com/example/system/pull/${number}`, state: 'OPEN', isDraft: false, isCrossRepository: false,
     baseRefName: 'dev', headRefName: 'topic', headRefOid: head(Number(number)), parents: [{}], checks: GREEN, comments: [], ...change,
@@ -76,6 +85,10 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
     act: (options?: Parameters<typeof start>[1]) => start(['--merge', 'a checkout'], options),
     pull: (number: number) => readState(file).pulls[number],
     gates: () => lines(`${file}.gate`).map(Number),
+    /** Lets a gate that is held answer. */
+    release: () => writeFileSync(`${file}.release`, ''),
+    /** One entry for each time a run of the command found the lock taken. */
+    waits: () => lines(`${file}.waits`),
     pids: () => lines(`${file}.pids`).map(Number),
     /** The calls that change something on GitHub, as `<step> <number>`. */
     writes: () => lines(`${file}.calls`).map(line => JSON.parse(line) as string[]).flatMap(args =>
@@ -375,14 +388,21 @@ describe('with --merge', LINUX, () => {
   })
 
   test('two runs at once merge once', async t => {
-    const here = site(t, { 7: { gate: { ...merges.gate, delay: 1000 } }, 8: merges })
-    const both = await Promise.all([here.act(), here.act()])
+    const here = site(t, { 7: { gate: { ...merges.gate, hold: true } }, 8: merges })
+    const first = here.act()
+    await until(() => here.gates().length === 1, 'the first run holds the lock')
+    const second = here.act()
+    // Without the lock the second run would reach the gate too.
+    await until(() => here.waits().length > 0 || here.gates().length > 1, 'the second run waits for the lock')
+    assert.deepEqual(here.gates(), [7])
+    here.release()
+    const both = await Promise.all([first, second])
     assert.deepEqual(both.map(({ status }) => status), [0, 0])
     assert.deepEqual(here.writes(), ['comment 7', 'merge 7'])
   })
 
   test('beside `approve.ts`, a run waits for the lock no longer than its limit and writes nothing', async t => {
-    const here = site(t, { 7: { gate: { ...merges.gate, delay: 5000 } }, 8: merges })
+    const here = site(t, { 7: { gate: { ...merges.gate, hold: true } }, 8: merges })
     const request = { do: 'merge', number: 7, head: head(7), answer: 'merge', reasons: MET }
     const approving = here.start(['--gate', join(SUPPORT, 'gate.ts'), here.checkout], { entry: APPROVE, input: JSON.stringify(request) })
     await until(() => here.gates().length === 1, 'approve.ts holds the lock')
@@ -390,6 +410,7 @@ describe('with --merge', LINUX, () => {
     assert.equal(got.status, 1)
     assert.match(got.err, /the lock of the merges of this repository was not free after 0\.5 s, and nothing was written/)
     assert.deepEqual([here.gates(), here.writes()], [[7], []])
+    here.release()
     assert.equal((await approving).status, 0)
     assert.deepEqual(here.writes(), ['comment 7', 'merge 7'])
   })
