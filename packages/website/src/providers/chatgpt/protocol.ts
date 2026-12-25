@@ -12,7 +12,7 @@
  * base64 config, never its contents.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { WebsiteError, outOfQuota, signedOut } from '../../errors.ts'
+import { WebsiteError, blockedAccount, outOfQuota, signedOut } from '../../errors.ts'
 
 /** The opaque preimage for the proof-of-work. The two mutated slots are index 3 and 9. */
 export function proofConfig(userAgent: string): (string | number)[] {
@@ -238,9 +238,13 @@ export class ChatGPTStream {
  */
 const LIMIT = /usage[\s_-]?(?:limit|cap|quota|exceeded)|rate[\s_-]?limit|too[\s_-]many|quota|limit[\s_-](?:reached|exceeded)|exceeded [^.]{0,80}limit|(?:reached|hit) (?:your|our) (?:\w+ ){0,3}limit/
 
-/** What a stream or body error says of the Account, if anything: a usage limit or a sign-in fault. */
+/** The words, or the code, that say the account or its organization is blocked; not of a case ("if your account was suspended"), nor on a page. */
+const BLOCKED = /(?<!\b(?:if|whether|for|to) (?:your|this|the) )\b(?:account|organization)(?:_| (?:has been|is|was) )(?:deactivated|disabled|suspended|banned)\b/
+
+/** What a stream or body error says of the Account, if anything: a block, a usage limit or a sign-in fault. */
 export function accountError(message: string): WebsiteError | undefined {
   const lower = message.toLowerCase()
+  if (BLOCKED.test(lower) && !/<(?:!doctype|html)\b/.test(lower)) return blockedAccount()
   if (LIMIT.test(lower)) return outOfQuota()
   if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return signedOut()
   return undefined

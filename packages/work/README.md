@@ -996,9 +996,10 @@ Each Worker is in one state:
   windows resets or a later reading is under the ceiling; or a rest after an Account ran out of quota.
 - `resting`: a [rest](#how-long-an-account-rests) after an overloaded answer.
 - `signed-out`: a rest after its login was refused.
+- `paused`: its provider [blocked another Account](#when-a-provider-blocks-an-account).
 - `blind`: no reading. A window whose reset has passed no longer counts, and a reading with no window left is no reading.
 
-A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
+A Worker that is `over`, `signed-out`, `resting` or `paused` is never chosen. The ceiling
 is `quotaCeilingPercent` on the [`work` row](#config). An Account of the
 [Runtime rows](../runtime/README.md#accounts) `claude-code` and `codex` can name its own (`quotaCeilingPercent` on the
 Worker port), lower or higher, which then takes the place of the row's in everything said here of a ceiling.
@@ -1022,7 +1023,7 @@ failure. So a Worker whose Attempts bring no reading is asked again however busy
 for the step, and one whose answers name an old time is not asked at every step. An Attempt that brings neither a
 reading nor a `quota` or `signed-out` failure leaves what is known, and its age, as it is.
 
-A `resting` or `signed-out` Worker is not asked before its rest ends. A Worker that cannot say gives no reading and stays
+A `resting` or `signed-out` Worker is not asked before its rest ends, and none of a paused provider is asked. A Worker that cannot say gives no reading and stays
 `blind`. A blind Account that was asked and gave neither a reading nor a refusal has [`noReadingSince`](../api/README.md#no-reading-since) in `status`.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
@@ -1047,6 +1048,7 @@ When registered Workers are exhausted, none is busy and none is waited for, the 
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
 an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting until <time>)`.
+Each Worker of a paused provider is `(paused: the provider blocked fake/1, until that Account holds another login, works or is out of the settings)`.
 An Attempt that ended `too-long` is the Worker's own reason in the parentheses, for example
 `muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
 and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
@@ -1075,8 +1077,8 @@ A step whose capability no other step of the Work asks for goes to any provider.
 operator puts both steps on one provider by offering the capability on that provider's
 Account rows only.
 Admission asks only whether a Worker with the capabilities, regular or stand-by, is registered. What is
-learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures and a rest after an
-overloaded answer are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
+learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures, a rest after an
+overloaded answer and a [block](#when-a-provider-blocks-an-account) are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
 once after a restart, because its login may be new.
 The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
 answer of an Attempt that ran beside it rests the Account.
@@ -1110,6 +1112,27 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
 
 Neither a reading nor another login ends the row: only a success does. Of Attempts that ran at once, a named end shortens only
 an unnamed rest after `quota`: an Account that rests after an overloaded answer or a refused login goes on resting.
+
+### When a provider blocks an Account
+
+When a provider's own words say that the account or its organization is disabled, deactivated, suspended or banned, the
+Worker says `blocked` beside `unavailable: signed-out`, and no other Account of that provider gets a step: the same use can
+get the next one blocked too. A step goes to another provider, or fails as when no Worker is left. An Attempt that already runs on
+another Account is not stopped. An HTTP status, a redirect or a sign-in page alone is no block, and neither is an answer to
+a question for the quota. The rows `claude-code`, `codex` and `chatgpt-website` read such words; a block of an Account whose
+Attempts run on another machine counts as signed out.
+
+Time does not end the pause. It ends when the blocked Account
+
+- **holds another login** than the one it held when the lane first looked after the block or, for a block read back from the records,
+  after the start of the Host. So a login stored before that look counts as the blocked one, and one that a command renews
+  by itself after it counts as another. One that shows no values never counts as another;
+- **works**: after a restart the blocked Account is tried once, and a success ends the pause. One of an Attempt that began
+  before the block does not;
+- **is out of the settings**.
+
+A Host that restarts reads the block back from the records, also one that another login had ended, unless the Account has worked since.
+An earlier release passes over the field and reads a sign-out.
 
 ### Quota readings
 

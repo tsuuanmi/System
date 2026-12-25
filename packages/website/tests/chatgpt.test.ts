@@ -371,6 +371,15 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     assert.equal(result.status, 'failed', JSON.stringify(options))
     assert.equal(result.unavailable, unavailable, JSON.stringify(options))
     assert.equal(posts(), 'turn' in options ? 1 : 0, 'a refused turn is not sent again')
+    assert.equal(result.blocked, undefined, 'none of these says that the account is blocked')
+  }
+  for (const [error, blocked] of [
+    ['Your account has been deactivated.', true], ['Too many requests: this organization was suspended', true], [{ code: 'account_deactivated' }, true],
+    ['this model is deactivated', undefined], ['unauthorized: if your account was suspended, contact support', undefined],
+    ['<html>unauthorized: this account has been suspended</html>', undefined],
+  ] as const) {
+    const result = await (await setup(t, reported(error))).worker.run(request())
+    assert.deepEqual([result.unavailable, result.blocked], ['signed-out', blocked], JSON.stringify(error))
   }
 })
 

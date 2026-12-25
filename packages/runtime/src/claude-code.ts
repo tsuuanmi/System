@@ -15,7 +15,7 @@ import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { absolute, accountDirectory, accountFields, asWritten, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, lastLine, listeningDirectories, loginNames, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
 import { withMachine, workerMachineSchema, type CLOCKS } from './remote.ts'
-import { vendorFailure, vendorPhrase } from './vendor-text.ts'
+import { saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
 type Quota = NonNullable<WorkerResult['quota']>
@@ -451,12 +451,14 @@ const wholeEnd = (text: string) => (text.length > END_CHARS ? text.slice(-END_CH
  * What a CLI that printed no `result` event said at its end, and whether that blames its Account: on stderr or, where it is no
  * JSON, on stdout. Only a CLI that printed no turn of the model is read for that: after one the words can be the Worker's.
  */
-function lastWords(stdout: string, stderr: string): { words: string; unavailable?: Unavailable } {
+function lastWords(stdout: string, stderr: string): { words: string; unavailable?: Unavailable; blocked?: true } {
   const errors = stderr.slice(-END_CHARS)
   if (worked(stdout)) return { words: errors }
   const plain = stdout.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('{')).join('\n')
   for (const output of [stderr, plain]) {
-    const kind = kindOf(linesToRead(wholeEnd(output)), 'claude')
+    const lines = linesToRead(wholeEnd(output))
+    if (lines.some(saysBlocked)) return { words: output.slice(-END_CHARS), unavailable: 'signed-out', blocked: true }
+    const kind = kindOf(lines, 'claude')
     if (kind === 'quota' || kind === 'signed-out' || kind === 'overloaded') return { words: output.slice(-END_CHARS), unavailable: kind }
   }
   return { words: errors || plain.slice(-END_CHARS) }
@@ -723,19 +725,20 @@ async function turnOf(
   if (!parsed.ok) {
     // The CLI's own account, when it gave one; without a result event its exit status and the end of what it printed are all there is.
     if (parsed.noResult) {
-      const { words, unavailable } = lastWords(log, stderr)
+      const { words, unavailable, blocked } = lastWords(log, stderr)
       const ended = `${config.command} ${exited ? status : 'printed no result event'}${words ? `: ${words}` : ''}`
-      return { ...kept, ...(unavailable ? { unavailable } : {}), failure: clip(unavailable ? `${vendorPhrase(unavailable, 'claude', signInAct(account, onMac))}: ${ended}` : ended) }
+      return { ...kept, ...(unavailable ? { unavailable } : {}), ...(blocked ? { blocked } : {}), failure: clip(unavailable ? `${vendorPhrase(blocked ? 'blocked' : unavailable, 'claude', signInAct(account, onMac))}: ${ended}` : ended) }
     }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     if (parsed.blocked) return { ...kept, completed: !exited, failure: clip(parsed.message) }
     // The HTTP status the CLI reports says it first. Its words for a connection that failed are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
-    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined) ?? (parsed.limited && parsed.apiStatus === undefined ? 'quota' : undefined)
+    const blocked = parsed.said?.some(saysBlocked)
+    const kind = blocked || parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined) ?? (parsed.limited && parsed.apiStatus === undefined ? 'quota' : undefined)
     // None of these is about the Task: the controller may ask another Worker. A change is not one text: its prompt also grows with the work.
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' || (kind === 'too-long' && request.produces === 'text') ? { unavailable: kind } : {}
-    return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude', signInAct(account, onMac))}: ${parsed.message}` : parsed.message) }
+    return { ...kept, ...unavailable, ...(blocked ? { blocked } : {}), failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'claude', signInAct(account, onMac))}: ${parsed.message}` : parsed.message) }
   }
   // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`), unless a later turn was running.
   const answer = { ...kept, ...(parsed.text === undefined || (signal.aborted && parsed.later) ? {} : { text: parsed.text }), summary: parsed.message }

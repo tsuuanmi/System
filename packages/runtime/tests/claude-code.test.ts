@@ -14,7 +14,7 @@ import { addWorktree, inTurn } from '@system/git'
 import type { Worker } from '@system/work'
 import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
-import { vendorFailure } from '../src/vendor-text.ts'
+import { saysBlocked, vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
 import { abandoned, bootTree, changeSchema, datagram, fakeClaude, flushing, git, LEFT_TO_CHECK, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
 
@@ -1044,6 +1044,19 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     'The response stream was malformed and no response was produced. Try again.', 'Part of the response never arrived. The response above may be incomplete.',
   ]) for (const printed of [message, `API Error: ${message}`]) assert.equal(vendorFailure(printed, 'claude'), 'overloaded', printed)
   for (const message of ['the test prints "Connection error." and stops', 'Request timed out of range', 'API Error: 400 Connection error.']) assert.equal(vendorFailure(message, 'claude'), undefined, message)
+  // Only words that say that the account or its organization itself is blocked count as a block.
+  for (const message of [
+    'Your ANTHROPIC_API_KEY belongs to a disabled organization', 'API Error: 400 This organization has been disabled.',
+    'API Error: 401 Your account has been disabled after an automatic review.', 'Your OpenAI account has been deactivated, please check your email.',
+    'Your organization is currently suspended', 'Organization org-1a2b has been banned', 'Account suspended', 'Account one@example.org has been disabled',
+    'Invalid API key: account_deactivated', "We've suspended your account.", 'Too many requests: your account was suspended',
+  ]) assert.equal(saysBlocked(message), true, message)
+  for (const message of [
+    ...said.flatMap(([, messages]) => messages).filter((message) => !message.includes('disabled organization') && !message.includes('This organization has been disabled')),
+    'API Error: 403 Forbidden', 'If your account was suspended, contact support.', 'access for your account has been disabled',
+    'this feature for account one@example.org is disabled', 'your account is not disabled', 'add a test for a disabled account',
+    'API Error: 403 <!DOCTYPE html><title>Sign in</title><p>This account has been suspended.</p>',
+  ]) assert.equal(saysBlocked(message), false, message)
   const { repo, root, worker, instructions } = await setup(t)
   const run = async (plan: Record<string, unknown>) => worker.run(await makeRequest(repo, { instructions: instructions(plan) }))
   const base = (await makeRequest(repo)).base.commit
@@ -1114,6 +1127,21 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     const result = await worker.run(await makeRequest(repo, { attempt: `${WORK}.implement.${at + 1}`, instructions: instructions(plan) }))
     assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], `${name}: ${result.reason}`)
     assert.match(result.reason!, reason, name)
+  }))
+  const disabled = 'This organization has been disabled.'
+  const blocks: [Record<string, unknown>, string?, true?][] = [
+    [{ mode: 'apierror', message: `API Error: 400 ${disabled}`, apiStatus: 400 }, 'signed-out', true],
+    [{ mode: 'apierror', message: `API Error: 401 ${disabled}`, apiStatus: 401 }, 'signed-out', true],
+    [{ mode: 'exit3', stderr: 'Your account has been suspended.\n' }, 'signed-out', true],
+    [{ mode: 'apierror', message: 'API Error: 401 Unauthorized', apiStatus: 401 }, 'signed-out'],
+    [{ mode: 'apierror', message: 'API Error: 403 Forbidden', apiStatus: 403 }],
+    [{ mode: 'exit3', turn: 'I look.', stderr: `${disabled}\n` }],
+    [{ mode: 'blocked', reason: disabled, criteria }],
+  ]
+  await Promise.all(blocks.map(async ([plan, unavailable, blocked], at) => {
+    const result = await worker.run(await makeRequest(repo, { attempt: `${WORK}.implement.${causes.length + at + 1}`, instructions: instructions(plan) }))
+    assert.deepEqual([result.unavailable, result.blocked], [unavailable, blocked], JSON.stringify(plan))
+    if (blocked) assert.match(result.reason!, /^the provider of Claude Code has blocked the Account: /)
   }))
   const long = await worker.run(await makeRequest(repo, { produces: 'text', instructions: instructions({ mode: 'apierror', message: 'Prompt is too long', apiStatus: 400 }) }))
   assert.deepEqual([long.status, long.unavailable, long.reason], ['failed', 'too-long', 'the prompt is too long for Claude Code: Prompt is too long'])

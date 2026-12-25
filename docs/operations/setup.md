@@ -589,7 +589,8 @@ taken out of `cordis.patch.yml`, with its number kept.
    `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting` or `signed-out`) and the share
+   asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
+   because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 

@@ -283,7 +283,8 @@ const failed = (result: Outcome['result'], reason: string): Outcome['result'] =>
 /** Keeps a result for `fetch`: within the bounds of an answer and without the token. */
 function finish(attempt: string, whole: WorkerResult, token?: string): void {
   // It can also be in the name of a file, or in the output as JSON has it.
-  const { change, log, prompt, ...said } = token === undefined ? whole : (JSON.parse(JSON.stringify(whole).replaceAll(JSON.stringify(token).slice(1, -1), '[token]')) as WorkerResult)
+  // The protocol has no `blocked`: the Host takes a block that is said here for a sign-out.
+  const { change, log, prompt, blocked: _, ...said } = token === undefined ? whole : (JSON.parse(JSON.stringify(whole).replaceAll(JSON.stringify(token).slice(1, -1), '[token]')) as WorkerResult)
   let result: Outcome['result'] = said
   // A name or a reason that was cut says so there.
   if (token !== undefined && result.reason !== undefined) result.reason = result.reason.split('…').map((part, at, parts) => (at < parts.length - 1 ? withoutStart(part, token) : part)).join('…')

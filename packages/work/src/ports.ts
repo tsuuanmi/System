@@ -80,6 +80,8 @@ export interface WorkerResult {
   reason?: string
   /** The Worker itself could not work: out of quota, signed out, its service overloaded, or the text too long for it. The controller then asks another Worker; after a text too long, one of another provider. */
   unavailable?: Unavailable
+  /** With `signed-out`: the provider's own words say that it blocked the Account. The controller then pauses the provider. */
+  blocked?: boolean
   /** The Attempt failed because it reached its time limit. The controller then has the change of a change step gone on from, once for the step. */
   timedOut?: boolean
   /** The Worker's own closing words. */

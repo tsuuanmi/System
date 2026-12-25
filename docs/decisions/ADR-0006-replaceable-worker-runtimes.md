@@ -57,7 +57,7 @@ System chooses the Provider, model, tier and Account of every step, as Work's ro
 
 ### Failure classes and shadow checks
 
-Record provider unavailability separately from adapter drift or process failure. Retry only confirmed-safe transient failures within policy. A step whose send has an unknown outcome is given out again only as [Website Workers](#website-workers) says, in the open and recorded. Never move to another Account unseen, or work around a limit, a lock or an automation restriction. Compare any new supported read path against the same authorized results in shadow: completeness, match rate and terminal evidence, not speed alone. Treat an unexplained mismatch as a failure. Not built: this comparison; no code or test makes it.
+Record provider unavailability separately from adapter drift or process failure. Retry only confirmed-safe transient failures within policy. A step whose send has an unknown outcome is given out again only as [Website Workers](#website-workers) says, in the open and recorded. When a provider says that it has blocked an Account, no other Account of that provider gets a step until the operator has acted, as [Work's routing](../../packages/work/README.md#when-a-provider-blocks-an-account) says (operator, 2026-12-24). Never move to another Account unseen, or work around a limit, a lock or an automation restriction. Compare any new supported read path against the same authorized results in shadow: completeness, match rate and terminal evidence, not speed alone. Treat an unexplained mismatch as a failure. Not built: this comparison; no code or test makes it.
 
 Outside the website Worker decision above, do not use private provider protocols or extract credentials or responses through unsupported interfaces.
 
@@ -73,5 +73,6 @@ Verify provider-neutral mechanics with fixtures and real provider behavior separ
 - 2026-12-21: one contract for every kind of Worker, on free tiers and subscriptions only; System chooses the Account, and only an unseen move to another one is forbidden.
 - 2026-12-22: no Gateway: the operator dropped OmniRoute, which showed no practical gain, and DeepSeek is reached through its own row.
 - 2026-12-24: a website step whose turn gave no answer may be given out again, because it only writes a text; and the WAF challenge of DeepSeek is a plain failure, not an unavailable Worker.
+- 2026-12-24: a block of one Account pauses its provider, because the same use can get the next Account blocked too.
 - 2026-12-24: the operator accepted this record.
 - 2026-12-25: versions of the Runtime configuration and the shadow comparison of a new read path are marked not built, because neither exists in the code.

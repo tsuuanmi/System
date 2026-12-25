@@ -50,7 +50,7 @@ export const quota = z
   })
   .strict()
 export type Quota = z.infer<typeof quota>
-export const workerState = z.enum(['headroom', 'blind', 'over', 'signed-out', 'resting'])
+export const workerState = z.enum(['headroom', 'blind', 'over', 'signed-out', 'resting', 'paused'])
 export type WorkerState = z.infer<typeof workerState>
 
 /**
@@ -848,7 +848,7 @@ export const operations = {
   }),
   'worker.list': operation({
     summary:
-      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting after an overloaded answer), the last quota reading and, when over, resting or signed out, until when if that is known.',
+      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, resting after an overloaded answer, or paused because its provider blocked another Account), the last quota reading and, when over, resting or signed out, until when if that is known.',
     read: true,
     params: z.object({}).strict(),
     result: z

@@ -5,6 +5,8 @@ export class WebsiteError extends Error {
   unavailable?: 'signed-out' | 'quota' | 'overloaded' | 'too-long'
   /** The Quota reading the website's refusal gave. */
   quota?: NonNullable<WorkerResult['quota']>
+  /** With `signed-out`: the website says that it blocked the account. */
+  blocked?: boolean
   constructor(reason: string, unavailable?: 'signed-out' | 'quota' | 'overloaded' | 'too-long', quota?: WorkerResult['quota']) {
     super(reason)
     this.unavailable = unavailable
@@ -19,6 +21,7 @@ export class WebsiteError extends Error {
 export const noAnswer = (reason: string): WebsiteError => new WebsiteError(reason, 'overloaded')
 
 export const signedOut = (): WebsiteError => new WebsiteError('the Account is signed out; a person must sign in again', 'signed-out')
+export const blockedAccount = (): WebsiteError => Object.assign(new WebsiteError('the website says that it blocked the account', 'signed-out'), { blocked: true })
 export const outOfQuota = (): WebsiteError => new WebsiteError('the Account has reached a website usage limit', 'quota')
 
 /** Whether a website's error says the text is longer than it takes: another provider may take the step, no other Account of this one. */

@@ -12,6 +12,7 @@ import { recordSchema } from '../../work/src/record.ts'
 const newerThanTheStore: string[] = [
   'admitted.submittedFrom',
   'attempt-lost.reason',
+  'observed.blocked',
   'observed.findings',
   'observed.timedOut',
   'published.ends',
