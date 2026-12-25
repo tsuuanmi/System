@@ -84,6 +84,12 @@ export function reportErrors(report: readonly CriterionReport[] | undefined, cri
   return errors
 }
 
-export function unmetCriteria(report: CriterionReport[]): string[] {
-  return report.filter(c => c.status !== 'met').map(c => c.id)
+/** The criteria that end the step. One that is left to the Check does not: the Check decides it. */
+export function unmetCriteria(report: readonly CriterionReport[]): string[] {
+  return report.filter(c => c.status === 'unmet' || c.status === 'blocked').map(c => c.id)
+}
+
+/** The status of a criterion as a reader of the report is shown it. `check` is the Check of its Work, once that has a Verdict. */
+export function shownStatus(status: CriterionReport['status'], check?: { verdict: string }): string {
+  return status === 'check' ? `check (answered by the Check, not by the Worker; ${check ? `Verdict of the Check: ${check.verdict}` : 'no Check Verdict'})` : status
 }

@@ -16,7 +16,7 @@ import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, LEFT_TO_CHECK, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -250,7 +250,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Do not run the whole Check, `pnpm check`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict\./)
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /System captures the working tree as one commit\.\nA repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end\. A submodule of the base is none of these\.\n/)
-  assert.match(prompt, /unmet.*blocked/)
+  assert.match(prompt, LEFT_TO_CHECK)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
   const schemaOf = async (criteria: string[]) => {
@@ -767,10 +767,11 @@ test("an Account signs the CLI in with its own token and config directory, keeps
 
   const link = join(scratch(t), 'login')
   symlinkSync(dir, link)
-  const [linked] = claudeCodeWorkers({ command: fakeClaude, root, accounts: [{ ref: 'claude-code/3', tokenRef: 'TOKEN_ONE', configDir: `${link}/` }] }, { subprocess, credentials })
+  const [linked] = claudeCodeWorkers({ command: fakeClaude, root, accounts: [{ ref: 'claude-code/3', tokenRef: 'TOKEN_ONE', configDir: `${link}/` }], denyRead: ['/store'] }, { subprocess, credentials })
   await run(linked!)
   for (const path of [link, dir])
     for (const tool of ['Read', 'Edit']) assert.ok(seen().settings.permissions.deny.includes(`${tool}(/${path}/**)`), `with the sandbox off too, ${tool} is refused the login of the Account by either name: ${path}`)
+  for (const tool of ['Read', 'Edit']) assert.ok(seen().settings.permissions.deny.includes(`${tool}(//store/**)`), `with the sandbox off too, ${tool} is refused what denyRead names`)
 
   // A repair goes on in the session of the Attempt that wrote the change while the CLI keeps it, and else starts its own.
   const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
@@ -867,6 +868,23 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
   assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
   assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
+  // A reading that hangs is ended by the caller's abort and by its limit, which the test brings about itself.
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  for (const end of ['abort', 'limit'] as const) {
+    const pids = join(scratch(t), 'pids')
+    const caller = new AbortController()
+    const ceiling = new AbortController()
+    const limit = t.mock.method(AbortSignal, 'timeout', (ms: number) => (ms === 60_000 ? ceiling.signal : timeout(ms)))
+    writeFileSync(plan, JSON.stringify({ mode: 'hang', pids }))
+    const reading = one!.quota!(caller.signal)
+    while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
+    assert.ok(limit.mock.calls.some((call) => call.arguments[0] === 60_000), 'the reading is limited to 60 seconds')
+    ;(end === 'abort' ? caller : ceiling).abort()
+    // The wait only ends a hang: a reading that this did not end says so.
+    assert.deepEqual(await Promise.race([reading, delay(120_000, 'still running', { ref: false, signal: t.signal })]), {}, `the ${end} ends the reading`)
+    limit.mock.restore()
+    assert.equal(runs(pids), false, `the process that the CLI started is ended by the ${end}`)
+  }
   chmodSync(root, 0o775)
   rmSync(out)
   const said: string[] = []
@@ -1047,6 +1065,10 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
+  const unknown = 'words that no pattern knows'
+  assert.equal(vendorFailure(unknown, 'claude'), undefined)
+  const busy = await run({ mode: 'apierror', message: unknown, apiStatus: 429 })
+  assert.deepEqual([busy.status, busy.unavailable], ['failed', 'quota'], 'the status 429 alone says it')
   const connection = 'API Error: Unable to connect to API (ECONNRESET)'
   const cut = await run({ mode: 'apierror', message: connection })
   assert.deepEqual([cut.status, cut.unavailable, cut.reason], ['failed', 'overloaded', `Claude Code is overloaded or down: ${connection}`])
@@ -1112,6 +1134,9 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
     assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
   }
+  const left = [{ id: 'finish-edit', status: 'check', evidence: 'ran the test alone' }]
+  const toCheck = await run({ mode: 'edit', criteria: left })
+  assert.deepEqual([toCheck.status, toCheck.report?.criteria], ['succeeded', left], 'what is left to the Check does not end the step')
   // A CLI that did not end normally, and did not say it could not work, keeps nothing, whatever it printed.
   const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
@@ -1655,6 +1680,7 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
     const result = await running
     assert.equal(result.status, 'failed')
     assert.match(result.reason!, /^attempt timed out after 1\.8 s$/)
+    assert.equal(result.timedOut, true)
     assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
     assert.deepEqual([runs(root), runs(pids)], [false, false])
     assert.deepEqual(readdirSync(root), [])
@@ -1692,15 +1718,15 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
   /** An Attempt whose turn blames its login once the time limit has stopped it, and is cancelled then or not. */
   const late = async (cancel: boolean) => {
     const cancelling = new AbortController()
-    const { status, reason, unavailable } = await runAttempt({ root, timeoutMs: 1, request: await makeRequest(repo, { attempt: `${WORK}.implement.1`, signal: cancelling.signal }), turn: async ({ signal }) => {
+    const { status, reason, unavailable, timedOut } = await runAttempt({ root, timeoutMs: 1, request: await makeRequest(repo, { attempt: `${WORK}.implement.1`, signal: cancelling.signal }), turn: async ({ signal }) => {
       await once(signal, 'abort')
       if (cancel) cancelling.abort()
       return { failure: 'out of quota', unavailable: 'quota' }
     } })
-    return [status, reason, unavailable]
+    return [status, reason, unavailable, timedOut]
   }
-  assert.deepEqual(await late(false), ['failed', 'attempt timed out after 0.001 s', undefined], 'the time limit says nothing about the login')
-  assert.deepEqual(await late(true), ['cancelled', 'cancelled; the Worker was stopped', undefined], 'a cancel wins over the time limit')
+  assert.deepEqual(await late(false), ['failed', 'attempt timed out after 0.001 s', undefined, true], 'the time limit says nothing about the login')
+  assert.deepEqual(await late(true), ['cancelled', 'cancelled; the Worker was stopped', undefined, undefined], 'a cancel wins over the time limit')
 })
 
 test('what outlives a command of an Attempt is terminated, and only after the whole grace of its group', BOUND, async (t) => {

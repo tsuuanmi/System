@@ -120,14 +120,26 @@ object itself as `task`, for a Worker that is a program, and for a change step t
 the criteria as `criteria`, for the [schema of the final result](../runtime/README.md#the-attempt).
 
 A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
-each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.
+each with `id`, `status` (`met`, `unmet`, `blocked`, `check`) and nonempty `evidence`.
 The Runtime validates the shape. Only the controller
-matches the report to the pinned Task: unknown, missing or repeated IDs fail as an
-invalid final result. Any criterion not met blocks the step, even with
+matches the report to the pinned Task: unknown, missing or repeated IDs fail the Attempt as an
+invalid final result, without its report; the change stays on that Attempt, and no candidate or Check follows from it. The step fails with it, unless the Host
+was stopping (the Attempt is then `cancelled`), the Worker was `unavailable` or the Attempt [reached the time limit](#an-attempt-that-reached-the-time-limit):
+the step then opens again by the rule of that end, and goes on from the kept change. A criterion that is `unmet` or `blocked` blocks the step, even with
 `status: done`; no candidate or Check follows. If the Worker itself ends blocked,
-the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns
+the Attempt keeps its reason followed by the IDs of those criteria. `work.show` returns
 the report on the Attempt, including a blocked one. System checks presence and IDs, never the
 truth of evidence. Text steps report no criteria.
+
+`check` says that the change is complete for the criterion as far as the Worker could see, and that what is
+left is only what the Check runs: the criterion asks that the Check passes, or names a test that fails without the
+change too, or only because of the Worker's sandbox. Such a test that no criterion names is only told in `reason`. The Check answers it, not the Worker: the step
+goes on to the Check, and only a pass lets the Work go on. The evidence names what the Worker ran in its place, or how
+the test fails on the base commit. `work.show` gives the status as `check`, beside the Verdict in the Work's
+`check`; the body of the pull request and the evidence of a review or a repair write it as answered by the
+Check, with its Verdict. The record stores it as `blocked` with `answeredBy: check`, because a release that does not
+know the status refuses a record that holds it, and passes over a field it does not know: that release reads
+the criterion as `blocked`.
 
 A failed, `cancelled` or `lost` Attempt can leave the files it had written as one captured commit,
 `change` on that Attempt. It is never the Work's candidate: no Check, branch or pull request follows
@@ -262,7 +274,8 @@ for this step, and is neither `over` nor `signed-out`:
 - When the login is full, the repair waits for a place of it, without a bound in time. `waiting` says
   `an Account: <login> runs 3 of 3 Attempts, and wrote the change`, also while every Slot is taken.
 - When it is `resting`, the repair waits for its return if that is within 60 minutes of the time the step became ready or,
-  once that login was asked for this step, of the start of its last Attempt. So a wait for a place before its first Attempt
+  once that login was asked for this step, of the start of its last Attempt; or, when that is later, of the end of the step's Attempt that
+  [reached the time limit](#an-attempt-that-reached-the-time-limit) with a change. So a wait for a place before its first Attempt
   of the step uses some of that time, and that Attempt starts the 60 minutes anew.
   `waiting` names the Worker and the time, and says that it wrote the change.
 - Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
@@ -352,7 +365,7 @@ sections, each left out with its heading when it has nothing in it:
 | Section | Holds |
 | --- | --- |
 | What changes | The Task's goal, then the Worker's summary, marked as its own statement and not a Verdict. The Task's title is that of the pull request |
-| Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last and the requirement |
+| Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last ([`check`](#the-task-and-criterion-report) with the Verdict of the Check) and the requirement |
 | Check | One line: its name, Verdict, commit and minutes |
 | Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
 
@@ -534,7 +547,8 @@ that signals every process of it. The unit that [`host unit`](../host/README.md)
 What an Attempt or a Check runs can be reached in the same way, so an Attempt that fails from then on is recorded
 `cancelled` with its reason, and a Check that does not pass is `cancelled` and gives no Verdict, whatever made it fail.
 The reason of either names the stop, and that of a Check that ended names the Artifacts with its output.
-A success, a pass and an Attempt that ended [`unavailable`](#routing) are recorded as they are.
+A success, a pass, an Attempt that ended [`unavailable`](#routing) and one that [reached the time limit](#an-attempt-that-reached-the-time-limit)
+with a change are recorded as they are.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -553,8 +567,24 @@ again on the same candidate; the ended Attempt has no Verdict.
 
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
-reason (no Verdict for a Check). Other failures still end the Work. A stored
-terminal event stays terminal.
+reason (no Verdict for a Check). Other failures still end the Work, but for an [`unavailable`](#routing) Worker and the
+time limit below. A stored terminal event stays terminal.
+
+#### An Attempt that reached the time limit
+
+A Worker's result says `timedOut` when the Attempt failed at its time limit; the event and the Attempt in `work.show`
+keep it. The first such Attempt of a change step opens the step again when it kept a change that differs from the
+base, also one whose capture left something out. The next Attempt [starts from that change](#the-task-and-criterion-report) and is
+[routed](#routing) and dispatched like any other: any Worker the step may go to can take it, the one that timed out
+included. The Account does not rest for the time limit. The 60 minutes in which the step may
+[wait for a Worker to be back](#waiting-for-a-worker-to-be-back) count from the end of that Attempt.
+
+After it, the next Attempt of the step that reaches the time limit fails the Work, its change kept, and the reason says that it
+was the second. Both are read from the record, so a restart between them changes nothing. An Attempt between them that ended
+`unavailable`, `lost` or `cancelled` counts under its own rule and not as one of the two, so a step can have more than two
+Attempts. A time limit without a change, and any of a text step, fails the step at once, unless the Host was stopping: that
+Attempt is `cancelled`, and opens its step as a stop does, but not when an earlier one reached the limit with a change. One
+without a change does not count as the first of the two.
 
 #### What a port returns is checked
 
@@ -601,7 +631,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 8
+version: 9
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -912,7 +942,8 @@ changes nothing about the Worker: it takes the next step whose text fits. The st
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same provider, because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
-Worker. Any other failure of a Worker ends the Work, with one exception: the first time a
+Worker. Any other failure of a Worker ends the Work, with two exceptions: the first Attempt of a change step that
+[reached the time limit](#an-attempt-that-reached-the-time-limit) with a change is gone on from, and the first time a
 `citations.quote` step that reads a text fails, the step it reads first (the synthesis of `research`) is asked once
 more, of any able Worker, the one that wrote it included, and the step then runs on the new text. A
 second failure of the step ends the Work with that reason; no third text is asked for. A step
@@ -1005,7 +1036,7 @@ the same home and leaves the domain alone. Routing does not read the kept readin
 ### Waiting for a Worker to be back
 
 When no Worker a step may go to can take it now, regular or stand-by, and one of them is known to be back within
-60 minutes of the time the step became ready, the Work stays `running` and waits for the first one back. An `over`
+60 minutes of the time the step became ready, or of the end of its Attempt that reached the time limit, the Work stays `running` and waits for the first one back. An `over`
 Worker is back when its windows have reset or, when no reset is known, when its rest has ended; a `resting` one when its
 rest has ended, and one that is both when both have. A [repair](#repairs-and-publication-safety) waits so for the `resting` login that
 wrote the change also when others can take it now, and counts the 60 minutes by a rule of its own. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
@@ -1018,13 +1049,15 @@ first takes it.
 
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
-starts no new hour, and no step but a repair's waits for a return past that hour. When the first return is later, or nobody can say
+starts no new hour, and no step but a repair's waits for a return past that hour. Only an Attempt that
+[reached the time limit](#an-attempt-that-reached-the-time-limit) with a change, and so opened the step again, moves the time, to its own end:
+one such Attempt can last the whole hour. When the first return is later, or nobody can say
 when it is (a window without a reset time, a refused login, which only a person renews), the Work fails at once.
 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again; [a program](#slots-ownership-and-restart) that was stopped is.
 
-A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the Attempts that count against a second try, and
+A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the end of an Attempt that reached the time limit, the Attempts that count against a second try, and
 what [Routing](#routing) reads back from them. The Claude
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:

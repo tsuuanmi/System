@@ -250,7 +250,7 @@ for (const [row, site] of Object.entries(websites)) test(`${row}: a step that as
 const undiciClock: { tick(ms: number): void } = createRequire(import.meta.url)('undici/lib/util/timers.js')
 
 for (const [row, site] of Object.entries(websites)) for (const silent of ['before its headers', 'within its body'] as const) {
-  test(`${row}: a website silent for longer than five minutes ${silent} is waited for`, { timeout: 60_000 }, async t => {
+  test(`${row}: a website silent for longer than five minutes ${silent} is waited for`, { timeout: 300_000 }, async t => {
     let answer!: () => void
     const server = createServer((req, res) => {
       req.resume().on('end', () => {

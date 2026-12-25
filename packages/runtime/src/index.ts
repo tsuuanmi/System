@@ -13,6 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, type Captured, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
+import { unmetCriteria } from '@system/work/task'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
 import type { TimeLimit } from './prompt.ts'
@@ -447,10 +448,10 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     // The CLI had printed its whole answer, and only its process was still there: a row gives no text while a later turn runs.
     if (timedOut && text && outcome.text !== undefined) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
-    else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker finished without meeting every criterion'
+    else if (failure === undefined && outcome.completed && outcome.report && unmetCriteria(outcome.report.criteria).length) failure = 'the Worker finished without meeting every criterion'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
     const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }
-    const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away })
+    const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away, ...(timedOut ? { timedOut } : {}) })
     const cutOff = timedOut || outcome.unavailable !== undefined
     if (failure !== undefined && (text || !(outcome.completed || cutOff))) return failed(failure)
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }

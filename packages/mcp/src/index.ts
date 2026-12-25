@@ -15,7 +15,7 @@ export type CallHost = (name: OperationName, params: unknown) => Promise<unknown
 
 /** How to read what System holds: the part of the instructions that every mode shares. */
 const reading = `Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
-Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked) and evidence. Any criterion not met blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
+Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked, check) and evidence. check means that the Check answers the criterion, not the Worker: read check.verdict. Any unmet or blocked criterion blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
 A Work of a Workflow that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
 Artifacts named by a Work (the task, the Worker log, the Check output) are read with artifact_read; use offset for a long one.`
 

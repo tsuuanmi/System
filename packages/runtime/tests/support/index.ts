@@ -152,10 +152,12 @@ const answer = (last: Record<string, unknown>) => ({
 export const changeSchema = (id: Record<string, unknown> = {}, list: Record<string, unknown> = {}) => answer({
   criteria: {
     type: 'array',
-    items: { type: 'object', properties: { id: { type: 'string', ...id }, status: { type: 'string', enum: ['met', 'unmet', 'blocked'] }, evidence }, required: ['id', 'status', 'evidence'], additionalProperties: false },
+    items: { type: 'object', properties: { id: { type: 'string', ...id }, status: { type: 'string', enum: ['met', 'unmet', 'blocked', 'check'] }, evidence }, required: ['id', 'status', 'evidence'], additionalProperties: false },
     ...list,
   },
 })
+/** What either Worker is told of the status `check`. */
+export const LEFT_TO_CHECK = /A test that fails without your change too, .* how you know\. Report check, with status "done", for a criterion that asks that the Check passes or names such a test, .*only what the Check runs is left: .*It is not for a test that you could have run[^]*status \(met, unmet, blocked or check\)/
 export const TEXT_SCHEMA = answer({ text: { type: 'string' } })
 
 export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest, 'base' | 'check'>> = {}): Promise<WorkerRequest & Required<Pick<WorkerRequest, 'base' | 'check'>>> {
