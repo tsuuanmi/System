@@ -422,11 +422,18 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   assert.deepEqual([listed(), state()], [lines, ['Not clean', a]])
   assert.ok(only().body.includes(`\n- \`${first.id}\`: a.ts:3: loses a line\n`))
   assert.deepEqual([first.id, second.id].map(id => work.show(id)!.publication!.comment), [only().url, only().url])
-  // The comment itself is read for a login value before an update, in both forms: here one that only the usual form holds, then one that only the other holds.
+  // The finished comment is read for a login value too, in both forms: here one that only the usual form holds, then one that only the other holds. It is then written without any finding, whichever review writes it.
   for (const value of ['\`: a.ts:3: loses a line', 'This text is shown as written']) {
     const removeLogin = work.registerWorker({ ref: 'comment/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [value], run: async () => ({ status: 'failed' }) })
-    assert.match((await publishAgain(first.id)).reason ?? '', /^the comment on the reviews and repairs holds a credential of Worker comment\/login/)
+    for (const id of [first.id, second.id]) {
+      const { outcome, reason } = await publishAgain(id)
+      assert.deepEqual([outcome, listed(), state()], ['found', lines, ['Not clean', a]], reason)
+      assert.match(reason ?? '', /^the comment on the reviews and repairs holds a credential of Worker comment\/login[^]*; it was written without any finding$/)
+      assert.ok(only().body.includes(`\n- 1 important finding(s) are left out here; they are in the text of \`${first.id}\`.\n`) && !only().body.includes('a line'), only().body)
+    }
     removeLogin()
+    assert.equal((await publishAgain(first.id)).reason, undefined)
+    assert.ok(only().body.includes('loses a line'))
   }
   // Two reviews are posted at the same moment, and the pull request has no comment of the Host.
   setGithub(s => { s.prs.find((p: any) => p.number === number).comments.splice(2) })
@@ -457,14 +464,19 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   assert.deepEqual([listed(), state()], [lines, ['Clean', b]])
 
   // A review of the same head with a login value: its publication fails and says why, and the comment counts it without its findings, also when another one writes it.
-  const value = 'made-up-finding-login-value-1234567890'
+  // The value is in the finding as the comment would show it, then only with its spaces drawn together, then only as written.
+  const values = ['made-up finding [path outside repository] value-1234567890', 'made-up finding /etc/login value-1234567890', 'made-up\tfinding /etc/login value-1234567890']
+  let value = values[0]!
   const removeLogin = work.registerWorker({ ref: 'finding/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [value], run: async () => ({ status: 'failed' }) })
-  const leaks = await review(short(`important: c.ts:1: prints ${value}`))
+  const leaks = await review(short(`important: c.ts:1: prints ${values[2]}`))
   lines.push(['Review', leaks.id, b.slice(0, 12), ': important 1, minor 0, tests weakened 0'])
-  for (const again of [false, true]) {
-    if (again) assert.equal((await publishAgain(third.id)).outcome, 'found')
-    assert.deepEqual([listed(), state()], [lines, ['Not clean', b]])
-    assert.ok(only().body.includes(`\n- 1 important finding(s) are left out here; they are in the text of \`${leaks.id}\`.\n`) && !only().body.includes('c.ts:1'), only().body)
+  for (value of values) {
+    assert.match((await publishAgain(leaks.id)).reason ?? '', /^the review holds a credential of Worker finding\/login/, value)
+    for (const again of [false, true]) {
+      if (again) assert.equal((await publishAgain(third.id)).outcome, 'found')
+      assert.deepEqual([listed(), state()], [lines, ['Not clean', b]])
+      assert.ok(only().body.includes(`\n- 1 important finding(s) are left out here; they are in the text of \`${leaks.id}\`.\n`) && !only().body.includes('c.ts:1'), only().body)
+    }
   }
   const [refusal] = leaks.publication!.attempts
   assert.deepEqual([refusal!.outcome, refusal!.comment], ['failed', only().url])
@@ -475,7 +487,7 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   setGithub(s => { delete s.mode })
   assert.equal((await publishAgain(third.id)).outcome, 'opened')
   removeLogin()
-  assert.ok(!JSON.stringify(github()).includes(value))
+  assert.ok(!JSON.stringify(github()).includes('value-1234567890'))
 
   // Somebody takes the repair off the branch, then rewrites the branch: publishing it again pushes nothing and says what the head is now.
   const branch = `refs/heads/system/${original.id}`

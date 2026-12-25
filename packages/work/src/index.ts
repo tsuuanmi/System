@@ -24,7 +24,7 @@ import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } fro
 import { places } from './places.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
-import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, summaryBody, withoutMemory, type Entry } from './publish.ts'
+import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
@@ -1562,6 +1562,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** What makes the findings of a review fit to publish. It throws when the review holds a login value: as written, with its spaces drawn together, or in a finding as the comment shows it. */
+  const fitFindings = async (id: string, text: string, guard: (text: string, location: string) => void): Promise<(text: string) => string> => {
+    guard(text, 'the review')
+    guard(text.replace(/\s+/g, ' '), 'the review')
+    const clean = await redaction(id, true)
+    for (const finding of findingsOf(text).important) guard(shownFinding(finding, clean) ?? '', 'the review')
+    return clean
+  }
+
   /** The repairs whose commit this Host pushed: the record says so only once the publication has ended. */
   const pushed = new Set<string>()
   /** The reviews and the pushed repairs of a pull request, in the order they were admitted. Only a review of its newest head has its findings made fit to publish. */
@@ -1584,8 +1593,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const entry: Entry = { work: view.id, head: review.head.commit, found: findingsOf(text) }
       if (entry.head === head && entry.found!.important.length) {
         try {
-          guard(text, 'the review')
-          entry.clean = await redaction(view.id, true)
+          entry.clean = await fitFindings(view.id, text, guard)
         } catch {
           // Its findings are counted as left out.
         }
@@ -1604,7 +1612,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const turn = (commenting.get(key) ?? Promise.resolve()).then(() => postSummary(target.repository, target.number, async pr => {
       const head = root?.repository && root.destination ? await newestHead(root.repository, root.destination.remote, pr) : undefined
       const entries = await entriesOf(target, head, guard)
-      return asWritten => summaryBody(entries, head, asWritten)
+      return (asWritten, findings) => summaryBody(findings ? entries : entries.map(({ clean: _, ...counted }) => counted), head, asWritten)
     }, guard))
     const settled = turn.then(() => {}, () => {}).then(() => { if (commenting.get(key) === settled) commenting.delete(key) })
     commenting.set(key, settled)
@@ -1652,7 +1660,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         try {
           const guard = await publicationGuard([...workers, ...retired])
           // The whole text, though the comment shows little of it: the operator hears of a login value in it. The comment counts this review all the same.
-          const refused = await reviewText(work).then(({ text }) => guard(text, 'the review')).then(() => undefined, message)
+          const refused = await artifacts.readText(view.result!).then(text => {
+            if (!text) throw new Error(`the text of the review ${id} is missing`)
+            return fitFindings(id, text.text, guard)
+          }).then(() => undefined, message)
           const written = await comment(work, { repository, number }, guard).catch((error: unknown) => {
             throw refused === undefined ? error : new Error(`${refused}; the comment was not written: ${message(error)}`)
           })

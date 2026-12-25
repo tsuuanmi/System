@@ -347,6 +347,10 @@ const WORKS_ROOM = 1_100
 const FINDING_SHOWN = 300
 const FINDING_READ = 1_000
 
+/** A finding in the form the comment shows, before it is cut: the one that is read for a login value. Undefined when it is only counted. */
+export const shownFinding = (finding: string, clean: (text: string) => string): string | undefined =>
+  finding.length > FINDING_READ ? undefined : clean(finding).replace(/\s+/g, ' ')
+
 /** The one comment on the reviews and repairs of a pull request, in their order. `head` is the newest head, absent when it is not known. */
 export function summaryBody(entries: readonly Entry[], head: string | undefined, asWritten = false): string {
   const newest = entries.filter(entry => entry.found && entry.head === head)
@@ -379,8 +383,8 @@ export function summaryBody(entries: readonly Entry[], head: string | undefined,
   room = SUMMARY_LIMIT - [...parts, heading, foot].join('\n\n').length - 250
   for (const { work, found, clean } of newest) for (const finding of found!.important) {
     let line: string | undefined
-    if (room > 0 && clean && finding.length <= FINDING_READ) {
-      const whole = clean(finding).replace(/\s+/g, ' ')
+    const whole = room > 0 && clean ? shownFinding(finding, clean) : undefined
+    if (whole !== undefined) {
       const text = whole.length > FINDING_SHOWN ? `${whole.slice(0, FINDING_SHOWN).replace(/[\uD800-\uDBFF]$/, '')}…` : whole
       line = `- \`${work}\`: ${asWritten || !contained(text) ? span(text) : inertMentions(text)}`
       room -= line.length + 1
@@ -403,22 +407,32 @@ export async function newestHead(repository: string, remote: string, pr: Pick<Pu
 
 /**
  * Write the one comment on the reviews and repairs of a pull request: post it, or change the one that this login wrote.
- * `compose` makes it from the records once the pull request was read. Two calls for one pull request must not overlap.
+ * `compose` makes it from the records once the pull request was read. Where `guard` refuses it, it is written without any
+ * finding, and `reason` says so. Two calls for one pull request must not overlap.
  */
-export async function postSummary(repository: string, number: number, compose: (pr: PullRequest) => Promise<(asWritten: boolean) => string>, guard: (text: string, location: string) => void): Promise<{ outcome: 'opened' | 'found'; url: string; comment: string }> {
+export async function postSummary(repository: string, number: number, compose: (pr: PullRequest) => Promise<(asWritten: boolean, findings: boolean) => string>, guard: (text: string, location: string) => void): Promise<{ outcome: 'opened' | 'found'; url: string; comment: string; reason?: string }> {
   const own = ({ comments }: PullRequest) => comments?.find(comment => comment.viewerDidAuthor && comment.body.split(/\r?\n/)[0] === SUMMARY)
   let pr = await readPullRequest(repository, number, true)
   const body = await compose(pr)
-  const [usual, safe] = [body(false), body(true)]
-  guard(usual, 'the comment on the reviews and repairs')
-  guard(safe, 'the comment on the reviews and repairs')
+  const location = 'the comment on the reviews and repairs'
+  let [usual, safe] = [body(false, true), body(true, true)]
+  let refused: { reason?: string } = {}
+  try {
+    guard(usual, location)
+    guard(safe, location)
+  } catch (error) {
+    refused = { reason: `${message(error)}; it was written without any finding` }
+    // Without a finding nothing in it can notify: one form is enough.
+    usual = safe = body(false, false)
+    guard(usual, location)
+  }
   const earlier = own(pr)
-  if (earlier && [usual, safe].some(one => one.trim() === earlier.body.trim())) return { outcome: 'found', url: pr.url, comment: earlier.url }
+  if (earlier && [usual, safe].some(one => one.trim() === earlier.body.trim())) return { outcome: 'found', url: pr.url, comment: earlier.url, ...refused }
   const posting = await chosen(repository, usual, () => safe)
   if (earlier) {
     try {
       await ghRun(['api', '--method', 'PATCH', `repos/${repository}/issues/comments/${/\d+$/.exec(earlier.url)?.[0]}`, '--input', '-'], JSON.stringify({ body: posting }))
-      return { outcome: 'found', url: pr.url, comment: earlier.url }
+      return { outcome: 'found', url: pr.url, comment: earlier.url, ...refused }
     } catch (error) {
       // Somebody deleted it meanwhile, unless it is still there.
       if (!/HTTP 404/.test(message(error)) || own(await readPullRequest(repository, number, true))) throw error
@@ -428,7 +442,7 @@ export async function postSummary(repository: string, number: number, compose: (
   pr = await readPullRequest(repository, number, true)
   const posted = own(pr)
   if (!posted) throw new Error('the git host did not return the posted comment')
-  return { outcome: 'opened', url: pr.url, comment: posted.url }
+  return { outcome: 'opened', url: pr.url, comment: posted.url, ...refused }
 }
 
 /** Read the named remote, never infer a GitHub repository from the working directory. */
