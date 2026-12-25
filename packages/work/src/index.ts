@@ -445,6 +445,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .flatMap((attempt) => { const login = loginOf(work, attempt); return login === undefined ? [] : [[login, first.id] as const] })))
   /** The logins that may not take a step: those that wrote the change under review, and those of the other lanes. */
   const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [...work.admitted.review?.writers ?? [], ...laneLogins(work, move.step).keys()]
+  /** For a review: the logins that run or gave a review of the same pull request at the same head. Empty for any other Work. */
+  const readersOf = ({ admitted: { review } }: WorkState): string[] => review === undefined ? [] : [...table.entries()].map(([, record]) => stateOf(record))
+    .filter(({ admitted }) => admitted.review?.url === review.url && admitted.review.head.commit === review.head.commit)
+    .flatMap(other => other.view.steps.flatMap(step => step.attempts.flatMap(attempt => attempt.status === 'running' || attempt.status === 'succeeded' ? loginOf(other, attempt) ?? [] : [])))
   /**
    * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
    * while fewer than `min` providers write or wrote reports; after that prefer an idle Account of an unused provider.
@@ -1097,10 +1101,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (asked || workers !== before) return true
           const passed = passedOver(work, move, at)
           const writer = writerFor(work, move, at)
-          // A repair goes to the login that wrote the change, or waits for its return below. Any other step goes to one never asked for it first, then to the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+          // A repair goes to the login that wrote the change, or waits for its return below. A review goes to a login that has not read its head first. Any step then goes to one never asked for it, then to the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+          const readers = readersOf(work)
           const [worker] = writer ? (writer.back === undefined ? [writer.worker] : []) : candidates(work, move, barred, passed, at).filter(worker => !busy(worker, work))
-            .map(worker => ({ worker, again: Number(askedFor(work, move.step).includes(worker.ref)), running: loginAttempts(worker).length }))
-            .sort((a, b) => a.again - b.again || a.running - b.running)
+            .map(worker => ({ worker, read: Number(readers.includes(login(worker))), again: Number(askedFor(work, move.step).includes(worker.ref)), running: loginAttempts(worker).length }))
+            .sort((a, b) => a.read - b.read || a.again - b.again || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
             const { repair, destination, base } = work.admitted

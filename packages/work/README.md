@@ -884,7 +884,9 @@ Other comments of the Host, such as one that begins with `Reviewer:` or `System 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
 was submitted with a `tier`. A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
 and the last place of a login can be [kept for one](#repairs-and-publication-safety). Any other step goes to one of the
-registered Workers that offer all it asks for, are idle and may take it, by the first of these that tells them apart:
+registered Workers that offer all it asks for, are idle and may take it. For a `review`, a login that runs or gave another review of the same
+pull request at the same head comes after the others of its kind, regular or stand-by. An Attempt that ended without a result does not count.
+Then the first of these that tells them apart decides:
 
 1. One never asked for this step comes before one already asked.
 2. The login that runs the fewest Worker Attempts at that moment; a Check is not counted, and Workers that share a login count together.
