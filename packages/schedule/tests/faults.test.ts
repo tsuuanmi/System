@@ -35,7 +35,11 @@ function start(t: TestContext, env: NodeJS.ProcessEnv) {
   const printed = { stdout: '', stderr: '' }
   for (const name of ['stdout', 'stderr'] as const) child[name].on('data', chunk => { printed[name] += chunk })
   const ended = once(child, 'close').then(([status]) => ({ status: status as number | null, ...printed }))
-  t.after(() => (child.kill('SIGTERM'), ended))
+  t.after(async () => {
+    child.kill('SIGTERM')
+    const timer = setTimeout(() => child.kill('SIGKILL'), 120_000)
+    try { await ended } finally { clearTimeout(timer) }
+  })
   return { child, ended }
 }
 const lastLine = (stdout: string) => JSON.parse(stdout.trim().split('\n').at(-1)!)

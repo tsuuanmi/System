@@ -33,13 +33,30 @@ function site(t: TestContext) {
   const first = commit(origin)
   git(dir, 'clone', '--quiet', origin, join(home, 'source'))
   const env: Record<string, string | undefined> = { ...process.env, SYSTEM_HOME: home, TMPDIR: tmp, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
-  t.after(() => {
+  t.after(async () => {
     try {
       process.kill(Number(readFileSync(join(home, 'host.pid'), 'utf8')), 'SIGKILL')
     } catch {}
+    // A test that failed partway can leave more than the Host `host.pid` names. The directory goes after all of them.
+    await until('the processes of the home to end', () => killOfHome(home) === 0)
     rmSync(dir, { recursive: true, force: true })
   })
   return { home, origin, first, env, tmp }
+}
+
+/** Kills every process started with this Host home, whoever its parent is by now, and returns how many there were. Linux alone tells them. */
+function killOfHome(home: string): number {
+  if (process.platform !== 'linux') return 0
+  return readdirSync('/proc').filter((name) => /^\d+$/.test(name)).filter((name) => {
+    try {
+      // A process that has ended, also one not yet waited for, shows no environment.
+      if (!readFileSync(`/proc/${name}/environ`, 'utf8').split('\0').includes(`SYSTEM_HOME=${home}`)) return false
+      process.kill(Number(name), 'SIGKILL')
+      return true
+    } catch {
+      return false
+    }
+  }).length
 }
 
 type Site = ReturnType<typeof site>
@@ -157,8 +174,8 @@ test('an update waits for the running Works, then restarts the Host on the new r
   rmSync(join(s.home, 'silent'))
 
   // Which process the unit runs is asked again after the wait: by then it is another one, so nothing is restarted.
-  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
-  t.after(() => void other.kill('SIGKILL'))
+  // With the environment of the site, so that the clean-up of the site ends it.
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: s.env, stdio: 'ignore' })
   const replaced = update(s)
   await until('the update to wait', () => replaced.stderr().includes('waiting for 1 running Work'))
   writeFileSync(join(s.home, 'host.pid'), String(other.pid))
@@ -190,13 +207,13 @@ test('an update waits for the running Works, then restarts the Host on the new r
   const watch = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 const { appendFileSync, lstatSync } = fs
-for (const call of ['rmSync', 'symlinkSync', 'renameSync']) {
+for (const call of ['rmSync', 'unlinkSync', 'symlinkSync', 'renameSync']) {
   const real = fs[call]
   fs[call] = (...args) => {
     const made = real(...args)
     let there = 'there'
     try { lstatSync(${JSON.stringify(join(s.home, 'current'))}) } catch { there = 'missing' }
-    appendFileSync(${JSON.stringify(looks)}, call + ' ' + args.at(call === 'rmSync' ? 0 : 1) + ': current is ' + there + '\\n')
+    appendFileSync(${JSON.stringify(looks)}, call + ' ' + args.at(call === 'rmSync' || call === 'unlinkSync' ? 0 : 1) + ': current is ' + there + '\\n')
     return made
   }
 }
