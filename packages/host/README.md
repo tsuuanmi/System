@@ -152,7 +152,7 @@ one that contains it, is refused.
 | Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/`, [`reports.yml`](../reports/README.md#settings) and the Schedule state in `schedules/`, each when the home has it, and `backup.json`, which marks the directory as this command's and records the home's real path and, as `release`, the commit of the code that made it, which a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore) needs, or a newer one. The field is absent when git does not tell the commit. |
 | Symlinks | The store and those entries may be symlinks, and are followed; the write-ahead log of a linked store is read beside the file the link leads to. No symlink below them is followed. One whose real target is within an entry that copies it is made again as a relative link to the same file of the copy, even when another entry excludes that target. Every other one (to a login, to anything outside, broken or a loop) is left out, and `leftOut` lists it. |
 | Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor as the same file under another name, by a hard link or by a rename while the backup runs. That covers each file reached through `accounts/`, linked Account directories included, and what is saved under its path or in those directories meanwhile. A file is the same by its inode number and its time of birth; where every path of the logins has 0 or its time of the last change for a time of birth, the file system is not taken to tell that time, and a file with the number of a login is left out as that login. Not recognised is a login whose text was written to another file, a file of a copied entry to which a link among the logins is made only once the files are being copied, one first saved while the backup runs and then moved or linked into a copied entry, one that takes the place of a file in the instant that file is copied, and a file to which a link among the logins leads only once the files are being copied, having led to nothing before, or only between two of the looks for logins, which come before the Schedule state, after it and after the store. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
-| Order | The Schedule state first, then `projects/` with the Questions and the settings, then the store, with SQLite's online backup, then the attachments. A Firing between the state and the store is in the store and not in the state, so after a restore the Schedule sends it again under the same key and gets the Work it has. Its request is built again from the copied Question and settings, so an edit after they were copied changes nothing; [one that comes between](#a-schedule-that-stands-still-after-a-restore) does. An attachment is written before the record that names it, so the copy holds each file its records name, but those of texts that a cleaning removed. A file that is saved by a rename meanwhile is in the copy as it was before or after. |
+| Order | The Schedule state first, then `projects/` with the Questions and the settings, then the store, with SQLite's online backup, then the attachments. A Firing between the state and the store is in the store and not in the state, so after a restore the Schedule sends it again under the same key and gets the Work it has. Its request is built again from the copied Question and settings. An edit of either while the backup runs, up to the copy of the store, can make that [a different request](#a-schedule-that-stands-still-after-a-restore). An attachment is written before the record that names it, so the copy holds each file its records name, but those of texts that a cleaning removed. A file that is saved by a rename meanwhile is in the copy as it was before or after. |
 | Attachments | An attachment whose bytes equal those of the newest complete backup of this home is a hard link to that copy. Nothing is linked to the live home. A run reads both to compare them. |
 | Check | The copy of the store passes SQLite's integrity check, and the file of every Artifact record that no [cleaning](../research/README.md#what-cleaning-removes) marked as removed is in the copy with the recorded size and SHA-256. A failure names the Artifacts. |
 | Complete or nothing | The copy is made under `.system-backup-partial-` followed by its UTC timestamp and renamed after the check. A failed run removes it; the next run removes leftovers with exactly that name format. Other names stay. |
@@ -168,14 +168,23 @@ the [daily timer](../../docs/operations/setup.md#back-up-every-day).
 #### A Schedule that stands still after a restore
 
 A Firing that is sent again must ask what the store has under its key. It does not when later `projects/` or a later
-`cordis.patch.yml` are put back over those of the backup, or when a Question or its Schedule was edited in the moment
-between that Firing and the copies of both. The Schedule then admits no Work at any due time, and its `reason` in
-`host.status` says `the key schedule/<name>/<number> already admitted Work <id> for a different request`. Either way out works:
+`cordis.patch.yml` are put back over those of the backup. Nor does it when, between the copies of the Schedule state and
+of the store, the Schedule fired and its Question or its entry in the settings was edited, in either order:
+
+- The Firing came first, then the edit, then the copy of what was edited: the backup holds the later text, and the store
+  the Work of the earlier one.
+- The copy came first, then the edit, then the Firing: the backup holds the earlier text, and the store the Work of the
+  later one.
+
+The Schedule then admits no Work at any due time, and its `reason` in `host.status` says
+`the key schedule/<name>/<number> already admitted Work <id> for a different request`.
+Either way out works:
 
 - Give the Schedule a new `name` in the settings, and its directory of Questions,
   `projects/<project>/schedules/<name>/`, the same one. It starts with its first Question and keys of its own.
 - Put the Question and the entry of the Schedule back as that Work was asked, until the next due time has passed: the
-  Schedule gets that Work and goes on, and the later ones can be put in place again.
+  Schedule gets that Work and goes on, and the ones you want can be put in place again. The Task of that Work, named by
+  `system work show --work <id>`, holds the text of the Question.
 
 ### A scratch Host
 

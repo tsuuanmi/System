@@ -1668,6 +1668,10 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
      not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
    - Not `schedules/`: that state belongs to the store it was written with.
 
+   With later Questions or settings a Schedule can [stand still after the
+   restore](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore): when its `reason` in
+   `system host status` names a key already admitted for a different request, take a way out from there.
+
    Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
    time has passed would fire at the start.
