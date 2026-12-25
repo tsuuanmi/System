@@ -17,6 +17,9 @@ export const CHANGE_BYTES = 32 * 1024 * 1024
 /** The shortest token that is taken: every place that holds the token is found by its text, and a short one is in others too. */
 const TOKEN_CHARS = 20
 
+/** An Attempt ID, which names refs too: git refuses these. Those of a Host end in `.<number>`. */
+const attempt = plain.refine((name) => !/\.\.|\.$|\.lock$/.test(name), 'not a plain name')
+
 /** The config of the row for that machine, with the one Account the Attempt runs on. The row itself checks the rest. */
 const config = z.looseObject({ accounts: z.array(z.looseObject({ ref: z.string(), configDir: z.string().optional() })).length(1), root: z.string().optional() })
 
@@ -50,7 +53,7 @@ export const requestSchema = z.discriminatedUnion('request', [
   z
     .object({
       request: z.literal('start'),
-      attempt: plain,
+      attempt,
       repository: plain,
       config,
       token: z.string().min(TOKEN_CHARS),
@@ -59,10 +62,10 @@ export const requestSchema = z.discriminatedUnion('request', [
       bundle: z.string().optional(),
     })
     .strict(),
-  z.object({ request: z.literal('status'), attempt: plain }).strict(),
-  z.object({ request: z.literal('stop'), attempt: plain }).strict(),
-  z.object({ request: z.literal('fetch'), attempt: plain }).strict(),
-  z.object({ request: z.literal('remove'), attempt: plain }).strict(),
+  z.object({ request: z.literal('status'), attempt }).strict(),
+  z.object({ request: z.literal('stop'), attempt }).strict(),
+  z.object({ request: z.literal('fetch'), attempt }).strict(),
+  z.object({ request: z.literal('remove'), attempt }).strict(),
 ])
 export type Request = z.infer<typeof requestSchema>
 export type Start = Extract<Request, { request: 'start' }>

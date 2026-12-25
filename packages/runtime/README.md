@@ -1026,22 +1026,29 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
 | Request | What it does |
 | --- | --- |
 | `hello` | Gives the protocol, the platform, the versions of git, Node and the CLI, `unable` with the reason when no Attempt can run there with this config, and the newest 64 commits that a Host sent or an Attempt made there. A `hello` of another protocol is refused. First it removes what was abandoned. |
-| `start` | Takes the Attempt ID, a digest that names the repository, the config of the row with one Account, its token, the `WorkerRequest` and a git bundle with a ref at each commit the machine lacks. It answers once a runner lives, which outlives the connection. Sent again it starts nothing, and after a `stop` or `remove` of that ID it is refused. |
-| `status` | `running`, `done`, `gone` (it ended without a result) or `unknown` (nothing of it is there). When that cannot be read, or no runner has begun, it is refused: neither proves an end. |
+| `start` | Takes the Attempt ID, a digest that names the repository, the config of the row with one Account, its token, the `WorkerRequest` and a git bundle with a ref at each commit the machine lacks. It answers once a runner lives, which outlives the connection. Sent again it starts nothing, and after a `stop` or `remove` of that ID it is refused. When no runner begins within 20 s it is refused, nothing of the Attempt is left running, and it may be sent again. |
+| `status` | `running`, `done`, `gone` (its runner ended without a result) or `unknown` (nothing of it is there). It is refused when that cannot be read, no runner has begun, or nothing is there yet and another call for the Attempt is under way. |
 | `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
-| `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. |
+| `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. Each call makes the bundle from the ref of the change. When that fails the call is refused, and a later one makes it as long as the change is kept. |
 | `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
 
+- **What proves an end.** Only the answers to `stop` and `remove` say that no process of the Attempt is left and that no later `start` runs
+  it. After `gone` processes of the CLI can remain, and after `unknown` a `start` that is still on its way can run. A `start` refused because
+  another call is still under way says nothing about that other call.
 - **Before anything starts**, a `start` is refused with the reason when the bundle lacks a commit it names, the row refuses the config, the
   CLI does not answer `--version`, bubblewrap makes no process namespace or, with `sandbox` on, there is no `socat` or bubblewrap
-  makes no network namespace inside the first. `flock` is needed too.
-- **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. It is in no
-  file and no command line. Where the CLI printed it, the result has `[token]`. One of fewer than 20 characters is refused.
+  makes no network namespace inside the first. `flock` is needed too. An Attempt ID that git takes in no ref (`a..b`, or one that ends in `.`
+  or `.lock`) is refused in every request.
+- **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. The program
+  writes it to no file and no command line. Where the CLI printed it, the result has `[token]`, and no part of it where a text was cut. One
+  of fewer than 20 characters is refused. It is found only as its own characters, one after the other. Not found are one in pieces or in
+  another encoding, such as Base64; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
+  and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
 - **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
   stays cancelled. Such a change stays there, under `refs/system/attempts/<Attempt ID>`, until the `remove`.
 - **What it keeps there**, in `~/.system-workers` with mode 0700:
-  - `attempts/<Attempt ID>`: the request without the token, the result and the bundle of the change, until the `remove`. One that nobody
+  - `attempts/<Attempt ID>`: the request without the token and the result, until the `remove`. One that nobody
     removed goes at a `hello` 7 days after its limit.
   - `tmp/<Attempt ID>`: temporary files of the runner.
   - `stopped/<Attempt ID>`: an empty file for each stop, for a day at least and as long as the Attempt is kept.
@@ -1050,7 +1057,7 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
     can be deleted while no Attempt is kept.
   - `accounts/<ref>`: the CLI's config directory of an Account whose `configDir` is no absolute path.
 
-  The worktree is under the `root` of the config, by default `system-attempts` in the temporary directory there. The Worker's Read and
+  The worktree is under the `root` of the config, by default `/tmp/system-attempts`, whatever `TMPDIR` is. The Worker's Read and
   Edit tools, and its commands with `sandbox` on, are refused `attempts`, `tmp` and `accounts`, and can read `repositories`.
 
 Limits:

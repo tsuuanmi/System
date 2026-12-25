@@ -4,9 +4,8 @@
  * (`../src/machine-protocol.ts`). It never calls the Host and holds no queue. The run and the settlement are those of
  * `../src/claude-code.ts`. Everything it keeps is in `~/.system-workers`, as `@system/work/elsewhere` lays it out, and
  *
- *   attempts/<Attempt ID>/change.bundle  the change, for `fetch`
- *   accounts/                            the config directories of Accounts whose `configDir` is no absolute path
- *   locks/<Attempt ID>                   held by the one call that starts, stops or removes the Attempt
+ *   accounts/            the config directories of Accounts whose `configDir` is no absolute path
+ *   locks/<Attempt ID>   held by the one call that starts, stops or removes the Attempt
  *
  * The worktree of an Attempt is under the `root` of its config, as on the Host.
  *
@@ -14,9 +13,10 @@
  * connection. The token of the Account reaches it on its stdin and is written nowhere.
  */
 import { execFile, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
@@ -49,10 +49,12 @@ type Asked = Omit<Start, 'request' | 'attempt' | 'token' | 'bundle'>
 /** The mark is the Attempt ID itself, which `claudeCodeWorkers` gives the processes it starts. */
 const kept = keptAttempts<Asked>({ root: ROOT, program: import.meta.filename, mark: (attempt) => attempt })
 
-/** The config with the paths that this machine gives: the default root is that of the row, and a runner has another `TMPDIR`. */
+/** The root of a config that names none. It is no matter of the `TMPDIR` of a call, and the CLI's sandbox takes no longer path. */
+const DEFAULT_ROOT = '/tmp/system-attempts'
+/** The config with the paths that this machine gives. */
 function settled(config: Start['config']): Start['config'] {
   const [account] = config.accounts
-  return { ...config, root: config.root ?? join(tmpdir(), 'system-attempts'), accounts: [{ ...account!, configDir: resolvePath(ROOT, 'accounts', account!.configDir ?? account!.ref) }] }
+  return { ...config, root: config.root ?? DEFAULT_ROOT, accounts: [{ ...account!, configDir: resolvePath(ROOT, 'accounts', account!.configDir ?? account!.ref) }] }
 }
 
 /** The Worker of the row for `config`. Without a token and a subprocess service it can only `settle`. The repositories stay in view of its commands: git in the worktree reads them. */
@@ -61,6 +63,35 @@ function workerOf(config: Start['config'], token?: string, subprocess?: Subproce
   const denyRead = Array.isArray(config.denyRead) ? [...(config.denyRead as unknown[]), ...own] : (config.denyRead ?? own)
   const credentials = { resolve: async () => (token === undefined ? undefined : { value: token }) }
   return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials })[0]!
+}
+
+/** `text` without the start of the token at its end, where a cut can have left one. */
+function withoutStart(text: string, token: string): string {
+  for (let length = token.length - 1; length > 0; length--) if (text.endsWith(token.slice(0, length))) return text.slice(0, -length)
+  return text
+}
+
+/** The service, whose collected output has `[token]` for the token: the row cuts pieces out of that output, and in a piece the token would not be found. */
+function withoutToken(subprocess: SubprocessRuntime, token: string): SubprocessRuntime {
+  const spawn: SubprocessRuntime['spawn'] = (spec) => {
+    const handle = subprocess.spawn(spec)
+    for (const reader of Object.values(handle.collected)) {
+      const readFrom = reader.readFrom.bind(reader)
+      reader.readFrom = (from: number) => {
+        const read = readFrom(from)
+        let text = withoutStart(read.text.replaceAll(token, '[token]'), token)
+        // The service keeps the end of a long output, which can begin inside the token.
+        for (let at = 1; read.lossy && at < token.length; at++) {
+          if (!text.startsWith(token.slice(at))) continue
+          text = text.slice(token.length - at)
+          break
+        }
+        return { ...read, text }
+      }
+    }
+    return handle
+  }
+  return { spawn } as SubprocessRuntime
 }
 
 /** What a short command of this machine prints. */
@@ -100,9 +131,9 @@ async function able(config: Start['config']): Promise<{ git: string; claude: str
 }
 
 /** Does `act` while no other call starts, stops or removes the Attempt. The kernel frees the lock when this process ends, however it ends. */
-async function locked<T>(attempt: string, act: () => Promise<T>): Promise<T> {
+async function locked<T>(attempt: string, act: () => Promise<T>, how = ['-w', String(LOCK_S)]): Promise<T> {
   mkdirSync(LOCKS, { recursive: true, mode: 0o700 })
-  const holder = spawn('flock', ['-w', String(LOCK_S), join(LOCKS, attempt), 'sh', '-c', 'echo held; exec cat'], { env: { PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'ignore'] })
+  const holder = spawn('flock', [...how, join(LOCKS, attempt), 'sh', '-c', 'echo held; exec cat'], { env: { PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'ignore'] })
   const ended = once(holder, 'close')
   // Its error is told by the race.
   ended.catch(() => {})
@@ -189,11 +220,11 @@ async function run(attempt: string): Promise<void> {
   try {
     mkdirSync(kept.temporary(attempt), { recursive: true, mode: 0o700 })
     await ctx.plugin(LocalSubprocess)
-    result = await workerOf(asked.config, token, ctx.get('subprocess')!).run({ ...asked.worker, ...baseOf(asked), attempt, signal })
+    result = await workerOf(asked.config, token, withoutToken(ctx.get('subprocess')!, token)).run({ ...asked.worker, ...baseOf(asked), attempt, signal })
   } catch (error) {
     result = { status: 'failed', reason: `the Attempt could not be run: ${message(error)}` }
   }
-  await finish(attempt, asked, result, token)
+  finish(attempt, result, token)
   await ctx.fiber.dispose()
 }
 
@@ -207,48 +238,48 @@ function bounded(text: string): string {
   return `[... the first ${from} of ${bytes.length} bytes were cut on the machine of the Attempt ...]\n${bytes.toString('utf8', from)}`
 }
 
-/** Keeps a result for `fetch`: within the bounds of an answer, without the token, and with its change as a bundle. */
-async function finish(attempt: string, asked: Asked, whole: WorkerResult, token?: string): Promise<void> {
-  // A CLI or a command of the Worker can have printed it. A token is text that JSON does not escape.
+/** What cannot be answered fails the Attempt. One that was cancelled stays that. */
+const failed = (result: Outcome['result'], reason: string): Outcome['result'] => ({ ...result, status: result.status === 'cancelled' ? 'cancelled' : 'failed', reason: [result.reason, reason].filter(Boolean).join('; ') })
+
+/** Keeps a result for `fetch`: within the bounds of an answer and without the token. */
+function finish(attempt: string, whole: WorkerResult, token?: string): void {
+  // It can also be in the name of a file, or in the output as JSON has it.
   const { change, log, prompt, ...said } = token === undefined ? whole : (JSON.parse(JSON.stringify(whole).replaceAll(JSON.stringify(token).slice(1, -1), '[token]')) as WorkerResult)
   let result: Outcome['result'] = said
-  /** What cannot be answered fails the Attempt. One that was cancelled stays that. */
-  const fail = (reason: string) => {
-    result = { ...result, status: result.status === 'cancelled' ? 'cancelled' : 'failed', reason: [result.reason, reason].filter(Boolean).join('; ') }
-  }
+  // A name or a reason that was cut says so there.
+  if (token !== undefined && result.reason !== undefined) result.reason = result.reason.split('…').map((part, at, parts) => (at < parts.length - 1 ? withoutStart(part, token) : part)).join('…')
   const size = Buffer.byteLength(JSON.stringify(result))
   if (size > TEXT_BYTES) {
     const { status, usage, quota, model, unavailable } = result
-    result = { status, ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }) }
-    fail(`the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
+    result = failed({ status, ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }) }, `the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
   }
   if (log !== undefined) result.log = bounded(log)
   if (prompt !== undefined) result.prompt = bounded(prompt)
   if (change) {
-    const { repository, ...named } = change
-    try {
-      if (change.commit !== asked.worker.base!.commit) {
-        const file = join(kept.directory(attempt), 'change.bundle')
-        await git(repository, ['bundle', 'create', '--quiet', file, changeRef(attempt), `^${asked.worker.base!.commit}`])
-        const { size } = statSync(file)
-        if (size > CHANGE_BYTES) {
-          rmSync(file)
-          throw new Error(`it needs ${size} bytes, and the answer of another machine takes at most ${CHANGE_BYTES}`)
-        }
-      }
-      result.change = named
-    } catch (error) {
-      fail(`the change ${change.commit} cannot be sent: ${message(error)}`)
-    }
+    const { repository: _, ...named } = change
+    result.change = named
   }
   kept.finish(attempt, JSON.stringify(result))
 }
 
-async function fetched(attempt: string) {
-  const file = join(kept.directory(attempt), 'change.bundle')
+/** The result, with its change as a bundle that each call makes anew from the ref: one that could not be made is made by the next. */
+async function fetched(attempt: string): Promise<Outcome> {
   if (!kept.done(attempt)) throw new Error(`Attempt ${attempt} has no result: it is ${(await kept.status(attempt)).state}`)
   const result = kept.fetched(attempt) as Outcome['result']
-  return { result, ...(result.change && there(file) ? { bundle: readFileSync(file, 'base64') } : {}) }
+  const { change, ...rest } = result
+  const { repository, worker: { base } } = kept.askedIn(kept.directory(attempt))!
+  if (!change || change.commit === base!.commit) return { result }
+  const file = join(kept.directory(attempt), `bundle~${randomUUID()}`)
+  try {
+    await git(repositoryPath(repository), ['bundle', 'create', '--quiet', file, changeRef(attempt), `^${base!.commit}`])
+    const { size } = statSync(file)
+    if (size <= CHANGE_BYTES) return { result, bundle: readFileSync(file, 'base64') }
+    return { result: failed(rest, `the change ${change.commit} cannot be sent: it needs ${size} bytes, and the answer of another machine takes at most ${CHANGE_BYTES}`) }
+  } catch (error) {
+    throw new Error(`the change ${change.commit} cannot be sent now: ${message(error)}`)
+  } finally {
+    rmSync(file, { force: true })
+  }
 }
 
 /** Ends the Attempt as a cancel of the Host does, and returns once no process has its mark. The runner writes its result first. */
@@ -274,6 +305,12 @@ async function settle(attempt: string, asked: Asked) {
   return left === true ? {} : left
 }
 
+/** An Attempt gets its directory late in its start, so `unknown` is said only while no call holds its lock. */
+async function status(attempt: string) {
+  const seen = await kept.status(attempt)
+  return seen.state === 'unknown' && there(join(LOCKS, attempt)) ? locked(attempt, () => kept.status(attempt), ['--shared', '--nonblock']) : seen
+}
+
 async function stop(attempt: string) {
   kept.markStopped(attempt)
   return locked(attempt, async () => {
@@ -281,7 +318,7 @@ async function stop(attempt: string) {
     const asked = there(kept.directory(attempt)) ? kept.askedIn(kept.directory(attempt)) : undefined
     if (asked && !kept.done(attempt)) {
       const { change, reason } = await settle(attempt, asked)
-      await finish(attempt, asked, { status: 'cancelled', reason: ['cancelled; its runner had ended without a result', reason].filter(Boolean).join('; '), ...(change && { change }) })
+      finish(attempt, { status: 'cancelled', reason: ['cancelled; its runner had ended without a result', reason].filter(Boolean).join('; '), ...(change && { change }) })
     }
     return { state: 'stopped' }
   })
@@ -322,7 +359,7 @@ await serve(run, async (question) => {
   switch (request.request) {
     case 'hello': return hello(request)
     case 'start': return start(request)
-    case 'status': return kept.status(request.attempt)
+    case 'status': return status(request.attempt)
     case 'stop': return stop(request.attempt)
     case 'fetch': return fetched(request.attempt)
     case 'remove': return remove(request.attempt)
