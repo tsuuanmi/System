@@ -150,10 +150,9 @@ async function take(attempt: string, base: GitTree, { result: { change }, bundle
     try {
       const file = join(scratch, 'bundle')
       writeFileSync(file, sent, 'base64')
-      const ref = (await git(repository, ['bundle', 'list-heads', file], {}, { signal })).split('\n').find((line) => line.startsWith(`${commit} `))?.slice(commit.length + 1)
-      if (ref === undefined) throw new Unfit('its bundle holds another commit')
-      // Without a ref of its own until it was looked at.
-      await git(repository, ['fetch', '--quiet', '--no-tags', '--no-auto-gc', '--no-recurse-submodules', '--no-write-fetch-head', file, ref], {}, { signal })
+      if (!(await git(repository, ['bundle', 'list-heads', file], {}, { signal })).split('\n').some((line) => line.startsWith(`${commit} `))) throw new Unfit('its bundle holds another commit')
+      // Without a ref of its own until it was looked at. Asked for by its hash: a name in the bundle can be a refspec or an option.
+      await git(repository, ['fetch', '--quiet', '--no-tags', '--no-auto-gc', '--no-recurse-submodules', '--no-write-fetch-head', file, commit], {}, { signal })
       if ((await git(repository, ['rev-list', '--parents', '--max-count=1', commit], {}, { signal })).trim() !== `${commit} ${base.commit}`) throw new Unfit(`it is not one commit on the base ${base.commit}`)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
@@ -231,6 +230,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
           return !once && !over(error)
         },
         sendMs: (CHANGE_BYTES + 3 * TEXT_BYTES) / BYTES_PER_MS,
+        before: async () => (outcome = undefined),
         use: async (answer) => {
           outcome = answer
           return base && take(attempt, base, answer, signal)

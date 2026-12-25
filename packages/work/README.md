@@ -1167,7 +1167,7 @@ schema of each answer, the longest answer and the time of each call, so each cal
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
   `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
   command. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
-- **What `ssh` is given.** Only `PATH`, `HOME`, `SSH_AUTH_SOCK` and, for a Check, the Attempt's mark, so a `SendEnv` finds nothing to send.
+- **What `ssh` is given.** Only `PATH`, `HOME`, `SSH_AUTH_SOCK` and, for a Check and a website turn, the Attempt's mark, so a `SendEnv` finds nothing to send.
 - **How a call fails.** `Silence`: nothing is known of what the program did, because the connection failed, was lost or gave no
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
   that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr, unless the caller asks for a `quiet` call.
