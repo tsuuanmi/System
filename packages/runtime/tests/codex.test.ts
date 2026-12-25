@@ -150,7 +150,19 @@ test('an Attempt turns off each personal skill of the operator, and one whose na
   const named = (name: string) => `---\nname: ${name}\ndescription: For a test.\n---\nDo it.\n`
   skill(join(personal, 'notes'), named('notes'))
   skill(join(personal, 'folder'), named('"Other name"'))
-  skill(join(personal, 'odd "one"'), 'no head\n')
+  // What gives no name for certain is turned off by its file.
+  const unsure = [
+    skill(join(personal, 'odd "one"'), 'no head\n'),
+    skill(join(personal, 'comment'), named('noted # a comment')),
+    skill(join(personal, 'block'), named('>\n  folded')),
+    skill(join(personal, 'lines'), named('two\n  lines')),
+    skill(join(personal, 'long'), `---\ndescription: ${'x'.repeat(5000)}\nname: long-head\n---\n`),
+  ]
+  // One in a group, and a group behind a link, one of whose links leads back to it.
+  skill(join(personal, 'group', 'inner'), named('inner'))
+  skill(join(person, 'set', 'grouped'), named('grouped'))
+  symlinkSync(join(person, 'set'), join(personal, 'set'))
+  symlinkSync(join(person, 'set'), join(person, 'set', 'again'))
   const linked = skill(join(person, 'elsewhere'), named('linked'))
   symlinkSync(dirname(linked), join(personal, 'linked'))
   const both = skill(join(person, 'kept', 'test'), named('test'))
@@ -161,19 +173,41 @@ test('an Attempt turns off each personal skill of the operator, and one whose na
   mkdirSync(join(personal, 'pipe'))
   execFileSync('mkfifo', [join(personal, 'pipe', 'SKILL.md')])
   writeFileSync(join(personal, 'file'), '')
+  const deep = skill(join(personal, 'deep'), named('deep'))
+  const own = skill(join(personal, 'own'), named('own'))
   skill(join(repo, '.agents', 'skills', 'tests'), named('test'))
+  skill(join(repo, '.agents', 'skills', 'group', 'deep'), named('deep'))
+  skill(join(repo, '.codex', 'skills', 'own'), named('own'))
   git(repo, 'add', '--all')
   git(repo, 'commit', '--quiet', '-m', 'a skill')
 
-  assert.equal((await run({ mode: 'noop' })).status, 'succeeded')
-  const [value, ...more] = off()
-  assert.deepEqual(more, [], 'one override: a second would take the place of the first')
-  const entries = [...(value ?? '').matchAll(/\{(name|path)=("(?:[^"\\]|\\.)*"),enabled=false\}/g)]
-  assert.equal(value, `skills.config=[${entries.map(([entry]) => entry).join(',')}]`)
-  assert.deepEqual(entries.map(([, key, text]) => `${key} ${JSON.parse(text!)}`).sort(), [
-    'name Other name', 'name linked', 'name notes', 'name odd "one"',
-    `path ${join(personal, 'test', 'SKILL.md')}`, `path ${both}`,
+  const entriesOf = async () => {
+    assert.equal((await run({ mode: 'noop' })).status, 'succeeded')
+    const [value, ...more] = off()
+    assert.deepEqual(more, [], 'one override: a second would take the place of the first')
+    const entries = [...(value ?? '').matchAll(/\{(name|path)=("(?:[^"\\]|\\.)*"),enabled=false\}/g)]
+    assert.equal(value, `skills.config=[${entries.map(([entry]) => entry).join(',')}]`)
+    return entries.map(([, key, text]) => `${key} ${JSON.parse(text!)}`).sort()
+  }
+  assert.deepEqual(await entriesOf(), [
+    'name Other name', 'name grouped', 'name inner', 'name linked', 'name notes',
+    ...[...unsure, deep, own, join(personal, 'test', 'SKILL.md'), both].map((path) => `path ${path}`),
   ].sort())
+
+  // The look ends six directories down and after 2000 directories, the nearest first.
+  skill(join(personal, '1', '2', '3', '4', '5', '6', '7'), named('seven'))
+  skill(join(personal, '1', '2', '3', '4', '5', '6'), named('six'))
+  assert.deepEqual((await entriesOf()).filter((entry) => /six|seven/.test(entry)), ['name six'])
+  for (let at = 0; at < 2000; at++) mkdirSync(join(personal, 'many', `${at}`), { recursive: true })
+  const bounded = await entriesOf()
+  assert.deepEqual([bounded.includes('name notes'), bounded.includes('name six')], [true, false])
+
+  // The name of a skill of the repository that cannot be read could be any.
+  skill(join(repo, '.agents', 'skills', 'unsure'), named('notes # a comment'))
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'another skill')
+  const paths = await entriesOf()
+  assert.ok(paths.includes(`path ${join(personal, 'notes', 'SKILL.md')}`) && paths.every((entry) => entry.startsWith('path ')), paths.join('\n'))
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {

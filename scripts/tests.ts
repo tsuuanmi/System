@@ -32,7 +32,7 @@ export const ALSO: Record<string, string[]> = {
   'packages/website/tests/contract.test.ts': [HOST],
   'packages/schedule/bin/faults.ts': [HOST, 'packages/host/tests/fixtures/schedule-settings.ts', 'packages/runtime/tests/fixtures/fake-claude.mjs'],
   'packages/work/src/workflows.ts': ['packages/work/workflows/'],
-  'packages/work/src/shared.ts': ['.agents/shared/', '.agents/skills/'],
+  'packages/work/src/shared.ts': ['.agents/shared/AGENTS.md', '.agents/skills/test/SKILL.md', '.agents/skills/verify/SKILL.md'],
   'packages/host/tests/work.test.ts': ['packages/verification/bin/check-machine.ts'],
 }
 /** These read the whole repository. */
@@ -106,12 +106,12 @@ function next(file: string): string[] {
 }
 
 const steps = new Map<string, string[]>()
-/** Every file that `test` reaches. A document counts only where a file of the tests names it. */
+/** Every file that `test` reaches. A document counts only where a file of the tests or `ALSO` names it. */
 export function reached(test: string): Set<string> {
   if (EVERYTHING.includes(test)) return files
   const seen = new Set([test])
   for (const file of seen) {
-    if (!steps.has(file)) steps.set(file, next(file).filter((to) => files.has(to) && !to.endsWith('.test.ts') && (!to.endsWith('.md') || file.includes('/tests/'))))
+    if (!steps.has(file)) steps.set(file, next(file).filter((to) => files.has(to) && !to.endsWith('.test.ts') && (!to.endsWith('.md') || file.includes('/tests/') || ALSO[file]?.includes(to))))
     for (const to of steps.get(file)!) seen.add(to)
   }
   return seen

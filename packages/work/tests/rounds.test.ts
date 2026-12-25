@@ -132,6 +132,7 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     assert.match(repair!.continues!.say!, /^[^\n]*important finding[^\n]*$/)
     assert.ok(repair!.record!.reviews.includes('**Important 1: line 3 is wrong**') && repair!.record!.reviews.startsWith(`Review Attempt ${view.steps[2]!.attempts[0]!.id} by reader/`), repair!.record!.reviews)
     assert.ok(repair!.record!.works.includes('did implement'))
+    assert.deepEqual(['# Test first', '# Verification before a claim'].map(title => repair!.stepInstructions!.split(`${title}\n`).length - 1), [1, 1], 'a Worker without that session has the skills of the step it repeats')
     const [again] = requests(view.id, 'review-1')
     assert.ok(again!.instructions.includes(first) && again!.instructions.includes('Important 1: line 3 is wrong'), 'the next review is given the head read last and its findings')
     assert.ok(again!.evidence!.includes('did repair-1'))

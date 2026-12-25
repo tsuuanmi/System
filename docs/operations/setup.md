@@ -1169,7 +1169,7 @@ Not tried in a session: the `write` line.
 
 The skills are for a Coordinator. A Claude Code Worker is offered no personal skill, and a link
 in `~/.agents/skills` reaches your own Codex sessions but no Codex Worker: the Host
-[turns off each skill directly in that directory](../../packages/runtime/README.md#personal-skills-and-codex).
+[turns off each skill in that directory](../../packages/runtime/README.md#personal-skills-and-codex).
 Instead of a link you can name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
 home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
 tell the Coordinator to read

@@ -737,7 +737,7 @@ skill when it has `.agents/skills/<name>/SKILL.md` or `.claude/skills/<name>/SKI
 a repository has no such commit and is given all. A line before each part says that the instructions of the repository and the Task win over it, and,
 for skills, that a link in them to another file does not open. It is text and no path because the Host home is closed to a Worker
 and a path of the Host is none on [another machine](../runtime/README.md#an-attempt-on-another-machine). A Worker that goes on in its session for a repair inside the
-Work had the texts there and is not given them again. A program that takes a step, as for citations, reads none of it.
+Work is not given the texts again: it has those of the release that its session began with. A program that takes a step, as for citations, reads none of it.
 
 The Artifact `prompt` of an Attempt holds what it was given. The Work pins the names of the skills and not their text, so a change
 under `.agents` reaches the next Attempt after the update of the Host, also of a Work admitted before. A pinned name that the release lacks is passed over.

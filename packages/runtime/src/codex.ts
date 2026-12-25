@@ -203,39 +203,59 @@ const signInAct = ({ home }: Signed) => `run CODEX_HOME=${home} codex login --de
 
 /** How much of a SKILL.md is read for its name, in bytes. */
 const HEAD_BYTES = 4096
+/** How deep under a directory of skills a skill is looked for, and in how many directories: a link can lead to a whole disk. */
+const SKILL_DEPTH = 6
+const SKILL_DIRECTORIES = 2000
 
-/** The skills in a directory: the file of each and the name its head gives, by which the CLI knows it, else that of its directory. What cannot be read is none. */
-async function skillsIn(directory: string): Promise<{ name: string; file: string }[]> {
-  const found: { name: string; file: string }[] = []
-  try {
-    for await (const entry of await opendir(directory)) {
-      const file = join(directory, entry.name, 'SKILL.md')
-      // Not a pipe either, whose opening waits for a writer.
-      if (!(await stat(file).catch(() => undefined))?.isFile()) continue
+/** The name that the head of a SKILL.md gives in plain words on one line. Undefined for any other form, whose reading is the CLI's own: a comment, a block, a name on several lines or behind the part that was read. */
+function plainName(text: string): string | undefined {
+  const head = /^---[ \t]*\r?\n([^]*?)(?:^---|$(?![^]))/m.exec(text)?.[1] ?? ''
+  return /^name:[ \t]+(["']?)(\w+(?:[ .:/-]\w+)*)\1[ \t]*\r?\n(?![ \t])/m.exec(head)?.[2]
+}
+
+/** The skills under a directory, links followed and no directory read twice: the file of each and its `plainName`. What cannot be read is none. */
+async function skillsUnder(top: string): Promise<{ name: string | undefined; file: string }[]> {
+  const found: { name: string | undefined; file: string }[] = []
+  const seen = new Set<string>()
+  const left = [{ directory: top, depth: 0 }]
+  // The nearest first, so that the bound leaves out the deepest.
+  for (const { directory, depth } of left) {
+    if (seen.size === SKILL_DIRECTORIES) break
+    const real = await realpath(directory).catch(() => undefined)
+    if (real === undefined || seen.has(real)) continue
+    seen.add(real)
+    const file = join(directory, 'SKILL.md')
+    // Not a pipe either, whose opening waits for a writer.
+    if ((await stat(file).catch(() => undefined))?.isFile()) {
       const handle = await open(file).catch(() => undefined)
       const read = await handle?.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0).catch(() => undefined)
       await handle?.close()
-      const head = /^---\r?\n([^]*?)\r?\n---/.exec(read?.buffer.toString('utf8', 0, read.bytesRead) ?? '')?.[1] ?? ''
-      const [, quoted, plain] = /^name:[ \t]*(?:(["'].*["'])|(.*?))[ \t\r]*$/m.exec(head) ?? []
-      found.push({ name: (quoted?.slice(1, -1) ?? plain) || entry.name, file })
+      found.push({ name: plainName(read?.buffer.toString('utf8', 0, read.bytesRead) ?? ''), file })
     }
-  } catch {
-    // The directory is not there, or it cannot be read.
+    if (depth === SKILL_DEPTH) continue
+    try {
+      for await (const entry of await opendir(directory)) {
+        if (left.length >= 2 * SKILL_DIRECTORIES) break
+        if (entry.isDirectory() || entry.isSymbolicLink()) left.push({ directory: join(directory, entry.name), depth: depth + 1 })
+      }
+    } catch {
+      // It is no directory, or it cannot be read.
+    }
   }
   return found
 }
 
 /**
  * The option that turns off the personal skills of the operator, `~/.agents/skills`, which the CLI offers with any `CODEX_HOME`.
- * By its name a skill is off wherever it is, so one whose name a skill of the repository has too is turned off by its file: by the
- * path in the directory and, behind a link, also by the place that leads to.
+ * By its name a skill is off wherever it is. So one is turned off by its file, by the path under that directory and, behind a
+ * link, also by the place that leads to, where its name is not known for certain or a skill of the repository has it or may have it.
  */
 async function withoutPersonalSkills(worktree: string): Promise<string[]> {
-  const personal = await skillsIn(join(homedir(), '.agents', 'skills'))
+  const personal = await skillsUnder(join(homedir(), '.agents', 'skills'))
   if (personal.length === 0) return []
-  const kept = new Set((await skillsIn(join(worktree, '.agents', 'skills'))).map(({ name }) => name))
+  const own = new Set((await Promise.all(['.agents', '.codex'].map((home) => skillsUnder(join(worktree, home, 'skills'))))).flat().map(({ name }) => name))
   const off = await Promise.all(personal.map(async ({ name, file }) =>
-    kept.has(name) ? [...new Set([file, await realpath(file).catch(() => file)])].map((path) => `{path=${toml(path)},enabled=false}`) : [`{name=${toml(name)},enabled=false}`]))
+    name === undefined || own.has(name) || own.has(undefined) ? [...new Set([file, await realpath(file).catch(() => file)])].map((path) => `{path=${toml(path)},enabled=false}`) : [`{name=${toml(name)},enabled=false}`]))
   return ['-c', `skills.config=[${off.flat().join(',')}]`]
 }
 
