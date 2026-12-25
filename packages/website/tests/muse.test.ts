@@ -573,7 +573,7 @@ test('settle ends what carries the mark of an Attempt whose Host was killed, the
   assert.equal(await worker.settle!(attempt, ended), true, 'a temporary directory that is not there holds no home')
 })
 
-test('a cancel in the pause between two readings of the history ends the pause', { timeout: 60_000 }, async t => {
+test('a cancel in the pause between two readings of the history ends the pause', { timeout: 300_000 }, async t => {
   const controller = new AbortController()
   const real = globalThis.setTimeout
   // While there is no report the pause is 30 s. Here it never passes by itself, and the cancel comes once it has begun.

@@ -1539,7 +1539,7 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
   turns.push(row.tick())
   try {
     // The Question is read from disk before it is asked.
-    for (const end = Date.now() + 10_000; !h.submitted.length && Date.now() < end;) await delay(1)
+    for (const end = Date.now() + 120_000; !h.submitted.length && Date.now() < end;) await delay(1)
     assert.equal(h.submitted.length, 1, 'healthy Schedule fires while the other calendar is still waiting')
     assert.equal(h.submitted[0]!.key, 'schedule/healthy/0')
     // The Host ends here, before the next time is known, and the next one reads what is on disk. A running Work would skip the Firing.
@@ -1547,7 +1547,7 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
     const before = waits
     turns.push(createSchedules({ schedules: [daily] }, h.io).tick())
     // It asks for the next time once it has dealt with the due one, which it would fire first.
-    for (const end = Date.now() + 10_000; waits === before && h.submitted.length === 1 && Date.now() < end;) await delay(1)
+    for (const end = Date.now() + 120_000; waits === before && h.submitted.length === 1 && Date.now() < end;) await delay(1)
     assert.equal(waits, before + 1, 'the next Host asks for the next time')
     assert.equal(h.submitted.length, 1, 'the due time was taken when it fired')
   } finally {

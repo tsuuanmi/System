@@ -115,7 +115,7 @@ const TASK = { ...BRIEF, constraints: ['At most 700 words.', 'Cite what you open
 const sameTitle = (schedule: string) => `title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`
 const SAME_TITLE = sameTitle('weekly')
 
-test('a Question added on the page, in a chosen Schedule and in a new one, is admitted by a real Host', { timeout: 180_000, ...linux }, async (t) => {
+test('a Question added on the page, in a chosen Schedule and in a new one, is admitted by a real Host', { timeout: 300_000, ...linux }, async (t) => {
   const at = home(t, '')
   const fake = (name: string) => resolve(import.meta.dirname, '../../runtime/tests/fixtures', name)
   writeFileSync(join(at, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })

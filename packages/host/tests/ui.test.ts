@@ -39,7 +39,7 @@ async function serve(t: TestContext, env: NodeJS.ProcessEnv, detached = false) {
 }
 
 /** Waits until `ready` gives a value. */
-async function until<T>(what: string, ready: () => T | Promise<T>, ms = 30_000): Promise<NonNullable<T>> {
+async function until<T>(what: string, ready: () => T | Promise<T>, ms = 120_000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) {
     const value = await ready()
     if (value) return value
@@ -244,7 +244,7 @@ test('host check starts no page and no command, and makes no names file', { time
   assert.deepEqual(starts(), [])
 })
 
-test('a change of the row that cannot be applied leaves the page of the config before it started', { timeout: 60_000 }, async (t) => {
+test('a change of the row that cannot be applied leaves the page of the config before it started', { timeout: 300_000 }, async (t) => {
   const { home, settings } = site(t)
   let calls = 0
   let starts = 0

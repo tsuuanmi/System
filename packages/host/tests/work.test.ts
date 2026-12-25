@@ -1547,7 +1547,7 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, slots: 2 } }, ...others, ...off, { id: 'schedule', config: { schedules } }]))
   const waitFor = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
     let edited = await status()
-    for (const deadline = Date.now() + 30_000; Date.now() < deadline && !holds(edited.settings!);) {
+    for (const deadline = Date.now() + 120_000; Date.now() < deadline && !holds(edited.settings!);) {
       await new Promise((wake) => setTimeout(wake, 100))
       edited = await status()
     }

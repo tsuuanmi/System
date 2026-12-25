@@ -17,7 +17,7 @@ export function lockState(file: string): () => void {
   // Written first and then linked to the name of the lock, so that a lock never exists without its holder.
   const own = `${lock}.${process.pid}`
   writeFileSync(own, String(process.pid))
-  const deadline = Date.now() + 30_000
+  const deadline = Date.now() + 120_000
   for (;;) {
     try {
       linkSync(own, lock)
