@@ -16,7 +16,7 @@ import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, LEFT_TO_CHECK, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -250,7 +250,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Do not run the whole Check, `pnpm check`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict\./)
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /System captures the working tree as one commit\.\nA repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end\. A submodule of the base is none of these\.\n/)
-  assert.match(prompt, /unmet.*blocked/)
+  assert.match(prompt, LEFT_TO_CHECK)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
   const schemaOf = async (criteria: string[]) => {
@@ -1112,6 +1112,9 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
     assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
   }
+  const left = [{ id: 'finish-edit', status: 'check', evidence: 'ran the test alone' }]
+  const toCheck = await run({ mode: 'edit', criteria: left })
+  assert.deepEqual([toCheck.status, toCheck.report?.criteria], ['succeeded', left], 'what is left to the Check does not end the step')
   // A CLI that did not end normally, and did not say it could not work, keeps nothing, whatever it printed.
   const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])

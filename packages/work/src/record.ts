@@ -3,7 +3,7 @@
  * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
  * decision of the next move.
  */
-import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, workerReport, type GitTree, type WorkView } from '@system/api'
+import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, criterionReport, workerReport, type GitTree, type WorkerReport, type WorkView } from '@system/api'
 import { z } from 'zod'
 import { exitStatus } from './processes.ts'
 import { taskDeclaration } from './task.ts'
@@ -108,6 +108,22 @@ const admitted = z
     return present === 0 || present === 3
   }, 'repository, base and check must be present together or absent together')
 
+/**
+ * A report as the store holds it. A release that does not know the status `check` refuses the whole record for it, and
+ * passes over a field it does not know: so such a criterion is stored as `blocked`, which that release never takes for met,
+ * with `answeredBy`.
+ */
+const storedCriterion = criterionReport.extend({ status: criterionReport.shape.status.exclude(['check']), answeredBy: z.literal('check').optional() })
+const storedReportSchema = workerReport.extend({ criteria: z.array(storedCriterion) })
+type StoredReport = z.infer<typeof storedReportSchema>
+
+/** The form in which the store holds a report. */
+export const storedReport = (report: WorkerReport): StoredReport =>
+  ({ ...report, criteria: report.criteria.map(({ status, ...one }) => status === 'check' ? { ...one, status: 'blocked', answeredBy: 'check' } : { ...one, status }) })
+/** The report that a stored one stands for. */
+const reportOf = (stored: StoredReport): WorkerReport =>
+  ({ ...stored, criteria: stored.criteria.map(({ answeredBy, ...one }) => answeredBy === undefined ? one : { ...one, status: answeredBy }) })
+
 export const laterEvent = z.discriminatedUnion('type', [
   publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional() }).strict(),
   z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
@@ -123,7 +139,7 @@ export const laterEvent = z.discriminatedUnion('type', [
       reason: z.string().optional(),
       unavailable: unavailable.optional(),
       summary: z.string().optional(),
-      report: workerReport.optional(),
+      report: storedReportSchema.optional(),
       log: id.optional(),
       prompt: id.optional(),
       usage: usage.optional(),
@@ -264,8 +280,8 @@ export function fold(stored: WorkRecord): WorkState {
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
         if (event.status !== 'succeeded' && event.change !== undefined && event.change.commit !== first.base?.commit) attempt.change = event.change
-        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, ...told } = event
-        Object.assign(attempt, told)
+        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, report, ...told } = event
+        Object.assign(attempt, told, report === undefined ? {} : { report: reportOf(report) })
         step.state = attempt.status === 'succeeded' ? 'succeeded' : open || (attempt.status === 'cancelled' && opensAfterStop(step)) ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         if (step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output

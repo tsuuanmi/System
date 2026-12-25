@@ -2,7 +2,7 @@
 id: ADR-0010
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "The Task is the unit of work: a structured request the Host checks. A Work that changed a repository has one pull request: its record, the place it is reviewed and what is merged."
 related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
 ---
@@ -52,12 +52,18 @@ approved workspace. The Host records the version of the schema itself.
 - **The Host refuses a Task that does not fit**, when it is submitted, and names the
   path of what is missing or wrong, such as `acceptance[1].id`. It checks that required
   fields are present and not empty and that the IDs are unique, and judges nothing else.
-- **A Worker reports every acceptance criterion**: its `id`, one of `met`, `unmet` and
-  `blocked`, and its evidence, which is never empty and for `met` names something a
+- **A Worker reports every acceptance criterion**: its `id`, one of `met`, `unmet`,
+  `blocked` and `check`, and its evidence, which is never empty and for `met` names something a
   reader can open: a test, a file and line, a command with its output. The step is done
-  only when every criterion is `met`; otherwise it is blocked and the Work names the IDs.
+  only when every criterion is `met` or `check`; otherwise it is blocked and the Work names
+  the IDs that are `unmet` or `blocked`.
   A report is the Worker's statement, not a Verdict: whether it is true is for the Check
   and for review.
+- **`check` leaves a criterion to the Check.** It means that the change is complete for it as
+  far as the Worker could see, and that only what the Check runs is left: the criterion asks that the
+  Check passes, or names a test that fails without the change too, or only because of the Worker's sandbox. The Check's Verdict
+  answers it, never the Worker, and it is shown as that and never as met. It is not for a test that the
+  Worker could have run and did not. Without it, an honest Worker ended a Work whose change was whole.
 
 ### The pull request
 
@@ -166,6 +172,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-25: a Worker can leave a criterion to the Check, so that a finished change is not lost
+  over what only the Host runs.
 - 2026-12-25: a pull request has one short comment on its reviews and repairs, kept up to date,
   so that its reader sees the state of the newest head at once.
 - 2026-12-24: a command of `ui` merges what the operator approved, at exactly the head they
