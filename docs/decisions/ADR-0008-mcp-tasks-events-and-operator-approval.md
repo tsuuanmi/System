@@ -27,4 +27,4 @@ Use the official MCP SDK and supported protocol and transport for target clients
 
 ## Consequences
 
-Verify schema parity and a real-client reconnect with durable Work IDs. Before a part that is not built is added, test it against unprivileged, stale, replayed and altered requests and `cancel`.
+Verify schema parity and a real-client reconnect with durable Work IDs. Before a part that is not built is added, test it against unprivileged, stale, replayed and altered requests and `cancel`. Measure optional Tasks, subscriptions and elicitation for each client version and session kind: a declared capability does not prove a usable prompt. Record a surface that is unavailable or untested as such, not as equivalent.
