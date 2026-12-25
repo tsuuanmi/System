@@ -211,13 +211,14 @@ async function sameWork(run: Run, head: string, dev: string): Promise<string[]> 
 
 /**
  * The lines outside tests and documents that came after an earlier commit of the pull request: what the head has beside
- * git's own merge of that commit and the `dev` the head holds. A conflict solved by hand counts. `undefined` for a commit
- * that is not at hand, as one that was pushed over.
+ * git's own merge of that commit and the `dev` the head holds. A conflict solved by hand counts. `Infinity` when one of
+ * the files is binary on either side, so that git counts no lines. `undefined` for a commit that is not at hand, as one
+ * that was pushed over.
  */
 async function sinceOf(run: Run, earlier: string, head: string, dev: string): Promise<number | undefined> {
   if ((await yes(run('cat-file', '-e', earlier))) === undefined) return undefined
   const { tree } = await mergeOf(run, earlier, (await run('merge-base', dev, head)).trim())
-  return size(await changedFiles(run, tree, head))
+  return size((await changedFiles(run, tree, head)).map(change => ({ ...change, added: change.added ?? Infinity })))
 }
 
 interface Answer { head: string; met: string[]; missing: string[]; ask: string[] }
@@ -282,13 +283,16 @@ async function judge(number: number): Promise<Answer> {
   // The Host gives this head to no login that wrote it. One that read an earlier head can have written a part since.
   const earlier = large && here.length < 2 ? reviews.filter(review => review.evidence && !read.includes(review)) : []
   const fits = earlier.filter(review => (since.get(review.head) ?? Infinity) <= LARGE)
-  // Without two Accounts to count, who wrote the change decides nothing.
-  const writers = accountsOf([...said, ...fits]).length >= 2 ? await writersOf(messages) : []
-  const counted = [...said, ...fits.filter(({ account }) => account && !writers.includes(account))]
+  // Who wrote the change decides only whether an earlier review is the second one.
+  const writers = fits.length && accountsOf([...said, ...fits]).length >= 2 ? await writersOf(messages) : []
+  const wrote = fits.filter(({ account }) => account && writers.includes(account))
+  const counted = [...said, ...fits.filter(review => !wrote.includes(review))]
   const whole = accountsOf(counted)
-  const grown = earlier.filter(review => !fits.includes(review)).map(({ work, head: other }) => {
-    const more = since.get(other)
-    return more === undefined ? `the head that the review Work ${work} read is not at hand` : `${more} lines came after the head that the review Work ${work} read`
+  const uncounted = earlier.filter(review => !counted.includes(review)).map(review => {
+    if (wrote.includes(review)) return `${review.account} of the review Work ${review.work} may have written a part of the change`
+    const more = since.get(review.head)
+    const read = `the head that the review Work ${review.work} read`
+    return more === undefined ? `${read} is not at hand` : `${more === Infinity ? 'a binary file' : `${more} lines`} came after ${read}`
   })
   const enough = said.length > 0 && (!large || whole.length >= 2) && (!twice.length || here.length >= 2)
   for (const { work, version, evidence } of read) {
@@ -300,7 +304,7 @@ async function judge(number: number): Promise<Answer> {
       if (kinds.length) ask.push(`the review Work ${work} names what the operator is asked about: ${kinds.join(', ')}`)
     }
   }
-  if (large && whole.length < 2) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${whole.join(', ') || 'none'}${grown.length ? `; not counted: ${grown.join(', ')}` : ''}`)
+  if (large && whole.length < 2) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${whole.join(', ') || 'none'}${uncounted.length ? `; not counted: ${uncounted.join(', ')}` : ''}`)
   if (twice.length && here.length < 2) missing.push(`reviews of this head by two Accounts are needed, and there is ${here.join(', ') || 'none'}: ${twice.join('; ')}`)
   if (spared) met.push(`no review is needed: ${lines} lines outside tests and documents are at most ${SMALL}, and the change touches nothing the gate lists. The Coordinator's own reading must cover the rest: a loosened test, and a login, a permission or a rule in a file that is not listed`)
   if (enough) met.push(`read with its fixed line by ${counted.map(review => `the review Work ${review.work}${read.includes(review) ? '' : ' (an earlier head)'}`).join(' and ')}; ${lines} lines outside tests and documents`)

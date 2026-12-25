@@ -729,8 +729,8 @@ describe('the command', () => {
 
   test('an earlier review of a large change counts only while at most 200 lines came after the head it read', { timeout: LIMIT }, async t => {
     const here = await site(t, { reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }] })
-    const after = (count: number) => {
-      const head = here.commit([here.head], { 'packages/api/src/b.ts': lines(count), 'docs/long.md': lines(500) })
+    const after = (count: number, earlier = here.head) => {
+      const head = here.commit([earlier], { 'packages/api/src/b.ts': lines(count), 'docs/long.md': lines(500) })
       git(here.remote, ['update-ref', `refs/heads/at-${count}`, head])
       here.review({ worker: 'codex/3', head })
       return here.apart({ pull: { ...here.github.pull, head: { sha: head } } })
@@ -739,6 +739,12 @@ describe('the command', () => {
     here.review({ worker: 'codex/4', head: 'a'.repeat(40) })
     await answers(most, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000003 and .*w-0000000000000001 \(an earlier head\) and .*w-0000000000000002 \(an earlier head\); 202 lines/)
     await answers(more, 'not-yet', /missing: 203 lines .*two Accounts .* there is codex\/3; .*201 lines came after the head that .*w-0000000000000001 read, 201 lines came after the head that .*w-0000000000000002 read, .*w-0000000000000005 read is not at hand$/)
+
+    // Git gives no counts for a file that held a NUL byte in the earlier head.
+    const binary = here.commit([here.head], { 'packages/api/src/b.ts': 'export const b = 1\0\n' })
+    here.review({ worker: 'codex/1', head: binary })
+    here.review({ worker: 'codex/2', head: binary })
+    await answers(after(500, binary), 'not-yet', /missing: 502 lines .*two Accounts .* there is codex\/3; .*a binary file came after the head that .*w-0000000000000006 read, a binary file came after the head that .*w-0000000000000007 read$/)
   })
 
   test('a large change that two Accounts read at an earlier head needs one clean review of the present one, and an Account that wrote a part of it is none of the two', { timeout: LIMIT }, async t => {
@@ -765,11 +771,20 @@ describe('the command', () => {
     // The Host gives no change of an Attempt that left nothing nor of one whose record names none, so each counts as a writer.
     for (const [last, first] of [['codex/2'], ['claude-code/1', 'codex/2']] as const) {
       written(last, first)
-      await answers(here, 'not-yet', /missing: 202 lines .*two Accounts .* there is codex\/1$/)
+      await answers(here, 'not-yet', /missing: 202 lines .*two Accounts .* there is codex\/1; not counted: codex\/2 of the review Work w-0000000000000002 may have written a part of the change$/)
     }
     here.works.delete(repair)
     here.works.delete('w-0000000000000002')
     await answers(here, 'not-yet', /missing: 202 lines .*two Accounts .* there is codex\/1$/)
+    // With two reviews of this head nobody asks for the Work that wrote it, which this Host does not hold.
+    here.review({ worker: 'codex/2', head })
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read /)
+
+    // More than 200 lines that a merge of dev was solved with.
+    const solved = here.commit([earlier, dev], { 'packages/api/src/a.ts': lines(200, 'solved'), 'packages/web/src/big.ts': lines(300) })
+    git(here.remote, ['update-ref', 'refs/heads/solved', solved])
+    here.review({ worker: 'codex/3', head: solved })
+    await answers(here.apart({ pull: { ...here.github.pull, head: { sha: solved } } }), 'not-yet', /missing: 201 lines .*two Accounts .* there is codex\/3; not counted: 4\d\d lines came after the head that .*w-0000000000000001 read/)
   })
 
   test('a review still counts over merges of dev that are git\'s own, and over no other commit', { timeout: LIMIT }, async t => {

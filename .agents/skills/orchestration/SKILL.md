@@ -98,8 +98,10 @@ A Worker's report and a passing Check are not acceptance.
    part is lost as a reviewer.
 5. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for.
    Only when as many Accounts as it asks for have each read an earlier head whole, and
-   at most 200 lines came after it, counted as there, their `context` names the last head
-   that all of them covered and the earlier findings, so that they [read the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
+   at most 200 lines outside tests and documents came after it, without the merges of
+   `dev` that git makes alone, their `context` names the last head that all of them
+   covered and the earlier findings, so that they
+   [read the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
    A review that is still missing gets no such head and reads the whole change.
 
 Do not run the whole Check: the Host ran it on the candidate, and CI runs it on the
@@ -139,10 +141,11 @@ the operator afterwards, with the link. The conditions are:
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
   Work carried by an Account that wrote none of the change. Lines below are those added
   or deleted outside tests and documents:
-  - More than 200 lines need a whole reading by two such Accounts. When both have read
-    the change whole at an earlier head, and at most 200 lines came after that head,
-    without the merges of `dev` that git makes alone, one review of the exact head is
-    enough, by either of them or another such Account. Otherwise two read it whole again.
+  - More than 200 lines need two whole readings in all, by two such Accounts, and one of
+    the reviews reads the exact head. A whole reading of an earlier head counts while at
+    most 200 lines came after that head, without the merges of `dev` that git makes alone.
+    When two count, the review of the exact head is by either of them or another such
+    Account, and may read only the repair.
   - A change of permissions, the sandbox of a Worker included, or of code that runs or
     contains the Check needs clean reviews of the exact head by two such Accounts,
     whatever its size.

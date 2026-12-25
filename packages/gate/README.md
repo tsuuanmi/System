@@ -88,11 +88,13 @@ a time.
     the fixed line, at this head or an earlier one. A review of an earlier head counts while at
     most 200 such lines came after it: those that the head has beside git's own merge of the
     earlier head and the `dev` it holds, so a conflict solved by hand counts and a merge that git
-    makes alone does not. An earlier head that is not at hand, as one pushed over, is not counted. An Account that may
+    makes alone does not. A file that is binary on either side counts as more than 200. A review
+    of a head that is not at hand, as one pushed over, does not count. An Account that may
     have written a part of the change is not counted for an earlier head: the trailer `Attempt:`
     of each commit names a Work, and the Account of every Attempt of that Work is a writer. The
     `work.show` it asks does not tell an Attempt that left nothing from one whose record names no
-    change, which [is a writer](../work/README.md#review).
+    change, which [is a writer](../work/README.md#review). The `missing:` line says why an
+    earlier review is not counted.
   - When the change touches permissions or code that runs or contains the Check
     ([the list](#listed-files-and-parts), or the kind `permissions` or `check` in the line of a
     review of the head), Workers of two Accounts have reviewed the head, whatever the size. The
