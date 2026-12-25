@@ -48,7 +48,9 @@ when the process dies, however it dies; a child of that process does not keep it
 ## Rows
 
 A row is in the Profile because a System package uses it. A row nothing uses is
-removed, and a new one arrives with the package that needs it.
+removed, except one that is off by decision, which stays disabled
+([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)); a new one arrives with the
+package that needs it.
 
 | Row | Plugin | Used for |
 | --- | --- | --- |
