@@ -2,7 +2,7 @@
 id: ADR-0006
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "Keep every kind of Worker (CLI, website, API) behind one contract, with System choosing the Account."
 related: [architecture/component-boundaries, operations/execution-and-portability, RES-0013, RES-0018]
 ---
@@ -17,7 +17,7 @@ Runtimes differ in capabilities, availability and capacity. A single registry ca
 
 Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets and policy grants scope. Sign-in and recheck are explicit optional operations. A Coordinator reports unsupported or unavailable rather than reaching into a runtime's private state.
 
-Use only authorized Accounts. Coding Workers use supported CLIs. Do not expose full operator or agent homes to an Attempt; record Runtime and Account references without storing secrets in results. Keep Runtime configuration versioned.
+Use only authorized Accounts. Coding Workers use supported CLIs. Do not expose full operator or agent homes to an Attempt; record Runtime and Account references without storing secrets in results. Keep Runtime configuration versioned. Not built: the Host records no version of its settings, and the record of an Attempt names none; the operator can [keep the Host home under version control](../operations/setup.md#keep-the-host-home-under-version-control).
 
 ### Website Workers
 
@@ -57,7 +57,7 @@ System chooses the Provider, model, tier and Account of every step, as Work's ro
 
 ### Failure classes and shadow checks
 
-Record provider unavailability separately from adapter drift or process failure. Retry only confirmed-safe transient failures within policy. A step whose send has an unknown outcome is given out again only as [Website Workers](#website-workers) says, in the open and recorded. Never move to another Account unseen, or work around a limit, a lock or an automation restriction. Compare any new supported read path against the same authorized results in shadow: completeness, match rate and terminal evidence, not speed alone. Treat an unexplained mismatch as a failure.
+Record provider unavailability separately from adapter drift or process failure. Retry only confirmed-safe transient failures within policy. A step whose send has an unknown outcome is given out again only as [Website Workers](#website-workers) says, in the open and recorded. Never move to another Account unseen, or work around a limit, a lock or an automation restriction. Compare any new supported read path against the same authorized results in shadow: completeness, match rate and terminal evidence, not speed alone. Treat an unexplained mismatch as a failure. Not built: this comparison; no code or test makes it.
 
 Outside the website Worker decision above, do not use private provider protocols or extract credentials or responses through unsupported interfaces.
 
@@ -74,3 +74,4 @@ Verify provider-neutral mechanics with fixtures and real provider behavior separ
 - 2026-12-22: no Gateway: the operator dropped OmniRoute, which showed no practical gain, and DeepSeek is reached through its own row.
 - 2026-12-24: a website step whose turn gave no answer may be given out again, because it only writes a text; and the WAF challenge of DeepSeek is a plain failure, not an unavailable Worker.
 - 2026-12-24: the operator accepted this record.
+- 2026-12-25: versions of the Runtime configuration and the shadow comparison of a new read path are marked not built, because neither exists in the code.

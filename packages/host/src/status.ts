@@ -162,11 +162,14 @@ function signedOutSince({ works, accounts }: Facts): Map<string, string> {
 
 function accountsOf(sources: Sources, facts: Facts, now: number): Status['accounts']['items'] {
   const since = signedOutSince(facts)
-  const attention = (one: Status['accounts']['items'][number]) => (one.state === 'signed-out' || one.signedOutSince !== undefined ? 0 : one.state === 'over' || one.state === 'resting' ? 1 : 2)
+  const unread = new Map(facts.accounts.flatMap(({ ref, noReadingSince }) => (noReadingSince === undefined ? [] : [[ref, noReadingSince] as const])))
+  const attention = (one: Status['accounts']['items'][number]) => (one.state === 'signed-out' || one.signedOutSince !== undefined ? 0 : one.state === 'over' || one.state === 'resting' || one.noReadingSince !== undefined ? 1 : 2)
   return sources.work.workers()
     .filter(({ ref }) => facts.accounts.some((account) => account.ref === ref))
     .map(({ ref, state, until, quota }) => ({
       account: ref, state, ...(until === undefined ? {} : { until }), ...(since.has(ref) ? { signedOutSince: since.get(ref)! } : {}),
+      // While an earlier reading still counts, a question without an answer hides nothing.
+      ...(state === 'blind' && unread.has(ref) ? { noReadingSince: unread.get(ref)! } : {}),
       used: Object.fromEntries(countingWindows(quota, now).map(({ name, percentUsed }) => [name, percentUsed])),
     }))
     .sort((a, b) => attention(a) - attention(b))

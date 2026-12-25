@@ -59,6 +59,9 @@ the others `note` reads are texts of the same Work with their own result blocks.
 - `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
   its address in one line. `attest` ends with it: there an absent quotation is the answer, and ends the Work.
   Aborting either Worker cancels its Attempt and stops fetches.
+  After the Host was killed during a citation step, the next one records that Attempt [lost](#settlement-after-a-restart).
+  Each of the three capabilities has this one Worker, which is not asked again for a step it was stopped in, so the step then fails:
+  an `attest` Work ends failed, and a `research` one too, unless the step is of a lane its pool [can go on without](../work/README.md#workflows).
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
   text to complete, the others carry a citation result block. The result quotes only passages those
   blocks list as found. In the first text, a quotation line that
@@ -136,9 +139,9 @@ bounding fetch and parsing cost; larger pages are refused rather than increasing
 
 A PDF (`application/pdf`) is turned into text by `pdftotext` of Poppler, when the Host finds it on its `PATH`. A PDF of the
 web is untrusted input, so the program runs under bubblewrap: it has the PDF on its standard input, the system directories
-read-only, nothing to write to, no home, no network and no variable of the Host, 1 GiB of address space for each process,
+read-only, nothing to write to, no home, no network and no variable of the Host, only the mark of its Attempt, 1 GiB of address space for each process,
 20 seconds of its own and an output of at most 8 MiB. bubblewrap can outlive a stop that comes while it starts; the 20 seconds
-are counted inside, so they end that too. Without the program, or when it or bubblewrap cannot start, the PDF is not opened,
+are counted inside, so they end that too, and after a kill of the Host [the next one](#settlement-after-a-restart) does so at its start. Without the program, or when it or bubblewrap cannot start, the PDF is not opened,
 with reason `no PDF reader`; one that gives no text,
 fails or passes a limit has reason `unreadable PDF`, a scan or one with a password included. The text can lack words that
 the page shows, in a table or a formula for example, so it can prove a passage found, never absent: a quotation with a
@@ -729,7 +732,7 @@ their own, and `python3` for a socket whose name is not UTF-8. They connect to `
 On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4, git 2.55, Node 24.22.3:
 
 - The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, backstop, output
-  tail, abort and cleanup, a settlement that is not done, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
+  tail, abort and cleanup, a settlement that is not done, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts, Worker registration and a step that ran when the Host was killed.
   Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
   end of a command's processes.
 - This repository's own Check under the containment, through `checkRunner`, with the config
@@ -746,7 +749,8 @@ The macOS script was run on Linux with `dash` and `bash --posix` 5.0 as the shel
 ## Settlement after a restart
 
 Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
-its children. Quota reads carry no Attempt mark. The ports implement
+its children. Of a citation step that is only the program that reads a PDF: the fetches and the thread for a long page are
+part of the Host's process and end with it, and the step leaves no file. Quota reads carry no Attempt mark. The ports implement
 `settle(attempt, repository?)` using the shared helper in `work/src/processes.ts`: scan this
 user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
 one-second grace, and confirm only when a fresh scan finds none. However long a

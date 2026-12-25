@@ -14,6 +14,8 @@ import { connect } from '../../mcp/tests/support/client.ts'
 
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'system.ts')
 const SHA = 'a'.repeat(40)
+/** Options of Node that make the 30 s a client waits for an answer 5 s in one process, so that a late answer is soon late. The message still names 30 s. */
+const HURRIED = ['--import', 'data:text/javascript,const set = setTimeout; globalThis.setTimeout = (act, ms, ...more) => set(act, ms === 30000 ? 5000 : ms, ...more)']
 
 let late = 0
 const handlers = {
@@ -39,9 +41,9 @@ async function temporaryHome(t: TestContext): Promise<string> {
   return home
 }
 
-function system(home: string, args: string[], stdin = ''): Promise<{ status: number | null; stdout: string; stderr: string }> {
+function system(home: string, args: string[], stdin = '', node: string[] = []): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
+    const child = spawn(process.execPath, [...node, ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk) => (stdout += chunk))
@@ -72,9 +74,9 @@ test('the same call gives the same answer through both routes, and a failed one 
     assert.equal(`${mcp.content[0].text}\n`, cli.stdout, tool)
   }
 
-  const failsAlike = async (code: string, tool: string, args: object, argv: string[], at = client, from = home, stdin = '') => {
+  const failsAlike = async (code: string, tool: string, args: object, argv: string[], at = client, from = home, stdin = '', node: string[] = []) => {
     // Longer than two answers that are late, so that a call sent again is counted below.
-    const [mcp, cli] = await Promise.all([at.call(tool, args, 120_000), system(from, argv, stdin)])
+    const [mcp, cli] = await Promise.all([at.call(tool, args, 120_000), system(from, argv, stdin, node)])
     assert.equal(mcp.isError, true, `${tool}: ${JSON.stringify(mcp)}`)
     // The command line says `not connected` in words and exits 3; every other code starts its one line.
     const [status, start] = code === 'not_connected' ? [3, 'not connected: '] : [1, `${code}: `]
@@ -93,7 +95,7 @@ test('the same call gives the same answer through both routes, and a failed one 
     failsAlike('invalid_params', 'artifact_read', {}, ['artifact', 'read']),
     failsAlike('invalid_params', 'work_list', { limit: 0 }, ['work', 'list', '--limit', '0']),
     failsAlike('internal', 'worker_list', {}, ['worker', 'list']),
-    failsAlike('not_answering', 'work_submit', { task: { title: 'hang' } }, ['work', 'submit', '--task', '-'], client, home, 'title: hang\n'),
+    connect(t, home, [], HURRIED).then((hurried) => failsAlike('not_answering', 'work_submit', { task: { title: 'hang' } }, ['work', 'submit', '--task', '-'], hurried, home, 'title: hang\n', HURRIED)),
     connect(t, nowhere).then((alone) => failsAlike('not_connected', 'work_show', { work: 'w-0' }, ['work', 'show', '--work', 'w-0'], alone, nowhere)),
   ])
   assert.equal(late, 2, 'each route sends a work.submit once, also when its answer is late')

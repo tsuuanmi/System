@@ -1,6 +1,6 @@
 /** The Workflow's Task declaration, admission validation and Worker presentation. */
 import { z } from 'zod'
-import { criterionReport, type CriterionReport } from '@system/api'
+import type { CriterionReport } from '@system/api'
 
 export const taskDeclaration = z.record(z.string().min(1), z.object({ kind: z.enum(['line', 'text', 'list', 'criteria']), required: z.boolean().optional() }).strict())
 export type TaskDeclaration = z.infer<typeof taskDeclaration>
@@ -9,7 +9,7 @@ export type Task = Record<string, string | string[] | Criterion[]>
 const map = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** All errors at once, with paths a Coordinator can correct without another request. */
-export function taskErrors(value: unknown, declaration: TaskDeclaration): string[] {
+export function taskErrors(value: Record<string, unknown>, declaration: TaskDeclaration): string[] {
   const errors: string[] = []
   const wrong = (path: string, why: string) => { errors.push(`${path}: ${why}`) }
   const text = (value: unknown, path: string, line = false) => {
@@ -17,7 +17,6 @@ export function taskErrors(value: unknown, declaration: TaskDeclaration): string
     else if (!value.trim()) wrong(path, 'empty')
     else if (line && /[\r\n]/.test(value)) wrong(path, 'not one line')
   }
-  if (!map(value)) return ['task: not an object']
   for (const key of Object.keys(value)) if (!Object.hasOwn(declaration, key)) wrong(key, 'not a field of this Workflow')
   for (const [key, field] of Object.entries(declaration)) {
     const member = value[key]
@@ -71,14 +70,12 @@ export function taskInstructions(task: Task, declaration: TaskDeclaration): stri
 }
 
 /** Structural matching only: the Host does not judge evidence or requirements. */
-export function reportErrors(report: unknown, criteria: readonly Criterion[]): string[] {
+export function reportErrors(report: readonly CriterionReport[] | undefined, criteria: readonly Criterion[]): string[] {
   const errors: string[] = []
   const expected = new Set(criteria.map(c => c.id))
   const seen = new Set<string>()
-  if (!Array.isArray(report)) errors.push(`criteria: missing report for ${[...expected].join(', ')}`)
-  else for (const entry of report) {
-    const id = map(entry) && typeof entry.id === 'string' ? entry.id : '(missing ID)'
-    if (!criterionReport.safeParse(entry).success) errors.push(`${id}: invalid report or empty evidence`)
+  if (!report) errors.push(`criteria: missing report for ${[...expected].join(', ')}`)
+  else for (const { id } of report) {
     if (!expected.has(id)) errors.push(`${id}: unknown ID`)
     if (seen.has(id)) errors.push(`${id}: repeated ID`)
     seen.add(id)

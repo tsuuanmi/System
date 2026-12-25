@@ -77,7 +77,7 @@ function site(t: { after(fn: () => void): unknown }, change: (state: State) => v
   }
   change(state)
   writeFileSync(file, JSON.stringify(state))
-  const lines = (name: string) => (existsSync(name) ? readFileSync(name, 'utf8').trim().split('\n') : [])
+  const lines = (name: string) => (existsSync(name) ? readFileSync(name, 'utf8').split('\n').slice(0, -1) : [])
   t.after(() => {
     for (const pid of lines(`${file}.pids`)) try { process.kill(Number(pid), 'SIGKILL') } catch {}
     rmSync(dir, { recursive: true, force: true })

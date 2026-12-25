@@ -38,7 +38,7 @@ function standIn(t: TestContext) {
   const file = join(dir, 'says.json')
   const says = (parts: object) => writeFileSync(file, JSON.stringify(parts))
   says({ read: readAnswer('merge'), merge: MERGED })
-  const lines = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [])
+  const lines = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').slice(0, -1) : [])
   return {
     dir,
     says,

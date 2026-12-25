@@ -14,7 +14,7 @@ import type { Criterion, Task } from './task.ts'
 
 const run = promisify(execFile)
 const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
-const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), mergedAt: z.string().nullable().optional(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string() })).optional() })
+const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string() })).optional() })
 type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -61,6 +61,26 @@ export async function fetchBranch(repository: string, remote: string, branch: st
 
 export async function repairHead(repository: string, remote: string, branch: string): Promise<GitTree> {
   return snapshot(repository, await fetchBranch(repository, remote, branch))
+}
+
+const notReplaced = (pr: Pick<PullRequest, 'url' | 'state'>) => `pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`
+const branchMoved = 'the pull request branch moved; a new repair is needed'
+/** What the look before a repair starts may take: the lane waits for it. */
+const LOOK_MS = 10_000
+
+/**
+ * Why the commit of a repair could not be published any more, for the reason `publishCandidate` would give: its pull
+ * request is not open, or its branch is no longer at the head the repair starts from. The git host and the remote are asked
+ * once each, at the same time, and one that does not answer says nothing. Undefined when neither gives a reason.
+ */
+export async function repairOutdated(repository: string, remote: string, { branch, number, repository: target }: { branch: string; number: number; repository: string }, head: string): Promise<string | undefined> {
+  const [pr, tip] = await Promise.all([
+    ghRun(['pr', 'view', String(number), '--repo', target, '--json', 'url,state'], undefined, LOOK_MS).then(answer => prSchema.pick({ url: true, state: true }).parse(JSON.parse(answer))).catch(() => undefined),
+    remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${branch}`], { timeoutMs: LOOK_MS }).then(answer => answer.split('\t')[0]).catch(() => undefined),
+  ])
+  if (pr && pr.state !== 'OPEN') return notReplaced(pr)
+  // A branch that is gone has no line. The pull request says what became of it.
+  return tip && tip !== head ? branchMoved : undefined
 }
 
 /** The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is branched or pinned. */
@@ -236,8 +256,7 @@ async function chosen(repository: string, usual: string, safe: () => string): Pr
 }
 
 /** A round's comment refers to no issue, pull request or discussion and notifies nobody: the usual text if its rendering does neither, else each address it links written in a code span, else the text as written. */
-async function roundPosting(repository: string, line: string, body: string, why: string): Promise<string> {
-  const usual = `${line}\n\n${inertMentions(body)}\n`
+async function roundPosting(repository: string, line: string, body: string, usual: string, safe: string): Promise<string> {
   const first = await rendering(repository, usual)
   if (!first.mention && !first.addresses.length) return usual
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -247,7 +266,7 @@ async function roundPosting(repository: string, line: string, body: string, why:
     const second = await rendering(repository, coded)
     if (!second.mention && !second.addresses.length) return coded
   }
-  return `${line}\n\n${why}\n\n${fenced(body)}\n`
+  return safe
 }
 
 /** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
@@ -268,7 +287,7 @@ export async function postReview(repository: string, number: number, line: strin
     const safe = `${line}\n\n${round ? roundShownAsWritten : shownAsWritten}\n\n${fenced(body)}\n`
     guard(usual, round ? 'the research result' : 'the review')
     guard(safe, round ? 'the research result' : 'the review')
-    const posting = round ? await roundPosting(repository, line, body, roundShownAsWritten) : await chosen(repository, usual, () => safe)
+    const posting = round ? await roundPosting(repository, line, body, usual, safe) : await chosen(repository, usual, () => safe)
     await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
     pr = await readPullRequest(repository, number, true)
     const posted = found(pr)
@@ -298,7 +317,7 @@ export async function findPullRequest(repository: string, branch: string, base: 
 }
 
 export async function readPullRequest(repository: string, number: number, comments = false): Promise<PullRequest> {
-  return prSchema.parse(JSON.parse(await gh(['view', String(number), '--repo', repository, '--json', `${fields},mergedAt,closed${comments ? ",comments" : ""}`])))
+  return prSchema.parse(JSON.parse(await gh(['view', String(number), '--repo', repository, '--json', `${fields}${comments ? ",comments" : ""}`])))
 }
 
 /** A check run has `status` and `conclusion`; a commit status has `context` and `state`. */
@@ -375,7 +394,7 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
 const OUTSIDE = '[path outside repository]'
 
 /** A path under the machine's home or temporary directory becomes `[path outside repository]`; every other path is left as written. */
-export function machinePaths(text: string): string {
+function machinePaths(text: string): string {
   for (const machine of [homedir(), tmpdir()]) {
     if (machine.length <= 1) continue
     const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -656,7 +675,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
     guard(title, 'the title')
     guard(body(false), "the Task or Worker's statement")
     guard(body(true), "the Task or Worker's statement")
-    if (pr && pr.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`)
+    if (pr && pr.state !== 'OPEN') throw new Error(notReplaced(pr))
     if (!admitted.repair && pr) return { outcome: 'found', number: pr.number, url: pr.url }
     const marker = `System Host: Work ${view.id}\n`
     if (admitted.repair) {
@@ -668,7 +687,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
     try {
       await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
-      if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error('the pull request branch moved; the push was refused and a new repair is needed')
+      if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error(branchMoved)
       throw error
     }
     pushed = view.candidate!.commit

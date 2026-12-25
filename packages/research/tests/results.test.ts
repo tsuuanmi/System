@@ -274,17 +274,18 @@ test('a missing point is named as it was written, and a line with a mark of emph
     ['**/etc/**'], ['see */etc/* too'], ['*/etc/*.'], ['**/etc', '/usr/**'],
     ['_the cost_'], ['the cost_'], ['_the cost'], ['`the cost', 'the age`'],
   ]) assert.equal(missing(...names), undefined, names.join('; '))
-  const started = performance.now()
+  const started = process.cpuUsage()
   for (const part of ['*', '/*', '*/', ' *', '_', '`', '~', ' ', ';', 'a;', 'Evidence:']) {
     for (const start of ['Decision: ', 'Evidence: ', 'Evidence: 1 of 2 found; missing: ']) readResult(`Use A.\n\n${start}${part.repeat(200_000)}x`, true)
     readResult(`${part.repeat(200_000)}x`, true)
     for (const start of ['', 'Evidence:', 'Evidence: found', '## Findings']) readResult(`Use A.\n\n${start}${part.repeat(100_000)}\u2028x`, false)
   }
-  assert.ok(performance.now() - started < 5_000, 'a very long line is read in linear time')
+  // The time of this process alone, which other processes on the machine do not lengthen.
+  const { user, system } = process.cpuUsage(started)
+  assert.ok(user + system < 5_000_000, `a very long line is read in linear time, not in ${user + system} microseconds`)
   const sourceOf = (address: string) => readResult(`Use A.\n\n> Words.\n\nSource: ${address}`, true).citations[0]!.source
   assert.equal(sourceOf('https://a.example/b;c.,;:!?'), 'https://a.example/b;c', 'only the marks at the end go')
   for (const [written, address] of [['[T](https://a.example/x)', 'https://a.example/x'], ['(https://a.example/b_(c).).', 'https://a.example/b_(c)'], ['https://a.example/b_(c)', 'https://a.example/b_(c)']] as const) assert.equal(sourceOf(written), address, 'a bracket that the address does not open is none of it')
-  // The time of this process alone, which other processes on the machine do not lengthen.
   const quick = (what: string, run: () => void) => {
     const before = process.cpuUsage()
     run()
