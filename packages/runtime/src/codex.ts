@@ -61,6 +61,8 @@ interface Parsed {
   /** The message of a `turn.failed`, or of an `error` no completed turn followed. */
   failure?: string
   turns: number
+  /** The model began another turn after the last completed one. */
+  later: boolean
   usage?: { inputTokens: number; cacheReadTokens?: number; outputTokens: number }
 }
 
@@ -68,6 +70,7 @@ function parse(stdout: string): Parsed {
   let failure: string | undefined
   let unrecovered: string | undefined
   let turns = 0
+  let later = false
   let inputTokens = 0
   let cacheReadTokens: number | undefined = 0
   let outputTokens = 0
@@ -75,6 +78,7 @@ function parse(stdout: string): Parsed {
   for (const event of jsonLines(stdout, (line) => line.startsWith('{'))) {
     if (event?.type === 'turn.completed') {
       turns++
+      later = false
       unrecovered = undefined
       const { input_tokens: input, cached_input_tokens: cached, output_tokens: output } = event.usage ?? {}
       if (isCount(input) && isCount(output)) {
@@ -83,9 +87,10 @@ function parse(stdout: string): Parsed {
         outputTokens += output
       } else known = false
     } else if (event?.type === 'turn.failed') failure ??= String(event.error?.message ?? 'the turn failed')
+    else if (event?.type === 'turn.started') later = turns > 0
     else if (event?.type === 'error') unrecovered = String(event.message ?? 'the CLI reported an error')
   }
-  return { turns, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens } } : {}) }
+  return { turns, later, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens } } : {}) }
 }
 
 /** A string as a TOML value: a JSON string is a TOML basic string. */
@@ -417,8 +422,8 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   if (typeof final === 'string') return { ...kept, failure: final }
   const report = final.criteria === undefined ? {} : { report: { status: final.status, reason: final.reason, criteria: final.criteria } }
   if (final.status === 'blocked') return { ...kept, ...report, completed: !exited, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
-  // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`).
-  const answer = { ...kept, ...report, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`), unless a later turn was running.
+  const answer = { ...kept, ...report, summary: final.reason, ...(final.text === undefined || (signal.aborted && parsed.later) ? {} : { text: final.text }) }
   return exited ? { ...answer, failure: ended } : { ...answer, completed: true }
 }
 

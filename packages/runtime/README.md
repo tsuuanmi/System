@@ -17,7 +17,7 @@ Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest i
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
-| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex or a failed connection of Claude Code from any other failure. |
+| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code or a prompt that is too long from any other failure. |
 | `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
 ## The root
@@ -146,7 +146,8 @@ it. Claude Code names it in the `init` event of its stream, so an alias passed w
 event names a model, also because the kept output lost it, and for Codex, `model` is what
 was passed (`--model`, `-m`), and absent when the CLI chose its own. Cancel, time limit and turn
 failure have the same order, and the Attempt directory is removed the same way. One thing differs: a text step whose CLI had
-printed its whole result, with status `done`, before the time limit stopped it succeeds with that text. Half a result is none.
+printed its whole result, with status `done`, before the time limit stopped it succeeds with that text.
+Half a result is none, nor is that of an earlier turn when the model had begun another.
 
 ### What a capture takes
 
@@ -320,11 +321,15 @@ The reason of a `signed-out` Attempt names the act that signs that login in agai
 
 #### Where Claude Code says why it failed
 
-- **A failed `result` event**: its `result`, else its `errors`, each read by itself and all told in the reason, else its `subtype`.
-- **A limit reached before it**: where there is no HTTP status and the words are not known, the Attempt counts as `quota` when the last
+- **A failed `result` event**: its `result`, else its `errors`, all told in the reason, else its `subtype`. The `errors` can
+  hold diagnostics of the CLI, so each line is read by itself, without those that name a place in a program, and only when the CLI
+  printed no turn of the model: after one they can be about the Worker's own commands.
+- **A limit reached before it**: where there is no HTTP status, the words are not known and the `subtype` names no cause of its
+  own (as `error_max_turns` or `error_max_structured_output_retries` does), the Attempt counts as `quota` when the last
   `rate_limit_event` has the status `rejected` and does not say that the Account goes on with extra usage (`isUsingOverage`).
 - **No `result` event**, as when the CLI refuses to start with `Not logged in`: the end of stderr, then that of the lines on stdout
-  that are no JSON. They are read for `quota`, `signed-out` and `overloaded`, and only when the CLI printed no turn of the model.
+  that are no JSON, 300 characters of each. Their whole lines are read, as those of `errors` are, for `quota`, `signed-out` and
+  `overloaded`, and only when the CLI printed no turn of the model.
 - **`Prompt is too long`**: a text step ends with `unavailable: too-long`, and [another provider](../work/README.md#routing) may take it.
   A change step only says so in its reason, because its prompt also grows with its own work.
 

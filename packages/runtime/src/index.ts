@@ -368,7 +368,7 @@ export function openRoot(root: string): string {
 
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
- * failure, then success. A text that was whole when the time limit came is a success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
+ * failure, then success. A text that was whole when the time limit came, with no later turn begun, is a success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
  * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
  * failed result without a change never says that nothing was changed. A cancelled one keeps it when that takes no longer than its limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
@@ -444,7 +444,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     if (request.signal.aborted) return await cancelledTurn()
     const timedOut = limiter.signal.aborted
-    // The CLI had printed its whole answer, and only its process was still there.
+    // The CLI had printed its whole answer, and only its process was still there: a row gives no text while a later turn runs.
     if (timedOut && text && outcome.text !== undefined) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
     else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker finished without meeting every criterion'

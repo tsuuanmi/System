@@ -4,7 +4,7 @@
  * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `text` or `texts` (by step) the text, `message` the text of a failure (in `errorthendone` that of a failed turn before the completed one), `exit` the status it ends with after the mode, `out` a file to
  * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`), `run` a command run before the mode,
  * `cached` the cached input of each completed turn, null for a turn that does not say, `stays` a file written once everything
- * is printed, after which the CLI does not end. It prints
+ * is printed, after which the CLI does not end, `after` a list of events printed after those of the mode. It prints
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
  */
 import { spawnSync } from 'node:child_process'
@@ -105,6 +105,7 @@ switch (plan.mode) {
   default:
     throw new Error(`unknown mode ${plan.mode}`)
 }
+for (const event of plan.after ?? []) say(event)
 if (plan.stays) {
   writeFileSync(plan.stays, '')
   setInterval(() => {}, 1000)

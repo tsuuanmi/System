@@ -1055,10 +1055,18 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   assert.deepEqual([refusal.status, refusal.unavailable, refusal.reason, refusal.change], ['failed', undefined, connection, undefined], 'a status says it first')
   const rejected = { status: 'rejected', resetsAt: 1797692400, rateLimitType: 'five_hour' }
   const loggedOut = 'Not logged in · Please run /login'
+  const afterTurn = { mode: 'apierror', subtype: 'error_during_execution', turn: 'I look.' }
+  const crash = 'TypeError: x\n    at run (file:///cli.js:12:429)'
   const causes: [string, Record<string, unknown>, RegExp, string?][] = [
     ['a cause that only `errors` holds, each read by itself', { mode: 'apierror', subtype: 'error_during_execution', errors: ['a diagnostic', connection] }, /^Claude Code is overloaded or down: a diagnostic; API Error: Unable to connect to API \(ECONNRESET\)$/, 'overloaded'],
     ['an empty text beside `errors`', { mode: 'apierror', message: '', errors: ['Credit balance is too low'] }, /^Claude Code is out of quota or rate limited: Credit balance is too low$/, 'quota'],
     ['an empty text and no error', { mode: 'apierror', message: '', errors: [''], subtype: 'error_max_turns' }, /^error_max_turns$/],
+    ['a limit reached before an end that names its own cause', { mode: 'apierror', subtype: 'error_max_structured_output_retries', rate: rejected }, /^error_max_structured_output_retries$/],
+    ['a limit reached before an end that names none', { mode: 'apierror', subtype: 'error_during_execution', rate: rejected }, /^Claude Code is out of quota or rate limited: error_during_execution$/, 'quota'],
+    ['a crash of the CLI after a turn', { ...afterTurn, errors: [crash] }, /^TypeError: x/],
+    ['a command that failed after a turn', { ...afterTurn, errors: ['Command failed: curl https://example.org\n429 Too Many Requests'] }, /^Command failed: curl/],
+    ['a connection of a command after a turn', { ...afterTurn, errors: ['Connection error.'] }, /^Connection error\.$/],
+    ['a crash of the CLI before any turn', { ...afterTurn, turn: undefined, errors: [crash] }, /^TypeError: x/],
     ['nothing at all', { mode: 'apierror', message: '', subtype: '' }, /^Claude Code reported an error$/],
     ['a limit reached before unknown words', { mode: 'apierror', message: 'no more for now', rate: rejected }, /^Claude Code is out of quota or rate limited: no more for now$/, 'quota'],
     ['a status beside it', { mode: 'apierror', message: 'no more for now', rate: rejected, apiStatus: 400 }, /^no more for now$/],
@@ -1071,6 +1079,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     ['the same words after a turn', { mode: 'exit3', turn: 'I look.', stderr: `${loggedOut}\n` }, /exited with status 3: Not logged in/],
     ['the words of a turn whose line was cut', { mode: 'exit3', stdout: `{"type":"assistant","message":{"content":[{"type":"text","text":"${loggedOut}` }, /exited with status 3: boom/],
     ['the place of a crash in a program', { mode: 'exit3', stderr: 'file:///cli.js:429\nTypeError: x\n    at run (file:///cli.js:12:429)\n' }, /exited with status 3: file/],
+    ['the place of a crash cut by the length that is read', { mode: 'exit3', stderr: `${crash}\n${'x'.repeat(290)}` }, /exited with status 3: /],
     ['a prompt too long for a change', { mode: 'apierror', message: 'Prompt is too long', apiStatus: 400 }, /^the prompt is too long for Claude Code: Prompt is too long$/],
   ]
   await Promise.all(causes.map(async ([name, plan, reason, unavailable], at) => {
@@ -1663,10 +1672,10 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
   assert.deepEqual(await cut(`${WORK}.implement.5`, first.trimEnd().replace('cost-state', 'mode')), {}, 'without such a line only the duration')
   assert.deepEqual(await cut(`${WORK}.implement.6`), {}, 'without a session file only the duration')
 
-  /** A text step whose CLI stays alive once it has printed its result, whole or half, and is stopped by the time limit. */
-  const stays = async (half: boolean) => {
+  /** A text step whose CLI stays alive once it has printed its result, whole or half, and what is `after` it, and is stopped by the time limit. */
+  const stays = async (half: boolean, after: unknown[] = []) => {
     const file = join(scratch(t), 'stays')
-    const running = worker!.run(await makeRequest(repo, { attempt: `${WORK}.review.1`, produces: 'text', instructions: `FAKE ${JSON.stringify({ mode: 'text', text: 'A review.', stays: file, half })}`, signal: controller.signal }))
+    const running = worker!.run(await makeRequest(repo, { attempt: `${WORK}.review.1`, produces: 'text', instructions: `FAKE ${JSON.stringify({ mode: 'text', text: 'A review.', stays: file, half, after })}`, signal: controller.signal }))
     while (!existsSync(file)) await delay(20, undefined, { signal: t.signal })
     limit!.act()
     const { status, text, summary, reason } = await running
@@ -1674,6 +1683,11 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
   }
   assert.deepEqual(await stays(false), ['succeeded', 'A review.', 'a proposal', undefined], 'a finished text is an answer')
   assert.deepEqual(await stays(true), ['failed', undefined, undefined, 'attempt timed out after 1.8 s'], 'a half-written one is none')
+  assert.deepEqual(await stays(false, [{ type: 'rate_limit_event', rate_limit_info: {} }]), ['succeeded', 'A review.', 'a proposal', undefined], 'what is not of the model begins no turn')
+  for (const event of [{ type: 'system', subtype: 'init' }, { type: 'user' }, { type: 'assistant' }]) {
+    const [status, text, , reason] = await stays(false, [event])
+    assert.deepEqual([status, text, reason], ['failed', undefined, 'attempt timed out after 1.8 s'], `a later turn runs: ${JSON.stringify(event)}`)
+  }
 
   /** An Attempt whose turn blames its login once the time limit has stopped it, and is cancelled then or not. */
   const late = async (cancel: boolean) => {

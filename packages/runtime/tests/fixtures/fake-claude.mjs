@@ -13,6 +13,7 @@
  * `exit` the status it ends with after them.
  * `turn` is a text the model says before the mode. `stdout` and `stderr` are what the mode `exit3` prints there. `stays` is a file
  * written once everything is printed, after which the CLI does not end; with `half` only half of its `result` line was printed.
+ * `after` is a list of events printed after the results, as those of a turn that has begun.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -169,6 +170,7 @@ switch (mode) {
     throw new Error(`unknown mode ${plan.mode}`)
 }
 if (plan.last) result(plan.last)
+for (const event of plan.after ?? []) say(event)
 if (plan.stays) {
   writeFileSync(plan.stays, '')
   setInterval(() => {}, 1000)

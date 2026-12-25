@@ -647,13 +647,17 @@ test('a text step runs in an empty directory and returns the text from the final
     if (ms === 1_800) stop = act
     return set(ms === 1_800 ? () => {} : act, ms, ...rest)
   }) as typeof setTimeout)
-  const stays = join(scratch(t), 'stays')
-  const running = short.run({ mode: 'text', text: 'A review.', stays }, { produces: 'text' })
-  while (!existsSync(stays)) await delay(20, undefined, { signal: t.signal })
-  stop()
-  const finished = await running
+  const stopped = async (after: unknown[]) => {
+    const stays = join(scratch(t), 'stays')
+    const running = short.run({ mode: 'text', text: 'A review.', stays, after }, { produces: 'text' })
+    while (!existsSync(stays)) await delay(20, undefined, { signal: t.signal })
+    stop()
+    const { status, text, reason } = await running
+    return [status, text, reason]
+  }
+  assert.deepEqual(await stopped([]), ['succeeded', 'A review.', undefined], 'a finished text is an answer')
+  assert.deepEqual(await stopped([{ type: 'turn.started' }]), ['failed', undefined, 'attempt timed out after 1.8 s'], 'that of an earlier turn is none')
   mocked.mock.restore()
-  assert.deepEqual([finished.status, finished.text, finished.reason], ['succeeded', 'A review.', undefined], 'a finished text is an answer')
 
   const lost = await makeRequest(repo, { produces: 'text', attempt: `${WORK}.idea.1` })
   delete (lost as { base?: unknown }).base
