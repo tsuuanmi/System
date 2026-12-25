@@ -561,7 +561,7 @@ function traced(file: string): [command: string, flushes: number, writeouts: num
 
 test('git flushes the objects of a capture to the disk, in one batch for its files, its pin and a new branch, whatever the repository sets', async (t) => {
   const { repo, base } = await repository(t)
-  // By itself git flushes refs, and a repository can turn that off.
+  // The settings of `git()` win over those of the repository.
   await git(repo, ['config', 'core.fsync', 'none'])
   const work = await worktree(t, repo, base)
   for (const name of ['one.txt', 'two.txt']) writeFileSync(join(work, name), `${name}\n`)

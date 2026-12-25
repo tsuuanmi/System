@@ -44,16 +44,19 @@ itself, by two settings (`FLUSHED`) that are in no configuration file and win ov
 
 | Setting | What it does |
 | --- | --- |
-| `core.fsync=committed` | Flushes the objects (commits, trees and files, loose or in a pack) and the refs that git writes: the commit of a capture, the refs under `refs/system/` and a branch. By itself git flushes no loose object. An index is not flushed: it records nothing. |
+| `core.fsync=committed` | Flushes the objects (commits, trees and files, loose or in a pack) and the refs that git writes: the commit of a capture, the refs under `refs/system/` and a branch. By itself git flushes no loose object and no ref. An index is not flushed: it records nothing. |
 | `core.fsyncMethod=batch` | Writes the loose files of one `git add` out and flushes the disk once for all of them. One flush for each file would make a large `git add` many times slower. |
 
 `git()` sets them on the command line of each call. A Worker's own git gets them
 [through its environment](../runtime/README.md#confinement), because git does not write again, and so does not
 flush, an object that the repository has: what the Worker's `git add` or `git commit` stored is flushed then or not at all.
+The variables hold for every repository that a Worker's commands touch, the temporary ones of its tests included, and make
+small commits take about twice as long: 100 pairs of `git add` and `git commit` took 5.0 s with them and 2.6 s without (one machine, 2026-12-25).
 
 **A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. It has
 [3 seconds](../runtime/README.md#the-attempt) at a cancel, a flush of some thousand files can take longer, and a capture
-that is lost is worse than a power cut soon after it. What git flushes by itself, such as a ref, it still does.
+that is lost is worse than a power cut soon after it. Neither its loose objects nor its ref
+are then flushed, unless the user's configuration asks for it.
 
 What is not covered:
 
