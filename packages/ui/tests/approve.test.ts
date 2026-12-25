@@ -139,9 +139,10 @@ function ended(pid: number): boolean {
     return true
   }
 }
-/** Waits until the command has started `gh` or the gate and what that leaves running, or has ended without. */
+/** Waits until the command has started `gh` or the gate and what that leaves running. A command that ends without is red. */
 async function working(here: Site, { child }: ReturnType<Site['start']>): Promise<void> {
   while (here.pids().length < 2 && child.exitCode === null && child.signalCode === null) await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(here.pids().length, 2, 'the command ended before it started what the test is about')
 }
 async function allEnded(here: Site, count: number): Promise<void> {
   const pids = here.pids()
