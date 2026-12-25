@@ -12,6 +12,9 @@ const DIFF_MIB = 8
 /** The lines of code around each change, the widest first; `function` is the whole function. */
 const CONTEXTS = ['--function-context', '--unified=60', '--unified=25', '--unified=10', '--unified=3']
 
+/** More lines around a change than the Host takes of all files: each changed file whole, as it was and as it is. */
+const WHOLE_FILES = `--unified=${DIFF_MIB * 1024 * 1024}`
+
 const WHOLE = 'This text holds the Task of a change and then its whole diff.'
 const PART = 'This text holds the Task of a change and then a part of its diff: some changed files are not shown, and are named after the Task.'
 /** Whether a stored text says that a part of the change is not shown. Its first line is the Host's, whatever the Task and the diff hold. */
@@ -38,7 +41,8 @@ function cut(text: string, most: number): string {
   return `${text.slice(0, line > end / 2 ? line : end).replace(/[\uD800-\uDBFF]$/, '')}\n${note}`
 }
 
-interface Changed { path: string; patch: string }
+/** `was` is the earlier name of a renamed file. */
+interface Changed { path: string; was?: string; patch: string }
 
 /** Each changed file with its patch, in git's order; undefined when git writes more than the Host takes apart. */
 async function patches(repository: string, from: string, to: string, context: string): Promise<Changed[] | undefined> {
@@ -58,10 +62,10 @@ async function patches(repository: string, from: string, to: string, context: st
   const found: Changed[] = []
   for (let at = 0, part = 0; names[at]; at += 2) {
     const status = names[at]!
-    if (/^[RC]/.test(status)) at++
+    const was = /^[RC]/.test(status) ? { was: names[++at]! } : {}
     // A file that became a link, or the other way round, is one removed and one added.
     const next = part + (status === 'T' ? 2 : 1)
-    found.push({ path: names[at + 1]!, patch: parts.slice(part, next).join('').trimEnd() })
+    found.push({ path: names[at + 1]!, ...was, patch: parts.slice(part, next).join('').trimEnd() })
     part = next
   }
   if (found.reduce((sum, { patch }) => sum + patch.split('\n').filter(line => line.startsWith('diff --git ')).length, 0) !== parts.length || found.some(({ patch }) => !patch)) throw new Error('the diff and the names of the changed files do not agree')
@@ -75,37 +79,73 @@ const isBinary = ({ patch }: Changed) => patch.split('\n').some(line => /^(?:Bin
 
 /** A name that holds a word for a secret, joined with other words or not, with what may close it, as in `config['password']`. */
 const NAME = String.raw`(?:password|passwd|passphrase|pwd|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key)[\w-]{0,60}\\?["'\x60]?\]?`
+/** What makes it an assignment, up to the value: `=` in its kinds, also behind a type, `:`, or the operator before a default, also one behind another value. */
+const GIVEN = String.raw`[?!]?\s{0,20}(?::[^\n=:"'\x60]{1,80}=(?!=)|(?:\|\||\?\?|[+:])?=(?!=)|=>|\?\?|\|\||:(?!\s{0,20}\x60[^\d\x60]{0,1000}\x60))(?:(?:[ \t]{0,20}\n)?[^\n;]{0,200}?(?:\n[ \t]{0,40})?(?:\?\?|\|\|))?\s{0,20}`
+/** One that is filled in, as '${TOKEN}' or '<token>', is no value. */
+const FILLED = String.raw`\$[{(]|<[^>\n]{0,200}>|\{[^}\n]{0,200}\}`
 /**
  * The forms of a secret, whoever it belongs to. An assignment is told by its shape: such a name, `=` or `:`, and a value
- * of 8 characters or more written there. In doubt it is one. Each repetition is bounded, so that a long line takes no
- * longer than its length.
+ * of 8 characters or more written there. In doubt it is one. Each repetition is bounded, so that the time a long line
+ * takes grows with its length and not faster.
  */
 const FORMS: [string, RegExp][] = [
-  ['a private key', /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY/],
-  ['a token', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22}|glpat-[\w-]{20}|npm_[A-Za-z0-9]{36}|sk-[\w-]{20}|[sr]k_(?:live|test)_\w{10}|xox[abeprs]-[\w-]{10}|A(?:KIA|SIA)[A-Z0-9]{16}\b|AIza[\w-]{35}|eyJ[\w-]{10,2000}\.eyJ[\w-]{10,4000}\.[\w-]{10})/],
+  ['a private key', /-----(?:BEGIN|END) [A-Z0-9 ]{0,40}PRIVATE KEY/],
+  ['a token', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22}|glpat-[\w-]{20}|npm_[A-Za-z0-9]{36}|sk-[\w-]{20}|[sr]k_(?:live|test)_\w{10}|xox[abeprs]-[\w-]{10}|A(?:KIA|SIA)[A-Z0-9]{16}\b|AIza[\w-]{35})/],
+  // Looked for from the start of a run of its characters alone, or many starts in one run would each read thousands of them.
+  ['a token', /(?<![\w-])(?:[\w-]{0,60}-)?eyJ[\w-]{10,2000}\.eyJ[\w-]{10,4000}\.[\w-]{10}/],
   ['a token', /\bBearer [\w.~+/-]{20}/i],
-  // One that is filled in, as '${TOKEN}', is none; neither is it below.
   ['a password in a URL', /:\/\/[^\s/:@"'`]{0,200}:(?!\$[{(]|\$\w{1,60}@|[<{])[^\s/@"'`]{1,1000}@/],
-  // In quotes, also behind a type. In backticks behind a colon, as names stand in prose, only with a digit.
-  ['a password assignment', new RegExp(String.raw`${NAME}[?!]?\s{0,20}(?::[^\n=:"'\x60]{1,80}=|:?=|=>|:(?!\s{0,20}\x60[^\d\x60]{0,1000}\x60))\s{0,20}[a-z@]{0,2}\\?(["'\x60])(?!\$[{(]|\$[a-z_]{1,60}\1|<[^>\n]{0,200}>\1|\{[^}\n]{0,200}\}\1)(?:(?!\1)[^\n]){8,1000}\1`, 'i')],
+  // In quotes, single or triple. In backticks behind a colon, as names stand in prose, only with a digit.
+  ['a password assignment', new RegExp(String.raw`${NAME}${GIVEN}[a-z@]{0,2}\\?(?:""|'')?(["'\x60])(?!\$[a-z_]{1,60}\1|(?:${FILLED})\1|\$[{(])(?:(?!\1)[^\n]){8,1000}\1`, 'i')],
+  // Over several lines: a quote that its line does not close, or a value that begins below a quote or the mark of a YAML block.
+  ['a password assignment', new RegExp(String.raw`${NAME}${GIVEN}(?:(?:""|'')?["'\x60](?!${FILLED})[^\n"'\x60]{8,1000}\n|(?:[|>][+\d-]{0,2}|"""|'''|["'\x60])[ \t]{0,20}\r?\n\s{0,80}(?![\w$.?]{1,200}[(\[]|[\w.-]{1,200}=${FILLED}|${FILLED})[^\s"'\x60]{8})`, 'i')],
   // Without quotes: a value with a letter and a digit that is no call, index or template.
   ['a password assignment', new RegExp(String.raw`${NAME}[ \t]{0,20}(?:=(?![=>])|:)[ \t]{0,20}(?![\w$.?]{1,200}!?[(\[<]|\$[a-z_{(]|[<({\[])(?=\S{0,200}\d)(?=\S{0,200}[a-z])[^\s"'\x60]{8}`, 'i')],
-  // As a line of an environment file: any value.
-  ['a password assignment', new RegExp(String.raw`(?<![^\n])[ \t]{0,40}(?:export[ \t]{1,20})?[\w.-]{0,60}${NAME}=(?!\$[a-z_{(]|[<({\[])[^\s"'\x60()]{7,1000}[^\s"'\x60(),][ \t]{0,20}(?:#[^\n]*)?\r?(?![^\n])`, 'i')],
+  // As a line of an environment file, or as a list and an image give one: any value.
+  ['a password assignment', new RegExp(String.raw`(?<![^\n])[ \t]{0,40}(?:export[ \t]{1,20}|-[ \t]{1,20}["']?|(?:ENV|ARG)[ \t]{1,20})?[\w.-]{0,60}${NAME}=(?!\$[a-z_{(]|[<({\[])[^\s"'\x60()]{7,1000}[^\s"'\x60(),]["']?[ \t]{0,20}(?:#[^\n]*)?\r?(?![^\n])`, 'i')],
 ]
 
-/** Throws when a text has the form of a secret or `guard` finds a login value in it. The error names `where`, never the value. */
-export function refuseSecrets(text: string, where: string, guard: (text: string, location: string) => void): void {
+type Guard = (text: string, location: string) => void
+const refused = (where: string, form: string) => new Error(`${where} holds what has the form of ${form}; nothing was given to a Worker`)
+
+/** Looks for a login value in a text, also for one of several lines that are indented, end with a carriage return, or stand each in quotes or behind the mark of a comment. */
+function refuseLogins(text: string, where: string, guard: Guard): void {
   guard(text, where)
-  const form = FORMS.find(([, pattern]) => pattern.test(text))
-  if (form) throw new Error(`${where} holds what has the form of ${form[0]}; nothing was given to a Worker`)
+  const lines = text.split('\n').map(line => line.trim())
+  guard(lines.join('\n'), where)
+  guard(lines.map(line => line.replace(/^(?:#|\/\/|\*|>|["'`])\s{0,20}/, '').replace(/(?:\\n)?["'`]?\s{0,20}[+,\\]?$/, '')).join('\n'), where)
 }
 
-/** The same for a patch: the file as it was and as it is, each without the marks of the lines, so that a value over two lines is whole. */
-function refuseIn({ path, patch }: Changed, guard: (text: string, location: string) => void): void {
-  refuseSecrets(path, 'the name of a changed file', guard)
-  const lines = patch.split('\n')
-  for (const mark of ['-', '+']) refuseSecrets(lines.filter(line => !line.startsWith(mark)).map(line => line.slice(1)).join('\n'), `the diff of ${path}`, guard)
+/** Throws when a text has the form of a secret or `guard` finds a login value in it. The error names `where`, never the value. */
+export function refuseSecrets(text: string, where: string, guard: Guard): void {
+  refuseLogins(text, where, guard)
+  const form = FORMS.find(([, pattern]) => pattern.test(text))
+  if (form) throw refused(where, form[0])
+}
+
+/** The file as it was and as it is, as far as a patch shows it: without the marks of the lines, so that a value over two lines is whole. */
+function sides(patch: string): string[] {
+  // Git says with a `\` that a file ends without a line feed, also between the lines of the other side.
+  const lines = patch.split('\n').filter(line => !line.startsWith('\\'))
+  return ['+', '-'].map(mark => lines.filter(line => !line.startsWith(mark)).map(line => line.slice(1)).join('\n'))
+}
+
+/** Throws when the lines that a patch shows hold a secret. */
+function refuseIn({ path, patch }: Changed, guard: Guard): void {
+  for (const side of sides(patch)) refuseSecrets(side, `the diff of ${path}`, guard)
+}
+
+/**
+ * Throws when a changed file, given whole, holds what the lines around a change could show in part and so unknown: a private
+ * key, a login value, or any other form that stands on more than one line. A form within one line is shown whole or not at all.
+ */
+function refuseParts({ path, was, patch }: Changed, guard: Guard): void {
+  for (const name of was === undefined ? [path] : [was, path]) refuseSecrets(name, 'the name of a changed file', guard)
+  for (const side of sides(patch)) {
+    refuseLogins(side, `the diff of ${path}`, guard)
+    const form = FORMS.find(([, pattern], at) => at === 0 ? pattern.test(side) : [...side.matchAll(new RegExp(pattern, `${pattern.flags}g`))].some(([found]) => found.includes('\n')))
+    if (form) throw refused(`the diff of ${path}`, form[0])
+  }
 }
 
 const named = (path: string) => (/[\p{C}`]/u.test(path) ? JSON.stringify(path) : `\`${path}\``)
@@ -118,11 +158,14 @@ const named = (path: string) => (/[\p{C}`]/u.test(path) ? JSON.stringify(path) :
  */
 export async function diffText({ repository, mergeBase, head, tasks, room, clean, guard }: {
   repository: string; mergeBase: string; head: string; tasks: string; room: number
-  clean: (text: string) => string; guard: (text: string, location: string) => void
+  clean: (text: string) => string; guard: Guard
 }): Promise<string> {
   const least = await patches(repository, mergeBase, head, CONTEXTS.at(-1)!)
   if (!least) throw new Error(`the diff is larger than the ${DIFF_MIB} MiB the Host looks through`)
   if (least.length === 0) throw new Error('the head changes no file')
+  const whole = await patches(repository, mergeBase, head, WHOLE_FILES)
+  if (!whole) throw new Error(`the changed files, each read whole, are larger than the ${DIFF_MIB} MiB the Host looks through`)
+  for (const file of whole) refuseParts(file, guard)
   for (const file of least) refuseIn(file, guard)
   const task = cut(tasks.trimEnd(), Math.floor(room / 3))
 

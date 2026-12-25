@@ -929,9 +929,12 @@ the lanes that are missing. It has no `result`: each reading is the `output` of 
 - when a [login value](#repairs-and-publication-safety) of 20 characters or more, or something of the form of a token, a private key or a password
   assignment, stands in the title, in a Task it is given, in the name of a changed file or in the diff, also of a file that would not be shown. The reason names the
   file or the Work, and never the value. The forms are in `src/diff-text.ts`. An assignment is told by its shape: a name that holds a word such as password, secret, token or API key,
-  then `=` or `:`, then a value of 8 characters or more. A URL that holds a user and a password is found too, but not a value written inside a call. In doubt it is refused, so a made-up value in a test is too. A value without quotes is found when it has a letter and
-  a digit and does not read as a call, or stands on a line `NAME=value`; one in backticks behind a colon when it has a digit;
-- when no part of the diff fits as text, the names of the changed files alone do not fit, or the diff is larger than 8 MiB;
+  then `=` or `:`, then a value of 8 characters or more. A URL that holds a user and a password is found too, but not a value written inside a call. A value that is the default behind `??` or `||` is found, and one that begins on the line below its name when it stands in quotes or in a YAML block. In doubt it is refused, so a made-up value in a test is too. A value without quotes is found when it has a letter and
+  a digit and does not read as a call, or stands on a line `NAME=value`, also behind `export`, `ENV`, `ARG` or the `-` of a list; one in backticks behind a colon when it has a digit.
+  Login values, private keys and every form that stands on several lines are looked for in each changed file as a whole, as it was and as it is, since the lines
+  around a change can show a part of one. So a key far from the change refuses the reading too.
+  A login value of several lines is also found where its lines are indented, in quotes or behind the mark of a comment;
+- when no part of the diff fits as text, the names of the changed files alone do not fit, or the diff, or the changed files read whole, are larger than 8 MiB;
 - when the title holds an absolute path.
 
 Whether the repository is public is asked once, when the Work is admitted. After [going back](../../docs/operations/setup.md#update-and-go-back) to a release without this Workflow, the Host takes such a Work for a review

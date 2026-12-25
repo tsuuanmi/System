@@ -9,16 +9,16 @@ import { serve, socketPath } from '@system/api/socket'
 import { addWorktree, captureTree, git, removeWorktree, type GitTree } from '@system/git'
 import { websitePrompt } from '../../website/src/prompt.ts'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
-import { refuseSecrets } from '../src/diff-text.ts'
-import { diffFindingsOf, findingsOf, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
+import { diffText, refuseSecrets } from '../src/diff-text.ts'
+import { diffFindingsOf, findingsOf, publicationGuard, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
 import { ctx, finished, github, gitHost, home, publication, read, refused, registerWorker, repo, report, scratch, seen, behave, setGithub, start, submit, taskObject, unregister, until, work } from './support/work-host.ts'
 
 const TIME = { timeout: 300_000 }
 const lines = (count: number, word: string) => Array.from({ length: count }, (_, at) => `${word} ${at}\n`).join('')
 const found = (...findings: string[]) => `What I saw.\n\nShort findings:\n${(findings.length ? findings : ['none']).map(one => `- ${one}\n`).join('')}`
 
-/** One commit on `base` with these files. */
-async function changing(base: GitTree, files: Record<string, string | Buffer>): Promise<GitTree> {
+/** One commit on `base` with these files, and without those that are `gone`. */
+async function changing(base: GitTree, files: Record<string, string | Buffer>, gone: string[] = []): Promise<GitTree> {
   const dir = realpathSync(mkdtempSync(join(scratch, 'files-')))
   await addWorktree(base.repository, join(dir, 'work'), base.commit)
   try {
@@ -26,6 +26,7 @@ async function changing(base: GitTree, files: Record<string, string | Buffer>): 
       mkdirSync(dirname(join(dir, 'work', path)), { recursive: true })
       writeFileSync(join(dir, 'work', path), text)
     }
+    for (const path of gone) rmSync(join(dir, 'work', path))
     return await captureTree(base.repository, join(dir, 'work'), base.commit, 'a change')
   } finally {
     await removeWorktree(base.repository, join(dir, 'work'))
@@ -261,7 +262,7 @@ test('a login value or the form of a secret in the change refuses the reading wi
   const login = 'the-login-value of-a-worker-1234'
   const values: [string, string, RegExp][] = [
     [`ghp_${'a1'.repeat(18)}`, `const t = f(VALUE)\n`, /form of a token/],
-    ['MIIEvQIBADANBg', '-----BEGIN RSA PRIVATE KEY-----\nVALUE\n', /form of a private key/],
+    ['MIIEvQIBADANBg', `${'-----BEGIN'} RSA PRIVATE KEY-----\nVALUE\n`, /form of a private key/],
     ['hunter2hunter2', `const password = 'VALUE'\n`, /form of a password assignment/],
     ['hunter3hunter3', 'DB_PASSWORD=VALUE\n', /form of a password assignment/],
   ]
@@ -308,15 +309,75 @@ test('an assignment of a value to a name of a secret is refused whatever surroun
     ['const secretKey = "VALUE"', 'hunter2hunter2'], ['const DB_PASSWORD_PROD = "VALUE"', 'hunter2hunter2'], ['password: str = "VALUE"', 'hunter2hunter2'],
     ['{ "my-api-key": "VALUE" }', 'hunter2hunter2'], ["config['privateKey'] = 'VALUE'", 'hunter2hunter2'], ['Server=db;Pwd=VALUE;', 'hunter2hunter2'],
     ['const key = "VALUE"', `sk_live_${'a1'.repeat(12)}`], ['url = "postgres://app:VALUE@db/x"', 'hunter2'],
+    ["const password = process.env.PASSWORD ?? 'VALUE'", 'hunter2hunter2'], ["password: process.env['DB_PW'] || 'VALUE',", 'hunter2hunter2'], ["password ||= 'VALUE'", 'hunter2hunter2'],
+    ["password ??= 'VALUE'", 'hunter2hunter2'], ["password += 'VALUE'", 'hunter2hunter2'], ["connect(password ?? 'VALUE')", 'hunter2hunter2'],
+    ["const password = process.env.PASSWORD\n  ?? 'VALUE'", 'hunter2hunter2'],
+    ['  - DB_PASSWORD=VALUE', 'correcthorse'], ['  - "DB_PASSWORD=VALUE"', 'correcthorse'], ['ENV DB_PASSWORD=VALUE', 'correcthorse'],
+    ['password: |\n  VALUE', 'correcthorse'], ['password = """\nVALUE\n"""', 'correcthorse'], ['password = """VALUE"""', 'correcthorse'], ['password = "VALUE\nmore"', 'correct horse'],
+    [`-----END ${'PRIVATE'} KEY-----`, 'VALUE'], ['f("x-VALUE")', `eyJ${'a1'.repeat(6)}.eyJ${'b2'.repeat(6)}.${'c3'.repeat(6)}`],
   ] as const) {
     const said = refusal(`one\n${form.replace('VALUE', () => value)}\ntwo\n`)
-    assert.ok(said?.startsWith(`${where} holds what has the form of `) && !said.includes(value), `${form}: ${said}`)
+    assert.ok(said?.startsWith(`${where} holds what has the form of `) && (value === 'VALUE' || !said.includes(value)), `${form}: ${said}`)
   }
   for (const code of [
     'password: string', 'token = readToken()', 'const secret = process.env.SECRET', "passwordField = document.querySelector('#password-1')", 'tokens: number',
     'const token = tokens2[index]', 'secret = await sha256(read1)', 'password="$DB_PASSWORD"', 'TOKEN=$(read_token1)', 'API_TOKEN: ${{ secrets.API_TOKEN_2 }}',
-    'url = `https://${user}:${password}@host/`', "if (password === 'not-a-value-1') return",
+    'url = `https://${user}:${password}@host/`', "if (password === 'not-a-value-1') return", "const kind = password === other || 'not-a-value-1'",
+    'const token = given ?? readToken()', 'secrets: |\n  A_TOKEN=${{ secrets.A_TOKEN }}', "const tokens = ''\nconst other = 'not a value'",
   ]) assert.equal(refusal(`one\n${code}\ntwo\n`), undefined, code)
+  // The search runs on the Host's own thread. What it uses of the processor is measured, not what other programs leave it.
+  const before = process.cpuUsage()
+  refusal('eyJ-'.repeat(1 << 19))
+  const { user } = process.cpuUsage(before)
+  assert.ok(user < 2_500_000, `${user} microseconds for 2 MiB of starts of a token`)
+})
+
+test('a value of which the diff shows only a part is refused with the path, on either side of the change', TIME, async () => {
+  const body = Array.from({ length: 25 }, (_, at) => `MII${String(at).padStart(2, '0')}${'aB3'.repeat(15)}`)
+  const key = [`${'-----BEGIN'} PRIVATE KEY-----`, ...body, `-----END ${'PRIVATE'} KEY-----`]
+  // One line begins like a comment, as one of Base64 can.
+  const login = Array.from({ length: 12 }, (_, at) => `${at === 3 ? '//' : ''}part-${at}-of-a-login-value`)
+  const odd = 'l\u00f6gin-value-in-a-name-1234'
+  const guard = await publicationGuard([{ ref: 'holder/1', secrets: async () => [login.join('\n'), odd] } as never])
+  const around = (...inner: string[]) => ['above', ...inner, 'one', 'two', 'three', 'four', 'five', 'six', '']
+  const swap = (from: string, to: string) => (text: string) => { assert.ok(text.includes(from)); return text.replace(from, to) }
+  const path = 'tests/part.txt'
+  const read = async (files: Record<string, string>, change: Record<string, string>, gone: string[] = []): Promise<string> => {
+    const main = { repository: repo, commit: (await git(repo, ['rev-parse', 'main'])).trim() } as GitTree
+    const before = await changing(main, files)
+    const after = await changing(before, change, gone)
+    return diffText({ repository: repo, mergeBase: before.commit, head: after.commit, tasks: 'A Task.', room: 60_000, clean: text => text, guard })
+  }
+  const KEY = /form of a private key/
+  const LOGIN = /holds a credential of Worker holder\/1/
+  const missed: string[] = []
+  for (const [name, lines, change, why] of [
+    ['right after a key', around(...key), swap('one', 'changed'), KEY],
+    ['two lines after a key', around(...key), swap('two', 'changed'), KEY],
+    ['a line inside a key', around(...key), swap(body[12]!, body[12]!.toLowerCase()), KEY],
+    ['a key on the old side alone', around(...key), swap(key.join('\n'), key.slice(9).join('\n')), KEY],
+    ['a key on the new side alone', around(...body.slice(0, 20)), swap('above', key[0]!), KEY],
+    ['three lines after a login value', around(...login), swap('three', 'changed'), LOGIN],
+    ['a login value on the old side alone', around(...login), swap(login[6]!, 'changed'), LOGIN],
+    ['a login value on the new side alone', around(...login.with(6, 'changed')), swap('changed', login[6]!), LOGIN],
+    ['an indented login value with carriage returns', around(...login.map(line => `    ${line}\r`)), swap('two', 'changed'), LOGIN],
+    ['a login value in a comment', around(...login.map(line => ` # ${line}`)), swap('two', 'changed'), LOGIN],
+    ['a login value in quotes line by line', around(...login.map(line => `  '${line}\\n' +`)), swap('two', 'changed'), LOGIN],
+    ['a login value over the end of a file without a line feed', [...login.slice(0, 11), 'old'], swap('old', login[11]!), LOGIN],
+    ['a value on the line below its name', around('const password =', `  '${'hunter2'.repeat(2)}'`), swap('three', 'changed'), /form of a password assignment/],
+    ['a value in a block below its name', around('password: |', '  correcthorse', '  battery'), swap('three', 'changed'), /form of a password assignment/],
+  ] as [string, string[], (text: string) => string, RegExp][]) {
+    const text = lines.join('\n')
+    const said = await read({ [path]: text }, { [path]: change(text) }).then(() => 'it was sent', (error: Error) => error.message)
+    if (!said.startsWith(`the diff of ${path} `) || !why.test(said) || [...body, ...login, 'hunter2', 'correcthorse'].some(part => said.includes(part))) missed.push(`${name}: ${said}`)
+  }
+  assert.deepEqual(missed, [])
+  // git writes the earlier name of a renamed file quoted, so it is looked at as it is.
+  const text = lines(40, 'a line')
+  await assert.rejects(read({ [`tests/${odd}`]: text }, { 'tests/plain.txt': text }, [`tests/${odd}`]), (error: Error) => /^the name of a changed file holds a credential/.test(error.message) && !error.message.includes(odd))
+  // A line of a file that is too large to be looked at whole is not sent.
+  const large = lines(600_000, 'a large file')
+  await assert.rejects(read({ [path]: large }, { [path]: large.replace(' 300000\n', ' changed\n') }), /^Error: the changed files, each read whole, are larger than the 8 MiB the Host looks through$/)
 })
 
 test('only a repository that the git host calls public is read so', TIME, async t => {

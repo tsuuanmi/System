@@ -907,10 +907,11 @@ shows that part, and the address bar is not part of the page.
   names file could not be read, which also counts as a part that was not read; and of an open pull request whose checks passed that it "waits for its merge", a draft
   too, unless it is known to belong to work
   that still runs: a running review of `work.list` names it, or it is the pull request of a running
-  Work of a task. A [`diff-review`](../work/README.md#diff-review) holds no merge and does not count here. That is the one the Work published or reads, and for a repair or a review that of
+  Work of a task. That is the one the Work published or reads, and for a repair or a review that of
   its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
   a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
-  request of the task counts.
+  request of the task counts. A [`diff-review`](../work/README.md#diff-review) holds no merge and does not
+  count here, except in that last case.
 - The line of failed Works leaves out the settled ones, and there is none when all are settled. It never says more than the count of
   `status` and the failed Works that ran when `status` was read or began after it, which that does not count: "At least" so many where some are not listed, it is not known of some or `status` leaves running Works out.
   Where that leaves open whether there is any, what came after them counts as not read. The line of results that were
