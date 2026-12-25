@@ -55,7 +55,9 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 `.agents/project.md` when the repository has one:" is "Read `.agents/project.md`:";
 the `description` of `test` also names the occasions of
 [`lean.md`](skills/test/lean.md), and one paragraph of `skills/test/SKILL.md` points
-to that file, which is this repository's own.
+to that file, which is this repository's own; step 1 of its "Baseline" says that a Worker
+stays in the worktree it was given; and in `verify`, the row "Tests pass" says which tests a
+Worker runs and which the Host.
 
 ## Which skill when
 

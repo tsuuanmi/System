@@ -138,14 +138,14 @@ export const pullRequestDestination = z.object({ remote: z.string().min(1).regex
 export const publicationAttempt = z.object({
   at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
   commit: sha.optional(), number: count.optional(), url: z.string().optional(),
-  /** The URL of the comment a review Work posted. */
+  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
   comment: z.string().optional(),
 }).strict()
 export const publicationView = z.object({
   destination: pullRequestDestination.optional(), owner: id.optional(),
   attempts: z.array(publicationAttempt), number: count.optional(), url: z.string().optional(),
   repository: z.string().optional(),
-  /** The URL of the one comment a review Work posted on the pull request. */
+  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
   comment: z.string().optional(),
   /** Observed only for this response, never stored. */
   state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(), reason: z.string().optional(),

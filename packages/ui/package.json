@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./approve": "./src/approve.ts",
     "./row": "./src/row.ts"
   },
   "dependencies": {

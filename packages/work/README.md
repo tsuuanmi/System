@@ -21,13 +21,14 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. The dashboard checks a Task with it and `src/workflows.ts`, exported as `@system/work/task` and `@system/work/workflows`. |
 | `src/workflows.ts`, `workflows/` | The reader of the [Workflows](#workflows), and the Workflows distributed with the Host, one YAML file each. |
-| `src/publish.ts` | The git host through `gh`: open pull requests and the states of given ones, for [`status`](../api/README.md#the-status) too, draft publishing and comments, and the body made from Task and evidence. |
+| `src/publish.ts` | The git host through `gh`: open pull requests and the states of given ones, for [`status`](../api/README.md#the-status) too, draft publishing, the one comment on the reviews and repairs of a pull request and that of a research round, and the body made from Task and evidence. |
 | `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
+| `src/ssh.ts` | The [calls to a program on another machine](#calls-to-another-machine) over `ssh`, exported as `@system/work/ssh`. |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares, and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
 
 ## Config
@@ -245,8 +246,11 @@ with an open pull request. Admission refuses `ref` with it, unknown Works, anoth
 repository, another repair (naming its original Work instead), or no open pull
 request. It fetches and pins the remote head, including commits made by others.
 The passed repair is pushed plainly to the original branch. A branch that moved while the repair ran
-is refused and asks for a new repair. Its Task and evidence are posted as one comment,
-identified by the first line `System Host: Work <id>`; retry looks for it first.
+is refused and asks for a new repair. When the pushed commit is
+in the branch already, as after a stop of the Host before its record, the try goes on, whatever was pushed since. Then the
+[one comment](#the-comment-on-reviews-and-repairs) on the pull request names the repair; its Task and its report stay in the Host.
+A repair whose push is recorded is not pushed again, also when somebody took its commit off the branch: another `work.publish`
+only brings that comment up to date, whatever the state of the pull request.
 
 **Who takes a repair.** The login that changed the pull request last: by the original Work or
 its latest repair whose commit is in the head this one starts from. So its session can go on, and a pull request has fewer
@@ -291,12 +295,12 @@ whole session anew: the repair then starts from the Task and the record.
 **The record.** At admission the Host pins as one Artifact what the pull request is about (`WorkerRequest.record`), so an
 Attempt after a restart is given the same:
 
-- `works`: for the original Work and each earlier repair whose commit was pushed to the pull request, also when its comment failed, its Task in full, within the bound below, the reports of
+- `works`: for the original Work and each earlier repair whose commit was pushed to the pull request, also when the comment could not be written, its Task in full, within the bound below, the reports of
   its Attempts and its Check Verdict, as a [review](#review) is given them. A Worker's own words in a report have the paths and the lines
-  of the Memory of the Work that wrote it replaced as in a comment, also when the Memory has changed since, and each further line of them
+  of the Memory of the Work that wrote it replaced as in the body of a pull request, also when the Memory has changed since, and each further line of them
   is set four spaces further in, so none stands where a line of the Host does. The Task is given as written.
 - `reviews`: the text of each `review` Work of this pull request that had succeeded, at admission, on the head the repair starts from, with its paths and
-  lines of the Memory replaced as in the comment. It is there also when the comment could not be posted, unless it holds a credential.
+  lines of the Memory replaced in the same way. It is there also when the comment could not be written, unless it holds a credential.
 
 Each Task, the report of each Attempt, each Check Verdict and each review is one text of the record. The Host looks at each, before
 it cuts any, for the same login values as before a post (below), as the Workers hold them at admission. A text that holds one is
@@ -320,8 +324,8 @@ read are omitted, and values shorter than 20 characters are ignored. The Host lo
   lines, the name of each file it adds or renames, also of an empty one, and the commit object itself with its author, committer and
   message, as the push sends it and, where git can decode the encoding it declares, decoded, whatever `i18n.logOutputEncoding` is. Every file is read as
   text and every patch whole, regardless of size. Of a merge, the added lines and names are those that no parent has;
-- the title, each requirement as submitted and both forms of the body or repair comment, before rendering;
-- the forms of a review comment, before rendering or posting.
+- the title, each requirement as submitted and both forms of the body, before rendering, also those of a repair, whose body is posted nowhere;
+- the whole text of a review, when it is published, and both forms of the comment, before every update.
 
 The destination holds what its branches and tags reach at the push URL when publication starts; a tip the repository
 lacks is fetched without moving or removing a ref. The push sends no tag and no commit of a submodule. Removed
@@ -333,19 +337,20 @@ returns that form too), one inside a compressed file such as a `.zip`, `.gz`, `.
 characters or over two files, and one that is encrypted or hashed.
 An unreadable list of what the destination holds, file list, diff or commit refuses publication, and so does an answer of git
 that lacks a commit of the range. A matching value refuses
-the whole publication: nothing is pushed, created or posted, and no value is masked.
+the whole publication: nothing is pushed, created or posted, and no value is masked. Only a value in the text of a review leaves
+[the comment](#the-comment-on-reviews-and-repairs) to be written, with the review's numbers and none of its findings.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status
 and candidate; another `work.publish` checks again and refuses while the value remains.
 This check writes no credential to a record, event, Artifact or log; stored Worker
 Artifacts and logs are outside its scope.
 
-Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
+The body of a pull request begins with `System Host: Work <id>`, then the Markdown
 sections, each left out with its heading when it has nothing in it:
 
 | Section | Holds |
 | --- | --- |
-| What changes | The Task's goal, then the Worker's summary, marked as its own statement and not a Verdict. A repair comment has its Task's title first; a pull request has it as its title |
+| What changes | The Task's goal, then the Worker's summary, marked as its own statement and not a Verdict. The Task's title is that of the pull request |
 | Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last and the requirement |
 | Check | One line: its name, Verdict, commit and minutes |
 | Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
@@ -374,13 +379,12 @@ as `[line of the Memory]`; a paraphrase is not caught. The record of the Work ho
 Workflow/version, tier, base commit, each Attempt's Worker and usage (tokens,
 minutes and cost when supplied), and the Check's name, Verdict, commit, command, seconds, exit status and output hashes.
 
-**The rendering check.** Before the Host opens a pull request or posts a repair or review comment it asks the git host
+**The rendering check.** Before the Host opens a pull request or writes the [comment on its reviews and repairs](#the-comment-on-reviews-and-repairs) it asks the git host
 how the text renders (`gh api markdown`, mode `gfm`, the repository as context, the text as JSON on standard
-input), only when it is about to post: a pull request or a comment already there asks nothing. If the rendering holds a
+input), only when it is about to post: a pull request already there, or a comment that says all already, asks nothing. If the rendering holds a
 `user-mention` or `team-mention` link, folded parts included, the same text is posted with its markup shown and not rendered, under one sentence
-saying so because rendered it would notify a user or a team. Of a body or a repair comment every field of the Task is then in a
-fenced block and every requirement in a code span; [a review](#review) is, under its first line, whole in a fenced block, whose fence is longer than any run of
-backticks in it. If the render request fails, nothing is posted (a change's branch may already be pushed), the outcome
+saying so because rendered it would notify a user or a team. Of a body every field of the Task is then in a
+fenced block and every requirement in a code span; of the comment every finding is in a code span. If the render request fails, nothing is posted (a change's branch may already be pushed), the outcome
 is `failed` with the reason, and `work.publish` tries again.
 
 **A prose Workflow** needs at admission a Worker for each capability, but no
@@ -733,12 +737,17 @@ and what makes a limit met, broken or not measured.
 capability `review.finding`, that produces a text and reads a repository. Its `reviews` is
 the ID of the Work whose pull request is read. A Coordinator [submits it](../../docs/operations/work-and-clients.md#ask-for-a-review); the Host starts none by itself.
 The file holds what the Worker is asked, such as which written rules of the architecture it judges and how it ranks a finding.
-The text ends with one line, which the [`gate`](../gate/README.md) reads and the Host does not:
+Near the end the text has a short part: the line `Short findings:`, then one line for each
+finding, `- important: <file>:<line>: <what is wrong>` or `- minor: ...`, or the one line `- none`. The Host takes it
+from there for [the comment](#the-comment-on-reviews-and-repairs), and judges nothing in it. It repeats
+the review and replaces none of it. Right after it the text ends with one line, which the [`gate`](../gate/README.md) reads, and of which the
+Host reads the numbers for the comment:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings, without the faults older than the change, which it lists apart, and the tests the
 change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`,
 `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
-[what each leads to](../gate/README.md#what-it-reads) is the gate's.
+[what each leads to](../gate/README.md#what-it-reads) is the gate's. A Work keeps the Workflow it was admitted with,
+so an earlier one can lack the short part or the line.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on
@@ -768,20 +777,60 @@ whose record names no change (also one whose change could not be captured) makes
 login a writer, whatever its status. When no Worker is registered or left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
-**The comment.** When the Work ended `succeeded`, the Host posts its text as one
-comment on the pull request, as `publish` does: first
-`Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
-the Worker wrote it, with a path under the Attempt's working directory as the path in the repository,
-[any other absolute path](#paths-in-published-text) as `[path outside repository]` and a verbatim line of the Memory as
-`[line of the Memory]` (`ctx.work.redaction` gives this mapping of a Work to another row), and with each mention of a user outside a code block put in a code
-span, so it notifies nobody. That rewriting is exact only for the usual case, so the
-[rendering check](#repairs-and-publication-safety) follows. The pull request's
-comments are read before posting, so a lost answer or a second try posts none. A failed post leaves the Work as it ended
-with `publication.reason`, and `work.publish` tries again. A failed review posts
-nothing. `work show` gives the pull request (`publication.number`, `url`), the comment
-(`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base).
-The Host never merges, approves, requests changes or edits another comment, and a
-review is no Verdict.
+**Its publication.** When the Work ended `succeeded`, the Host brings the comment below up to date. The whole text stays the
+`result` Artifact of the Work. A failed try leaves the Work as it ended with `publication.reason`, and `work.publish`
+tries again. A review that holds a [login value](#repairs-and-publication-safety), or whose text can no longer be read, ends `failed` with
+that reason, and the comment names it all the same, so that it says `Clean` of no head without counting this review. A failed review is published nowhere. `work show` gives the pull request (`publication.number`, `url`), the
+comment (`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base). The Host never merges,
+approves or requests changes, and a review is no Verdict.
+
+### The comment on reviews and repairs
+
+A pull request carries one comment of the Host on its reviews and repairs, with at most 2,500 characters. The Host makes it
+anew from its records each time a review is published or a repair was pushed, never from its earlier text, and nothing but
+the Host's own search for it reads it: a repair, the gate and a later review take the whole texts from the records. It holds, in this order:
+
+1. The fixed line `System Host: the reviews and repairs of this pull request`, by which the Host finds it.
+2. The state of the newest head, with that head in full:
+
+   | State | When |
+   | --- | --- |
+   | `Not reviewed` | No review that succeeded read this head. A review of an earlier head does not count, also where only a merge of the base came after it; the [gate](../gate/README.md) judges that |
+   | `Not clean` | The short part or the last line of a review of this head names an important finding |
+   | `Not known` | None does, but the numbers of one of them are unknown; or the remote did not say which head is the newest |
+   | `Clean` | The numbers of every review of this head are known, and none has an important finding. The tests a review counts as weakened stand in its line and do not change the state |
+
+3. One line for each review that succeeded and each repair that was pushed, in the order they were admitted: the kind, the Work ID,
+   the head it read or the commit it pushed (12 characters), and for a review the numbers of important and minor findings and of
+   weakened tests. These are `numbers unknown` when the short part or the last line is missing or not in its form, when the two name
+   different numbers of important findings, or when the text can no longer be read. The newest Works keep their line; the first line counts the others.
+4. The important findings that the reviews of the newest head name in their short part, one line each, cut at 300 characters.
+   What does not fit, a line of more than 1,000 characters, and the findings of a review that holds a login value or
+   cannot be cleaned are counted, with the Work IDs of up to four reviews that hold them.
+5. How the whole texts are read: `system work show --work <id>`, then `system artifact read --artifact <id>`.
+
+The newest head is what the branch has on the remote at that moment, asked with 10 seconds, or the last head the git host has once the branch is gone.
+The Host does not notice a push by others: the state holds for the head it names, until the next review or repair, or a `work publish` of one, writes it again.
+
+**What may stand in it.** The paths of a finding are mapped as in a pull request body (a path under the
+Attempt's working directory becomes the path in the repository, and
+[any other absolute path](#paths-in-published-text) becomes `[path outside repository]`, as does a path under the home or the
+temporary directory wherever it stands); a line of the Memory becomes `[line of the Memory]`, also when it is quoted with other
+spaces or a tab between its words, a paraphrase is not caught. `ctx.work.redaction` gives this mapping of a Work to another row,
+where such a line counts only as it stands verbatim. Each mention
+of a user is put in a code span, so it notifies nobody, and a finding that could reach past its line, as with an HTML tag, stands in one whole.
+That rewriting is exact only for the usual case, so the
+[rendering check](#repairs-and-publication-safety) follows before writing. The [login values](#repairs-and-publication-safety) are looked for before every update: in the
+text of each review of the newest head that names an important finding, as written and with its spaces drawn together, in each such finding as it is shown, before it is cut, and in the finished comment.
+Where the finished comment holds one, it is written without any finding, each counted as left out, and `publication.reason` says so though the try did not fail.
+Where it still holds one, in the words of the Host, nothing is written.
+
+**One, and the Host's own.** The Host reads the comments of the pull request first. It changes only one that begins with
+the fixed line and that the login of `gh` wrote (`viewerDidAuthor`); one of another login is left alone. It writes for one pull request
+at a time, so two reviews that end together, a lost answer of the git host and a stop before the record leave one comment that names every Work.
+A comment that says all already is neither rendered nor written again. One that somebody deleted is posted anew, also when it went between the read and the edit.
+`outcome` is `opened` when the comment was posted and `found` when it was there; for a repair it is `found`, for its pull request, whenever the try did not fail.
+Other comments of the Host, such as one that begins with `Reviewer:` or `System Host: Work <id>`, are not touched.
 
 ## Routing
 
@@ -1018,11 +1067,29 @@ then names each Worker, and one that another lane asked as
 many are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and
 how many there were. When all reports left are by one provider the Work's reason says so and names it.
 
+## Calls to another machine
+
+`@system/work/ssh` (`src/ssh.ts`) calls a program of System on a machine that the operator names on a row. Each request is
+one `ssh` call with one JSON object on stdin and one on stdout. The caller gives the program, its protocol number, the
+schema of each answer, the longest answer and the time of each call, so each caller has a protocol of its own;
+[Checks on other machines](../verification/README.md#checks-on-other-machines) are one.
+
+- **The entry of a machine.** `sshMachineSchema` has `name`, `ssh`, `checkout` and `node`, and a row extends it with its own fields.
+- **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
+  `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
+  command. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
+- **What `ssh` is given.** Only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the Attempt's mark, so a `SendEnv` finds nothing to send.
+- **How a call fails.** `Silence`: nothing is known of what the program did, because the connection failed, was lost or gave no
+  answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
+  that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
+- **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
+  One over 256 MiB is an error.
+
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task beyond a
 [Schedule's one retry](../schedule/README.md#time-and-state), Entailment Verifiers and Effects beyond draft pull
-request publishing and one comment of a review or of a research round.
+request publishing, the comment on the reviews and repairs of a pull request and that of a research round.
 
 ## Tests
 

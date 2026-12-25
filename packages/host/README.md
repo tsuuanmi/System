@@ -90,7 +90,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
-| 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`, `serve`, `scratch`: no process namespace can be made, or on macOS no [launchd job](../runtime/README.md#in-place-of-the-namespace-on-macos) for a command. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. An older one that cannot be removed is no failure: [Kept](#backup). |
+| 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`, `serve`, `scratch`: no process namespace can be made, or on macOS no [launchd job](../runtime/README.md#in-place-of-the-namespace-on-macos) for a command. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `serve`, `scratch`: the stop took over 10 seconds. `update`: the update failed and `current` names what it named before, with two exceptions, in which the message says what it names: after a restart that failed, the release the Host ran before, also when `current` named another; and the new release, when only the launcher could not be written. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. An older one that cannot be removed is no failure: [Kept](#backup). |
 | 2 | Usage, an empty `--to` included. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
 | 3 | `check` and `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
 
@@ -121,7 +121,7 @@ banner unless called as `pnpm --silent host check`.
 `{"listening": "<socket>", "pid": <pid>}`, when it does. Clients reach it through
 the [MCP server](../mcp/README.md) or the [command line](../cli/README.md). On a
 signal it stops listening and Schedules, cancels every running Attempt, waits for its outcome,
-disposes the rows and exits 0. After a killed Host, the controller
+disposes the rows and exits 0. A stop that takes over 10 seconds is cut off with exit 1. After a Host that was killed or cut off so, the controller
 [settles running Attempts](../work/README.md#slots-ownership-and-restart) before
 recording them lost. A lost or cancelled Attempt reopens its step once: after restart
 the same Work goes on with another Worker, or the same one for a step of a program, or repeats its Check on the same candidate.
@@ -199,14 +199,18 @@ place their files through `DSH_HOME`, and the launcher always sets that to the H
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
 attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`; on macOS
-also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. It
+also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. With the
+[`ui` row](../ui/README.md#the-row-of-the-host) on it makes the names file, `ui/names.json`, and the page it
+runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `schedules: true`,
+[Schedules](../ui/README.md#change-the-schedules-on-the-page) in the settings file and `ui/schedules-aside.yml`, and
+[Question files](../ui/README.md#ask-and-rest-questions-on-the-page). The Host
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project. The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
 it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
-`projects/` a Host writes one file, the `TODO.yml` of a Project, and only when a
+`projects/` the Host itself writes one file, the `TODO.yml` of a Project, and only when a
 Coordinator calls `todo.add` or `todo.change`: it writes a new file beside it,
 `TODO.yml.new`, and renames that into place with the same mode, so a write that is cut
 off leaves the earlier file whole. It keeps no copy and does not run git in the home.
@@ -251,7 +255,7 @@ row are alike:
 | The config of the `ui` row | Live. The page, and with `serve` its command, are ended and started with the new config. |
 | The config of the `machines` row | At the next call of a machine, which reads the file itself. |
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
-| A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart. |
+| A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart, except that `disabled` on the `machines` row itself holds [from the next request](#other-machines), although `pendingRestart` names the row. |
 
 `host.status.settings.pendingRestart` names the rows with edits waiting for a restart.
 
@@ -300,7 +304,9 @@ Meanwhile a step goes to another capable Account, or waits while one is busy or
 none left the step fails, and a failed step ends its Work unless a pool can go on
 without it. To clear the mark sooner, remove the Account from its row and add it
 back, as two edits: save the removal, see that `system worker list` no longer names
-the Account, then save it again. A Host restart clears `signed-out` and `over` too, and
+the Account, then save it again. Do not do so with the only Account of `claude-code`: while
+the row lists none, its steps run on [your own login](../runtime/README.md#the-row). Restart
+the Host there. A Host restart clears `signed-out` and `over` too, and
 keeps `resting`.
 
 The Host stops the Schedules and waits for their pending admissions before it replaces
@@ -325,6 +331,11 @@ the file cannot be read as patches, when the row's config does not fit, and whil
 has `disabled: true`; `settings.reason` says what is wrong. A config that does not fit
 stops a boot, as that of any row does. What the row does not limit is a request without a
 name: whoever reaches the socket is the Host's own user.
+
+From a listed machine the Host refuses a Workflow with a program step that gets a checkout, a
+worker step without `instructions` that reads or changes a repository: it runs commands of the
+repository outside every sandbox. Of the bundled Workflows that is `engineering`, for the
+[commands of its case](../verification/README.md#engineering-workers); submit it on the Host's own machine.
 
 ### The install
 

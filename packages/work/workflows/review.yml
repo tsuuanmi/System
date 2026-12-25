@@ -1,6 +1,6 @@
-# An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host posts the text as one comment; it merges nothing and blocks nothing.
+# An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host names it with its short findings in the one comment on the pull request's reviews; it merges nothing and blocks nothing.
 id: review
-version: 6
+version: 7
 task:
   title: { kind: line, required: true }
   reviews: { kind: line, required: true }
@@ -25,8 +25,9 @@ steps:
       A broken written rule of that architecture is `important`; a taste in design that no written rule states is at most `minor`.
       A fault that is older than the change and that the change does not make worse is not one of them: say so and name it in a list of its own, `Older than the change`. You decide which it is, not the Coordinator.
       Say what you did not look at.
-      Your text is published on the pull request as you write it: name files by their path in the repository, and quote nothing of the Memory.
+      The findings of your short part are published on the pull request, and your whole text is given to other Workers: name files by their path in the repository, and quote nothing of the Memory.
       Change nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.
-      End your text with one last line, alone and in exactly this form, which a program reads: `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
+      Near the end write the short part, which a program reads: the line `Short findings:` alone, then one line for each of your findings and nothing else, `- important: <file>:<line>: <what is wrong>` or `- minor: <file>:<line>: <what is wrong>`, each at most 200 characters, or the one line `- none`. No code fence, no heading, no line broken in two, and without the list of older faults. It repeats what you wrote above and replaces none of it.
+      End your text with one last line right after it, alone and in exactly this form, which a program reads: `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
       `important` is the number of your important findings, without the list of older faults. `tests-weakened` is the number of tests the change deleted, skipped, loosened or isolated.
       `always-asked` names each of these that the change touches, separated by a comma and a space: `credentials` (logins or credentials), `permissions` (permissions, the sandbox of a Worker included), `merge-rule` (the rule that says who may merge, what keeps a reviewer independent, or who may press the merge button of the dashboard), `check` (code that runs or contains the Check), `ci` (CI, any file under scripts/, or what says which commands the Check runs), `dependency` (a new dependency, a raised version or an allowed install script). It is `none` when the change touches none of them.
