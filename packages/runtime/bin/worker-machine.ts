@@ -110,15 +110,25 @@ function withoutStart(text: string, token: string): string {
   return text
 }
 
+/** The words of a signal that the shell of the namespace adds to the stderr of a command that one ended. */
+const SHELL_WORDS = /(?:(?:Hangup|Interrupt|Aborted|Bus error|Killed|Segmentation fault|Terminated)(?: \(core dumped\))?\n)?$/
+
 /** The service, whose collected output has `[token]` for the token: the row cuts pieces out of that output, and in a piece the token would not be found. */
 function withoutToken(subprocess: SubprocessRuntime, token: string): SubprocessRuntime {
   const spawn: SubprocessRuntime['spawn'] = (spec) => {
     const handle = subprocess.spawn(spec)
+    // Only the output of a command that a signal ended can end inside the token. The shell of the namespace gives 128 and the number for one.
+    let cut = true
+    handle.done.then(({ exitCode }) => (cut = exitCode === null || exitCode > 128), () => {})
     for (const reader of Object.values(handle.collected)) {
       const readFrom = reader.readFrom.bind(reader)
       reader.readFrom = (from: number) => {
         const read = readFrom(from)
-        let text = withoutStart(read.text.replaceAll(token, '[token]'), token)
+        let text = read.text.replaceAll(token, '[token]')
+        if (cut) {
+          const { index } = SHELL_WORDS.exec(text)!
+          text = withoutStart(text.slice(0, index), token) + text.slice(index)
+        }
         // The service keeps the end of a long output, which can begin inside the token.
         for (let at = 1; read.lossy && at < token.length; at++) {
           if (!text.startsWith(token.slice(at))) continue

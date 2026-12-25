@@ -54,7 +54,7 @@ The variables hold for every repository that a Worker's commands touch, the temp
 small commits take about twice as long: 100 pairs of `git add` and `git commit` took 5.0 s with them and 2.6 s without (one machine, 2026-12-25).
 
 **A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. It has
-[3 seconds](../runtime/README.md#the-attempt) at a cancel, a flush of some thousand files can take longer, and a capture
+[3 seconds](../runtime/README.md#the-attempt) at a cancel, or 12 on [another machine](../runtime/README.md#where-an-attempt-runs), a flush of some thousand files can take longer, and a capture
 that is lost is worse than a power cut soon after it. Neither its loose objects nor its ref
 are then flushed, unless the user's configuration asks for it.
 

@@ -64,7 +64,7 @@ repository has no license file and has the same author as this one.
 | Adding or changing a test; before calling a change done | [`test`](skills/test/SKILL.md), with [Lean](skills/test/lean.md): which tests are needed, and what to delete |
 | About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |
 | A fact about DSH, Cordis, a plugin's shape or a Profile row | No skill: [DSH and Cordis](../docs/architecture/dsh-and-cordis.md) |
-| Reaching another machine of the operator, for Checks or a Host there; taking it away | No skill: [Add another machine](../docs/operations/add-a-machine.md) |
+| Reaching another machine of the operator, for Checks, Attempts or a Host there; taking it away | No skill: [Add another machine](../docs/operations/add-a-machine.md) |
 | Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then [`test`](skills/test/SKILL.md) |
 | A question to answer from sources: another project, a tool, this repository; a research record | [`research`](skills/research/SKILL.md) |
 | Adding, changing or retiring a Schedule or a Question; changing a cadence; sorting a Topic's results | [`research`](skills/research/SKILL.md), with [Schedules and Questions](skills/research/schedules.md) |
