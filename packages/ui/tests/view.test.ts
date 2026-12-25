@@ -160,7 +160,7 @@ test('an item in the form of a question is its question, recommendation and time
   ), [
     { project: 'p1', at: '2026-01-14T23:59:00.000Z', question: 'Raise the limit?' },
     { project: 'p0', at: '2026-01-13T07:30:00.000Z', question: 'Keep the old import command?', recommend: 'no, drop it.' },
-    { project: 'p1', at: '2026-01-12T00:00:00.000Z', question: 'Why? And when?', recommend: 'now.', rest: 'A longer note below.', brief: true },
+    { project: 'p1', at: '2026-01-12T00:00:00.000Z', question: 'Why? And when?', recommend: 'now.', rest: 'A longer note below.' },
     { project: 'p0', note: 'an old note.', changedAt: at },
   ])
 })
@@ -183,12 +183,14 @@ test('an item in another form is its first sentence of at most 160 characters, w
   assert.deepEqual([titled.note, titled.rest], ['A title without a stop', 'and its text.'])
 })
 
-test('a dated note keeps its time, and what is not a time or a question is a note', () => {
-  const rows = askedOf('2026-01-13 07:30 UTC: The release is ready. Say when.', '2026-02-30 07:30 UTC: Is this a day?', '2026-01-14 07:30 UTC: Ready? I will wait.')
-  assert.deepEqual(rows.map(({ project, at, question, note, rest }: any) => ({ project, at, question, note, rest })), [
-    { project: 'p2', at: '2026-01-14T07:30:00.000Z', question: undefined, note: 'Ready?', rest: 'I will wait.' },
-    { project: 'p0', at: '2026-01-13T07:30:00.000Z', question: undefined, note: 'The release is ready.', rest: 'Say when.' },
-    { project: 'p1', at: undefined, question: undefined, note: '2026-02-30 07:30 UTC: Is this a day?', rest: undefined },
+test('a dated note keeps its time, and a date that is none, or has no time, is kept apart from the words', () => {
+  const rows = askedOf('2026-01-13 07:30 UTC: The release is ready. Say when.', '2026-02-30 07:30 UTC: Is this a day?', '2026-01-14 07:30 UTC: Ready? I will wait.', '2026-01-12: Raise it? Recommend: no.', '2026-01-14 07:4x UTC: Say when.')
+  assert.deepEqual(rows.map(({ project, at, said, changedAt, question, note, rest }: any) => ({ project, at: at ?? said, changed: !!changedAt, question, note, rest })), [
+    { project: 'p1', at: '2026-02-30 07:30 UTC', changed: true, question: 'Is this a day?', note: undefined, rest: undefined },
+    { project: 'p2', at: '2026-01-14T07:30:00.000Z', changed: false, question: undefined, note: 'Ready?', rest: 'I will wait.' },
+    { project: 'p4', at: '2026-01-14 07:4x UTC', changed: true, question: undefined, note: 'Say when.', rest: undefined },
+    { project: 'p0', at: '2026-01-13T07:30:00.000Z', changed: false, question: undefined, note: 'The release is ready.', rest: 'Say when.' },
+    { project: 'p3', at: '2026-01-12', changed: true, question: 'Raise it?', note: undefined, rest: undefined },
   ])
 })
 

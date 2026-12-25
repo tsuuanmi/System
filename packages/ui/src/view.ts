@@ -277,8 +277,8 @@ export function view(answers: Answers) {
       problems: problemsOf(status.host),
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
-    // Questions newest first; after them the items that tell no time, in the order of `status`.
-    asked: asked.items.flatMap(askedIn).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
+    // Those with a date newest first; after them the items that tell none, in the order of `status`.
+    asked: asked.items.flatMap(askedIn).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
     askedLeft: asked.omitted,
     /** Why the Projects that have notes are not known. */
     askedUnknown: asked.unknown,
@@ -583,6 +583,8 @@ export interface Asked {
   project: string
   /** When the item says it was asked. */
   at?: string
+  /** What the item says in place of such a time: a day alone, or one that cannot be read. */
+  said?: string
   question?: string
   /** The numbered options after a question in prose, which the page shows with it. */
   options?: string
@@ -591,12 +593,10 @@ export interface Asked {
   recommendCut?: true
   /** The first sentence of the note. */
   note?: string
-  /** When the notes changed, for a note that says no time. */
+  /** When the notes changed, for an item that says no time. */
   changedAt?: string
   /** What the page folds out. */
   rest?: string
-  /** `rest`, beside a question, is one short sentence and not cut, so the page does not fold it. */
-  brief?: true
   /** `status` left out what comes after this item. */
   cut?: true
 }
@@ -632,7 +632,7 @@ function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operat
 
 /** A question in the prose directly before a list, with the numbered entries after it as its options. */
 function optionsAsked(project: string, before: string, parts: string[], omitted: number | undefined, changedAt: string | undefined): { count: number; row: Asked } | undefined {
-  const { at, text } = timed(unmarked(before).trim().split(/\n[ \t]*\n/).at(-1)!.trim())
+  const { text, ...when } = timed(unmarked(before).trim().split(/\n[ \t]*\n/).at(-1)!.trim())
   if (!text.endsWith('?')) return
   const options: string[] = []
   let count = 0
@@ -646,15 +646,16 @@ function optionsAsked(project: string, before: string, parts: string[], omitted:
   const cut = omitted && 2 * count === parts.length ? true : undefined
   // An empty last entry says that the cut is after the last option, not in it.
   if (cut && unmarked(parts.at(-1)!).trim()) options.push(ended(options.pop()!))
-  return { count, row: { project, ...(at === undefined ? { changedAt } : { at }), question: oneLine(text), options: options.join('\n') || undefined, cut } }
+  return { count, row: { project, ...(when.at === undefined ? { ...when, changedAt } : when), question: oneLine(text), options: options.join('\n') || undefined, cut } }
 }
 
-/** The time a text says it was asked, and what follows it. */
-function timed(item: string): { at?: string; text: string } {
-  const [, day, time, after] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: ([\s\S]*)$/.exec(item) ?? []
+/** The time a text says it was asked, or the date it begins with where that is none, and what follows it. */
+function timed(item: string): { at?: string; said?: string; text: string } {
+  const [, said, day, time, after] = /^((\d{4}-\d\d-\d\d)(?: ([\dx?]{1,2}:[\dx?]{1,2}))?(?: UTC)?): ([\s\S]*)$/.exec(item) ?? []
+  if (said === undefined) return { text: item }
   const date = new Date(`${day}T${time}:00.000Z`)
   // A day the calendar does not have, such as 30 February, is no time.
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? { at: date.toISOString(), text: after! } : { text: item }
+  return said.endsWith(' UTC') && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? { at: date.toISOString(), text: after! } : { said, text: after! }
 }
 
 /**
@@ -718,7 +719,8 @@ function detailOf(text: string): number {
 
 /** `<date> <time> UTC: <question?> Recommend: <answer>.` as `docs/operations/coordinator-notes.md` gives it. */
 function formOf(item: string, cut: true | undefined, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
-  const { at, text } = timed(item)
+  const { text, ...dated } = timed(item)
+  const when = dated.at === undefined ? { ...dated, changedAt } : dated
   const end = detailOf(text)
   const detail = text.slice(end).trim()
   const note = () => {
@@ -726,16 +728,16 @@ function formOf(item: string, cut: true | undefined, changedAt: string | undefin
     // With detail after it, what stands unfolded is whole: the cut is in the detail.
     return cut ? { note: detail ? note : ended(note), rest: rest && ended(rest) } : { note, rest }
   }
-  if (at === undefined) return { ...note(), changedAt }
+  if (text === item) return { ...note(), changedAt }
   const line = oneLine(text.slice(0, end))
   if (cut && !detail) {
     // The last line of what `status` gave: no recommendation in it is known to be whole.
     const [, question, recommend] = /^(.+?\?) (Recommend:.*)$/.exec(line) ?? /^(.+\?) (R\S*)$/.exec(line) ?? []
-    if (question !== undefined && ('Recommend:'.startsWith(recommend!) || recommend!.startsWith('Recommend:'))) return { at, question, recommendCut: true, rest: ended(recommend!) }
-    return /\?(?: |$)/.test(line) ? { at, question: ended(line) } : { at, ...note() }
+    if (question !== undefined && ('Recommend:'.startsWith(recommend!) || recommend!.startsWith('Recommend:'))) return { ...when, question, recommendCut: true, rest: ended(recommend!) }
+    return /\?(?: |$)/.test(line) ? { ...when, question: ended(line) } : { ...when, ...note() }
   }
   const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(line) ?? []
-  return question === undefined ? { at, ...note() } : { at, question, recommend, rest: detail ? (cut ? ended(detail) : detail) : undefined, brief: (!cut && isBrief(detail)) || undefined }
+  return question === undefined ? { ...when, ...note() } : { ...when, question, recommend, rest: detail ? (cut ? ended(detail) : detail) : undefined }
 }
 
 /** The most characters of a note that stand unfolded. */
@@ -767,9 +769,6 @@ function noteOf(text: string, head: number): { note: string; rest?: string } {
   }
   return { note, rest: text.slice(end).trim() || undefined }
 }
-
-/** Whether a detail is one sentence of at most `SHORT` characters: no list and no second paragraph. */
-const isBrief = (detail: string) => detail !== '' && !/^[ \t]*(?:[-*]|\d{1,3}[.)])[ \t]|\n[ \t]*\n/m.test(detail) && noteOf(detail, detail.length).rest === undefined
 
 /** With the open pull requests that its texts name; without, when they name none. */
 function linked(asked: Asked, linkedIn: (text: string) => { repository: string; number: number }[]) {

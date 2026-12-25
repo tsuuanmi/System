@@ -687,16 +687,16 @@ shows that part, and the address bar is not part of the page.
   there only while System is read; a line above the page says when the view is old or the last read failed.
 - What opened a dialog has the focus again when it closes, also when a new view was drawn meanwhile; where it is gone,
   the heading of the page has it.
-- The dialog of an Account is its one full account: its label or ref, with the ref (under a label) and the email
+- The dialog of an Account is its one full account: the name that [Home](#home) gives it, with the whole ref and the email
   below, the field of the label where the page can write, its state, in the warning colour when it is neither
   `headroom` nor `blind`, "Usage limits", "Limit resets" and the Works that run on it. A press on its row in the
   [quota](#home) or in the list of website Accounts opens it.
 - Each window of a reading that has not reset is a row under "Usage limits": its name
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
-  percent used. A `blind` Account's row says, behind when it resets, when it was read, and its
-  dialog then says "Quota read at" that time in place of "Quota not known". A `headroom` or `blind`
+  percent used. Where the reading was more than an hour old when System was read, or the Account is `blind`, the row says, behind when it
+  resets, when it was read, and the dialog of a `blind` Account then says "Quota read at" that time in place of "Quota not known". A `headroom` or `blind`
   Account whose windows have all reset reads "Reset since the last reading", and one without any
-  window "Gives no number".
+  window "Gives no number". A window that Home has no column for and that is fuller than the two it has stands first.
 - Where `worker.list` gives an Account a ceiling under 100 (the percent used at which
   System gives it no new Work), each of its meters has a mark there and the words "System
   stops at N%". Without one, as from an older Host, or at 100 there is neither.
@@ -709,8 +709,8 @@ shows that part, and the address bar is not part of the page.
   says that none is left, and those of the names file are not shown for that Account: the
   ones its Provider named, each with its expiry or "does not expire", and the number it
   says are available beyond those, with "expiry not known". Else they are those of the
-  names file. The row of the Account on [Home](#home) says when the first
-  of them expires, from 48 hours before; it is nothing System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
+  names file. From 48 hours before the first of them expires, the row of the Account on [Home](#home) says "reset expires",
+  and for a website Account its row in the list that "13 website accounts" opens, with when; it is nothing System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
   of tasks, the steps in a task's dialog, the Account's dialog, Home, and where the text of what a Work waits for names
@@ -720,13 +720,19 @@ shows that part, and the address bar is not part of the page.
   [notes](../../docs/operations/coordinator-notes.md#the-notes) under "Asked of the
   operator". An item in the form `<date> <time> UTC: <question?> Recommend: <answer>.`
   is a question. Its row opens a dialog with, from the top: the question whole, the Project and how long ago it was
-  asked, the pull requests it names, "Recommended: <answer>" where there is one, its options, the
+  asked, the title of each listed pull request it names, "I recommend: <answer>" where there is one, its options, the buttons that open
+  [Review](#home), the
   rest of the note folded under "Why", and that the operator answers in the chat with the Coordinator. That rest is
   what follows an empty line, and, right below the item, the indented lines from the
   first that begins a list or follows a line ending a sentence. A line goes with the text
   above while the question or a `Recommend:` of the item is still to come. A line that begins
   with a small letter begins no detail unless it begins a list. A numbered line begins a list
   where the line above ends a sentence or with ":", or where it is 1 and a 2 follows.
+- The answer that is recommended ends before the first comma, stop, colon or semicolon with a space after it, or before
+  "because". The reasons after it stand beside it while they are one sentence; else the whole recommendation is under "Why".
+- An item that begins with a date in another form, such as `2026-12-25:` or `2026-12-25 07:4x UTC:`, is read in the same way.
+  The date is in neither the row nor the heading: the dialog says how many days ago that day was, and the date as it is written, which is all it
+  says of a day that the calendar does not have.
 - The question of an item in another form is its first sentence, at most 160 characters, and the
   rest is under "Why"; an opened fold stays open over a read. It says how long ago
   it was asked when it begins with a date and time as above, else when its notes changed.
@@ -737,7 +743,7 @@ shows that part, and the address bar is not part of the page.
 - An item begins with `-`, `*` or a number of at most three digits with `.` or `)`. In the first
   sentence of a note, a dot after a number or an abbreviation such as "e.g." ends no sentence
   where the paragraph goes on, nor does "no." before a number.
-- Items with a time stand first, the newest first over all Projects, then the others. What
+- Items with a date stand first, the newest first over all Projects, then the others. What
   stands before the first item of a list is not shown, save such a question, nor are backticks,
   the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a
   `/`, as in a path pattern, stays.
@@ -766,11 +772,14 @@ shows that part, and the address bar is not part of the page.
 - Below the tasks, "N Works running" is a fold with the running Works that `status` lists, the one that began last
   first, of one Project where that filter is set. Each shows its step in the words of the dialog of a task, how long
   ago the Work, not the step, began, its Project and its Workers.
-- A second fold, "N published changes beside the tasks", holds the changes that no task shown there names: of
+- A second fold, "N published changes beside the tasks", holds the changes that no task there names, by its Works, its pull
+  requests or, where `todo.list` did not give them, the numbers in its reason: of
   `ended.latest` of `status` the `development` Works that succeeded and have a pull request, one row for each pull
   request. These are Works that a Coordinator submitted, at most 10. The fold says that more Works ended than the
   Host lists, where that list was cut. `status` only counts the Works of Schedules, so it also says how many of them
-  succeeded in its period and may have published a change.
+  succeeded in its period and may have published a change. Where a change may belong to a task all the same, the fold is
+  "N published changes" and says so: a task list of its Project was cut or not read, or a task that only `status` gives
+  names no pull request, or not all of them.
 - System says how many Schedules that are not kept aside report a reason, a trouble or a failed last question, and leads
   to Research, which shows them under the Schedule. There, and in the reason of a Work, an ISO time is said as every time
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
@@ -831,10 +840,11 @@ shows that part, and the address bar is not part of the page.
   checked, the settings of the Schedules, and all that changed since the view when the last read failed.
 - A view over 10 minutes old tells nothing of now: the page then begins with "This is 3 h old, and how System is now is
   not known.", also while System is read again, and never says that it is well.
-- Home has the same in one short sign, which leads to System: "System is well", or "2 need a look", "Host not ready",
-  "3 h old, not known now" and "3 parts not read", those that hold in one line. A number that may be more has a "+".
+- Home has the same in one short sign, a dot with a few words, which leads to System: green with "System is well", amber with
+  "3 to check" ("3+ to check" when a part was not read) or, with nothing to check, "2 parts not read", and in the colour of
+  trouble, words too, "Host not ready" or "3 h old, not known now". The words alone tell each from the others.
 - System also says that older answers of research are not read, where `research.list` has more than one page; why the
-  names file could not be read; and of an open pull request whose checks passed that it "waits for its merge", a draft
+  names file could not be read, which also counts as a part that was not read; and of an open pull request whose checks passed that it "waits for its merge", a draft
   too, unless it is known to belong to work
   that still runs: a running review of `work.list` names it, or it is the pull request of a running
   Work of a task. That is the one the Work published or reads, and for a repair or a review that of
@@ -900,8 +910,8 @@ shows that part, and the address bar is not part of the page.
 ### Home
 
 Home holds what waits for the operator and what quota is left, and nothing else: names, numbers and signs, each a
-press away from its explanation. With three questions and six Accounts it is at most 1000 points high at 402 x 714 and has
-at most 120 words, which `tests/page.test.ts` holds.
+press away from its explanation. The rows stand on the page itself, without a box. With three questions, a signed-out Account and
+six Accounts it is at most 850 points high at 402 x 714 and has at most 110 words, which `tests/page.test.ts` holds.
 
 **What waits.** The heading counts it: "3 things for you". It is "3+ things for you" where more may wait: notes of
 Projects that were left out or not read, a note that was cut, sign-ins that `status` left out, a read that failed, or a
@@ -913,15 +923,16 @@ Each thing is one row with an icon, at most two lines high, and a press opens it
 
 | Row | What it reads | What it opens |
 | --- | --- | --- |
-| A question that asks to merge one pull request of `status`, and nothing beside that | "Merge PR 41?" and the title of the pull request | The dialog of the question |
-| Any other question or note | Its text, cut at the end of a word after at most 60 characters | The dialog of the question |
-| An Account that is signed out | "Sign in" and its label or ref, and since when it was seen so | The dialog of the Account |
+| "Merge PR 41?" or "May PR 41 be merged?", in any form of the number, with nothing after it but "into dev", "now" or the title | "Merge PR 41?" and the title of the pull request | The dialog of the question |
+| Any other question or note | Its text, cut at the end of a word after at most 85 characters, or before that where its two lines are full | The dialog of the question |
+| An Account that is signed out | "Sign in" and its name, and since when it was seen so | The dialog of the Account |
 
 The address of a pull request of a repository that `status` lists, or that the page can approve in, reads "PR 41"
-in a row and in the dialog, where it is a link. Any other address stands as it is written.
+in a row and in the dialog, where it is a link. Any other address of a pull request on GitHub stands as it is written, in the dialog as a link.
+A row whose question itself names one pull request of such a repository has the icon of a merge, whatever it asks.
 
 A question or note that names open pull requests of `status` has each in its dialog, with its title, repository and
-number, a link and, where the page can [approve](#approve-a-merge-on-the-page), "Review". It
+number, which is a link, and, where the page can [approve](#approve-a-merge-on-the-page), the button "Review PR 41". It
 names one by its address or as `owner/name#41`, with the letters of `owner/name` in either case.
 Where `status` lists only one repository and leaves none out, it also names one by number alone:
 as `#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list.
@@ -929,35 +940,39 @@ A bare number can be that of another repository, which no rule on words can rule
 says which pull request "Review" reads. With several repositories a number alone names none: whoever
 writes the question gives the address or `owner/name#41`.
 
-Where the page can approve, the dialog also has a pull request of that repository that
-`status` does not list, unless it lists all of its open ones: with the repository, the number, that
-the Host does not list it, and "Review", and no link. It is named by its address or as
+A pull request that `status` does not list has no line of its own: its words are a link. Where the page can approve, the
+dialog also has the button for one of that repository, unless `status` lists all of its open ones. It is named by its address or as
 `owner/name#41`, and, with one repository, as "pull request 41" or "PR 41", but not as `#41`,
-which may be an option or an issue. A spoken number gives no such line where the question says it is
+which may be an option or an issue. A spoken number gives no such button where the question says it is
 of another repository: it also stands in that one's address or as its `owner/name#41`, or that
 `owner/name` comes just before "PR 41", or just after it with "of", "in", "on", "from" or "at".
 
-**Quota.** One row for each Account of `worker.list` that a command signs in, Claude Code or Codex; those that can work
-first, then the others, dimmed. A row has the label or ref, a dot while a Work runs on it (to a screen reader how many,
-"at least" where `status` leaves running Works out), and for the 5-hour and the weekly window the percent used and a
-thin meter with a mark at [System's ceiling](#what-it-shows). "5 h" and "Week" stand once above the rows; a screen reader
-has them in each row. A window that has reset, or that the reading lacks, is "–", "not known" to a screen reader.
+**Quota.** One row of one line for each Account of `worker.list` that a command signs in, Claude Code or Codex; those that can
+work first, then the others, dimmed. It is called by its label, else "Claude 2" for `claude-code/2` and "Codex 1" for `codex/1`.
+Beside the name stands a dot while a Work runs on it (to a screen reader how many, "at least" where `status` leaves running
+Works out). Then come the 5-hour and the weekly window, each with a thin meter and the percent used. "5 h" and "Week" stand
+once above the rows; a screen reader has them in each row. A window that has reset, or that the reading lacks, is "–", "not
+known" to a screen reader.
 
-Beside the name stand at most a few words:
+A meter has a mark at the ceiling of the Account unless that is 80%, the default of the
+[`work` row](../work/README.md#config): `worker.list` gives the ceiling in force and not who set it, so one that the
+operator set to 80 has no mark here either. The dialog says each ceiling.
 
-| Words | When |
-| --- | --- |
-| "signed out", "out of quota", "resting" | The Account cannot work, and no time is known at which it can |
-| "back 14:00", with the day when that is not today | It cannot work until then |
-| "at its ceiling" | A window reached System's ceiling, also where its state does not say so yet |
-| "read 09:10" | Its state is `blind`, or the reading was more than an hour old at the read, which is in the warning colour |
-| "quota not known", "no number" | It has no reading, or one without a window |
-| "reset expires 14:00" | A free limit reset expires within 48 hours |
+| Words | Where | When |
+| --- | --- | --- |
+| "signed out", "out of quota", "resting" | In place of the meters | The Account cannot work, and no time is known at which it can |
+| "back 14:00", with the day when that is not today, or its date when it is six days away or more | In place of the meters | It cannot work until then |
+| "at its ceiling" | In place of the meters | A window reached System's ceiling, also where its state does not say so yet |
+| "quota not known", "no number" | In place of the meters | It has no reading, or one without a window |
+| "~35%", dimmed | At the meter | Its state is `blind`, or the reading was more than an hour old when System was read; a screen reader has when it was read |
+| "reset expires" | Beside the name | A free limit reset expires within 48 hours; a screen reader has when |
+| "other 96%" | Beside the name | A window that has no column here is fuller than both that have one |
 
-A row opens the [dialog of the Account](#what-it-shows). Below the rows, "13 website accounts" opens a list of the
+Where a label and such words do not fit beside each other, both are cut; the [dialog of the Account](#what-it-shows), which a
+press opens, has them whole, and the meters of an Account that cannot work. Below the rows, "13 website accounts" opens a list of the
 Accounts that no command signs in, under a heading for each place where they sign in, each with its ref, email, running
-Works and, where it cannot work, why; a press opens its dialog. Where `worker.list` failed, the section says that the
-quota is not known.
+Works, a limit reset that expires within 48 hours and, where it cannot work, why; a press opens its dialog. Where
+`worker.list` failed, the section says that the quota is not known.
 
 ### The whole list
 
@@ -1010,8 +1025,8 @@ duration, and the pull request or comment it published.
 A phone is a window of 820 px or narrower, or one of 500 px or lower with a coarse pointer,
 such as a phone on its side.
 
-- A bar at the bottom holds Home, Tasks, Research and System; the present page has a line above it and bold
-  type. The bar stands above the home indicator, and each page has
+- A bar at the bottom holds Home, Tasks, Research and System; the present page has the ink of the text and
+  bolder type. The bar stands above the home indicator, and each page has
   room below its end so that the last row can be read above the bar.
 - The filters of Tasks are folded behind "Filters", which says how many
   are set. The row of the view switch, that button and "Clear filters" is one line that
