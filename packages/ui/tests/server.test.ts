@@ -227,7 +227,7 @@ test('after a good read, a Host that stops answering leaves the last good view w
   assert.deepEqual(Object.keys(never), ['error'])
 })
 
-test('two refreshes within 15 seconds make one read, a view 4.5 minutes old is read again, and requests during a read share it', async (t) => {
+test('two refreshes within 15 seconds make one read, a view 4.5 minutes old is read again, or one 15 seconds old by a page that opens, and requests during a read share it', async (t) => {
   const stand = await host(t)
   let clock = 1_000_000
   const port = await server(t, stand.home, { now: () => clock })
@@ -246,6 +246,13 @@ test('two refreshes within 15 seconds make one read, a view 4.5 minutes old is r
   clock += 1_000
   await readOf(port)
   assert.equal(stand.reads(), 3)
+  clock += 14_000
+  assert.equal((await viewOf(port, '?open')).reading, undefined)
+  clock += 1_000
+  // The last view at once, and one read for all.
+  for (const view of await Promise.all([viewOf(port, '?open'), viewOf(port, '?open')])) assert.ok(view.at)
+  await readOf(port)
+  assert.equal(stand.reads(), 4)
 })
 
 test('a view that is read again is given at once, says that a read runs, and then the new one; only the first read waits', async (t) => {
@@ -267,7 +274,7 @@ test('a view that is read again is given at once, says that a read runs, and the
   clock += 270_000
   const old = await viewOf(port)
   assert.deepEqual([old.running[0].title, old.reading, old.at], ['read 1', true, good.at])
-  // A press on Refresh during the read, and after it: the same.
+  // A press on "Read again" during the read, and after it: the same.
   assert.deepEqual([(await viewOf(port, '?refresh')).reading, stand.reads()], [true, 2])
   release()
   const next = await readOf(port)
@@ -296,7 +303,7 @@ test('a Host that fails slowly is not read back to back by a page that asks agai
   const failed = await readOf(port)
   assert.deepEqual([failed.reading, failed.error, reads], [undefined, 'gone', 2])
   clock += 59_000
-  assert.deepEqual([(await viewOf(port)).reading, reads], [undefined, 2])
+  for (const query of ['', '?open']) assert.deepEqual([(await viewOf(port, query)).reading, reads], [undefined, 2])
   await readOf(port, '?refresh')
   assert.equal(reads, 3)
   clock += 60_000

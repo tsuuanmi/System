@@ -50,9 +50,17 @@ that comes from the operator's own words goes through the skill
 [`intent`](../../packages/mcp/skills/intent/SKILL.md) first: what to look up, what little to ask, and how to compare
 the Task with what they said.
 
+- **A line for the operator.** When the operator will see or can do something new, or something they met is
+  repaired, the last line of `goal` is `Changelog: <sentence>`: one plain sentence of at most 80 characters that says what
+  they get, with no name of a file or package and no concept that [GLOSSARY.md](../../GLOSSARY.md) has to explain. Every other
+  change has no such line. Good: `Changelog: You can hide email addresses on the dashboard.` Bad:
+  `Changelog: view.ts masks the login of each Account.` The line reaches the pull request with the goal, and
+  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release.
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Scope.** `goal` says what must be true and why; `constraints` say what must stay as it is and what is out
   of scope.
+- **What a Task says about the code is checked in the code first, and names the file and line.** It states the
+  behaviour wanted, not the mechanism: a Check confirms that the code matches the Task, never that the Task is true.
 - **Every criterion is one the Worker can show by itself, with what it is
   given.** Its evidence is something a reader can open: a test, a file and line,
   a command and what it printed. What only the Host or the Coordinator can
@@ -271,10 +279,12 @@ pages: today the website Workers. Submit with `system work submit --workflow res
 
 - **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
   two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add
-  `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  `--reports <number>`, from 1, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  One is enough when a wrong answer is cheap to notice and undo; ask for more when it is not, or when sources are likely to disagree.
   [Who writes each](../../packages/work/README.md#lanes) is the Host's choice.
-- **Too few.** At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with
-  fewer reports the Work fails. Otherwise its `reason` says how many are missing, and names the provider when all are by one.
+- **Too few.** Without a number, a Host with only one able Account refuses the Work and names `reports: 1`. A Work goes on with
+  one report when the others failed, and fails when none is left. Its `reason` says how many are missing, and names the provider
+  when two or more are all by one.
 - **The synthesis.** To keep one Account writing it and have another step in when it cannot, name `research.synthesis`
   under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 - System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).

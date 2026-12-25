@@ -1,9 +1,9 @@
 # ui
 
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
-shows [what waits for the operator, the quota, what runs and what was done today](#home), the whole work list
+shows [what waits for the operator and what quota is left](#home), the whole work list
 of each Project with [what was done for each task](#the-dialog-of-a-task), the research
-Schedules, the Accounts with how much of each limit is used, and failures. It reads
+Schedules, and how System itself is, with its failures. It reads
 System and asks it for no change. It can do three things, each only when set up for it: write
 the label of an Account in the operator's own [names file](#save-a-label-on-the-page),
 [merge a pull request the operator approves](#approve-a-merge-on-the-page), through a
@@ -269,7 +269,7 @@ resets the operator knows of, which the page shows where a reading
 | Field | What it holds |
 | --- | --- |
 | `label` | Text of at most 40 characters that the page shows in place of the ref of an Account. The page can [save it](#save-a-label-on-the-page). |
-| `email` | Text shown under the label or the ref, in Accounts and in the Account's dialog. |
+| `email` | Text shown in the Account's dialog, under the label or the ref, and in the list of website Accounts. |
 | `resets` | A list of at most 20 free limit resets, each with `name` and `until`. |
 | `name` | Text; without one the page says "Limit reset". |
 | `until` | When the reset expires: a date and time with `Z` or an offset, such as `2026-12-25T07:59:00Z`. Without one the page says "expiry not known". |
@@ -288,7 +288,7 @@ without a restart; where the page can write, an edited label, email or reset sho
 next time the page asks for the view, also after a file that was refused is repaired. The dashboard writes nothing of it but [a label](#save-a-label-on-the-page). When it is missing, cannot be opened,
 is not a file, is over 1 MiB, is not UTF-8, is not JSON, has a key that stands twice in one
 object or has a wrong field or one that is not listed
-above, the whole file is left out: the page shows refs, and Accounts says in one line why,
+above, the whole file is left out: the page shows refs, and System says in one line why,
 without repeating anything the file holds. An entry is named by its number in the file.
 
 The file is for the operator alone: give it mode 0600 and keep it outside any repository.
@@ -299,8 +299,8 @@ so on a shared machine use `--names` with a port only on Linux with `--allow`.
 
 ### Save a label on the page
 
-With `--allow`, `--names` and either `--socket` or, on Linux, a port (as the row has), the dialog of an Account (its button
-"Manage") has the field "Label" with Save, and an empty one removes the label. Otherwise
+With `--allow`, `--names` and either `--socket` or, on Linux, a port (as the row has), the dialog of an Account
+has the field "Label" with Save, and an empty one removes the label. Otherwise
 the page has no field and every write is refused.
 
 Saves are sent one at a time, in the order they were asked for, and each that fails is
@@ -377,7 +377,7 @@ mode, and a link stays a link. Nothing is written, and the page says why without
 when the file does not hold one row `schedule` with a list of `schedules`, when it changed since it
 was read, when the change cannot be made to that entry alone (such as one that another entry refers
 to by an anchor, or a value with a tag such as `!!js`), when `at` never elapses or is not valid, or
-when the Host would not take the `reports` (2 to 100, of a `research` Schedule alone). Nor is it
+when the Host would not take the `reports` (1 to 100, of a `research` Schedule alone). Nor is it
 when an entry to be kept does not stand alone, such as with an alias of another, when an empty list
 holds a comment inside its brackets, or when a file that would be made is a link to nothing. Taking
 `reports` out removes its line with the comment on it; where it is the first field, the comments
@@ -438,7 +438,7 @@ file over 1 MiB, a link out of `schedules/`, or a directory there that it may no
 a new title in the file of one of them helps.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
-What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
+What was typed for a Project stays in the page, also after its button "Close" or Escape, until its Question is added or the page
 is loaded again. Without an answer (none came, a status of 500 or more, or one that cannot be read) the page says
 that it is not known whether the press was done.
 
@@ -476,8 +476,8 @@ file, may be a link only to a place below that `schedules/`.
 
 With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
 [the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
-request of one repository: in the list on Health, on each [ready one of Home](#home), and on an
-asked item of Home that [names one](#home), listed or not. Where Health says that open pull
+request of one repository: in the list on System, and in the dialog of a question of Home that
+[names one](#home), listed or not. Where System says that open pull
 requests of that repository are not shown, a field there takes the number of one, 1 to 9 digits,
 and "Review" or Enter opens its dialog. Otherwise the page has no such button and
 every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
@@ -535,6 +535,8 @@ on its input and answers one on its output, as
 4. Write the file above, with mode 0600, and start the page
    [over a socket](#over-a-socket) with `--approve <file>` beside `--socket` and `--allow`.
 
+Update the Host first, then the dashboard: an older command refuses a request it does not know, and merges nothing.
+
 On the Host's machine itself the command can name `node`, `approve.ts` and the checkout
 with no SSH.
 
@@ -583,13 +585,29 @@ A read takes seconds to minutes and a merge can take over ten, so neither waits 
 request of the browser: the server starts it, keeps its state in memory, and the open
 dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
 connection stops nothing, and "Review" again shows where it is while the pull request is in
-the list. One merge runs at a time, and two presses for it, also from two devices, start one.
+the list. Two presses for the same head, also from two devices, are one approval.
+
+One merge runs at a time. A press while another runs is taken and waits for its turn: of those that
+are due, the one that has been due longest goes next, and a new press is due at once. When the
+command answers `merged: false` with `later: true`, nothing is
+wrong and only the check of the newest `dev` has not run or not ended: the server keeps the approval and
+asks the command again with the same head, answer, reasons and time of the press. It is due for that half a minute after that answer and
+then a minute after each further one, until the command answers anything else. Meanwhile other presses go on. An
+approval holds for 30 minutes after its press, waiting included: then nothing more is sent, and
+the end says "Not merged" and why. A merge that runs at that moment goes on, within [the limit of the command](#what-a-merge-needs), and its answer counts.
+While a press waits, a new read of that pull request is not started. A stop of the
+dashboard sends none of those that wait. The dialog shows a press that waits as one that merges,
+until the page shows what `/view.json` tells of it. The time of the press is that of the server's own clock when
+it took the press, never one of the browser, and [the comment](#what-a-merge-needs) names it.
+
 The server passes a merge on only for a number and head that a read since its start
 answered with `merge` or `ask` within the last 30 minutes, and only from a page that showed
 that answer with those reasons: a page that shows an older read, such as one that another
-device has read again since, is refused and then shows the newer one. The server sends the
-command the answer and reasons it read, never text of the page, and never sends a merge
-again by itself. A merge that was stopped for what was not shown counts as a read of the
+device has read again since, is refused and then shows the newer one. Those 30 minutes of a read limit
+the press, not the sending: a press that waits can be sent up to 30 minutes after it, when the read is older
+than that. The server sends the
+command the answer and reasons it read, never text of the page, and sends a merge again by
+itself only after `later`. A merge that was stopped for what was not shown counts as a read of the
 new answer and reasons. A read may take 11 minutes and a merge 35; the command is then ended with its
 process group (SIGTERM, and 2 seconds later SIGKILL), as when the server gets SIGTERM,
 SIGINT or SIGHUP, or ends on an error of its listening socket. A command that cannot be
@@ -613,8 +631,16 @@ had an unanswered press of one, that the outcome is not known. An end of a merge
 until the server stops or the pull request is read again. Opening the dialog on an end that
 is over 30 minutes old starts a new read. After a server that was started again with
 the button, the state is gone: a dialog
-that was watching a merge says that the outcome is not known. After a merge ends, the page
-reads System again when the dialog shows it.
+that was watching a merge says that the outcome is not known. When a merge ends, the server
+[reads System again](#what-it-reads) by itself, and the page asks for that when the dialog shows the end.
+
+`/view.json` tells a page that may approve, in `approve`, what the server knows of all of them;
+the page does not show it:
+
+| Field | What it holds |
+| --- | --- |
+| `presses` | Each press that waits or runs, or ended in the last 30 minutes, in the order of the presses: `number`, `head`, `url`, `at` (the press), `state`, `reason` where there is one, and `ended` once it has. `state` is `waits`, `runs`, `merged`, `not-merged` or `not-known`; with `waits`, the field `waits` is the number of the pull request whose merge runs, or `dev` |
+| `closed` | Each pull request that a read of the dialog found merged or closed in the last 30 minutes: `number`, `url`, `at` (the read), `merged`, `into` and, when merged, `commit` |
 
 ### What can still reach it
 
@@ -662,7 +688,7 @@ The forced command with `restrict` keeps the key from running anything else ther
 
 ## Hide emails
 
-The switch "Hide emails" in Accounts makes every email on every page read "hidden", for a
+The switch "Hide emails" on the page System makes every email on every page read "hidden", for a
 screenshot: the email of an Account, a label that holds one, and an address in any text
 that System gives, such as a title or a note. The choice stays in this browser. While it
 is on, the dialog has no field for a label that holds an email.
@@ -674,26 +700,30 @@ shows that part, and the address bar is not part of the page.
 
 ## What it shows
 
-- The side list stands at the left and the content takes the rest of the window but for one
-  margin, which grows with it. Where there is room, sections stand beside each other and lists and the Account boxes of a group stand in
-  columns, read from left to right and from top to bottom in the order of importance. A
+- The pages are Home, Tasks, Research and System, in the side list, and [on a phone](#on-a-phone-and-with-a-finger)
+  in a bar at the bottom, with the same icons. The list stands at the left and the content takes the rest of the
+  window but for one margin, which grows with it. Where there is room, sections stand beside each other, read from
+  left to right and from top to bottom in the order of importance. A
   line of running text stays at about 80 characters at most. Text and its sizes grow a
   little on very wide windows. A column of the board without a task is only as wide as its
-  heading, on one line, where the window is wider than 820 px. [On a phone](#on-a-phone-and-with-a-finger)
-  the side list gives way to a bar at the bottom.
-- Accounts has a heading for each place where Accounts sign in, which opens and closes its
-  group; the websites stand under the heading "Website". Each Account is a box headed by its
-  label, or its ref, with the ref (under a label) and the email below, then how many Works
-  run on it, its state in the warning colour when it is neither `headroom` nor `blind`,
-  "Usage limits" and "Limit resets". The button "Manage" opens the Account's dialog, which
-  shows, and where the page can write has the label. When `worker.list` failed, Accounts
-  says that the Accounts are not known.
+  heading, on one line, where the window is wider than 820 px.
+- Three other addresses open the page that holds what they name, and become its address: `#health` opens System,
+  `#accounts` the quota on Home, and `#project-<name>` Tasks with the filter of that Project.
+- A link to a section of System opens it from any page and gives it the focus.
+- The round arrow at the top right, "Read again" to a screen reader, asks for a new view. The time of the view stands
+  there only while System is read; a line above the page says when the view is old or the last read failed.
+- What opened a dialog has the focus again when it closes, also when a new view was drawn meanwhile; where it is gone,
+  the heading of the page has it.
+- The dialog of an Account is its one full account: the name that [Home](#home) gives it, with the whole ref and the email
+  below, the field of the label where the page can write, its state, in the warning colour when it is neither
+  `headroom` nor `blind`, "Usage limits", "Limit resets" and the Works that run on it. A press on its row in the
+  [quota](#home) or in the list of website Accounts opens it.
 - Each window of a reading that has not reset is a row under "Usage limits": its name
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
-  percent used. A `blind` Account's row says, behind when it resets, when it was read, and its
-  dialog then says "Quota read at" that time in place of "Quota not known". A `headroom` or `blind`
+  percent used. Where the reading was more than an hour old when System was read, or the Account is `blind`, the row says, behind when it
+  resets, when it was read, and the dialog of a `blind` Account then says "Quota read at" that time in place of "Quota not known". A `headroom` or `blind`
   Account whose windows have all reset reads "Reset since the last reading", and one without any
-  window "Gives no number".
+  window "Gives no number". A window that Home has no column for and that is fuller than the two it has stands first.
 - Where `worker.list` gives an Account a ceiling under 100 (the percent used at which
   System gives it no new Work), each of its meters has a mark there and the words "System
   stops at N%". Without one, as from an older Host, or at 100 there is neither.
@@ -706,47 +736,53 @@ shows that part, and the address bar is not part of the page.
   says that none is left, and those of the names file are not shown for that Account: the
   ones its Provider named, each with its expiry or "does not expire", and the number it
   says are available beyond those, with "expiry not known". Else they are those of the
-  names file. [Home](#home) has a line for each entry that expires within 48 hours; it is nothing
-  System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
+  names file. From 48 hours before the first of them expires, the row of the Account on [Home](#home) says "reset expires",
+  and for a website Account its row in the list that "13 website accounts" opens, with when; it is nothing System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
   of tasks, the steps in a task's dialog, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
-- "For you" on [Home](#home), and "Asked of you" on a Project page, hold the items of each Project's
+- What [waits on Home](#home) are the items of each Project's
   [notes](../../docs/operations/coordinator-notes.md#the-notes) under "Asked of the
   operator". An item in the form `<date> <time> UTC: <question?> Recommend: <answer>.`
-  is the question as a heading, "Recommended: <answer>" under it where there is one, the
-  Project (on Home) and how long ago it was asked. Its detail, as that of any item, is folded
-  under "Show the note": what follows an empty line, and, right below the item, the indented lines from the
+  is a question. Its row opens a dialog with, from the top: the question whole, the Project and how long ago it was
+  asked, the title of each listed pull request it names, "I recommend: <answer>" where there is one, its options, the buttons that open
+  [Review](#home), the
+  rest of the note folded under "Why", and that the operator answers in the chat with the Coordinator. That rest is
+  what follows an empty line, and, right below the item, the indented lines from the
   first that begins a list or follows a line ending a sentence. A line goes with the text
   above while the question or a `Recommend:` of the item is still to come. A line that begins
   with a small letter begins no detail unless it begins a list. A numbered line begins a list
-  where the line above ends a sentence or with ":", or where it is 1 and a 2 follows. The detail of
-  a question that is one sentence of at most 160 characters, and not cut, stands unfolded.
-- An item in another form shows its first sentence, at most 160 characters, and folds the
-  rest under "Show the note"; an opened fold stays open over a read. It says how long ago
+  where the line above ends a sentence or with ":", or where it is 1 and a 2 follows.
+- The recommendation stands whole while it has at most 200 characters. A longer one is cut at the end of a word with "…"
+  and stands whole under "Why". Its answer is bold: it ends before the first comma, stop, colon or semicolon with a space
+  after it, or before "because".
+- An item that begins with a date in another form, such as `2026-12-25:` or `2026-12-25 07:4x UTC:`, is read in the same way.
+  The date is in neither the row nor the heading: the dialog says how many days ago that day was, and the date as it is written, which is all it
+  says of a day that the calendar does not have.
+- The question of an item in another form is its first sentence, at most 160 characters, and the
+  rest is under "Why"; an opened fold stays open over a read. It says how long ago
   it was asked when it begins with a date and time as above, else when its notes changed.
 - A question in prose before a list is shown when its paragraph, the last one before the
   list, ends with "?" and the list begins with a numbered entry without a date and time as
   above: the paragraph is the question, and the numbered entries from there up to the first one
-  that is not numbered, or has a date and time, stand unfolded under it.
+  that is not numbered, or has a date and time, are its options.
 - An item begins with `-`, `*` or a number of at most three digits with `.` or `)`. In the first
   sentence of a note, a dot after a number or an abbreviation such as "e.g." ends no sentence
   where the paragraph goes on, nor does "no." before a number.
-- Items with a time stand first, the newest first over all Projects, then the others. What
+- Items with a date stand first, the newest first over all Projects, then the others. What
   stands before the first item of a list is not shown, save such a question, nor are backticks,
   the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a
   `/`, as in a path pattern, stays.
-- The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
-  them) and due date, beside the Project filter of Tasks. Each lists only the values that
+- Tasks has filters for Project, status, Worker ("Nobody" among
+  them) and due date. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
   whose value no task has after a read that knows the task lists, and the Project filter
   whose Project is gone, are
-  set back to all and stay so. One whose value no task of a Project page has, holds nothing
-  back there. "Nobody" leaves out a task with a running Work whose Worker the page does not
+  set back to all and stay so. "Nobody" leaves out a task with a running Work whose Worker the page does not
   know. While a filter holds, the page says how many of how many tasks
-  are shown and has "Clear filters", which clears the filters that the page has and leaves
+  are shown and has "Clear filters", which clears them and leaves
   the focus on the first of them; else it says how many tasks there are.
 - The table starts in the order of the columns of the board. The heading of a column sorts
   by it and a second press turns the order round, and "Usual order" goes back: Status in the order of the board, Worker
@@ -761,18 +797,27 @@ shows that part, and the address bar is not part of the page.
 - The reason of a task whose state rests on words of the list (waiting, doing or done) is
   marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
   are. One whose state is not known reads "Could not be checked:" and why.
-- A running Work shows its step in the words of the dialog of a task, and how long ago the Work,
-  not the step, began. A Project page does not name itself again on its running Works and answers.
-- Health says how many Schedules that are not kept aside report a reason, a trouble or a failed last question, and leads
+- Below the tasks, "N Works running" is a fold with the running Works that `status` lists, the one that began last
+  first, of one Project where that filter is set. Each shows its step in the words of the dialog of a task, how long
+  ago the Work, not the step, began, its Project and its Workers.
+- A second fold, "N published changes beside the tasks", holds the changes that no task there names, by its Works, its pull
+  requests or, where `todo.list` did not give them, the numbers in its reason: of
+  `ended.latest` of `status` the `development` Works that succeeded and have a pull request, one row for each pull
+  request. These are Works that a Coordinator submitted, at most 10. The fold says that more Works ended than the
+  Host lists, where that list was cut. `status` only counts the Works of Schedules, so it also says how many of them
+  succeeded in its period and may have published a change. Where a change may belong to a task all the same, the fold is
+  "N published changes" and says so: a task list of its Project was cut or not read, or a task that only `status` gives
+  names no pull request, or not all of them.
+- System says how many Schedules that are not kept aside report a reason, a trouble or a failed last question, and leads
   to Research, which shows them under the Schedule. There, and in the reason of a Work, an ISO time is said as every time
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
   they name by its ID, with its title while it runs.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
   "an Artifact", "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
   whole reason in a fold.
-- A line of Health that begins with an operation that failed names it in the page's words.
+- A line of System that begins with an operation that failed names it in the page's words.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
-- Health lists the failed Works of the period and those whose result was not published: those
+- System lists the failed Works of the period and those whose result was not published: those
   of `work.list` that began in it, and those `status` names, save that a Work named only in a
   group of reasons and held by no page is counted as not listed, not listed. Each row has the
   title (that of `work.list` where a page holds the Work: `status` may cut its own), the
@@ -802,7 +847,7 @@ shows that part, and the address bar is not part of the page.
 - Failed rows that are not settled come first, under "Not succeeded since"; those of which that
   is not known stand under "Not known whether succeeded since". Unpublished rows that are not
   settled stand under "Succeeded, not published", and settled rows under "Settled since". Where
-  `work.list` was not read, there are no such headings. Health shows
+  `work.list` was not read, there are no such headings. System shows
   20 rows and a button for the rest, and says how many failed and unpublished Works of the
   counts of `status` it does not list, such as one that began before the period and that
   `status` does not name. A failed Work that ran when `status` was read, or began after, is
@@ -811,18 +856,29 @@ shows that part, and the address bar is not part of the page.
 - A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
   unfolded. A pull request that a Work published to is a link.
 - A row cuts a reason after 300 characters and its dialog after 600.
-- Health begins with one sentence on how System is, which [Home](#home) has too: "System is well.", "3 things need a
+- System, the page, begins with one sentence on how System is: "System is well.", "3 things need a
   look." or "It is not known whether System is well." Under it each of those things is one line, a kind each, with its own number and a
   link to where it stands: what the Host reports of itself, stalled tasks, failed Works that have not succeeded since,
   results that were not published, and Schedules that report a problem. A Host that is not ready is said first, and the
   others are then "more things". The counts of the period come after that.
 - What was not read may hide such a thing, so the sentence then says "At least", or that it is not known, and "Not read:"
-  on Home with the first part and how many more, on Health with their number, since it names each below, with why where the
+  with the number of such parts. The page names each below, with why where the
   Host says it. Such a part is an operation that failed or that the Host
   lacks, a task list, notes or pull requests that could not be read, a list that was cut, a task whose state could not be
   checked, the settings of the Schedules, and all that changed since the view when the last read failed.
-- A view over 10 minutes old tells nothing of now: both pages then begin with "This is 3 h old, and how System is now is
-  not known.", also while System is read again, and never say that it is well.
+- A view over 10 minutes old tells nothing of now: the page then begins with "This is 3 h old, and how System is now is
+  not known.", also while System is read again, and never says that it is well.
+- Home has the same in one short sign, a dot with a few words, which leads to System: green with "System is well", amber with
+  "3 to check" ("3+ to check" when a part was not read) or, with nothing to check, "2 parts not read", and in the colour of
+  trouble, words too, "Host not ready" or "3 h old, not known now". The words alone tell each from the others.
+- System also says that older answers of research are not read, where `research.list` has more than one page; why the
+  names file could not be read, which also counts as a part that was not read; and of an open pull request whose checks passed that it "waits for its merge", a draft
+  too, unless it is known to belong to work
+  that still runs: a running review of `work.list` names it, or it is the pull request of a running
+  Work of a task. That is the one the Work published or reads, and for a repair or a review that of
+  its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
+  a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
+  request of the task counts.
 - The line of failed Works leaves out the settled ones, and there is none when all are settled. It never says more than the count of
   `status` and the failed Works that ran when `status` was read or began after it, which that does not count: "At least" so many where some are not listed, it is not known of some or `status` leaves running Works out.
   Where that leaves open whether there is any, what came after them counts as not read. The line of results that were
@@ -842,7 +898,7 @@ shows that part, and the address bar is not part of the page.
   that is cut off the list and not named there still shows. A Work that waits for one keeps
   that text. A Work that was not read one by one and whose `status` names its Check reads
   "At the Check": the page does not know whether the Check runs.
-- When `status` left running Works out, the page says how many, [on Home](#home), on a Project page
+- When `status` left running Works out, the page says how many, on Tasks
   and in an Account's dialog, and does not say there that nothing is running. They may be of
   any Project and Account.
 - A task in progress is under "Stalled" when nothing further is linked, and when its last
@@ -865,124 +921,99 @@ shows that part, and the address bar is not part of the page.
   own.
 - A text without a list is one item. The last item of a text that `status` cut ends with
   "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
-  in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
+  in the form above, that the cut may have reached reads "The recommendation was cut; see “Why”." and what
   there is of it is in the fold. A cut just after a marker adds no item: what stands before it says
   that the notes hold more, and only where nothing does is there an item "…".
 - A text or an item that is empty, or says only `Nothing.` or `None.`, with or without
   `- `, counts as nothing asked, unless it was cut there.
-- A Project without a `HANDOFF.md` or the heading asks nothing: it has nothing under "For you" or "Asked of you", and no
-  page names that. Where the notes could not be read for another reason, Health says why, Home does not say that
-  nothing waits, and it
-  and the Project's page say whose notes those are.
-- What `status` left out is counted: the notes of Projects on Home, where the page then does
-  not say that nothing waits, open pull requests on Home and Health, and tasks and task lists on
-  Tasks and Project pages, in place of "No task here." where no task is left to show.
+- A Project without a `HANDOFF.md` or the heading asks nothing: it has no row on Home, and no
+  page names that. Where the notes could not be read for another reason, System says why, Home does not say that
+  nothing waits, and System says whose notes those are.
+- What `status` left out is counted: the notes of Projects, sign-ins and open pull requests on System, where Home then
+  has a "+" or does not say that nothing waits, and tasks and task lists on Tasks, in place of "No task here." where no
+  task is left to show.
 
 - In the dialog of a pull request "Hide emails" hides the emails too.
 
 ### Home
 
-Under its heading Home says in one line [how System is](#what-it-shows), which leads to Health; a Host that is not ready
-has a line of its own before it, and each limit reset that expires within 48 hours one after it.
+Home holds what waits for the operator and what quota is left, and nothing else: names, numbers and signs, each a
+press away from its explanation. The rows stand on the page itself, without a box. With three questions, a signed-out Account and
+six Accounts it is at most 850 points high at 402 x 714 and has at most 110 words, which `tests/page.test.ts` holds.
 
-Home has four sections: "For you", "Quota", "Running" and "Done today". The document holds them
-in this order, so that a screen reader and the Tab key follow it, and a phone, or a window
-narrower than 1100 px, shows them so. There "Quota" stands before "For you", in the document too, when no question and no
-sign-in waits and none may be left out. In a wider window the style puts "For you" and "Running"
-on the left, "Quota" and "Done today" on the right; where "For you" is the shorter of its row,
-"Running" begins level with "Done today". From 1280 px the rows of "Quota" stand in two columns,
-so that it is half as high, and the meters of the two Accounts of a row line up. A title here shows without the backticks of its Markdown.
+**What waits.** The heading counts it: "3 things for you". It is "3+ things for you" where more may wait: notes of
+Projects that were left out or not read, a note that was cut, sign-ins that `status` left out, a read that failed, or a
+view over 10 minutes old. Without a row it is "All quiet", and where more may wait "Not known what waits". The line under it is [how System is](#what-it-shows).
 
-**For you.** The heading of the page counts what is asked of the operator: the questions and
-notes that [the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`) and the
-signed-out Accounts (`operator.signedOut` of `status` and `worker.list`), one row each, in that
-order. A signed-out row leads to Accounts. The page says "At least N things" where some of these
-may be left out: notes of Projects that were left out or not read, a note that was cut, or
-sign-ins that `status` left out; and then not that nothing waits. Where the directory of the notes
-cannot be listed, the section says why. Pull requests are not counted.
+Each thing is one row with an icon, at most two lines high, and a press opens it. First come the questions and notes that
+[the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`), then the signed-out Accounts
+(`operator.signedOut` of `status` and `worker.list`).
 
-Above the rows, where a question or note is among them, one line says that the operator answers it in the chat with the
-Coordinator, and, where a row of one has "Review", that this opens its pull request here.
+| Row | What it reads | What it opens |
+| --- | --- | --- |
+| A question or note | Its text from the first word: the question or first sentence, "Recommend: …", the options and the rest, in one line of single spaces. It is cut at the end of a word with "…" after at most 85 characters, or before that where its two lines are full, and ends with "…" also where the notes were cut | The dialog of the question |
+| One whose whole text is "Merge PR 41?" or "May PR 41 be merged?", alone or with "Recommend: " and one word | "Merge PR 41?" and, where `status` lists it, the title of the pull request | The dialog of the question |
+| An Account that is signed out | "Sign in" and its name, and since when it was seen so | The dialog of the Account |
 
-Below the rows, the ready pull requests are one fold, "N pull requests passed their checks",
-closed until the operator opens it, with a row for each and the line on the open pull requests
-that are left out or not known. Its title says "At least" where that list was cut. Where none is
-ready, that line stands alone. A ready pull request
-is an open one of `status` whose checks passed, a draft too, unless it is known to belong to work
-that still runs: a running review of `work.list` names it, or it is the pull request of a running
-Work of a task. That is the one the Work published or reads, and for a repair or a review that of
-its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
-a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
-request of the task counts. It has "Review", the button of Health, where
-the page can [approve](#approve-a-merge-on-the-page), and else its link.
+The page does not judge what a note asks: what is not seen of it is behind the "…". For the short row the number may also stand as "pull request 41",
+`example/shop#41` or the address, and the note has exactly one pull request linked, with that number, of the repository that is named and that `status`
+lists or the page can approve in; and the notes were not cut.
 
-A question or note that names open pull requests of `status` has, in its own row, each with its
-repository, number and title, then "Review", or only its link where the page cannot approve. It
+The address of a pull request of a repository that `status` lists, or that the page can approve in, reads "PR 41"
+in a row and in the dialog, where it is a link. Any other address of a pull request on GitHub stands as it is written, in the dialog as a link.
+A row whose note has exactly one pull request linked has the icon of a merge, whatever it says; every other question or note has that of a question.
+
+A question or note that names open pull requests of `status` has each in its dialog, with its title, repository and
+number, which is a link, and, where the page can [approve](#approve-a-merge-on-the-page), the button "Review PR 41". It
 names one by its address or as `owner/name#41`, with the letters of `owner/name` in either case.
 Where `status` lists only one repository and leaves none out, it also names one by number alone:
 as `#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list.
-A bare number can be that of another repository, which no rule on words can rule out, so the row
-says which pull request "Review" reads, and the fold lists it too. One named by its address or as
-`owner/name#41` leaves the fold. With several repositories a number alone names none: whoever
+A bare number can be that of another repository, which no rule on words can rule out, so the dialog
+says which pull request "Review" reads. With several repositories a number alone names none: whoever
 writes the question gives the address or `owner/name#41`.
 
-Where the page can approve, a question also has a row for a pull request of that repository that
-`status` does not list, unless it lists all of its open ones: with the repository, the number, that
-the Host does not list it, and "Review", and no link. It is named by its address or as
+A pull request that `status` does not list has no line of its own: its words are a link. Where the page can approve, the
+dialog also has the button for one of that repository, unless `status` lists all of its open ones. It is named by its address or as
 `owner/name#41`, and, with one repository, as "pull request 41" or "PR 41", but not as `#41`,
-which may be an option or an issue. A spoken number gives no such row where the question says it is
+which may be an option or an issue. A spoken number gives no such button where the question says it is
 of another repository: it also stands in that one's address or as its `owner/name#41`, or that
 `owner/name` comes just before "PR 41", or just after it with "of", "in", "on", "from" or "at".
 
-**Quota.** One row for each Claude Code or Codex Account of `worker.list` that has a window of
-quota, or is out of quota or signed out; those that can work first, then those at their ceiling, out of quota, resting or
-signed out. It gives the name, then what its state says ("At
-its ceiling", "Out of quota", "Resting", each until when, "Signed out", "Quota left", "Quota not known") or, of
-one with quota that has running Works, how many run. Of one whose quota is not known and that shows
-a number, it says only "Read at" a time. Where `status` leaves running Works out, a count of those
-of an Account, here and on Accounts, says "at least". An Account with a window that reached its ceiling is at its ceiling
-also where its state does not say so yet. In the warning colour: at its ceiling, out of quota, signed
-out, and "Read at" a time for a reading that was
-more than an hour old at the read. For the 5-hour and the weekly
-window it shows the percent used, a meter and when the window resets: a time today, else the time and the day.
-Another window of the Provider is shown only when it is fuller than the weekly one. On a phone the two windows are
-columns beside the name, and "5-hour" and "Weekly" stand once above them; a screen reader has them in each row. There and from 1280 px the word "resets" before a time is
-for a screen reader alone. A row opens
-the [dialog of the Account](#what-it-shows). Websites are not listed.
+**Quota.** One row of one line for each Account of `worker.list` that a command signs in, Claude Code or Codex; those that can
+work first, then the others, dimmed. It is called by its label, else "Claude 2" for `claude-code/2` and "Codex 1" for `codex/1`.
+Beside the name stands a dot while a Work runs on it (to a screen reader how many, "at least" where `status` leaves running
+Works out). Then come the 5-hour and the weekly window, each with a thin meter and the percent used. "5 h" and "Week" stand
+once above the rows; a screen reader has them in each row. A window that has reset, or that the reading lacks, is "–", "not
+known" to a screen reader.
 
-**Running.** The three running Works of `status` that began last, and "N more", a fold with the
-others. `status` lists the oldest 30 and leaves out the newest; below the fold the page says how
-many.
+A meter has a mark at the ceiling of the Account unless that is 80%, the default of the
+[`work` row](../work/README.md#config): `worker.list` gives the ceiling in force and not who set it, so one that the
+operator set to 80 has no mark here either. The dialog says each ceiling.
 
-**Done today.** What ended well since midnight in the time zone of the browser, newest first:
-three rows, then "N more", a fold with the rest. What the section says below of rows it leaves out, or may, stands in one
-more fold, "This list may be incomplete".
+| Words | Where | When |
+| --- | --- | --- |
+| "signed out", "out of quota", "resting" | In place of the meters | The Account cannot work, and no time is known at which it can |
+| "back 14:00", with the day when that is not today, or its date when it is six days away or more | In place of the meters | It cannot work until then |
+| "at its ceiling" | In place of the meters | A window reached System's ceiling, also where its state does not say so yet |
+| "quota not known", "no number" | In place of the meters | It has no reading, or one without a window |
+| "~35%", dimmed | At the meter | Its state is `blind`, or the reading was more than an hour old when System was read; a screen reader has when it was read |
+| "reset expires" | Beside the name | A free limit reset expires within 48 hours; a screen reader has when |
+| "other 96%" | Beside the name | A window that has no column here is fuller than both that have one |
 
-| Row | Where it comes from |
-| --- | --- |
-| A task that became done | `todo.list` (else `status`), by the day its reason says. "done on" a day of the list counts when it is today. "merged, the last on" a day is a day of UTC: it counts when that day began after midnight; a day that began before midnight and ends after it counts only when a Work of the task ended after midnight, and else the page says how many such tasks it does not list. |
-| A result of research | `research.list`: one that succeeded, by its `endedAt`. One without that time is not listed, and the page says so. It reads "Research answered", one of a brainstorm "Proposals made", by the Workflow that `work.list` gives; where no answer tells which, "Answered". |
-| A change that was published | `ended.latest` of `status`: a `development` Work that succeeded and has a pull request. These are the Works a Coordinator submitted, at most 10. |
-
-One piece of work is one row: a Work of a done task, by its ID or its pull request, is not listed
-beside the task, and two Works with one pull request are one. Where `todo.list` failed, the Works
-of a task are not known: it stands for the changes of its Project whose pull request numbers its
-reason names. It is left out, and the section says so, where something listed may be its own: a
-change of its Project (or of none) that no task stands for, when the reason names no pull request,
-counts some as "more" or is cut, or a result of research of its Project, when it names none.
-`status` only counts the Works of Schedules, so a change that one published is not listed: the
-section says that one may be missing where a Work of a Schedule succeeded in the period of `status`
-and no answer says that it is of another Workflow than `development`. Where a list was cut or could
-not be read (the Works of `status`, a work list, the results of research), the section says so.
+Where a label and such words do not fit beside each other, both are cut; the [dialog of the Account](#what-it-shows), which a
+press opens, has them whole, and the meters of an Account that cannot work. Below the rows, "13 website accounts" opens a list of the
+Accounts that no command signs in, under a heading for each place where they sign in, each with its ref, email, running
+Works, a limit reset that expires within 48 hours and, where it cannot work, why; a press opens its dialog. Where
+`worker.list` failed, the section says that the quota is not known.
 
 ### The whole list
 
-Tasks, Home and the Project pages hold every item that `todo.list` gives for each Project
+Tasks holds every item that `todo.list` gives for each Project
 that `status` gives a list of, over all its pages, in place of the items of `status`. The
 lists are asked at once and have a third of the time of a read, 20 seconds, less after a slow
 `status`. For a Project where that fails or takes longer, on any page, or with a Host that
-does not know the operation, they hold what
-`status` gives, the page says how many tasks are left out and Health says why. Items done
+does not know the operation, it holds what
+`status` gives, the page says how many tasks are left out and System says why. Items done
 more than 7 days ago are in neither; the page says how many. A column of the board shows its
 first 30 cards and has a button for the rest.
 
@@ -1026,15 +1057,14 @@ duration, and the pull request or comment it published.
 A phone is a window of 820 px or narrower, or one of 500 px or lower with a coarse pointer,
 such as a phone on its side.
 
-- A bar at the bottom holds Home, Tasks, Research, Accounts and Health, each with a drawn
-  icon and its name; the present page has a line above it and bold type. The Projects are
-  behind "Projects" at the top. The bar stands above the home indicator, and each page has
+- A bar at the bottom holds Home, Tasks, Research and System; the present page has the ink of the text and
+  bolder type. The bar stands above the home indicator, and each page has
   room below its end so that the last row can be read above the bar.
-- The filters of Tasks and of a Project page are folded behind "Filters", which says how many
+- The filters of Tasks are folded behind "Filters", which says how many
   are set. The row of the view switch, that button and "Clear filters" is one line that
   scrolls sideways where it does not fit, until the filters are opened.
 - A dialog comes up from the bottom at full width. Its heading stays in sight at the
-  top while its content scrolls, with "Close" at its right, and "Approve and merge" stays at
+  top while its content scrolls, with the round button "Close" at its right, and "Approve and merge" stays at
   the bottom, away from it; "Save" stays beside its field. A field that is brought into view
   stands above the bar of pages.
   The page behind does not scroll. How far the keyboard of the phone leaves the buttons in
@@ -1064,7 +1094,7 @@ at most 20 running Works, and nothing else of the [client contract](../api/READM
 never asks `account.list`, which shows emails. The pages of `work.list` go back until one ends
 before the period of `status`, at most 30 of them. The pages after the first have a third of
 the read, and less after a slow `status`; where one fails or is not in by then, the view has
-the Works so far and Health says why.
+the Works so far and System says why.
 
 The dialog of a task has a route of its own, `GET /item.json?project=<project>&item=<id>`,
 with `from=<n>` for the Works after the first `n`. It is answered as the other routes are,
@@ -1078,10 +1108,13 @@ which fails after 60 seconds. A Work that does not answer in nine tenths of that
 could not be read, beside the others, and a title that is not found by then is left out.
 
 The server keeps the last good view in memory. It reads again when that view is 4.5
-minutes old, or from a time after now, as with a clock set back, and is asked for, or when
-the page's Refresh asks, but not sooner than 15 seconds after the last read began, and,
+minutes old, or from a time after now, as with a clock set back, and is asked for, when it is
+asked for with `?open`, as a page does once when it is opened or reloaded, or when
+its button "Read again" asks, but not sooner than 15 seconds after the last read began, and,
 while there is a good view, not sooner than a minute after a read that failed ended, but
-for a press on Refresh. After a change of a Schedule the next ask reads at once. `/view.json` answers with the last good view at once, also while a
+for a press on that button. After a change of a Schedule the next ask reads at once. When
+[a merge](#what-the-dialog-does) ends, the server reads at once without being asked, or, where a
+read runs, once more after it. `/view.json` answers with the last good view at once, also while a
 read runs, and then has `"reading": true`; after a failed read it also has `error`, why
 the last read that ended failed. Only while there is no good view yet does a request wait
 for the read. A read that takes over 60 seconds fails, and a read that is over asks
@@ -1103,8 +1136,8 @@ SIGKILL, and the read ends only when it is gone.
 
 When `status` cannot be read, System was not read. Another operation that fails, or does not
 answer in nine tenths of the time that `status` left of the read, leaves its
-part empty and is named on the Health view. One that the Host does not have is no failure:
-Health says once, in plain words, what needs a newer release of the Host, and so does the page
+part empty and is named on the page System. One that the Host does not have is no failure:
+that page says once, in plain words, what needs a newer release of the Host, and so does the page
 where that part would be. It is told by the code `unknown_operation`, over MCP by the whole
 answer "Tool research_list not found" of a server without that tool.
 
@@ -1199,7 +1232,7 @@ such a key to the dashboard alone. It does not know who asks.
 | Request | Answer, beside `ok` |
 | --- | --- |
 | `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons`. Of a pull request that is no longer open, before the gate or once it has run, `closed` holds `merged`, `into` (its base) and, when merged, `commit`, beside `answer` `not-yet` and the one line that it is closed, which a page that knows no `closed` shows |
-| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown; `recorded: true` when it did not succeed after the command saw the comment written |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"],"pressed":"2026-01-15T10:00:00.000Z"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown; `later: true` when nothing was sent and only [the end of `check` on the newest `dev`](#what-a-merge-needs) is missing; `recorded: true` when it did not succeed after the command saw the comment written |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
 then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
@@ -1207,7 +1240,10 @@ then 1, and otherwise 0. An answer to something that failed or was stopped holds
 `url`. A request with another field or `do`, a number that is no positive
 whole number, a head that is not 40 lowercase hexadecimal digits, a second line or a line
 over 2 MiB is refused before anything is asked. So is a `merge` without `answer`, `merge` or
-`ask`, and `reasons`, a list of texts: what the operator was shown of the gate.
+`ask`, and `reasons`, a list of texts: what the operator was shown of the gate. `pressed` is the time
+of the press, in UTC and in the form above, and may be left out. One of another form, one more than a minute in the
+future and one more than 40 minutes ago are refused too, by the clock of the Host's machine: on a dashboard on another
+device whose clock runs ahead, a press can be refused. One up to a minute in the future is taken as pressed now.
 
 ### What a merge needs
 
@@ -1225,9 +1261,15 @@ It merges when all of this holds, and otherwise merges nothing:
   `dev` is then at: in each check suite of that commit, such as one of a push and one of a
   pull request, its newest run. So while `dev` is red or its run still goes,
   nothing is merged here, also not the repair: a Coordinator
-  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge);
+  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge). Where nothing else is in the
+  way and `check` has not run on that commit or a newest run is `queued`, `in_progress`, `waiting`,
+  `requested` or `pending`, the answer has `later: true`: the same request can be sent again. It has not
+  when a run ended other than well or its state is another one;
 - after a draft was marked ready, and again right before the merge, after the comment, the
   pull request is still open, goes into `dev` and has that head;
+- `pressed`, where it is given, is at most 40 minutes ago right before that comment is written. The
+  comment and the reads after it can take 3 minutes more, so a merge can still be sent up to about 43 minutes
+  after the press;
 - the comment that records the approval is seen to be written.
 
 It then, in this order, marks a draft ready, reads the pull request, writes the comment that
@@ -1238,7 +1280,8 @@ So no merge of this command is without its record. A merge that fails or is refu
 pull request ready, not a draft again.
 
 **A comment without a merge** says that the operator approved the merge of the head it names,
-and when: the time, in UTC, at which the command read its request, before it waited for the lock
+and when: the time of the press in UTC, as `pressed` gives it, however long the press waited, or, without
+`pressed`, the time at which the command read its request, before it waited for the lock
 and ran the gate. A review that ended after that time was not there at the press. The comment
 does not say that the pull request was merged, and it holds for that head alone: whether it was
 merged is what GitHub shows. It is left when a step after it refused or failed,
@@ -1299,3 +1342,41 @@ head writes a second comment.
 
 `tests/approve.test.ts` runs the command with a stand-in `gh` and a stand-in gate, on a
 `PATH` that holds that `gh` and `git` alone. No test calls GitHub.
+
+## Tell what each release brought
+
+`bin/changelog.ts` reads the line `Changelog: <sentence>` of the pull requests into `dev` and puts each under the
+release that first held it. When a pull request has that line, and how it is written, is in
+[Write a Task](../../docs/operations/work-and-clients.md#write-a-task). It needs `gh` on the `PATH`, signed in to an
+account that may read the repository, and sends GitHub nothing but reads (GET):
+
+```sh
+node packages/ui/bin/changelog.ts <owner/name>
+```
+
+It prints one JSON line. With `ok` true, and exit status 0, it holds:
+
+| Field | Holds |
+| --- | --- |
+| `next` | What was merged into `dev` after the last release: `lines` and `inside` |
+| `releases` | The last five releases, newest first, each with its `number`, `commit`, `time`, `lines` and `inside` |
+| `older` | How many releases came before those and are not told |
+| `unread` | How many commits of `dev` in what is told have no pull request among those read; they stand under no release |
+
+`lines` has the pull requests with a line, each with its `sentence`, `number`, `url` and the `time` of its merge.
+`inside` has those without one, each with its `title`, `number` and `url`. Both are newest first.
+
+- **A release** is a move of `main`, and the first after `main` was made has the number 1. What `main` held when it was
+  made stands under none. With no release yet, `next` holds all of `dev`.
+- **The line** is the first that begins with `Changelog:`, also after `- ` or in bold, and has a sentence. The marks of
+  bold are left out, and a sentence over 200 characters is cut to 200, the last of them `…`.
+- **What it reads** of the pull requests are the 1000 closed ones into `dev` that were changed last, and fewer when it has found all it
+  needs. `unread` counts what was not among them, and a commit that was pushed to `dev` without a pull request.
+- **A failure** gives `ok` false with a `reason`, and exit status 1. So does a value that is no `owner/name`, an answer
+  that is cut, of another form or over 32 MiB, and a commit of `main` that is not on `dev`. Of what `gh` says the reason holds
+  the HTTP status alone, or the exit status where there is none (4: `gh` is not signed in), since its words can hold a login or a path.
+- **Time.** The whole command ends within 120 seconds, or those of `--limit <seconds>`, given before the repository. At the limit, and on
+  SIGTERM, SIGINT or SIGHUP, it ends the `gh` that runs with its process group and gives a reason. Killed with SIGKILL it ends
+  nothing.
+
+`tests/changelog.test.ts` runs the command with a stand-in `gh`, alone on its `PATH`.

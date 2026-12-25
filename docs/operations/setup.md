@@ -1634,7 +1634,7 @@ before an update that failed after switching, the automatic rollback would put
 release does not ask the machine, and begins the step again while the first still runs. Go back once
 `elsewhere/` in the Host home is empty.
 
-Two settings close it without an unknown key:
+Three settings close it without an unknown key:
 
 - **`disabled: true` on the `schedule` row**, for a release without commit `bad4929`: it
   passes the boot trial and then stops at its start. Before going back, take that
@@ -1642,6 +1642,8 @@ Two settings close it without an unknown key:
   comment: that also fires nothing.
 - **`sandbox: true` together with `machines` on the `checks` row**, for a release
   without commit `e2edf62`: it refuses the row, so the boot trial fails. Take out one of the two.
+- **`reports: 1` on a Schedule**, for a release whose `packages/work/workflows/research.yml` has a
+  `version` below 13: it refuses the `schedule` row, so the boot trial fails. Take `reports` out, or write 2 or more.
 
 A store in which a Work ended or continued after a `too-long`
 [refusal](../../packages/work/README.md#routing), or in which a `lost` Attempt

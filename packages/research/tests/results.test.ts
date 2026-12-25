@@ -54,6 +54,7 @@ Citation check (citations, version 6) of step quotations, sha256 ab: fail
 - found: [quotations:2] "Second passage."
 - not found: [quotations:4] "Words nobody has." at https://example.org/other
 - not opened: https://closed.example/x (HTTP 403)
+- not opened: https://closed.example/x (quotation limit)
 - found: [quotations:6] "Monitor the queue latency."
 This check shows the words are on the page, not that the report's claim follows from them.`
 

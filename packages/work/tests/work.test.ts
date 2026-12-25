@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Session } from 'node:inspector/promises'
 import type { AddressInfo } from 'node:net'
@@ -344,6 +344,273 @@ test('a Work whose own branch is already there fails with the branch and its com
   const made = await finished((await submit()).work)
   assert.equal(made.status, 'succeeded', made.reason)
   assert.deepEqual(made.integration, { state: 'done', branch: `system/${made.id}` })
+})
+
+test('Works whose repository is away for a moment at a start wait for it, say why and hold no Slot', { timeout: 300_000 }, async t => {
+  const away = `${stranger}-away`
+  t.after(async () => { if (existsSync(away)) renameSync(away, stranger) })
+  // Admitted and not yet started, as the Works that wait for a Slot are when a Host stops.
+  work.holdMoves()
+  const ids: string[] = []
+  for (let count = 0; count < 3; count++) ids.push((await submit({ repository: stranger })).work)
+  await ctx.fiber.dispose()
+  renameSync(stranger, away)
+  await start()
+  await until(() => ids.every(id => work.show(id)!.status !== 'running' || /worker move/.test(work.show(id)!.waiting ?? '')))
+  for (const id of ids) assert.match(work.show(id)!.waiting ?? work.show(id)!.reason!, /^the worker move to be made again: git rev-parse in .*cannot change to/)
+  const other = await finished((await submit()).work)
+  assert.equal(other.status, 'succeeded', 'a Work of another repository takes the only Slot and Account')
+  renameSync(away, stranger)
+  for (const id of ids) {
+    const view = await finished(id)
+    assert.equal(view.status, 'succeeded', view.reason)
+  }
+  assert.deepEqual(ids.map(id => work.show(id)!.steps[0]!.attempts.length), [1, 1, 1])
+})
+
+test('a Work whose branch cannot be written waits for up to 60 minutes and then makes it, and a branch in the way of its name ends it at once', { timeout: 300_000 }, async t => {
+  const refs = join(stranger, '.git/refs/heads/system')
+  mkdirSync(refs, { recursive: true })
+  t.after(() => chmodSync(refs, 0o755))
+  behave.check = async request => {
+    if (request.subject.repository === stranger) chmodSync(refs, 0o500)
+    return passing(request)
+  }
+  const waits = async () => {
+    const { work: id } = await submit({ repository: stranger })
+    await until(() => work.show(id)!.status !== 'running' || /integrate move/.test(work.show(id)!.waiting ?? ''))
+    assert.match(work.show(id)!.waiting ?? work.show(id)!.reason!, /^the integrate move to be made again: git update-ref in .*Permission denied/s)
+    return id
+  }
+
+  const id = await waits()
+  assert.equal((await finished((await submit()).work)).status, 'succeeded', 'the Check place is free for another repository')
+  chmodSync(refs, 0o755)
+  const made = await finished(id)
+  assert.equal(made.status, 'succeeded', made.reason)
+  assert.equal(await resolve(stranger, `refs/heads/system/${id}`), made.candidate!.commit)
+  assert.deepEqual([seen.worker.filter(one => one.work === id).length, seen.check.filter(one => one.work === id).length], [1, 1])
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const late = await waits()
+  t.mock.timers.tick(59 * 60_000)
+  wakeLane()
+  await new Promise(done => setTimeout(done, 1_500))
+  assert.equal(work.show(late)!.status, 'running', 'within the limit')
+  t.mock.timers.tick(2 * 60_000)
+  wakeLane()
+  const ended = await finished(late)
+  assert.equal(ended.status, 'failed')
+  assert.match(ended.reason!, /^the Host could not carry out the integrate move: git update-ref in .*Permission denied/s)
+  t.mock.timers.reset()
+  chmodSync(refs, 0o755)
+
+  // Another branch where a directory of the name would be: git refuses every branch beside it too.
+  t.after(() => git(stranger, ['update-ref', '-d', 'refs/heads/docs']))
+  behave.check = async request => (await git(stranger, ['branch', 'docs', request.subject.parent!]), passing(request))
+  const blocked = await finished((await submit({ repository: stranger, task: { ...taskObject('A branch is in the way.'), branch: 'docs/way' } })).work)
+  assert.equal(blocked.status, 'failed')
+  assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/s)
+})
+
+/**
+ * A `git` first on the PATH notes each call on `repository` that names a ref under `refs/heads/system`, and fails it
+ * while the file `fault` is there, or one time when the file `once` is.
+ */
+function faultyGit(t: TestContext, repository: string) {
+  const bin = mkdtempSync(join(scratch, 'faulty-git-'))
+  const [calls, fault, once] = [join(bin, 'calls'), join(bin, 'fault'), join(bin, 'once')]
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+case "$2 $*" in '${repository} '*refs/heads/system*)
+  echo "$*" >>'${calls}'
+  if [ -e '${fault}' ] || rm '${once}' 2>/dev/null; then echo 'fatal: the fault of this test' >&2; exit 128; fi;;
+esac
+exec ${realGit} "$@"
+`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
+  return {
+    fail: () => writeFileSync(fault, ''),
+    failOnce: () => writeFileSync(once, ''),
+    mend: () => rmSync(fault),
+    calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0),
+  }
+}
+
+/** Submits a Work in `stranger` and waits until it says which move is to be made again, or has ended. */
+async function stalls(move: 'worker' | 'integrate', over: Partial<Input<'work.submit'>> = {}): Promise<string> {
+  const { work: id } = await submit({ repository: stranger, ...over })
+  await until(() => work.show(id)!.status !== 'running' || (work.show(id)!.waiting ?? '').startsWith(`the ${move} move`))
+  assert.match(work.show(id)!.waiting ?? work.show(id)!.reason!, new RegExp(`^the ${move} move to be made again: `))
+  return id
+}
+
+test('a move whose fault is gone when the repository is asked is made again, and one that waits is made by the timer of its next try', { timeout: 300_000 }, async t => {
+  const faulty = faultyGit(t, stranger)
+  behave.check = async request => (faulty.failOnce(), passing(request))
+  const cleared = await finished((await submit({ repository: stranger })).work)
+  assert.equal(cleared.status, 'succeeded', cleared.reason)
+
+  behave.check = async request => (faulty.fail(), passing(request))
+  const id = await stalls('integrate')
+  faulty.mend()
+  // No other Work and no `wakeLane()` from here on: only the lane's own timer looks again.
+  const made = await finished(id)
+  assert.equal(made.status, 'succeeded', made.reason)
+})
+
+test('however many Works wait for a repository, the lane tries one of them in a pause and calls no git for the others', { timeout: 300_000 }, async t => {
+  const faulty = faultyGit(t, stranger)
+  let clock = performance.now()
+  t.mock.method(performance, 'now', () => clock)
+  faulty.fail()
+  const ids = [await stalls('worker'), await stalls('worker'), await stalls('worker')]
+  // The one try: the move, and the question whether the repository can be used.
+  assert.equal(faulty.calls(), 2)
+  await finished((await submit()).work)
+  assert.equal(faulty.calls(), 2, 'the passes for another Work call no git here')
+  clock += 30_000
+  wakeLane()
+  await until(() => faulty.calls() > 2)
+  await finished((await submit()).work)
+  assert.equal(faulty.calls(), 4, 'one try more for the three')
+  faulty.mend()
+  clock += 30_000
+  wakeLane()
+  for (const id of ids) assert.equal((await finished(id)).status, 'succeeded')
+})
+
+test('the 60 minutes of a move begin anew when it could not be tried for another reason, and for the next move of its Work', { timeout: 300_000 }, async t => {
+  const faulty = faultyGit(t, stranger)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  faulty.fail()
+  const id = await stalls('worker')
+  let release!: () => void
+  const held = new Promise<void>(done => { release = done })
+  t.after(() => release())
+  const original = behave.worker
+  behave.worker = async (request, ref) => (await held, original(request, ref))
+  const other = await submit()
+  await until(() => (work.show(id)!.waiting ?? '').startsWith('a slot'))
+  t.mock.timers.tick(61 * 60_000)
+  const before = faulty.calls()
+  release()
+  await finished(other.work)
+  await until(() => faulty.calls() > before)
+  // Answered only once the pass that made the try is over.
+  await finished((await submit()).work)
+  assert.equal(work.show(id)!.status, 'running', work.show(id)!.reason)
+  // The next move of the Work fails more than 60 minutes after that failure.
+  const checked = new Promise<void>(done => {
+    behave.check = async request => {
+      if (request.work === id) {
+        t.mock.timers.tick(61 * 60_000)
+        faulty.fail()
+        done()
+      }
+      return passing(request)
+    }
+  })
+  faulty.mend()
+  await checked
+  await finished((await submit()).work)
+  assert.match(work.show(id)!.waiting ?? '', /^the integrate move to be made again/, work.show(id)!.reason)
+  assert.equal(work.show(id)!.status, 'running', work.show(id)!.reason)
+  faulty.mend()
+  const view = await finished(id)
+  assert.equal(view.status, 'succeeded', view.reason)
+})
+
+test('the pause of a repository is forgotten when no Work waits for it', { timeout: 300_000 }, async t => {
+  const faulty = faultyGit(t, stranger)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let clock = performance.now()
+  t.mock.method(performance, 'now', () => clock)
+  /** Lets `milliseconds` of the pause pass and says how many calls the lane made then. */
+  const after = async (milliseconds: number) => {
+    const before = faulty.calls()
+    clock += milliseconds
+    wakeLane()
+    // Answered only once a pass of the lane is over.
+    await finished((await submit()).work)
+    return faulty.calls() - before
+  }
+  faulty.fail()
+  const first = await stalls('worker')
+  for (const pause of [1_000, 2_000]) assert.ok(await after(pause) > 0)
+  t.mock.timers.tick(61 * 60_000)
+  await after(4_000)
+  assert.equal((await finished(first)).status, 'failed')
+  const next = await stalls('worker')
+  assert.ok(await after(1_000) > 0, 'the first pause is one second again')
+  faulty.mend()
+  await after(30_000)
+  assert.equal((await finished(next)).status, 'succeeded')
+})
+
+test('a Work with a lasting error ends at once while others of its repository wait for a passing one', { timeout: 300_000 }, async t => {
+  await ctx.fiber.dispose()
+  await start(4, [], false, 4)
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const faulty = faultyGit(t, stranger)
+  let clock = performance.now()
+  t.mock.method(performance, 'now', () => clock)
+  const releases = new Map<string, () => void>()
+  behave.check = async request => {
+    if (request.subject.repository === stranger) await new Promise<void>(done => releases.set(request.work, done))
+    return passing(request)
+  }
+  const waiters: string[] = []
+  for (let count = 0; count < 3; count++) waiters.push((await submit({ repository: stranger })).work)
+  const { work: id } = await submit({ repository: stranger, task: { ...taskObject('A branch is in its way.'), branch: 'docs/way' } })
+  await until(() => releases.size === 4)
+  const integrating = async (one: string) => {
+    releases.get(one)!()
+    await until(() => work.show(one)!.status !== 'running' || (work.show(one)!.waiting ?? '').startsWith('the integrate move'))
+  }
+  faulty.fail()
+  for (const one of waiters) await integrating(one)
+  t.after(() => git(stranger, ['update-ref', '-d', 'refs/heads/docs']))
+  await git(stranger, ['branch', 'docs', (await resolve(stranger, 'HEAD'))!])
+  await integrating(id)
+  // The two that were passed over have their turns before it.
+  for (let turn = 0; turn < 2; turn++) {
+    const before = faulty.calls()
+    clock += 30_000
+    wakeLane()
+    await until(() => faulty.calls() > before)
+    await finished((await submit()).work)
+  }
+  assert.equal(work.show(id)!.status, 'running')
+  const before = faulty.calls()
+  clock += 30_000
+  wakeLane()
+  await until(() => work.show(id)!.status !== 'running' || faulty.calls() > before)
+  // Answered only once the pass that made the try is over.
+  await finished((await submit()).work)
+  assert.equal(work.show(id)!.status, 'failed', work.show(id)!.waiting)
+  assert.match(work.show(id)!.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/s)
+  // The clock of the pause stands still, so a try that waited for it would never come. A try of another Work is 3 calls.
+  assert.ok(faulty.calls() - before <= 3, 'at most one other Work was tried meanwhile')
+  faulty.mend()
+  clock += 30_000
+  wakeLane()
+  for (const one of waiters) assert.equal((await finished(one)).status, 'succeeded')
+})
+
+test('a Work that can make its move is not held up for good by one of the same repository that cannot', { timeout: 300_000 }, async t => {
+  const refs = join(stranger, '.git/refs/heads/fix')
+  mkdirSync(refs, { recursive: true })
+  chmodSync(refs, 0o500)
+  t.after(() => chmodSync(refs, 0o755))
+  const id = await stalls('integrate', { task: { ...taskObject('Its branch cannot be written.'), branch: 'fix/held' } })
+  const other = await finished((await submit({ repository: stranger })).work)
+  assert.equal(other.status, 'succeeded', other.reason)
+  assert.equal(work.show(id)!.status, 'running')
+  chmodSync(refs, 0o755)
+  assert.equal((await finished(id)).status, 'succeeded')
 })
 
 test('a ledger write that fails for a moment costs a retry: no outcome is lost, no Work ends for it, and stderr says it once', { timeout: 300_000 }, async t => {
@@ -3419,7 +3686,14 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(run, ['a/1', 'c/1', 'c/3'])
     assert.deepEqual(run.asked, ['a/1', 'b/1', 'c/1', 'c/3'])
   })
-  await t.test('two reports of one provider are enough, and the reason names it', async () => {
+  await t.test('one report is enough where one is asked for or left, and only then', async () => {
+    succeeded(await research(['a/1'], 1), ['a/1'])
+    succeeded(await research(['a/1', 'b/1'], 1), ['a/1'])
+    succeeded(await research(['a/1', { ref: 'b/1', answer: { status: 'failed', reason: 'no page opened' } }], 2), ['a/1'], /^the pool reports went on with 1 of 2 reports, 1 missing: reports-2$/)
+    await assert.rejects(research(['a/1']), refused(/^the pool reports needs 2 Accounts with research\.investigate; this Host has 1: a\/1; for one report, ask with reports: 1$/))
+    await assert.rejects(research([]), refused(/^the pool reports needs 2 Accounts with research\.investigate; this Host has 0$/))
+  })
+  await t.test('two reports of one provider: the reason names it', async () => {
     succeeded(await research(['a/1', 'a/2', { ref: 'b/1', answer: out('quota') }]), ['a/1', 'a/2'], /^all reports are by one provider: a$/)
     succeeded(await research(['a/1', 'a/2']), ['a/1', 'a/2'], /^all reports are by one provider: a$/)
     const dropped = await research(['a/1', 'a/2', 'b/1'], 3, async () => {
@@ -3451,6 +3725,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     const standby = { ref: 'z/1', capabilities: ['other'], standby: ['research.investigate'] }
     succeeded(await research([standby, 'a/1', 'b/1', 'b/2'], 3), ['a/1', 'b/1', 'b/2'])
     succeeded(await research([standby, 'a/1', 'b/1'], 3), ['a/1', 'b/1', 'z/1'])
+    succeeded(await research([standby, 'a/1']), ['a/1', 'z/1'])
     succeeded(await research([standby, 'a/1', 'a/2', 'a/3'], 3), ['a/1', 'a/2', 'a/3'], /^all reports are by one provider: a$/)
   })
   await t.test('with one provider writing, a lane waits for the busy regular Account of a second provider', async () => {
@@ -3527,7 +3802,7 @@ test('the number of reports is refused below the pool\'s minimum, when it is not
   for (const ref of ['a/1', 'b/1']) t.after(registerWorker(ref, ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']))
   const count = work.counts().total
   const task = { title: 'Question', goal: 'Sources', decides: 'A course', evidence: 'Pages' }
-  for (const reports of [1, 0, -2, 2.5, '3', 101] as number[]) await assert.rejects(work.submit({ workflow: 'research', task, reports }), refused(/^reports: expected a whole number from 2 to 100/))
+  for (const reports of [0, -2, 2.5, '3', 101] as number[]) await assert.rejects(work.submit({ workflow: 'research', task, reports }), refused(/^reports: expected a whole number from 1 to 100/))
   await assert.rejects(work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'One' }, reports: 3 }), refused(/^reports: the Workflow brainstorm has no pool/))
   assert.equal(work.counts().total, count)
   const [three, two] = [await work.submit({ workflow: 'research', task, reports: 3 }), await work.submit({ workflow: 'research', task, reports: 2 })]
@@ -3597,7 +3872,7 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 12)
+  assert.equal(done.workflow.version, 13)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))
@@ -3608,7 +3883,7 @@ test('research asks by default one report for each provider at once, each from a
   assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...writers.map(ref => `${ref}.citations`)])
   assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }, ...lanes.map((lane, index) => ({ step: `${writers[index]}.citations`, text: `Text of ${lane}.citations` }))])
 
-  // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while two reports can still come.
+  // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while one report can still come.
   behave.worker = async (request, ref) => {
     if (ref === 'pages-b/1') return { status: 'failed', reason: 'no page opened' }
     if (ref === 'pages-c/1' || ref === 'pages-a/2') return { status: 'failed', reason: 'out of quota', unavailable: 'quota' }
@@ -3616,15 +3891,13 @@ test('research asks by default one report for each provider at once, each from a
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
   seen.worker.length = 0
-  const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
-  assert.equal(failed.status, 'failed', 'one report is fewer than the pool needs')
-  // Which lane has no Worker left decides whether the citations step of the one that wrote its report still ran.
-  const whole = lanes.filter(lane => failed.steps.filter(step => step.id.startsWith(`${lane}.`)).every(step => step.state === 'succeeded')).length
-  assert.match(failed.reason!, new RegExp(`^step reports-\\d\\.report failed: .+; the pool reports needs 2 reports and has ${whole}$`))
-  assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'], 'the Work ends once the reports still running have ended')
-  const left = failed.steps.find(step => step.id.endsWith('.report') && step.reason)!
+  const one = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
+  assert.equal(one.status, 'succeeded', one.reason)
+  assert.match(one.reason!, /^the pool reports went on with 1 of 3 reports, 2 missing: reports-\d, reports-\d$/)
+  assert.deepEqual(one.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'])
+  const left = one.steps.find(step => step.id.endsWith('.report') && step.reason)!
   assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \((?:out of quota|over the 80% ceiling(?: until [^)]+)?)\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)
-  assert.equal(seen.worker.filter(request => request.step === 'synthesis').length, 0)
+  assert.deepEqual(seen.worker.filter(request => request.step === 'synthesis').map(request => request.inputs?.map(({ step }) => step)), [['pages-a/1.citations']])
 
   // attest checks a report written elsewhere: one Worker that opens pages ties its claims to passages, and the gate checks them.
   await assert.rejects(work.submit({ workflow: 'attest', task: { title: 'No report' } }), refused(/report: missing/))

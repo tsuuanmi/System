@@ -117,6 +117,15 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
     scheduled: 34,
     latest: [{ id: FAILED, title: 'The import skips empty lines', project: 'shop', at: '2026-01-15T06:00:00.000Z', status: 'failed', reason: 'the Check "check" failed on 1a2b3c4' }],
   })
+  // Off that count go the three that another answer says published no change: 21, 22 and the result. As many as `latest`
+  // left out may be among these, and are not of a Schedule.
+  const told = (id: number, more: object = {}) => ({ id: `w-00000000000000${String(id).padStart(2, '0')}`, workflow: 'review', status: 'succeeded', admittedAt: AT, ...more })
+  const works = [told(21), told(22), told(6), told(23, { workflow: 'development' }), told(24, { workflow: undefined }), told(25, { status: 'failed' }), told(26, { admittedAt: '2026-01-14T08:00:00.000Z' })]
+  const dated = researchList()
+  dated.results[0]!.endedAt = AT
+  for (const [omitted, scheduled] of [[0, 31], [1, 32], [9, 34]]) {
+    assert.equal(made({ works: { result: { works } as any }, research: { result: dated } }, (answer) => { answer.ended.latest.omitted = omitted }).ended.scheduled, scheduled)
+  }
   assert.deepEqual(all.results, [{ id: 'w-0000000000000005', title: 'How do shops round tax?', project: 'shop', at: '2026-01-15T05:00:00.000Z', status: 'succeeded', evidence: 'found', conclusion: 'Once, on the total.' }])
   const research = researchList()
   const { evidence: _evidence, ...asked } = research.results[0]!
@@ -160,7 +169,7 @@ test('an item in the form of a question is its question, recommendation and time
   ), [
     { project: 'p1', at: '2026-01-14T23:59:00.000Z', question: 'Raise the limit?' },
     { project: 'p0', at: '2026-01-13T07:30:00.000Z', question: 'Keep the old import command?', recommend: 'no, drop it.' },
-    { project: 'p1', at: '2026-01-12T00:00:00.000Z', question: 'Why? And when?', recommend: 'now.', rest: 'A longer note below.', brief: true },
+    { project: 'p1', at: '2026-01-12T00:00:00.000Z', question: 'Why? And when?', recommend: 'now.', rest: 'A longer note below.' },
     { project: 'p0', note: 'an old note.', changedAt: at },
   ])
 })
@@ -183,12 +192,14 @@ test('an item in another form is its first sentence of at most 160 characters, w
   assert.deepEqual([titled.note, titled.rest], ['A title without a stop', 'and its text.'])
 })
 
-test('a dated note keeps its time, and what is not a time or a question is a note', () => {
-  const rows = askedOf('2026-01-13 07:30 UTC: The release is ready. Say when.', '2026-02-30 07:30 UTC: Is this a day?', '2026-01-14 07:30 UTC: Ready? I will wait.')
-  assert.deepEqual(rows.map(({ project, at, question, note, rest }: any) => ({ project, at, question, note, rest })), [
-    { project: 'p2', at: '2026-01-14T07:30:00.000Z', question: undefined, note: 'Ready?', rest: 'I will wait.' },
-    { project: 'p0', at: '2026-01-13T07:30:00.000Z', question: undefined, note: 'The release is ready.', rest: 'Say when.' },
-    { project: 'p1', at: undefined, question: undefined, note: '2026-02-30 07:30 UTC: Is this a day?', rest: undefined },
+test('a dated note keeps its time, and a date that is none, or has no time, is kept apart from the words', () => {
+  const rows = askedOf('2026-01-13 07:30 UTC: The release is ready. Say when.', '2026-02-30 07:30 UTC: Is this a day?', '2026-01-14 07:30 UTC: Ready? I will wait.', '2026-01-12: Raise it? Recommend: no.', '2026-01-14 07:4x UTC: Say when.')
+  assert.deepEqual(rows.map(({ project, at, said, changedAt, question, note, rest }: any) => ({ project, at: at ?? said, changed: !!changedAt, question, note, rest })), [
+    { project: 'p1', at: '2026-02-30 07:30 UTC', changed: true, question: 'Is this a day?', note: undefined, rest: undefined },
+    { project: 'p2', at: '2026-01-14T07:30:00.000Z', changed: false, question: undefined, note: 'Ready?', rest: 'I will wait.' },
+    { project: 'p4', at: '2026-01-14 07:4x UTC', changed: true, question: undefined, note: 'Say when.', rest: undefined },
+    { project: 'p0', at: '2026-01-13T07:30:00.000Z', changed: false, question: undefined, note: 'The release is ready.', rest: 'Say when.' },
+    { project: 'p3', at: '2026-01-12', changed: true, question: 'Raise it?', note: undefined, rest: undefined },
   ])
 })
 
@@ -270,7 +281,7 @@ test('a Project has every item of todo.list with what it was made of; where that
   assert.deepEqual(tasksLeft, { library: 7 })
   assert.deepEqual(doneEarlier, { shop: 2, library: 3 })
   assert.ok(unknown.includes('todo.list library: unknown operation todo.list'), unknown.join())
-  // A file that went bad between the two reads: what status gave stays, and Health says why.
+  // A file that went bad between the two reads: what status gave stays, and System says why.
   const bad = made({ lists: [['shop', { result: { project: 'shop', unknown: 'TODO.yml is not YAML' } }]] }, twoProjects)
   assert.deepEqual([bad.tasks.map((task: any) => task.id), bad.tasksLeft], [['s1', 'l1'], { shop: 7, library: 7 }])
   assert.ok(bad.unknown.includes('todo.list shop: TODO.yml is not YAML'), bad.unknown.join())

@@ -497,6 +497,29 @@ makes it again one second later, or sooner when it has other work, until it succ
 Until its outcome is written a publication is in flight, and `work.publish` waits for it. An outcome that does not fit
 the ledger is not written again: that of an Attempt ends the Attempt failed, and that of a publication fails
 `work.publish` and leaves no record of the try.
+A move that fails in git or on the disk is made again when the failure is one that passes: the repository cannot be read, or
+no ref can be written beside the branch of the Work, as when the repository is away, a directory of its refs may not be
+written or the disk is full. The controller asks git both after the failure, without making a ref. When both work, it
+makes the move once more at once, whatever pause or turns the other Works have, because the fault may be gone, and only
+a failure of that try ends the Work.
+While a failure passes, the Work stays running and holds no Slot, Account or Check place, and `waiting` says
+`the <kind> move to be made again: <error>`. The pause is per repository: one second after the first such failure, twice
+as long after each further one, up to 30 seconds. In a pause no move that needs that repository is tried, except the one
+more try above. After it, the Works take turns, one try in each pause, until a move succeeds; the lane wakes itself for
+it. When the last Work that waits for the repository makes its move or ends, its pause is forgotten, and the next first
+failure pauses one second again. A pause can outlast the Works that waited, when the last of them stopped waiting for
+another reason, such as no free Slot. Works of other repositories go on with their moves.
+The first try of a move waits for the pause and its turn as every other does, because only a try shows that an error
+lasts. So a Work whose error lasts ends at once when no other Work waits for the repository and no pause of it is left,
+and otherwise after its turn: at most one pause, and one more for each Work whose turn is before its own.
+The 60 minutes are of one move: they run from the first time it failed, or was passed over for a pause, and the Work ends
+failed with the last error when the move still fails at a try after them. The next move of the Work has its own. They
+begin anew when the move is not tried for another reason, such as no free Slot or Account, and when the Host restarts.
+Some errors that last wait the 60 minutes, because they look like ones that pass: a repository deleted for good, or a
+base commit it no longer has. Some that pass end the Work, because the repository takes a ref beside the branch: a lock
+on the Work's own branch, or a reflog directory that cannot be written. So do a branch whose name has another branch in
+its way, and any failure of a Work without a base commit. This covers the moves before an Attempt is dispatched and the
+branch of the Candidate, not what fails after a dispatch.
 The text of a [text step](#workflows) that cannot be stored as an Artifact is kept in memory, not in the ledger, and
 stored again one second later until it is: the Attempt stays running, the Worker is neither blamed nor run again, and
 stderr names the Attempt and the error once. A stop of the Host waits for it, as long as the Host's stop limit allows. A
@@ -673,7 +696,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
-| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**, named `<pool>-<n>.<step>`. A `reads` inside the pool names the lane's own steps; a later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many reports the pool needs, of any provider. How many [lanes](#lanes) there are, who takes them and when one drops out is said there. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**, named `<pool>-<n>.<step>`. A `reads` inside the pool names the lane's own steps; a later step that reads the pool reads the last step of every lane left. `min` (one by default) is the fewest reports a Work may ask for and the fewest the pool needs, of any provider; `lanes` is the fewest lanes of a Work that asks for no number, and counts as `min` where it is absent or lower. How many [lanes](#lanes) there are, who takes them and when one drops out is said there. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there; JSON is a part of YAML, so the same reader
@@ -704,7 +727,7 @@ commit. How to ask, and how to read the answer, is in
 
 [`investigate.yml`](workflows/investigate.yml) runs one `report` step with
 capability `investigate.report`, `produces: text` and `repository: read`. No citation Verifier checks its
-file quotations. [`research.yml`](workflows/research.yml) has a pool `reports`, at least two reports with two steps
+file quotations. [`research.yml`](workflows/research.yml) has a pool `reports`, by default at least two reports, with two steps
 for each lane, and three steps follow:
 
 | Step | Capability | Reads |
@@ -715,7 +738,7 @@ for each lane, and three steps follow:
 | `quotations` | `citations.quote` | `synthesis`, every `reports-<n>.citations` |
 | `citations` | `citations.note` | `quotations`, every `reports-<n>.citations` |
 
-`reports` on `work.submit`, a whole number from 2 to 100, is how many reports the Work asks for;
+`reports` on `work.submit`, a whole number from 1 to 100, is how many reports the Work asks for;
 a Schedule has the same field ([schedule](../schedule/README.md#settings-and-questions)). Another
 number is another request. Another value, or `reports` for a Workflow without a pool, is
 refused with a message that names the field. Without it the number is that of [Lanes](#lanes).
@@ -744,7 +767,7 @@ at admission. The record holds `project` and `destination` and none of `reposito
 a round is admitted and never published. When the Work succeeded, the Host posts one comment on that pull request in
 the destination's repository (the workspace is looked up by the Project's name then; a Project that is no longer a
 workspace fails the publication). Its first line, `System Host: research Work <id> (research version <n>)`,
-finds the comment again so that none is posted twice. Then come the Task's title, a note that names the provider when all reports are by one, the Artifact IDs of the Task, of each
+finds the comment again so that none is posted twice. Then come the Task's title, a note that names the provider when two reports or more are all by one, the Artifact IDs of the Task, of each
 step's output and of the result, how to open them, and the result as stored.
 
 A path under the home or the temporary directory becomes `[path outside repository]`, and a verbatim line of the
@@ -884,7 +907,9 @@ Other comments of the Host, such as one that begins with `Reviewer:` or `System 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
 was submitted with a `tier`. A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
 and the last place of a login can be [kept for one](#repairs-and-publication-safety). Any other step goes to one of the
-registered Workers that offer all it asks for, are idle and may take it, by the first of these that tells them apart:
+registered Workers that offer all it asks for, are idle and may take it. For a `review`, a login that runs or gave another review of the same
+pull request at the same head comes after the others of its kind, regular or stand-by. An Attempt that ended without a result does not count.
+Then the first of these that tells them apart decides:
 
 1. One never asked for this step comes before one already asked.
 2. The login that runs the fewest Worker Attempts at that moment; a Check is not counted, and Workers that share a login count together.
@@ -1089,9 +1114,9 @@ A step of a pool does not wait for a return and asks no Worker again: its [lane]
 ### Lanes
 
 By default a pool has a lane for each provider with a regular Worker for its first step at admission, and for each able provider,
-stand-by ones included, when those are fewer than `min`; it never has fewer than `min` lanes. A submission can
+stand-by ones included, when those are fewer than the pool's `lanes`, which counts as `min` where it is absent or lower; by default it never has fewer than `lanes`. A submission can
 [ask for more or fewer](#investigate-and-research). With fewer different Accounts on the Host that offer the capability
-than `min` it is refused, naming the Accounts there are. More lanes than able Accounts is no failure: the Work
+than `lanes`, or than `min` where it asks for a number, it is refused, naming the Accounts there are. More lanes than able Accounts is no failure: the Work
 goes on with the reports it can get. The Work pins its lanes, and who took
 each is read from its Attempts, so a restart goes on with the same ones.
 
@@ -1099,9 +1124,9 @@ The first step of a [pool](#workflows)'s lane goes to an Account no other lane o
 another lane runs, succeeded or failed on the question is not asked again, and one that was unavailable or stopped may be.
 Among the rest, regular Accounts come before stand-bys, even when a stand-by is of an unused provider.
 
-While fewer than `min` providers have running or succeeded report Attempts, a lane prefers an unused provider
+While fewer than two providers have running or succeeded report Attempts, a lane prefers an unused provider
 and waits for its busy regular Account rather than taking an idle Account of a used provider. Those Attempts have
-a time limit. Once at least `min` providers have running or succeeded report Attempts, a lane goes first to an idle
+a time limit. Once at least two providers have running or succeeded report Attempts, a lane goes first to an idle
 Account of an unused provider, then to an idle Account of a used provider, without waiting for the unused one.
 Within these preferences, Accounts follow the routing order above.
 
@@ -1115,7 +1140,7 @@ A lane drops out when one of its steps fails, or when no Account is left for it 
 then names each Worker, and one that another lane asked as
 `muse-website/1 (asked by reports-3.report)`. The pool goes on while `min` reports can still come, and the Work's reason says how
 many are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and
-how many there were. When all reports left are by one provider the Work's reason says so and names it.
+how many there were. When two reports or more are left, all by one provider, the Work's reason says so and names it.
 
 ## Calls to another machine
 

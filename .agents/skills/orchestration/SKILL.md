@@ -97,7 +97,9 @@ A Worker's report and a passing Check are not acceptance.
    the change, write the Task anew or ask the operator. A repair waits for the Account
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
-5. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for.
+5. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for:
+   each goes to a free regular Account that has not read that head, else to one that has, which the gate
+   counts once; a stand-by takes it only when no regular one can ([routing](../../../packages/work/README.md#routing)).
    Only when as many Accounts as it asks for have each read an earlier head whole, and
    at most 200 lines outside tests and documents came after it, without the merges of
    `dev` that git makes alone, their `context` names the last head that all of them
@@ -159,8 +161,11 @@ the operator afterwards, with the link. The conditions are:
     does not begin with a call that skips or isolates, such as `test.skip(`: the review
     counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
     before version 8, which does not say it, does not count for such a line.
+  - What judges Research or Engineering, or a skill, as the
+    [gate lists](../../../packages/gate/README.md#listed-files-and-parts) them, needs one clean
+    review of the exact head, whatever the size. The operator is not asked for this reason.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
-    two points before and nothing always asked. All else here holds. Your own reading of the
+    three points before and nothing always asked. All else here holds. Your own reading of the
     diff is then the only one: look for what the gate does not see, a loosened test, a changed
     time limit, and a login, a permission or a part of this rule in a file it does not list.
     A finding of an earlier review is still closed as below. The trial is the first 20 such pull requests:

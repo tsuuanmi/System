@@ -126,11 +126,13 @@ test('a change is stopped by a decision record and by the limits themselves', ()
   assert.equal(forbidden(['c.ts']), undefined)
 })
 
-test('a run stops at what the merge rule asks about and at what it wants reviewed whatever its size', async () => {
+test('a run stops at what the merge rule asks about, two Accounts review or a weakened test may hide in, and not at what only needs its one review', async () => {
   const code = 'packages/work/src/index.ts'
   const files = ['.claude/settings.json', '.github/workflows/check.yml', 'CLAUDE.md', 'packages/git/src/index.ts', 'packages/host/cordis.yml', 'packages/work/src/accounts.ts', 'scripts/analysis-check.py', 'scripts/docs.py', 'packages/work/workflows/development.yml']
   for (const path of files) assert.match((await asksOf([{ path, added: 1, deleted: 1 }])).join('; '), new RegExp(`^the change touches .*: ${path}$`))
   assert.match((await asksOf([{ path: code, added: 1, deleted: 1, before: 'const runCheck = 1\n', after: 'const runCheck = 2\n' }])).join('; '), /\(runCheck\)$/)
+  const judging = ['.agents/skills/test/lean.md', 'packages/schedule/cases/schedules.yml', 'packages/verification/src/citations.ts', 'packages/work/workflows/research.yml']
+  assert.deepEqual(await asksOf(judging.map(path => ({ path, added: 1, deleted: 1 }))), [])
   const tests = async (before: string, after: string) => (await asksOf([{ path: 'packages/a/tests/a.test.ts', added: 1, deleted: 1, before, after }])).join('; ')
   assert.match(await tests("test('a', b)\ntest('b', b)\n", "test('a', b)\n"), /^fewer tests are in /)
   const guard = "const mac = platform === 'darwin'\n"
