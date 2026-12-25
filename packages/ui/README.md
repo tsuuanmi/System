@@ -799,14 +799,14 @@ shows that part, and the address bar is not part of the page.
   stands before the first item of a list is not shown, save such a question, nor are backticks,
   the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a
   `/`, as in a path pattern, stays.
-- A task on the board is one row that opens [its dialog](#the-dialog-of-a-task): its title on at most two lines and,
-  dimmed, its Project and its time, which is how long ago its newest Work began or, without a Work whose beginning the page knows, when it is due;
+- A task on the board is one row that opens [its dialog](#the-dialog-of-a-task): its title on at most two lines, or three in a column of a computer, and,
+  dimmed, its Project and its time, which goes to a line of its own where a column has no room beside the Project and is how long ago its newest Work began or, without a Work whose beginning the page knows, when it is due;
   a done task without one has no time. A sign at the right, read as a word by a screen reader, says "Running" where a Work
   of the task runs, else "Failed" where its last Work failed and the task is not done, else "Stalled" for a stalled one.
 - "Find a task", above the board and the table, holds back each task that lacks one of the words typed: each word is looked for, without regard to case
   or accents, in the title, the ID and the Project. While something is typed only the tasks, their count and "Clear filters" are
-  written again, and a read keeps what was typed with the focus and the cursor. A letter that is still being put
-  together from several keys holds a new view back until it is whole.
+  written again, and a read keeps what was typed with the focus and the cursor. While a letter is still being put
+  together from several keys, in any field, a new view waits until it is whole, but only as long as that field has the focus.
 - Tasks has filters for Project, status, Worker ("Nobody" among
   them) and due date. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
@@ -1049,6 +1049,7 @@ does not know the operation, it holds what
 `status` gives, the page says how many tasks are left out and System says why. Items done
 more than 7 days ago are in neither; the page says how many. A column of the board shows its
 first 30 tasks and has a button for the rest; [on a phone](#on-a-phone-and-with-a-finger) a state shows its first 10.
+After a press on that button the first row that it brought has the focus.
 
 ### The dialog of a task
 

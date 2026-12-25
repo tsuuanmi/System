@@ -30,7 +30,7 @@ const PART = /<div id="fates">([\s\S]*?)<\/div>/
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
 async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), questions = async (_name: string | null): Promise<object> => ({ questions: [], resting: [] }), standalone = false, gone = new Set<string>() } = {}) {
-  const element = () => ({ id: '', focus() {}, value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null })
+  const element = () => ({ id: '', focus() {}, value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null, querySelectorAll: (_selector: string): object[] => [] })
   const elements = new Map<string, ReturnType<typeof element>>()
   const listeners = new Map<string, (event?: object) => void>()
   const byId = (id: string) => {
@@ -1166,22 +1166,29 @@ const shownWork = (n: number, steps: Parameters<typeof workShow>[1], change: (wo
 const states = (html: string) => html.split('<section class="col').slice(1).map((part) => [text(/<h2 class="ch">([\s\S]*?)<\/h2>/.exec(part)![1]!), titles(part).length])
 
 test('the board shows the first 30 tasks of a state in its column, a phone the first 10 in one list that begins with what is in progress; the table shows every one', async () => {
-  const many = [...Array.from({ length: 298 }, (_, n) => item(`t${n}`)), item('Ask', { state: 'waiting' }), item('Bake', { state: 'in progress' })]
+  const many = [...Array.from({ length: 298 }, (_, n) => item(`t${n}`)), item('Ask', { state: 'waiting' }), item('Bake', { state: 'in progress' }), item('Lost', { state: 'unknown' })]
   const at = await page(lists(many, {}, (answer) => { answer.todo.items[0].list.doneEarlier = 9 }))
-  assert.deepEqual(states(at('#tasks')), [['Waiting 1', 1], ['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 30], ['Done 0', 0]])
+  assert.deepEqual(states(at('#tasks')), [['Waiting 1', 1], ['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 30], ['Done 0', 0], ['Not known 1', 1]])
   assert.match(at('#tasks'), /<div class="board">/)
   assert.match(at('#tasks'), /<button data-mode="board" aria-pressed="true">Board</)
   // A window that becomes narrow, or a phone that is turned, is drawn for what it is now.
   at.turn(true)
   const list = at.byId('view').innerHTML
-  assert.deepEqual(states(list), [['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 10], ['Waiting 1', 1], ['Done 0', 0]])
+  assert.deepEqual(states(list), [['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 10], ['Waiting 1', 1], ['Done 0', 0], ['Not known 1', 1]])
   assert.match(list, /<div class="board list">/)
   assert.match(list, /<button data-mode="board" aria-pressed="true">List</)
   assert.match(list, /<button data-more="todo">Show 288 more<\/button>/)
+  // The button goes with its press: the focus is on the first row that the press brought.
+  const focused: string[] = []
+  at.byId('view').querySelectorAll = (selector: string) => {
+    const [, state] = /^#col-(\w+) \.card$/.exec(selector)!
+    return titles(at.byId('view').innerHTML.split(`id="col-${state}">`)[1]!.split('</section>')[0]!).map((title) => ({ focus: () => focused.push(title) }))
+  }
   at.press({ more: 'todo' })
+  assert.deepEqual(focused, ['t10'])
   assert.deepEqual(states(at('#tasks'))[2], ['To do 298', 298])
   at.press({ mode: 'table' })
-  assert.equal(titles(at('#tasks')).length, 300)
+  assert.equal(titles(at('#tasks')).length, 301)
   // The table keeps its order on a phone.
   assert.equal(titles(at('#tasks'))[0], 'Ask')
   const done = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: { ...listed([item('a')]), doneEarlier: 4 } }] }))
@@ -1215,6 +1222,13 @@ test('"Find a task" holds back the tasks without the words typed, in the list, t
     at.press({ clear: '1' })
     assert.equal(titles(at('#tasks')).length, 3)
     assert.match(at('#tasks'), /<input id="find"[^>]* value="">/)
+    // With a Project chosen, only its tasks are looked through.
+    at.emit('change', { id: 'project', value: 'shop' })
+    type('i-')
+    assert.deepEqual(titles(at.byId('found').innerHTML).sort(), ['Cut "the" bread', 'Đặt Bánh mì'], mode)
+    at.press({ clear: '1' })
+    // A screen reader hears the count when it changes.
+    assert.match(at('#tasks'), /<span id="count" class="d" role="status">3 tasks<\/span>/)
     type(' ')
     assert.equal(at.byId('count').textContent, '3 tasks')
     assert.equal(at.byId('unset').innerHTML, '')
@@ -1235,6 +1249,15 @@ test('"Find a task" holds back the tasks without the words typed, in the list, t
   assert.equal(at.byId('view').innerHTML, 'as it stands')
   at.emit('compositionend', field)
   assert.deepEqual(titles(at.byId('view').innerHTML), ['Cut "the" bread'])
+  // A field that was replaced or left before its letter was whole, also one of a dialog, holds nothing back.
+  for (const [left, next] of [[field, null], [{ ...field, id: 'label' }, { ...field, id: 'dh' }]] as const) {
+    at.focus(left)
+    at.emit('compositionstart', left)
+    at.focus(next as never)
+    at.byId('view').innerHTML = 'as it stands'
+    at.press({ mode: 'board' })
+    assert.deepEqual(titles(at.byId('view').innerHTML), ['Cut "the" bread'], left.id)
+  }
 })
 
 test('a task on the board is its title, its Project and its time, with a sign that is read as a word where it runs, failed or is stalled', async () => {
@@ -3007,8 +3030,8 @@ test('a view that is being read again is shown with its time, which is said only
 
 test('a column of the board without a task is marked as such', async () => {
   const at = await page(made())
-  assert.match(at('#tasks'), /<section class="col none"><h2 class="ch">Stalled /)
-  assert.match(at('#tasks'), /<section class="col"><h2 class="ch">In progress /)
+  assert.match(at('#tasks'), /<section class="col none" id="col-stalled"><h2 class="ch">Stalled /)
+  assert.match(at('#tasks'), /<section class="col" id="col-progress"><h2 class="ch">In progress /)
 })
 
 test('on a phone the filters fold behind one button that says how many are set', async () => {
@@ -3074,8 +3097,13 @@ test('the style for a phone and a finger holds its rules, which no browser of th
   assert.ok(style.includes('select{font-size:1rem;') && style.includes('input{font:400 1rem system-ui'))
   // An empty column of the board leaves its width to the others; the list of a phone is one column of whole rows, and
   // neither it nor the row of the field scrolls sideways.
-  for (const rule of ['\n.board{display:flex;gap:12px}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}', '\n#view .board .card{display:grid;', '\n.card .d{grid-column:1;', '\n.list{display:block}#view .list .card{max-width:none;']) assert.ok(style.includes(rule), rule)
+  for (const rule of ['\n.board{display:flex;gap:12px}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}', '\n#view .board .card{display:grid;', '\n.card .d{grid-column:1;',
+    // In a column a title has three lines, and what does not fit beside the Project goes to the next line, where the dot is cut off.
+    '\n.board:not(.list) .t{-webkit-line-clamp:3}', '.board:not(.list) .card .d{flex-wrap:wrap;gap:0;margin-left:-1em;clip-path:inset(0 0 0 1em)}', '.board:not(.list) .card .d span{flex:0 1 auto;padding-left:1em;white-space:normal;overflow-wrap:anywhere}', '.board:not(.list) .card .d i{display:inline-block;width:1em;margin-left:-1em;',
+    '\n.list{display:block}#view .list .card{max-width:none;']) assert.ok(style.includes(rule), rule)
   assert.doesNotMatch(style, /overflow-x:(auto|scroll)/)
+  assert.ok(style.includes('\n.row{display:flex;flex-wrap:wrap;'))
+  assert.doesNotMatch(style, /\.bar[^{}]*\{[^}]*nowrap/)
   // At every width: what must not break, what only a screen reader has, the round buttons, a row of Home of at most two
   // lines, and the heading of a dialog that stays with the button that closes it.
   for (const rule of [

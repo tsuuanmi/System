@@ -63,6 +63,8 @@ dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index
 /* A task: its title, a line of its Project and its time, which stays whole, and its sign at the right. */
 #view .board .card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;text-decoration:none;line-height:1.35}.card:hover{background:var(--on)}
 .card .d{grid-column:1;display:flex;gap:.35em}.card .d span{flex:none}.card .d span:first-child{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* In a column a title has three lines, and what does not fit beside the Project goes to the next line. The dot before the time is cut off where the time begins a line. */
+.board:not(.list) .card .d{flex-wrap:wrap;gap:0;margin-left:-1em;clip-path:inset(0 0 0 1em)}.board:not(.list) .card .d span{flex:0 1 auto;padding-left:1em;white-space:normal;overflow-wrap:anywhere}.card i{font-style:normal}.board:not(.list) .card .d i{display:inline-block;width:1em;margin-left:-1em;text-align:center}
 .sig{grid-column:2;grid-row:1/3;display:flex;color:var(--clay)}.sig svg{width:18px;height:18px}.sig.runs{color:var(--blue)}.sig.stalled{color:var(--amber)}
 /* The board on a phone: one list down the page, of whole rows. */
 .list{display:block}#view .list .card{max-width:none;min-height:56px;margin:0;padding:9px 0;border-width:1px 0 0;border-radius:0;background:none;font-size:1rem}.list .ch{margin:22px 0 6px}.list .none .ch{color:var(--dim)}
@@ -76,7 +78,9 @@ dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index
 .it,.q{width:100%;text-align:start;align-items:center;border:0;border-radius:0;background:none;font-weight:400;line-height:1.3}
 .it{display:grid;grid-template-columns:22px minmax(0,1fr) 16px;gap:12px;min-height:56px;padding:8px 0;font-size:1.0625rem}.it.now{grid-template-columns:22px minmax(0,1fr) auto 16px}.st{font-size:.8125rem;white-space:nowrap;color:var(--dim)}.st.bad{color:var(--clay)}.it+.it{border-top:1px solid var(--line)}.it svg:first-child{color:var(--clay)}
 .it svg:last-child,.sign svg,.end svg{width:16px;height:16px;color:var(--dim)}
-:is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.it .t:not(:last-child){-webkit-line-clamp:1}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.board:not(.list) .t{-webkit-line-clamp:3}
+.it .t:not(:last-child){-webkit-line-clamp:1}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* An Account: one line of its name with its signs, and its two windows, or why it cannot work in their place. */
 .qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,clamp(66px,22vw,88px));gap:0 14px}.qh{min-height:var(--label);align-items:center;color:var(--dim);font-size:.8125rem}.qh span{text-align:end}.qh h2{margin:0;font:500 .9375rem/1.3 system-ui,sans-serif}
 .q{min-height:42px;padding:0;font-size:1rem}.nm{display:flex;align-items:center;gap:8px;white-space:nowrap}.nm>:first-child{flex:0 99 auto;min-width:4em;overflow:hidden;text-overflow:ellipsis}.nm .d{overflow:hidden;text-overflow:ellipsis;font-size:.8125rem}
@@ -184,7 +188,6 @@ const due=w=>{const m=/^(before|after)-(\d\d)-(\d\d)$/.exec(w);if(!m)return !w?'
 const view0=()=>location.hash.slice(1).split('?')[0]||'home';
 const named0=()=>{const m=/\?task=([^/]*)\/(.*)$/.exec(location.hash);if(m)try{return [decodeURIComponent(m[1]),decodeURIComponent(m[2])]}catch{}};
 const to0=t=>`#${e(view0())}?task=${e(encodeURIComponent(t.project))}/${e(encodeURIComponent(t.id))}`,opens=t=>`<a class="task" href="${to0(t)}">${e(t.title)}</a>`;
-// Without a Worker, and not only one whose Worker the page does not know.
 // The words typed, without regard to case and accents. Some letters are no letter with an accent to Unicode.
 const flatly=t=>t.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/[đøł]/g,c=>({đ:'d',ø:'o',ł:'l'})[c]);
 const sought=()=>flatly(S.find).split(/\s+/).filter(Boolean),has=(t,L)=>{const all=flatly([t.title,t.id,t.project].join('\n'));return L.every(w=>all.includes(w))};
@@ -193,7 +196,8 @@ const RUNS=RegExp('(?:^|; )'+IDS+' runs?(?=$|;|…)'),runs=t=>t.works?t.works.so
 signOf=t=>runs(t)?['runs','Running']:/^its last Work w-[0-9a-f]{16} failed(?=$|;|…)/.test(t.because)?['failed','Failed']:t.column==='stalled'?['stalled','Stalled']:undefined,
 // When its newest Work began, else when it is due; one that is done is due no more.
 timeOf=t=>{const at=t.works?.[0]?.at;return at?ago(at)+' ago':t.column==='done'||!t.when?'':'due '+cap(t.when).replace(/^./,c=>c.toLowerCase())};
-const card=t=>{const s=signOf(t),at=timeOf(t);return `<a class="card" href="${to0(t)}"><span class="t">${e(t.title)}</span><span class="d"><span>${e(t.project)}</span>${at?`<span>· ${e(at)}</span>`:''}</span>${s?`<span class="sig ${s[0]}">${svg(s[0])}<span class="rw">${s[1]}</span></span>`:''}</a>`};
+const card=t=>{const s=signOf(t),at=timeOf(t);return `<a class="card" href="${to0(t)}"><span class="t">${e(t.title)}</span><span class="d"><span>${e(t.project)}</span>${at?`<span><i>· </i>${e(at)}</span>`:''}</span>${s?`<span class="sig ${s[0]}">${svg(s[0])}<span class="rw">${s[1]}</span></span>`:''}</a>`};
+// Without a Worker, and not only one whose Worker the page does not know.
 const alone=t=>!t.workers.length&&!t.unsure;
 const KEY={task:r=>r.t.title,status:r=>r.rank,why:r=>plain(r.t),worker:r=>r.t.workers.map(called).join(', '),due:r=>due(r.t.when)};
 // S.sort is a column, with "-" when turned round. Empty cells stay last, and equal rows keep their order.
@@ -290,7 +294,7 @@ const early=names.reduce((s,x)=>s+(own(D.doneEarlier||{},x)||0),0),gone=more(lef
 const unread=!all.length&&D.listsUnknown&&`The task lists are not known. ${WHY}`;
 const most=phone?10:30,count=!total?'':held?`${L.length} of ${n(total,'task')} shown`:n(total,'task'),unset=total&&held?'<button data-clear="1">Clear filters</button>':'';
 const bar=`<div class="row bar"><input id="find" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e(S.find)}"><span class="seg"><button data-mode="board" aria-pressed="${S.mode==='board'}">${phone?'List':'Board'}</button><button data-mode="table" aria-pressed="${S.mode==='table'}">Table</button></span><button class="fold" data-filters="1" aria-expanded="${S.filters}">Filters${folded?`: ${folded} set`:''}</button><span class="filters${S.filters?' open':''}"><select id="project" aria-label="Project"><option value="">All projects</option>${D.projects.map(x=>`<option${x===S.project?' selected':''}>${e(x)}</option>`).join('')}</select>${filters.map(([id,name,any,options])=>`<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v,h])=>`<option value="${e(v)}"${v===S[id]?' selected':''}>${e(h)}</option>`).join('')}</select>`).join('')}</span><span id="count" class="d" role="status">${count}</span><span id="unset">${unset}</span>${S.mode==='table'&&S.sort?'<button class="usual" data-usual="1">Usual order</button>':''}</div>`;
-const found=!L.length?(all.length?none('No task here.')+gone+others:gone||(bad?'':none(unread||'No task here.'))):(S.mode==='board'?`<div class="board${phone?' list':''}">${cols.map(([k,h,c])=>`<section class="col${c.length?'':' none'}"><h2 class="ch">${h} <span class="d">${c.length}</span></h2>${c.slice(0,S.more[k]?c.length:most).map(card).join('')}${!S.more[k]&&c.length>most?`<p class="gap"><button data-more="${k}">Show ${c.length-most} more</button></p>`:''}</section>`).join('')}</div>`
+const found=!L.length?(all.length?none('No task here.')+gone+others:gone||(bad?'':none(unread||'No task here.'))):(S.mode==='board'?`<div class="board${phone?' list':''}">${cols.map(([k,h,c])=>`<section class="col${c.length?'':' none'}" id="col-${k}"><h2 class="ch">${h} <span class="d">${c.length}</span></h2>${c.slice(0,S.more[k]?c.length:most).map(card).join('')}${!S.more[k]&&c.length>most?`<p class="gap"><button data-more="${k}">Show ${c.length-most} more</button></p>`:''}</section>`).join('')}</div>`
 :`<label class="sorter">Sort <select id="sort"><option value="">Usual order</option>${TH.flatMap(([k,h])=>[[k,h],[k+'-',h+', reversed']]).map(([v,h])=>`<option value="${v}"${v===S.sort?' selected':''}>${h}</option>`).join('')}</select></label><table class="stack"><thead><tr>${TH.map(([k,h])=>`<th${S.sort.replace('-','')===k?` aria-sort="${S.sort===k?'ascending':'descending'}"`:''}><button data-sort="${k}">${h}</button>`).join('')}</tr></thead><tbody>${sorted(cols.flatMap(([,h,c],i)=>c.map(t=>({t,h,rank:String(i)})))).map(({t,h})=>`<tr><td><span class="text">${opens(t)}</span></td><td>${h}</td><td><span class="text">${reason(t)}</span></td><td>${tags(t.workers,'',words)}</td><td>${e(cap(t.when))}</td></tr>`).join('')}</tbody></table>`)+gone+others;
 return {count,unset,found,whole:`${newer(['todo.list'])}${bad}${bar}<div id="found">${found}</div>`}};
 const chosen=()=>D.projects.includes(S.project)?S.project:'';
@@ -431,8 +435,9 @@ const bars=()=>{for(const s of document.querySelectorAll('span[data-fit]'))while
 const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){const k=x.parentElement.dataset.note;if(k)return `[data-note="${CSS.escape(k)}"]>summary`}for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','ask','sback','fail','hide'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
 const state0=()=>{const said=D?.error;return `<h1>${said?'System was not read':'Reading System'}</h1><p class="empty d">${said?`System could not be read: ${e(said)}. The round arrow asks again.`:'The first read can take a minute.'}</p>`};
 // While a letter is put together from several keys, as one with an accent can be, the page waits to be drawn: a new field would cut it off.
-let composing='';
-const draw=()=>{if(composing){composing='held';return}const x=document.activeElement,f=key(x),caret=['num','find'].includes(x?.id)?[x.selectionStart,x.selectionEnd]:undefined,side=document.activeElement?.closest?.('aside'),bar=document.activeElement?.closest?.('#tabs');let r=view0();if(!D?.at){$('nav').innerHTML='<b>System</b>';$('view').innerHTML=state0();$('tabs').innerHTML='';document.title='System';says();$('old').hidden=true;return}if(!own(V,r))r='home';
+// A field that lost the focus, as one that is gone has, may never say that it ended.
+let composing,held=false;
+const draw=()=>{if(composing&&composing===document.activeElement){held=true;return}composing=undefined;held=false;const x=document.activeElement,f=key(x),caret=['num','find'].includes(x?.id)?[x.selectionStart,x.selectionEnd]:undefined,side=document.activeElement?.closest?.('aside'),bar=document.activeElement?.closest?.('#tabs');let r=view0();if(!D?.at){$('nav').innerHTML='<b>System</b>';$('view').innerHTML=state0();$('tabs').innerHTML='';document.title='System';says();$('old').hidden=true;return}if(!own(V,r))r='home';
 $('nav').innerHTML='<b>System</b>'+($('tabs').innerHTML=tabs(r));
 agedAs=late();try{$('view').innerHTML=V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
 document.title=($('view').querySelector('h1')?.textContent||'')+' · System';says();
@@ -699,7 +704,7 @@ const act={now:()=>load(true),save,filters:()=>{S.filters=!S.filters;draw()},
 review:v=>{const n=+v;show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`);shownPull={number:n,state:{}};follow(turn,true)},
 bynum:()=>{const v=S.num.trim();if(/^[1-9]\d{0,8}$/.test(v))return act.review(v);S.numWhy=$('numwhy').textContent='Type a number of 1 to 9 digits.'},
 reread:()=>{shownPull.lost=shownPull.sent=undefined;ask({do:'read',number:shownPull.number},++turn)},
-merge:head=>{shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head,shown:shownPull.state.read?.shown},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();first()},more:k=>{S.more[k]=true;draw()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.find=S.status=S.worker=S.when=S.project='';draw();first()},close:()=>$('dlg').close(),
+merge:head=>{shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head,shown:shownPull.state.read?.shown},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();first()},more:k=>{const L=()=>$('view').querySelectorAll(`#col-${k} .card`),at=L().length;S.more[k]=true;draw();L()[at]?.focus()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.find=S.status=S.worker=S.when=S.project='';draw();first()},close:()=>$('dlg').close(),
 wait:k=>{const a=D.asked.find(x=>askId(x)===k);if(a){show(askHtml(a));shownAsk=[k,a]}},others:()=>show(othersHtml()),acc:r=>{show(accHtml(r));shownAcc=r},
 sch:k=>{const s=plans().find(x=>x.name===k),x=s.entry;show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${x?e(cap1(cadence(x.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(told(s.reason)):''}</p>${s.troubles.map(x=>`<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${x&&changes()?'<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>':''}${x?'<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div>':''}`);if(!x)return;shownSch={...x};if(changes())$('sact').innerHTML=choices();questions()},
 ask:p=>{show(qform(p));shownForm=p},qsend,qrest:f=>qmove('rest',f),qwake:f=>qmove('wake',f),
@@ -728,7 +733,8 @@ addEventListener('hashchange',()=>{settle();const from=last;last=location.hash;
 const at=h=>h.slice(1).split('?')[0]||'home';
 if(at(from)===at(last)&&(from+last).includes('?task=')){if(named0()&&!from.includes('?task='))history.replaceState({task:true},'');return sync()}
 opener=undefined;if($('dlg').open)$('dlg').close();const part=want;draw();if(part)return;scrollTo(0,0);const h=$('view').querySelector('h1');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}});
-for(const at of ['compositionstart','compositionend'])addEventListener(at,()=>{const held=composing==='held';composing=at==='compositionstart'?'on':'';if(held&&!composing)draw()});
+addEventListener('compositionstart',v=>{composing=v.target});
+addEventListener('compositionend',()=>{composing=undefined;if(held)draw()});
 // What is typed to find a task writes only what is found, never the field.
 const seek=v=>{S.find=v;const{count,unset,found}=tasks(chosen());$('count').textContent=count;$('unset').innerHTML=unset;$('found').innerHTML=found};
 addEventListener('input',v=>{if(v.target.id==='find')seek(v.target.value);if(v.target.id==='label')v.target.dataset.typed=++edits;if(v.target.id==='num'){S.num=v.target.value;S.numWhy=$('numwhy').textContent=''}form(v)});
