@@ -89,6 +89,7 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | --- | --- | --- |
 | Read the Host from a session | Operator makes the key, Coordinator allows it | [Read from another device](setup.md#read-from-another-device) |
 | Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
+| A terminal on the Host's machine | Operator | An ordinary SSH login, with a key without a fixed command: it gives [everything System can do](#keys) |
 | Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
 | Approve merges from a page on another device | Operator | [The dashboard's README](../../packages/ui/README.md#merge-what-the-operator-approved) |
@@ -105,10 +106,15 @@ to it. A question and its answer are one item of a Project's
 [work list](coordinator-notes.md#the-list-of-the-work).
 
 1. The Coordinator, on the Host's machine, adds the question as an item (`todo add`), worded so that
-   it gives nothing private away. Another device sees the title of an item and not its note, so the
-   whole question is in the title.
+   it gives nothing private away. `todo_list` gives another device the title of an item and not its
+   note, so the whole question is in the title: at most 120 bytes of UTF-8, beyond which the title
+   [arrives cut](../../packages/api/README.md#the-work-list), and with no email address, which is
+   taken out. This does not hide the note: `todo_change`, which a submit key may call, answers with
+   the whole item. Keep nothing in a note that the device may not read.
 2. On the machine with the data, a person or a small program reads the open items over that
-   machine's submit key (`todo_list`).
+   machine's submit key (`todo_list`). The list comes
+   [in pages](../../packages/api/README.md#lists-in-pages): while an answer has `next`, pass it as
+   `after`.
 3. Claude answers inside the data's directory and only reads files, with the question on standard
    input:
 

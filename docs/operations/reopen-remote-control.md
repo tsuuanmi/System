@@ -41,25 +41,6 @@ project you are working through, when you work through one.
 /home/someone/projects/last project
 ```
 
-## Open a new project directory
-
-For a project whose threads are to run in a directory of its own on the Host's machine. These
-steps were done once, on 2026-12-26 on a Linux machine.
-
-1. Make the directory.
-2. Start plain `claude remote-control` in it, inside the `tmux` session that holds the other
-   servers, under the [three rules](#three-rules). The first start in a new directory can ask
-   whether to trust it.
-3. Add its absolute path to [`remote-control.txt`](#once-on-each-machine), so that the next run
-   moves this server too.
-4. Check with a real session in the new directory: have it call `status`. Reading the
-   configuration is not the check.
-
-No directory needs a setting of its own for the tools of System: their MCP server is registered
-for the user ([Connect a Coordinator](setup.md#connect-a-coordinator)). A directory for a project
-whose data must stay elsewhere holds only generally worded questions and links to results
-([ask the machine that holds the data](other-devices.md#ask-a-machine-that-holds-private-data)).
-
 ## Before
 
 1. Tell the threads of every listed project to save their work: commits and notes. A stop
@@ -219,3 +200,23 @@ its server no longer keeps.
   what Claude Code does, and by a real `tmux` with stand-in servers.
 - **Not tried with Claude Code:** a stop halfway, a record that is too old, a renamed
   directory.
+
+## Open a new project directory
+
+For a project whose threads are to run in a directory of its own on the Host's machine. These
+steps were done once, on 2026-12-26 on a Linux machine.
+
+1. Make the directory.
+2. Start plain `claude remote-control` in it, inside the `tmux` session that holds the other
+   servers, under the [three rules](#three-rules). The first start in a new directory can ask
+   whether to trust it. A thread there can
+   [run commands without asking](coordinator-notes.md#clients): read there how to be asked.
+3. Add its absolute path to [`remote-control.txt`](#once-on-each-machine), above the line of the
+   project you work through, which stays last. The next run then moves this server too.
+4. Check with a real session in the new directory: have it call `status`. Reading the
+   configuration is not the check.
+
+No directory needs a setting of its own for the tools of System: their MCP server is registered
+for the user ([Connect a Coordinator](setup.md#connect-a-coordinator)). A directory for a project
+whose data must stay elsewhere holds only generally worded questions and links to results
+([ask the machine that holds the data](other-devices.md#ask-a-machine-that-holds-private-data)).
