@@ -282,6 +282,21 @@ function formsOf({ passages, plainPassages }: Quotation, i: number): Normal[] {
   })
 }
 
+const hasWord = (text: Normal) => /[\p{L}\p{N}]/u.test(text.flat)
+/** The passage with its `<br>` tags as line breaks, unless one parts a number, and without the one pair of quotation marks around it. */
+function loosened({ whole, flat }: Normal): Normal[] {
+  const untagged = /\p{Nd}[.,]?(?:<br\/?>)+[.,]?\p{Nd}/iu.test(flat) ? whole : whole.replace(/<br\s*\/?>/gi, '\n')
+  const texts = /^".*"[.,;:…]*$/s.test(flat) ? [untagged, ...[whole, untagged].map(text => text.replace(/"(.*)"/s, '$1'))] : [untagged]
+  return [...new Set(texts)].filter(text => text !== whole).map(normalize).filter(hasWord)
+}
+/** The passage without the closing marks it ends in, if it ends in any. */
+function unclosed(passage: Normal): Normal[] {
+  const flat = passage.flat.replace(/(?<![.,;:…])[.,;:…]+$/, '')
+  return flat === passage.flat ? [] : [{ ...passage, flat }].filter(hasWord)
+}
+/** What stands behind a passage whose closing marks are set aside. It never reads all 50 characters of a side, so that `$` is the end of the text. */
+const closing = /^\p{Cf}{0,9}(?:(?:[.,;:…]\p{Cf}?){1,20}(?:\s|$)|\s{0,39}(?:[\n\v\f\r]|$))/u
+
 /** Scripts that write no space between words: there an edge within a run of letters is no edge within a word. */
 const unspaced = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\p{scx=Yiii}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\p{scx=Tibt}\p{scx=Lana}\p{scx=Talu}\p{scx=Java}\p{scx=Bali}]/u
 /** The letter before a passage can end an escape of JSON, a script or an address, such as the one of a line break; `\x` and `%` count for a mark or a space. */
@@ -352,9 +367,10 @@ function isWithin([left, right]: Sides): boolean {
 const searchLimit = 160 * pageSizeLimit
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
- * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known.
+ * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
+ * texts with the `flat` of this one, in each of which `closing` must stand behind the passage.
  */
-function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole)): boolean | undefined {
+function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole), closedIn: Normal[] = []): boolean | undefined {
   const { flat } = passage
   let from = -1
   // The passage parts the digits too, or it is not what the text says.
@@ -376,7 +392,9 @@ function says(text: Normal, passage: Normal, search: { left: number }, sides = s
     if (next < 0) return false
     from = next
     const { at } = text.places()
-    if (!joinsParted() && !isWithin(sides(at[from]!)) && !isWithin(sides(at[from + flat.length - 1]! + 1))) return true
+    const last = from + flat.length - 1
+    if (!closedIn.every(({ whole, places }) => closing.test(sidesIn(whole)(places().at[last]! + 1)[1]))) continue
+    if (!joinsParted() && !isWithin(sides(at[from]!)) && !isWithin(sides(at[last]! + 1))) return true
   }
   return undefined
 }
@@ -574,6 +592,8 @@ export async function checkCitations(input: { step: string; text: string }, sign
     const text = normalize(page.text)
     const body = normalize(page.body)
     const bodySides = sidesInMarkup(body.whole, search)
+    // The page text writes two spaces of a plain text as a line break, the body a line break that HTML shows as a space.
+    const closedIn = body.flat === text.flat ? [text, body] : [text]
     const absent = new Map<Quotation, Map<number, string | undefined>>()
     const searched: { quotation: Quotation; i: number }[] = []
     for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
@@ -581,12 +601,16 @@ export async function checkCitations(input: { step: string; text: string }, sign
       absent.set(quotation, missed)
       quotation.passages.forEach((_, i) => {
         let bounded = false
-        const holds = (where: Normal, form: Normal, sides?: (at: number) => Sides) => {
-          const said = says(where, form, search, sides)
+        const holds = (where: Normal, form: Normal, sides?: (at: number) => Sides, closedIn?: Normal[]) => {
+          const said = says(where, form, search, sides, closedIn)
           bounded ||= said === undefined
           return said
         }
-        if (formsOf(quotation, i).some(form => holds(text, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form, bodySides))) return
+        const stands = (form: Normal) => holds(text, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form, bodySides)
+        const forms = formsOf(quotation, i)
+        if (forms.some(stands)) return
+        const loose = forms.flatMap(loosened)
+        if (loose.some(stands) || [...forms, ...loose].flatMap(unclosed).some(form => holds(text, form, undefined, closedIn))) return
         missed.set(i, bounded ? undefined : '')
         if (!bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
       })
