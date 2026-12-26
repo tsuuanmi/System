@@ -56,7 +56,7 @@ export interface Merge {
   reasons?: string[]
   /** Nothing was sent, since the gate gave what was not shown: `answer` and `reasons` are shown now. */
   unshown?: true
-  /** With `unshown`: the pull request is no draft now. */
+  /** With `unshown`, or while it waits: the pull request is no draft now. */
   ready?: true
   /** The command saw the comment that records the approval written. */
   recorded?: true
@@ -262,7 +262,7 @@ function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | '
   const { ok, merged, reason, answer, reasons, unshown, ready, recorded, later, red } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown, ...(ready === true ? { ready } : {}) } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(ready === true ? { ready } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
 }
 
 const isHead = (value: unknown): value is string => text(value) && /^[0-9a-f]{40}$/.test(value)
@@ -357,7 +357,9 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     }
     presses = [...held, ...presses]
     for (const press of held) {
-      merges.set(press.number, press)
+      // Of two heads both wait, and the dialog has the one approved last.
+      const mine = merges.get(press.number)
+      if (!mine || mine.end || mine.at < press.at) merges.set(press.number, press)
       due.push(press)
     }
     return true
@@ -454,6 +456,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       if (on) {
         // This try sent nothing; what one before a stop did is known only when the pull request was read.
         press.begun = end.merged === false ? undefined : begun
+        press.ready ??= end.ready
         keep()
         press.later = { waits: on, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(on === 'gate' && end.reasons ? { reasons: end.reasons } : {}) }
         if (!stopping) press.again = setTimeout(() => { due.push(press); next() }, press.asks <= SOON ? AGAIN_MS : LATER_MS).unref()
@@ -480,9 +483,9 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   return {
     /**
      * That of the approvals this page offers: none, as a text that names no repository, while another page has them. With
-     * presses of its own it is named, since the browser offers only there to take one back.
+     * presses of its own that wait it is named, since the browser offers only there to take one back.
      */
-    get repository() { return other && !presses.length ? '' : repository },
+    get repository() { return other && presses.every(({ end }) => end) ? '' : repository },
     state,
     /** Go on with the presses that the file held. */
     start: next,
@@ -551,7 +554,10 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       if (!press || press.end || press.head !== head) return 'no approval of this head waits'
       if (stopping) return 'the dashboard is stopping'
       if (press === merging) return 'its merge runs already, so it cannot be taken back'
+      const had = lock
       finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before the dashboard was started again' } : { ok: false, merged: false, reason: 'the approval was taken back' })
+      // The write may have got the file, and with it what waits there.
+      if (!had) next()
       return state(number)
     },
     /**

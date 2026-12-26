@@ -981,8 +981,8 @@ test('one press on the dashboard waits for a review of the head, for a checkout 
   assert.ok(here.state().comments[0]!.includes(`, at ${at.slice(0, 19).replace('T', ' ')} UTC,`), `${at}: ${here.state().comments[0]}`)
 })
 
-test('an approval of a ready pull request that waits ends when it is a draft again, also after a new start of the dashboard', { skip: LINUX.skip, timeout: LIMIT }, async t => {
-  const here = site(t, state => { state.pull.isDraft = false })
+for (const [when, isDraft] of [['the read', false], ['a try after it', true]] as const) test(`an approval of a pull request that was ready at ${when} ends when it is a draft again, also after a new start of the dashboard`, { skip: LINUX.skip, timeout: LIMIT }, async t => {
+  const here = site(t, state => { state.pull.isDraft = isDraft })
   const file = join(here.dir, 'ui', 'approvals.json')
   const command: [string, ...string[]] = [process.execPath, ENTRY, '--gate', GATE, here.checkout]
   const start = () => {
@@ -997,7 +997,7 @@ test('an approval of a ready pull request that waits ends when it is a draft aga
   first.read(7)
   await until(() => first.state(7).read)
   const { head, shown } = first.state(7).read!
-  here.set(state => { state.gate = { answer: 'not-yet', reasons: ['missing: a review', ...MERGE.reasons] } })
+  here.set(state => { state.gate = { answer: 'not-yet', reasons: ['missing: a review', ...MERGE.reasons] }; state.pull.isDraft = false })
   first.merge(7, head!, shown!)
   await until(() => first.state(7).merge!.waits === 'gate')
   await first.stop()

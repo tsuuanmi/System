@@ -53,7 +53,7 @@ export interface Reply {
   url?: string
   answer?: string
   reasons?: string[]
-  /** For `read`, and with `unshown`: the pull request is no draft. */
+  /** For `read`, and with `unshown` or `later`: the pull request is no draft. */
   ready?: true
   /** For `merge`: the gate now gives what was not shown, so nothing was sent; `answer` and `reasons` are what is to be shown. */
   unshown?: true
@@ -349,10 +349,13 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
   const { head } = request
   const records = program?.records ?? 'the approval'
   let url: string | undefined
-  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...more })
+  /** Whether the last look found no draft. */
+  let isReady = false
+  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...(isReady && (more.unshown || more.later) ? { ready: true as const } : {}), ...more })
   const look = async (): Promise<Pull> => {
     const pull = await view()
     url = pull.url
+    isReady = !pull.isDraft
     return pull
   }
   /** Whether `gh pr ready` was sent, also when it failed. */
@@ -462,7 +465,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     // Under `merge` the gate says what holds, and there is nothing to decide. Under `ask` each reason but the passed one is to
     // decide, and under `not-yet` each `ask:` line.
     const added = verdict.answer === 'merge' ? [] : judged.reasons.filter(one => !request.reasons.includes(one) && (verdict.answer === 'ask' ? !OUTDATED.test(one) : one.startsWith('ask: ')))
-    const unshown = (reason: string) => ({ reply: no(reason, { ...verdict, unshown: true, ...(now.isDraft ? {} : { ready: true }) }) })
+    const unshown = (reason: string) => ({ reply: no(reason, { ...verdict, unshown: true }) })
     if (added.length) return unshown(`the gate now answers ${verdict.answer} with what was not shown: ${added.join('; ')}`)
     if (verdict.answer === 'not-yet') return { reply: no('the gate answers not-yet', { ...verdict, ...again() }) }
     if (verdict.answer === 'ask' && request.answer !== 'ask') return unshown('the gate now answers ask, where merge was shown')

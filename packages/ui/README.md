@@ -455,9 +455,9 @@ From a press on, nothing of the read before it is shown but its lines in the fol
 - Two presses for one head, also from two devices, are one approval. One merge runs at a time; the others wait, and the one
   due longest goes next.
 - One press is enough: no time ends it. It ends when the pull request is merged or closed or has another head or base, the gate
-  gives an `ask:` line that was not shown, it was ready when it was read for the approval and is a draft again, you take it
-  back, or marking it ready, the comment, the merge or a read after one of these was sent fails, or the command starts and
-  gives no answer.
+  gives an `ask:` line that was not shown, it was ready when it was read for the approval, or at a try since, and is a draft
+  again, you take it back, or marking it ready, the comment, the merge or a read after one of these was sent fails, or the
+  command starts and gives no answer.
 - While the gate answers `not-yet`, `dev` is red, the checkout or the evidence cannot be read, the lock of the merges cannot be
   taken (`later: true`) or the command cannot start, it is tried again: a minute after each of the first ten tries, then every
   10 minutes.
@@ -516,7 +516,7 @@ line of JSON from standard input and writes one. It takes nothing of a request f
 | Request | Answer, beside `ok` |
 | --- | --- |
 | `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, the gate's `answer` and `reasons`, and `ready: true` for one that is no draft. Of one no longer open, `closed` holds `merged`, `into` and, when merged, `commit`, beside `answer` `not-yet` |
-| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"],"ready":true,"pressed":"2026-01-15T10:00:00.000Z"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`) and a `reason` for what did not go as asked; the gate's `answer` and `reasons` when they stopped it, with `unshown: true` for what was not shown and `ready: true` beside it for one that is no draft; `later: true` when this run sent nothing and the same request can be made again, with `red: true` when `dev` is red; `recorded: true` when it did not succeed after the command saw the comment written, but not after a signal |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"],"ready":true,"pressed":"2026-01-15T10:00:00.000Z"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`) and a `reason` for what did not go as asked; the gate's `answer` and `reasons` when they stopped it, with `unshown: true` for what was not shown; `later: true` when this run sent nothing and the same request can be made again, with `red: true` when `dev` is red; beside `unshown` and `later`, `ready: true` for one that is no draft; `recorded: true` when it did not succeed after the command saw the comment written, but not after a signal |
 
 `ok` is `false`, with a `reason` and exit status 1, when the request was not carried out. `merged` is left out only by a `read`
 that failed: a line that is refused has `merged: false`, and a command that a signal ended `unknown`, also when it read.
@@ -539,8 +539,9 @@ It merges when all of this holds, and otherwise merges nothing:
 - the comment that [records the approval](../../docs/operations/work-and-clients.md#record-an-operators-answer) is seen to be
   written.
 
-A draft is not merged where the request says with `ready: true` that it was none when it was read. Else it marks a draft
-ready, writes the comment, and squash-merges with the head as a condition of the call (`--match-head-commit`), in this order. A merge that then fails leaves the pull request ready.
+A draft is not merged where the request says with `ready: true` that it was none before. Else it marks a draft ready, writes the
+comment, and squash-merges with the head as a condition of the call (`--match-head-commit`), in this order. A merge that then
+fails leaves the pull request ready.
 
 **A comment without a merge** says that the operator approved the merge of the head it names, at the time of the press. It
 does not say that it was merged: that is what GitHub shows. It holds for that head alone; a review that ended after that time
@@ -851,7 +852,8 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 - A page that cannot take the lock of the approvals, as when `ui` of the Host home cannot be written, goes on with those pressed
   on it, says so on System and tries again each minute. It neither shows nor carries out those in the file until then. Two such
   pages do not know of each other. While it then finds another page with the lock, its own wait, unsent and only in its memory,
-  and can be taken back on it; an approval of the same head on the other page is taken back there.
+  and can be taken back on it, for which "Review" stays there until they end, though it starts nothing new; an approval of the
+  same head on the other page is taken back there.
 - A dashboard of a release that knows no lock does not hold back another page.
 
 ## Tests
