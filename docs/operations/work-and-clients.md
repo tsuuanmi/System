@@ -165,10 +165,11 @@ Call `work_submit` with the `key` `<item id>/<n>`, the item of
 [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
 of the item needs no such key, except from [another machine](setup.md#submit-from-another-device), whose every
-Work needs one. Any other Work without a `repository` names the item's own `project` when the Host
-serves it and its Memory may go to outside websites; else leave `project` out and add the Work ID to the item's
-[`works`](coordinator-notes.md#the-list-of-the-work). A full Host is no reason to do
-the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
+Work needs one. Any other Work without a `repository`, a research Work too, names as `project` the Project its
+answer is for, also when a session of another project submits it: the Work is listed under it, and no operation
+sets it later. Leave `project` out only when the Host does not serve that Project or its Memory may not go to outside
+websites; then add the ID of an item's Work to its [`works`](coordinator-notes.md#the-list-of-the-work). A full
+Host is no reason to do the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
 it back. The list of `work_list` comes [in pages](../../packages/api/README.md#lists-in-pages). A `work_submit`
@@ -260,7 +261,11 @@ To ask with a `research` or `investigate` Work, in order:
    conclusion lasts.
 7. Mark the result of a `research` Work (an `investigate` one takes no mark) with `research_change`, in a session
    that has it, once it was used or set aside, within two days;
-   `research_list` with `handled: overdue` names those that wait longer. Never call `research_clean` with `delete`
+   `research_list` with `handled: overdue` names those that wait longer. In `note`, give the link of what came of it,
+   a page or a pull request, so that another session finds it with `research_list` or `research_show`, and what a person
+   corrected or added there that the stored result does not hold. A result whose conclusions went into a page is marked
+   `repository` when the page is a change to a repository; else record what the page took from it in the list of the
+   Topic (`research_record`), then mark it `findings`. Never call `research_clean` with `delete`
    unless the operator asked for it.
 
 Keep a question small enough for the check to open all it quotes: it reads a
@@ -281,8 +286,8 @@ evidence: >
 
 For `research`, give the capabilities `research.investigate` and `research.synthesis` to Accounts whose Workers can open
 pages: today the website Workers. Submit with `system work submit --workflow research --task question.yml`. The Host refuses
-`repository` and `ref`. Optionally give `--project <name>`, an approved workspace's Project, to give every step its Memory
-([a round](#follow-research-on-a-round) needs it).
+`repository` and `ref`. Give `--project <name>`, an approved workspace's Project, as [Submit once](#submit-once)
+says; every step then gets its Memory, and [a round](#follow-research-on-a-round) needs it.
 
 - **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
   two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add
