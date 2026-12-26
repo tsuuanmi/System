@@ -137,9 +137,9 @@ export function isPublicAddress(address: string): boolean {
 
 /**
  * `partial` says why the text can lack words that the page shows, so that it proves only what it holds. `movedTo` is the
- * address a redirect led to, without its query, which can hold a token.
+ * address a redirect led to, without its query, which can hold a token. `strings` are those of a JSON page that parses.
  */
-export type Page = { body: string; text: string; partial?: string; movedTo?: string } | { reason: string }
+export type Page = { body: string; text: string; strings?: string; partial?: string; movedTo?: string } | { reason: string }
 export type ResolveAddress = (hostname: string) => Promise<string>
 export async function publicAddress(hostname: string): Promise<string> {
   const host = hostname.replace(/^\[|\]$/g, '')
@@ -171,7 +171,7 @@ const between = (selector: string) => ({ selector, format: 'inlineSurround', opt
  * another element begins or ends with no space there: a passage can begin and end at it.
  * The parser gets a vertical tab for a line break: its own line breaks take too much memory.
  */
-export function pageText(body: string): string {
+function pageText(body: string): string {
   return convert(body, {
     wordwrap: false,
     // Without the zero-width space, which is the mark here.
@@ -190,20 +190,38 @@ export function pageText(body: string): string {
 }
 /** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
 export const plainText = (text: string) => text.replace(/\s{2,}|[\t-\r]/g, '\n').replace(/[^\S\n]/g, ' ').trim()
+/**
+ * The strings of a JSON page, names included, decoded, and '' when it does not parse. Between two stands half of a
+ * surrogate pair: no text read from UTF-8 holds one, so no passage is found across two strings.
+ */
+function jsonStrings(body: string): string {
+  try { JSON.parse(body) } catch { return '' }
+  // Read from the page, not from the parsed value, which can be nested millions of levels deep.
+  const strings: string[] = []
+  for (let start = body.indexOf('"'); start >= 0;) {
+    let end = start + 1
+    while (body[end] !== '"') end += body[end] === '\\' ? 2 : 1
+    strings.push(JSON.parse(body.slice(start, end + 1)))
+    start = body.indexOf('"', end + 1)
+  }
+  return strings.join('\n\ud800')
+}
+/** What reads a page, here or in the thread. */
+export const readers = { pageText, jsonStrings }
 /** The parser never pauses. A page up to this length holds the Host for up to half a second on a loaded machine. */
 const shortPage = 64 * 1024
 /** Room for the hungriest pages of 8 MiB tried: a heap that runs out can end the Host ([measured](../README.md#citation-workers)). */
 const threadHeapMb = 1024
 /**
- * The page text; that of a longer page is made in a thread that ends with the Attempt or after 20 seconds of its own, as
- * the parser takes time that is quadratic in the nesting. Undefined when the page needs more time, stack or memory than it has.
+ * What the reader makes of the page; for a longer page in a thread that ends with the Attempt or after 20 seconds of its
+ * own, as the HTML parser takes time that is quadratic in the nesting. Undefined when the page needs more time, stack or memory than it has.
  */
-async function boundedPageText(body: string, attempt: AbortSignal): Promise<string | undefined> {
+async function readBounded(reader: keyof typeof readers, body: string, attempt: AbortSignal): Promise<string | undefined> {
   let thread: Worker | undefined
   try {
-    if (body.length <= shortPage) return pageText(body)
+    if (body.length <= shortPage) return readers[reader](body)
     const signal = AbortSignal.any([attempt, AbortSignal.timeout(pageTimeLimit)])
-    thread = new Worker(new URL('./page-text.ts', import.meta.url), { workerData: body, resourceLimits: { stackSizeMb: 4, maxOldGenerationSizeMb: threadHeapMb } })
+    thread = new Worker(new URL('./page-text.ts', import.meta.url), { workerData: { reader, body }, resourceLimits: { stackSizeMb: 4, maxOldGenerationSizeMb: threadHeapMb } })
     // An error after the signal has no other listener, and would end the Host.
     thread.on('error', () => {})
     const [text] = await once(thread, 'message', { signal })
@@ -537,7 +555,8 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
         const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
         const type = contentType.split(';')[0]!.trim().toLowerCase()
         const pdf = type === 'application/pdf'
-        if (!(pdf || type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) return { reason: 'not text' }
+        const json = /^(?:application\/(?:[\w.+-]+\+)?|text\/)json$/.test(type)
+        if (!(pdf || json || type.startsWith('text/'))) return { reason: 'not text' }
         const encoding = response.headers['content-encoding']
         if (encoding && encoding !== 'identity') return { reason: 'encoded body' }
         const chunks: Buffer[] = []
@@ -555,7 +574,8 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           return 'text' in read ? { body: '', text: read.text, partial: 'words not in the text of the PDF', ...moved } : read
         }
         const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
-        const text = type === 'text/html' ? await boundedPageText(body, attempt) : plainText(body)
+        const text = type === 'text/html' ? await readBounded('pageText', body, attempt) : plainText(body)
+        const strings = json ? await readBounded('jsonStrings', body, attempt) : ''
         attempt.throwIfAborted()
         if (text === undefined) return { reason: 'page too complex' }
         const shown = text.replaceAll('\u200b', '')
@@ -566,10 +586,11 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           (!words && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, '')))
         )) return { reason: 'browser check' }
         const partial = response.statusCode === 202 ? 'HTTP 202'
+          : strings === undefined ? 'page too complex'
           : !shown || words !== undefined && onlyTitle(body, words) ? 'no page text'
             : words !== undefined && needsJavaScript.test(words) ? 'needs JavaScript'
               : redirects && url.pathname === '/' && pathname !== '/' ? `redirected to the home page ${place}` : undefined
-        return { body, text, ...(partial === undefined ? {} : { partial }), ...moved }
+        return { body, text, ...(strings ? { strings } : {}), ...(partial === undefined ? {} : { partial }), ...moved }
       } finally { await agent.destroy() }
     }
   } catch (error) {
@@ -594,25 +615,31 @@ export async function checkCitations(input: { step: string; text: string }, sign
     const bodySides = sidesInMarkup(body.whole, search)
     // The page text writes two spaces of a plain text as a line break, the body a line break that HTML shows as a space.
     const closedIn = body.flat === text.flat ? [text, body] : [text]
+    // The strings of a JSON page: as a page text, and as they are.
+    const decoded = page.strings === undefined ? undefined : [normalize(plainText(page.strings)), normalize(page.strings)]
     const absent = new Map<Quotation, Map<number, string | undefined>>()
     const searched: { quotation: Quotation; i: number }[] = []
-    for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
-      const missed = new Map<number, string | undefined>()
+    // What is missing in all of the page as served is looked for in its strings, so that this takes no bound from a passage of this page that is there.
+    for (const strings of decoded ? [undefined, decoded] : [undefined]) for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
+      const missed = absent.get(quotation) ?? new Map<number, string | undefined>()
       absent.set(quotation, missed)
       quotation.passages.forEach((_, i) => {
+        if (strings && !missed.has(i)) return
         let bounded = false
         const holds = (where: Normal, form: Normal, sides?: (at: number) => Sides, closedIn?: Normal[]) => {
           const said = says(where, form, search, sides, closedIn)
           bounded ||= said === undefined
           return said
         }
-        const stands = (form: Normal) => holds(text, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form, bodySides)
+        const [shown, ends] = strings ? [strings[0]!, strings] : [text, closedIn]
+        const stands = (form: Normal) => holds(shown, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form, bodySides)
         const forms = formsOf(quotation, i)
+        missed.delete(i)
         if (forms.some(stands)) return
         const loose = forms.flatMap(loosened)
-        if (loose.some(stands) || [...forms, ...loose].flatMap(unclosed).some(form => holds(text, form, undefined, closedIn))) return
+        if (loose.some(stands) || [...forms, ...loose].flatMap(unclosed).some(form => holds(shown, form, undefined, ends))) return
         missed.set(i, bounded ? undefined : '')
-        if (!bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
+        if (strings === decoded && !bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
       })
     }
     if (searched.length) nearestPassages(page.text.normalize('NFC'), searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'), written: quotation.passages[i]!.normalize('NFC') })))
