@@ -410,6 +410,27 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, 'Việt Nam có thuốc'.normalize('NFD'), ['Việt Nam có thuốc'], ['Viet Nam']],
     [plain, 'Việt Nam có thuốc', ['Việt Nam có thuốc'.normalize('NFD')], []],
     [plain, 'effec\u00adtive in\u2060 Per\u200csian', ['effective in Persian', 'effective\u00ad in Per\u200csian'], []],
+    // A closing mark where the page has another one, a line break or its end.
+    [plain, 'It is $349 for the Pro plan, was 14 days (n=24); costs $149, $249, or 7: all. A line\nends  \nhere',
+      ['for the Pro plan.', '14 days (n=24).', '$149, $249...', 'or 7;', 'A line.', 'ends.', 'here.', 'here…'], ['Pro.', 'It is.', '349.', '(n.', '49, $249.', 'plan!', 'Pro; plan.']],
+    [html, '<p>The <b>Pro plan</b>, for all</p><p>It <i>ends</i></p>We pay $5\nmillion', ['The Pro plan.', 'It ends.'], ['We pay $5.']],
+    [html, 'We pay $5\nmillion', [], ['We pay $5.']],
+    // Two spaces are none; what the check does not look through is no end of the text.
+    [plain, `pays 5  million, 6${' '.repeat(60)}million, 7${'.'.repeat(60)}8, 9${'\u00ad'.repeat(60)}0 more`, [], ['pays 5.', '6.', '7,', '9.']],
+    // One pair of quotation marks around the whole passage, and a closing mark on either side of the second.
+    [plain, 'We saw 99.9% field-level accuracy here. Starter is $500 a month in credits: p = 0.458 and ×.12',
+      ['"99.9% field-level accuracy"', '“99.9% field-level accuracy”', '- **"99.9% field-level accuracy"**', '"month in credits."', '“month in credits”,', '"saw<br>99.9%"', '"×.12"'],
+      ['"9% field-level accuracy"', '"accuracy."', '"accuracy".', '"99.9% field-level accuracy', '99.9%" field-level "accuracy', '".458"', '×12', '"."', '".".', '"%"', '%.', '...', '“”', '<br>', '"<br>".']],
+    // A line break tag, but not where it parts a number.
+    [html, '<table><tr><td>S$60 for issuance of LTVP<br>S$30 for a Visa</td></tr></table><p>one two</p><p>Room 35 beds, 4.5 m, 1,000</p>',
+      ['issuance of LTVP<br> S$30 for', 'LTVP<br>S$30', 'LTVP<BR/>S$30', 'one<br />two', 'one<br><br>two;'], ['one<br>three', 'one<b>two', 'Room 3<br>5 beds', '3<br> <br />5 beds', '3<BR>5 beds', '4.<br>5 m', '1<br>,000']],
+    [plain, 'They said "one two", then left', ['"one<br>two",'], []],
+    // What is found as the page is served.
+    [plain, 'a<br>b "c" d.. 3<br>5', ['a<br>b', '"c"', 'd..', '3<br>5', '"a<br>b"'], []],
+    // Another number, word or sign.
+    ...([['$99.', '$99.50'], ['1,', '1,000'], ['99%', '99'], ['99%.', '99, all'], ['at 5.', 'at 5:30'], ['1.', '1/2'], ['5.', '5-10'], ['5.', '5 000'], ['5.', '5 million'], ['5.', '5 M'],
+      ['9.', '9‰'], ['4.', '4·5'], ['We can.', "We can't"], ['C.', 'C#'], ['pro.', 'pro-choice'], ['Is it safe.', 'Is it safe?'], ['Room 3<br>5 beds', 'Room 35 beds']]
+      .map(([passage, page]) => [plain, page, [], [passage]]) as [string, string, string[], string[]][]),
   ]
   // The path, the status, the body, and why the page proves nothing absent.
   const unread: [string, number, string, string | undefined][] = [
@@ -456,10 +477,13 @@ test('a passage is found only where the page says it, and a page that shows no t
   const both = await check(`> Absent words.\n>\n> 5%\nSource: ${base}/many-places`)
   assert.ok(both.verdict === 'fail' && both.text.includes('- not found: [report:1] "Absent words."') && !both.text.includes('[report:2]') && both.text.includes('/many-places (search limit)\n'), both.text)
   // All passages count against one bound: on a page of 8 MiB it is met after 160 walks, in one quotation as in 40.
-  for (const [quotations, passages] of [[1, 2_000], [40, 50]] as const) {
-    const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> Absent ${q} ${i}`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
-    assert.deepEqual([many.text.match(/^- not found:/gm)?.length, many.text.includes('/long (search limit)\n')], [160, true])
+  // A passage that ends in a closing mark takes two.
+  for (const [quotations, passages, mark, absent] of [[1, 2_000, '', 160], [40, 50, '', 160], [1, 2_000, '.', 80]] as const) {
+    const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> Absent ${q} ${i}${mark}`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
+    assert.deepEqual([many.text.match(/^- not found:/gm)?.length, many.text.includes('/long (search limit)\n')], [absent, true])
   }
+  // A long run of marks takes no quadratic time.
+  assert.equal((await check(`> ${'.'.repeat(1_000_000)}x\nSource: ${base}/other`)).verdict, 'fail')
   assert.ok((await check(`> Absent words.\nSource: ${base}/moved-home`)).text.includes(`(redirected to the home page ${base}/)`))
   const moved = await check(`> Absent words.\nSource: ${base}/moved`)
   assert.ok(moved.text.includes(`- not found: [report:1] "Absent words." at ${base}/moved (redirected to ${base}/other)\n`), moved.text)

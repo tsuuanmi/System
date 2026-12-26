@@ -194,14 +194,27 @@ Two results of this rule are accepted. A word that an element parts can be cut t
 `<b>Hyper</b>tension fell`. And a year with its footnote number written as plain text reads as a decimal: `in 2020` is not found in
 `in 2020.12 Then`.
 
+A passage that is absent as written is looked for again with these set aside, and nothing else:
+
+- One pair of double quotation marks, straight or curly, around the whole passage, also with closing marks behind the second one, which stay.
+- The tags `<br>`, `<br/>` and `<br />`, each read as a line break. When one stands between two digits, also with a `.` or `,` beside it,
+  all tags of the passage stay: `Room 3<br>5 beds` is not found in `Room 35 beds`.
+- Closing marks: the run of `.`, `,`, `;`, `:` and `…` that the passage ends in. This counts only in the page text, not in the body of an HTML
+  page as served, and only where directly behind the passage the page has a line break (spaces at the end of a line do not count), its end, or a run
+  of at most 20 of the same marks and then white space or its end: `the Pro plan.` is found in `the Pro plan, which`, not in `the Pro plan which`, and `$99.` not in `$99.50`.
+  In the text of a PDF, two spaces side by side count as a line break here.
+
+The rules above hold for what is left, and it is not found when it has no letter and no digit. Marks inside a passage, other
+marks at its ends such as `%`, `?`, `!` and brackets, and a mark at its beginning that is not half of the pair are never set aside.
+
 All passages of one check, whichever quotation holds them, share one bound: as many characters as 160 walks over a page of 8 MiB, where
-each place looked at counts as 2,000 characters and the length of the passage. A passage not decided when it is met is neither found nor absent: it has no
+each place looked at counts as 2,000 characters and the length of the passage. Each further search for a passage counts like the first. A passage not decided when it is met is neither found nor absent: it has no
 line of its own, and its address has a `not opened` line with reason `search limit`. The check of a page of 8 MiB that holds its passages only
 within other words or numbers held the Host's process for 3 to 5 s on a loaded machine, the normalising of the page included, with 40 passages as with 2,000.
 
 A quotation empty after
-this removal is not found on an opened page that can prove a passage absent. Case, dashes and all other characters
-count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
+this removal is not found on an opened page that can prove a passage absent. Case, dashes and all characters
+not named above count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short
 reason; they do not fail the Attempt. HTML browser-check pages are also not opened, with reason
