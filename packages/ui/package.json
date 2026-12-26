@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./approve": "./src/approve.ts",
+    "./beside": "./src/beside.ts",
     "./row": "./src/row.ts"
   },
   "dependencies": {

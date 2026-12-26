@@ -72,6 +72,7 @@ package that needs it.
 | `evolution` | [`@system/evolution`](../evolution/README.md) | Carries a finding that a client started through its check and its change; mounted and off, with `on: false`, by default. |
 | `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
 | `ui` | [`@system/ui/row`](../ui/README.md#the-row-of-the-host) | Runs the dashboard as a process beside the Host, once the Host serves; none without `allow` and a `port` or `serve`. A change of its config in `cordis.patch.yml` is applied by the running Host. |
+| `mcp` | [`@system/mcp/row`](../mcp/README.md#over-http) | Serves the MCP tools to other devices of the tailnet, a process beside the Host; none without `devices`. A change of its config, or `disabled` on it, is applied by the running Host. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
 decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
@@ -203,7 +204,7 @@ It reads the settings of the Host home and boots with these differences:
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
 | Schedules, Memory | None. |
-| The dashboard | None: the row `ui` is disabled. |
+| The dashboard and the MCP tools over HTTP | None: the rows `ui` and `mcp` are disabled. |
 | [Other machines](#other-machines) | None: it refuses each. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 
@@ -279,9 +280,10 @@ row are alike:
 | The config of the `schedule` row | Live. Schedule additions, removals and cadence changes; removed state files stay. |
 | The config of a Worker row: `claude-code`, `codex` and the website rows | Live. Accounts added or removed, and their capabilities, stand-by, limits, models, time limits and every other field of the row. |
 | The config of the `ui` row | Live. The page, and with `serve` its command, are ended and started with the new config. |
+| The config of the `mcp` row | Live. The server and its command are ended and started with the new config. |
 | The config of the `machines` row | At the next call of a machine, which reads the file itself. |
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
-| A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart, except that `disabled` on the `machines` row itself holds [from the next request](#other-machines), although `pendingRestart` names the row. |
+| A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart, except that `disabled` on the `machines` row itself holds [from the next request](#other-machines), and on the `mcp` row [at once](../mcp/README.md#over-http), although `pendingRestart` names the row. |
 
 `host.status.settings.pendingRestart` names the rows with edits waiting for a restart. It leaves out a
 row whose `id` is missing or no text: while the file holds one, `settings.reason` tells of it with the other
@@ -290,7 +292,7 @@ faults below.
 Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
 edit goes on with the config it has, and the other rows of the same file still apply.
-A `schedule`, `machines`, `ui` or Worker row that waits for a restart, such as one the edit
+A `schedule`, `machines`, `ui`, `mcp` or Worker row that waits for a restart, such as one the edit
 enables, is held to the same rules at once: the restart would fail on a config that
 does not fit. So is the `work` row at each edit of its config, which always waits for the
 restart. The config of any other row is first read at the restart. A row that is

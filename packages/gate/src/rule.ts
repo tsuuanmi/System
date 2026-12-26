@@ -60,7 +60,7 @@ const FILES: [string, { test(path: string): boolean }][] = [
   [CI, { test: path => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/.test(path) }],
   [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
   // `publish.ts` keeps a login value out of what is published.
-  [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
+  [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts|mcp\/(?:bin\/http|src\/(?:http|row))\.ts)$/],
   // The three files of the runtime hold the settings of a sandbox beside those of a login.
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/src\/(?:claude-code|codex|index)\.ts$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
@@ -93,7 +93,9 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // Who may press the merge button of the dashboard.
   [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
-  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
+  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'approveConfig', 'rowConfig']],
+  // What ends the address of the page with the Host.
+  [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
   // Which file is the code that the merge program merges with.
   [RULE, 'packages/ui/package.json', ['exports']],
   // What keeps a login that wrote the change from reviewing it.

@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
-import type { Dashboard } from '@system/ui/row'
+import type { Beside } from '@system/ui/beside'
 import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
@@ -192,8 +192,8 @@ if (!report.ready) {
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
 ctx.get('evolution')?.start()
-// The dashboard too: `check` above, the trial of an update among them, starts no page.
-;(ctx.get('dashboard') as Dashboard | undefined)?.start()
+// What runs beside the Host too: `check` above, the trial of an update among them, starts no page and no MCP server.
+for (const service of ['dashboard', 'mcpAccess']) (ctx.get(service) as Beside | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides, written)
 const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))

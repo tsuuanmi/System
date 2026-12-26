@@ -413,6 +413,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
+      '@system/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@system/research':
         specifier: workspace:*
         version: link:../research
@@ -449,6 +452,9 @@ importers:
       '@system/api':
         specifier: workspace:*
         version: link:../api
+      '@system/ui':
+        specifier: workspace:*
+        version: link:../ui
       zod:
         specifier: 'catalog:'
         version: 4.6.6
