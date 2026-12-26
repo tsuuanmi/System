@@ -1034,7 +1034,15 @@ Other comments of the Host, such as one that begins with `Reviewer:` or `System 
 ## Routing
 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
-was submitted with a `tier`, except a review [inside a `development` Work](#review-and-repairs-inside-a-work). A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
+has a `tier`, except a review [inside a `development` Work](#review-and-repairs-inside-a-work).
+
+A `development` Work submitted without a tier gets `frontier`. With `repairs` it gets what the last change on the pull
+request was recorded with, which can be no tier, or what the Work it names has when git cannot say which change is the last.
+When no registered Worker offers that tier for the step, the Work has none; one that names such a tier is refused.
+The admission event holds the tier that the Work got, and the key and the request only what was asked. Any other Work
+submitted without a tier has none, and a step without one runs the Account's `standard` model.
+
+A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
 and the last place of a login can be [kept for one](#repairs-and-publication-safety). Any other step goes to one of the
 registered Workers that offer all it asks for, are idle and may take it. For a review, in a `review` Work or [inside a `development` Work](#review-and-repairs-inside-a-work), a login that runs or gave another review of the same
 pull request at the same head, of either kind, comes after the others of its kind, regular or stand-by. An Attempt that ended without a result does not count.

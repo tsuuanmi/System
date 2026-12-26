@@ -210,7 +210,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const repaired = await publication((await work.submit({ workflow: 'development', repository: repo, task: repairTask })).work)
   assert.equal(repaired.status, 'succeeded')
   const cutAgain = registerWorker('cut/1', both)
-  const firstAgain = registerWorker('first/1', both)
+  let firstAgain = registerWorker('first/1', [...both, 'tier.frontier'])
   behave.worker = async (request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
   const barred = await finished((await review({ reviews: repaired.id, context: 'Barred.' })).work)
   assert.equal(barred.status, 'failed')
@@ -237,6 +237,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   }
   const [back, carried] = await repairAgain('Repair it again.')
   assert.equal(back.steps[0]!.attempts[0]!.worker, 'second/1')
+  assert.equal(back.tier, undefined, 'the change it repairs was recorded without a tier')
   assert.deepEqual(carried, { attempt: repaired.steps[0]!.attempts[0]!.id, commit: repaired.candidate!.commit }, 'it goes on from the last change, not from the first')
   assert.equal(seen.worker.find(r => r.work === repaired.id)!.continues, undefined, 'another login has nothing to go on from')
   secondWriter()
@@ -244,7 +245,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const [cheap, otherModel] = await repairAgain('Repair it at another tier.', 'economy')
   assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another tier reads the session anew')
   const [warm, fresh] = await repairAgain('Repair it after the tier.')
-  assert.deepEqual([warm.steps[0]!.attempts[0]!.worker, fresh], ['second/1', undefined])
+  assert.deepEqual([warm.tier, warm.steps[0]!.attempts[0]!.worker, fresh?.commit], ['economy', 'second/1', cheap.candidate!.commit], 'without a tier it has that of the last change, not of the first')
   // Somebody else pushes while the first login repairs, so its change never reaches the pull request.
   secondWriter()
   const repairs = behave.worker
@@ -255,10 +256,12 @@ test('a review pins the head of a recorded open pull request while others fetch 
   }
   const [unlanded] = await repairAgain('Repair a branch that moves.')
   behave.worker = repairs
-  secondWriter = registerWorker('second/1', both)
-  assert.deepEqual([unlanded.steps[0]!.attempts[0]!.worker, unlanded.status, unlanded.publication!.attempts.at(-1)!.outcome], ['first/1', 'succeeded', 'failed'])
+  secondWriter = registerWorker('second/1', [...both, 'tier.economy'])
+  assert.deepEqual([unlanded.tier, unlanded.steps[0]!.attempts[0]!.worker, unlanded.status, unlanded.publication!.attempts.at(-1)!.outcome], [undefined, 'first/1', 'succeeded', 'failed'], 'nobody offers the tier of the last change')
   const [landed, from] = await repairAgain('Repair the moved branch.')
   assert.deepEqual([landed.steps[0]!.attempts[0]!.worker, from?.commit], ['second/1', warm.candidate!.commit], 'only a change that is on the pull request counts')
+  firstAgain()
+  firstAgain = registerWorker('first/1', both)
   const hour = Date.now() + 60 * 60_000
   const clock = t.mock.method(Date, 'now', () => hour)
   const [late, old] = await repairAgain('Repair it an hour later.')

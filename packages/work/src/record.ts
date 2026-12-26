@@ -90,7 +90,7 @@ const admitted = z
     task: id,
     /** The Artifact holding the Project's Memory as it was at admission; absent when the Project had none. */
     memory: id.optional(),
-    /** The tier the Coordinator asked for, if any. */
+    /** The tier the Coordinator asked for, or the one the Host gave a development Work submitted without one; absent when there is neither. */
     tier: tier.optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema.optional(),

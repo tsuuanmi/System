@@ -79,10 +79,10 @@ Work by its ID or with `work_list`; never send a changed Task or a new `key` to 
 same Work (same document, "After a late answer"). If a call says `not connected`, tell the operator
 and stop; a Host that was just started can say so for a minute or longer, so ask again first.
 
-Name the `tier` in the submission: without one a Worker runs its `standard` model. For a `development` Work name
-`frontier`, also in doubt, and `standard` only for a small change, about 20 lines of code or fewer expected, or one of
-only documents and tests. For a `repairs` Work name the tier of the Work that wrote the change (`standard` if that one
-named none). Name none for another Workflow.
+For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer
+expected, or one of only documents and tests. For the rest, also in doubt, name none or `frontier`: without one the
+Host gives `frontier` where a Worker offers it. For a `repairs` Work name none: it gets the tier of the change it
+repairs. Name none for another Workflow.
 
 ## Prove the result
 
