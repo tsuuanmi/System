@@ -1,5 +1,6 @@
-/** The thread that turns the HTML of one long page into text, so that it holds no other work. */
+/** The thread that reads one long page, the text of its HTML or the strings of its JSON, so that it holds no other work. */
 import { parentPort, workerData } from 'node:worker_threads'
-import { pageText } from './citations.ts'
+import { readers } from './citations.ts'
 
-parentPort!.postMessage(pageText(workerData))
+const { reader, body } = workerData as { reader: keyof typeof readers; body: string }
+parentPort!.postMessage(readers[reader](body))

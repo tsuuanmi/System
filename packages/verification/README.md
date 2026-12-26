@@ -23,7 +23,7 @@ with inline formatting so headings, links and lists do not change the words or p
 | `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, the checkout in it, its removal and its settlement. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
-| `src/page-text.ts` | The thread that turns the HTML of one long page into text. |
+| `src/page-text.ts` | The thread that reads one long page: the text of its HTML, or the strings of its JSON. |
 | `src/pdf-text.ts` | The contained program that turns one PDF into text. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
@@ -136,6 +136,10 @@ reason `page too complex`: one nested tens of thousands of levels deep, or some 
 short. The parser's time is quadratic in the nesting. No number of levels is fixed, because `<li>` and
 `<p>` without end tags can nest in the parser on an ordinary long page.
 
+The strings of a JSON page (`application/json`, `text/json` or `application/*+json`) are decoded within the same limits, those of a page
+of more than 65,536 characters in such a thread. When they are not known within them, the page is still compared as served,
+and a passage that is not there counts as not opened, with reason `page too complex`.
+
 A page of 8 MiB on Node 24, among the hungriest tried, needs more than 768 MiB of heap and fits into 1,024. A lower limit is not a safer one:
 V8 can end the whole process when a thread runs out, as it did in 1 of 5 runs of that page with 512 MiB.
 A V8 heap flag on the Host's command, such as `--max-old-space-size`, replaces the limit of the thread.
@@ -174,6 +178,9 @@ Numbers and `#` inside a line and parentheses outside links remain text. Every p
 match in full in one of these forms; words between its parts cannot be dropped. An absent
 passage is reported as written. The HTML page text omits MathML `annotation` and
 `annotation-xml` elements so machine-readable formula sources do not repeat the drawn formula.
+The page text of a JSON page is the page as served. When the page parses, a passage that is not there is looked for in its strings too,
+names included, with their escapes decoded: `he said "go home"` is found in `"he said \"go home\""`. The strings count like a page text,
+except that a passage must stand within one of them, not across two. A JSON page that does not parse is compared only as served.
 A match in the page text counts as found, and for a passage of several words one in the body as served too. It counts only
 where the page says the passage:
 
