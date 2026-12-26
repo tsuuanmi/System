@@ -92,7 +92,7 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | A terminal on the Host's machine | Operator | An ordinary SSH login, with a key without a fixed command: it gives [everything System can do](#keys) |
 | Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
-| Approve merges from a page on another device | Operator | [The dashboard's README](../../packages/ui/README.md#merge-what-the-operator-approved) |
+| Approve merges from a page on another device | Operator | [The dashboard's README](../../packages/ui/README.md#approve-from-another-device) |
 | Send a login from your computer to the Host's machine | Operator sends, Coordinator stores | [Send a login](setup.md#send-a-login-to-the-hosts-machine) |
 | Ask a machine that holds private data | Operator, on that machine; Coordinator asks | [Below](#ask-a-machine-that-holds-private-data), with a submit key |
 | Use a session on the Host's machine from the Claude app, without SSH | Operator | [Remote Control](https://code.claude.com/docs/en/remote-control); [open a project directory](reopen-remote-control.md#open-a-new-project-directory) |
@@ -162,7 +162,7 @@ Make one SSH key for each purpose, on the device that uses it, and never copy it
 | --- | --- | --- |
 | Read | A line with `restrict`, an expiry date and the fixed command `system mcp --read-only` | [Revoke a key](setup.md#revoke-a-key) |
 | Submit | The same, with `system mcp --submit <machine>` | [Take back a key that submits](setup.md#take-back-a-key-that-submits) |
-| Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#merge-what-the-operator-approved) | [Revoke a key](setup.md#revoke-a-key) |
+| Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#approve-from-another-device) | [Revoke a key](setup.md#revoke-a-key) |
 | Enter another machine | The key pair of [Add another machine](add-a-machine.md#1-make-the-key) | [Undo](add-a-machine.md#undo) |
 
 A key without a fixed command gives a shell as your user, and so everything System can do. An expiry
