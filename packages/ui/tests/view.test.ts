@@ -217,7 +217,7 @@ test('a question tells the pull requests it names that may be open and those tha
   const other = { others: [{ repository: 'example/other', open: { items: [], omitted: 0 } }] }
   const [o, g] = ['example/shop#41', 'example/shop#39']
   for (const [question, linked, gone, unsure, more] of [
-    ['Merge PRs 41 and 39?', [o], [g]], ['Merge PR 39?', [], [g]], ['Merge #39?', [], [g]], ['Merge example/shop#39 (https://github.com/example/shop/pull/39)?', [], [g]], ['Raise it?', [], []],
+    ['Merge PRs 41 and 39?', [o], [g]], ['Merge PR 39?', [], [g]], ['Merge #39?', [], [g]], ['Merge example/shop#39, that is https://github.com/example/shop/pull/39?', [], [g]], ['Raise it?', [], []],
     // A list that is not whole, or was not read, does not tell that one is over.
     ['Merge PR 39?', [g], [], undefined, { open: { omitted: 2 } }], ['Merge #39?', [], [], true, { open: { omitted: 2 } }],
     ['Merge PR 39?', [g], [], undefined, { open: { atLeast: true } }],
@@ -228,8 +228,8 @@ test('a question tells the pull requests it names that may be open and those tha
     ['Merge PR 41 and #370?', [o], [], true, { open: { omitted: 2 } }], ['Merge example/shop#41 and #7?', [o], [], true, { open: { omitted: 2 } }], ['Merge PR 41 and 365?', [o], [], true],
     ['Merge PR 41 within 30 minutes?', [o], [], true], ['Merge PR 41, (365)?', [o], [], true], ['Merge PRs 41-43?', [o], [], true], ['Merge PR 41 and PR-370?', [o], [], true], ['Merge https://github.com/example/shop/pull/41,370?', [o], [], true],
     ['Merge PR 39? Recommend: ye', [], [g], true, { omitted: 9 }], ['Raise it? Recommend: ye', [], [], true, { omitted: 9 }],
-    // Digits of a word, a name or an address are none.
-    ['May PR 41 go in, with the new rule?', [o], []], ['Merge PR 41 with utf8, the 2nd ADR-0010, claude-code/1 and v1.2.3, see https://example.com/7/a-8?n=9?', [o], []],
+    // So may a digit of a word or an address, and an address with more than one mark behind it.
+    ['May PR 41 go in, with the new rule?', [o], []], ['Merge PR 41 with utf8?', [o], [], true], ['Merge PR 41, see https://example.com/a-8?', [o], [], true], ['Merge example/shop#39 (https://github.com/example/shop/pull/39)?', [], [g], true],
   ] as [string, string[], string[], true?, object?][]) assert.deepEqual(told(question, more), [linked, gone, unsure], question)
 })
 
@@ -428,14 +428,24 @@ test('a line that goes on with an unfinished sentence is no detail, and a recomm
 
 test('a question in prose before numbered options is the question, with the options as its detail', () => {
   const changedAt = '2026-01-15T08:00:00.000Z'
+  // What else stands before a list is asked where it holds a question, and else its Project is told to hold more.
+  const more = (text: string) => made({}, (answer) => { answer.operator.asked.items = [{ project: 'shop', text, omitted: 0 }] }).askedMore
+  assert.deepEqual(['- Nothing.', 'Nothing.\n- Say when.', 'Which?\n1. This.', 'May it go?\n- Nothing.', 'Say when.', 'Two things.\n- Say when.', 'Two things.\n\nWhich?\n1. This.', 'Two things.\n## Which?\n1. This.', 'See https://example.com/?a=1\n- Say when.'].map(more), [[], [], [], [], [], ['shop'], ['shop'], ['shop'], ['shop']])
+  assert.deepEqual(askedOf('The export is old. (May it go?)\n\nWhich?\n1. This.', '**May it\ngo?**\n- Nothing.', 'It is old. May it go?\n## Which?\n1. This.').map(({ question, note, rest }: any) => [question ?? note, rest]), [['(May it go?)', 'The export is old. (May it go?)'], ['Which?', undefined], ['May it go?', undefined], ['May it go?', 'It is old. May it go?'], ['Which?', undefined]])
+  assert.deepEqual(askedOf('2026-01-14 07:30 UTC: It is old. May it go? Say when.\n- Nothing.', 'See https://example.com/?a=1 first. May\nit go?\n- Nothing.', 'May it go? It is old.\n- Nothing.').map(({ at, question, note, rest }: any) => [at, question ?? note, rest]), [
+    ['2026-01-14T07:30:00.000Z', 'May it go?', 'It is old. May it go? Say when.'], [undefined, 'May it go?', 'See https://example.com/?a=1 first. May\nit go?'], [undefined, 'May it go?', 'It is old.'],
+  ])
+  assert.deepEqual(askedOf('2026-01-14 07:30 UTC: It is old. May it go? Recommend: yes.\n- Nothing.', '2026-01-14 07:30 UTC: May it go? Or not?\n- Nothing.').map(({ at, question, recommend, rest }: any) => [at, question, recommend, rest]), [
+    ['2026-01-14T07:30:00.000Z', 'May it go?', 'yes.', 'It is old. May it go? Recommend: yes.'], ['2026-01-14T07:30:00.000Z', 'May it go? Or not?', undefined, undefined],
+  ])
   assert.deepEqual(askedOf('Two things.\n\n**Which of\nthese?**\n1. Delete it.\n2) Keep it,\n   for now.\n- Say when.'), [
     { project: 'p0', question: 'Which of these?', options: '1. Delete it.\n2) Keep it,\n   for now.', changedAt },
     { project: 'p0', note: 'Say when.', changedAt },
   ])
   assert.deepEqual(askedOf('2026-01-14 07:30 UTC: Which?\n\n1. Delete it.'), [{ project: 'p0', at: '2026-01-14T07:30:00.000Z', question: 'Which?', options: '1. Delete it.' }])
-  // Numbered items that are dated questions are each asked, and so are items with - and what follows prose that asks nothing.
+  // Numbered items that are dated questions are each asked beside the question before them, and so are items with - and what follows prose that asks nothing.
   assert.deepEqual(askedOf('Can you answer?\n1. 2026-01-14 07:30 UTC: Keep it?', 'Can you answer?\n- Delete it.', 'Two:\n1. Delete it.').map(({ question, note, options }: any) => [question ?? note, options]), [
-    ['Keep it?', undefined], ['Delete it.', undefined], ['Delete it.', undefined],
+    ['Keep it?', undefined], ['Can you answer?', undefined], ['Can you answer?', undefined], ['Delete it.', undefined], ['Delete it.', undefined],
   ])
   assert.deepEqual(askedOf(['Which?\n1. Delete it.\n2. Keep i', 9]), [{ project: 'p0', question: 'Which?', options: '1. Delete it.\n2. Keep i…', changedAt, cut: true }])
   // A cut further on is not said at the question.
@@ -584,9 +594,10 @@ test('a Project is whole from todo.list, without a list file, or from a status l
 /**
  * What the page says became of a failed or unpublished Work whose task is done on `done`: `because` is what the Host's
  * own `stateOf` says of an item whose last Work it is, and `endedAt` is absent where `status` does not name the Work.
- * `failedAt` is when its publication failed, else when it ended; `mergedAt` is that of a pull request of the item.
+ * `failedAt` is when its publication failed, else when it ended; `mergedAt` is that of a pull request of the item. With
+ * `later` the item has a later Work, which succeeded: another change, or a review of that Work.
  */
-function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: string, { failedAt, mergedAt }: { failedAt?: string; mergedAt?: string } = {}): string | undefined {
+function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: string, { failedAt, mergedAt, later }: { failedAt?: string; mergedAt?: string; later?: 'change' | 'review' } = {}): string | undefined {
   const status = how === 'failed' ? 'failed' as const : 'succeeded' as const
   const at = endedAt ?? '2026-01-13T05:00:00.000Z'
   const work = {
@@ -595,11 +606,12 @@ function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: stri
     publishing: false,
   }
   const item = { id: 'a', title: 'A', when: 'now', works: [FAILED], done }
+  const after = later ? [{ view: { id: SECOND, status: 'succeeded' }, events: [], publishing: false }] : []
   const pulls = mergedAt === undefined ? [] : [{ repository: 'example/shop', number: 12 }]
-  const stated = stateOf(item, { works: [work as never], pulls }, 'example/shop', () => ({ state: 'merged', mergedAt }) as never)
+  const stated = stateOf(item, { works: [work, ...after] as never, pulls }, 'example/shop', () => ({ state: 'merged', mergedAt }) as never)
   const { failures } = made({
     works: { result: { works: [{ id: FAILED, status, title: 'A', workflow: 'development', project: 'shop', admittedAt: '2026-01-13T05:00:00.000Z' }] } as never },
-    lists: [['shop', { result: { project: 'shop', items: [listItem('a', { state: stated.state, because: stated.because, byHand: stated.byHand, pulls: pulls.map((pull) => ({ ...pull, state: 'merged' })), works: [{ id: FAILED, workflow: 'development', status }] })] } }]],
+    lists: [['shop', { result: { project: 'shop', items: [listItem('a', { state: stated.state, because: stated.because, byHand: stated.byHand, pulls: pulls.map((pull) => ({ ...pull, state: 'merged' })), works: [...after.map(({ view }) => ({ id: view.id, status: 'succeeded' as const, ...(later === 'review' ? { workflow: 'review', reviews: FAILED } : { workflow: 'development' }) })), { id: FAILED, workflow: 'development', status }] })] } }]],
   }, (answer) => {
     answer.ended.since = '2026-01-12T00:00:00.000Z'
     answer.ended.failures.items = []
@@ -630,12 +642,16 @@ test('a done task does not settle the last Work of its item that ended on that v
   })
 })
 
-test('a day of the list settles no unpublished Work, whose publication may have failed after it; a merged pull request does', () => {
+test('a day of the list settles no unpublished Work, whose publication may have failed after it; a merged pull request does for the last Work of its item', () => {
   inZone('UTC', () => {
     // Ended on the 13th, its task done on the 14th, the publication failed on the 15th: the Host does not tell the last.
     const failedAt = '2026-01-15T06:00:00.000Z'
     assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt }), undefined)
     assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-16T06:00:00.000Z' }), 'done')
+    // The Host compares only the last Work of the item with the merge. Of an earlier one it does not say which came first.
+    assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-14T06:00:00.000Z', later: 'change' }), undefined)
+    // A review of it is no later Work of the item.
+    assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-16T06:00:00.000Z', later: 'review' }), 'done')
   })
 })
 

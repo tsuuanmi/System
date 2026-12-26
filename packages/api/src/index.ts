@@ -560,7 +560,7 @@ export const operations = {
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
         workflow: z.enum(['development', 'brainstorm', 'review', 'diff-review', 'investigate', 'research', 'attest', 'sort', 'engineering']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; diff-review has Workers without a checkout, such as those of a website, read the Task and the diff of the open pull request of a Work in a public repository: its Task is title and reviews (the Work ID), it needs an Account whose capabilities name review.diff, one reading for each provider, and its findings stand in the comment on the pull request and do not count for the merge; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.'),
-        project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
+        project: z.string().min(1).optional().describe('The approved workspace name of the Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development, investigate and engineering. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
         reports: z.number().int().min(1).optional().describe('How many reports a research asks for, each of another Account, preferably of different providers: at least 1. Without a number, one for each provider of a regular Account (stand-by ones are counted only when those are fewer than 2), and at least 2. A busy Account of an unused provider is waited for only while fewer than 2 providers have a report running or done.'),
@@ -655,12 +655,12 @@ export const operations = {
       .strict(),
   }),
   'research.change': operation({
-    summary: 'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark replaces it.',
+    summary: 'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark, also the one research.record makes for handled, replaces it and its note.',
     read: false,
     params: z.object({
       works: z.array(id).min(1).describe('The Work IDs, as research.list gives them. On the command line, with commas between them.'),
       handled: z.enum([...handledTo.options, 'no']).describe('findings: its findings are in the list of the Topic. repository: a change to a repository came of it. dropped: nothing in it is of use. no: take the mark away.'),
-      note: z.string().trim().min(1).optional().describe('One line on what was done with it, such as the pull request.'),
+      note: z.string().trim().min(1).optional().describe('One line on what was done with it: the link of what came of it, a page or a pull request, so that another session finds it with research.list or research.show, and what a person corrected or added there that the stored result does not hold.'),
     }).strict(),
     result: z.object({ changed: z.array(id) }).strict(),
   }),

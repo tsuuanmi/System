@@ -17,7 +17,7 @@ export interface Answers {
   works: Answer<'work.list'>
   /** Why the further pages of `work.list` stopped short of the period. */
   worksShort?: string
-  /** `work.show` of running Works, with the ID each was asked for. */
+  /** `work.show` of running Works and of those that they repair, with the ID each was asked for. */
   shown: [id: string, answer: Answer<'work.show'>][]
   /** For each Project that `status` gives a list of, the pages of `todo.list` joined; absent where none was asked. */
   lists?: [project: string, answer: Answer<'todo.list'>][]
@@ -37,8 +37,8 @@ const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
 
-/** What holds digits that are no number of their own: an address, and a word or a name, save "PR-41" and "PR41". */
-const NOT_NUMBERS = /https?:\/\/[^\s,;()<>"'\]]+|(?<![\p{L}\p{N}_])(?!PRs?[-./]?\p{N})\p{N}*[\p{L}_][\p{L}\p{N}_]*(?:[./-][\p{L}\p{N}_]+)*/giu
+/** The address of a pull request with at most one mark of punctuation written onto it. */
+const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{P}?(?:\s|$))/gu
 
 /** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
@@ -66,13 +66,13 @@ export function view(answers: Answers) {
   /** The Attempts that are not confirmed stopped, as far as `status` lists them. */
   const unconfirmed = new Set(status.host.unconfirmed.items)
 
-  /** For each running Work that was shown: the step that runs, its Attempts that are at work, and the steps that ended. */
+  /** For each Work that was shown: the step that runs, its Attempts that are at work, and the steps that ended. */
   const shown = new Map(answers.shown.flatMap(([id, answer]) => {
     const work = got(`work.show ${id}`, answer)
     if (!work) return []
     const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
     const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, url: work.publication?.url }] as const]
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, diffOnly: work.workflow.id === 'diff-review', url: work.publication?.url, repairs: work.repairs }] as const]
   }))
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
@@ -127,7 +127,8 @@ export function view(answers: Answers) {
    * `status` does not list, of a repository whose list is not whole, is `unlisted`: named in one of those two ways, or,
    * with one repository, by a spoken number that the text does not say to be of another one. The page shows an unlisted
    * one only for the repository it may approve in. One that a whole list does not hold is `gone`: not open any more, or,
-   * where it is `alone`, named only as `#41`, maybe an issue. `unsure`: the text holds a number that is not one of these.
+   * where it is `alone`, named only as `#41`, maybe an issue. `unsure`: one so named is neither, or what is left
+   * of the text without these plain forms holds a digit or github.com, which may name another in any spelling.
    */
   const linkedIn = (text: string) => {
     const spoken = [...text.matchAll(SPOKEN)].map((match) => ({ match, numbers: match[2]!.match(/\d+/g)!.slice(0, match[1] ? undefined : 1).map(Number) }))
@@ -164,8 +165,16 @@ export function view(answers: Answers) {
       for (const number of spoken.flatMap(({ numbers }) => numbers)) if (!foreign.has(number)) add(only, number)
       if (whole.has(only.toLowerCase())) for (const { ref, number } of refs) if (ref === `#${number}` && !foreign.has(number)) add(only, number, true)
     }
-    const known = new Set([...found, ...gone].map(({ number }) => number))
-    return { found, gone, unsure: (text.replace(NOT_NUMBERS, ' ').match(/\p{N}+/gu) ?? []).some((number) => !known.has(Number(number))) }
+    const own = sole ? status.pullRequests.items[0]!.repository : ''
+    const named = spoken.flatMap(({ match, numbers }) => {
+      const beside = [NAMED_BEFORE.exec(text.slice(0, match.index)), NAMED_AFTER.exec(text.slice(match.index + match[0].length))]
+      const names = beside.flatMap((one) => one?.[1]!.replace(/\.+$/, '') ?? [])
+      return numbers.flatMap((number) => (names.length ? names : [own]).map((name) => keyOf(name, number)))
+    })
+    // A "|" stands for each form taken out, so that what was beside it makes no new one. After "PR" only the first number is one.
+    const left = text.replace(SPOKEN, (words, plural) => (plural ? '|' : words.replace(/\d+/, '|'))).replace(ADDRESS, '|')
+      .replace(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g, (_, name = own, number) => (named.push(keyOf(name, Number(number))), '|'))
+    return { found, gone, unsure: named.some((key) => !seen.has(key)) || /\p{N}|github\.com/iu.test(left) }
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
@@ -211,8 +220,9 @@ export function view(answers: Answers) {
     return urls.length ? urls : undefined
   }
 
-  /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, and a task's. A reading of the diff alone holds no merge. */
+  /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, those of the Works shown, and a task's. A reading of the diff alone holds no merge. */
   const inWork = new Set([...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])))
+  for (const { diffOnly, url, repairs } of shown.values()) if (!diffOnly) for (const one of [url, repairs && urlOf(repairs)]) if (one) inWork.add(one)
 
   const tasks = status.todo.items.flatMap(({ project, list }) => {
     const items = lists.get(project)?.items ?? list?.items ?? []
@@ -255,6 +265,7 @@ export function view(answers: Answers) {
   const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
   const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
   const { asked } = status.operator
+  const askedOf = asked.items.map(askedIn)
   const { submitted, schedules: scheduled } = status.ended
   const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
@@ -286,11 +297,13 @@ export function view(answers: Answers) {
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
     // Those with a date newest first; after them the items that tell none, in the order of `status`.
-    asked: asked.items.flatMap(askedIn).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
+    asked: askedOf.flatMap(({ rows }) => rows).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
     askedLeft: asked.omitted,
     /** Why the Projects that have notes are not known. */
     askedUnknown: asked.unknown,
     askedUnread: unreadNotes.map(({ project }) => project),
+    /** The Projects whose notes hold text before the list that is not shown. */
+    askedMore: asked.items.flatMap(({ project }, n) => (askedOf[n]!.more ? [project] : [])),
     signedOut: status.operator.signedOut.items,
     signedOutLeft: status.operator.signedOut.omitted,
     running,
@@ -435,15 +448,16 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
    * settled by that, nor one whose end time the Host did not give; one that ended that very day is not either when the
    * Host says that it is the item's last Work and failed, since which came first is then not known. The Host does not
    * tell when a publication failed, so that day settles no unpublished Work: the item does where its merged pull
-   * requests alone make it done, which `byHand` tells.
+   * requests alone make it done, which `byHand` tells, and `one` is its last Work: only that one the Host compares with the
+   * last merge.
    */
   const doneSettles = (one: Failure) => {
     const item = done.get(one.id)
     if (item === undefined) return false
     const { because, byHand } = item
+    if (one.status === 'not-published') return byHand === undefined && lastOf(item) === one.id
     const day = /^done on (\d{4}-\d\d-\d\d), says the list/.exec(because)?.[1]
     if (day === undefined) return true
-    if (one.status === 'not-published') return byHand === undefined
     if (one.endedAt === undefined) return false
     const ended = dayOf(one.endedAt)
     return because.includes(`its last Work ${one.id} failed`) ? ended < day : ended <= day
@@ -497,6 +511,12 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
   // those counted here: never more than its count, and one of those it counts may be missing here.
   return { rows: rows.map(({ sorted: _, ...row }) => row), left, all, open: answered ? Math.min(open, failed) + after : undefined, unsure: unsure + status.running.omitted }
+}
+
+/** The last Work of an item, as the Host has it: a review of a Work of the item, or of one that such a Work repairs, is none. */
+function lastOf({ works = [] }: ListItem): string | undefined {
+  const changes = new Set(works.flatMap(({ id, repairs }) => [id, repairs]))
+  return works.find(({ reviews }) => reviews === undefined || !changes.has(reviews))?.id
 }
 
 /** The day of a time in the time zone of this process, which is the Host's: the days of a work list are of that zone. */
@@ -610,11 +630,11 @@ export interface Asked {
 }
 
 /**
- * The items of the list of an asked text, each with the lines that belong to it; what stands before the first is left
- * out, save a question before numbered options. A text without a list is one item.
+ * The items of the list of an asked text, each with the lines that belong to it. What stands before the first is one more
+ * where it holds a question, and else is left out, which `more` tells. A text without a list is one item.
  */
-function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): Asked[] {
-  if (text === undefined) return []
+function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): { rows: Asked[]; more?: boolean } {
+  if (text === undefined) return { rows: [] }
   // A number of over three digits, such as a year at the start of a wrapped line, begins no item.
   const [before, ...parts] = text.split(/^([-*]|\d{1,3}[.)])(?:[ \t]+|$)/m)
   const listed = parts.filter((_, n) => n % 2)
@@ -622,7 +642,10 @@ function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operat
   // A cut just after a marker leaves an item with nothing in it.
   const bare = omitted && listed.length > 0 && !unmarked(listed.at(-1)!).trim()
   const asked = optionsAsked(project, before!, parts, omitted, changedAt)
-  const rows: Asked[] = asked ? [asked.row] : []
+  // The question before numbered options is the last paragraph.
+  const prose = listed.length ? unmarked(before!).trim().split(PARAGRAPH).slice(0, asked && -1).join('\n\n').trim() : ''
+  const asks = ASKS.test(prose)
+  const rows: Asked[] = [...(asks ? [{ project, ...proseOf(prose, changedAt) }] : []), ...(asked ? [asked.row] : [])]
   for (const [n, raw] of items.entries()) {
     const last = n === items.length - 1
     if (n < (asked?.count ?? 0) || (bare && last)) continue
@@ -635,12 +658,24 @@ function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operat
     if (rows.length) rows.at(-1)!.cut = true
     else rows.push({ project, ...formOf('', true, changedAt), cut: true })
   }
-  return rows
+  return { rows, more: !asks && !NOTHING.test(prose) }
+}
+
+const PARAGRAPH = /\n[ \t]*\n/
+/** A question mark that ends a sentence, and not one in an address. */
+const ASKS = /\?["')\]]*(?:\s|$)/
+
+/** Prose that holds a question: where it does not begin with one, the question with the whole prose as its detail. */
+function proseOf(prose: string, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
+  const { note, ...form } = formOf(prose, undefined, changedAt)
+  const { text } = timed(prose)
+  const sentences = text.split(PARAGRAPH).flatMap((part) => oneLine(part).split(new RegExp(String.raw`(?<=${STOP})\s+`, 'u')))
+  return ASKS.test(sentences[0]!) ? { ...form, note } : { ...form, question: sentences.find((one) => ASKS.test(one)), rest: text }
 }
 
 /** A question in the prose directly before a list, with the numbered entries after it as its options. */
 function optionsAsked(project: string, before: string, parts: string[], omitted: number | undefined, changedAt: string | undefined): { count: number; row: Asked } | undefined {
-  const { text, ...when } = timed(unmarked(before).trim().split(/\n[ \t]*\n/).at(-1)!.trim())
+  const { text, ...when } = timed(unmarked(before).trim().split(PARAGRAPH).at(-1)!.trim())
   if (!text.endsWith('?')) return
   const options: string[] = []
   let count = 0

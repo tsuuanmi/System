@@ -13,7 +13,7 @@ import { test, type TestContext } from 'node:test'
 import { crc32, inflateSync } from 'node:zlib'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
-import { commandSession, hostSession, read, type Session } from '../src/read.ts'
+import { commandSession, hostSession, read, readAnswer, type Session } from '../src/read.ts'
 import { createUi, type Options } from '../src/server.ts'
 import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
 
@@ -744,6 +744,44 @@ test('an operation the Host lacks is told apart from a failure, over MCP and ove
     const view = await read(session)
     assert.deepEqual([view.missing, view.unknown.filter((line) => /research|todo/.test(line)).length], [[], 2])
   }
+})
+
+test('a pull request that a running Work published or repairs is known to be in work, though the Work is of no task and no list tells its change, also where another operation never answers', async () => {
+  const url = 'https://example.com/shop/pull/41'
+  const published = { publication: { attempts: [], number: 41, url } }
+  const running = (work: string) => workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]])
+  const change = { ...workShow(ID(7), []), status: 'succeeded', ...published }
+  const busy = async (show: (work: string) => object, hangs?: string) => {
+    const view = await read({
+      ask: async (name, params) => (name === hangs ? new Promise<never>(() => {}) : perform(standIn({ 'work.show': (({ work }: { work: string }) => show(work)) as never }), name, params as never)),
+      close: async () => {},
+    }, 1_500)
+    return [view.pulls.map(({ url, busy }) => [url, busy]), view.unknown]
+  }
+  const repairs = (work: string) => (work === ID(7) ? change : { ...running(work), repairs: ID(7) })
+  assert.deepEqual(await busy(repairs), [[[url, true]], []])
+  assert.deepEqual(await busy(repairs, 'research.list'), [[[url, true]], ['research.list: it did not answer within the time of a read']])
+  assert.deepEqual(await busy((work) => ({ ...running(work), ...published })), [[[url, true]], []])
+  // A review holds a merge, and a reading of the diff alone does not.
+  const reads = (id: string) => (work: string) => ({ ...running(work), workflow: { id, version: 1 }, ...published })
+  assert.deepEqual(await busy(reads('review')), [[[url, true]], []])
+  assert.deepEqual(await busy(reads('diff-review')), [[[url, undefined]], []])
+  assert.deepEqual(await busy(running), [[[url, undefined]], []])
+})
+
+test('an answer whose text does not end in the time of a read is given up, and its route to the Host is closed', async () => {
+  let parts = 0
+  let closed = false
+  const session: Session = {
+    ask: async (name) => {
+      await sleep(5)
+      if (closed) throw new Error('the read is over')
+      return name === 'research.show' ? { result: 'text' } : { text: 'x', next: ++parts } as never
+    },
+    close: async () => void (closed = true),
+  }
+  await assert.rejects(readAnswer(session, ID(5), 50), { message: 'the read took over 0.05 s' })
+  assert.equal(closed, true)
 })
 
 test('the route of an answer reads its whole text in parts, only for a listed one, and says why it could not', async (t) => {

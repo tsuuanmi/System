@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: Add an Account or sign one in again, step by step - which section holds each kind's commands, who does each step and when to stop.
+summary: Add an Account or sign one in again, step by step - which section holds each kind's commands, who does each step and when to stop - and renew the operator's own Claude Code login.
 related: [operations/setup]
 ---
 
@@ -53,6 +53,30 @@ it is signed in, as its section says.
    [finds a shared login](../../packages/website/README.md#two-accounts-with-one-login).
 8. **Delete the login file.** The Coordinator, once the Account is seen to work
    ([when](setup.md#send-a-login-to-the-hosts-machine)).
+
+## Your own Claude Code login
+
+The login your own sessions and `claude remote-control` use on a machine is not one of the
+Accounts you add above. The operator renews it.
+
+- **When it ends.** It has two end dates, and using Claude Code does not extend it: sign in again
+  before the earlier one. A Remote Control session that outlives the login disconnects until you
+  sign in again. (Read: [authentication](https://code.claude.com/docs/en/authentication.md),
+  "Check when a stored login ends" and "After the login expires", 2026-12-26.)
+- **Where to see it.** `claude auth status` prints `loginExpiresAt`. A `claude -p` run with text
+  output prints `Warning: this sign-in` when the later date is under 10 days away (read, the same
+  page). Seen on one Linux machine with Claude Code 2.1.358: that field, and the warning with two
+  dates. The output also holds your email: keep it out of anything public.
+- **Renew it** with `/login` in a session, or `claude auth login` (read, the same page). A token of
+  `claude setup-token` cannot serve Remote Control (read:
+  [Remote Control](https://code.claude.com/docs/en/remote-control.md)). Not tried: renewing while
+  Remote Control servers run.
+- **What it affects.** Your sessions and Remote Control. A Worker runs on it only while the
+  `claude-code` row lists no Account, as `claude-code/1`
+  ([the row](../../packages/runtime/README.md#the-row), read; what to do when it is
+  [`signed-out`](../../packages/runtime/README.md#accounts)).
+- **What it does not.** An Account you add for a Worker has a token or a login file of its own, which this
+  renewal does not touch ([Renew a login](setup.md#renew-a-login), read).
 
 ## Stop and tell the operator
 
