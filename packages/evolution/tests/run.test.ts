@@ -48,6 +48,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a review without its line stops it', { ...check, 'change-1': made(clean, { text: 'Fine.' }) }, /^stop .*what it found is not known$/],
   ['a change of an earlier release, which has no review of its own, stops it for that reason, also once it was judged', { ...check, 'change-1': made(clean, { text: undefined }) }, /^stop the change w-c1 was made by an earlier release and has no review of its own, so the run does not go on; its pull request can still be reviewed and merged by a Coordinator$/, 'c1'],
   ['an important finding stops it', { ...check, 'change-1': made('important=2; tests-weakened=0; always-asked=none') }, /^stop .*names 2 important finding/],
+  ['and so does one that only the short part names', { ...check, 'change-1': made(clean, { text: `Short findings:\n- important: a.ts:3: b\nMerge evidence: ${clean}` }) }, /^stop .*names 1 important finding/],
   ['a weakened test stops it', { ...check, 'change-1': made('important=0; tests-weakened=1; always-asked=none') }, /^stop .*names 1 test/],
   ...['credentials', 'permissions', 'merge-rule', 'check', 'ci', 'dependency', 'check, dependency'].map((kinds): (typeof cases)[number] =>
     [`a review that names ${kinds} stops it`, { ...check, 'change-1': made(`important=0; tests-weakened=0; always-asked=${kinds}`) }, new RegExp(`^stop .*names what a run may not touch: ${kinds}$`)]),

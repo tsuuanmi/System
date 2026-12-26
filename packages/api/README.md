@@ -217,7 +217,8 @@ acts are in no record yet.
 
 #### The classes of failures
 
-The class is read from the record's steps, Attempts and Verdict, not from the words of a reason:
+The class is read from the record's steps, Attempts and Verdict, not from the words of a reason, but for a repair inside a Work that no Worker was
+asked for: the Host's own words at the start of the reason tell whether none was left (`no-worker`) or the pull request was closed or moved (`other`).
 
 - `criterion-not-met`, `check-failed` and `check-no-verdict`;
 - `attempt-lost`: the last Attempt of the failed step was `lost`, also where the first `lost` Attempt of a step ended the Work, which its recorded reason tells;
@@ -226,7 +227,7 @@ The class is read from the record's steps, Attempts and Verdict, not from the wo
   move to a Worker: the class does not tell them apart;
 - `branch-not-made`: every step succeeded, or a Check with a review after it, and no branch was made for the result, or no candidate produced;
 - `other`, with its reason: also of a Work that [reviews its change](../work/README.md#review-and-repairs-inside-a-work) and could not put a
-  result on its pull request, or whose repair no Worker was asked for, as when the pull request was closed.
+  result on its pull request, or whose repair no Worker was asked for because the pull request was closed or its branch moved.
 
 #### The Schedules of the report
 
@@ -500,7 +501,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/evidence.ts` | The one reader of the fixed last line of a [review](../work/README.md#review), for the Host, the `evolution` row and the [`gate`](../gate/README.md), exported as `@system/api/evidence`. |
+| `src/evidence.ts` | The one reader of the fixed last line of a [review](../work/README.md#review) and of the short part above it, for the Host, the `evolution` row and the [`gate`](../gate/README.md), exported as `@system/api/evidence`. |
 | `src/questions.ts` | The reader of a directory of [Questions](../schedule/README.md#settings-and-questions), for the Schedule and the `reports` command, exported as `@system/api/questions`. It is here because both may import this package; the caller gives the YAML parser. |
 | `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. The socket has mode 600 from the moment it exists, whatever the umask and the mode of the home, so another user cannot open it (root can). A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
