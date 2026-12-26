@@ -298,8 +298,9 @@ export function createUi(options: Options): Server {
     const { do: verb, number, head, shown } = found.body
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return [400, { refused: '`number` is a positive whole number' }]
     if (verb === 'read') return [200, approve.read(number)]
-    if (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string') return [400, { refused: '`do` is `read`, or `merge` with a `head` and what was `shown`' }]
-    const state = approve.merge(number, head, shown)
+    const taken = verb === 'take-back' && typeof head === 'string' ? approve.takeBack(number, head) : undefined
+    if (taken === undefined && (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string')) return [400, { refused: '`do` is `read`, `take-back` with a `head`, or `merge` with a `head` and what was `shown`' }]
+    const state = taken ?? approve.merge(number, head as string, shown as string)
     return typeof state === 'string' ? [409, { refused: state }] : [200, state]
   }
   /** One save of a label: the status and the answer. */

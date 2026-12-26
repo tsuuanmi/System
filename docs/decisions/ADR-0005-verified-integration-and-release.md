@@ -2,7 +2,7 @@
 id: ADR-0005
 type: decision
 status: accepted
-date: 2026-12-25
+date: 2026-12-26
 summary: "Pin the tested candidate and approval, and separate integration from release."
 related: [requirements/stability, operations/recovery-and-releases]
 ---
@@ -15,7 +15,7 @@ Individually passing changes can fail together, and a branch can move after appr
 
 ## Decision
 
-Apply the approved gates to the exact candidate against its integration tip. Serialize updates and advance only if the base still matches or, for a merge into `dev`, if what `dev` received since the tested commit leaves that run valid by the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge); otherwise recompose and recheck. Reconcile an unknown push by readback. Worker preflight gives feedback, not acceptance evidence.
+Apply the approved gates to the exact candidate against its integration tip. Serialize updates and advance only if the base still matches or, for a merge into `dev`, if what `dev` received since the tested commit leaves that run valid by the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge); otherwise recompose and recheck. One exception: what the Operator approves on the dashboard is merged into `dev` also when only the join with an older `dev` was tested ([what a merge needs](../../packages/ui/README.md#what-a-merge-needs)). Reconcile an unknown push by readback. Worker preflight gives feedback, not acceptance evidence.
 
 Reuse a pass only when subject, criteria and environment still match.
 
@@ -47,3 +47,4 @@ Approved repository policy defines publication rights. Test a moving tip, an unk
 - 2026-12-24: a command of `ui` also merges into `dev`, on the Operator's approval ([ADR-0010](ADR-0010-task-and-pull-request.md#review-and-merge)); the text named the Coordinator alone.
 - 2026-12-24: the operator accepted this record.
 - 2026-12-25: the decision names the exception that the merge rule makes for a `dev` that moved, because the text asked for an unchanged base in every case.
+- 2026-12-26: the decision names the exception for what the Operator approves on the dashboard, because one press is to be enough and a release takes only a commit whose Check passed.

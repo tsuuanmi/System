@@ -2371,7 +2371,6 @@ const MISSING: [string, string][] = [
   [`missing: the head conflicts with the newest dev, ${DEV}`, 'It conflicts with the newest dev'],
   [`${behind}, and no run of \`check\` that succeeded on it covers the join`, 'No tests have passed with the newest dev'],
   [`${behind}, and which dev the run of \`check\` tested cannot be told: its log names ${TESTED}, which is not a commit of dev`, 'It is not known which dev the tests ran with'],
-  [`missing: the run of \`check\` tested the join with dev ${TESTED}, which is out of date: since then dev, now ${DEV}, changed pnpm-lock.yaml`, 'Tests must run again with the newest dev'],
   ['missing: a conversation is open on packages/a/b.ts', 'A conversation is open'],
   [`missing: the review Work ${REVIEWED_BY} of this head is still running`, 'A review is still running'],
   [`missing: the review Work ${REVIEWED_BY} of an earlier head is still running`, 'A review is still running'],
@@ -2419,6 +2418,20 @@ test('each cause of a read stands once above the last fold, in the list and in s
   const seen = text(unfolded(await shownOf('not-yet', [...MISSING.map(([line]) => line), ...other])))
   // While tests run, it says no more than that.
   for (const cause of [...MISSING.map(([, cause]) => cause), 'missing: the sky is <grey>']) assert.equal(occurrences(cause, seen), cause === 'Tests have not run yet' ? 0 : 1, `${cause}: ${seen}`)
+})
+
+test('a check that ran before the newest dev is one short line, no cause to wait for, and the button is there', async () => {
+  const aged = `missing: the run of \`check\` tested the join with dev ${TESTED}, which is out of date: since then dev, now ${DEV}, changed pnpm-lock.yaml`
+  const line = 'Its check ran before the newest changes of dev\\.'
+  for (const [answer, more, said, button] of [
+    ['merge', [], `Can be merged Nothing is missing: press Approve and merge to merge it\\. ${line} Approve and merge merges`, true],
+    ['ask', ['ask: one'], `Can be merged if you agree Nothing is missing: .* ${line} Yours to decide ask: one Approve and merge merges`, true],
+    ['not-yet', [MISSING[0]![0]], `Cannot be merged yet ${WAITING} ${line} Still waited for Tests have not run yet (Read again)?$`, false],
+  ] as const) {
+    const html = await shownOf(answer, [aged, ...more])
+    assert.match(text(unfolded(html)), new RegExp(said))
+    assert.equal(html.includes('data-merge'), button, answer)
+  }
 })
 
 test('the dialog knows each `missing:` line that the source of the gate can print', async (t) => {
@@ -2730,7 +2743,7 @@ test('the dialog shows what the read says as text, the missing first, and has th
 test('the dialog of a pull request shows where it is, asks on while it goes, and stops asking when it is closed', async () => {
   const merge = { head: HEAD, url: PULL }
   // A second opening shows the merge that is under way, and starts nothing.
-  const { at, sent, open, press, next } = await approving([is({ read: read() }), is({ read: read(), merge: { ...merge, waits: 7 } }), is({ read: read(), merge: { ...merge, waits: 'dev', reason: '`check` on dev is queued' } }), 'lost', is({ merge: { ...merge, ok: true, merged: true } })])
+  const { at, sent, open, press, next } = await approving([is({ read: read() }), is({ read: read(), merge: { ...merge, waits: 7 } }), is({ read: read(), merge: { ...merge, waits: 'dev', reason: '`check` on dev ended failure' } }), 'lost', is({ merge: { ...merge, ok: true, merged: true } })])
   assert.match(await open(), /data-merge/)
   assert.equal(sent.length, 1)
   let html = await press({ merge: HEAD })
@@ -2740,12 +2753,43 @@ test('the dialog of a pull request shows where it is, asks on while it goes, and
   at.press({ close: '1' })
   await next()
   assert.equal(sent.length, 2)
-  assert.match(text(await open()), /Waiting for the check of dev, then merging into dev.*30 minutes after the press.*`check` on dev is queued/)
+  assert.match(text(await open()), /Waiting for a dev whose check succeeds, then merging into dev.*The approval holds until then\. Closing this stops nothing\. `check` on dev ended failure/)
   assert.match(text(await next()), /The dashboard could not be asked; asking again/)
   html = await next()
   assert.match(text(html), /Merged into dev\./)
   await next()
   assert.equal(sent.length, 5)
+})
+
+test('an approval that waits says what for, and has one button that takes it back; one that runs has none', async () => {
+  const merge = { head: HEAD, url: PULL }
+  const button = `<button data-takeback="${HEAD}">Take the approval back</button>`
+  const waits = (more: object) => is({ merge: { ...merge, ...more } })
+  const gate = waits({ waits: 'gate', reason: 'the gate answers not-yet', reasons: ['missing: no review Work that succeeded has read this pull request', 'ask: one'] })
+  for (const [state, said] of [
+    [gate, /^Waiting for what is still missing, then merging into dev the commit 0123456789ab \. The approval holds until then\. Closing this stops nothing\. Still waited for No finished review yet Take the approval back$/],
+    [waits({ waits: 'again', reason: 'gh pr view failed' }), /^Waiting for the next try, then merging .* Gh pr view failed Take the approval back$/],
+    [waits({ waits: 7 }), /^Waiting for the merge of PR 7, .* Take the approval back$/],
+  ] as const) {
+    const html = await (await approving([state])).open()
+    assert.match(text(unfolded(html)), said)
+    assert.equal(occurrences(button, html), 1)
+  }
+  const runs = await approving([is({ merge })])
+  assert.doesNotMatch(await runs.open(), /data-takeback/)
+
+  const taken = await approving([gate, is({ merge: { ...merge, ok: false, merged: false, reason: 'the approval was taken back', ended: '2026-01-15T09:00:00Z' } })])
+  await taken.open()
+  const html = await taken.press({ takeback: HEAD })
+  assert.deepEqual(taken.sent.at(-1), { token: 'made-up', do: 'take-back', number: 41, head: HEAD })
+  assert.match(text(html), /^The approval of commit 0123456789ab ended at .* Not sent\. The approval was taken back\. Read again$/)
+  // Its merge began meanwhile.
+  const late = await approving([gate, { status: 409, body: { refused: 'its merge runs already, so it cannot be taken back' } }, is({ merge })])
+  await late.open()
+  assert.match(text(await late.press({ takeback: HEAD })), /^Not taken back: its merge runs already, so it cannot be taken back\. Merging into dev/)
+  const lost = await approving([gate, 'lost', gate])
+  await lost.open()
+  assert.match(text(await lost.press({ takeback: HEAD })), /^Whether it was taken back is not known\. Asking the dashboard for the state\./)
 })
 
 test('each end of a merge has its own sentence, none says merged or failed when that is not known, and the page asks for the view', async () => {
@@ -2757,7 +2801,8 @@ test('each end of a merge has its own sentence, none says merged or failed when 
     [{ ok: false, merged: true, reason: 'stopped by SIGTERM during gh pr view' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: stopped by SIGTERM during gh pr view$/],
     [{ ok: false, merged: true, reason: 'it was merged already, at the head <i>other</i>' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: it was merged already, at the head <i>other<\/i>$/],
     [{ ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] }, /^Not merged\. the gate answers <i>not-yet<\/i> Still waited for missing: a review$/],
-    [{ ok: false, merged: false, reason: '30 minutes after the press the approval is over, and nothing was sent' }, /^Not sent\. 30 minutes after the press the approval is over, and nothing was sent$/],
+    [{ ok: false, merged: false, reason: 'the approval was taken back' }, /^Not sent\. The approval was taken back\.$/],
+    [{ ok: false, merged: false, reason: 'the approval was taken back', unkept: 'A start would try it <i>again</i>.' }, /^Not sent\. The approval was taken back\. A start would try it <i>again<\/i>\.$/],
     [{ ok: false, merged: 'unknown', reason: 'gh pr merge <i>failed</i>' }, /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge <i>failed<\/i>$/],
     [{ ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' }, /^The outcome is not known\./],
     [{ ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' }, /^The outcome is not known\./],
@@ -5184,18 +5229,20 @@ test('from the press on the rows of the pull request say what becomes of it, in 
   await at.later()
   assert.equal(row()!.state, 'Merging…')
   arrive({ status: 200, body: { number: 41, merge: { head: HEAD, url: PULL } } })
-  const expired = '30 minutes after the press the approval is over, and the command had merged nothing: `check` on dev is queued'
   // The words by which the page tells such an end are those that the server gives.
-  const server = readFileSync(join(import.meta.dirname, '..', 'src', 'approve-button.ts'), 'utf8')
-  for (const words of ['30 minutes after the press the approval is over', 'the dashboard was stopped', '`${why}, and ${']) assert.ok(server.includes(words), words)
+  const taken = 'the approval was taken back'
+  assert.ok(readFileSync(join(import.meta.dirname, '..', 'src', 'approve-button.ts'), 'utf8').includes(`'${taken}'`))
   const ended = '2026-01-15T09:05:00.000Z'
   at.press({ wait: (waiting(at.byId('view').innerHTML) as unknown as [{ wait: string }])[0].wait })
   for (const [press, state, second] of [
     [pressOf(41, 'runs'), 'Merging…', 'Pull 41'],
-    [pressOf(41, 'waits', { waits: 'dev', reason: '`check` on dev is queued' }), 'Waiting for dev', 'Pull 41'],
+    [pressOf(41, 'waits', { waits: 'dev', reason: '`check` on dev ended failure' }), 'Waiting for dev', 'Pull 41'],
+    [pressOf(41, 'waits', { waits: 'gate', reason: 'the gate answers not-yet', reasons: [MISSING[13]![0], MISSING[1]![0], 'ask: one'] }), 'Waiting', 'It changed after its last review and 1 more'],
+    [pressOf(41, 'waits', { waits: 'gate', reasons: [MISSING[1]![0]] }), 'Waiting', 'Tests are still running'],
+    [pressOf(41, 'waits', { waits: 'again', reason: 'the gate <b>failed</b>' }), 'Trying again', 'The gate <b>failed</b>'],
     [pressOf(41, 'waits', { waits: 7 }), 'Waiting for PR 7', 'Pull 41'],
     [pressOf(41, 'not-merged', { ended, reason: 'the gate <b>answers</b> not-yet' }), 'Not merged', 'The gate <b>answers</b> not-yet'],
-    [pressOf(41, 'not-merged', { ended, reason: expired }), 'Not sent', 'The approval ended after 30 minutes'],
+    [pressOf(41, 'not-merged', { ended, reason: taken }), 'Not sent', 'The approval was taken back'],
     [pressOf(41, 'not-known', { ended, reason: 'stopped' }), 'Not known', 'Look at the pull request on GitHub'],
     [pressOf(41, 'merged', { ended }), 'Merged', 'Pull 41'],
   ] as const) {
@@ -5212,6 +5259,17 @@ test('from the press on the rows of the pull request say what becomes of it, in 
     assert.ok(text(other.press({ wait })).includes(`PR 41: ${state}`), state)
   }
   assert.ok(!at('#system').includes('<b>answers'))
+})
+
+test('that the file of the approvals could not be read or written is said on System, and counts as a part that was not read', async () => {
+  const { at, shown } = await pressing(['Merge PR 41?'])
+  const parts = () => Number(/Not read (\d+) parts?/.exec(text(at('#system')))![1])
+  const before = parts()
+  assert.doesNotMatch(text(at('#system')), /approvals/i)
+  shown.approve.trouble = 'The approvals that waited could not be read: <it> is not JSON.'
+  await at.later()
+  assert.match(text(at('#system')), /The approvals that waited could not be read: <it> is not JSON\./)
+  assert.equal(parts(), before + 1)
 })
 
 test('a press that the dashboard refused, did not answer or forgot is said for what it is, and nothing is said to be merged', async () => {
