@@ -686,6 +686,8 @@ test('no process of a merge is left, however the page ends or the process that s
     const what = JSON.stringify(one)
     const command = says(home, { hang: true, ...one.how })
     rmSync(`${command.checkout}.pids`, { force: true })
+    // The page would go on with the approval of the case before.
+    rmSync(join(home, 'ui', 'approvals.json'), { force: true })
     signalled.length = 0
     listed = undefined
     const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
@@ -715,6 +717,7 @@ test('no process of a merge is left, however the page ends or the process that s
   // The process that started the page is killed, as a Host is: the page ends the command by itself.
   const command = says(home, { hang: true, deaf: true })
   rmSync(`${command.checkout}.pids`, { force: true })
+  rmSync(join(home, 'ui', 'approvals.json'), { force: true })
   const env = { SYSTEM_HOME: home, SYSTEM_UI_APPROVE: JSON.stringify({ repository: 'example/shop', command: [process.execPath, COMMAND, command.checkout] }) }
   const starter = spawn(process.execPath, ['--input-type=module', '-e', `
     import { spawn } from 'node:child_process'

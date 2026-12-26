@@ -1,13 +1,16 @@
 /**
  * The dashboard's side of an approval: it starts the operator's command, which reaches `bin/approve.ts`, writes one JSON
  * line to it and reads one back. A read or a merge is not held by a request of the browser: it goes on here, and what is
- * known of it is kept in memory. A merge is passed on only for a head that a read of this start showed as one to approve,
- * with the answer and reasons of the gate that the pressed page showed. One merge runs at a time: a press waits for those due
- * before it, and one that the command says has only to wait for `dev` is due again later, until 30 minutes after the press.
+ * known of it is kept in memory. A merge is passed on only for a head that a read showed as one to approve, with the answer
+ * and reasons of the gate that the pressed page showed. One merge runs at a time: a press waits for those due before it, and
+ * one that the command says has only to wait is due again later. No time ends a press, and a file has those that have no end
+ * yet, for the next start of the page.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { literalsIn, stringsIn, textOf } from './names.ts'
+import { existsSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { fsOf, literalsIn, replace, stringsIn, textOf } from './names.ts'
 
 /** The one repository, and the command that reads and merges its pull requests: the operator's file, or what the row gives. */
 export interface Setup {
@@ -34,11 +37,13 @@ export interface Read {
   failed?: string
 }
 
+/** What a press waits for: the merge of that number, a `dev` that is not red, what the gate misses, or only its next try. */
+type Waits = number | 'dev' | 'gate' | 'again'
+
 export interface Merge {
   head: string
   url: string
-  /** What it waits for before the command is started, again or at all: the merge of that number, or the check of `dev`. */
-  waits?: number | 'dev'
+  waits?: Waits
   /** Absent while it waits or runs. */
   merged?: boolean | 'unknown'
   ok?: boolean
@@ -63,14 +68,11 @@ interface Press {
   answer: 'merge' | 'ask'
   reasons: string[]
   at: number
-  /** How often the command has answered. */
+  /** How often this start of the page had an answer of the command. */
   asks: number
-  /** Its 30 minutes are over. */
-  over?: true
-  hold?: NodeJS.Timeout
   again?: NodeJS.Timeout
-  /** Of the last answer that said to wait. */
-  reason?: string | undefined
+  /** What the last answer said to wait for. */
+  later?: Pick<Merge, 'waits' | 'reason' | 'reasons'>
   /** Of any answer. */
   recorded?: true | undefined
   end?: Omit<Merge, 'head' | 'url'> & { ended: string }
@@ -78,8 +80,10 @@ interface Press {
 
 /** What every page that may approve is told, with ISO times: a press by when it was made and ended, a closed one by its read. */
 export interface Told {
-  presses: { number: number; head: string; url: string; at: string; state: 'waits' | 'runs' | 'merged' | 'not-merged' | 'not-known'; waits?: number | 'dev'; reason?: string; ended?: string }[]
+  presses: { number: number; head: string; url: string; at: string; state: 'waits' | 'runs' | 'merged' | 'not-merged' | 'not-known'; waits?: Waits; reason?: string; reasons?: string[]; ended?: string }[]
   closed: { number: number; url: string; at: string; merged: boolean; into: string; commit?: string }[]
+  /** Why the file of the approvals that go on could not be read or written. */
+  trouble?: string
 }
 
 export interface State {
@@ -91,10 +95,12 @@ export interface State {
 
 const READ_MS = 11 * 60_000
 const MERGE_MS = 35 * 60_000
-/** How long a read's answer can be acted on, a press holds, and the end of a merge is shown as of now. */
+/** How long a read's answer can be acted on, and the end of a merge is shown as of now. */
 const GOOD_MS = 30 * 60_000
-/** Between two asks of a merge that waits for `dev`; the first comes after half of it. */
+/** From an answer that says to wait to the next try: for the first `SOON` answers, and after them. */
 const AGAIN_MS = 60_000
+const SOON = 10
+const LATER_MS = 10 * 60_000
 /** Between SIGTERM, on which `bin/approve.ts` ends what it started in other groups, and SIGKILL. */
 const GRACE_MS = 2000
 /** The most the command may print. */
@@ -233,18 +239,40 @@ function readIn(ran: Ran, number: number, repository: string): Read {
   return { title, head, url, answer, reasons, shown: shownOf(answer, reasons) }
 }
 
-/** `later`: nothing is wrong and nothing was merged, only the check of the newest `dev` has not ended. */
-function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | 'url'> & { later?: true } {
+/** `waits`: nothing was sent, and the same press can be tried again. */
+function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | 'url'> {
   const found = answerOf(ran)
   // A command that never started has merged nothing.
   if (typeof found === 'string') return { ok: false, merged: ran.unstarted === undefined ? 'unknown' : false, reason: found }
-  const { ok, merged, reason, answer, reasons, unshown, recorded, later } = found
+  const { ok, merged, reason, answer, reasons, unshown, recorded, later, red } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : later === true && merged === false ? { later } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
 }
 
-export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch } = {}) {
+const isHead = (value: unknown): value is string => text(value) && /^[0-9a-f]{40}$/.test(value)
+
+/** The presses that the file holds; none when it is not there. */
+function keptIn(path: string): Press[] {
+  if (!existsSync(path)) return []
+  let found: unknown
+  try {
+    found = JSON.parse(textOf(path))
+  } catch (error) {
+    // The parser's own message quotes the file.
+    throw error instanceof SyntaxError ? new Error('it is not JSON') : error
+  }
+  const refuse = () => new Error('it is not a list of approvals')
+  if (!Array.isArray(found)) throw refuse()
+  return found.map((one: Record<string, unknown> | null) => {
+    const { number, head, url, answer, reasons, at } = one ?? {}
+    if (!Number.isSafeInteger(number) || !isHead(head) || !text(url) || !(answer === 'merge' || answer === 'ask') || !texts(reasons) || !text(at) || Number.isNaN(Date.parse(at))) throw refuse()
+    return { number: number as number, head, url, answer, reasons, at: Date.parse(at), asks: 0 }
+  })
+}
+
+/** `file` keeps the presses that have no end yet; without it they end with this process. */
+export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch, file = undefined as string | undefined } = {}) {
   const { repository } = setup
   /** The last read of each number, what of it may be merged, and the press that its dialog shows. */
   const reads = new Map<number, { read?: Read; at?: number }>()
@@ -261,6 +289,35 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   const running = new Set<ReturnType<typeof run>>()
   let stopping: Promise<unknown> | undefined
   let ended = () => {}
+  /** Why the file could not be read at the start, and why the last write of it failed. */
+  let trouble: string | undefined
+  let unkept: string | undefined
+  if (file !== undefined) {
+    try {
+      // The Host may have been given another repository since.
+      presses = keptIn(file).filter(({ url, number }) => url.toLowerCase() === `https://github.com/${repository}/pull/${number}`.toLowerCase())
+    } catch (error) {
+      trouble = `The approvals that waited before the last start of the dashboard could not be read: ${(error as Error).message}. Press again for each that is not merged.`
+    }
+    for (const press of presses) {
+      merges.set(press.number, press)
+      due.push(press)
+    }
+  }
+  /** Write the presses that have no end. A failure stops no merge: it is told. */
+  const keep = () => {
+    if (file === undefined) return
+    const going = presses.filter(({ end }) => !end).map(({ number, head, url, answer, reasons, at }) => ({ number, head, url, answer, reasons, at: new Date(at).toISOString() }))
+    try {
+      fsOf(() => {
+        mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+        replace(file, `${JSON.stringify(going)}\n`)
+      })
+      unkept = undefined
+    } catch (error) {
+      unkept = `The approvals that wait could not be written: ${(error as Error).message}. After the next start of the dashboard, look at each of them.`
+    }
+  }
 
   const start = (line: object, ms: number) => {
     const one = run(setup, JSON.stringify(line), ms, watch)
@@ -274,8 +331,8 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   }
 
   const recent = (at: number) => now() - at <= GOOD_MS
-  const waits = (press: Press): Pick<Merge, 'waits' | 'reason'> =>
-    press === merging ? {} : due.includes(press) ? { waits: merging!.number } : { waits: 'dev', ...(press.reason === undefined ? {} : { reason: press.reason }) }
+  const waits = (press: Press): NonNullable<Press['later']> =>
+    press === merging ? {} : due.includes(press) ? (merging ? { waits: merging.number } : { waits: 'again' }) : press.later ?? {}
   const mergeOf = (press: Press): Merge => {
     const { head, url, end } = press
     return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}) }
@@ -289,14 +346,10 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   }
 
   const finish = (press: Press, end: Omit<Merge, 'head' | 'url'>) => {
-    clearTimeout(press.hold)
     clearTimeout(press.again)
     press.end = { ...end, ...(press.recorded ? { recorded: true } : {}), ended: new Date(now()).toISOString() }
+    keep()
   }
-  /** The end of an approval that was not carried out: nothing is sent for it any more. */
-  const drop = (press: Press, why: string) =>
-    finish(press, { ok: false, merged: false, reason: `${why}, and ${press.asks ? 'the command had merged nothing' : 'nothing was sent'}${press.reason === undefined ? '' : `: ${press.reason}`}` })
-  const expire = (press: Press) => drop(press, '30 minutes after the press the approval is over')
 
   /** Start the merge of the press that has been due longest. */
   const next = (): void => {
@@ -304,30 +357,29 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     const press = due.shift()
     if (!press) return
     if (press.end) return next()
-    // A machine that slept has not run the timer yet.
-    if (press.over || now() - press.at >= GOOD_MS) {
-      expire(press)
-      return next()
-    }
     merging = press
     const { number, head, answer, reasons } = press
     void start({ do: 'merge', number, head, answer, reasons, pressed: new Date(press.at).toISOString() }, mergeMs).then((ran) => {
-      const { later, ...end } = mergeIn(ran, number, head)
+      const { waits: on, ...end } = mergeIn(ran, number, head)
       merging = undefined
       press.asks++
       press.recorded ??= end.recorded
-      if (later && !stopping) {
-        press.reason = end.reason
-        if (press.over || now() - press.at >= GOOD_MS) expire(press)
-        else press.again = setTimeout(() => { due.push(press); next() }, press.asks === 1 ? AGAIN_MS / 2 : AGAIN_MS).unref()
-      } else {
+      if (on) {
+        press.later = { waits: on, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(on === 'gate' && end.reasons ? { reasons: end.reasons } : {}) }
+        if (!stopping) press.again = setTimeout(() => { due.push(press); next() }, press.asks <= SOON ? AGAIN_MS : LATER_MS).unref()
+      } else if (!stopping || end.merged !== 'unknown') {
         finish(press, end)
-        if (end.unshown) {
-          const read: Read = { ...reads.get(number)!.read!, answer: end.answer as 'merge' | 'ask', reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!) }
+        const before = reads.get(number)?.read
+        // After a new start there is no read to say it of.
+        if (end.unshown && before) {
+          const read: Read = { ...before, answer: end.answer as Read['answer'] & string, reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!) }
           reads.set(number, { read, at: now() })
           grant(number, read)
         }
         if (!stopping) ended()
+      } else {
+        // Ended with the page, so what became of it is not known: the file still has it, and the next start tries it again.
+        press.end = { ...end, ended: new Date(now()).toISOString() }
       }
       next()
     })
@@ -336,17 +388,20 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   return {
     repository,
     state,
+    /** Go on with the presses that the file held. */
+    start: next,
     /** Every press that waits, runs or ended in the last 30 minutes, and what the reads of that time found closed. */
     told(): Told {
       presses = presses.filter(({ end }) => !end || recent(Date.parse(end.ended)))
       return {
         presses: presses.map((press) => {
           const { number, head, url, at, end } = press
-          const { waits: on, reason } = end ? { reason: end.reason } as Merge : waits(press)
+          const { waits: on, reason, reasons }: NonNullable<Press['later']> = end ? { ...(end.reason === undefined ? {} : { reason: end.reason }) } : waits(press)
           const state = end ? (end.merged === 'unknown' ? 'not-known' : end.merged ? 'merged' : 'not-merged') : on === undefined ? 'runs' : 'waits'
-          return { number, head, url, at: new Date(at).toISOString(), state, ...(on === undefined ? {} : { waits: on }), ...(reason === undefined ? {} : { reason }), ...(end ? { ended: end.ended } : {}) }
+          return { number, head, url, at: new Date(at).toISOString(), state, ...(on === undefined ? {} : { waits: on }), ...(reason === undefined ? {} : { reason }), ...(reasons ? { reasons } : {}), ...(end ? { ended: end.ended } : {}) }
         }),
         closed: [...shut].filter(([, { at }]) => recent(at)).map(([number, { url, closed, at }]) => ({ number, url, at: new Date(at).toISOString(), ...closed })),
+        ...(trouble ?? unkept ? { trouble: [trouble, unkept].filter(Boolean).join(' ') } : {}),
       }
     },
     /** Call `listener` when a merge has ended, however it did. */
@@ -384,20 +439,24 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       grants.delete(number)
       const { url, answer, reasons } = granted
       const press: Press = { number, head, url, answer, reasons, at: now(), asks: 0 }
-      press.hold = setTimeout(() => { press.over = true; if (press !== merging) expire(press) }, GOOD_MS).unref()
       merges.set(number, press)
       presses.push(press)
       due.push(press)
+      keep()
       next()
       return state(number)
     },
-    /** End what runs, and send nothing that waits. */
+    /** Send nothing more for an approval that waits: the state with its end, or why it was not taken back. */
+    takeBack(number: number, head: string): State | string {
+      const press = merges.get(number)
+      if (!press || press.end || press.head !== head) return 'no approval of this head waits'
+      if (press === merging) return 'its merge runs already, so it cannot be taken back'
+      finish(press, { ok: false, merged: false, reason: 'the approval was taken back' })
+      return state(number)
+    },
+    /** End what runs, and send nothing more: the file has what has no end yet. */
     stop(): Promise<unknown> {
-      if (!stopping) {
-        stopping = Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran)))
-        for (const press of presses) if (!press.end && press !== merging) drop(press, 'the dashboard was stopped')
-      }
-      return stopping
+      return stopping ??= Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran)))
     },
   }
 }

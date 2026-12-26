@@ -2,7 +2,7 @@
 id: ADR-0010
 type: decision
 status: accepted
-date: 2026-12-25
+date: 2026-12-26
 summary: "The Task is the unit of work: a structured request the Host checks. A Work that changed a repository has one pull request: its record, the place it is reviewed and what is merged."
 related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
 ---
@@ -120,7 +120,9 @@ approved workspace. The Host records the version of the schema itself.
   is marked ready and that the gate answers `merge` for. The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
   merges only the head the Operator approved, after it has read the pull request,
   the [gate's](../../packages/gate/README.md) answer and the run of `check` on `dev`
-  again. It never merges what the gate answers `not-yet`. The
+  again. Of what the gate misses it passes over one thing, that `check` tested the join
+  with an older `dev`: the Operator accepts that two pull requests that are each green can
+  break `dev` together. The
   [dashboard's button](../../packages/ui/README.md#approve-a-merge-on-the-page)
   calls it. GitHub protects `dev`: the
   check named `check` must pass, every conversation must be resolved, and the rule
@@ -179,6 +181,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-26: an approval on the dashboard passes over a join tested with an older `dev` and waits for no
+  run of `check` there, so that one press is enough: the Host runs releases, and each release is checked by itself.
 - 2026-12-25: a program merges a ready pull request that needs no question, so that no
   session stays open to wait for CI.
 - 2026-12-25: a review reads, and the writer shows that its tests went red, because running and

@@ -109,7 +109,7 @@ function holds(path: string, text: string): boolean {
 }
 
 /** What `act` gives; a failure of the file system is said without the path, which the page does not show. */
-function fsOf<T>(act: () => T): T {
+export function fsOf<T>(act: () => T): T {
   try {
     return act()
   } catch (error) {
@@ -119,7 +119,7 @@ function fsOf<T>(act: () => T): T {
 }
 
 /** Put `text` in place of the file in one step, at mode 0600, unless `check`, right before that step, throws. */
-function replace(path: string, text: string, check: () => void): void {
+export function replace(path: string, text: string, check = () => {}): void {
   const next = `${path}.${randomBytes(6).toString('hex')}.tmp`
   try {
     const file = openSync(next, 'wx', 0o600)
