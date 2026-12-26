@@ -27,7 +27,10 @@ main{position:relative;padding:28px clamp(16px,3vw,64px) 64px;width:100%}
 /* The one line on the time of the view has the room above the title, so that nothing moves when it comes. */
 #sync{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:.8125rem;line-height:1.3}
 .round{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}#now{float:right;margin-left:12px}svg{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#old{background:var(--soft);color:var(--softink);border-radius:10px;padding:10px 14px;margin-bottom:16px}
+#old,#told{background:var(--soft);color:var(--softink)}#old{border-radius:10px;padding:10px 14px;margin-bottom:16px}
+/* What became of a press, above the bar of a phone. */
+#foot{position:fixed;left:240px;right:0;bottom:0;z-index:3}#told{max-height:33dvh;overflow:auto;padding:0 max(16px,3vw,env(safe-area-inset-right),env(safe-area-inset-left))}
+#told p{display:flex;gap:12px;align-items:center;padding:6px 0;overflow-wrap:anywhere}#told button{margin-left:auto}html:has(#told p){scroll-padding-bottom:50dvh;& main{padding-bottom:50dvh}}
 button,select{font:500 .9375rem system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;min-height:40px;padding:7px 14px}
 select{font-size:1rem;font-weight:400}button{cursor:pointer}button:hover{background:var(--on)}.seg{display:inline-flex;background:var(--on);border-radius:10px;padding:3px}.seg button{border:0;background:none;min-height:36px}.seg [aria-pressed=true]{background:var(--card);font-weight:600;box-shadow:0 0 0 1px var(--mid)}select{appearance:none;padding-right:32px;background-image:linear-gradient(45deg,#0000 50%,var(--dim) 50%),linear-gradient(-45deg,#0000 50%,var(--dim) 50%);background-size:6px 6px;background-position:right 18px center,right 12px center;background-repeat:no-repeat}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--clay);outline-offset:2px}
@@ -48,6 +51,7 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 #appr>*+:not(.act),#end>*+*{margin-top:14px}
 :is(#appr,#end)>h3+:not(.act){margin-top:4px}
 .keep{white-space:nowrap}
+[aria-disabled=true]{opacity:.5;cursor:default}
 /* The button of a dialog that merges, and the one that opens Review. */
 dialog :is(.main,[data-merge]){background:var(--clay);border-color:var(--clay);color:var(--bg);font-weight:600}
 .prs{margin:4px 0;padding-left:18px}dialog{overflow-wrap:anywhere}@media(min-width:821px){.stack td:last-child{white-space:nowrap}}@media(min-width:821px) and (max-width:960px){.stack .word{max-width:12em}}dialog{--x:22px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 32px));padding:0 var(--x) 22px;max-height:88vh;overflow:hidden auto}dialog::backdrop{background:#0007}dialog h2{margin-top:22px;font-size:1.3125rem}
@@ -116,7 +120,8 @@ html{scroll-padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 aside{display:none}
 main{padding:calc(28px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 #sync{top:calc(6px + env(safe-area-inset-top))}
-#tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--bg);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#foot{left:0}
+#tabs{display:flex;background:var(--bg);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #tabs a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:52px;text-decoration:none;font-size:.8125rem;color:var(--dim);overflow:hidden}
 #tabs a[aria-current]{color:var(--ink);font-weight:600}
 .main{width:100%}
@@ -147,11 +152,11 @@ button,.q,select,input,aside a,:is(#view,#dlg) summary{min-height:44px}
 </style></head><body>
 <aside id="nav" aria-label="Main"></aside>
 <main><p id="sync" class="d"></p><p id="old" role="status" hidden></p><button id="now" class="round" data-now="1" aria-label="Read again" title="Read again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-5l2 2"/><path d="M19 4v5h-5"/></svg></button><div id="view"></div></main>
-<nav id="tabs" aria-label="Pages"></nav>
+<div id="foot"><div id="told" role="status"></div><nav id="tabs" aria-label="Pages"></nav></div>
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
 const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,shownSch,asking=0,inflight=false,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,saving=Promise.resolve(),turn=0,shownPull,shownAsk,opener,pressed,want,fresh,away;
+let D,R,shownSch,asking=0,inflight=false,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,sending=false,moving,kept=[],aired='',presses=0,followed,turn=0,shownPull,shownAsk,opener,pressed,want,fresh,away;
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
 try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
@@ -334,11 +339,13 @@ const meter=w=>row(own(QN,w.name)||cap(w.name),[cap1([w.resetsAt&&'resets '+till
 const unexpired=a=>{const f=a.freeResets,L=(f?f.known:a.resets||[]).filter(r=>!r.until||new Date(r.until)>clock()).map(r=>({...r,lasts:f&&!r.until})),more=f?f.available-f.known.length:0;return more>0?[...L,{count:more}]:L};
 // Resets alike in name and expiry share a row that counts them.
 const resets=(a,sub)=>{const alike=new Map();for(const r of unexpired(a)){const k=JSON.stringify([r.name,r.until,r.lasts]),x=alike.get(k),c=r.count??1;if(x)x.count+=c;else alike.set(k,{...r,count:c})}return alike.size?sub('Limit resets')+[...alike.values()].map(r=>row(r.name||'Limit reset',[r.until?'expires '+till(r.until):r.lasts?'does not expire':'expiry not known'],'',r.count+' available')).join(''):''};
+// When what a dialog shows was read; it may stay open while a new view comes.
+const readAt=(more='')=>`<p class="d gap">Read at ${till(D.at)}${more}.</p>`;
 // The dialog of an Account. One that only `status` names, as signed out, has no more than that.
 const accHtml=r=>{const a=D.accounts.find(x=>x.ref===r),sub=t=>`<h2>${t}</h2>`,works=sub('Running')+(busy(r).map(work).join('')+left()||none('Nothing is running.'));
-if(!a)return `${sub(e(title(r)))}${dim(ids({ref:r}))}<p class="bad">${gone(r)}</p>${D.accountsUnknown||lacks('worker.list')?`<p class="d gap">The Accounts are not known. ${WHY}</p>`:''}${works}`;
+if(!a)return `${sub(e(title(r)))}${dim(ids({ref:r}))}<p class="bad">${gone(r)}</p>${D.accountsUnknown||lacks('worker.list')?`<p class="d gap">The Accounts are not known. ${WHY}</p>`:''}${works}${readAt()}`;
 const who=ids(a),top=fuller(a),old=dated(a),L=a.windows.filter(live).sort((x,y)=>(y===top)-(x===top));
-return `${sub(e(title(r)))}<p class="d" id="who"${who?'':' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${ready(a)?'d':'bad'}">${e(a.state==='blind'&&L.length?'Quota read at '+till(L[0].readAt):state(a))}</p>${dim(!L.length&&ready(a)&&(a.windows.length?'Reset since the last reading':'Gives no number'))}${L.length?sub('Usage limits')+L.map(w=>meter({...w,blind:old,ceiling:a.ceiling})).join(''):''}${resets(a,sub)}${works}`};
+return `${sub(e(title(r)))}<p class="d" id="who"${who?'':' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${ready(a)?'d':'bad'}">${e(a.state==='blind'&&L.length?'Quota read at '+till(L[0].readAt):state(a))}</p>${dim(!L.length&&ready(a)&&(a.windows.length?'Reset since the last reading':'Gives no number'))}${L.length?sub('Usage limits')+L.map(w=>meter({...w,blind:old,ceiling:a.ceiling})).join(''):''}${resets(a,sub)}${works}${readAt()}`};
 // The Accounts that no command signs in, by the place where they sign in.
 const others=()=>D.accounts.filter(a=>!COMMAND.test(a.ref)),othersName=()=>{const L=others();return n(L.length,(L.every(a=>/-website\//.test(a.ref))?'website':'other')+' account')};
 const othersHtml=()=>{const L=others(),known=GR.map(g=>g[0]),at=a=>a.ref.split('/')[0],row=a=>{const b=busy(a.ref).length,ends=expiring(a),who=[ids(a),b&&running0(b),ends&&'reset expires '+again(ends)].filter(Boolean).join(', ');return `<button class="acc" data-acc="${e(a.ref)}"><span>${e(called(a.ref))}${who?`<br><span class="d">${e(who)}</span>`:''}${ready(a)?'':`<br><span class="bad">${e(state(a))}</span>`}</span></button>`};
@@ -369,15 +376,15 @@ const expression=(k,c,time)=>{const m=c?.m??0,v=+k.slice(1);return k==='daily'?`
 const changes=()=>D.settings?.token,aside=(p,as)=>(D.settings?.aside||[]).filter(x=>x.as===as&&(x.project||'')===p);
 // What a press of "Take up again" or "Put back" does at once, and when it asks next, as far as the state file tells.
 const resumed=x=>{const what=x.pending?'sends at once the request that was still pending'+(x.due&&new Date(x.due)>clock()?`, and asks next at ${till(x.due)}`:''):x.due&&new Date(x.due)<=clock()?'asks a Question at once, unless its last Work still runs':x.due?`asks next at ${till(x.due)}${x.retry?', and at once as well if its last Work failed':''}`:x.retry?'asks at once if its last Work failed':'';return what&&changes()?`<br><span class="d">${x.as==='paused'?'Taken up again':'Put back'}, it ${what}.</span>`:''};
-const off=(x,word,button)=>`<div class="li"><div>${e(x.name)}<br><span class="d">${e([word+' '+till(x.since),cap1(cadence(x.at))].filter(Boolean).join('. '))}${resumed(x)?'.':''}</span>${resumed(x)}</div>${changes()?`<button data-sback="${e(x.id)}">${button}</button>`:''}</div>`;
+const off=(x,word,button)=>`<div class="li"><div>${e(x.name)}<br><span class="d">${e([word+' '+till(x.since),cap1(cadence(x.at))].filter(Boolean).join('. '))}${resumed(x)?'.':''}</span>${resumed(x)}</div>${changes()?`<button data-sback="${e(x.id)}" aria-label="${button} ${e(x.name)}">${button}</button>`:''}</div>`;
 // The Schedules of one Project in a fold. Its line has how many there are, when the next one asks, and how many and which have a trouble.
 const sch=p=>{const L=plans().filter(s=>(s.project||'')===p).sort((a,b)=>String(a.nextAt??'~').localeCompare(String(b.nextAt??'~'))),paused=aside(p,'paused'),gone=aside(p,'deleted');if(!L.length&&!paused.length&&!gone.length)return '';
 const rows=L.map(s=>{const bad=trouble(s);return `<button class="acc sc" data-sch="${e(s.name)}"><span><span>${e(s.title||s.name)}</span>${bad?`<span class="bad">${s.last==='running'?'Asking now · ':''}${e(bad)}</span>`:`<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.last==='running'?', asking now':''}</span>`}</span></button>`}).join('')+paused.map(x=>off(x,'Paused since','Take up again')).join('');
 const held=L.filter(trouble),next=L.find(s=>s.nextAt)?.nextAt,line=[L.length,paused.length&&`${paused.length} paused`,!L.length&&!paused.length&&`${gone.length} deleted`,L.length&&(next?'next '+till(next):'next time not known')].filter(Boolean).join(' · ');
 return fold('schedules '+p,`${e(p||'No project known')} <span class="d">${line}</span>${held.length?`<span class="bad">${svg('failed')}<span class="rw">Trouble: </span> ${held.length} · ${e(held.map(s=>s.title||s.name).join(', '))}</span>`:''}`,`<div>${rows}</div>`+(gone.length?fold('deleted '+p,`${gone.length} deleted`,gone.map(x=>off(x,'Deleted','Put back')).join('')):''))};
 const schedules=()=>{if(lacks('host.status'))return newer(['host.status']);const L=[...new Set([...D.projects,...scheduleProjects()])].map(sch).join('');return (D.schedulesUnknown?`<p class="d">The schedules are not known. ${WHY}</p>`:L?'':none('No schedule yet.'))+L};
-// What came of the last press, why the settings are not known, and what the Host says of an edit it refused.
-const said=()=>!D.settings?'':(S.said?`<p class="${S.said.startsWith('Saved')?'d':'bad'}" role="status">${e(S.said)}</p>`:'')+[D.settings.failed,...D.host.problems.filter(x=>x.startsWith('an edit of the settings'))].filter(Boolean).map(x=>`<p class="bad">${e(x)}</p>`).join('');
+// That a press is sent or was saved, why the settings are not known, and what the Host says of an edit it refused.
+const said=()=>!D.settings?'':(S.said?`<p class="d" role="status">${e(S.said)}</p>`:'')+[D.settings.failed,...D.host.problems.filter(x=>x.startsWith('an edit of the settings'))].filter(Boolean).map(x=>`<p class="bad">${e(x)}</p>`).join('');
 const scheduleProjects=()=>[...plans(),...D.settings?.aside||[]].map(s=>s.project||'');
 const answered=r=>[r.project,...r.status==='succeeded'?[r.outcome,r.points&&`${r.points.found} of ${r.points.asked} points found`,r.evidence&&'evidence '+r.evidence]:[r.status],'asked at '+till(r.at)].filter(Boolean).join(', ');
 // An answer: its title, then its Project and when it was asked, with a sign where it failed or found nothing.
@@ -446,7 +453,7 @@ const late=()=>clock()-new Date(D.at)>6e5;
 // What was not read and may hide something that needs a look. The page System shows the lines of `D.unknown` and what an older Host
 // lacks in their own words, so `gaps` holds only the rest.
 const gaps=()=>{const{open:o,left,unsure,rows}=D.failures,cut=Object.values(D.tasksLeft).reduce((a,b)=>a+b,0),state=D.tasks.filter(t=>t.column==='unknown').length;
-return [D.error&&!late()&&`What changed since ${till(D.at)}`,D.settings?.failed&&'The settings of the Schedules',D.listsLeft&&`The task lists of ${n(D.listsLeft,'more Project')}`,D.askedLeft&&`The notes of ${n(D.askedLeft,'more Project')}`,D.signedOutLeft&&n(D.signedOutLeft,'more sign-in'),cut&&`${n(cut,'task')} of a list that was cut`,state&&`The state of ${n(state,'task')}`,o===0&&(D.ended.failed&&(left.failed||unsure)||rows.some(b=>b.status==='failed'&&!SETTLED.includes(b.later)))&&'What came after some failed Works'].filter(Boolean)};
+return [D.error&&!late()&&`What changed since ${till(D.at)}`,D.settings?.failed&&'The settings of the Schedules',D.listsLeft&&`The task lists of ${n(D.listsLeft,'more Project')}`,D.askedLeft&&`The notes of ${n(D.askedLeft,'more Project')}`,D.askedMore.length&&`Some of the notes of ${D.askedMore.join(', ')}, which hold more than is shown`,D.signedOutLeft&&n(D.signedOutLeft,'more sign-in'),cut&&`${n(cut,'task')} of a list that was cut`,state&&`The state of ${n(state,'task')}`,o===0&&(D.ended.failed&&(left.failed||unsure)||rows.some(b=>b.status==='failed'&&!SETTLED.includes(b.later)))&&'What came after some failed Works'].filter(Boolean)};
 const unreadParts=()=>[...new Set([...D.unknown.map(x=>cap1(line0(x.replace(/^(work\.show|todo\.list) [^:]*/,'$1')).split(': ')[0])),...D.namesFailed?['The names']:[],...Object.keys(OPS).filter(lacks).map(o=>cap1(OPS[o])),...gaps()])];
 // What needs a look, a row for each kind with where it stands: a page, or with "@" a part of System. Each has its key, that place, its
 // sign, a name, what it is about, and when the newest of it began or, for a Schedule, when it asks next.
@@ -467,7 +474,7 @@ const part=(id,icon,name,value,h,bad)=>{const open=S.open['part '+id];return `<h
 const well=()=>{const c=looks().length,some=unreadParts().length,trouble=late()?`${ago(D.at)} old, not known now`:D.host.ready?'':'Host not ready';return [trouble||(c?`${c}${some?'+':''} to check`:some?n(some,'part')+' not read':''),!!trouble]};
 const sign=()=>{const[says,trouble]=well();return `<p class="sign"><a id="how" class="${trouble?'bad':'d'}" href="#system"><i class="dot${says?'':' ok'}"></i>${says||'System is well'}${svg('go')}</a></p>`};
 // What may hide a question or a sign-in: what was left out or not read, and what came since a view that is old.
-const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.asked.some(a=>a.cut)||D.signedOutLeft||D.error||late();
+const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.askedMore.length||D.asked.some(a=>a.cut)||D.signedOutLeft||D.error||late();
 const waits=()=>{const c=D.asked.filter(a=>!settled(a)).length+out().length;return c?`${c}${hidden()?'+':''} ${c===1&&!hidden()?'thing':'things'} for you`:hidden()?'Not known what waits':'All quiet'};
 // That an Account is signed out, and since when that is known.
 const gone=r=>{const since=D.signedOut.find(x=>x.account===r)?.since??D.accounts.find(a=>a.ref===r)?.signedOutSince;return since?`Signed out, seen ${ago(since)} ago`:'Signed out'};
@@ -526,7 +533,7 @@ if(p)try{S.project=decodeURIComponent(p);to='tasks'}catch{}if(to)history.replace
 const bring=()=>{const s=$(want);want=undefined;s?.scrollIntoView?.();s?.focus?.({preventScroll:true})};
 // A text of a row that its two lines do not hold loses its last words, so that it never ends inside one.
 const bars=()=>{for(const s of document.querySelectorAll('span[data-fit]'))while(s.scrollHeight>s.clientHeight+1&&/\s/.test(s.textContent))s.textContent=s.textContent.replace(/[\s,;:]+\S*$/,'')+'…';for(const i of document.querySelectorAll('i[data-w]'))i.style.width=i.dataset.w+'%';for(const i of document.querySelectorAll('b[data-c]'))i.style.left=i.dataset.c+'%'};
-const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){const k=x.parentElement.dataset.note;if(k)return `[data-note="${CSS.escape(k)}"]>summary`}for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','sback','fail','hide'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
+const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){const k=x.parentElement.dataset.note;if(k)return `[data-note="${CSS.escape(k)}"]>summary`}for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','sback','fail','hide','close','unsay'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
 const state0=()=>{const said=D?.error;return `<h1>${said?'System was not read':'Reading System'}</h1><p class="empty d">${said?`System could not be read: ${e(said)}. The round arrow asks again.`:'The first read can take a minute.'}</p>`};
 // While a letter is put together from several keys, as one with an accent can be, the page waits to be drawn: a new field would cut it off.
 // A field that lost the focus, as one that is gone has, may never say that it ended.
@@ -536,25 +543,29 @@ const draw=()=>{if(composing&&composing===document.activeElement){held=true;retu
 $('nav').innerHTML='<b>System</b>'+($('tabs').innerHTML=tabs(r==='changelog'?'system':r));
 agedAs=late();try{$('view').innerHTML=V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
 document.title=($('view').querySelector('h1')?.textContent||'')+' · System';says();
-bars();
-$('old').hidden=!(agedAs&&!R.reading||D.error);$('old').textContent=D.error?`System could not be read: ${D.error}. This is from ${till(D.at)}.`:`This is ${ago(D.at)} old.`;
+bars();dims();air();
 refate();const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).querySelector(f)||/^#(look-|unread$)/.test(f)&&$('view').querySelector('h1');if(back){if(back.tagName==='H1')back.tabIndex=-1;back.focus({preventScroll:true});if(caret)back.setSelectionRange?.(...caret)}sync();if(want)bring()};
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
 const refate=()=>{if(!shownAsk||!$('dlg').open)return;const a=shownAsk[1]=D.asked.find(x=>askId(x)===shownAsk[0])||shownAsk[1];$('fates').innerHTML=reviews(a);if(!$('dlg').contains(document.activeElement))$('dh').focus({preventScroll:true})};
-// The time of the view is said while System is read: by this request, or by the server while it gives the last view.
-const says=()=>{if(D?.at&&late()!==agedAs)return draw();$('sync').textContent=(D?.at&&(R.reading||fresh)?`Updated ${till(D.at)} · `:'')+(reading||fresh||R?.reading||view0()==='changelog'&&Log?.reading?'Reading…':'')};
+// The time of the view is said while System is read: by this request, or by the server while it gives the last view. Its age is
+// said whenever it is old, also while a request for the next one has no answer.
+const says=()=>{if(D?.at&&late()!==agedAs)return draw();const on=reading||fresh||R?.reading;$('sync').textContent=(D?.at&&on?`Updated ${till(D.at)} · `:'')+(on||view0()==='changelog'&&Log?.reading?'Reading…':'');if(!D?.at)return;
+const o=$('old'),t=D.error?`System could not be read: ${D.error}. This is from ${till(D.at)}${agedAs?`, ${ago(D.at)} old`:''}.`:agedAs?`This is ${ago(D.at)} old.`:'';o.hidden=!t;if(o.textContent!==t)o.textContent=t};
 // The Changelog is asked for only by the page that shows it and by System, while they are seen, and is answered at once with what
 // is known. `read` has GitHub read now; else the dashboard reads it when its last read is five minutes old, which it is at the next ask.
 const readLog=async read=>{clearTimeout(logTimer);const mine=++logAsk,here=view0();if(document.visibilityState!=='visible'||here!=='system'&&here!=='changelog')return;let next,lost=false;
 try{const a=await fetch('changelog.json'+(read&&here==='changelog'?'?read':''),{cache:'no-store'});if(!a.ok&&a.status!==404)throw 0;next=a.ok?await a.json():null}catch{lost=true;next=Log===null?null:{...Log,reading:undefined,failed:'the dashboard did not answer'}}
 if(mine!==logAsk)return;const moved=(next||Log||here==='changelog')&&JSON.stringify(next)!==JSON.stringify(Log);Log=next;if(next)logTimer=setTimeout(()=>readLog(),next.reading?3000:lost?15000:301000);if(moved&&D?.at)draw()};
+// A request ends after its time limit, also where its answer stops halfway. What it asked for may still have been done.
+const LIMIT=3e4,within=(ms,act)=>{const c=new AbortController();let t;return Promise.race([act(c.signal),new Promise((_,no)=>{t=setTimeout(()=>{no(new TypeError('no answer'));c.abort()},ms)})]).finally(()=>clearTimeout(t))};
 // Only the answer to the latest request is drawn. A window that is seen asks again: soon while the server reads or a press goes
 // on, and within ten seconds where one of another browser may come. Such an answer with nothing new draws nothing, so that an
 // open list of a filter stays open.
 const load=async(refresh,again,opened)=>{clearTimeout(timer);timer=undefined;const mine=++asking;inflight=true;if(!again)reading=true;if(refresh)fresh??={at:R?.at,asks:0};says();let next,lost=false;
 // The answer leaves out the view named here.
 const query=[refresh?'refresh':opened&&'open',R?.tag&&'have='+R.tag].filter(Boolean).join('&');
-try{const a=await fetch('view.json'+(query&&'?'+query),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);const got=await a.json();next={...got.tag&&got.tag===R?.tag&&R,error:undefined,reading:undefined,approve:undefined,...got}}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;
+// A server that has no view yet answers after a whole read of System, which takes up to a minute.
+try{const got=await within(9e4,async signal=>{const a=await fetch('view.json'+(query&&'?'+query),{cache:'no-store',signal});if(!a.ok)throw Error('the dashboard answered '+a.status);return a.json()});next={...got.tag&&got.tag===R?.tag&&R,error:undefined,reading:undefined,approve:undefined,...got}}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;
 let moved=false;if(!lost)for(const[n,x]of sent)if(x.taken||newest(n,next)>x.known){sent.delete(n);moved=true}
 const same=again&&!moved&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);inflight=reading=false;
 // Within 15 seconds of a read the server begins no other: a refresh is then asked for again.
@@ -564,17 +575,35 @@ const soon=R.reading||fresh||goes();awaited=!!soon||watches()||lost&&awaited;if(
 if(twice&&!R.reading&&!fresh){twice=false;setTimeout(()=>load(true),6000)}};
 // A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.
 const prune=()=>{if(!D.at)return;if(D.results.length&&!D.results.some(r=>r.project===S.by))S.by='';if(D.listsUnknown)return;const T=D.tasks;if(!T.some(t=>t.column===S.status))S.status='';if(!(S.worker==='-'?T.some(alone):T.some(t=>t.workers.includes(S.worker))))S.worker='';if(!T.some(t=>t.when===S.when))S.when='';if(!D.projects.includes(S.project))S.project=''};
-// Save the label in the field of the dialog. Saves are sent one at a time, in the order they were asked for.
-const save=r=>{const label=$('label').value,at=edits;saving=saving.then(()=>send(r,label,at))};
+// The buttons that send. One press is sent at a time: until its answer they are dim.
+const SENDS='button:is([data-save],[data-spause],[data-ssure],[data-ssave],[data-sback],[data-qsend],[data-qrest],[data-qwake])',SENDING='Sending…',STILL='The press before is still being sent. Press again after its answer.',
+// `moving` is the turn of the dialog whose Questions are read again after a rest or wake.
+waits0=b=>sending||moving===turn&&('qrest' in b.dataset||'qwake' in b.dataset),
+dims=()=>{for(const b of document.querySelectorAll(SENDS))b.setAttribute('aria-disabled',waits0(b))},
+// Where the open dialog tells of a press. With none open, Research says that one is sent.
+place=()=>$('dlg').open&&($('swhy')||$('said')),
+tell=(t,bad)=>{const w=place();if(w){w.textContent=t;w.className=bad?'bad':'d'}else if(!$('dlg').open){S.said=t;draw()}},
+// What became of presses whose dialog was gone at the answer, until it is put away or the same press (`k`, of a label its Account) goes through.
+air=()=>{const o=$('told'),f=key(document.activeElement),h=veil({L:kept,accounts:R.accounts}).L.map(({id,k,what='Label of '+title(k),said})=>`<p><span><b>${e(what)}</b> ${e(said)}</span><button class="round" data-unsay="${id}" aria-label="Put away: ${e(what)}">${svg('close')}</button></p>`).join('');
+if(h===aired)return;o.innerHTML=aired=h;if(/unsay/.test(f))(o.querySelector(f)||o.querySelector('button')||$('now')).focus({preventScroll:!h})},
+// The reason stands at the field it names, or before the button, in the middle of the dialog: what stays in place covers its edges.
+settled0=(own,x,field)=>{const why=place();if(!own||!why){kept.unshift({...x,id:++presses});air();return why&&tell('What came of the press before is told on the page, under this dialog.',true)}
+tell(x.said,true);if(field){const more=$(field)?.closest?.('details');if(more)more.open=true;$('f'+field)?.append?.(why);$(field)?.focus?.({preventScroll:true})}else $('qact')?.before?.(why);why.scrollIntoView?.({block:'center'})},
+free=()=>{if(sending)tell(STILL);return !sending},
+once=async(k,act)=>{sending=true;tell(SENDING);dims();try{const a=await act();if(!a.why)kept=kept.filter(x=>x.k!==k);return a}finally{sending=false;dims();air();const w=place();if(w)w.textContent='';if([SENDING,STILL].includes(S.said)){S.said='';draw()}}};
+// The answer to a write; `why` where it did not go through, and `unknown` where it may have been done. The fetch keeps its default
+// mode: in another, the browser may send no Origin.
+const post0=(url,body)=>within(LIMIT,async signal=>{const a=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal});return {ok:a.ok,status:a.status,got:await a.json().catch(()=>null)}}),
+written=async(url,body)=>{try{const{ok,status,got}=await post0(url,body);if(ok&&got)return got;if(status===403)load();if(got?.refused)return {why:got.refused};return {why:'the dashboard answered '+status,unknown:ok||status>=500}}catch{return {why:'the dashboard did not answer',unknown:true}}};
+// What the page says of a press that did not go through. Without an answer it may have been done.
+const missed=(a,then='System is read again: look at it before you press again.')=>a.unknown?`It is not known whether this was done: ${a.why}. ${then}`:`Not done: ${a.why}.`;
 // The dialog is not drawn again: what was typed since this save was asked for stays.
 const saved=(r,label,at)=>{const a=D.accounts.find(x=>x.ref===r),who=a&&ids(a),f=$('label');$('dh').textContent=title(r);$('who').textContent=who||'';$('who').hidden=!who;
-if(!f)return;$('said').textContent='';if(f.dataset.typed>at)return;f.value=label;if(hide&&holds(label))$('fld').innerHTML=field(r)};
-// The fetch keeps its default mode: in another, the browser may send no Origin.
-const send=async(r,label,at)=>{const here=()=>shownAcc===r&&$('dlg').open;let why;
-try{const a=await fetch('label',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:R.write,ref:r,label})}),said=await a.json().catch(()=>({}));
-if(a.ok){const kept=Object.entries(R.labels).filter(([k])=>k!==r);R={...R,tag:undefined,labels:Object.fromEntries(said.label?[...kept,[r,said.label]]:kept)};D=veil(R);draw();load();if(here())saved(r,said.label??'',at);return}
-why=said.refused||'the dashboard answered '+a.status;if(a.status===403)load()}catch{why='the dashboard did not answer'}
-if(here()&&$('said'))$('said').textContent=`Not saved: ${why}.`};
+if(!f||f.dataset.typed>at)return;f.value=label;if(hide&&holds(label))$('fld').innerHTML=field(r)};
+// Save the label in the field of the dialog.
+const save=async r=>{if(!free())return;const label=$('label').value,at=edits,mine=turn,a=await once(r,()=>written('label',{token:R.write,ref:r,label}));
+if(!a.why){const labels={...R.labels,[r]:a.label};if(!a.label)delete labels[r];R={...R,tag:undefined,labels};D=veil(R);draw();load();if(shownAcc===r&&$('dlg').open)saved(r,a.label??'',at);return}
+settled0(here(mine),{k:r,said:a.unknown?missed(a):`Not saved: ${a.why}.`});if(a.unknown)load(true)};
 // With emails hidden, a label that holds one has no field: what it shows is not what would be saved.
 const field=r=>{const l=own(R.labels,r)??'';return !D.write?'':hide&&holds(l)?'<p class="d">The label holds an email. Turn Hide emails off to change it.</p>':`<p class="row gap"><label for="label">Label</label> <input id="label" data-ref="${e(r)}" autocomplete="off" value="${e(l)}"><button data-save="${e(r)}">Save</button></p><p id="said" class="bad" role="alert"></p>`};
 // The dialog of one pull request: what the dashboard says of it, asked every few seconds while something goes on.
@@ -647,7 +676,7 @@ if(m.unshown)return `<p class="bad">Not merged: what is yours to decide has chan
 if(!m.merged)return `<p class="bad">${UNSENT.test(m.reason)?`Not sent. ${e(cap1(m.reason))}`:'Not merged.'+said}</p>${comment}${sides(m.reasons||[],m.answer,n)}`;
 if(!m.ok)return `<p class="bad">The pull request is merged. Look at ${toPull(m.url,n)} on GitHub, where the comment that records your approval ${m.recorded?'is':'may be missing'}.${m.reason?' The command said: '+e(m.reason):''}</p>`;
 return `<p class="wrap">Merged into dev.${said}</p>`};
-const sheet=(n,s,note,lost,unsure,off)=>{const r=s.read,m=s.merge,before=unsure||m&&!m.unshown,again=unsure?'':'<p class="gap"><button data-reread="1">Read again</button></p>';let h=note?`<p class="bad" role="alert">${note}</p>`:'';
+const sheet=(n,s,note,lost,unsure,off,sends)=>{const r=s.read,m=s.merge,before=unsure||m&&!m.unshown,again=sends?`<p class="d gap">${SENDING}</p>`:unsure?'':'<p class="gap"><button data-reread="1">Read again</button></p>';let h=note?`<p class="bad" role="alert">${note}</p>`:'';
 if(off)return `<p class="bad">The dashboard cannot approve now.</p>${lost?`<p class="bad">The outcome of the merge is not known. Look at ${toPull(lost,n)}.</p>`:''}`;
 if(lost)return `${h}<p class="bad">The dashboard no longer knows of this merge. The outcome is not known. Look at ${toPull(lost,n)}.</p>${again}`;
 if(r?.failed)h+=`<p class="bad">The pull request could not be read: ${e(r.failed)}</p>`;
@@ -657,7 +686,7 @@ h+=`<p class="wrap">${e(r.title)}</p><p class="d">${toPull(r.url,n)}, ${commit(r
 if(c)h+=said(c.merged?'Merged':'Closed',!c.merged?'It was closed without a merge, so there is nothing to merge.':`It is merged into ${e(c.into)}${c.into==='dev'?'':', not dev'}${c.commit?`, as ${commit(c.commit,'.')}`:'.'}`);
 // A press may have changed what the read before it says: only what a refusal gives anew is said again.
 else if(!before){h+=shut?said('Closed','It is no longer open, so there is nothing to merge.'):said(ANSWER[r.answer],sentence(r))+sides(r.reasons,r.answer,n);
-if(!shut&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap act"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}}
+if(!shut&&!sends&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap act"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}}
 // The lines of the end of a merge stand for those of the read before it. After a second press whose answer is not known, the
 // refusal of the first is over.
 const kept=r&&!r.failed&&!r.closed,given=m?.reasons?.length&&!(m.unshown&&kept)?lines(m.reasons,`lines ${n}`):kept?lines(r.reasons,`lines ${n}`,before?' before the press':''):'';
@@ -665,7 +694,9 @@ if(s.reading)return h+'<p class="d">Reading the pull request. This takes from se
 if(m&&!ended(m)){const w=m.waits;return h+`<p>${w?`Waiting for the ${w==='dev'?'check of dev':'merge of PR '+e(w)}, then m`:'M'}erging into dev the <span class="keep">commit <code>${e(m.head.slice(0,12))}</code>.</span> ${w?'The approval holds for 30 minutes after the press.':'This can take over ten minutes.'} Closing this stops nothing.</p>${dim(m.reason&&cap1(m.reason))}`+given}
 if(m&&!(m.unshown&&unsure))h+=`<p class="d">The ${UNSENT.test(m.reason)?'approval':'merge'} of <span class="keep">commit <code>${e(m.head.slice(0,12))}</code></span> ended at ${till(m.ended)}.</p><div id="end">${outcome(m,n,kept)}</div>`;
 return h+(!r&&!m&&!note?'<p class="d">No read of this pull request is kept.</p>':'')+given+again};
-const paintPull=note=>{const box=$('appr'),P=shownPull,h=sheet(P.number,veil(P.state),note,P.lost,P.unsure,P.off);if(P.painted===h)return;P.painted=h;const inside=box.contains?.(document.activeElement),f=inside&&document.activeElement?.tagName==='SUMMARY'&&key(document.activeElement);box.innerHTML=h;if(inside)(f&&box.querySelector(f)||$('dh')).focus()};
+// Whether a press to merge has no answer yet, also one of a dialog that was closed since.
+const unanswered=n=>{const x=sent.get(n);return x?.state==='runs'&&!x.taken};
+const paintPull=(note=shownPull.no)=>{const box=$('appr'),P=shownPull,h=sheet(P.number,veil(P.state),note,P.lost,P.unsure,P.off,P.sends||unanswered(P.number));if(P.painted===h)return;P.painted=h;const inside=box.contains?.(document.activeElement),f=inside&&document.activeElement?.tagName==='SUMMARY'&&key(document.activeElement);box.innerHTML=h;if(inside)(f&&box.querySelector(f)||$('dh')).focus()};
 const here=mine=>mine===turn&&$('dlg').open;
 const later=(mine,opened)=>setTimeout(()=>here(mine)&&follow(mine,opened),3000);
 // A new state of the pull request shown: an end of a merge asks for the view, a read that found it closed reads System, and
@@ -674,21 +705,24 @@ const take=(s,mine)=>{const P=shownPull,was=P.state.merge,url=was&&!ended(was)?w
 if(s.merge){P.sent=P.lost=undefined;if(ended(s.merge)&&!ended(was))load(false,true)}
 else if(url&&(was&&!ended(was)||!s.read&&!s.reading)){P.lost=url;P.sent=undefined;load(false,true)}
 if(s.read?.closed&&!P.state.read&&!(D.began>=facts(P.number,D)[1]?.at))load(true);
-P.unsure=false;P.state=s;paintPull();if(going(s))later(mine)};
+P.unsure=false;P.state=s;paintPull();if(going(s)){P.no=undefined;later(mine)}};
 // A server that was started without the button refuses in plain text: nothing more is asked of it.
 const NO=[403,404,405],cannot=()=>{const P=shownPull,m=P.state.merge;P.lost=m&&!ended(m)?m.url:P.sent;P.off=true;paintPull();load(false,true)};
-const get=async n=>{try{const a=await fetch('approve?number='+n,{cache:'no-store'});return a.ok?await a.json():NO.includes(a.status)?{off:true}:null}catch{return null}};
-const post=async body=>{try{const a=await fetch('approve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:R.approve?.token,...body})}),said=await a.json().catch(()=>({}));
-if(a.ok)return {state:said};if(NO.includes(a.status)&&!said?.refused)return {off:true};if(a.status===403)load();return {refused:said.refused}}catch{return {}}};
-const silent=(mine,opened,note='The dashboard could not be asked; asking again.')=>{paintPull(note);later(mine,opened)};
+const get=async n=>{try{return await within(LIMIT,async signal=>{const a=await fetch('approve?number='+n,{cache:'no-store',signal});return a.ok?await a.json():NO.includes(a.status)?{off:true}:null})}catch{return null}};
+const post=async body=>{try{const{ok,status,got}=await post0('approve',{token:R.approve?.token,...body}),said=got??{};
+if(ok)return {state:said};if(NO.includes(status)&&!said.refused)return {off:true};if(status===403)load();return {refused:said.refused}}catch{return {}}};
+const silent=(mine,opened,note='The dashboard could not be asked; asking again.')=>{paintPull(`${shownPull.no??''} ${note}`);later(mine,opened)};
 const follow=async(mine,opened)=>{const n=shownPull.number,s=await get(n);if(!here(mine))return;if(!s)return silent(mine,opened);if(s.off)return cannot();
 if(opened&&!s.reading&&!s.read&&(!s.merge||s.merge.old))return ask({do:'read',number:n},mine);take(s,mine)};
-const ask=async(body,mine)=>{const n=body.number,x=body.do==='merge'&&{state:'runs',known:newest(n,R)};if(x){sent.set(n,x);draw()}const said=await post(body);
+const ask=async(body,mine)=>{const n=body.number,x=body.do==='merge'&&{state:'runs',known:newest(n,R)};if(x){sent.set(n,x);draw()}const P=shownPull;P.sends=true;P.no=undefined;if(P.state.read||P.state.merge||P.lost)paintPull();const said=await post(body);P.sends=false;
 if(x&&sent.get(n)===x){const no=said.refused||said.off&&'the dashboard cannot approve now';if(said.state)x.taken=true;else Object.assign(x,{state:no?'not-sent':'not-known',reason:no});draw();if(!said.refused)load(false,true)}
-if(!here(mine))return;if(said.state)return take(said.state,mine);
+// A dialog of the same pull request that was opened meanwhile is told it in place of the one that was closed.
+if(!here(mine)){if(!$('dlg').open||!$('appr')||shownPull.number!==n)return;mine=++turn;shownPull.sent??=P.sent}if(said.state)return take(said.state,mine);
 // This press started nothing.
 if(said.off){shownPull.sent=undefined;return cannot()}
-if(!said.refused){shownPull.unsure=true;return silent(mine,false,'Whether anything was started is not known. Asking the dashboard for the state.')}const s=await get(body.number);if(!here(mine))return;shownPull.sent=undefined;if(s?.off)return cannot();if(s)shownPull.state=s;paintPull(`Nothing was started: ${e(said.refused)}.`);if(!s||going(s))later(mine)};
+shownPull.unsure=true;if(!said.refused)return silent(mine,false,'Whether anything was started is not known. Asking the dashboard for the state.');
+// The reason stands until the state was read; then the button is back.
+shownPull.sent=undefined;paintPull(shownPull.no=`Nothing was started: ${e(said.refused)}.`);return follow(mine)};
 const old=()=>!D?.at||clock()-new Date(D.at)>=3e5;
 // The open task: its Project and ID, the rows its dialog shows, what was asked for, and the Works that were read.
 let T;
@@ -718,10 +752,12 @@ return [...of].flatMap(([top,g])=>g.sort((a,b)=>(b.w.id===top)-(a.w.id===top))).
 const read0=()=>new Map(veil({w:[...T.full.values()],accounts:R.accounts}).w.map(w=>[w.id,w]));
 // The end of a list of Works: that they are read, why they were not, and the button for more.
 const rest=total=>(T.busy?'<p class="d gap" role="status">Reading the Works…</p>':'')+bad(T.failed&&veil({f:`The Works could not be read: ${T.failed}.`,accounts:R.accounts}).f)+(!T.busy&&(T.failed||total>T.want)?`<p class="gap"><button data-older="1">${T.failed?'Read again':`Show older Works (${total-T.want} more)`}</button></p>`:'');
+// The Works of the dialog are read once, and more of them on a press: the oldest of these reads is said.
+const worksAt=()=>readAt(T.at?`, its Works at ${till(T.at)}`:'');
 // The row of failed Works that holds the Work whose dialog is open.
 const rowOf=id=>D.failures.rows.find(r=>r.works.some(w=>w.id===id));
 const failHtml=()=>{const b=rowOf(T.fail);if(!b)return '<h2>Work</h2><p class="d">This Work is no longer listed.</p>';
-return `<h2>${e(b.title||b.id)}</h2><p class="d">${e(b.project||'No project')}, ${e(b.id)}${b.works.length>1?`, ${b.works.length} times`:''}</p><h2>Why</h2><p class="wrap">${e(b.reason?because(b.full??b.reason):'The reason was not read.')}</p><h2>Works</h2>${workRows(b.works,read0())}${rest(b.works.length)}`};
+return `<h2>${e(b.title||b.id)}</h2><p class="d">${e(b.project||'No project')}, ${e(b.id)}${b.works.length>1?`, ${b.works.length} times`:''}</p><h2>Why</h2><p class="wrap">${e(b.reason?because(b.full??b.reason):'The reason was not read.')}</p><h2>Works</h2>${workRows(b.works,read0())}${rest(b.works.length)}${worksAt()}`};
 const taskHtml=()=>{const i=D.tasks.findIndex(t=>t.project===T.project&&t.id===T.id),t=D.tasks[i];
 // Not in a list that was read whole, or of a Project that no list could be of.
 // `status` cuts a long ID and ends it with "…", so the open task may be that one.
@@ -729,52 +765,43 @@ if(!t)return `<h2>Task</h2><p class="d">${!D.tasks.some(x=>x.project===T.project
 const prs=t.prs?t.prs.map(p=>`<li>${out0(p.url,`PR ${e(p.number)}`)} <span class="d">${p.state?e(p.state):'state not known: '+e(p.unknown)}</span></li>`):t.pulls.map(p=>`<li>${out0(p.url,`PR ${e(p.number)}`)}</li>`);
 const full=read0(),total=t.works?.length;
 const works=!t.works?'<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>':!total?`<p class="d">${/the Host holds no Work w-/.test(t.because)?'The Host no longer holds the Works this task names.':'No Work yet.'}</p>`:workRows(t.works,full)+rest(total);
-return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p><p><b>${e(own(Object.fromEntries(COL),t.column))}:</b> ${reason(t)}</p>${prs.length?`<h2>Pull requests</h2><ul class="prs">${prs.join('')}</ul>`:''}<h2>Works</h2>${works}`};
+return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p><p><b>${e(own(Object.fromEntries(COL),t.column))}:</b> ${reason(t)}</p>${prs.length?`<h2>Pull requests</h2><ul class="prs">${prs.join('')}</ul>`:''}<h2>Works</h2>${works}${worksAt()}`};
 // Drawn again, the dialog keeps its place and the focus.
 const paint=first=>{const d=$('dlg'),at=d.scrollTop,f=!first&&key(document.activeElement),h=T.fail?failHtml():taskHtml();if(first)show(h);else{d.innerHTML=h+CLOSE;const t=d.querySelector('h2');t.id='dh';t.tabIndex=-1;d.scrollTop=at;if(f)d.querySelector(f)?.focus({preventScroll:true})}};
-const readWorks=async()=>{const mine=T,of=mine.fail?rowOf(mine.fail):D.tasks.find(t=>t.project===mine.project&&t.id===mine.id);if(mine.busy||!of?.works?.length)return;mine.busy=true;mine.failed='';paint();
-try{const a=await fetch(`${mine.fail?`failed.json?work=${encodeURIComponent(mine.fail)}`:`item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`}&from=${mine.asked}`,{cache:'no-store'});if(!a.ok)throw Error(a.status===404?`the dashboard no longer lists this ${mine.fail?'Work':'task'}`:'the dashboard answered '+a.status);const got=await a.json();if(got.failed)throw Error(got.failed);for(const w of got.works)mine.full.set(w.id,w);mine.asked+=10}catch(x){mine.failed=x instanceof TypeError?'the dashboard did not answer':x.message}
+const readWorks=async()=>{const mine=T,of=mine.fail?rowOf(mine.fail):D.tasks.find(t=>t.project===mine.project&&t.id===mine.id);if(mine.busy||!of?.works?.length)return;mine.busy=true;mine.failed='';paint();const began=clock();
+try{const a=await fetch(`${mine.fail?`failed.json?work=${encodeURIComponent(mine.fail)}`:`item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`}&from=${mine.asked}`,{cache:'no-store'});if(!a.ok)throw Error(a.status===404?`the dashboard no longer lists this ${mine.fail?'Work':'task'}`:'the dashboard answered '+a.status);const got=await a.json();if(got.failed)throw Error(got.failed);for(const w of got.works)mine.full.set(w.id,w);mine.at??=began;mine.asked+=10}catch(x){mine.failed=x instanceof TypeError?'the dashboard did not answer':x.message}
 mine.busy=false;if(mine===T&&$('dlg').open)paint()};
 // The dialog follows the address.
 const sync=()=>{const k=named0();if(T?.fail){if(!k&&$('dlg').open)return paint();T=undefined}if(!k){if(T){T=undefined;if($('dlg').open)$('dlg').close()}return}if(!D?.at)return;
 if(T&&T.project===k[0]&&T.id===k[1]&&$('dlg').open)return paint();
 T={project:k[0],id:k[1],want:10,asked:0,full:new Map(),busy:false,failed:''};paint(true);readWorks()};
 const choices=()=>'<p class="row gap"><button data-spause="1"><b>Pause</b></button><button data-sedit="1">Change</button><button data-sdelete="1">Delete</button></p>';
-const postSchedule=async body=>{try{const a=await fetch('schedule',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:R.settings?.token,...body})}),got=await a.json().catch(()=>null);
-if(a.ok&&got)return got;if(a.status===403)load();if(got?.refused)return {why:got.refused};return {why:'the dashboard answered '+a.status,unknown:a.ok||a.status>=500}}catch{return {why:'the dashboard did not answer',unknown:true}}};
-// What the page says of a press on the Questions that did not go through. Without an answer it may have been done.
-const missed=a=>a.unknown?`It is not known whether this was done: ${a.why}. Pressing again, with nothing changed, adds nothing twice.`:`Not done: ${a.why}.`;
+const postSchedule=body=>written('schedule',{token:R.settings?.token,...body}),TWICE='Pressing again, with nothing changed, adds nothing twice.';
 // The line of a saved press goes once a read shows what the Host took over, or why it refused.
 const refusal=()=>D?.host?.problems.find(x=>x.startsWith('an edit of the settings'));
 const taken=()=>{const w=S.wrote;if(!w||D.error||D.reading||D.schedulesUnknown)return;const there=D.schedules.some(s=>s.name===w.name),no=refusal();
 // A view given while System is read again may be older than the write, so it says nothing of it.
 // Nothing the Host says shows a changed `at`: a second read after the write, with no refusal, is the sign.
 const shows=w.do==='restore'?there:w.do==='change'?(w.seen??=D.at)!==D.at:!there;if(shows||(no&&no!==w.refusal)){S.said='';S.wrote=undefined}};
-// What did not go through is said of one press, and goes with the next.
-const unsay=()=>{const f=$('swhy');if(f)f.textContent='';if(!/^(Not done|It is not known)/.test(S.said))return false;S.said='';return true};
 // A write, from the dialog of turn `mine` or from a row. The Host takes it over within seconds, so System is read again.
-const write=async(body,mine)=>{const wrote={do:body.do,name:body.name??D.settings?.aside.find(x=>x.id===body.id)?.name,refusal:refusal()};S.wrote=undefined;const a=await postSchedule(body),open=mine!==undefined&&here(mine);
-if(a.why){if(open)$('swhy').textContent=`Not done: ${a.why}.`;else{S.said=`Not done: ${a.why}.`;draw()}return load()}
+const write=async(body,mine)=>{if(!free())return;const x=D.settings?.aside.find(x=>x.id===body.id),wrote={do:body.do,name:body.name??x?.name,refusal:refusal()},k=`${body.do} ${body.id??body.name}`,what=body.id?pressed.ariaLabel:`${cap(body.do)} ${shownSch.title}`;S.said='';S.wrote=undefined;const a=await once(k,()=>postSchedule(body)),open=here(mine);
+if(a.why){settled0(open,{k,what,said:missed(a)});return load(a.unknown)}
 S.said='Saved. The Host takes it over within seconds.';S.wrote=wrote;if(open)$('dlg').close();draw();
 // The Host may take it over after the next read has begun: one more follows, some seconds after the end of that one.
 twice=true;return load()};
 // The Questions of the Schedule whose dialog is open, in the order they are asked, and the resting ones.
-const qrows=(L,verb,word)=>box(L.map(x=>`<div class="li"><div>${x.title?e(x.title):`${e(x.file)}<br><span class="bad">${e(x.why)}</span>`}</div>${changes()&&(verb==='wake'||x.title)?`<button data-q${verb}="${e(x.file)}">${word}</button>`:''}</div>`).join(''));
+const qrows=(L,verb,word)=>box(L.map(x=>`<div class="li"><div>${x.title?e(x.title):`${e(x.file)}<br><span class="bad">${e(x.why)}</span>`}</div>${changes()&&(verb==='wake'||x.title)?`<button data-q${verb}="${e(x.file)}" aria-label="${word} ${e(x.title||x.file)}">${word}</button>`:''}</div>`).join(''));
 const qmore=c=>c?`<p class="d gap">${c} more not shown.</p>`:'';
 const qlist=(q,open)=>q.failed?`<p class="bad">The Questions are not shown: ${e(q.failed)}.</p>`:(q.questions.length?qrows(q.questions,'rest','Rest'):none('No Question yet.'))+qmore(q.more)+(q.resting.length?`<details${open?' open':''}><summary>${q.resting.length+(q.restingMore||0)} resting</summary>${qrows(q.resting,'wake','Wake')}${qmore(q.restingMore)}</details>`:'');
 // After a press the fold stays as it was, and the focus goes to the button that stands where the pressed one stood.
-const questions=async(verb,file)=>{const mine=turn;let got;try{const a=await fetch('questions.json?schedule='+encodeURIComponent(shownSch.name),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);got=await a.json()}catch(x){got={failed:x instanceof TypeError?'the dashboard did not answer':x.message}}
+const questions=async(verb,file)=>{const mine=turn;let got;try{got=await within(LIMIT,async signal=>{const a=await fetch('questions.json?schedule='+encodeURIComponent(shownSch.name),{cache:'no-store',signal});if(!a.ok)throw Error('the dashboard answered '+a.status);return a.json()})}catch(x){got={failed:x instanceof TypeError?'the dashboard did not answer':x.message}}
 if(!here(mine))return;const list=$('qlist'),buttons=()=>[...list.querySelectorAll?.(`[data-q${verb}]`)??[]],at=verb?buttons().findIndex(x=>x.dataset['q'+verb]===file):-1,open=list.querySelector?.('details')?.open;
-list.innerHTML=qlist(veil({q:got,accounts:R.accounts}).q,open);if(!verb)return;
+list.innerHTML=qlist(veil({q:got,accounts:R.accounts}).q,open);dims();$('qread').textContent=got.failed?'':`Read at ${till(clock())}.`;if(!verb)return;
 const after=buttons(),next=after[Math.max(0,Math.min(at,after.length-1))];(next||$('dh')).focus?.({preventScroll:true})};
-// The reason stands at the field it names, or before the button, in the middle of the dialog: the heading and the button
-// that stay in place cover its edges.
-const unmoved=(said,field)=>{const why=$('swhy');why.textContent=said;if(field){const more=$(field)?.closest?.('details');if(more)more.open=true;$('f'+field)?.append?.(why);$(field)?.focus?.({preventScroll:true})}else $('qact')?.before?.(why);why.scrollIntoView?.({block:'center'})};
-const untold=(mine,said,field)=>{if(here(mine))unmoved(said,field);else{S.said=said;draw()}};
-// One rest or wake a press: until the list is read again, another does nothing.
-let moving=false;
-const qmove=async(verb,file)=>{if(moving)return;moving=true;const mine=turn,a=await postSchedule({do:verb,name:shownSch.name,file});
-if(a.why)untold(mine,missed(a));if(here(mine)){if(!a.why)load();await questions(verb,file)}moving=false};
+// Until the list is read again its buttons do nothing, and every other press works.
+const qmove=async(verb,file)=>{if(!free()||moving===turn)return;const mine=turn,name=shownSch.name,what=pressed.ariaLabel,k=`${verb} ${name} ${file}`,a=await once(k,()=>postSchedule({do:verb,name,file}));
+if(a.why)settled0(here(mine),{k,what,said:missed(a,TWICE)});if(a.unknown)load(true);if(!here(mine))return;if(!a.why)load();
+moving=mine;dims();$('qread').textContent='Reading the Questions… Rest and Wake wait for it.';await questions(verb,file);if(moving===mine){moving=undefined;dims()}};
 // The form of a new Question. What need not be filled in starts with a text that is right as it stands.
 const BRIEF=[['title','The question, in one line'],['goal','What to look at',4],['decides','What the answer decides',2],['evidence','What counts as evidence',3,'Official documentation or published measurements count; a forum post alone does not.'],['context','What the reader has to know',3,'This brief is complete: you have no access to any file of the asker beyond the public pages named here.'],['constraints','Limits, one a line',5,'Cite only pages you opened during this run, each with its address and a word-for-word quotation.\nAt most 15 quotations, those that carry the decision.\nAt most 700 words.\nFor a commit, cite its own page with its full hash, never an address that names a branch.']];
 // The answer of the server names a key of the Task or of the entry; the page says the words of the form.
@@ -793,29 +820,28 @@ const fields=L=>L.map(([k,word,rows,text=''])=>line('q'+k,word,rows?`<textarea i
 when=`${line('qin','When',`<select id="qin">${L.map(x=>`<option value="${e(x.name)}"${x.name===d.qin?' selected':''}>${e(x.name)}, ${e(cadence(x.at))}</option>`).join('')}<option value=""${d.qin===''?' selected':''}>A new Schedule</option></select>`)}<div id="qnew"${to?' hidden':''}>${line('qname','Name of the new Schedule: lowercase letters, digits and hyphens',`<input id="qname" autocomplete="off" autocapitalize="none"${d.qname?` value="${e(d.qname)}"`:''}>`)}${line('cad','How often',`<select id="cad">${CAD.map(([v,h])=>`<option value="${v}"${v===cad?' selected':''}>${h}</option>`).join('')}</select>`)}<p class="field" id="ftime"${cad==='daily'?'':' hidden'}><label for="time">At, in the time zone of the Host</label><input id="time" type="time" value="${e(d.time??'08:00')}"></p><p class="field" id="fexpr"${cad==='custom'?'':' hidden'}><label for="expr">Expression</label><input id="expr" autocomplete="off"${d.expr?` value="${e(d.expr)}"`:''}></p></div>`;
 // A new Schedule needs a name, so it is not among what is filled in.
 return `<h2>Ask a question</h2><p class="d">The text goes to outside websites, so put nothing private in it.</p><div id="qform">${line('qproject','Project',`<select id="qproject">${offered.map(x=>`<option${x===p?' selected':''}>${e(x)}</option>`).join('')}</select>`)}${fields(BRIEF.filter(x=>!x[3]))}${to?'':when}<details><summary>Already filled in</summary>${fields(BRIEF.filter(x=>x[3]))}${to?when:''}</details><p id="swhy" class="bad" role="alert"></p><p class="gap act" id="qact"><button data-qsend="1">Add the question</button></p></div>`};
-// One Question a press: a second press while the first is sent does nothing.
-let sending=false;
-const qsend=async()=>{if(sending)return;const p=$('qproject').value;choose(p);const v=i=>$(i).value,body={do:'ask',project:p},mine=turn,cad=v('qin')?undefined:v('cad');
+const qsend=async()=>{if(!free())return;const p=$('qproject').value;choose(p);const v=i=>$(i).value,body={do:'ask',project:p},mine=turn,cad=v('qin')?undefined:v('cad');
 if(v('qin'))body.schedule=v('qin');else{const k=v('cad');body.added={name:v('qname').trim(),at:k==='custom'?v('expr').trim():expression(k,undefined,v('time'))}}
 for(const[k]of BRIEF)body[k]=v('q'+k);
-sending=true;const typed=JSON.stringify(draft),before=refusal(),a=await postSchedule(body);sending=false;
-if(a.why){const{said,field}=a.unknown?{said:missed(a)}:worded(a.why,cad);untold(mine,said,field);return load()}
+// What is said of this press stands at its button, and not at a field that the last answer named.
+const w=$('swhy');if(w.closest?.('.field'))$('qact').before(w);const typed=JSON.stringify(draft),before=refusal(),k=`ask ${p} ${body.title}`,a=await once(k,()=>postSchedule(body));
+if(a.why){const{said,field}=a.unknown?{said:missed(a,TWICE)}:worded(a.why,cad);settled0(here(mine),{k,what:'Ask a question'+(body.title&&': '+body.title),said},field);return load(a.unknown)}
 if(JSON.stringify(draft)===typed)draft={};
 const when=`Schedule ${a.name} fires next ${a.at?'at '+till(a.at):till()}${a.before?`. ${n(a.before,'Question')} ${a.before===1?'stands':'stand'} before it in its turn.`:' and asks it then, unless its last Work still runs.'}${a.there?` Its directory already held ${n(a.there,'Question')}, which it asks too.`:''}`;
 S.said='';S.wrote={do:body.added?'restore':'change',name:a.name,refusal:before};
 if(here(mine))show(`<h2>Question added</h2><p class="wrap" role="status">${e(when)}</p>`);else S.said=`Saved. ${when}`;draw();twice=true;return load()};
 const openForm=(p,offered)=>{show(qform(p,offered));shownForm=offered};
 const CLOSE='<p class="end2"><button class="round" data-close="1" aria-label="Close">'+svg('close')+'</button></p>';
-const show=h=>{if(!$('dlg').open)opener=key(pressed)||key(document.activeElement);shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
+const show=h=>{if(!$('dlg').open){opener=key(pressed)||followed||key(document.activeElement)||'h1';followed=undefined}shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();if(sending)tell(STILL);dims();t.focus()};
 // The first filter, or on a phone, where the filters are folded away, their button.
 const first=()=>{const s=$('view').querySelector('.bar select');s?.focus({preventScroll:true});if(s?.offsetParent===null)$('view').querySelector('.bar .fold')?.focus({preventScroll:true})};
-const act={now:()=>{readLog(true);return load(true)},save,part:k=>{S.open['part '+k]=!S.open['part '+k];draw()},filters:()=>{S.filters=!S.filters;draw()},
+const act={unsay:i=>{kept=kept.filter(x=>x.id!==+i);air()},now:()=>{readLog(true);return load(true)},save,part:k=>{S.open['part '+k]=!S.open['part '+k];draw()},filters:()=>{S.filters=!S.filters;draw()},
 review:v=>{const n=+v;show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`);shownPull={number:n,state:{}};follow(turn,true)},
 bynum:()=>{const v=S.num.trim();if(/^[1-9]\d{0,8}$/.test(v))return act.review(v);S.numWhy=$('numwhy').textContent='Type a number of 1 to 9 digits.'},
 reread:()=>{shownPull.lost=shownPull.sent=undefined;ask({do:'read',number:shownPull.number},++turn)},
-merge:head=>{shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head,shown:shownPull.state.read?.shown},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();first()},more:k=>{const L=()=>[...$('view').querySelectorAll(`#col-${k} :is(.card,.an,.acc)`)],was=new Set(L().map(key));S.more[k]=true;draw();L().find(x=>!was.has(key(x)))?.focus()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.find=S.status=S.worker=S.when=S.project='';draw();first()},close:()=>$('dlg').close(),
+merge:head=>{if(shownPull.sends||unanswered(shownPull.number))return;shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head,shown:shownPull.state.read?.shown},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();first()},more:k=>{const L=()=>[...$('view').querySelectorAll(`#col-${k} :is(.card,.an,.acc)`)],was=new Set(L().map(key));S.more[k]=true;draw();L().find(x=>!was.has(key(x)))?.focus()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.find=S.status=S.worker=S.when=S.project='';draw();first()},close:()=>$('dlg').close(),
 wait:k=>{const a=D.asked.find(x=>askId(x)===k);if(a){show(askHtml(a));shownAsk=[k,a]}},others:()=>show(othersHtml()),acc:r=>{show(accHtml(r));shownAcc=r},
-sch:k=>{const s=plans().find(x=>x.name===k),x=s.entry;show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${x?e(cap1(cadence(x.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(told(s.reason)):''}</p>${[...s.troubles,...s.last==='failed'?['The last question failed']:[]].map(x=>`<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${x&&changes()?'<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>':''}${x?'<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div>':''}`);if(!x)return;shownSch={...x};if(changes())$('sact').innerHTML=choices();questions()},
+sch:k=>{const s=plans().find(x=>x.name===k),x=s.entry;show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${x?e(cap1(cadence(x.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(told(s.reason)):''}</p>${[...s.troubles,...s.last==='failed'?['The last question failed']:[]].map(x=>`<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${readAt()}${x&&changes()?'<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>':''}${x?'<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div><p id="qread" class="d gap"></p>':''}`);if(!x)return;shownSch={...x,title:s.title||s.name};if(changes())$('sact').innerHTML=choices();questions()},
 ask:()=>{const L=askable();openForm(L[0],L)},answer:id=>{const r=D.results.find(x=>x.id===id);show(`<h2>${e(bare(r.title||r.id))}</h2><p class="d">${e(answered(r))}</p><div id="whole" class="say whole gap"></div>`);whole(id)},reanswer:id=>{$('dh').focus();whole(id)},qsend,qrest:f=>qmove('rest',f),qwake:f=>qmove('wake',f),
 spause:()=>write({do:'pause',name:shownSch.name},turn),sdelete:()=>{$('sact').innerHTML='<p class="gap">Delete this Schedule? It is kept aside and can be put back from this page, and its Questions, its state and its Works stay.</p><p class="row gap"><button data-ssure="1">Delete</button><button data-skeep="1">Keep it</button></p>'},
 ssure:()=>write({do:'delete',name:shownSch.name},turn),skeep:()=>{$('sact').innerHTML=choices()},sback:id=>write({do:'restore',id}),
@@ -823,14 +849,14 @@ sedit:()=>{const x=shownSch,c=simple(x.at),k=picked(c),time=k==='daily'?two(c.da
 scheck:async()=>{const asked=++edits;if($('reports')?.validity?.badInput){$('next').innerHTML='<p class="bad">Reports is not a number.</p>';return}const x=shownSch,mine=turn,k=$('cad').value,time=$('time').value,n=x.workflow==='research'?$('reports').value:'';
 // A choice that was left as it was leaves the expression as it is written.
 const at=k==='custom'?$('expr').value.trim():k===x.was[0]&&(k!=='daily'||time===x.was[1])?x.at:expression(k,simple(x.at),time);x.meant={at,...x.workflow==='research'?{reports:n===''?null:+n}:{}};
-const a=await postSchedule({do:'check',at});if(!here(mine)||edits!==asked)return;$('next').innerHTML=a.times?`<p>The next times:</p><ul>${a.times.map(t=>`<li>${e(till(t))}</li>`).join('')}</ul><p class="gap"><button data-ssave="1">Save</button></p>`:`<p class="bad">${e(a.why)}</p>`;$('next').scrollIntoView?.({block:'nearest'})},
+$('next').innerHTML='<p class="d">Asking…</p>';const a=await postSchedule({do:'check',at});if(!here(mine)||edits!==asked)return;$('next').innerHTML=a.times?`<p>The next times:</p><ul>${a.times.map(t=>`<li>${e(till(t))}</li>`).join('')}</ul><p class="gap"><button data-ssave="1">Save</button></p>`:`<p class="bad">${e(a.why)}</p>`;dims();$('next').scrollIntoView?.({block:'nearest'})},
 ssave:()=>{const x=shownSch;write({do:'change',name:x.name,...x.meant,was:{at:x.at,reports:x.reports}},turn)},
 fail:v=>{T={fail:v,want:10,asked:0,full:new Map(),busy:false,failed:''};S.open[`work ${v}`]=true;paint(true);readWorks()}};
 // Opened from the home screen there are no bars of Safari, so a link out of the page opens outside it.
 const outside=a=>{if(a&&/^https?:\/\//i.test(a.getAttribute('href'))&&matchMedia('(display-mode: standalone)').matches){a.target='_blank';a.rel='noopener'}};
 // A link to a part of the page System, from that page or another one, opens it.
 const jump=(v,to)=>{v.preventDefault();want=to.dataset.to;S.open['part '+want]=true;if(view0()==='system')draw();else location.hash='system'};
-addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);outside(v.target.closest('a'));const t=v.target.closest('button');if(!t)return;const no=unsay();for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;if(no)draw();return}});
+addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;if(!waits0(t)&&$('swhy'))$('swhy').textContent='';for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;dims();return}});
 addEventListener('keydown',v=>{if(v.key==='Enter'&&v.target.id==='label'&&!v.isComposing)return save(v.target.dataset.ref);if(v.key==='Enter'&&v.target.id==='num'&&!v.isComposing){v.preventDefault?.();return act.bynum()}});
 addEventListener('toggle',v=>{const g=v.target.dataset?.note;if(g)S.open[g]=v.target.open},true);
 settle();let last=location.hash;

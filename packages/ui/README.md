@@ -307,9 +307,8 @@ With `--allow`, `--names` and either `--socket` or, on Linux, a port (as the row
 has the field "Label" with Save, and an empty one removes the label. Otherwise
 the page has no field and every write is refused.
 
-Saves are sent one at a time, in the order they were asked for, and each that fails is
-said in the dialog while it is open. What is typed while a save is under way stays in the
-field.
+One save is sent at a time, [as every press is](#a-press-until-its-answer). One that is refused is
+said as "Not saved" with the reason. What is typed while a save is under way stays in the field.
 
 A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
 
@@ -332,6 +331,27 @@ says so, and the file stays as it is. Every other field stays, though the
 file is laid out anew, indented by two spaces. A file that is not there is made. Where the
 path is a link, the file it names is replaced and the link stays. A save that is stopped
 halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
+
+### A press until its answer
+
+This holds for a label, a Schedule and a Question. From the press until its answer the dialog, or Research for a press on a row there, says
+"Sending…". The buttons that send are dim meanwhile: a press on one sends nothing, and the page says that the press before is still being
+sent. A press without an answer ends after 30 seconds, and the buttons work again.
+
+Without an answer (none came in that time, a status of 500 or more, or one that cannot be read) the page says that it is
+not known whether the press was done, never "Not done" or "Not saved", and reads System again. It sends nothing again by itself. A
+refusal is said as "Not done" with its reason. The dialog of a pull request says "Sending…" in place of its buttons, with the same time
+limit, and then [asks for the state](#what-the-dialog-does). A refusal is said there at once, and the buttons are back only when the state was read.
+
+**Where the outcome is told, and until when.** A refusal, or that the outcome is not known, stands in the dialog of the press while that is open.
+When that dialog was closed before the answer, also when it was opened again or another one is open, and for a press on a row, the outcome
+stands in a line at the end of the window, on every page and above the bar of a phone, however far the page is scrolled. It begins with what
+was pressed: "Pause", "Change" or "Delete" with the title of the Schedule, "Rest" or "Wake" with that of the Question, "Take up again" or
+"Put back" with the name of the Schedule, "Ask a question: " with the title typed, "Label of Codex 1". Several stand one under another, the newest first; they take at most a third of the window and scroll in it.
+
+An outcome stays there until its button, "Put away" to a screen reader, is pressed, or the same press on the same thing goes
+through; nothing else takes it away. The page keeps it, so loading the page again ends it. A dialog covers the line until it is closed. One that is
+open when the answer comes, and has a place for the outcome of a press, says that it is told on the page.
 
 ## Change the Schedules on the page
 
@@ -404,9 +424,8 @@ line goes once a read shows it: the Schedule is gone from what the Host lists, o
 or the Host says a new reason for refusing the settings. Nothing the Host says shows a changed `at`
 or `reports`, so for a change a second read of System after it, with no such reason, ends the line.
 A view that is given while System is still being read says nothing of the write. When the Host
-refused the settings, Research shows the Host's reason. "Not done" and its reason, or that it is not
-known whether it was done, go with the next
-press of a button. On a touch screen or a narrow window the buttons and fields of the dialog are at
+refused the settings, Research shows the Host's reason. A press that was not done, or of which that is not known, is
+[told until it is put away](#a-press-until-its-answer) where its dialog was closed. On a touch screen or a narrow window the buttons and fields of the dialog are at
 least 44 px high.
 
 ## Ask and rest Questions on the page
@@ -446,10 +465,9 @@ file over 1 MiB, a link out of `schedules/`, or a directory there that it may no
 `schedules/` itself cannot be listed, the press is refused with its name. Where two Questions have one title already,
 a new title in the file of one of them helps.
 
-A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
+A refused press says why, in the middle of the dialog, or [in the line at the end of the window](#a-press-until-its-answer) when the dialog was closed; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed stays in the page, also when another Project is chosen and after the button "Close" or Escape, until its Question is added or the page
-is loaded again. Without an answer (none came, a status of 500 or more, or one that cannot be read) the page says
-that it is not known whether the press was done.
+is loaded again. [Without an answer](#a-press-until-its-answer) the page adds that pressing again, with nothing changed, adds nothing twice.
 
 The Question is a new file, with mode 0600 or that of a neighbour, written under a name that does not end in `.yml`
 and then given its own, so that a Firing reads it whole or not at all. The name is the title in lower-case letters,
@@ -474,8 +492,9 @@ with why, and the resting ones folded away; at most 200 of each, with the number
 `retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
 not count. Otherwise pause the Schedule. A Question whose title another one of the Project has neither rests nor wakes, and is
-refused in the same words as a new one; its own file is no other. A file that is a link is moved by hand. One rest or wake is sent at a time,
-the resting ones stay folded or unfolded, and the focus stays in the dialog.
+refused in the same words as a new one; its own file is no other. A file that is a link is moved by hand. After a rest or wake the list is
+read again, for at most 30 seconds. Until then "Rest" and "Wake" are dim and do nothing, which the dialog says below the list; what came of the press stays, and every
+other button works. The resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
 `<Host home>/projects/<project>/schedules/` but the entry of a new Schedule. A directory on the way there that is a link is refused; the directory of one Schedule, or a
@@ -748,7 +767,10 @@ shows that part, and the address bar is not part of the page.
 - The round arrow at the top right, "Read again" to a screen reader, asks for a new view. The time of the view stands
   there only while System is read; a line above the page says when the view is old or the last read failed.
 - What opened a dialog has the focus again when it closes, also when a new view was drawn meanwhile; where it is gone,
-  the heading of the page has it.
+  the heading of the page has it, as it has for a task opened by its address. "Close" keeps the focus when the dialog is written again.
+- The dialogs of an Account, a Schedule and a task end with, or have above the buttons, "Read at" and the time of the view they show; that of a
+  task follows the view and adds when its Works were read, and that of a Schedule says apart when its Questions were.
+- To a screen reader "Rest" and "Wake" name their Question, and "Take up again" and "Put back" their Schedule.
 - The dialog of an Account is its one full account: the name that [Home](#home) gives it, with the whole ref and the email
   below, the field of the label where the page can write, its state, in the warning colour when it is neither
   `headroom` nor `blind`, "Usage limits", "Limit resets" and the Works that run on it. A press on its row in the
@@ -806,8 +828,11 @@ shows that part, and the address bar is not part of the page.
 - An item begins with `-`, `*` or a number of at most three digits with `.` or `)`. In the first
   sentence of a note, a dot after a number or an abbreviation such as "e.g." ends no sentence
   where the paragraph goes on, nor does "no." before a number.
-- Items with a date stand first, the newest first over all Projects, then the others. What
-  stands before the first item of a list is not shown, save such a question, nor are backticks,
+- Items with a date stand first, the newest first over all Projects, then the others.
+- What else stands before the first item of a list is an item of its own where it holds a question, also above "- Nothing.",
+  which alone asks nothing. The question is its heading, and where other sentences stand before it, also after a date, the whole text is under "Why". Other text there is not shown: Home then does not say that all is quiet, and System says under
+  "Not read" which Project's notes hold more than is shown.
+- Not shown either are backticks,
   the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a
   `/`, as in a path pattern, stays.
 - A task on the board is one row that opens [its dialog](#the-dialog-of-a-task): its title on at most two lines, or three in a column of a computer, and,
@@ -977,7 +1002,7 @@ press away from its explanation. The rows stand on the page itself, without a bo
 six Accounts it is at most 850 points high at 402 x 714 and has at most 110 words, which `tests/page.test.ts` holds.
 
 **What waits.** The heading counts it: "3 things for you". It is "3+ things for you" where more may wait: notes of
-Projects that were left out or not read, a note that was cut, sign-ins that `status` left out, a read that failed, or a
+Projects that were left out or not read, notes with [text before their list](#what-it-shows) that is not shown, a note that was cut, sign-ins that `status` left out, a read that failed, or a
 view over 10 minutes old. Without a row it is "All quiet", and where more may wait "Not known what waits". The line under it is [how System is](#what-it-shows).
 
 Each thing is one row with an icon, at most two lines high, and a press opens it. A question whose pull request was approved
@@ -1255,8 +1280,9 @@ is the tag, `reading`, `error` and `approve`.
 While the answer says `reading`, the page shows the view with its time and "Reading…", and
 asks again 3 seconds after each answer, or 15 seconds after a request that failed, which it
 says. The server begins no read within 15 seconds of the last: after a press on "Read again" the page then asks again in
-the same way, and "Reading…" stands until the new view is there. A window that is not visible asks when it is seen again. The page says that its view is
-old once nothing is being read. An answer that says nothing new draws nothing. A new view is drawn over the old one:
+the same way, and "Reading…" stands until the new view is there. A window that is not visible asks when it is seen again. While the page reads, by itself or after a press, the time of the view stands beside "Reading…". A view over 10 minutes old is said to be so
+old, also while a request has no answer, and what it says of System is then not said to be so now. A request for the view ends after 90 seconds, since a server
+without a view answers only after a whole read; the page then says that the dashboard did not answer. An answer that says nothing new draws nothing. A new view is drawn over the old one:
 the open dialog, the filters and what was typed stay, but a list of a filter that is
 open at that moment may close.
 

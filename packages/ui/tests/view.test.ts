@@ -428,14 +428,24 @@ test('a line that goes on with an unfinished sentence is no detail, and a recomm
 
 test('a question in prose before numbered options is the question, with the options as its detail', () => {
   const changedAt = '2026-01-15T08:00:00.000Z'
+  // What else stands before a list is asked where it holds a question, and else its Project is told to hold more.
+  const more = (text: string) => made({}, (answer) => { answer.operator.asked.items = [{ project: 'shop', text, omitted: 0 }] }).askedMore
+  assert.deepEqual(['- Nothing.', 'Nothing.\n- Say when.', 'Which?\n1. This.', 'May it go?\n- Nothing.', 'Say when.', 'Two things.\n- Say when.', 'Two things.\n\nWhich?\n1. This.', 'Two things.\n## Which?\n1. This.', 'See https://example.com/?a=1\n- Say when.'].map(more), [[], [], [], [], [], ['shop'], ['shop'], ['shop'], ['shop']])
+  assert.deepEqual(askedOf('The export is old. (May it go?)\n\nWhich?\n1. This.', '**May it\ngo?**\n- Nothing.', 'It is old. May it go?\n## Which?\n1. This.').map(({ question, note, rest }: any) => [question ?? note, rest]), [['(May it go?)', 'The export is old. (May it go?)'], ['Which?', undefined], ['May it go?', undefined], ['May it go?', 'It is old. May it go?'], ['Which?', undefined]])
+  assert.deepEqual(askedOf('2026-01-14 07:30 UTC: It is old. May it go? Say when.\n- Nothing.', 'See https://example.com/?a=1 first. May\nit go?\n- Nothing.', 'May it go? It is old.\n- Nothing.').map(({ at, question, note, rest }: any) => [at, question ?? note, rest]), [
+    ['2026-01-14T07:30:00.000Z', 'May it go?', 'It is old. May it go? Say when.'], [undefined, 'May it go?', 'See https://example.com/?a=1 first. May\nit go?'], [undefined, 'May it go?', 'It is old.'],
+  ])
+  assert.deepEqual(askedOf('2026-01-14 07:30 UTC: It is old. May it go? Recommend: yes.\n- Nothing.', '2026-01-14 07:30 UTC: May it go? Or not?\n- Nothing.').map(({ at, question, recommend, rest }: any) => [at, question, recommend, rest]), [
+    ['2026-01-14T07:30:00.000Z', 'May it go?', 'yes.', 'It is old. May it go? Recommend: yes.'], ['2026-01-14T07:30:00.000Z', 'May it go? Or not?', undefined, undefined],
+  ])
   assert.deepEqual(askedOf('Two things.\n\n**Which of\nthese?**\n1. Delete it.\n2) Keep it,\n   for now.\n- Say when.'), [
     { project: 'p0', question: 'Which of these?', options: '1. Delete it.\n2) Keep it,\n   for now.', changedAt },
     { project: 'p0', note: 'Say when.', changedAt },
   ])
   assert.deepEqual(askedOf('2026-01-14 07:30 UTC: Which?\n\n1. Delete it.'), [{ project: 'p0', at: '2026-01-14T07:30:00.000Z', question: 'Which?', options: '1. Delete it.' }])
-  // Numbered items that are dated questions are each asked, and so are items with - and what follows prose that asks nothing.
+  // Numbered items that are dated questions are each asked beside the question before them, and so are items with - and what follows prose that asks nothing.
   assert.deepEqual(askedOf('Can you answer?\n1. 2026-01-14 07:30 UTC: Keep it?', 'Can you answer?\n- Delete it.', 'Two:\n1. Delete it.').map(({ question, note, options }: any) => [question ?? note, options]), [
-    ['Keep it?', undefined], ['Delete it.', undefined], ['Delete it.', undefined],
+    ['Keep it?', undefined], ['Can you answer?', undefined], ['Can you answer?', undefined], ['Delete it.', undefined], ['Delete it.', undefined],
   ])
   assert.deepEqual(askedOf(['Which?\n1. Delete it.\n2. Keep i', 9]), [{ project: 'p0', question: 'Which?', options: '1. Delete it.\n2. Keep i…', changedAt, cut: true }])
   // A cut further on is not said at the question.

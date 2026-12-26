@@ -255,6 +255,7 @@ export function view(answers: Answers) {
   const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
   const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
   const { asked } = status.operator
+  const askedOf = asked.items.map(askedIn)
   const { submitted, schedules: scheduled } = status.ended
   const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
@@ -286,11 +287,13 @@ export function view(answers: Answers) {
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
     // Those with a date newest first; after them the items that tell none, in the order of `status`.
-    asked: asked.items.flatMap(askedIn).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
+    asked: askedOf.flatMap(({ rows }) => rows).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
     askedLeft: asked.omitted,
     /** Why the Projects that have notes are not known. */
     askedUnknown: asked.unknown,
     askedUnread: unreadNotes.map(({ project }) => project),
+    /** The Projects whose notes hold text before the list that is not shown. */
+    askedMore: asked.items.flatMap(({ project }, n) => (askedOf[n]!.more ? [project] : [])),
     signedOut: status.operator.signedOut.items,
     signedOutLeft: status.operator.signedOut.omitted,
     running,
@@ -610,11 +613,11 @@ export interface Asked {
 }
 
 /**
- * The items of the list of an asked text, each with the lines that belong to it; what stands before the first is left
- * out, save a question before numbered options. A text without a list is one item.
+ * The items of the list of an asked text, each with the lines that belong to it. What stands before the first is one more
+ * where it holds a question, and else is left out, which `more` tells. A text without a list is one item.
  */
-function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): Asked[] {
-  if (text === undefined) return []
+function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): { rows: Asked[]; more?: boolean } {
+  if (text === undefined) return { rows: [] }
   // A number of over three digits, such as a year at the start of a wrapped line, begins no item.
   const [before, ...parts] = text.split(/^([-*]|\d{1,3}[.)])(?:[ \t]+|$)/m)
   const listed = parts.filter((_, n) => n % 2)
@@ -622,7 +625,10 @@ function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operat
   // A cut just after a marker leaves an item with nothing in it.
   const bare = omitted && listed.length > 0 && !unmarked(listed.at(-1)!).trim()
   const asked = optionsAsked(project, before!, parts, omitted, changedAt)
-  const rows: Asked[] = asked ? [asked.row] : []
+  // The question before numbered options is the last paragraph.
+  const prose = listed.length ? unmarked(before!).trim().split(PARAGRAPH).slice(0, asked && -1).join('\n\n').trim() : ''
+  const asks = ASKS.test(prose)
+  const rows: Asked[] = [...(asks ? [{ project, ...proseOf(prose, changedAt) }] : []), ...(asked ? [asked.row] : [])]
   for (const [n, raw] of items.entries()) {
     const last = n === items.length - 1
     if (n < (asked?.count ?? 0) || (bare && last)) continue
@@ -635,12 +641,24 @@ function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operat
     if (rows.length) rows.at(-1)!.cut = true
     else rows.push({ project, ...formOf('', true, changedAt), cut: true })
   }
-  return rows
+  return { rows, more: !asks && !NOTHING.test(prose) }
+}
+
+const PARAGRAPH = /\n[ \t]*\n/
+/** A question mark that ends a sentence, and not one in an address. */
+const ASKS = /\?["')\]]*(?:\s|$)/
+
+/** Prose that holds a question: where it does not begin with one, the question with the whole prose as its detail. */
+function proseOf(prose: string, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
+  const { note, ...form } = formOf(prose, undefined, changedAt)
+  const { text } = timed(prose)
+  const sentences = text.split(PARAGRAPH).flatMap((part) => oneLine(part).split(new RegExp(String.raw`(?<=${STOP})\s+`, 'u')))
+  return ASKS.test(sentences[0]!) ? { ...form, note } : { ...form, question: sentences.find((one) => ASKS.test(one)), rest: text }
 }
 
 /** A question in the prose directly before a list, with the numbered entries after it as its options. */
 function optionsAsked(project: string, before: string, parts: string[], omitted: number | undefined, changedAt: string | undefined): { count: number; row: Asked } | undefined {
-  const { text, ...when } = timed(unmarked(before).trim().split(/\n[ \t]*\n/).at(-1)!.trim())
+  const { text, ...when } = timed(unmarked(before).trim().split(PARAGRAPH).at(-1)!.trim())
   if (!text.endsWith('?')) return
   const options: string[] = []
   let count = 0
