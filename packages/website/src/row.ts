@@ -66,6 +66,10 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
   email?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<string | undefined>
 }
 
+/** The lines of a log before the raw stream. */
+export const logHead = ({ reports }: Pick<RowSpec<{}>, 'reports'>, mode: string, { model, conversation }: Kept) =>
+  `requested mode: ${mode}\nreported ${reports}: ${model || 'unknown'}\nconversation: ${conversation}\n`
+
 /** What `fetch` refuses in the value of a header, with an error that may show the character. */
 const NOT_IN_A_HEADER = /[^\t\x20-\x7e\x80-\xff]/
 interface Account { ref: string; email?: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; machine?: SshMachine; [field: string]: unknown }
@@ -164,7 +168,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             return { model: redact(kept.model || mode),
               usage: { durationMs: Math.round(performance.now() - started) },
               ...(kept.conversation ? { summary: redact(`${spec.provider} conversation ${kept.conversation}`) } : {}),
-              log: redact(`requested mode: ${mode}\nreported ${spec.reports}: ${kept.model || 'unknown'}\nconversation: ${kept.conversation}\n${kept.raw}`),
+              log: redact(`${logHead(spec, mode, kept)}${kept.raw}`),
               prompt: text }
           }
         },

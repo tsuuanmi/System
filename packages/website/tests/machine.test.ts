@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -50,7 +50,7 @@ const alive = (pid: number) => {
 
 let machines = 0
 /** The website of `row`, whose turn goes as `turn` says, and its Account in the Host and on another machine. */
-async function visit(t: TestContext, row: string, turn: (res: ServerResponse) => unknown = websites[row]!.succeeds, first = websites[row]!.before) {
+async function visit(t: TestContext, row: string, turn: (res: ServerResponse) => unknown = websites[row]!.succeeds, first = websites[row]!.before, credential = websites[row]!.credential) {
   const site = websites[row]!
   const asked: { path: string; from: string; ended: boolean; headers: IncomingHttpHeaders; body: string }[] = []
   const server = createServer((req: IncomingMessage, res) => {
@@ -73,7 +73,7 @@ async function visit(t: TestContext, row: string, turn: (res: ServerResponse) =>
   plan()
   const machine = { name: 'studio', ssh: `checks@${host}`, checkout, node: process.execPath }
   const make = (more: object, config: object = {}) => site.workers({ ...config, accounts: [{ ...site.account, ...more }] }, {
-    credentials: { async resolve() { return { value: site.credential } } },
+    credentials: { async resolve() { return { value: credential } } },
     fetch: (input, init) => {
       const { pathname, search } = new URL(String(input))
       const headers = new Headers(init?.headers)
@@ -308,11 +308,69 @@ test('the login and what the turn learned stay out of every command line, enviro
   }
 })
 
+/** What the Host stores of a log over 256 KiB (packages/work/README.md): its first 64 KiB, a line with the count left out, and its end. */
+const [LOG_BYTES, LOG_HEAD_BYTES] = [256 * 1024, 64 * 1024]
+
+test('a turn on another machine whose stream is longer than the limit on an answer ends as its stream does, and brings the part of its log that the Host stores', BOUND, async t => {
+  const text = `Begin. ${'A long answer. '.repeat(16_000)}End.`
+  const frame = (at: number, phase: string) => JSON.stringify({ at, data: { generate: { phase, turn: { currentTurnIdentifiers: { conversationId: 'c_long' }, response: {
+    selectedResponseId: 'chosen', modelResponses: [{ responseId: 'chosen', resolvedModeCategory: 'MODE_LONG', markdownResponse: text }],
+  } } } } })
+  const frames = Math.ceil(ANSWER_BYTES / text.length)
+  const streamed = (last: string) => `)]}'\n[${Array.from({ length: frames }, (_, at) => frame(at, at === frames - 1 ? last : 'RUNNING')).join(',')}]`
+  let stream = streamed('RUNNING')
+  assert.ok(stream.length > ANSWER_BYTES)
+  const site = await visit(t, 'gemini-website', res => res.writeHead(200, { 'Content-Type': 'application/json' }).end(stream))
+  const broken = await site.there().run(request())
+  assert.deepEqual([broken.status, broken.reason, broken.log?.length], ['failed', 'the answer stream ended without a completed turn; the request was not repeated', LOG_BYTES])
+  stream = streamed('COMPLETED')
+  const there = await site.there().run(request())
+  assert.equal(there.status, 'succeeded', there.reason)
+  assert.ok(there.text === text, 'the whole text')
+  assert.deepEqual([there.model, there.summary], ['MODE_LONG', 'Gemini conversation c_long'])
+  // All that came back of the stream is in the log. It is ASCII, so a character is a byte.
+  const log = there.log!
+  assert.equal(log.length, LOG_BYTES)
+  const whole = `requested mode: auto\nreported mode: MODE_LONG\nconversation: c_long\n${stream}`
+  const [marker, omitted] = /\n\[(\d+) bytes of the log left out\]\n/.exec(log)!
+  const end = log.slice(LOG_HEAD_BYTES + marker.length)
+  assert.ok(log.startsWith(whole.slice(0, LOG_HEAD_BYTES) + marker), 'the start of the log')
+  assert.ok(whole.endsWith(end), 'the end of the log')
+  assert.equal(Number(omitted), whole.length - LOG_HEAD_BYTES - end.length)
+})
+
+test('no part of a login value, of a token of the stream or of one the turn learned is left where the log of a turn on another machine is cut', BOUND, async t => {
+  // Each is far longer than the lines before the stream and the marker together, so a cut meant for its middle goes through it.
+  const secret = (name: string) => Array.from({ length: 32 }, (_, at) => createHash('sha256').update(`${name} ${at}`).digest('hex')).join('')
+  const [login, token, learned] = ['login', 'token', 'learned'].map(secret) as [string, string, string]
+  const event = (value: object) => `data: ${JSON.stringify(value)}\n\n`
+  const { before: first } = websites['chatgpt-website']!
+  const answer = event({ message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['A proposal.'] }, status: 'finished_successfully' }, conversation_id: 'c_standin' })
+  let stream = ''
+  const site = await visit(t, 'chatgpt-website', res => res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(`${stream}${answer}data: [DONE]\n\n`),
+    (path, res) => path === '/api/auth/session' ? json(res, { accessToken: learned }) : first(path, res), `__Secure-next-auth.session-token=${login}`)
+  const field = { [login]: 'echo', [token]: 'resume_token', [learned]: 'echo' }
+  for (const [atStart, atEnd] of [[login, token], [token, learned], [learned, login]] as const) {
+    const half = login.length / 2
+    const start = event({ type: 'pad', pad: 'x'.repeat(LOG_HEAD_BYTES - half - 100) }) + event({ type: 'echo', [field[atStart]!]: atStart })
+    const end = event({ type: 'echo', [field[atEnd]!]: atEnd }) + event({ type: 'pad', pad: 'y'.repeat(LOG_BYTES - LOG_HEAD_BYTES - half - 400) })
+    stream = start + event({ type: 'pad', pad: 'z'.repeat(LOG_BYTES) }) + end
+    const { status, reason, log } = await site.there().run(request())
+    assert.equal(status, 'succeeded', reason)
+    assert.match(log!, /\n\[\d+ bytes of the log left out\]\n/)
+    assert.ok(Buffer.byteLength(log!) <= LOG_BYTES, 'the Host stores the log as it is')
+    for (const [name, value] of Object.entries({ login, token, learned })) {
+      const left = Array.from({ length: value.length - 19 }, (_, at) => value.slice(at, at + 20)).filter(part => log!.includes(part))
+      assert.equal(left.length, 0, `parts of ${name} are in the log`)
+    }
+  }
+})
+
 test('an answer as long as the limit is taken, with the longest text the Host takes, and a longer one fails saying so', BOUND, async t => {
   const text = 'é"'.repeat(256 * 1024 / 3)
   const site = await visit(t, 'chatgpt-website', res => websites['chatgpt-website']!.succeeds(res, text))
-  // The stand-in pads by characters: the two bytes of each `é` of the text and the log are taken off.
-  const { log } = await site.here().run(request())
+  // The stand-in pads by characters: the two bytes of each `é` of the text and the log that come back are taken off.
+  const { log } = await site.there().run(request())
   const wide = [text, log!].join('').split('é').length - 1
   for (const [over, status] of [[0, 'succeeded'], [1, 'failed']] as const) {
     site.plan({ turn: { pad: ANSWER_BYTES - wide + over } })

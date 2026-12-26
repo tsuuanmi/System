@@ -26,7 +26,7 @@ each cookie value of 20 characters or more, so the Host can withhold them from
 anything it publishes; an unreadable credential gives none, and the call never
 throws).
 This is layer 2: it imports `work` for that port, and for text-step content
-[`work/step-text`](../work/src/step-text.ts), and its `ssh` and `processes`. The Host loads the rows through its
+[`work/step-text`](../work/src/step-text.ts), and its `ssh`, `processes` and `log`. The Host loads the rows through its
 Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
@@ -371,8 +371,11 @@ same limit ends a turn whose network was cut without a word, which the program t
 exits at most 15 seconds after that limit, also when its answer cannot be written because nobody reads it. It exits 30
 seconds after its start when by then it has read no whole request of a turn or an email question, as when its stdin is
 never closed.
-An answer over 64 MiB, the text and the whole received stream together, fails the Attempt as `overloaded` with a reason that says it was too
-long. The Host stores no text over 256 KiB, wherever the turn ran.
+Of the raw stream comes back only what the Host [stores of a log](../work/README.md#repairs-and-publication-safety): with the lines before it, a log over
+256 KiB is its first 64 KiB, a line that counts what was left out, and its end. The program redacts the login, what the
+provider learned and the tokens of the stream before it cuts, since a cut through one would leave a part that the Host cannot find; the Host redacts what arrives again.
+The text, the model and the conversation come back whole. An answer over 64 MiB, as a program that misbehaves or one that sends its
+whole stream can give, fails the Attempt as `overloaded` with a reason that says it was too long. The Host stores no text over 256 KiB, wherever the turn ran.
 
 An Account with a `machine` can have more turns under way than `maxConcurrentAttempts`, because an Attempt can end while its
 turn there goes on: `failed` when the connection is lost, `cancelled` on a cancel or a stop of the Host, and `lost` when the

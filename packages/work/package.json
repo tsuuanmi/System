@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./elsewhere": "./src/elsewhere.ts",
+    "./log": "./src/log.ts",
     "./processes": "./src/processes.ts",
     "./report": "./src/report.ts",
     "./ssh": "./src/ssh.ts",

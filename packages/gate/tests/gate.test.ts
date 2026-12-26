@@ -356,7 +356,7 @@ describe('what the change itself asks', () => {
       ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],
       ['AGENTS.md', ['Documents']],
       ['packages/mcp/skills/system/SKILL.md', ['Submit once, then follow the ID']],
-      ['packages/work/src/index.ts', ['boundedLog', 'running', 'bind', 'titleOf']],
+      ['packages/work/src/index.ts', ['bounded', 'running', 'bind', 'titleOf']],
       ['packages/work/src/record.ts', ['textName', 'oneProvider']],
       ['packages/verification/src/citations.ts', ['checkCitations']],
       ['packages/ui/src/server.ts', ['policyOf']],

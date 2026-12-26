@@ -13,7 +13,7 @@ import { WebsiteError, noAnswer } from './errors.ts'
 import type { Kept, Turn } from './row.ts'
 
 const PROTOCOL = 1
-/** The longest answer taken: the text, and the whole stream it was read from, which can repeat it many times. */
+/** The longest answer taken. The program sends of the stream only what a stored log keeps, so this stops a program that misbehaves, or an older one that sends a whole stream longer than this. */
 export const ANSWER_BYTES = 64 * 1024 * 1024
 /** How long the call before a turn may take. */
 const HELLO_MS = 30_000
