@@ -102,27 +102,28 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
   candidate. When a repair makes a new commit inside the window, what the run still counts for is
   decided [as the requirement says](../requirements/stability.md#two-levels).
 - **Accepted:** when the case holds, with every limit measured and met
-  ([what a pass is](../requirements/pass.md#engineering)): the operator's decision. The limits are those
-  the case has at the commit of the candidate, where the Work reads them; they are in `dev` already, and
-  none is loosened for this run.
+  ([what a pass is](../requirements/pass.md#engineering)). The limits are those the case has at the
+  commit of the candidate, where the Work reads them; they are in `dev` already, and none is loosened
+  for this run.
 - **What the requirement adds:** an Engineering result is measured
   [on the pinned version](../requirements/stability.md). So the candidate is pinned, and the installed
-  Host serves it, before 2026-12-31T17:00Z, also when the 48 hours start later, and it serves that commit
-  over the whole window, a repair as above excepted. No program compares the two, so whoever judges
-  task 5 does.
+  Host serves it, before 2026-12-31T17:00Z, also when the 48 hours start later. A run does not count for
+  task 5 when the commit that the installed Host served in the window is another than the commit of the
+  candidate, a repair as above excepted; no program compares these two, so whoever judges task 5 does.
 
 **The result comes after the first 48 hours, inside the 7 days. A claim about the first 48 hours alone
 does not include it:** when it is made, task 5 has no result, and counts among the 10 as not accepted
 yet.
 
 The case ran whole on the installed Host three times before. None of these runs is a result of the
-candidate, and the claim does not rest on them. Their figures are the operator's statement of
-2026-12-26, not read from the Works: this record does not name those Works, so a reader cannot check
-the figures from here.
+candidate, and the claim does not rest on them. The figures of each stand in the result of its Work.
 
-- On 2026-12-23 three of the seven limits were broken.
-- On 2026-12-24 all seven were met, over 14.5 hours with 439 Questions.
-- On 2026-12-26, at commit `bbd9a50d`, which release 28 serves, all seven were met over six hours with
+- `w-9f681ac7ac981143`, 2026-12-22T14:00Z to 2026-12-23T13:30Z, over three releases: three limits broken
+  (`unanswered` 5.6 percent, `first-failure` 6.1 percent, `growth` 1.42 GB a day, when its limit was 1),
+  three met, and `unreported` not measured, because no record of due times existed when the window began.
+- `w-a5ac63ce6b84c665`, 2026-12-23T13:20Z to 2026-12-24T03:50Z, at commit `63ba2b6`: all seven met, with
+  439 Questions.
+- `w-8414a9c0eb1d2f45`, 2026-12-25T18:00Z to 2026-12-26T00:00Z, at commit `bbd9a50d`: all seven met, with
   2 Questions, which is too few to judge.
 
 ## Recovery cases
@@ -157,22 +158,20 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
 - **The Check leaves tests out**, the run of the real `claude` among them
   ([which](../architecture/component-boundaries.md#full-set-of-checks)).
 - **The sample is small.** Ten tasks of one operator on one machine show nothing about a rate of failure.
-- **The Engineering run has few Questions.** At the pace the operator gives for late December, about 50
-  a week, its six days have about 43. The pace is not steady: the run of 2026-12-24 alone had 439, and
-  why is not known here. What breaks a limit depends on how many Questions ended, at any pace. Among
-  fewer than 50 that ended, one without a result breaks the limit of 2 percent (`unanswered`), and among
-  fewer than 100, two do. Among fewer than 60, three failed first Works break that of 5 percent
-  (`first-failure`). So one or two bad Questions can cost task 5 its acceptance, and limits that are met
-  say little about a rate. The result is read with the number of Questions that ended, which the source
-  of each percentage gives.
+- **The Engineering run has few Questions.** The report of `w-8414a9c0eb1d2f45` counts from its pace 48
+  in six days and 56 in seven, as arithmetic and no forecast. The pace was higher in
+  `w-a5ac63ce6b84c665`, because eleven more Schedules of research ran then. What breaks a limit depends
+  on how many Questions ended, at any pace. Among fewer than 50 that ended, one without a result breaks
+  the limit of 2 percent (`unanswered`), and among fewer than 100, two do. Among fewer than 60, three
+  failed first Works break that of 5 percent (`first-failure`). So one or two bad Questions can cost
+  task 5 its acceptance, and limits that are met say little about a rate. The result is read with the
+  number of Questions that ended, which the source of each percentage gives.
 - **The Engineering run does not measure the recovery of the installed Host.** The case kills scratch
-  Hosts and starts them again at once: 1.4 seconds in the run of 2026-12-26, by the operator's statement.
-  `node packages/schedule/bin/faults.ts`, run alone for this record on the same day with the code of
-  commit `6760f590`, gave 0.4 seconds as the longest of three kills. After a crash or a kill, systemd
-  waits 60 seconds before it starts the installed Host again (`RestartSec` in
-  `packages/host/src/unit.ts`), and the boot comes on top. So the real recovery takes longer than the
-  60 seconds that the limit `recovery` allows. A met limit does not show otherwise: it holds for a
-  scratch Host started at once, and the result may not be cited for the installed one.
+  Hosts and starts them again at once: 1.407 seconds in `w-8414a9c0eb1d2f45`, the longest of three
+  kills. After a crash or a kill, systemd waits 60 seconds before it starts the installed Host again
+  (`RestartSec` in `packages/host/src/unit.ts`), and the boot comes on top. So the real recovery takes
+  longer than the 60 seconds that the limit `recovery` allows. A met limit does not show otherwise: it
+  holds for a scratch Host started at once, and the result may not be cited for the installed one.
 - **Models and websites change on their side.** A website cannot be pinned, and its result holds for the
   day it was tested.
 
