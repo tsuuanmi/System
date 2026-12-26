@@ -154,8 +154,9 @@ test('the skill system says on submitting which tier a Work names, and that leav
     'For a `development` Work name `frontier`, also in doubt',
     '`standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests',
     'For a `repairs` Work name the tier of the Work that wrote the change',
-    '`standard` if that one named none',
+    'none if that one named none',
     'Name none for another Workflow',
+    'If a `tier` is refused and `system worker list` shows no `develop.implement` Worker with any tier, name none; otherwise ask the operator',
   ]) assert.ok(section.includes(rule), rule)
 })
 

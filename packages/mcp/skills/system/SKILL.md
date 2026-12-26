@@ -81,8 +81,9 @@ and stop; a Host that was just started can say so for a minute or longer, so ask
 
 Name the `tier` in the submission: without one a Worker runs its `standard` model. For a `development` Work name
 `frontier`, also in doubt, and `standard` only for a small change, about 20 lines of code or fewer expected, or one of
-only documents and tests. For a `repairs` Work name the tier of the Work that wrote the change (`standard` if that one
-named none). Name none for another Workflow.
+only documents and tests. For a `repairs` Work name the tier of the Work that wrote the change, none if that one named
+none. Name none for another Workflow. If a `tier` is refused and `system worker list` shows no `develop.implement`
+Worker with any tier, name none; otherwise ask the operator.
 
 ## Prove the result
 
