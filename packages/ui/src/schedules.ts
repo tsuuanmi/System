@@ -389,23 +389,29 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
     }
   }
 
-  /** The next three times of `at`, as the Host would read it on this machine. */
-  async function check(at: unknown): Promise<string[]> {
+  /** The next `count` times of `at`, as the Host would read it on this machine. */
+  async function times(at: unknown, count: number): Promise<string[]> {
     if (typeof at !== 'string' || !at.trim() || at.length > MOST_AT || at.startsWith('-') || /\p{Cc}/u.test(at)) throw refused(`that is not a calendar expression: one line of at most ${MOST_AT} characters`)
-    let times: string[]
+    let found: string[]
     try {
-      times = parseTimes(await calendar(at, { after: new Date(now()).toISOString(), count: 3 }))
+      found = parseTimes(await calendar(at, { after: new Date(now()).toISOString(), count }))
     } catch (error) {
       throw refused((error as Error).message.slice(0, 300))
     }
-    if (!times.length) throw refused('the expression never elapses')
-    return times.slice(0, 3)
+    if (!found.length) throw refused('the expression never elapses')
+    return found.slice(0, count)
   }
+  const check = (at: unknown) => times(at, 3)
 
   return {
     home,
     step,
+    now,
     check,
+    times,
+
+    /** The entries as the settings have them now. */
+    entries: (): Record<string, unknown>[] => open().settings.entries,
 
     /** The entry of this name, as the settings have it now. */
     entry(name: unknown): Record<string, unknown> {

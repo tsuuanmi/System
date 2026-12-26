@@ -356,7 +356,7 @@ export function view(answers: Answers) {
     })),
     schedules: (host?.schedules ?? []).map(({ name, nextAt, last, reason, trouble }) => {
       const work = last && works.get(last.work)
-      return { name, title: work?.title, project: work?.project, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
+      return { name, title: work?.title, project: work?.project, askedAt: work?.admittedAt, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
     results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
     /** Set when `research.list` has more than the page that was read. */

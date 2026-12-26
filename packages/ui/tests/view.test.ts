@@ -85,7 +85,7 @@ test('a running Work with a running Attempt has its step and Workers, and only o
 
 test('a Schedule has the title and Project of its last Work in work.list, and without them only its name', () => {
   assert.deepEqual(made().schedules, [
-    { name: 'shop-formats', title: 'Which CSV dialects do spreadsheets read?', project: 'shop', nextAt: '2026-01-15T12:00:00.000Z', last: 'running', troubles: [] },
+    { name: 'shop-formats', title: 'Which CSV dialects do spreadsheets read?', project: 'shop', askedAt: AT, nextAt: '2026-01-15T12:00:00.000Z', last: 'running', troubles: [] },
     { name: 'library-search', reason: 'calendar', last: 'failed', troubles: ['2 questions in a row ended without an answer'] },
   ])
 })
