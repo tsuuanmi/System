@@ -79,6 +79,11 @@ Work by its ID or with `work_list`; never send a changed Task or a new `key` to 
 same Work (same document, "After a late answer"). If a call says `not connected`, tell the operator
 and stop; a Host that was just started can say so for a minute or longer, so ask again first.
 
+For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer
+expected, or one of only documents and tests. For the rest, also in doubt, name none or `frontier`: without one the
+Host gives `frontier` where a Worker offers it. For a `repairs` Work name none: it gets the tier of the change it
+repairs. Name none for another Workflow.
+
 ## Prove the result
 
 The Worker's report is its own statement, and a passing Check covers only what the Check runs. Neither is

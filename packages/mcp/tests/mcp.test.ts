@@ -146,6 +146,17 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
 })
 
+test('the skill system says on submitting which tier a Work names, and what leaving it out gives', () => {
+  const skill = readFileSync(new URL('../skills/system/SKILL.md', import.meta.url), 'utf8')
+  const section = skill.split('\n## ').find((part) => part.startsWith('Submit once'))!.replace(/\s+/g, ' ')
+  for (const rule of [
+    'For the rest, also in doubt, name none or `frontier`: without one the Host gives `frontier` where a Worker offers it',
+    'For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests',
+    'For a `repairs` Work name none: it gets the tier of the change it repairs',
+    'Name none for another Workflow',
+  ]) assert.ok(section.includes(rule), rule)
+})
+
 test('an argument the entry does not know ends it with a usage error instead of serving', async () => {
   await Promise.all([['--readonly'], ['--read-only', 'extra'], ['--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only']].map(async (args) => {
     const run = await new Promise<{ status: unknown; stdout: string; stderr: string }>((resolve) => {

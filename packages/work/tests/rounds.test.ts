@@ -116,6 +116,8 @@ test('a development Work ends with a clean review, is repaired by its writer, en
   const contradicted = await send({ reviews: [verdictOf(1).replace('important=1', 'important=0')] })
   const disputed = await send({ reviews: [verdictOf(1)], repairs: [async request => ({ status: 'succeeded', change: request.base!, report: { ...report, reason: 'The finding is wrong.' } })] })
   const unreadable = await send({ reviews: [{ reason: 'out of time' }, 'No line.'] })
+  register('strong/1', { capabilities: ['develop.implement', 'tier.frontier'], concurrency: 3 })
+  const untiered = await send({ reviews: [verdictOf(1)] }, { tier: undefined })
 
   await t.test('clean, with a minor finding and after a review without the fixed line: one pull request, one comment and no repair', async () => {
     const view = await finished(clean)
@@ -159,6 +161,14 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     const [review, fixed, reread] = [2, 3, 5].map(at => view.steps[at]!.attempts[0]!)
     assert.deepEqual([told(view).state, told(view).parts], ['Clean', [line('Review', review!, first, 1), line('Repair', fixed!, view.candidate!.commit), line('Review', reread!, view.candidate!.commit)]])
     assert.equal(await remoteHead(view), view.candidate!.commit)
+  })
+
+  await t.test('without a tier: the change and its repair are written at frontier, which the pull request says, and the review asks for none', async () => {
+    const view = await finished(untiered)
+    assert.equal(view.status, 'succeeded', view.reason)
+    assert.equal(view.tier, 'frontier')
+    assert.deepEqual(['implement', 'review', 'repair-1', 'review-1'].map(step => requests(untiered, step).map(({ tier }) => tier)), [['frontier'], [undefined], ['frontier'], [undefined]])
+    assert.match(pr(view).body, /^Tier: frontier$/m)
   })
 
   await t.test('contradicted: a review that names an important finding above a last line that counts none is not clean, and the writer repairs it', async () => {

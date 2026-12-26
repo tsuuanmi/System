@@ -600,8 +600,9 @@ taken out of `cordis.patch.yml`, with its number kept.
    Worker, what it offers, its state (`headroom`, `blind` before it has been
    asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
    because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
-   used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
-   its `standard` model.
+   used of each quota window. `work submit --tier economy` asks for a tier; without one a
+   `development` Work gets `frontier` where an Account offers it, and any other Work runs the `standard` model
+   ([the rule](../../packages/work/README.md#routing)).
 
 To keep a part of an Account for your own use, give it its own `quotaCeilingPercent`:
 with 50, System gives it no new step once a reading shows half of any window used, while the
