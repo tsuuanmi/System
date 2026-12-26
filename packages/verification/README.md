@@ -174,6 +174,7 @@ the first one is reported in the gate's reason.
 A passage matches either as written or with each quoted line's initial Markdown marker
 removed and Markdown links `[words](address)` read as `words`. A marker is a number followed
 by `.` or `)`, a single `-`, `*` or `+`, or one to six `#`, followed by white space.
+In the second form a closed code fence inside the quotation, opened with no more than a language, goes without its two fence lines, and the lines between them keep their markers.
 Numbers and `#` inside a line and parentheses outside links remain text. Every passage must
 match in full in one of these forms; words between its parts cannot be dropped. An absent
 passage is reported as written. The HTML page text omits MathML `annotation` and
@@ -196,6 +197,7 @@ where the page says the passage:
   `<b>METHODS</b>We asked`, `in 2020` in `in 2020<sup>12</sup>`.
 - Digits that the passage writes side by side are not parted on the page by a table cell, a block, a line break, a tab, a
   pipe or more than one space: `Deaths 35` is not found in the cells `Deaths`, `3` and `5`, `Deaths 3 5` is.
+  In the source of an HTML page a line break, a tab and more than one space part digits inside a `pre` element that holds no other, and are one space in ordinary text.
 
 Two results of this rule are accepted. A word that an element parts can be cut there: `tension fell` is found in
 `<b>Hyper</b>tension fell`. And a year with its footnote number written as plain text reads as a decimal: `in 2020` is not found in

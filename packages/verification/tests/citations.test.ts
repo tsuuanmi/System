@@ -71,6 +71,12 @@ Source: https://source.test/end!`), [
     passages: ['1. First. 2. Second.', '## [Release](https://example.org/v(4))'],
     plainPassages: ['First. Second.', 'Release'], address: 'https://source.test/page',
   }])
+  // A code fence in a quotation has a second form without its two lines, its code as written; one that nothing closes, or that opens with more than a language, has none.
+  assert.deepEqual(readQuotations('> Run:\n> ```sh\n> # a comment\n>\n> - b\n> ~~~\n> ````\n> - c\n> ~~~\n> - d\n> ~~~\nSource: https://source.test/page'), [{
+    passages: ['Run: ```sh # a comment', '- b ~~~ ```` - c ~~~ - d ~~~'], plainPassages: ['Run: # a comment', '- b ~~~ c - d'], address: 'https://source.test/page',
+  }])
+  for (const passage of ['```sh\n> - b', '````\n> - b\n> ```', '```not so\n> - b\n> ```'])
+    assert.deepEqual(readQuotations(`> ${passage}`)[0]!.plainPassages, [passage.replaceAll('\n> ', ' ').replace('- b', 'b')], passage)
   assert.deepEqual(readQuotations('> A 5. or # inside.\nSource: https://source.test/page'), [{
     passages: ['A 5. or # inside.'], address: 'https://source.test/page',
   }])
@@ -387,6 +393,9 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, `${'ineffective in children, '.repeat(50)}effective in children.`, ['effective in children'], []],
     [html, '<table><tr><td>Deaths</td><td>3</td><td>5</td></tr><tr><td>Births</td><td>35</td></tr><tr><td>All</td><td>1 000</td></tr></table>', ['Deaths 3 5', 'Deaths | 3 | 5', 'Deaths', '3', 'Births 35', '35', 'All 1000'], ['Deaths 35']],
     [plain, '| Deaths | 3 | 5 |\nLosses\t3\t5\nGains  3  5', ['Deaths 3', '| Deaths | 3 | 5 |', 'Losses 3 5'], ['Deaths 35', 'Losses 35', 'Gains 35']],
+    // In preformatted text a line break and columns part digits, also where elements stand between; in other text neither does.
+    [html, '<pre>Deaths 3\n5 of <i>the men</i>\nleft early, 1 <b>000</b> stayed</pre><p>Births 3\n5, twins 4   6</p><script>x = "Costs 3   5 there"</script>', ['Deaths 3 5', 'Deaths 3.', 'of the men left early', '1000 stayed', 'Births 35', 'twins 46', 'Costs 35 there'], ['Deaths 35']],
+    [html, '<PRE class="a">Deaths 3    5\nLosses 3\t5\nIt pays 6  million\n<pre>Gains <b>1</b> 000</pre><b>Costs 3 </b><i> 5</i></PRE><p>Births 3   5</p>', ['Deaths 3 5', 'Costs 3 5', 'Gains 1000', 'Births 35'], ['Deaths 35', 'Losses 35', 'Costs 35', 'pays 6.']],
     // What stands apart on the page without a space in its source, footnote numbers included.
     [html, '<h2>Results</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end <span>menu</span><span>of drugs</span> in 2020<sup>12</sup><p><b>Methods</b>We asked them.</p>',
       ['it helped', 'first', 'second', 'lines', 'end menu', 'of drugs', 'in 2020', 'We asked them.', 'Results it helped', 'helpedfirst'], []],
@@ -571,6 +580,8 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await gate.run(workerRequest(quote('## v4.6.7')))).status, 'succeeded')
   const twoItems = await gate.run(workerRequest(quote('1. Case matters.\n> 2. “Curly”—dash.')))
   assert.match(twoItems.text!, /1 quotations: 1 found, 0 not found/)
+  assert.equal((await gate.run(workerRequest(quote('```text\n> Case matters.\n> ```')))).status, 'succeeded')
+  assert.equal((await gate.run(workerRequest(quote('```text\n> Absent words.\n> ```')))).status, 'failed')
   for (const words of ['5 Case matters.', 'Case 5. matters.', 'Case # matters.', '####### Case matters.', '-Case matters.', '5. Absent words.']) {
     const result = await gate.run(workerRequest(quote(words)))
     assert.equal(result.status, 'failed', words)

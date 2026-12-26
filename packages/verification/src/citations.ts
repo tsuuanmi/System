@@ -21,6 +21,8 @@ const code = '\0'
 /** What opens a fence, also in a list item, and what closes one. */
 const fence = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,}).*)$/
 const fenceEnd = /^\s*(`{3,}|~{3,})\s*$/
+/** What opens a fence inside a quotation, with no more than a language: other words there are words of the passage. */
+const quotedFence = /^(`{3,}|~{3,})\s*[\w+#.-]*$/
 
 const opensQuotation = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*>/
 /**
@@ -80,7 +82,9 @@ function quotationsOf(written: string[]): Written[] {
     if (!lines[i]!.startsWith('>')) continue
     const start = i
     const passages: string[] = ['']
-    const plainPassages: string[] = ['']
+    const plainRuns: string[][] = [[]]
+    // The lines of the plain form from one that opens a fence on: when a line closes it, the two go and those between stand as written.
+    let fenced: { mark: string; lines: { run: string[]; at: number; line: string }[] } | undefined
     const runs: string[][] = [[]]
     while (i < lines.length && lines[i]!.startsWith('>')) {
       const raw = lines[i++]!
@@ -88,13 +92,19 @@ function quotationsOf(written: string[]): Written[] {
       if (line) {
         runs.at(-1)!.push(raw)
         passages[passages.length - 1] = passages.at(-1) ? `${passages.at(-1)} ${line}` : line
-        const plain = line.replace(/^(?:[0-9]+[.)]|[-*+]|#{1,6})\s+/, '')
-        plainPassages[plainPassages.length - 1] += `${plainPassages.at(-1) ? ' ' : ''}${plain}`
-      } else if (passages.at(-1)) { passages.push(''); plainPassages.push(''); runs.push([]) }
+        const run = plainRuns.at(-1)!
+        const place = { run, at: run.push(line.replace(/^(?:[0-9]+[.)]|[-*+]|#{1,6})\s+/, '')) - 1, line }
+        const opening = line.match(quotedFence)?.[1]
+        if (!fenced) { if (opening) fenced = { mark: opening, lines: [place] } }
+        else if (line.match(fenceEnd)?.[1]!.startsWith(fenced.mark)) {
+          for (const [n, { run, at, line }] of fenced.lines.entries()) run[at] = n ? line : ''
+          run[place.at] = ''
+          fenced = undefined
+        } else fenced.lines.push(place)
+      } else if (passages.at(-1)) { passages.push(''); plainRuns.push([]); runs.push([]) }
     }
-    if (passages.length > 1 && !passages.at(-1)) { passages.pop(); plainPassages.pop(); runs.pop() }
-    for (let p = 0; p < plainPassages.length; p++)
-      plainPassages[p] = plainPassages[p]!.replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    if (passages.length > 1 && !passages.at(-1)) { passages.pop(); plainRuns.pop(); runs.pop() }
+    const plainPassages = plainRuns.map(run => run.filter(Boolean).join(' ').replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1'))
     let source = i
     if (lines[source]?.trim() === '') source++
     const line = lines[source]
@@ -169,7 +179,8 @@ const between = (selector: string) => ({ selector, format: 'inlineSurround', opt
 /**
  * The words of an HTML page. A line break stands where a block or a table cell ends. A zero-width space stands where
  * another element begins or ends with no space there: a passage can begin and end at it.
- * The parser gets a vertical tab for a line break: its own line breaks take too much memory.
+ * The parser gets a vertical tab for a line break: its own line breaks take too much memory. In a `pre` it gets one for
+ * each line break of the text, two form feeds for a tab and one for any other space. Two side by side part columns: a tab here.
  */
 function pageText(body: string): string {
   return convert(body, {
@@ -180,14 +191,18 @@ function pageText(body: string): string {
       { selector: 'annotation', format: 'skip' }, { selector: 'annotation-xml', format: 'skip' }],
     formatters: { apart: (elem, walk, builder) => {
       builder.addLiteral('\v')
-      walk(elem.children, builder)
+      walk(elem.children, elem.name !== 'pre' ? builder : Object.assign(Object.create(builder) as typeof builder, {
+        addInline: (text: string) => builder.addLiteral(text.replace(/[\n-\r]/g, '\v').replace(/\t/g, '\f\f').replace(/[^\S\v\f]/g, '\f')),
+      }))
       // The next block brings its own: a page can have millions of them.
       if (!blockTags.includes((elem as { next?: { name?: string } | null }).next?.name ?? '')) builder.addLiteral('\v')
     } },
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\u200b+/g, '\u200b').replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
-    .replace(/[^\S\v]+/g, ' ').replace(/ ?\v[ \v]*/g, '\n').trim()
+    .replace(/\f{2,}/g, '\t').replace(/[^\S\v\t]+/g, ' ').replace(/[ \t]?\v[ \t\v]*/g, '\n').trim()
 }
+/** The body with a tab between the columns of a `pre` that holds no other, as the page text has it. */
+const servedBody = (body: string) => body.replace(/<pre[\s>][^]*?(?:<\/pre|$)/gi, pre => pre.replace(/[^\S\n]{2,}/g, '\t'))
 /** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
 export const plainText = (text: string) => text.replace(/\s{2,}|[\t-\r]/g, '\n').replace(/[^\S\n]/g, ' ').trim()
 /**
@@ -269,7 +284,7 @@ const dropped = /[\s`*|[\]\p{Cf}]+/gu
 
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
- * character of `flat`, and `parted`, in order, each digit of `flat` that a line break or a pipe parts from the digit before it.
+ * character of `flat`, and `parted`, in order, each digit of `flat` that a line break, a tab or a pipe parts from the digit before it.
  */
 interface Normal { whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
 function normalize(text: string): Normal {
@@ -285,7 +300,7 @@ function normalize(text: string): Normal {
     for (const { 0: gap, index } of whole.matchAll(dropped)) {
       while (i < index) at[n++] = i++
       i += gap.length
-      if (/[\n|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
+      if (/[\n\t|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
     }
     while (n < at.length) at[n++] = i++
     return known = { at, parted }
@@ -385,7 +400,7 @@ function isWithin([left, right]: Sides): boolean {
 const searchLimit = 160 * pageSizeLimit
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
- * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
+ * line break, a tab or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
  * texts with the `flat` of this one, in each of which `closing` must stand behind the passage.
  */
 function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole), closedIn: Normal[] = []): boolean | undefined {
@@ -590,7 +605,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           : !shown || words !== undefined && onlyTitle(body, words) ? 'no page text'
             : words !== undefined && needsJavaScript.test(words) ? 'needs JavaScript'
               : redirects && url.pathname === '/' && pathname !== '/' ? `redirected to the home page ${place}` : undefined
-        return { body, text, ...(strings ? { strings } : {}), ...(partial === undefined ? {} : { partial }), ...moved }
+        return { body: servedBody(body), text, ...(strings ? { strings } : {}), ...(partial === undefined ? {} : { partial }), ...moved }
       } finally { await agent.destroy() }
     }
   } catch (error) {
