@@ -1,7 +1,7 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -144,6 +144,19 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   for (const phrase of ['Call status first', 'the key <item>/<n>', 'todo_add', 'You cannot', "Merging and releasing are done on the Host's machine", 'exactly the same request again', 'lastAt is before host.servingSince', 'and not as repaired, which status cannot know']) assert.ok(instructions.includes(phrase), phrase)
   assert.doesNotMatch(instructions, /work_publish|account_list|laptop-1/)
   assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
+})
+
+test('the skill system says on submitting which tier a Work names, and that leaving it out gives standard', () => {
+  const skill = readFileSync(new URL('../skills/system/SKILL.md', import.meta.url), 'utf8')
+  const section = skill.split('\n## ').find((part) => part.startsWith('Submit once'))!.replace(/\s+/g, ' ')
+  for (const rule of [
+    'without one a Worker runs its `standard` model',
+    'For a `development` Work name `frontier`, also in doubt',
+    '`standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests',
+    'For a `repairs` Work name the tier of the Work that wrote the change',
+    '`standard` if that one named none',
+    'Name none for another Workflow',
+  ]) assert.ok(section.includes(rule), rule)
 })
 
 test('an argument the entry does not know ends it with a usage error instead of serving', async () => {
