@@ -315,7 +315,8 @@ An Attempt whose login is out of quota, rate limited or refused ends `failed` wi
 `unavailable` set to `quota` or `signed-out`, which tells
 [`work`](../work/README.md#routing) to give the step to another Worker. The HTTP
 status the CLI reports (429, 401) decides it. With any other status below 500, or none, the CLI's wording is read
-([where it stands](#where-claude-code-says-why-it-failed)). A 5xx status (529 is the Claude API's "overloaded") ends it with
+([where it stands](#where-claude-code-says-why-it-failed)). Below 500, words that say the account itself is
+blocked come first, and [pause the provider](../work/README.md#when-a-provider-blocks-an-account). A 5xx status (529 is the Claude API's "overloaded") ends it with
 `unavailable: overloaded`: the step goes to another Worker and this one rests. So does a
 [connection that failed](#claude-code-connection-failures), which has no status. A
 `tokenRef` that holds no value is `signed-out` too. The Codex row has
@@ -1061,8 +1062,8 @@ Linux, some thousands of names, fewer by path) keep the CLI from starting, and t
 #### Codex failures
 
 Only the CLI's failure message is read, in `vendor-text.ts`, never what the Worker
-wrote. A usage limit or a sign-in message is `unavailable` (`quota`, `signed-out`)
-and the step moves to another Worker. So is `overloaded`, after which this Account
+wrote. A usage limit or a sign-in message is `unavailable` (`quota`, `signed-out`, with `blocked` where the
+[account is blocked](../work/README.md#when-a-provider-blocks-an-account)) and the step moves to another Worker. So is `overloaded`, after which this Account
 also rests:
 
 - `Selected model is at capacity`

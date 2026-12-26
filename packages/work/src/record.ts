@@ -145,6 +145,7 @@ export const laterEvent = z.discriminatedUnion('type', [
       output: id.optional(),
       reason: z.string().optional(),
       unavailable: unavailable.optional(),
+      blocked: z.boolean().optional(),
       /** The Attempt reached its time limit. */
       timedOut: z.boolean().optional(),
       summary: z.string().optional(),
@@ -348,7 +349,7 @@ export function fold(stored: WorkRecord): WorkState {
         const goesOn = timedOutWithChange(event, from) && !secondLimit
         if (secondLimit) attempt.reason = `${event.reason ?? 'the Attempt reached the time limit'}; it is the second Attempt of the step that reached the time limit`
         if (event.status !== 'succeeded' && event.change !== undefined && !same) attempt.change = event.change
-        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, findings, report, ...told } = event
+        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, blocked: _blocked, findings, report, ...told } = event
         Object.assign(attempt, told, report === undefined ? {} : { report: reportOf(report) })
         const text = isText(first.workflow.steps[steps.indexOf(step)])
         // A review that gave no fixed line is asked for once more, of another Account.

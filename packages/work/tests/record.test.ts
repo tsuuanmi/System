@@ -297,6 +297,10 @@ test('the store reads an unknown field and a limit of the Check that the setting
   assert.equal(storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, check: { ...check, timeoutSeconds: 2_200_000 } }] }).success, true)
   const stored = (event: object) => storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, later: 1 }, { ...observed, later: 1, ...event }] }).success
   assert.equal(stored({}), true)
+  // A blocked Account is a signed-out one with a field more, so a release that does not know the field reads a sign-out.
+  const block = { status: 'failed', change: undefined, reason: 'as told', unavailable: 'signed-out' } as const
+  assert.deepEqual([laterEvent.safeParse({ ...observed, ...block, blocked: true }).success, laterEvent.safeParse({ ...observed, ...block }).success], [true, true])
+  assert.deepEqual(fold(work(dispatched('implement'), { ...observed, ...block, blocked: true } as Later)).view, fold(work(dispatched('implement'), { ...observed, ...block } as Later)).view, 'nor is a client given it')
   for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)
   // The events of a Work that reviews its change: a value that does not fit is named by its place in the record.
   const misfits = (index: number, over: object) => storedRecordSchema.safeParse(roundsRecord(...reviewed.map((event, n): Later => (n === index ? Object.assign({ ...event, later: 1 }, over) : event)))).error?.issues.map(({ path }) => path.join('.'))

@@ -112,7 +112,7 @@ export const answers = {
       quota: quota.optional(),
       usage: usage.optional(),
       model: z.string().optional(),
-    } satisfies Record<keyof WorkerResult, z.ZodType>).strict(),
+    } satisfies Record<Exclude<keyof WorkerResult, 'blocked'>, z.ZodType>).strict(),
     /** The commit of `change` as a git bundle on its parent, in base64; absent when there is none or it is the base itself. */
     bundle: z.string().optional(),
   }).strict(),
