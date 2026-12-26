@@ -64,6 +64,8 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   assert.ok(strategy, 'the tests are divided over a matrix')
   assert.equal(strategy['fail-fast'], false, 'a red shard ends no other')
   assert.equal(strategy.matrix.shard.length, 3)
+  const cache = /NODE_COMPILE_CACHE="\$PWD(\/[^"]+)"/.exec(scripts.test!)?.[1]
+  assert.equal(jobs[job]!.steps.find(step => step.run === run)!.env?.NODE_COMPILE_CACHE, `\${{ github.workspace }}${cache}`, 'each program that the tests start would compile its modules again')
 
   // The slowest files are named, so that no shard has several of them by the order of their names.
   const slow = /^slow='([^']+)'$/m.exec(run)?.[1]?.split(' ').map(name => `packages/${name}.test.ts`) ?? []

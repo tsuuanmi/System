@@ -36,14 +36,17 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # The files of `pnpm test`, each in one shard. The slowest are dealt first, in this order, and the others by their
-      # names: by names alone several of the slowest came into one shard, and the run took as long as that one.
+      # names: by names alone several of the slowest came into one shard, and the run took as long as that one. The order
+      # is the one for which the three take about as long as each other. Node runs the files of a shard by name, three at a
+      # time, so a slow file with a late name, such as work/tests/work, goes with files that end early.
       - run: |
-          slow='host/tests/work gate/tests/gate schedule/tests/faults verification/tests/checks work/tests/work verification/tests/remote'
+          slow='verification/tests/checks runtime/tests/claude-code work/tests/work host/tests/work verification/tests/remote runtime/tests/worker-machine website/tests/machine schedule/tests/faults reports/tests/reports'
           files=$(printf '%s\n' packages/*/tests/*.test.ts | awk -v shard=${{ matrix.shard }} -v slow="$slow" '
             BEGIN { split(slow, names, " "); for (n in names) at["packages/" names[n] ".test.ts"] = n }
             ($0 in at ? at[$0] : ++others) % 3 == shard % 3')
-          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/files.tmp.mjs --test-reporter-destination=stderr $files
+          node --test $files
         env:
+          # As in `pnpm test`: the programs that the tests start compile each module once.
           NODE_COMPILE_CACHE: ${{ github.workspace }}/node_modules/.cache/compile
 
   rest:
