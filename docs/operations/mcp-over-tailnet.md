@@ -37,7 +37,7 @@ You still need SSH for:
 | What | Where | Who |
 | --- | --- | --- |
 | Tailscale, both machines in one tailnet ([with or without `sudo`](other-devices.md#install-with-administrator-rights); on a shared machine also [these notes](other-devices.md#on-a-shared-machine)) | Both | Operator |
-| [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) turned on for the tailnet, which [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) needs | Tailscale's admin console | Operator |
+| [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) turned on for the tailnet, which [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) needs; the names of the machines and of the tailnet are then published in a public ledger | Tailscale's admin console | Operator |
 | A [policy of the network](other-devices.md#the-policy-of-the-network-and-key-expiry) that lets the device reach the port | Tailscale's admin console | Operator |
 | Claude Code, Codex CLI or Antigravity CLI, signed in | Device | Operator |
 
@@ -209,7 +209,7 @@ Each month decide again.
 | What you see | Cause | What to do |
 | --- | --- | --- |
 | `curl` prints `000`, or the client does not connect | Tailscale is off on the device, the policy does not allow the port, the Host does not run, or the row serves nothing | **Device:** turn Tailscale on. **Operator:** check the policy. **Coordinator:** check that the Host runs, read the lines `mcp: …` of its log and `settings.reason` of `system host status`. |
-| `tailscale serve status` on the Host's machine says `No serve config` | It says so also while the row serves, since the row's command runs in the foreground | Do not judge by it. Read the Host's log. |
+| `tailscale serve status` on the Host's machine says `No serve config` | It says so also while the row serves, since the row's command runs in the foreground | `tailscale serve status --json` shows the address, under `Foreground`. Its output holds the random path: put it into no chat. |
 | `curl` prints `000` on the Host's machine itself | With `tailscaled` in userspace networking, programs of that machine do not reach the tailnet address | Clients there use the ordinary [`system mcp`](setup.md#connect-a-coordinator). |
 | `401` | No token, a wrong one, or an entry past its last day or taken out. A frequent cause: the SHA-256 was taken of the token with a newline, by `echo` instead of `printf %s` | **Device:** check `T`, or take the SHA-256 again. **Coordinator:** check the entry and `until`. |
 | The client has no `work_submit` | The entry is `read-only` | **Coordinator:** if the operator wants it, set `mode: submit` and name the device under `machines`, after step 1 of [Submit from another device](setup.md#submit-from-another-device). |
@@ -260,6 +260,8 @@ On 2026-12-26, with a scratch Host on a Linux machine with `tailscaled` in users
   address with the commands above, listed the Works, submitted one and removed the registration. These ran on the
   Host's machine, whose way to the address went through another device of the tailnet, with TLS verified.
 - On a Mac, the steps that make a token, send its SHA-256 and reach the tools with `curl` ran from a script.
+- A session of Claude Code on a Mac, in its owner's account and run from a script, registered the HTTPS address,
+  listed the Works, submitted one that ended well and removed the registration.
 - The limit of unfinished Works was tried over HTTP on the Host's machine only: the fourth was refused.
 
-Not tried: a session of one of the three clients on a Mac, use over days, and the row on an installed Host.
+Not tried: a session of Codex CLI or Antigravity CLI on a Mac, use over days, and the row on an installed Host.

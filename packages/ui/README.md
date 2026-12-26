@@ -676,7 +676,7 @@ each request, so the browser's address has none. This rests on how Tailscale v1.
 
 The page puts the path in no answer, error or argument. It can still be learnt from the arguments of `tailscale serve` and of the
 process before it, which on Linux every user can list unless `/proc` hides other users' processes; from the environment of the
-page, which its user and root can read; and from `tailscale serve status`. Without `serve` there is no path.
+page, which its user and root can read; and from `tailscale serve status --json`. Without `serve` there is no path.
 
 ### The guard of a port
 

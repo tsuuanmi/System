@@ -219,6 +219,7 @@ line in `authorized_keys`, nor its entry of the [`mcp` row](mcp-over-tailnet.md#
 **Coordinator**, on the Host's machine, as the Host's user; again after each change above. The block only reads, and
 prints no key, no secret and no command line of a process;
 a login key's own `command="…"` is printed as it is written. Its output names your devices: keep it out of anything public.
+Line 3 also holds the random path of the dashboard and of the tools, where they are served: it goes into no chat.
 
 ```sh
 sock="$HOME/.local/run/tailscale/tailscaled.sock"
@@ -227,7 +228,7 @@ echo '== 1 directories'; stat -c '%a %U %n' "$HOME/.local/run/tailscale" "$HOME/
 echo '== 2 tailscaled'; ps -ww -C tailscaled -o user=,args= | awk '{ out = $1; gsub(/-tun +/, "-tun=")
   for (i = 2; i <= NF; i++) if (match($i, /^--?(tun=userspace-networking|socks5-server|outbound-http-proxy-listen)/))
     out = out " " substr($i, 1, RLENGTH); print out }'
-echo '== 3 serve'; ts serve status
+echo '== 3 serve'; ts serve status --json
 echo '== 4 your processes that listen'
 ss -ltnpH | awk 'match($0, /pid=[0-9]+/) { print substr($0, RSTART + 4, RLENGTH - 4), $4 }' | sort -u |
   while read -r pid address; do echo "$address $pid $(ps -o comm= -p "$pid")"; done
@@ -244,7 +245,7 @@ echo '== 6 devices'; ts status
 | --- | --- | --- |
 | 1 | `700` and your user for each directory. With the package install the first two do not exist. | `chmod 700 <directory>`; for another owner, stop and ask the operator. |
 | 2 | Your `tailscaled` with `--tun=userspace-networking` on a shared machine, and no `--socks5-server` or `--outbound-http-proxy-listen`. | Take the option out of the unit and restart it. |
-| 3 | `No serve config`, or only what you meant to serve, `tailnet only`, no `Funnel on`; each target on `127.0.0.1` or `localhost` that it passes to is in line 4 word for word, `localhost` read as `127.0.0.1`. A `unix:` target is not in line 4: it is right when the directory of its socket is `700` and yours. | **Operator:** turn off what is not so ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)): on a shared machine another account can take a free port and receive what `serve` passes on. |
+| 3 | `{}`, or only what you meant to serve, at the top or under `Foreground`, and no `true` under `AllowFunnel`; the address and port of each target on `127.0.0.1` or `localhost`, under `Proxy` or `TCPForward`, are in line 4, `localhost` read as `127.0.0.1`. A `unix:` target is not in line 4: it is right when the directory of its socket is `700` and yours. | **Operator:** turn off what is not so ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)): on a shared machine another account can take a free port and receive what `serve` passes on. |
 | 4 | Every address where a process of yours listens. One that begins with `127.`, `[::1]:` or `[::ffff:127.` stays on this machine (and, in userspace networking, your devices). Any other is open to the whole local network: `tailscaled` is expected there; of each other one the operator says whether it is known and meant. | Only for a process open to the local network: it is System's when its working directory (`readlink /proc/<pid>/cwd`) is in the Host home or a checkout of System; stop it by its number and start it on this machine only. A program of System started from another directory is not seen that way: where the directory does not tell, ask the operator. Stop nothing else without the operator's word. |
 | 5 | Every key for System has `restrict`, `expiry-time="…"` and `command="… system mcp --read-only"` or `… --submit <machine>"`; the one that approves merges has `restrict` and `command="… approve.ts <checkout>"`, and needs no date. None has `port-forwarding`, `agent-forwarding` or `X11-forwarding`, which open forwarding again. Every other line is a login key you know; `NO OPTIONS` limits it in nothing. | [Revoke](setup.md#revoke-a-key) a key you do not know, or a key for System that lacks one of these or allows more. |
 | 6 | Only devices you know. | [Take it away](#take-a-device-away). |
