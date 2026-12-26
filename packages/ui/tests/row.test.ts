@@ -54,7 +54,8 @@ async function freePort(): Promise<number> {
 
 /**
  * Mocked timers. A tick passes by a timer that is not set yet, and how soon the row sets one depends on the load of the
- * machine, so `pause` waits until it has set `more` of its 10 s pauses since the last tick, and only then ticks.
+ * machine, so `pause` waits until it has set `more` of its 10 s pauses since the last tick, and only then ticks. `due`
+ * tells whether one was set since.
  */
 function clock(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -63,6 +64,7 @@ function clock(t: TestContext) {
   let ticked = 0
   return {
     tick: (ms: number) => t.mock.timers.tick(ms),
+    due: () => pauses() > ticked,
     async pause(more = 1) {
       await until('the pause is set', () => pauses() >= ticked + more)
       ticked = pauses()
@@ -232,7 +234,7 @@ test('the command starts when the page listens, and ends when the page ends, how
 })
 
 test('a command that ends by itself or is not there leaves the page running, is tried again after the pause and is told once, with no login', { timeout: 300_000 }, async (t) => {
-  const { pause } = clock(t)
+  const { pause, due } = clock(t)
   const real = performance.now.bind(performance)
   let later = 0
   t.mock.method(performance, 'now', () => real() + later)
@@ -241,14 +243,18 @@ test('a command that ends by itself or is not there leaves the page running, is 
   const trouble = /^ui: the address is not served.*status 1 .*foreground listener already exists for port; signed in as <login>, owner <email>$/m
   const longest = () => Math.max(...said().split('\n').map((line) => line.length))
   await until('the reason is said', () => trouble.test(said()))
-  for (const n of [2, 3]) {
-    await pause()
-    await until('the command is tried again', () => starts().length === n)
+  /** Until the start `n` is recorded. A start can end before the stand-in recorded it: the row then waits for one more pause. */
+  const again = async (n: number) => {
+    for (let tries = 0; starts().length < n && tries < 5; tries++) {
+      await pause()
+      await until('the command is tried again', () => starts().length >= n || due())
+    }
+    assert.equal(starts().length, n)
   }
+  for (const n of [2, 3]) await again(n)
   // The end of the third is heard: the pause after it is set. A reason that stays is not said again, however long.
   later = 60 * 60_000
-  await pause()
-  await until('the command is tried once more', () => starts().length === 4)
+  await again(4)
   await pause()
   assert.equal(count(/the address is not served/), 1)
   assert.ok(longest() < 700, `a line of ${longest()} characters`)

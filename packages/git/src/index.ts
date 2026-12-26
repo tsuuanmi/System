@@ -174,6 +174,9 @@ export async function pin(repository: string, commit: string, env: Record<string
   await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env, { signal })
 }
 
+/** What `git worktree add` says when its registration went after it made the directory and before it locked it. */
+const PRUNED = /[/']worktrees\/[^/\n]+\/locked' for writing: No such file or directory$/m
+
 /** A backstop for the removal of a worktree that was not finished. */
 const REMOVAL_MS = 30_000
 
@@ -188,6 +191,9 @@ const REMOVAL_MS = 30_000
  * leaves a registered worktree without its files, which `removeWorktree` removes. An abort is heard before the registration
  * and during the checkout. It ends git and no filter that git started: that is the caller's to end.
  *
+ * A `git worktree prune` of another process, which a fetch or commit can start, takes a registration that is not locked yet.
+ * Git then fails with nothing made at `path`, and the registration is tried once more, with a `timeoutMs` of its own.
+ *
  * `git worktree add` gives the worktree the patterns of the sparse checkout of `repository`. With `whole` they are dropped, so
  * every file of the commit comes, and no later git in the worktree leaves one out again, as it would after a mere
  * `-c core.sparseCheckout=false` here.
@@ -201,8 +207,12 @@ export async function addWorktree(repository: string, path: string, commit: stri
       // Not killed halfway by an abort: a registration without its directory's name is one that git does not find again.
       signal?.throwIfAborted()
       const taken = existsSync(join(worktree, '.git'))
+      const add = () => git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', '--no-checkout', path, commit], env, { timeoutMs })
       try {
-        await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', '--no-checkout', path, commit], env, { timeoutMs })
+        await add().catch((error: unknown) => {
+          if (error instanceof GitError && PRUNED.test(error.stderr)) return add()
+          throw error
+        })
         made = true
       } catch (error) {
         // Without an exit status git was killed, and may have made it. One that refused has made nothing, and what is there is another's.
