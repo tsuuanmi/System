@@ -588,10 +588,10 @@ with no SSH.
 - under "Yours to decide", an item for each `ask:` line, in words that name what it is about
   and, where it has paths, the number of files. Lines that differ only in their path are one item,
   and the paths are folded; an item on the lock file or the workspace file names that file, and
-  one on a version that moves names the package it moves in. What the reviews name (kinds, in the words of the
-  gate's own lines, such as "the merge rule" for `merge-rule`, and an unknown kind as it stands; or a number of tests) is said
-  once however many name it, and so is that what a review found is not known. What only a review of an earlier head names begins with "An earlier review", and is left out where one of this head
-  names it too. Each of these says to read more in the comment on the pull request, with a link to the pull request: the gate does not
+  one on a version that moves names the package it moves in. What the reviews name is said once however many name it: the kinds in the words of the
+  gate's own lines, such as "the merge rule" for `merge-rule`, and an unknown kind as it stands; and that what a review found is not known. A kind that only a review of an earlier head names
+  stands behind "An earlier review". Weakened tests are one item for the reviews of this head and one for those of earlier heads, since a like number does not say that the tests are the same: the number of
+  tests where one review names some, else how many reviews do. Each of these says to read more in the comment on the pull request, with a link to the pull request: the gate does not
   give the address of the comment. Under `not-yet` it says that the
   decision is not for now;
 - under `merge` and `ask`, "Approve and merge", the one filled button of the dialog, which
@@ -697,8 +697,9 @@ no press. A question that names several says first what goes on, then what went 
 are over: "1 of 2 merged", "1 merged, 1 closed" or, with a third that may be open, "1 merged, 1 closed of 3".
 
 [`src/view.ts`](src/view.ts) reads which pull requests a question names: `linked` may be open, `gone` are not in the whole
-list of their repository, and `unsure` says that the text holds another number, or was cut. Digits of a word, a name, a path or an address do not count, such as
-`utf8`, `ADR-0010` or `v1.2.3`, but those of "no.370", "PR-370", "GH-370", "pull/370" and a pull request's address on github.com do. A question is settled when one
+list of their repository, and `unsure` says that the text holds another number, or was cut. An address of github.com is read first, the same with `https://`, `http://` or neither:
+it names its repository and, where it is that of a pull request or ends with `#41` after the repository, the number. No other digit of an address counts, and none of a word or a name, such as
+`utf8`, `ADR-0010` or `v1.2.3`, but those of "no.370", "PR-370", "GH-370" and "pull/370" do. A question is settled when one
 was merged by a press, or found merged or closed by a read, and no other may be open or an issue (`#7`). It
 does not count, and leaves Home with the view that began after that. One in the notes 30 minutes later is shown again.
 
@@ -1149,12 +1150,12 @@ its whole text. The text is [read when the dialog opens](#what-it-reads), not be
 the conclusion as the list gives it, and says that it reads. A read that failed says why and has the button "Try
 again". An answer that failed says its reason. The text was written by a Worker and holds words of websites, so it is
 shown as text: marks of Markdown for headings, lists, quotations, code and bold give those, any other line stands as it
-is written, and HTML in it is letters. A line that begins with three backticks and holds another after them is such a line, and a block of
+is written, and HTML in it is letters. A line or a list item that begins with three backticks or three tildes and holds another after them is such a line, and a block of
 code ends only at a line with the fence alone. A fence on the line of a list marker opens its block in that item. A line after an empty one, a block of code or a quotation ends the lists whose items it is not set in to. Of a fence only one word, the name of a language, is not shown. Characters that turn the direction of writing are taken out, also of addresses. A link is one only to an `http` or `https` address, and the address is always seen, behind the
 words of the link. Every line wraps.
 
 **Schedules.** Below the answers each Project that has a Schedule has one fold. Its line has how many there are, how many are paused, when the next
-one asks, of the times still to come, and, with a sign, how many report a reason, a trouble or a failed last question, and their names. In the fold a Schedule is a
+one asks, of the times still to come, or, where none is, since when one was due, and, with a sign, how many report a reason, a trouble or a failed last question, and their names. In the fold a Schedule is a
 row of two lines, its title and its cadence with its next time, or in place of these what troubles it, behind "Asking now" while it asks; a press opens
 [its dialog](#change-the-schedules-on-the-page), which says all of its troubles. Paused ones follow, and deleted ones in a fold of their own. A fold
 stays open or closed when the page reads again. A Project without any has no line. Schedules whose Project is not known have a

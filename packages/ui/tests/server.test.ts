@@ -762,6 +762,10 @@ test('a pull request that a running Work published or repairs is known to be in 
   assert.deepEqual(await busy(repairs), [[[url, true]], []])
   assert.deepEqual(await busy(repairs, 'research.list'), [[[url, true]], ['research.list: it did not answer within the time of a read']])
   assert.deepEqual(await busy((work) => ({ ...running(work), ...published })), [[[url, true]], []])
+  // A review holds a merge, and a reading of the diff alone does not.
+  const reads = (id: string) => (work: string) => ({ ...running(work), workflow: { id, version: 1 }, ...published })
+  assert.deepEqual(await busy(reads('review')), [[[url, true]], []])
+  assert.deepEqual(await busy(reads('diff-review')), [[[url, undefined]], []])
   assert.deepEqual(await busy(running), [[[url, undefined]], []])
 })
 

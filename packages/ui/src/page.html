@@ -391,7 +391,7 @@ const ahead=s=>s.nextAt&&new Date(s.nextAt)>=clock(),nextSays=s=>s.unread&&!D.sc
 // The Schedules of one Project in a fold. Its line has how many there are, when the next one asks, and how many and which have a trouble.
 const sch=p=>{const L=plans().filter(s=>(s.project||'')===p).sort((a,b)=>String(a.nextAt??'~').localeCompare(String(b.nextAt??'~'))),paused=aside(p,'paused'),gone=aside(p,'deleted');if(!L.length&&!paused.length&&!gone.length)return '';
 const rows=L.map(s=>{const bad=trouble(s);return `<button class="acc sc" data-sch="${e(s.name)}"><span><span>${e(s.title||s.name)}</span>${bad?`<span class="bad">${s.last==='running'?'Asking now · ':''}${e(bad)}</span>`:`<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${nextSays(s)}${s.last==='running'?', asking now':''}</span>`}</span></button>`}).join('')+paused.map(x=>off(x,'Paused since','Take up again')).join('');
-const held=L.filter(trouble),next=L.find(ahead)?.nextAt,line=[L.length,paused.length&&`${paused.length} paused`,!L.length&&!paused.length&&`${gone.length} deleted`,L.length&&(next?'next '+till(next):'next time not known')].filter(Boolean).join(' · ');
+const held=L.filter(trouble),next=L.find(ahead)||L[0],line=[L.length,paused.length&&`${paused.length} paused`,!L.length&&!paused.length&&`${gone.length} deleted`,L.length&&(next.nextAt?(ahead(next)?'next ':'was due ')+till(next.nextAt):'next time not known')].filter(Boolean).join(' · ');
 return fold('schedules '+p,`${e(p||'No project known')} <span class="d">${line}</span>${held.length?`<span class="bad">${svg('failed')}<span class="rw">Trouble: </span> ${held.length} · ${e(held.map(s=>s.title||s.name).join(', '))}</span>`:''}`,`<div>${rows}</div>`+(gone.length?fold('deleted '+p,`${gone.length} deleted`,gone.map(x=>off(x,'Deleted','Put back')).join('')):''))};
 const schedules=()=>{if(lacks('host.status'))return newer(['host.status']);const L=[...new Set([...D.projects,...scheduleProjects()])].map(sch).join('');return (D.schedulesUnknown?`<p class="d">The schedules are not known. ${WHY}</p>`:L?'':none('No schedule yet.'))+L};
 // That a press is sent or was saved, why the settings are not known, and what the Host says of an edit it refused.
@@ -421,7 +421,7 @@ shut=n=>{while(lists.length>n)out+=`</li></${lists.pop().tag}>`},begin=(tag,deep
 // The name of a language is no word of the text; more than one word is.
 opens=(tick,info)=>{code={tick,lines:/\s/.test(info.trim())?[info.trim()]:[]}};
 let near=false;const part=()=>{flush(near);near=false};
-for(const raw of text.split(/\r?\n/)){const line=raw.replace(/\t/g,'    '),rest=line.trim(),deep=line.length-line.trimStart().length,fence=t=>/^(`{3,}(?!`)(?!.*`)|~{3,})(.*)$/.exec(t)||[],[,tick,info]=fence(rest);
+for(const raw of text.split(/\r?\n/)){const line=raw.replace(/\t/g,'    '),rest=line.trim(),deep=line.length-line.trimStart().length,fence=t=>/^(`{3,}(?!`)(?!.*`)|~{3,}(?!~)(?!.*~))(.*)$/.exec(t)||[],[,tick,info]=fence(rest);
 if(code){if(rest.startsWith(code.tick)&&!rest.replaceAll(code.tick[0],'')){end();closed=true}else code.lines.push(raw);continue}
 if(!rest){part();blank=true;continue}
 const over=closed||quoted&&rest[0]!=='>';closed=false;
@@ -675,10 +675,11 @@ const DEPS={'pnpm-lock.yaml':'The lock file pnpm-lock.yaml','pnpm-workspace.yaml
 // that does not say it.
 const KINDS={credentials:'logins or credentials',permissions:'permissions','merge-rule':'the merge rule',check:'the code that runs or contains the Check',ci:'CI or what `pnpm check` runs',dependency:'a dependency'},
 SAYS=/^ask: the review .+?( \(an earlier head\))? (?:names what the operator is asked about: (.+)|names (\d+) test\(s\) deleted, skipped, loosened or isolated|does not end with the fixed line, so what it found is not known)$/;
-// Each thing once, and of an earlier head only what no review of this head names.
-const reviewed=L=>{const all=L.map(x=>SAYS.exec(x)).filter(Boolean).map(([,old,kinds,tests])=>({old:!!old,kinds:kinds?.split(', ').map(k=>own(KINDS,k)??k)||[],tests:tests&&n(+tests,'test')+' deleted, skipped, loosened or isolated',none:!kinds&&!tests})),
-of=(old,what)=>[...new Set(all.filter(x=>x.old===old).flatMap(what))],told=what=>{const here=of(false,what);return [['A review names ',here],['An earlier review names ',of(true,what).filter(x=>!here.includes(x))]]};
-return [...told(x=>x.kinds).filter(([,L])=>L.length).map(([who,L])=>`${who}what you are asked about: ${L.join(', ')}`),...told(x=>x.tests||[]).flatMap(([who,L])=>L.map(x=>who+x)),...all.some(x=>x.none)?['What a review found is not known']:[]]};
+// Each kind once, and of an earlier head only what no review of this head names. A number does not say which tests, so each head has its own.
+const reviewed=L=>{const all=[...new Set(L)].map(x=>SAYS.exec(x)).filter(Boolean).map(([,old,kinds,tests])=>({old:!!old,kinds:kinds?.split(', ').map(k=>own(KINDS,k)??k)||[],tests,none:!kinds&&!tests})),
+of=old=>[...new Set(all.filter(x=>x.old===old).flatMap(x=>x.kinds))],here=of(false);
+return [...[['A',here],['An earlier',of(true).filter(x=>!here.includes(x))]].filter(([,L])=>L.length).map(([who,L])=>`${who} review names what you are asked about: ${L.join(', ')}`),
+...[false,true].flatMap(old=>{const T=all.filter(x=>x.tests&&x.old===old),k=T.length;return k?[(k>1?`${k} ${old?'earlier ':''}reviews name tests`:`${old?'An earlier':'A'} review names ${n(+T[0].tests,'test')}`)+' deleted, skipped, loosened or isolated']:[]}),...all.some(x=>x.none)?['What a review found is not known']:[]]};
 // What is yours to decide: lines that differ only in their path are one item, and what the reviews name stands where the first of their
 // lines does, with where to read more. A line of no known form stands whole.
 const decisions=(L,num,url)=>{const items=[],same=new Map(),read=reviewed(L);for(const x of new Set(L)){if(SAYS.test(x)){for(const words of read.splice(0))items.push([words,undefined,`. Read more in the comment on ${toPull(url,num)}`]);continue}const line=x.slice(5);let found;for(const[form,say]of ASK){const m=form.exec(line);if(m){found=say(m);break}}

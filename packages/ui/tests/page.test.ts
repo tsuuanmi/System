@@ -508,6 +508,7 @@ test('a press on an answer reads it whole and shows it as text with its headings
   for (const [written, as] of [
     // A fence with another backtick after it is text, and a block ends only at a fence that stands alone.
     ['```a` **b** `c`\nAfter', '<p>```a` **b** `c`<br>After</p>'],
+    ['~~~old~~~ new\n- ~~~old~~~\n- ~~~ a ~b\n- c', '<p>~~~old~~~ new</p><ul><li>~~~old~~~</li><li>~~~ a ~b</li><li>c</li></ul>'],
     ['```sh\none\n``` two\n````\nAfter', '<pre>one\n``` two</pre><p>After</p>'],
     ['``` two words\none', '<pre>two words\none</pre>'],
     // A fence on the line of a list marker opens its block there, and what follows the block is no code.
@@ -592,6 +593,11 @@ test('Schedules has one fold for each Project that has one, whose line has how m
   assert.equal(text(shop().line), 'shop 2 · 1 paused · next 12:00')
   assert.match(text(shop().rows), /often Every 15 minutes\. Was due at 08:55 five Every 6 hours\. Next at 12:00 /)
   assert.match(text(both.press({ sch: 'often' })), /Every 15 minutes\. Was due at 08:55 /)
+  // Where none is still to come, the line has the one that has been due longest.
+  view.schedules = [{ name: 'five', nextAt: '2026-01-15T08:58:00.000Z', troubles: [] }, { name: 'often', nextAt: '2026-01-15T08:55:00.000Z', troubles: [] }] as never
+  both.press({ now: '1' })
+  await both.settle()
+  assert.equal(text(shop().line), 'shop 2 · 1 paused · was due 08:55')
   // One that has only deleted ones can still put them back.
   const deleted = await page(scheduled({ entries: [] }))
   assert.equal(text(planned(deleted('#research'), 'library')!.line), 'library 1 deleted')
@@ -2307,7 +2313,11 @@ test('what the reviews name is said once, in the words of the lines of the gate,
   ]
   assert.deepEqual(await items(...lines), [
     `A review names what you are asked about: the merge rule, CI or what \`pnpm check\` runs${more}`, `An earlier review names what you are asked about: a dependency${more}`,
-    `A review names 1 test deleted, skipped, loosened or isolated${more}`, `An earlier review names 2 tests deleted, skipped, loosened or isolated${more}`,
+    `2 reviews name tests deleted, skipped, loosened or isolated${more}`, `2 earlier reviews name tests deleted, skipped, loosened or isolated${more}`,
+  ])
+  // A like number does not say that the tests are the same.
+  assert.deepEqual(await items(weakened(1), weakened(1, other, before)), [
+    `A review names 1 test deleted, skipped, loosened or isolated${more}`, `An earlier review names 1 test deleted, skipped, loosened or isolated${more}`,
   ])
   const without = `ask: the review Work ${REVIEWED_BY} does not end with the fixed line, so what it found is not known`
   assert.deepEqual(await items(without, without.replace(REVIEWED_BY, other)), [`What a review found is not known${more}`])
@@ -5057,7 +5067,7 @@ test('a question is over when each pull request it names is, and leaves with the
     return { ...one, before, after }
   }
   for (const [approve, state] of [[{ presses: [merged] }, 'Merged'], [{ closed: [closed] }, 'Closed'], [{ closed: [{ ...closed, merged: true }] }, 'Merged']] as const) {
-    for (const words of ['Merge PR 41?', 'Merge example/shop#41?', `Merge ${PULL}?`, `Merge ${PULL}?w=1 now?`, 'Merge #41, that is PR-41?', 'Close #41?', 'May PR 41 go in, with the new rule?']) {
+    for (const words of ['Merge PR 41?', 'Merge example/shop#41?', `Merge ${PULL}?`, `Merge ${PULL}?w=1 now?`, 'Merge github.com/example/shop/pull/41?', 'Merge http://github.com/Example/Shop/pull/41/files?', 'May PR 41 go in, as https://github.com/example/no-3/blob/dev/no-2.md and github.com/example/shop/blob/dev/no-2.md say?', 'Merge #41, that is PR-41?', 'Close #41?', 'May PR 41 go in, with the new rule?']) {
       const { before, after } = await seen([words], approve, [365])
       assert.deepEqual([before, after], [['1 All quiet', [state]], ['1 All quiet', []]], words)
     }
@@ -5071,7 +5081,7 @@ test('a question is over when each pull request it names is, and leaves with the
   assert.match(both.at.byId('view').innerHTML, /^<h1>All quiet/)
   // One of which another number is not known to be over stays, and says what became of the first.
   for (const more of [{}, { cut: { omitted: 4 } }]) {
-    for (const words of ['Merge PR 41 and #370?', 'Merge example/shop#41 and #7?', 'Merge PR 41 and 365?', 'Merge PR 41 within 30 minutes?', 'Merge PR 41 and no.370?', 'Merge PR 41, after pull/370?', 'Merge PR 41 and GH-370?', 'Merge PR 41 and github.com/example/shop/pull/370?', 'Merge PR 41 and http://github.com/example/far/pull/370?', 'Merge PR 41, that is PR-41/370?', 'Merge PR 41, that is PR41-370?', 'Merge PR 41, that is PR-41.370?', 'Merge PR 41, that is pull/41/370?']) {
+    for (const words of ['Merge PR 41 and #370?', 'Merge example/shop#41 and #7?', 'Merge PR 41 and 365?', 'Merge PR 41 within 30 minutes?', 'Merge PR 41 and no.370?', 'Merge PR 41, after pull/370?', 'Merge PR 41 and GH-370?', 'Merge PR 41, that is PR-41/370?', 'Merge PR 41, that is PR41-370?', 'Merge PR 41, that is PR-41.370?', 'Merge PR 41, that is pull/41/370?']) {
       const { before, after } = await seen([words], { presses: [merged] }, [365], more)
       assert.deepEqual([before, after], [['1 1 thing for you', ['Merged']], ['1 1 thing for you', ['Merged']]], words)
     }
@@ -5086,6 +5096,9 @@ test('a question is over when each pull request it names is, and leaves with the
   // The same number of another repository is another pull request, and so is one of a list that was cut.
   for (const [words, more] of [
     ['Merge PR 41 of example/other?', {}], ['Merge https://github.com/example/other/pull/41?', {}], ['Merge PR 41?', { repositories: ['example/shop', 'example/other'] }], ['Merge PR 41 and PR 370?', { cut: { omitted: 4 } }],
+    ['Merge PR 41 and github.com/example/shop/pull/370?', { cut: { omitted: 4 } }], ['Merge PR 41 and github.com/example/far/pull/41?', {}], ['Merge PR 41 and http://github.com/example/far/pull/41?', {}], ['Merge PR 41 and http://github.com/example/far/pull/370?', {}],
+    ['Merge PR 41 and github.com/example/far#370?', {}], ['Merge PR 41 and github.com/example/far/pulls/370?', {}],
+    ['Merge PR 41 of github.com/example/far?', {}], ['Merge PR 41 of https://github.com/example/far?', {}], ['Merge PR 41, not https://example.com/?of=https://github.com/example/far/pull/370?', {}],
     ['Merge example/shop#41 and PR 7?', { repositories: ['example/shop', 'example/other'] }],
   ] as const) assert.equal((await seen([words], { presses: [merged] }, [365], more)).after[0], '1 1 thing for you', words)
   const refused = await seen(['Merge PR 41?'], { presses: [pressOf(41, 'not-merged', { ended, reason: 'refused' })] }, [41, 365])

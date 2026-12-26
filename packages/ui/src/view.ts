@@ -39,11 +39,12 @@ const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
 
-/** A pull request named in one more way: "PR-41", "PR41", "GH-41", "no.41" or "pull/41", which also ends an address of github.com. */
+/** An address of github.com, with or without its scheme, also inside another one: its repository and the number of its pull request, also as `#41`. */
+const GITHUB = /(?<![\w.-])(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)(?:(?:\/pulls?\/|#(?=\d+(?![\w-])))(\d+…?))?(?:(?!github\.com\/)[^\s,;()<>"'\]])*/gi
+/** A pull request named in one more way: "PR-41", "PR41", "GH-41", "no.41" or "pull/41". */
 const OTHERWISE = /(?<![\p{L}\p{N}_])(?:PRs?|pulls?|GH|nos?)[-./]?(\p{N}+)/giu
-const ELSEWHERE = /https?:\/\/(?!(?:www\.)?github\.com\/)[^\s,;()<>"'\]]+/gi
 /** What holds digits that are no number of their own: an address, and a word or a name. */
-const ADDRESS = /https?:\/\/[^\s,;()<>"'\]]+/gi
+const ADDRESS = /(?:https?:\/\/|(?<![\w.-])(?:www\.)?github\.com\/)[^\s,;()<>"'\]]*/gi
 const NAME = /(?<![\p{L}\p{N}_])\p{N}*[\p{L}_][\p{L}\p{N}_]*(?:[./-][\p{L}\p{N}_]+)*/giu
 
 /** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
@@ -78,7 +79,7 @@ export function view(answers: Answers) {
     if (!work) return []
     const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
     const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, url: work.publication?.url, repairs: work.repairs }] as const]
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, diffOnly: work.workflow.id === 'diff-review', url: work.publication?.url, repairs: work.repairs }] as const]
   }))
 
   const changes = new Map((answers.repaired ?? []).map(([id, answer]) => [id, got(`work.show ${id}`, answer)?.publication?.url]))
@@ -137,18 +138,19 @@ export function view(answers: Answers) {
    * one only for the repository it may approve in. One that a whole list does not hold is `gone`: not open any more, or,
    * where it is `alone`, named only as `#41`, maybe an issue. `unsure`: the text holds a number that is not one of these.
    */
-  const linkedIn = (text: string) => {
+  const linkedIn = (asked: string) => {
+    const text = asked.replace(GITHUB, (_, repository, number) => ` ${repository}${number ? `#${number}` : ''} `)
     const spoken = [...text.matchAll(SPOKEN)].map((match) => ({ match, numbers: match[2]!.match(/\d+/g)!.slice(0, match[1] ? undefined : 1).map(Number) }))
     const refs = pullsIn(`${text}\n${spoken.flatMap(({ numbers }) => numbers.map((number) => `#${number}`)).join(' ')}`)
     const keyOf = (repository: string, number: number) => `${repository.toLowerCase()}#${number}`
     /** Those that the text names with their repository. */
-    const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g), ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g)]
+    const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g)]
       .map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]))
     const gone: { repository: string; number: number; alone?: true }[] = []
     const found: { repository: string; number: number; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
-      const named = full.has(keyOf(repository, number)) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
+      const named = full.has(keyOf(repository, number)) || asked.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
       return named || by.length ? [{ repository, number }] : []
     })
     const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
@@ -173,9 +175,10 @@ export function view(answers: Answers) {
       if (whole.has(only.toLowerCase())) for (const { ref, number } of refs) if (ref === `#${number}` && !foreign.has(number)) add(only, number, true)
     }
     const known = new Set([...found, ...gone].map(({ number }) => number))
-    const otherwise = [...text.replace(ELSEWHERE, ' ').matchAll(OTHERWISE)].map((match) => match[1]!)
+    const bare = asked.replace(GITHUB, ' $2 ').replace(ADDRESS, ' ')
+    const otherwise = [...bare.matchAll(OTHERWISE)].map((match) => match[1]!)
     // Without those first, so that a number written onto one, as in "PR-41/370", is not taken for a part of its name.
-    const alone = text.replace(ADDRESS, ' ').replace(OTHERWISE, ' ').replace(NAME, ' ').match(/\p{N}+/gu) ?? []
+    const alone = bare.replace(OTHERWISE, ' ').replace(NAME, ' ').match(/\p{N}+/gu) ?? []
     return { found, gone, unsure: [...otherwise, ...alone].some((number) => !known.has(Number(number))) }
   }
 
@@ -228,7 +231,7 @@ export function view(answers: Answers) {
    */
   const inWork = new Set([
     ...[...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])),
-    ...[...shown.values()].flatMap(({ url, repairs }) => [url, repairs === undefined ? undefined : urlOf(repairs)].filter((one) => one !== undefined)),
+    ...[...shown.values()].flatMap(({ diffOnly, url, repairs }) => (diffOnly ? [] : [url, repairs === undefined ? undefined : urlOf(repairs)].filter((one) => one !== undefined))),
   ])
 
   const tasks = status.todo.items.flatMap(({ project, list }) => {
