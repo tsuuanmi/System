@@ -72,6 +72,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   const views: string[] = []
   const timers: (() => void)[] = []
   const delays: number[] = []
+  const intervals: { run: () => void; ms: number }[] = []
   /** What `document.querySelector` finds beside `main`. */
   const found = new Map<string, object>()
   let narrow = false
@@ -126,7 +127,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
       return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
-    setInterval: () => {}, scrollTo: () => {},
+    setInterval: (run: () => void, ms: number) => void intervals.push({ run, ms }), scrollTo: () => {},
     setTimeout: (run: () => void, ms: number) => (delays.push(ms), timers.push(run), run),
     clearTimeout: (run?: () => void) => void (run && timers.includes(run) && timers.splice(timers.indexOf(run), 1)),
     matchMedia: (query: string) => ({ get matches() { return query === '(display-mode: standalone)' ? standalone : query === PHONE && narrow }, addEventListener: (_: string, listener: () => void) => void (turned = listener) }),
@@ -163,6 +164,11 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     for (const run of timers.splice(0)) run()
     await settle()
   }
+  /** Let one turn of each timer that repeats pass. */
+  const turnOver = async () => {
+    for (const { run } of intervals) run()
+    await settle()
+  }
   /** The window goes out of sight, or comes back. */
   const seen = (visible: boolean) => {
     context.document.visibilityState = visible ? 'visible' : 'hidden'
@@ -178,7 +184,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { turn, passTo, focus, seen, views: () => views.length, viewed: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { turn, passTo, focus, seen, views: () => views.length, viewed: () => views, later, turnOver, intervals, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -216,8 +222,9 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
   const bad = (what: string) => `<img alt="${what}">`
   const project = bad('project')
   const research = researchList()
-  research.results[0]!.project = project
+  Object.assign(research.results[0]!, { project, title: bad('answer'), conclusion: bad('conclusion') })
   const shown = await page(made((answer) => {
+    answer.pullRequests.items[0].open.items[0].title = bad('pull')
     answer.running.items = [{ ...answer.running.items[0], title: bad('work'), project, waiting: bad('waiting') }]
     answer.todo.items = [{ project, list: { items: [{ id: 'a', title: bad('task'), when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }, { project, unknown: 'TODO.yml is not YAML' }]
     answer.operator.asked.items = [{ project, text: `${bad('intro')}\n- ${bad('note')}\n- 2026-01-15 07:00 UTC: Keep "all"?\n\n  Look. ${bad('folded')}`, omitted: 0 }]
@@ -238,8 +245,11 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
   see(shown('#tasks'), 'project', 'task', 'work', 'waiting', 'change')
   shown.press({ mode: 'table' })
   see(shown('#tasks'), 'task')
-  see(shown('#research'), 'project')
-  see(shown('#system'), 'failure')
+  see(shown('#research'), 'project', 'answer')
+  // The dialog of an answer: its title, and its conclusion, which stands there until the whole text is read.
+  const dialog = shown.press({ answer: research.results[0]!.work })
+  see(dialog + shown.byId('whole').innerHTML, 'answer', 'conclusion')
+  see(shown('#system'), 'failure', 'pull')
   see(shown.press({ fail: 'w-0000000000000004' }), 'failure', 'project')
 })
 
@@ -1697,6 +1707,15 @@ test('a dialog names the pull request of each Work, puts a review and a repair u
     'Change development PR 290', 'Review PR 290', 'Repair development PR 290', 'Review PR 278', 'Repair development PR 278', 'Research',
   ])
   assert.deepEqual(shown.map((row) => row.startsWith('<details class="work under"')), [false, true, true, false, false, false])
+  // An address that is not https is named and not linked, of a pull request of the task and of what a Work published.
+  const url = 'javascript:alert(1)'
+  const bad = shownWork(1, [], (work) => { work.publication = { attempts: [], number: 41, url, comment: url } })
+  const other = await page(lists([item('a', { works: [rows[2]], pulls: [{ repository: 'example/shop', number: 7, state: 'open', url }] })]), { item: async () => ({ status: 200, body: { works: [bad] } }) })
+  other.go(linkOf(other('#tasks'), 'a'))
+  await other.settle()
+  const dialog = other.dialog().innerHTML
+  assert.match(text(dialog), /Pull requests PR 7 open .*Published: PR 41 ?, comment/)
+  assert.ok(!dialog.includes('javascript:'), dialog)
 })
 
 test('System lists a result that was not published and a Schedule that cannot run, and the list marks such a Schedule', async () => {
@@ -1907,8 +1926,17 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   await at.settle()
   assert.match(text(at.dialog().innerHTML), /Change development Title 1 Running.* Waiting for a free Slot .* 1 more criterion$/)
   Object.assign(shown, lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'failed' }] })]))
+  // Written again, the dialog of the stand-in is at its top and has lost the focus, so the page has to put both back.
+  const dlg = at.dialog() as ReturnType<typeof at.dialog> & { scrollTop: number }
+  const focused: string[] = []
+  let written = dlg.innerHTML
+  Object.defineProperty(dlg, 'innerHTML', { get: () => written, set: (html: string) => { written = html; dlg.scrollTop = 0 } })
+  dlg.querySelector = (selector: string) => (selector === 'h2' ? { id: '', focus() {} } : { focus: () => focused.push(selector) })
+  dlg.scrollTop = 240
+  at.focus({ tagName: 'SUMMARY', parentElement: { dataset: { note: `work ${work.id}` } }, closest: () => null })
   at.press({ now: '1' })
   await at.settle()
+  assert.deepEqual([dlg.scrollTop, focused], [240, [`[data-note="work ${work.id}"]>summary`]])
   assert.match(text(at.dialog().innerHTML), /Change development Title 1 Failed/)
   assert.match(text(at.dialog().innerHTML), /Its steps were read while it ran/)
   assert.doesNotMatch(text(at.dialog().innerHTML), /Waiting for/)
@@ -3160,7 +3188,7 @@ test('the address of Health, of Accounts and of a Project opens the page that ho
   assert.deepEqual(focused, ['quota'])
 })
 
-test('a view that is being read again is shown with its time, which is said only then, and asked for until the new one is in, one request at a time', async () => {
+test('a view that is being read again is shown with its time, which is said only then, and asked for until the new one is in, one request at a time; a view is asked for again every 5 minutes while it is seen, and when it is seen again old', async () => {
   const shown: any = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), write: 'made-up', reading: true }
   const gate: { held?: Promise<unknown> } = {}
   const at = await page(shown, { gate })
@@ -3214,6 +3242,23 @@ test('a view that is being read again is shown with its time, which is said only
   assert.equal(at.byId('old').hidden, false)
   assert.match(at.byId('old').textContent, /^This is .+ old\.$/)
   assert.deepEqual([at.dialog().open, at.dialog().innerHTML, at.timers.length], [true, 'as typed', 0])
+  // With nothing being read, a window that is seen asks every 5 minutes, and one that nobody sees does not.
+  shown.at = AT
+  const asks = async (act: () => unknown) => {
+    const before = at.views()
+    await act()
+    await at.settle()
+    return at.views() - before
+  }
+  assert.deepEqual(at.intervals.map(({ ms }) => ms), [300_000])
+  assert.equal(await asks(at.turnOver), 1)
+  at.seen(false)
+  assert.equal(await asks(at.turnOver), 0)
+  // Seen again at once, it asks only where its view is over 5 minutes old.
+  assert.equal(await asks(() => at.seen(true)), 0)
+  at.passTo('2026-01-15T09:06:00.000Z')
+  at.seen(false)
+  assert.equal(await asks(() => at.seen(true)), 1)
 })
 
 test('a column of the board without a task is marked as such', async () => {
