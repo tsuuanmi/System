@@ -190,11 +190,15 @@ Its parts stand in this order. With several Projects a filter above them holds f
 [files of `learning`](#the-files-of-learning) of every Project. The newest `since` stands first: 5, and a button for the rest.
 Each has what was learned, the title of its Topic and the day. A press shows why, what to do, the source and the note of the
 Topic. The note is drawn as the text of an answer is, and also has tables of at most 3 columns, which fit a phone, and its
-footnotes as a numbered list at the end; a wider table stands as it is written. A file that cannot be used is named with why.
+footnotes as a numbered list at the end; a wider table stands as it is written, and what a row has beyond the head stands in
+its last cell. A quotation that begins with `[!word] Title` begins with the title in bold, or without one with the word. A file
+that cannot be used is named with why.
 
 **Questions**: one fold for each Schedule in use, by its own name, the one that asks next first. Its line has the cadence, the
-next time, the Project, how many Questions it asks, how many rest, about how often each comes back (the time of one whole
-round), and what troubles it. A cadence is said in words where they are true of the expression (`every 6 hours`, `daily at
+next time, the Project, how many Questions it asks, how many rest, about how often each comes back, and what troubles
+it. How often is the number of its Questions times the average gap of the cadence over whole weeks, as many as the next 2,017
+times of the calendar hold and at most 52. It is left out where they hold no whole week, as at every minute, or less than a year
+of weeks that differ much. A cadence is said in words where they are true of the expression (`every 6 hours`, `daily at
 08:00`, `Mondays, every hour from 08:20 to 12:20`), in the time zone of the Host, and else stands as it is written behind
 "Expression". Unfolded, it has a button that opens [its dialog](#change-the-schedules-on-the-page), and its Questions as they
 come next: from the first file after the one asked last, and round. Each has:
@@ -205,7 +209,8 @@ come next: from the first file after the one asked last, and round. Each has:
 A time that cannot be told is left out: that of an older answer that was not read, and every next time while the stored one of
 the Schedule has passed or is of another cadence. Where the calendar of this machine does not give the stored one, only the
 first Question has a next time. At a Question whose Task the Host refuses, the Schedule stops, since the Host asks that one
-again each time: the page says so with why, and neither it nor any after it has a next time. Files that the Host does not ask
+again each time: the page says so with why, and neither it nor any after it has a next time. While the Host does not tell its
+Schedules, none has. Files that the Host does not ask
 are named below. At most 200 files of a Schedule are read; the rest are counted, and then too only the first next time is
 known. Paused and deleted Schedules are counted, each kind in a fold, where they can be taken up again or put back.
 
@@ -224,7 +229,7 @@ characters that turn the direction of writing are taken out, and the address of 
 It begins with whether System is well, in the words and dot that Home shows too: "System is well", "3 to check" ("3+" when a
 part was not read), "2 parts not read", "Host not ready" or "3 h old, not known now". Then a row for each kind of thing
 to look at, a link to where it stands: Host problems, stalled tasks, failed Works that have not succeeded since, results
-not published, Schedules in trouble. Then rows that open their part below:
+not published, Schedules in trouble (by their own names; the link opens Research with all Projects). Then rows that open their part below:
 
 | Row | Its part |
 | --- | --- |
@@ -795,7 +800,7 @@ writes it, whole and by a rename; the page writes none.
 
 A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole and named on Research, with why and
 no word of it. A field that is not listed here is passed over. A directory `learning` that is a link is not
-followed, and of one with over 200 files the first 200 by name are read and the rest counted. A Topic
+followed, and of one with over 200 files the first 200 by name are read and Research says how many are not. A Topic
 without insights shows nothing.
 
 ## Tell what each release brought

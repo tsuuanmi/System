@@ -359,8 +359,9 @@ return `<h2>${othersName()}</h2>${[...GR,...[...new Set(L.map(at))].filter(x=>!k
 const trouble=s=>[s.reason,s.troubles[0]||s.last==='failed'&&'The last question failed'].filter(Boolean).map(told).join(' · ');
 // The Schedules of the Host and of its settings, without one that is kept aside. The settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.
+// While the Host does not tell its Schedules no next time is known.
 const plans=()=>{const f=D.settings;if(!f)return D.schedules;const by=new Map(f.entries.map(x=>[x.name,x])),turns=new Map((f.turns||[]).map(x=>[x.name,x])),off=new Set(f.aside.map(x=>x.name)),seen=new Set(D.schedules.map(s=>s.name));
-return [...D.schedules.filter(s=>by.has(s.name)||!off.has(s.name)).map(s=>{const x=by.get(s.name);return {...s,entry:x,project:x?.project??s.project}}),...f.entries.filter(x=>!seen.has(x.name)).map(x=>({name:x.name,project:x.project,entry:x,unread:true,troubles:[]}))].map(s=>{const turn=turns.get(s.name);return {...s,turn,nextAt:turn?.nextAt??s.nextAt}})};
+return [...D.schedules.filter(s=>by.has(s.name)||!off.has(s.name)).map(s=>{const x=by.get(s.name);return {...s,entry:x,project:x?.project??s.project}}),...f.entries.filter(x=>!seen.has(x.name)).map(x=>({name:x.name,project:x.project,entry:x,unread:true,troubles:[]}))].map(s=>{const turn=turns.get(s.name);return {...s,turn,nextAt:D.schedulesUnknown?undefined:turn?.nextAt??s.nextAt}})};
 // An expression of a simple form: every so many minutes or hours, or once a day. A step that does not divide the hour or
 // the day begins again with each, so that no such words are true of it.
 const simple=at=>{const s=String(at??'').trim();if(s==='hourly')return {h:1,o:0,m:0};if(s==='daily')return {day:0,m:0};
@@ -400,7 +401,7 @@ const byProject=()=>{const names=byNames(),p=by();return names.length>1?`<div cl
 const wasAsked=(s,q)=>q.title&&[...D.results.filter(r=>r.project===s.project&&r.title===q.title).map(r=>r.at),s.title===q.title&&s.askedAt].filter(Boolean).sort().at(-1);
 // A Schedule in a fold, by its own name, with its Questions as they come next. One that is asked again after a failure moves
 // the others, so their times are "about".
-const sch=s=>{const t=s.turn,L=t?.questions,held=trouble(s),read=!s.unread||D.schedulesUnknown,asks=s.last==='running';
+const sch=s=>{const t=s.turn,L=t?.questions,held=trouble(s),read=!s.unread,asks=s.last==='running';
 const row=(q,i)=>{const at=wasAsked(s,q);return `<li>${e(q.title||q.file)}${q.why?` <span class="bad">${e(q.why)}</span>`:''}<br><span class="d">${[at&&`asked ${ago(at)} ago`,q.at&&read&&`next ${i?'about ':''}${again(q.at)}`].filter(Boolean).join(' · ')}</span></li>`};
 return fold('schedule '+s.name,`${e(s.name)}<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${nextSays(s)}${asks&&!held?', asking now':''}</span><span class="d">${[e(s.project||'No project known'),L&&n(L.length+(t.more||0),'question')+(t.resting?`, ${t.resting} resting`:''),t?.every&&`each about every ${lasts(t.every)}`].filter(Boolean).join(' · ')}</span>${held?`<span class="bad">${asks?'Asking now · ':''}${e(held)}</span>`:''}`,
 `<p class="gap"><button data-sch="${e(s.name)}" aria-label="Open the Schedule ${e(s.name)}">Open the Schedule</button></p>${t?.failed?bad(`The questions are not shown: ${t.failed}.`):''}${L?.length?`<ol class="sum">${L.map(row).join('')}</ol>`:''}${qmore(t?.more)}${(t?.refused||[]).map(x=>bad(`${x.file} is not asked: ${x.why}`)).join('')}`)};
@@ -409,8 +410,8 @@ rest=(k,L,word,button)=>L.length?fold(k,`${L.length} ${k}`,L.map(x=>off(x,word,b
 return (D.schedulesUnknown?`<p class="d">The schedules are not known. ${WHY}</p>`:L.length||paused.length||gone.length?'':none('No schedule yet.'))+`<div class="turns">${L.map(sch).join('')}</div>`+rest('paused',paused,'Paused since','Take up again')+rest('deleted',gone,'Deleted','Put back')};
 // What the answers taught, of every Topic, the newest first. A press opens one with the note of its Topic.
 const insights=()=>ofBy(D.learning.topics).flatMap(t=>t.insights.map((x,i)=>({...x,topic:t,key:`${t.project}/${t.topic}/${i}`}))).sort((a,b)=>b.since.localeCompare(a.since)),dayOf=d=>dm(d+'T12:00');
-const learned=()=>{if(!D.learning)return '';const L=insights(),most=S.more.insights?L.length:5,out=ofBy(D.learning.refused);
-return `<h2>Insight and Learning</h2><section id="col-insights">${L.slice(0,most).map(x=>`<button class="it an" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span data-fit="" class="t">${e(bare(x.learned))}</span><span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span></span>${svg('go')}</button>`).join('')||(out.length?'':none('Nothing was learned yet.'))}${L.length>most?`<p class="gap"><button data-more="insights">Show ${L.length-most} more</button></p>`:''}</section>${out.map(x=>bad(`${[x.project,x.file].filter(Boolean).join('/')} is left out: ${x.why}`)).join('')}`};
+const learned=()=>{if(!D.learning)return '';const L=insights(),most=S.more.insights?L.length:5,out=ofBy(D.learning.refused),cut=ofBy(D.learning.more||[]);
+return `<h2>Insight and Learning</h2><section id="col-insights">${L.slice(0,most).map(x=>`<button class="it an" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span data-fit="" class="t">${e(bare(x.learned))}</span><span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span></span>${svg('go')}</button>`).join('')||(out.length||cut.length?'':none('Nothing was learned yet.'))}${L.length>most?`<p class="gap"><button data-more="insights">Show ${L.length-most} more</button></p>`:''}</section>${out.map(x=>bad(`${[x.project,x.file].filter(Boolean).join('/')} is left out: ${x.why}`)).join('')}${cut.map(x=>bad(`${n(x.count,'file')} of ${x.project}/learning ${x.count===1?'is':'are'} not read.`)).join('')}`};
 const insightHtml=x=>`<h2>${e(bare(x.learned))}</h2><p class="d">${e([x.topic.title,x.topic.project,dayOf(x.since)].join(' · '))}</p>${[['Why',e(x.why)],['What to do',x.do&&e(x.do)],['Source',link(x.source)&&`<a href="${e(x.source)}">${e(x.source)}</a>`]].map(([k,h])=>h?`<p class="note say gap"><b>${k}:</b> ${h}</p>`:'').join('')}${x.topic.note.trim()?`<h2>Note</h2><div id="note" class="say whole">${marked(x.topic.note,true)}</div>`:''}`;
 // That a press is sent or was saved, why the settings are not known, and what the Host says of an edit it refused.
 const said=()=>!D.settings?'':(S.said?`<p class="d" role="status">${e(S.said)}</p>`:'')+[D.settings.failed,...D.host.problems.filter(x=>x.startsWith('an edit of the settings'))].filter(Boolean).map(x=>`<p class="bad">${e(x)}</p>`).join('');
@@ -429,17 +430,19 @@ const ADDRESS=/`([^`\n]+)`|\*\*(?=\S)([^\n]{1,500}?)\*\*|\[([^\[\]\n]+)\]\((http
 let feet=new Map();
 // A line that begins as a fence and is none stands as it is written.
 const inline=t=>{if(/^(```|~~~)/.test(t))return e(t);let out='',at=0;for(const m of t.matchAll(ADDRESS)){const[all,code,strong,label,to,bareOne,foot]=m;out+=e(t.slice(at,m.index));at=m.index+all.length;
-if(code)out+=`<code>${e(code)}</code>`;else if(strong)out+=`<b>${inline(strong)}</b>`;else if(to)out+=(label===to?'':e(label)+' (')+`<a href="${e(to)}">${e(to)}</a>`+(label===to?'':')');else if(foot)out+=feet.has(foot)?`<sup>${feet.get(foot)[0]}</sup>`:e(all);
+if(code)out+=`<code>${e(code)}</code>`;else if(strong)out+=`<b>${inline(strong)}</b>`;else if(to)out+=(label===to?'':e(label)+' (')+`<a href="${e(to)}">${e(to)}</a>`+(label===to?'':')');else if(foot)out+=feet.has(foot)?`<sup>${out.endsWith('</sup>')?', ':''}${feet.get(foot)[0]}</sup>`:e(all);
 // What ends a sentence, or closes a bracket that opened before the address, is no part of it.
 else{let end=bareOne.length,open=bareOne.split('(').length-bareOne.split(')').length;for(;;end--){const c=bareOne[end-1];if(c===')'&&open<0)open++;else if(!/[.,;:!?*'\]]/.test(c))break}const u=bareOne.slice(0,end);out+=`<a href="${e(u)}">${e(u)}</a>`+e(bareOne.slice(end))}}
 return out+e(t.slice(at))};
 // The cells of a line of a table, and the table that begins at line `i`: a line of at most 3 cells over one of as many dashes.
 const cells=t=>t.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(x=>x.trim().replaceAll('\\|','|'));
 const table=(all,i)=>{if(!all[i].includes('|')||!all[i+1]?.includes('|'))return;const head=cells(all[i]),under=cells(all[i+1]);if(head.length>3||under.length!==head.length||!under.every(x=>/^:?-+:?$/.test(x)))return;let end=i+2;while(all[end]?.includes('|'))end++;
-const line=(L,tag)=>`<tr>${head.map((_,n)=>`<${tag}>${inline(L[n]??'')}</${tag}>`).join('')}</tr>`;return {end,html:`<table><thead>${line(head,'th')}</thead><tbody>${all.slice(i+2,end).map(x=>line(cells(x),'td')).join('')}</tbody></table>`}};
+// What a row has beyond the head, as where a bar stands in its words, is in its last cell.
+const line=(L,tag)=>`<tr>${head.map((_,n)=>`<${tag}>${inline(L[n]??'')}</${tag}>`).join('')}</tr>`;return {end,html:`<table><thead>${line(head,'th')}</thead><tbody>${all.slice(i+2,end).map(x=>{const L=cells(x),k=head.length-1;return line([...L.slice(0,k),L.slice(k).join(' | ')],'td')}).join('')}</tbody></table>`}};
 // A line that opens a block of code, with its marks and what follows them, and whether a line ends the block of these marks.
 const fence=t=>/^(`{3,}(?!`)(?!.*`)|~{3,}(?!~)(?!.*~))(.*)$/.exec(t)||[],closes=(t,tick)=>t.startsWith(tick)&&!t.replaceAll(tick[0],'');
-// With `note` it draws tables too, and the texts of footnotes as a list at the end.
+// With `note` it draws tables too, the texts of footnotes as a list at the end, and the first line of a quotation that begins
+// with a mark, `[!word] Title`, as its title.
 const marked=(text,note)=>{feet=new Map();let all=text.split(/\r?\n/);let within;if(note)all=all.filter(x=>{const rest=x.trim();if(within){if(closes(rest,within))within=undefined;return true}within=fence(rest.replace(/^(?:[-*+•]|\d{1,9}[.)])\s+/,''))[1];const[,k,t]=/^\[\^([^\[\]\s]+)\]:\s*(.*)$/.exec(x)||[];if(!k||feet.has(k))return true;feet.set(k,[feet.size+1,t])});
 let out='',lines=[],quoted=false,code,blank=false,closed=false;const lists=[],levels=[];
 // The lines so far as one part: after a line of a list they go on with it.
@@ -462,7 +465,7 @@ else if(head){while(levels.at(-1)>=head[1].length)levels.pop();levels.push(head[
 else if(item){part();const tag=item[1]?'ol':'ul';while(lists.length>1&&lists.at(-1).deep>deep)shut(lists.length-1);const top=lists.at(-1);
 if(!top||deep>=top.deep+2&&lists.length<5)begin(tag,deep);else if(top.tag===tag)out+='</li>';else{shut(lists.length-1);begin(tag,deep)}
 const[,mark,more]=fence(item[2]);out+=`<li${item[1]?` value="${+item[1]}"`:''}>${mark?'':inline(item[2])}`;if(mark)opens(mark,more);else near=true}
-else{if(quote!==quoted)part();quoted=quote;lines.push(inline(quote?rest.replace(/^>\s?/,''):rest))}}
+else{if(quote!==quoted)part();quoted=quote;const said=quote?rest.replace(/^>\s?/,''):rest,[,word,title]=note&&quote&&!lines.length&&/^\[!([^\[\]\s]+)\][+-]?\s*(.*)$/.exec(said)||[];lines.push(word?`<b>${inline(title||word)}</b>`:inline(said))}}
 end();part();shut(0);if(feet.size)out+=`<hr><ol>${[...feet.values()].map(([,t])=>`<li>${inline(t)}</li>`).join('')}</ol>`;return out};
 // The whole text is read when its dialog is open, and only then. Until it is in, the conclusion that the list gives stands there.
 // What turns the direction of writing is taken out first: it could hide an email, or the end of an address.
@@ -502,7 +505,7 @@ const looks=()=>{const T=D.tasks.filter(t=>t.column==='stalled'),st=T.length,{op
 since=L=>{const at=L.filter(Boolean).sort().at(-1);return at&&ago(at)+' ago'},of=(rows,name=b=>b.title||b.id)=>rows.map(x=>bare(name(x))),fails=open.filter(b=>b.status==='failed'&&!b.unsure),sends=open.filter(b=>b.status!=='failed'),next=held.map(s=>s.nextAt).filter(t=>t&&new Date(t)>=clock()).sort()[0];
 return [L.length&&['problems','@host','failed',n(L.length,'Host problem'),L.map(times)],st&&['stalled','tasks','stalled',`${st} stalled, nobody on ${st===1?'it':'them'}`,of(T),since(T.map(t=>t.works?.[0]?.at))],
 o&&['failed','@failed','failed',`${o}${leastFailed()?'+':''} failed Work${o===1?'':'s'}`,of(fails),since(fails.map(b=>b.at||b.endedAt))],np&&['unsent','@failed','stalled',`${n(np,'result')} not published`,of(sends),since(sends.map(b=>b.at||b.endedAt))],
-held.length&&['schedules','research','failed',`${n(held.length,'Schedule')} in trouble`,of(held,s=>s.title||s.name),next&&'next '+again(next)]].filter(Boolean)};
+held.length&&['schedules','research','failed',`${n(held.length,'Schedule')} in trouble`,of(held,s=>s.name),next&&'next '+again(next)]].filter(Boolean)};
 // Results that were not published and are not settled, and whether more failed Works may not have succeeded than are known.
 const unsent=()=>D.failures.left.notPublished+D.failures.rows.filter(b=>b.status!=='failed'&&!SETTLED.includes(b.later)).reduce((a,b)=>a+b.works.length,0),leastFailed=()=>D.failures.left.failed||D.failures.unsure;
 // The same two in whole sentences, for the part that lists them.
@@ -945,7 +948,7 @@ work:v=>{T={work:v,want:10,asked:0,full:new Map(),busy:false,failed:''};S.open[`
 const outside=a=>{if(a&&/^https?:\/\//i.test(a.getAttribute('href'))&&matchMedia('(display-mode: standalone)').matches){a.target='_blank';a.rel='noopener'}};
 // A link to a part of the page System, from that page or another one, opens it.
 const jump=(v,to)=>{v.preventDefault();want=to.dataset.to;S.open['part '+want]=true;if(view0()==='system')draw();else location.hash='system'};
-addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;if(!waits0(t)&&$('swhy'))$('swhy').textContent='';for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;dims();return}});
+addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');if(a?.id==='look-schedules')S.by='';outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;if(!waits0(t)&&$('swhy'))$('swhy').textContent='';for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;dims();return}});
 addEventListener('keydown',v=>{if(v.key==='Enter'&&v.target.id==='label'&&!v.isComposing)return save(v.target.dataset.ref);if(v.key==='Enter'&&v.target.id==='num'&&!v.isComposing){v.preventDefault?.();return act.bynum()}});
 addEventListener('toggle',v=>{const g=v.target.dataset?.note;if(g)S.open[g]=v.target.open},true);
 settle();let last=location.hash;

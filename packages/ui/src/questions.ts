@@ -17,6 +17,9 @@ import { codeOf, MOST_FILE, parsed, read, refused, Refused, shown, type Schedule
 
 /** The most files of one directory the page is given; the rest are counted. */
 export const MOST_LISTED = 200
+/** The times the calendar is asked for: a whole week of a cadence of every 5 minutes, and the time that ends it. */
+const TIMES = 7 * 24 * 12 + 1
+const WEEK = 7 * 86_400_000
 /** The most characters of a field of a new Question. */
 const MOST_FIELD = 20_000
 const MOST_TITLE = 300
@@ -30,8 +33,8 @@ export type Listed = { file: string } & ({ title: string } | { why: string })
 interface Made { directories: string[]; file?: { path: string; ino: number } }
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
- * time where that can be told, or why the Host stops at it; how many more there are; the files that are none; and how long
- * a round takes, in milliseconds.
+ * time where that can be told, or why the Host stops at it; how many more there are; the files that are none; and about how
+ * often each comes back, in milliseconds.
  */
 export type Turn = { name: string } & ({ failed: string } | { nextAt?: string; questions: (({ title: string; why?: string } | { file: string; why: string }) & { at?: string })[]; more?: number; refused: Listed[]; resting: number; every?: number })
 export interface Listing { questions: Listed[]; resting: Listed[]; more?: number; restingMore?: number }
@@ -153,6 +156,25 @@ function brief(given: Record<string, unknown>): Record<string, unknown> {
   const errors = taskErrors(task, workflows.research!.task)
   if (errors.length) throw refused(errors.join('; '))
   return task
+}
+
+/**
+ * The average time between two of these times: from the first to the first after as many whole weeks as they hold, at most
+ * 52, so that it is the same wherever in the week they begin. Nothing where they hold no whole week, or hold less than a year
+ * and their weeks differ by more than a change of the clock makes, as those of a cadence of certain days of the month do.
+ */
+function averageGap(given: string[]): number | undefined {
+  const times = given.map((time) => Date.parse(time))
+  const from = times[0] ?? 0
+  const weeks = Math.min(52, Math.floor(((times.at(-1) ?? 0) - from) / WEEK))
+  if (weeks < 1) return undefined
+  const end = times.findIndex((time) => time >= from + weeks * WEEK)
+  if (weeks < 52) {
+    const counts = Array.from({ length: weeks }, () => 0)
+    for (const time of times) if (time < from + weeks * WEEK) counts[Math.floor((time - from) / WEEK)]!++
+    if (Math.max(...counts) - Math.min(...counts) > Math.max(...counts) / 10) return undefined
+  }
+  return (times[end]! - from) / end
 }
 
 /** Why the Host would not admit a Question for the Workflow of the entry of its Schedule; nothing where it would. */
@@ -294,19 +316,18 @@ export function createQuestions(schedules: Schedules) {
     }
   }
 
-  /** The times asked for, by their count and cadence. They hold until the first of them has passed. */
-  const elapses = new Map<string, { until: number; times: Promise<string[]> }>()
-  /** The next `count` times of `at`; none where the calendar does not tell, which is asked again after a minute. */
-  function timesOf(at: unknown, count: number): Promise<string[]> {
+  /** The times of each cadence. They hold until the first of them has passed. */
+  const elapses = new Map<unknown, { until: number; times: Promise<string[]> }>()
+  /** The next times of `at`; none where the calendar does not tell, which is asked again after a minute. */
+  function timesOf(at: unknown): Promise<string[]> {
     for (const [key, { until }] of elapses) if (schedules.now() >= until) elapses.delete(key)
-    const key = JSON.stringify([count, at])
-    const known = elapses.get(key)
+    const known = elapses.get(at)
     if (known) return known.times
-    const asked = { until: Infinity, times: schedules.times(at, count).catch((): string[] => []).then((times) => {
+    const asked = { until: Infinity, times: schedules.times(at, TIMES).catch((): string[] => []).then((times) => {
       asked.until = times.length ? Date.parse(times[0]!) : schedules.now() + 60_000
       return times
     }) }
-    elapses.set(key, asked)
+    elapses.set(at, asked)
     return asked.times
   }
 
@@ -332,8 +353,8 @@ export function createQuestions(schedules: Schedules) {
       }
       const more = Math.max(0, order.length - MOST_LISTED)
       // With more files than are read, how many of them have a turn is not known.
-      const times = asked.length && !more ? await timesOf(entry.at, asked.length + 1) : []
-      const round = stop === Infinity && times.length > asked.length ? Date.parse(times[asked.length]!) - Date.parse(times[0]!) : undefined
+      const times = asked.length && !more ? await timesOf(entry.at) : []
+      const gap = stop === Infinity ? averageGap(times) : undefined
       const nextAt = state.at === entry.at && typeof state.nextAt === 'string' && !Number.isNaN(Date.parse(state.nextAt)) ? state.nextAt : undefined
       const ahead = nextAt !== undefined && Date.parse(nextAt) > schedules.now()
       // The times after the stored one follow it only where the calendar gives that one too.
@@ -342,7 +363,7 @@ export function createQuestions(schedules: Schedules) {
         const at = n >= stop ? undefined : n === 0 ? (ahead ? nextAt : undefined) : follow ? times[n] : undefined
         return at === undefined ? one : { ...one, at }
       })
-      return { name, ...(nextAt === undefined ? {} : { nextAt }), questions, ...(more ? { more } : {}), refused: none, resting: ymls(directory && readable(directory, 'retired')).length, ...(round === undefined ? {} : { every: round }) }
+      return { name, ...(nextAt === undefined ? {} : { nextAt }), questions, ...(more ? { more } : {}), refused: none, resting: ymls(directory && readable(directory, 'retired')).length, ...(gap === undefined ? {} : { every: asked.length * gap }) }
     } catch (error) {
       return { name, failed: error instanceof Refused ? error.message : `the Questions could not be read (${codeOf(error)})` }
     }

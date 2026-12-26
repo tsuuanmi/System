@@ -654,7 +654,12 @@ test('Research begins with what was learned, the newest first and 5 of them, and
   at.emit('change', { id: 'by', value: 'shop', dataset: {} })
   assert.deepEqual(rows().map(([key]) => key), ['shop/retries/1', 'shop/retries/0', 'shop/retries/2'])
   assert.doesNotMatch(text(at('#research')), /left out/)
-  const none = await page({ ...scheduled(), learning: { topics: [], refused: [] } })
+  // Files past the limit are counted, and their folder is not said to be left out.
+  const { topics } = learning()
+  const cut = await page({ ...scheduled(), learning: { topics, refused: [], more: [{ project: 'shop', count: 2 }, { project: 'library', count: 1 }] } })
+  assert.match(text(cut('#research')), / Show 1 more 2 files of shop\/learning are not read\. 1 file of library\/learning is not read\. Questions /)
+  assert.doesNotMatch(text(cut('#research')), /left out/)
+  const none = await page({ ...scheduled(), learning: { topics: [], refused: [], more: [] } })
   assert.match(text(none('#research')), / Insight and Learning Nothing was learned yet\. Questions /)
   // A page that reads no file of the Host home does not say that there is none.
   assert.doesNotMatch(text((await page(made()))('#research')), /Learning|learned/)
@@ -675,6 +680,11 @@ test('a note has its tables of at most 3 columns and its footnotes as a list of 
   ].join(''))
   // What stands in a block of code is no footnote, also in one that a list opens.
   assert.equal(await drawn('```\n[^1]: code\n```\n- ~~~\n  x\n[^1]: too\n  ~~~\n\n[^1]: text'), '<pre>[^1]: code</pre><ul><li><pre>  x\n[^1]: too</pre></li></ul><hr><ol><li>text</li></ol>')
+  // A quotation with a mark begins with its title, or without one with its word. Footnotes side by side are kept apart.
+  assert.equal(await drawn('> [!summary] The <i>title\n> Words\n\n> [!tip]-\n> [!note] as it is\n\n[!summary] No quotation'), '<blockquote><b>The &#60;i&#62;title</b><br>Words</blockquote><blockquote><b>tip</b><br>[!note] as it is</blockquote><p>[!summary] No quotation</p>')
+  assert.equal(await drawn('a[^x][^y] [^x]\n[^x]: one\n[^y]: two'), '<p>a<sup>1</sup><sup>, 2</sup> <sup>1</sup></p><hr><ol><li>one</li><li>two</li></ol>')
+  // The cells of a row beyond its head stand in its last one.
+  assert.equal(await drawn('| a | b |\n|---|---|\n| 1 | 2 | <i> | 4 |'), '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2 | &#60;i&#62; | 4</td></tr></tbody></table>')
   // A wider table, and a line with a bar and no table under it, stay as they are written.
   assert.equal(await drawn('| a | b | c | d |\n|---|---|---|---|\n| 1 | 2 | 3 | 4 |'), '<p>| a | b | c | d |<br>|---|---|---|---|<br>| 1 | 2 | 3 | 4 |</p>')
   assert.equal(await drawn('a | b\nc | d'), '<p>a | b<br>c | d</p>')
@@ -686,6 +696,15 @@ test('a note has its tables of at most 3 columns and its footnotes as a list of 
 test('what could not be read is said to be not known, not to be none', async () => {
   const schedules = await page(made(undefined, { host: { failed: 'no' } }))
   assert.match(text(schedules('#research')), /The schedules are not known\. System says why\./)
+  // What the state files tell of the next times is not said then either.
+  const view = scheduled()
+  const at = '2026-01-15T11:00:00.000Z'
+  Object.assign(view, { schedules: [], schedulesUnknown: true })
+  Object.assign(view.settings, { aside: [], turns: [{ name: 'often', nextAt: at, questions: [{ title: 'Alpha', at }, { title: 'Beta', at }], refused: [], resting: 0 }] })
+  const untold = await page(view)
+  const often = planned(untold('#research'), 'schedule often')!
+  assert.equal(text(often.line + often.rows), 'often Every 15 minutes. Next time not known shop · 2 questions Open the Schedule Alpha Beta')
+  assert.doesNotMatch(text(untold('#research') + untold.press({ sch: 'often' })), /11:00/)
   assert.doesNotMatch(text(schedules('#research')), /No schedule yet/)
   const pulls = await page(made((answer) => { answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] }))
   assert.match(text(pulls('#system')), /Open pull requests not known The open pull requests of 1 repository are not known\./)
@@ -4725,7 +4744,18 @@ test('a Schedule whose only red line is that the last question failed is counted
   view.schedules = [{ name: 'often', nextAt: AT, troubles: [], last: 'failed' }, { name: 'five', nextAt: AT, troubles: [], last: 'succeeded' }, { name: 'gone', nextAt: AT, troubles: [], last: 'failed' }] as never
   const at = await page(view)
   assert.ok(looks(at('#system')).includes('1 Schedule in trouble #research'))
+  // By its own name, as Research has it, and there with all Projects, whichever was chosen before.
+  Object.assign(view.schedules[0]!, { title: 'Offers of the week' })
+  at.press({ now: '1' })
+  await at.settle()
+  at('#research')
+  at.emit('change', { id: 'by', value: 'library', dataset: {} })
+  assert.equal(planned(at('#research'), 'schedule often'), undefined)
   assert.match(text(at('#system')), /Trouble: 1 Schedule in trouble often next 09:00 /)
+  const [, id, to] = /<a class="it look[^>]*" id="(look-schedules)" href="(#[a-z]*)"/.exec(at('#system'))!
+  at.emit('click', { closest: (selector: string) => (selector === 'a' ? { id, getAttribute: () => to } : null) })
+  at.go(to!)
+  assert.ok(planned(at.byId('view').innerHTML, 'schedule often'))
   assert.equal(at('#research').match(/class="bad">The last question failed</g)?.length, 1)
 })
 

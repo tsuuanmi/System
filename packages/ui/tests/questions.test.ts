@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
-import type { Calendar } from '@system/schedule/calendar'
+import { localCalendar, type Calendar } from '@system/schedule/calendar'
 import { questionEntries } from '@system/api/questions'
 import { call, socketPath } from '@system/api/socket'
 import { parse } from 'yaml'
@@ -458,7 +458,7 @@ test('the view gives each Schedule in use its Questions from the one after the l
   // Two Schedules of one cadence, with different numbers of Questions.
   const { home, port, put, dir, hooks } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
   const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
-  assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [] })
+  assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [], more: [] })
   const hour = (n: number) => `2026-01-15T${n}:00:00.000Z`
   for (const name of ['a.yml', 'b.yml', 'd.yml', 'retired/x.yml', 'retired/y.yml']) put(name)
   put('c.yml', '[')
@@ -478,7 +478,7 @@ test('the view gives each Schedule in use its Questions from the one after the l
   assert.equal(calls, asked, 'the calendar is not asked again before its first time has passed')
   hooks.now = hour(10)
   assert.deepEqual((await turns()).map((x: { every: number }) => x.every / 3_600_000), [6, 2])
-  assert.equal(calls, asked + 2, 'and once more for each when it has')
+  assert.equal(calls, asked + 1, 'and once more for the cadence when it has')
   delete hooks.now
   // A stored time the calendar does not give tells that one alone; one that passed, or is of another cadence, tells none.
   for (const [more, at] of [[{ nextAt: hour(11) }, [hour(11), undefined, undefined]], [{ nextAt: '2026-01-15T07:00:00.000Z' }, [undefined, undefined, undefined]], [{ nextAt: hour(10), at: 'daily' }, [undefined, undefined, undefined]]] as const) {
@@ -502,6 +502,39 @@ test('the view gives each Schedule in use its Questions from the one after the l
   rmSync(dir(), { recursive: true })
   symlinkSync(home, dir())
   assert.deepEqual((await turns())[0], { name: 'weekly', failed: 'the directory weekly is a link to another place, or no directory' })
+})
+
+test('how often a Question comes back is the average of the cadence over whole weeks, whatever the hour of the reading, and is left out where the calendar does not tell it', linux, async (t) => {
+  let broken = false
+  const calendar: Calendar = async (at, list) => {
+    if (broken) throw new Error('no calendar')
+    return localCalendar(Date.now)(at, list)
+  }
+  const { home, port, put, hooks } = await site(t, SETTINGS, calendar)
+  /** The hours after which each Question comes back, of one Schedule with 2 Questions and one with 20. */
+  const hours = async (two: string, twenty = two) => {
+    writeFileSync(join(home, 'cordis.patch.yml'), SETTINGS.replace('at: weekly ', `at: '${two}' `).replace('workflow: sort, at: daily', `workflow: research, at: '${twenty}'`))
+    return (await ask(port, '/view.json', READER)).body.settings.turns.map(({ every }: { every?: number }) => every && Math.round(every / 3_600_000))
+  }
+  for (let n = 0; n < 20; n++) put(`q${n + 10}.yml`, undefined, n < 2 ? 'weekly' : 'sorting')
+  for (let n = 0; n < 2; n++) put(`r${n}.yml`, undefined, 'sorting')
+  // 5 times a week, and 14 times a day. A Thursday in the daytime, one in the night, and a Monday between two of the five.
+  for (const now of ['2026-01-15T10:30:00Z', '2026-01-15T23:30:00Z', '2026-01-19T09:30:00Z']) {
+    hooks.now = now
+    assert.deepEqual(await hours('Mon *-*-* 08..12:20:00', '*-*-* 09..22:00:00'), [67, 34], now)
+  }
+  // Less than weekly: over a year.
+  assert.deepEqual(await hours('*-*-01 08:00:00'), [1460, 14600])
+  // Too often for a whole week of times, and all its times on one day of the month.
+  assert.deepEqual(await hours('*-*-* *:*:00', '*-*-01 *:*:00'), [undefined, undefined])
+  // A calendar that failed is asked again after a minute, and not before.
+  broken = true
+  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
+  broken = false
+  hooks.now = '2026-01-19T09:30:59Z'
+  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
+  hooks.now = '2026-01-19T09:31:00Z'
+  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [4, 40])
 })
 
 test('a directory with very many files does not hold up the list', linux, async (t) => {

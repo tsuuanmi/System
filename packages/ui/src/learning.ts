@@ -12,7 +12,8 @@ const MOST_INSIGHTS = 3
 
 export interface Insight { learned: string; why: string; do: string | null; source: string; since: string }
 export interface Topic { project: string; topic: string; title: string; note: string; insights: Insight[] }
-export interface Learning { topics: Topic[]; refused: { project: string; file: string; why: string }[] }
+/** `more`: how many files of a Project are past the limit, and not read. */
+export interface Learning { topics: Topic[]; refused: { project: string; file: string; why: string }[]; more: { project: string; count: number }[] }
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
 const isDay = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
@@ -54,7 +55,7 @@ function topicOf(path: string, file: string): Omit<Topic, 'project'> | undefined
 
 /** The Topics of every Project of the Host home, and the files that cannot be used. */
 export function readLearning(home: string): Learning {
-  const found: Learning = { topics: [], refused: [] }
+  const found: Learning = { topics: [], refused: [], more: [] }
   const tried = (project: string, file: string, run: () => void) => {
     try {
       run()
@@ -73,7 +74,7 @@ export function readLearning(home: string): Learning {
           const topic = topicOf(join(directory!, file), file)
           if (topic) found.topics.push({ project, ...topic })
         })
-        if (files.length > MOST_LISTED) throw refused(`it holds over ${MOST_LISTED} files, and ${files.length - MOST_LISTED} of them are not read`)
+        if (files.length > MOST_LISTED) found.more.push({ project, count: files.length - MOST_LISTED })
       })
     }
   })

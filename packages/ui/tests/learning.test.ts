@@ -22,12 +22,12 @@ function site(t: { after(run: () => void): void }) {
 
 test('the Topics of every Project are given with their insights and note, also with a field that is not known, and no other file', (t) => {
   const { home, put } = site(t)
-  assert.deepEqual(readLearning(home), { topics: [], refused: [] }, 'a home without projects')
+  assert.deepEqual(readLearning(home), { topics: [], refused: [], more: [] }, 'a home without projects')
   put(topic({ later: 1, insights: [insight({ later: 1, learned: 'One\u202e way' }), insight({ do: 'Set one.' })] }))
   put('[', '.retries.yml.tmp')
   put(topic({ topic: 'tax', title: 'Tax', insights: [] }), 'tax.yml', 'library')
   mkdirSync(join(home, 'projects', 'empty'))
-  assert.deepEqual(readLearning(home), { refused: [], topics: [
+  assert.deepEqual(readLearning(home), { refused: [], more: [], topics: [
     { project: 'library', topic: 'tax', title: 'Tax', note: '# Retries\n', insights: [] },
     // What turns the direction of writing is taken out.
     { project: 'shop', topic: 'retries', title: 'Retries', note: '# Retries\n', insights: [insight({ learned: 'One way' }), insight({ do: 'Set one.' })] },
@@ -75,8 +75,14 @@ test('a file of learning that cannot be used is left out whole and named with wh
     { project: 'library', file: 'learning', why: 'the directory learning is a link to another place, or no directory' },
     { project: 'shop', file: 'retries.yml', why: 'is a link or no file' },
   ])
-  // Of very many files of a Project the first 200 are read, and that there are more is said.
+  // Nor is a Project that is a link, or a `projects` that is one.
+  symlinkSync(join(home, 'projects/shop'), join(home, 'projects/linked'))
+  assert.deepEqual([...readLearning(home).topics, ...readLearning(home).refused].filter(({ project }) => project === 'linked'), [])
+  const other = site(t).home
+  symlinkSync(join(home, 'projects'), join(other, 'projects'))
+  assert.deepEqual(readLearning(other), { topics: [], more: [], refused: [{ project: '', file: 'projects', why: 'the directory projects is a link to another place, or no directory' }] })
+  // Of very many files of a Project the first 200 are read, and the rest are counted.
   for (let n = 0; n < 200; n++) put(topic({ topic: `a${String(n).padStart(3, '0')}` }), `a${String(n).padStart(3, '0')}.yml`)
-  const { topics, refused } = readLearning(home)
-  assert.deepEqual([topics.length, topics.at(-1)!.topic, refused.at(-1)], [200, 'a199', { project: 'shop', file: 'learning', why: 'it holds over 200 files, and 2 of them are not read' }])
+  const { topics, more, refused } = readLearning(home)
+  assert.deepEqual([topics.length, topics.at(-1)!.topic, more, refused.map(({ project }) => project)], [200, 'a199', [{ project: 'shop', count: 2 }], ['library']])
 })
