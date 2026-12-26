@@ -44,6 +44,9 @@ describe('an Account that names a machine', LINUX, () => {
   /** The other machine, a repository whose Attempts go there, and the Worker of the Account. */
   async function site(t: TestContext, over: { entry?: object; row?: object; clocks?: Deps['clocks'] } = {}) {
     const host = `host-${++count}-${RUN}`
+    /** Ends what the test left. It is registered first, so it runs while the directories below are still there. */
+    let leftOver = async () => {}
+    t.after(() => leftOver())
     const dir = scratch(t, 'system-elsewhere-', '/var/tmp')
     const [home, out, hostRoot] = ['home', 'out', 'host'].map((name) => join(dir, name)) as [string, string, string]
     for (const made of [home, out]) mkdirSync(made)
@@ -61,11 +64,38 @@ describe('an Account that names a machine', LINUX, () => {
     faults()
     const entry = { name: 'other', ssh: `checks@${host}`, checkout, node: process.execPath, repositories: [link], command: fakeClaude, root, ...over.entry }
     const deps = { subprocess, credentials: { resolve: async (ref: unknown) => (String(ref) === 'NONE' ? undefined : { value: token }) }, clocks: { askMs: 50, askMostMs: 200, lookMostMs: 200, removeMs: 60_000, ...over.clocks } }
-    const workerOf = (row: object = {}, account: object = {}, clocks: Deps['clocks'] = {}) => claudeCodeWorkers({ command: fakeClaude, root: hostRoot, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: join(dir, 'login'), machine: entry.name, ...account }], machines: [entry], ...over.row, ...row }, { ...deps, clocks: { ...deps.clocks, ...clocks } })[0]!
+    const runs: Promise<WorkerResult>[] = []
+    const testOver = new AbortController()
+    /** The Worker of a row. A run of it that the test has not awaited ends with the test, as with a Host that stops. */
+    const workerOf = (row: object = {}, account: object = {}, clocks: Deps['clocks'] = {}) => {
+      const worker = claudeCodeWorkers({ command: fakeClaude, root: hostRoot, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: join(dir, 'login'), machine: entry.name, ...account }], machines: [entry], ...over.row, ...row }, { ...deps, clocks: { ...deps.clocks, ...clocks } })[0]!
+      return {
+        ...worker,
+        run(request: WorkerRequest) {
+          const run = worker.run({ ...request, signal: AbortSignal.any([request.signal, testOver.signal]) })
+          runs.push(run)
+          return run
+        },
+      }
+    }
     const attempts: string[] = []
-    t.after(() => {
-      for (const attempt of attempts) for (const pid of marked(attempt)) try { process.kill(pid, 'SIGKILL') } catch { /* The end of one ends others. */ }
-    })
+    const kill = (pids: number[]) => {
+      for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* The end of one ends others. */ }
+    }
+    /** The calls of `ssh` to this machine that have not ended. */
+    const calling = () => holding('cmdline', entry.ssh)
+    leftOver = async () => {
+      // The machine takes the stop of each run, and a call that hangs is ended here: no signal ends that of a removal.
+      faults()
+      testOver.abort()
+      kill(calling())
+      await Promise.allSettled(runs)
+      await until(() => {
+        const pids = [...calling(), ...attempts.flatMap(marked)]
+        kill(pids)
+        return pids.length === 0
+      }, 'the end of what the test left')
+    }
     const ran = join(out, 'ran')
     const kept = join(home, '.system-workers')
     const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { request: string; config?: object }) : [])
@@ -78,7 +108,7 @@ describe('an Account that names a machine', LINUX, () => {
         return { ...await makeRequest(repo), ...told({ says: ['sh', '-c', `echo $HOME >> ${ran}`], ...plan }), attempt, ...more } as WorkerRequest & { base: NonNullable<WorkerRequest['base']> }
       },
       /** Where the CLI ran, an entry for each run. */
-      ran: () => (existsSync(ran) ? readFileSync(ran, 'utf8').trim().split('\n').map((line) => (line === home ? 'there' : 'here')) : []),
+      ran: () => (existsSync(ran) ? readFileSync(ran, 'utf8').split('\n').slice(0, -1).map((line) => (line === home ? 'there' : 'here')) : []),
       asked: (name: string) => calls().filter(({ request }) => request === name).length,
       /** What is kept there of Attempts. */
       left: () => [...['attempts', 'tmp'].map((name) => join(kept, name)), root].flatMap((place) => (existsSync(place) ? readdirSync(place) : [])),
