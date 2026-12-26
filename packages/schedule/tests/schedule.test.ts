@@ -10,8 +10,9 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
-import { ApiError, everyWork, type Params, type Receipt, type Result, type WorkView } from '@system/api'
+import { ApiError, everyWork, type Input, type OperationName, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
+import { writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { localCalendar } from '../src/calendar.ts'
 import { createSchedules, parseCalendar, parseTimes, validateSchedules } from '../src/index.ts'
 
@@ -1516,6 +1517,7 @@ test('the real Profile fires Schedules, refuses invalid edits before stopping, r
   const attempts = mkdtempSync(join(tmpdir(), 'system-schedule-attempts-'))
   t.after(() => rmSync(attempts, { recursive: true, force: true }))
   // Fix the child Host's clock as well as its calendar output.
+  // The Host reads `now.json` at any moment: once it runs, the file is replaced whole, never written in place.
   const clock = join(home, 'clock.mjs')
   writeFileSync(join(home, 'now.json'), JSON.stringify('2026-12-21T00:00:00.000Z'))
   const settingsFixture = pathToFileURL(resolve(import.meta.dirname, '../../host/tests/fixtures/schedule-settings.ts')).href
@@ -1551,6 +1553,15 @@ registerHooks({ resolve(specifier, context, next) {
   })
   let stderr = ''
   child.stderr.on('data', chunk => { stderr += chunk })
+  const closed = new Promise<void>(done => child.once('close', () => done()))
+  // A call that an ended Host did not answer fails with its exit and all it wrote, which `close` has read to the end.
+  const ask = async <N extends OperationName>(name: N, params: Input<N>) => {
+    try { return await call(socketPath(home), name, params) } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'not_connected') throw error
+      await Promise.race([closed, delay(10_000, undefined, { ref: false })])
+      throw new Error(`Host exit ${child.exitCode}, signal ${child.signalCode}: ${stderr}`, { cause: error })
+    }
+  }
   stopHost = async () => {
     if (child.exitCode !== null || child.signalCode !== null) return
     const ended = new Promise<void>(done => child.once('exit', () => done()))
@@ -1562,12 +1573,12 @@ registerHooks({ resolve(specifier, context, next) {
     once(child.stdout, 'data', { signal: t.signal }),
     once(child, 'exit', { signal: t.signal }).then(([code]) => { throw new Error(`Host exited ${code}: ${stderr}`) }),
   ])
-  let status = await call(socketPath(home), 'host.status', {})
+  let status = await ask('host.status', {})
   assert.ok(status.schedules, 'host.status lists Schedules')
   while (!status.schedules.find(s => s.name === 'trouble')?.reason || !status.schedules.find(s => s.name === 'nightly')?.last || status.schedules.find(s => s.name === 'nightly')?.nextAt !== '2999-01-01T00:00:00.000Z') {
     t.signal.throwIfAborted()
     await new Promise<void>(done => setImmediate(done))
-    status = await call(socketPath(home), 'host.status', {})
+    status = await ask('host.status', {})
   }
   assert.equal(status.ready, true)
   assert.match(status.schedules.find(s => s.name === 'trouble')!.reason!, /Failed to parse/)
@@ -1575,36 +1586,36 @@ registerHooks({ resolve(specifier, context, next) {
   const scheduled = status.schedules.find(s => s.name === 'nightly')!
   assert.equal(scheduled.nextAt, '2999-01-01T00:00:00.000Z')
   assert.deepEqual(scheduled.trouble, [{ kind: 'missed', since: '2000-01-01T00:00:00.000Z', work: scheduled.last!.work, message: 'Firing due 2000-01-01T00:00:00.000Z was made more than one minute late.' }])
-  const { dueTimes } = await call(socketPath(home), 'work.report', { since: '1999-12-31', until: '2000-01-02' })
+  const { dueTimes } = await ask('work.report', { since: '1999-12-31', until: '2000-01-02' })
   const reported = dueTimes!.find(entry => entry.name === 'nightly')!
   assert.deepEqual(reported.gaps.map(gap => [gap.kind, gap.since]), [['missed', '2000-01-01T00:00:00.000Z']], 'the report shows the record of a period')
   assert.match(reported.unknown!, /recorded only since/, 'the state file named no start')
   assert.ok(scheduled.last, JSON.stringify(scheduled))
   assert.equal(scheduled.last.retry, false)
-  let view = await call(socketPath(home), 'work.show', { work: scheduled.last!.work })
+  let view = await ask('work.show', { work: scheduled.last!.work })
   while (view.status === 'running') {
     t.signal.throwIfAborted()
     await new Promise<void>(done => setImmediate(done))
-    view = await call(socketPath(home), 'work.show', { work: view.id })
+    view = await ask('work.show', { work: view.id })
   }
   assert.equal(view.project, 'P')
   assert.equal(view.workflow.id, 'brainstorm')
   assert.equal(view.status, 'succeeded', view.reason)
-  assert.equal((await everyWork(params => call(socketPath(home), 'work.list', params))).length, 1)
-  const ended = await call(socketPath(home), 'host.status', {})
+  assert.equal((await everyWork(params => ask('work.list', params))).length, 1)
+  const ended = await ask('host.status', {})
   assert.deepEqual(ended.schedules.find(s => s.name === 'nightly')!.last, { work: view.id, status: 'succeeded', retry: false })
   const patchPath = join(home, 'cordis.patch.yml')
   const good = readFileSync(patchPath, 'utf8')
   const refused = JSON.parse(good)
   refused.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].unexpected = true
   async function waitFor(predicate: (s: Result<'host.status'>) => boolean, reason: string) {
-    let s = await call(socketPath(home), 'host.status', {})
+    let s = await ask('host.status', {})
     // Only the backstop against a hang: what is waited for says itself when it is there.
     const deadline = performance.now() + 120_000
     while (!predicate(s) && performance.now() < deadline) {
       t.signal.throwIfAborted()
       await delay(50, undefined, { signal: t.signal })
-      s = await call(socketPath(home), 'host.status', {})
+      s = await ask('host.status', {})
     }
     assert.ok(predicate(s), `${reason}: ${JSON.stringify(s)}`)
     return s
@@ -1615,7 +1626,7 @@ registerHooks({ resolve(specifier, context, next) {
     writeFileSync(patchPath, contents)
     await waitFor(s => reason.test(s.settings?.reason ?? ''), 'refused edit is reported')
     assert.equal(readFileSync(join(home, 'settings-events.jsonl'), 'utf8'), before, 'invalid settings neither stop nor reconcile the row')
-    writeFileSync(join(home, 'now.json'), JSON.stringify(`${year}-01-01T00:00:00.000Z`))
+    writeState(join(home, 'now.json'), `${year}-01-01T00:00:00.000Z`)
     const fired = await waitFor(s => {
       const last = s.schedules.find(entry => entry.name === 'nightly')?.last
       return last !== undefined && last.work !== lastWork && last.status === 'succeeded'
@@ -1631,7 +1642,7 @@ registerHooks({ resolve(specifier, context, next) {
   writeFileSync(join(home, 'fail-reconcile'), '')
   writeFileSync(patchPath, JSON.stringify(changed))
   await waitFor(s => /injected pre-apply reconcile failure/.test(s.settings?.reason ?? ''), 'failed reconcile is reported')
-  writeFileSync(join(home, 'now.json'), JSON.stringify('5000-01-01T00:00:00.000Z'))
+  writeState(join(home, 'now.json'), '5000-01-01T00:00:00.000Z')
   const recovered = await waitFor(s => {
     const last = s.schedules.find(entry => entry.name === 'nightly')?.last
     return last !== undefined && last.work !== lastWork && last.status === 'succeeded' && s.schedules.find(entry => entry.name === 'nightly')?.nextAt === '5001-01-01T00:00:00.000Z'
@@ -1652,10 +1663,10 @@ registerHooks({ resolve(specifier, context, next) {
   await waitFor(s => s.settings?.reason === undefined, 'the config of before is accepted')
   assert.equal(reconciles(), failed + 3, 'the row is reconciled to the config of before')
   const beforePending = JSON.parse(readFileSync(state, 'utf8'))
-  const count = (await everyWork(params => call(socketPath(home), 'work.list', params))).length
+  const count = (await everyWork(params => ask('work.list', params))).length
   const hold = join(home, 'hold-admission')
   writeFileSync(hold, '')
-  writeFileSync(join(home, 'now.json'), JSON.stringify('6000-01-01T00:00:00.000Z'))
+  writeState(join(home, 'now.json'), '6000-01-01T00:00:00.000Z')
   await waitFor(() => {
     const disk = JSON.parse(readFileSync(state, 'utf8'))
     return disk.pending?.firing === beforePending.next && events().some(event => event.key === `schedule/nightly/${beforePending.next}`)
@@ -1674,7 +1685,7 @@ registerHooks({ resolve(specifier, context, next) {
   const saved = JSON.parse(readFileSync(state, 'utf8'))
   const submissions = events().filter(event => event.key === `schedule/nightly/${beforePending.next}`)
   assert.equal(submissions.length, 1, 'reload submits the pending Firing exactly once')
-  assert.equal((await everyWork(params => call(socketPath(home), 'work.list', params))).length, count + 1, 'one Work was admitted for the Firing')
+  assert.equal((await everyWork(params => ask('work.list', params))).length, count + 1, 'one Work was admitted for the Firing')
   assert.equal(saved.next, beforePending.next + 1, 'the position advances once')
   assert.equal(saved.pending, undefined)
   assert.equal(saved.last.firing, beforePending.next)
@@ -1690,14 +1701,14 @@ registerHooks({ resolve(specifier, context, next) {
   for (const [reports, year] of [[2, 7000], [4, 7001]] as const) {
     const edit = JSON.parse(good)
     edit.find((row: { id: string }) => row.id === 'schedule').config.schedules = [{ name: 'numbers', project: 'P', workflow: 'research', at: 'daily', reports }]
-    if (reports === 2) writeFileSync(join(home, 'now.json'), JSON.stringify('6999-01-01T00:00:00.000Z'))
+    if (reports === 2) writeState(join(home, 'now.json'), '6999-01-01T00:00:00.000Z')
     const before = events().length
     writeFileSync(patchPath, JSON.stringify(edit))
     await waitFor(s => events().slice(before).some(event => event.event === 'reconcile') && s.schedules.length === 1 && s.schedules[0]!.nextAt === `${year}-01-01T00:00:00.000Z`, 'the number is applied live')
-    writeFileSync(join(home, 'now.json'), JSON.stringify(`${year}-01-01T00:00:00.000Z`))
+    writeState(join(home, 'now.json'), `${year}-01-01T00:00:00.000Z`)
     const fired = await waitFor(s => s.schedules[0]?.last !== undefined && s.schedules[0].last.work !== asked && s.schedules[0].last.status !== 'running', 'the Schedule fires with its number')
     asked = fired.schedules[0]!.last!.work
-    const ended = await call(socketPath(home), 'work.show', { work: asked })
+    const ended = await ask('work.show', { work: asked })
     assert.equal(ended.status, 'succeeded', ended.reason)
     lanes.push(ended.steps.filter(step => step.id.endsWith('.report')).length)
     assert.equal(fired.pid, child.pid)
