@@ -3,7 +3,7 @@ id: RES-0019
 type: research
 status: active
 date: 2026-12-26
-summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result.
+summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
 related: [requirements/stability, requirements/pass, ADR-0009, architecture/component-boundaries, operations/recovery-and-releases]
 ---
 
@@ -101,16 +101,21 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
 - **Submitted:** on 7 January at the operator's place, once the window is over, at the commit of the
   candidate. When a repair makes a new commit inside the window, what the run still counts for is
   decided [as the requirement says](../requirements/stability.md#two-levels).
-- **Accepted:** when the case holds, with every limit measured and met
-  ([what a pass is](../requirements/pass.md#engineering)). The limits are those of the case in `dev`;
-  none is loosened for this run.
+- **Accepted:** when the case holds, with every limit measured and met ([what a pass
+  is](../requirements/pass.md#engineering)), and the installed Host served the commit of the candidate
+  over the whole window, a repair as above excepted, because the requirement asks for a measurement [on
+  the pinned version](../requirements/stability.md). No program compares the two, so whoever judges task
+  5 does. The limits are those the case has at that commit, where the Work reads them; they are in `dev`
+  already, and none is loosened for this run.
 
 **The result comes after the first 48 hours, inside the 7 days. A claim about the first 48 hours alone
 does not include it:** when it is made, task 5 has no result, and counts among the 10 as not accepted
 yet.
 
 The case ran whole on the installed Host three times before. None of these runs is a result of the
-candidate. The figures were given for this record; the Works were not opened for it.
+candidate, and the claim does not rest on them. Their figures are the operator's statement of
+2026-12-26, not read from the Works: this record does not name those Works, so a reader cannot check
+the figures from here.
 
 - On 2026-12-23 three of the seven limits were broken.
 - On 2026-12-24 all seven were met, over 14.5 hours with 439 Questions.
@@ -149,12 +154,14 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
 - **The Check leaves tests out**, the run of the real `claude` among them
   ([which](../architecture/component-boundaries.md#full-set-of-checks)).
 - **The sample is small.** Ten tasks of one operator on one machine show nothing about a rate of failure.
-- **The Engineering run has few Questions.** At the pace of late December a week has about 50, so its
-  six days have about 43. Among fewer than 50 that ended, one without a result breaks the limit of
-  2 percent (`unanswered`), and among fewer than 100, two do. Among fewer than 60, three failed first
-  Works break that of 5 percent (`first-failure`). So one or two bad Questions can cost task 5 its
-  acceptance, and limits that are met say little about a rate. The result is read with the number of
-  Questions that ended, which the source of each percentage gives.
+- **The Engineering run has few Questions.** At the pace the operator gives for late December, about 50
+  a week, its six days have about 43. The pace is not steady: the run of 2026-12-24 alone had 439, and
+  why is not known here. What breaks a limit depends on how many Questions ended, at any pace. Among
+  fewer than 50 that ended, one without a result breaks the limit of 2 percent (`unanswered`), and among
+  fewer than 100, two do. Among fewer than 60, three failed first Works break that of 5 percent
+  (`first-failure`). So one or two bad Questions can cost task 5 its acceptance, and limits that are met
+  say little about a rate. The result is read with the number of Questions that ended, which the source
+  of each percentage gives.
 - **The Engineering run does not measure the recovery of the installed Host.** The case kills scratch
   Hosts and starts them again at once: 1.4 seconds on 2026-12-26. After a crash or a kill, systemd
   waits 60 seconds before it starts the installed Host again (`RestartSec` in
@@ -166,8 +173,8 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
 
 ## Limits
 
-This record holds no result. The Works, Artifacts, Verdicts, incidents, interventions and costs that
-gate 4 asks for are to come, and those of the ten tasks only once the window has started.
+This record holds no result of the candidate. The Works, Artifacts, Verdicts, incidents, interventions
+and costs that gate 4 asks for are to come, and those of the ten tasks only once the window has started.
 
 The claim is justified only when all of these hold:
 
