@@ -476,7 +476,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     const reasons = [failure, unkept, captured && notWhole(captured.leftOut).reason].filter((reason) => reason !== undefined)
     if (!captured) return failed(reasons.join('; '))
-    // A commit that was made is given, also when its refs could not be written.
+    // A commit that was made is given, also when its refs could not be written and a process may still run: git never rewrites
+    // an object, a call that is left can only write this commit to its own refs, and the next Attempt has another worktree.
     const { leftOut, ...change } = captured
     if (reasons.length === 0) return { ...carry(outcome), status: 'succeeded', change }
     // With something left out, the base as its change would wrongly say that nothing was changed.

@@ -30,7 +30,8 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
       seen.worker.push(request)
       const end = ends?.(request, ref)
       if (end) return end
-      if (request.instructions.includes('HOLD')) await new Promise<void>(done => { holds.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
+      // One that begins as the Host stops is not held: its signal has fired, and nothing would release it.
+      if (request.instructions.includes('HOLD') && !request.signal.aborted) await new Promise<void>(done => { holds.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
       if (request.signal.aborted) return { status: 'cancelled' }
       const told = outcome.get(request.work)
       if (told) { outcome.delete(request.work); holds.delete(request.work); return told }
