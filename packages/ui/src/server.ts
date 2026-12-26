@@ -107,8 +107,12 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const task = view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
     return task && (task.works ?? [])
   })
-  /** The Works of the row of failed Works that holds the Work `work`, in the same way. */
-  const failed = (query: string | undefined) => some(query, ['work'], (view, params) => view.failures.rows.find((row) => row.works.some(({ id }) => id === params.get('work')))?.works)
+  /** The Works of the row of failed Works that holds the Work `work`, or that Work where it runs or is a published change, in the same way. */
+  const failed = (query: string | undefined) => some(query, ['work'], (view, params) => {
+    const asked = params.get('work')
+    const one = [...view.running, ...view.ended.done.filter(({ workflow, url }) => workflow === 'development' && url)].find(({ id }) => id === asked)
+    return view.failures.rows.find((row) => row.works.some(({ id }) => id === asked))?.works ?? (one && [one])
+  })
   const some = async (query: string | undefined, keys: string[], listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined) => {
     const params = new URLSearchParams(query)
     const from = params.get('from') ?? '0'
@@ -294,8 +298,9 @@ export function createUi(options: Options): Server {
     const { do: verb, number, head, shown } = found.body
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return [400, { refused: '`number` is a positive whole number' }]
     if (verb === 'read') return [200, approve.read(number)]
-    if (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string') return [400, { refused: '`do` is `read`, or `merge` with a `head` and what was `shown`' }]
-    const state = approve.merge(number, head, shown)
+    const taken = verb === 'take-back' && typeof head === 'string' ? approve.takeBack(number, head) : undefined
+    if (taken === undefined && (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string')) return [400, { refused: '`do` is `read`, `take-back` with a `head`, or `merge` with a `head` and what was `shown`' }]
+    const state = taken ?? approve.merge(number, head as string, shown as string)
     return typeof state === 'string' ? [409, { refused: state }] : [200, state]
   }
   /** One save of a label: the status and the answer. */

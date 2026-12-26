@@ -132,6 +132,19 @@ test('a step goes on from the change of its latest earlier Attempt that kept one
   }
 })
 
+test('each Attempt, also of a Check, says when it began and ended, a lost one when that was found, and one that runs has no end', () => {
+  const time = (minute: number) => `2026-12-19T00:${String(minute).padStart(2, '0')}:00.000Z`
+  const events: Later[] = [
+    dispatched('implement'), { type: 'attempt-lost', at, step: 'implement', attempt: 'w.implement.1' },
+    { ...dispatched('implement'), attempt: 'w.implement.2' }, { ...observed, attempt: 'w.implement.2' },
+    dispatched('check'), { type: 'observed', at, step: 'check', attempt: 'w.check.1', status: 'cancelled' },
+    { ...dispatched('check'), attempt: 'w.check.2' }, { ...verified('pass'), attempt: 'w.check.2' } as Later,
+  ]
+  const times = (count: number) => fold(work(...events.slice(0, count).map((event, n) => ({ ...event, at: time(n) })))).view.steps.flatMap(({ attempts }) => attempts.map(({ startedAt, endedAt }) => [startedAt, endedAt]))
+  assert.deepEqual(times(8), [[time(0), time(1)], [time(2), time(3)], [time(4), time(5)], [time(6), time(7)]])
+  assert.deepEqual(times(7).at(-1), [time(6), undefined])
+})
+
 test('a change step that reached the time limit goes on once from the change it kept', () => {
   const early = { ...change, commit: '1'.repeat(40) }
   const cut = (number: number, over: Partial<Extract<Later, { type: 'observed' }>> = {}): Later[] => [

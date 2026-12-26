@@ -23,6 +23,9 @@ const number = String(pull.number)
 
 const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit') ? 'view'
   : is('api', '--method', 'GET', `repos/${repository}/commits/heads/dev/check-runs?check_name=check&filter=all&per_page=100`) ? 'checks'
+  : is('api', '--method', 'GET', `repos/${repository}/commits?sha=dev&per_page=20`, '--jq', '[.[].sha]') ? 'commits'
+  : is('api', '--method', 'GET', new RegExp(`^repos/${repository}/commits/[0-9]{40}/check-runs\\?check_name=check&filter=all&per_page=100$`)) ? 'before'
+  : is('pr', 'view', number, '--repo', repository, '--json', 'comments', '--jq', `[.comments[] | select(.viewerDidAuthor and (.body | contains("${state.approved}"))) | .body]`) ? 'own'
   : is('pr', 'ready', number, '--repo', repository) ? 'ready'
   : is('pr', 'merge', number, '--repo', repository, '--squash', '--match-head-commit', /^[0-9a-f]{40}$/) ? 'merge'
   : is('pr', 'comment', number, '--repo', repository, '--body-file', '-') ? 'comment'
@@ -55,10 +58,16 @@ if (step === 'view') {
 if (step === 'checks') {
   // What someone else did while the runs were read.
   updateState(file, now => { Object.assign(now.pull, now.onChecks) })
-  const check_runs = state.pending ? state.checks.map((one: object) => ({ ...one, status: 'in_progress', conclusion: null })) : state.checks
-  updateState(file, now => { if (now.pending) now.pending-- })
-  answer({ total_count: check_runs.length, check_runs })
+  answer({ total_count: state.checks.length, check_runs: state.checks })
 }
+// The commits of `dev`, the newest first: `older` has the runs of each one before it.
+const older: object[][] = state.older ?? []
+if (step === 'commits') answer([...Array(older.length + 1).keys()].slice(0, 20).map((n) => String(n).padStart(40, '0')))
+if (step === 'before') {
+  const check_runs = older[Number(/commits\/(\d+)/.exec(args.at(-1)!)![1]) - 1]
+  answer({ total_count: check_runs!.length, check_runs })
+}
+if (step === 'own') answer(state.comments)
 if (step === 'comments') {
   // Only those of since that time, as GitHub does. One that a test put there has no time, and is always given.
   const since = Date.parse(args.at(-1)!.split('since=')[1]!)

@@ -439,7 +439,7 @@ dashboard is recorded by the command instead, without the operator's words.
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
-| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes before it sends the merge. It starts `**Dashboard (approve command)**`, says that the operator "approved on the dashboard" the merge of that head with the time in UTC, not that it was merged, and holds no login, name or words of the operator | The head commit of that pull request |
+| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes before it sends the merge. It starts `**Dashboard (approve command)**`, says that the operator "approved on the dashboard" the merge of that head with the time of the press in UTC, not that it was merged, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -593,8 +593,10 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
    The operator's approval can also be carried out without a Coordinator, by the
    [button of the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page),
    which calls the
-   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved). A
-   Coordinator does not run it: it merges as above.
+   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved). One press
+   [holds until the merge](../../packages/ui/README.md#what-the-dialog-does), for that head alone: while it waits, push
+   nothing to the branch that need not be there, and do not ask for the press again. It waits for no run of `check` on
+   `dev`, so read that run after such a merge too. A Coordinator does not run the command: it merges as above.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft

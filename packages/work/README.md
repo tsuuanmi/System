@@ -165,6 +165,10 @@ does not say so, and the Attempt's stored prompt then says nothing of an earlier
 A continuing Attempt that is cut off before it changes anything keeps the earlier files as a commit
 of its own, and one that undid them all keeps none, so the Attempt after it starts from the earlier commit again.
 
+Each Attempt in `work.show`, also one of a Check, has `startedAt`, when it was dispatched, and `endedAt`, when its end was
+recorded. One that runs has no `endedAt`. That of a `lost` Attempt is when a later start of the Host found it lost, not
+when it stopped. Both are read off the events of the record.
+
 A row of `work.list` names the Work's Workflow and, when it has one, its Project, and the title of its
 Task, read from the Task Artifact; for a record without a Task declaration, which stays readable
 and need not run, that is the first line of its text. The row of a `review` Work also names the pull
