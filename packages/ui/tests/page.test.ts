@@ -74,6 +74,10 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   const views: string[] = []
   const timers: (() => void)[] = []
   const delays: number[] = []
+  /** How long each time limit is that began. */
+  const bounds: number[] = []
+  /** What ends each request, the last one last. */
+  const signals: (AbortSignal | undefined)[] = []
   /** The time limits of the requests that have no answer yet: 30 seconds, and 90 for the view. */
   const limits: (() => void)[] = []
   const intervals: { run: () => void; ms: number }[] = []
@@ -95,7 +99,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     }, activeElement: null, title: '', visibilityState: 'visible' },
     addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
     // An answer to GET holds what there was when it was asked for.
-    fetch: async (url: string, options?: { method?: string; body?: string }) => {
+    fetch: async (url: string, options?: { method?: string; body?: string; signal?: AbortSignal }) => {
+      signals.push(options?.signal)
       if (url.startsWith('item.json') || url.startsWith('failed.json')) {
         asked.push(url.slice(url.indexOf('?') + 1))
         const answer = await item(new URLSearchParams(url.slice(url.indexOf('?'))))
@@ -134,7 +139,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: (run: () => void, ms: number) => void intervals.push({ run, ms }), scrollTo: () => {},
-    setTimeout: (run: () => void, ms: number) => (ms === 30_000 || ms === 90_000 ? limits.push(run) : (delays.push(ms), timers.push(run)), run),
+    setTimeout: (run: () => void, ms: number) => (ms === 30_000 || ms === 90_000 ? (bounds.push(ms), limits.push(run)) : (delays.push(ms), timers.push(run)), run),
     clearTimeout: (run?: () => void) => { for (const all of [timers, limits]) if (run && all.includes(run)) all.splice(all.indexOf(run), 1) },
     matchMedia: (query: string) => ({ get matches() { return query === '(display-mode: standalone)' ? standalone : query === LIST && (narrow || width <= 1100) }, addEventListener: (_: string, listener: () => void) => void (turned = listener) }),
   })
@@ -202,7 +207,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   /** Press the button that puts away the outcome that stands at this place. */
   const putAway = (nth = 0) => void press({ unsay: [...byId('told').innerHTML.matchAll(/data-unsay="(\d+)" aria-label="Put away: [^"]+"/g)][nth]![1]! })
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { line, putAway, turn, passTo, focus, seen, views: () => views.length, viewed: () => views, later, overdue, turnOver, intervals, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { line, putAway, turn, passTo, focus, seen, views: () => views.length, viewed: () => views, later, overdue, turnOver, intervals, timers, delays, bounds, signals, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -850,12 +855,14 @@ test('running Works and tasks that status left out are said in place of saying t
   assert.doesNotMatch(text(short('#tasks')), /No task here/)
 })
 
-test('a Check on a Work that was not read one by one is not said to be waited for', async () => {
+test('a Check on a Work that was not read one by one is not said to be waited for, and each Check that is known to run has the tag "Host"', async () => {
   const at = await page(made((answer) => { answer.running.items[0].waiting = 'the Check "check" on 1a2b3c4d5e6f' }))
   assert.match(text(at('#tasks')), /The export command writes CSV At the Check, the Work began 19 min ago, shop/)
   assert.doesNotMatch(text(at('#tasks')), /Waiting for|Running the Check/)
   // Nor whether the Host runs it now.
   assert.doesNotMatch(at('#tasks'), /class="tag">Host/)
+  const tagged = async (step: string) => /class="tag">Host/.test((await page(made(undefined, { shown: [[RUNNING, { result: workShow(RUNNING, [[step, 'running', []]]) }]] })))('#tasks'))
+  assert.deepEqual([await tagged('check'), await tagged('check-1'), await tagged('review-1')], [true, true, false])
 })
 
 test('a date in another year shows its year, and one in this year does not', async () => {
@@ -2024,7 +2031,7 @@ test('a link to a part of System opens it and brings it into view, from there an
   assert.deepEqual(done, ['heading'])
 })
 
-test('a failed Check reads as failed, a result that was not published says why, and earlier Attempts are counted', async () => {
+test('each Check reads as it ended and the Verdict stands at its own, a result that was not published says why, and earlier Attempts are counted', async () => {
   const work = shownWork(1, [['check', 'failed', Array.from({ length: 22 }, (): [string, string] => ['lost', 'host'])]], (one) => {
     one.check = { verdict: 'fail', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 1, timedOut: false, durationMs: 90_000 }
     one.publication = { attempts: [{ at: AT, outcome: 'failed', reason: 'no network' }] }
@@ -2037,6 +2044,53 @@ test('a failed Check reads as failed, a result that was not published says why, 
   assert.doesNotMatch(shown, /Check passed/)
   assert.match(shown, /Not published: no network/)
   assert.match(shown, /2 earlier Attempts not shown\./)
+  // The Host gives the Verdict of the newest Check alone.
+  const lines = async (verdict: 'pass' | 'fail', ...states: string[]) => {
+    const many = shownWork(1, states.map((state, n) => [n ? `check-${n}` : 'check', state, []]), (one) => { one.check = { verdict, subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 } })
+    const at = await page(lists([item('a', { works: [{ id: many.id, workflow: 'development', status: 'succeeded' }] })]), { item: async () => ({ status: 200, body: { works: [many] } }) })
+    at.go(linkOf(at('#tasks'), 'a'))
+    await at.settle()
+    return at.dialog().innerHTML.split('<li>').slice(1).map((line) => text(line.split('</li>')[0]!))
+  }
+  assert.deepEqual(await lines('pass', 'failed', 'succeeded', 'pending'), ['Running the Check : failed', 'Check 1 : succeeded Check passed in 2 min', 'Check 2 : not begun'])
+  assert.deepEqual(await lines('pass', 'succeeded', 'running'), ['Running the Check : succeeded Check passed in 2 min', 'Check 1 : running'])
+  // One that ended without a Verdict leaves that of the Check before it.
+  assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Running the Check : succeeded', 'Check 1 : failed'])
+})
+
+test('a view of an older release, without `askedMore` and `settings.workspaces`, draws every page', async () => {
+  const { askedMore: _, settings: { workspaces: __, ...settings }, ...older } = scheduled()
+  const at = await page({ ...older, settings })
+  assert.deepEqual(['#home', '#tasks', '#research', '#system'].map((hash) => headings(at(hash))[0]), ['1 2 things for you', '1 Tasks', '1 Research', '1 2+ to check'])
+})
+
+test('a text, the Works of a task and those of a failed Work that never come end with a reason after the time of the server, and can be asked for again', async () => {
+  const never = () => new Promise<never>(() => {})
+  let reply: () => Promise<{ status: number; body: object }> = never
+  const work = shownWork(1, [['implement', 'succeeded', []]])
+  const shown = lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'succeeded' }] })])
+  const at = await page(shown, { item: () => reply(), whole: () => reply() })
+  const failed = shown.failures.rows[0]!.id
+  for (const [open, where, again, body, says] of [
+    [() => at.press({ answer: 'w-0000000000000005' }), 'whole', { reanswer: 'w-0000000000000005' }, { text: 'Whole.' }, /^Whole\.$/],
+    [() => { at('#tasks'); at.go(linkOf(at('#tasks'), 'a')) }, 'dlg', { older: '1' }, { works: [work] }, /Writing the change : succeeded/],
+    [() => { at('#system'); at.press({ fail: failed }) }, 'dlg', { older: '1' }, { works: [{ ...work, id: failed }] }, /Writing the change : succeeded/],
+  ] as const) {
+    reply = never
+    at.bounds.length = 0
+    open()
+    await at.settle()
+    assert.ok(at.bounds.at(-1)! > 60_000, `${Object.keys(again)}: ${at.bounds.join()}`)
+    await at.overdue()
+    assert.ok(at.signals.at(-1)?.aborted)
+    const html = at.byId(where).innerHTML
+    assert.match(text(html), /could not be read: the dashboard did not answer\. (Try|Read) again/)
+    assert.ok(html.includes(`data-${Object.keys(again)[0]}=`))
+    reply = async () => ({ status: 200, body })
+    at.press(again as never)
+    await at.settle()
+    assert.match(text(at.byId(where).innerHTML), says)
+  }
 })
 
 test('a read that does not know the task lists does not set the filters back', async () => {
@@ -5333,7 +5387,7 @@ test('Quota has one row for each Account that a command signs in, those that can
 const WID = (n: number) => `w-${String(n).padStart(16, '0')}`
 test('System says of an open pull request that it waits for its merge when its checks passed, but not of one that a running Work is on', async () => {
   const work = (n: number, more: object = {}) => ({ id: WID(n), workflow: 'development', status: 'succeeded', ...more })
-  const ready = async (works: object[], { published, review, reads = 'review', status = 'succeeded' }: { published?: number; review?: number; reads?: string; status?: 'succeeded' | 'running' } = {}) => {
+  const ready = async (works: object[], { published, review, reads = 'review', status = 'succeeded', unread = false }: { unread?: boolean; published?: number; review?: number; reads?: string; status?: 'succeeded' | 'running' } = {}) => {
     const url = (number: number) => `https://github.com/example/shop/pull/${number}`
     const at = await page(made((answer) => {
       quiet(answer)
@@ -5342,7 +5396,7 @@ test('System says of an open pull request that it waits for its merge when its c
     }, {
       ...noAccounts,
       lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ id: 'a', title: 'a', when: 'now', state: 'in progress', because: `${WID(9)} runs`, works, pulls: [5, 7].map((number) => ({ repository: 'example/shop', number, state: 'open' })) }] } as any }]],
-      shown: published === undefined ? [] : [[WID(9), { result: { ...workShow(WID(9), [['implement', 'running', []]]), publication: { number: published, url: url(published), attempts: [] } } as any }]],
+      shown: unread ? [[WID(9), { failed: 'gone' }]] : published === undefined ? [] : [[WID(9), { result: { ...workShow(WID(9), [['implement', 'running', []]]), publication: { number: published, url: url(published), attempts: [] } } as any }]],
       works: { result: { works: review === undefined ? [] : [{ id: WID(2), status, workflow: reads, admittedAt: AT, reviews: { number: review, url: url(review) } }] } },
     }))
     return at('#system').split('<div class="li">').filter((row) => /CI passed, waits for its merge/.test(row)).map((row) => Number(/>PR (\d+)<\/a>/.exec(row)![1]))
@@ -5359,8 +5413,9 @@ test('System says of an open pull request that it waits for its merge when its c
   // A running review holds the merge; a reading of the diff does not count for it.
   assert.deepEqual(await ready([], { review: 5, status: 'running' }), [7])
   assert.deepEqual(await ready([work(2, { status: 'running', workflow: 'diff-review', reviews: WID(1) }), work(1)], { review: 5, reads: 'diff-review', status: 'running' }), [5, 7])
-  // Where no answer tells which that is, both.
+  // Where no answer tells which that is, both; so it is where the running Work could not be read, which may have published.
   assert.deepEqual(await ready([repair, work(1)]), [])
+  assert.deepEqual(await ready([change, work(1)], { unread: true }), [])
 })
 
 
@@ -5496,6 +5551,20 @@ test('one row of System opens the Changelog, which leads back; GitHub is asked w
   await at.later()
   assert.match(text(html()), /^System Changelog Not read again: the dashboard did not answer\. This is from 08:58\. Release 27/)
   assert.ok(at.delays.includes(15_000), at.delays.join())
+  // So is one that never answers, once its time is over.
+  next(changelogOf())
+  await at.later()
+  assert.doesNotMatch(text(html()), /Not read again/)
+  next(new Promise<object>(() => {}))
+  await at.later()
+  at.delays.length = 0
+  await at.overdue()
+  assert.ok(at.signals.at(-1)?.aborted)
+  assert.match(text(html()), /Not read again: the dashboard did not answer\./)
+  assert.ok(at.delays.includes(15_000), at.delays.join())
+  next(changelogOf())
+  await at.later()
+  assert.doesNotMatch(text(html()), /Not read again/)
   // An answer that comes after that to a later ask is not shown.
   let answered!: (old: object) => void
   next(new Promise<object>((resolve) => { answered = resolve }))

@@ -142,7 +142,8 @@ how many are left out. Items done over 7 days ago are only counted.
   published while nothing runs, no pull request is open or of unknown state and nobody wrote `doing`.
 - **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request. A number in a reason
   links only to the pull request it surely names.
-- **Running Works** are a fold: each with its step, when it began, its Project and Workers. An Attempt that is not confirmed
+- **Running Works** are a fold: each with its step, when it began, its Project and Workers, or the tag "Host" while a Check
+  of a Work that was read one by one runs. An Attempt that is not confirmed
   stopped is not at work. A Work that was not read one by one may read "At the Check", which does not say that it runs.
 - **Published changes beside the tasks** are a fold of the `development` Works with a pull request that no task there names.
   It says what it may leave out, such as changes that Schedules published.
@@ -151,11 +152,11 @@ how many are left out. Items done over 7 days ago are only counted.
 
 The state with its reason, the pull requests, and the Works, newest first, 10 at a time. A repair and a review stand under
 the change they belong to. A Work folds out its ID, why it ended or what it waits for, its steps with each Attempt (Worker,
-model, duration, tokens, outcome, and the criteria of its report with their evidence), the verdict of the Check and what it
-published. The Works are read when the dialog opens and not again; its state and pull requests follow the page.
+model, duration, tokens, outcome, and the criteria of its report with their evidence), the Verdict of the newest Check, at the step of
+that Check, and what it published. The Works are read when the dialog opens and not again; its state and pull requests follow the page.
 
 Long texts are cut, and what is left out is counted: evidence at 1500 characters, 20 Attempts of a step, 50 criteria of a
-report. A Work whose publication was tried more than once has no duration. "This task is not in the list" is said only of a
+report. A Work whose result was published again after its end has no duration, since when it ended is then not known. "This task is not in the list" is said only of a
 list that was read whole.
 
 ### Research
@@ -187,7 +188,7 @@ not published, Schedules in trouble. Then rows that open their part below:
 | --- | --- |
 | "Not read", only where something was not | Each part, with why where the Host says it |
 | "Release 27", with how many changes come next | None: it leads to the [Changelog](#changelog). "Changelog" where the release that runs is none of those known |
-| "Open pull requests" | Each with its title, CI and [Review](#approve-a-merge-on-the-page), and how many are not shown. One whose checks passed "waits for its merge", unless work on it still runs |
+| "Open pull requests" | Each with its title, CI and [Review](#approve-a-merge-on-the-page), and how many are not shown. One whose checks passed "waits for its merge", unless work on it still runs, or may because the running Work of a task could not be read |
 | "Host" | Whether it is ready, its release and each problem |
 | "Failed Works" | The counts of the period, the Works, and the reasons that came at least twice |
 
@@ -716,7 +717,12 @@ other name, and for the three before while there is no good view, the answer is 
 
 - **Time.** A read ends within 60 seconds, and a read that is over asks nothing more. The task lists and the further pages of
   `work.list` have a third of it. When `status` cannot be read, System was not read; another operation that fails or is late
-  leaves its part empty and is named on System. An operation that the Host does not have is no failure.
+  leaves its part empty and is named on System. An operation that the Host does not have is no failure. In the page a request
+  for the view, an answer or Works ends after 90 seconds, and one for the Changelog after 30; it then says that the
+  dashboard did not answer.
+- **An older Host.** A page still open after the Host went back to the release before draws the view of that server. What that
+  view does not tell, such as which notes hold more than is shown, it does not say, and without the workspaces Research has no
+  button to ask a question.
 - **When.** The server keeps the last good view in memory and gives it at once, with `reading` while a read runs and `error` after
   one that failed; only without a view does a request wait. It reads again when it is asked and that view is 4.5 minutes old, when
   a page is opened or seen again, on the round arrow, after a write of a Schedule or a Question, and by itself when a merge

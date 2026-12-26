@@ -76,5 +76,5 @@ export const workList = (): Result<'work.list'> => fit('work.list', {
 /** A running Work whose steps and Attempts are `steps`: `[id, state, [Attempt status, Worker][]]`. */
 export const workShow = (id: string, steps: [string, string, [string, string][]][]): Result<'work.show'> => fit('work.show', {
   id, status: 'running', workflow: { id: 'development', version: 1 }, task: 'artifact', integration: { state: 'pending' }, acceptance: 'unverified', events: 3, admittedAt: AT, updatedAt: AT,
-  steps: steps.map(([step, state, attempts]) => ({ id: step, kind: step === 'check' ? 'check' : 'worker', state, attempts: attempts.map(([status, worker], n) => ({ id: `${step}-${n}`, status, worker })) })),
+  steps: steps.map(([step, state, attempts]) => ({ id: step, kind: /^check(-\d+)?$/.test(step) ? 'check' : 'worker', state, attempts: attempts.map(([status, worker], n) => ({ id: `${step}-${n}`, status, worker })) })),
 })
