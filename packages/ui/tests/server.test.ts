@@ -13,7 +13,7 @@ import { test, type TestContext } from 'node:test'
 import { crc32, inflateSync } from 'node:zlib'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
-import { commandSession, hostSession, read, type Session } from '../src/read.ts'
+import { commandSession, hostSession, read, readAnswer, type Session } from '../src/read.ts'
 import { createUi, type Options } from '../src/server.ts'
 import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
 
@@ -744,6 +744,29 @@ test('an operation the Host lacks is told apart from a failure, over MCP and ove
     const view = await read(session)
     assert.deepEqual([view.missing, view.unknown.filter((line) => /research|todo/.test(line)).length], [[], 2])
   }
+})
+
+test('a pull request that a running Work repairs is known to be in work, though the Work is of no task and no list tells its change', async (t) => {
+  const url = 'https://example.com/shop/pull/41'
+  const change = { ...workShow(ID(7), []), status: 'succeeded', publication: { attempts: [], number: 41, url } }
+  const stand = await host(t, { 'work.show': (({ work }: { work: string }) => (work === ID(7) ? change : { ...workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]]), repairs: ID(7) })) as never })
+  const view = await viewOf(await server(t, stand.home))
+  assert.deepEqual(view.pulls.map(({ url, busy }: any) => [url, busy]), [[url, true]])
+})
+
+test('an answer whose text does not end in the time of a read is given up, and its route to the Host is closed', async () => {
+  let parts = 0
+  let closed = false
+  const session: Session = {
+    ask: async (name) => {
+      await sleep(5)
+      if (closed) throw new Error('the read is over')
+      return name === 'research.show' ? { result: 'text' } : { text: 'x', next: ++parts } as never
+    },
+    close: async () => void (closed = true),
+  }
+  await assert.rejects(readAnswer(session, ID(5), 50), { message: 'the read took over 0.05 s' })
+  assert.equal(closed, true)
 })
 
 test('the route of an answer reads its whole text in parts, only for a listed one, and says why it could not', async (t) => {

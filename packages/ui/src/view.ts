@@ -19,6 +19,8 @@ export interface Answers {
   worksShort?: string
   /** `work.show` of running Works, with the ID each was asked for. */
   shown: [id: string, answer: Answer<'work.show'>][]
+  /** `work.show` of the Works that running ones repair, with the ID each was asked for. */
+  repaired?: [id: string, answer: Answer<'work.show'>][]
   /** For each Project that `status` gives a list of, the pages of `todo.list` joined; absent where none was asked. */
   lists?: [project: string, answer: Answer<'todo.list'>][]
   /** What the operator's names file holds; absent when none was given. */
@@ -37,8 +39,11 @@ const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
 
-/** What holds digits that are no number of their own: an address, and a word or a name, save "PR-41" and "PR41". */
-const NOT_NUMBERS = /https?:\/\/[^\s,;()<>"'\]]+|(?<![\p{L}\p{N}_])(?!PRs?[-./]?\p{N})\p{N}*[\p{L}_][\p{L}\p{N}_]*(?:[./-][\p{L}\p{N}_]+)*/giu
+/** A pull request named in one more way: "PR-41", "PR41", "GH-41", "no.41" or "pull/41", which also ends an address of github.com. */
+const OTHERWISE = /(?<![\p{L}\p{N}_])(?:PRs?|pulls?|GH|nos?)[-./]?(\p{N}+)/giu
+const ELSEWHERE = /https?:\/\/(?!(?:www\.)?github\.com\/)[^\s,;()<>"'\]]+/gi
+/** What holds digits that are no number of their own: an address, and a word or a name. */
+const NOT_NUMBERS = /https?:\/\/[^\s,;()<>"'\]]+|(?<![\p{L}\p{N}_])\p{N}*[\p{L}_][\p{L}\p{N}_]*(?:[./-][\p{L}\p{N}_]+)*/giu
 
 /** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
@@ -72,8 +77,10 @@ export function view(answers: Answers) {
     if (!work) return []
     const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
     const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, url: work.publication?.url }] as const]
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, url: work.publication?.url, repairs: work.repairs }] as const]
   }))
+
+  const changes = new Map((answers.repaired ?? []).map(([id, answer]) => [id, got(`work.show ${id}`, answer)?.publication?.url]))
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
@@ -165,7 +172,7 @@ export function view(answers: Answers) {
       if (whole.has(only.toLowerCase())) for (const { ref, number } of refs) if (ref === `#${number}` && !foreign.has(number)) add(only, number, true)
     }
     const known = new Set([...found, ...gone].map(({ number }) => number))
-    return { found, gone, unsure: (text.replace(NOT_NUMBERS, ' ').match(/\p{N}+/gu) ?? []).some((number) => !known.has(Number(number))) }
+    return { found, gone, unsure: [...[...text.replace(ELSEWHERE, ' ').matchAll(OTHERWISE)].map((match) => match[1]!), ...text.replace(NOT_NUMBERS, ' ').match(/\p{N}+/gu) ?? []].some((number) => !known.has(Number(number))) }
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
@@ -194,7 +201,7 @@ export function view(answers: Answers) {
 
   /** The address of the pull request a Work published to or reads, where an answer tells it. */
   const published = new Map(status.ended.latest.items.map(({ id, pullRequest }) => [id, pullRequest]))
-  const urlOf = (id: string) => works.get(id)?.reviews?.url ?? shown.get(id)?.url ?? published.get(id)
+  const urlOf = (id: string) => works.get(id)?.reviews?.url ?? shown.get(id)?.url ?? changes.get(id) ?? published.get(id)
 
   /**
    * The addresses of the pull requests that a running Work of a task is on. A repair or a review is on that of its change,
@@ -211,8 +218,14 @@ export function view(answers: Answers) {
     return urls.length ? urls : undefined
   }
 
-  /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, and a task's. A reading of the diff alone holds no merge. */
-  const inWork = new Set([...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])))
+  /**
+   * The addresses of the pull requests of work that still runs, as far as that is known: a running review's, that of a running
+   * Work and of the one it repairs, and a task's. A reading of the diff alone holds no merge.
+   */
+  const inWork = new Set([
+    ...[...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])),
+    ...[...shown.values()].flatMap(({ url, repairs }) => [url, repairs === undefined ? undefined : urlOf(repairs)].filter((one) => one !== undefined)),
+  ])
 
   const tasks = status.todo.items.flatMap(({ project, list }) => {
     const items = lists.get(project)?.items ?? list?.items ?? []
@@ -438,15 +451,16 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
    * settled by that, nor one whose end time the Host did not give; one that ended that very day is not either when the
    * Host says that it is the item's last Work and failed, since which came first is then not known. The Host does not
    * tell when a publication failed, so that day settles no unpublished Work: the item does where its merged pull
-   * requests alone make it done, which `byHand` tells.
+   * requests alone make it done, which `byHand` tells, and `one` is its last Work: only that one the Host compares with the
+   * last merge.
    */
   const doneSettles = (one: Failure) => {
     const item = done.get(one.id)
     if (item === undefined) return false
     const { because, byHand } = item
+    if (one.status === 'not-published') return byHand === undefined && lastOf(item) === one.id
     const day = /^done on (\d{4}-\d\d-\d\d), says the list/.exec(because)?.[1]
     if (day === undefined) return true
-    if (one.status === 'not-published') return byHand === undefined
     if (one.endedAt === undefined) return false
     const ended = dayOf(one.endedAt)
     return because.includes(`its last Work ${one.id} failed`) ? ended < day : ended <= day
@@ -500,6 +514,12 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
   // those counted here: never more than its count, and one of those it counts may be missing here.
   return { rows: rows.map(({ sorted: _, ...row }) => row), left, all, open: answered ? Math.min(open, failed) + after : undefined, unsure: unsure + status.running.omitted }
+}
+
+/** The last Work of an item, as the Host has it: a review of a Work of the item, or of one that such a Work repairs, is none. */
+function lastOf({ works = [] }: ListItem): string | undefined {
+  const changes = new Set(works.flatMap(({ id, repairs }) => [id, repairs]))
+  return works.find(({ reviews }) => reviews === undefined || !changes.has(reviews))?.id
 }
 
 /** The day of a time in the time zone of this process, which is the Host's: the days of a work list are of that zone. */

@@ -594,9 +594,10 @@ test('a Project is whole from todo.list, without a list file, or from a status l
 /**
  * What the page says became of a failed or unpublished Work whose task is done on `done`: `because` is what the Host's
  * own `stateOf` says of an item whose last Work it is, and `endedAt` is absent where `status` does not name the Work.
- * `failedAt` is when its publication failed, else when it ended; `mergedAt` is that of a pull request of the item.
+ * `failedAt` is when its publication failed, else when it ended; `mergedAt` is that of a pull request of the item. With
+ * `later` the item has a later Work, which succeeded.
  */
-function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: string, { failedAt, mergedAt }: { failedAt?: string; mergedAt?: string } = {}): string | undefined {
+function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: string, { failedAt, mergedAt, later }: { failedAt?: string; mergedAt?: string; later?: true } = {}): string | undefined {
   const status = how === 'failed' ? 'failed' as const : 'succeeded' as const
   const at = endedAt ?? '2026-01-13T05:00:00.000Z'
   const work = {
@@ -605,11 +606,12 @@ function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: stri
     publishing: false,
   }
   const item = { id: 'a', title: 'A', when: 'now', works: [FAILED], done }
+  const after = later ? [{ view: { id: SECOND, status: 'succeeded' }, events: [], publishing: false }] : []
   const pulls = mergedAt === undefined ? [] : [{ repository: 'example/shop', number: 12 }]
-  const stated = stateOf(item, { works: [work as never], pulls }, 'example/shop', () => ({ state: 'merged', mergedAt }) as never)
+  const stated = stateOf(item, { works: [work, ...after] as never, pulls }, 'example/shop', () => ({ state: 'merged', mergedAt }) as never)
   const { failures } = made({
     works: { result: { works: [{ id: FAILED, status, title: 'A', workflow: 'development', project: 'shop', admittedAt: '2026-01-13T05:00:00.000Z' }] } as never },
-    lists: [['shop', { result: { project: 'shop', items: [listItem('a', { state: stated.state, because: stated.because, byHand: stated.byHand, pulls: pulls.map((pull) => ({ ...pull, state: 'merged' })), works: [{ id: FAILED, workflow: 'development', status }] })] } }]],
+    lists: [['shop', { result: { project: 'shop', items: [listItem('a', { state: stated.state, because: stated.because, byHand: stated.byHand, pulls: pulls.map((pull) => ({ ...pull, state: 'merged' })), works: [...after.map(({ view }) => ({ id: view.id, workflow: 'development', status: 'succeeded' as const })), { id: FAILED, workflow: 'development', status }] })] } }]],
   }, (answer) => {
     answer.ended.since = '2026-01-12T00:00:00.000Z'
     answer.ended.failures.items = []
@@ -640,12 +642,14 @@ test('a done task does not settle the last Work of its item that ended on that v
   })
 })
 
-test('a day of the list settles no unpublished Work, whose publication may have failed after it; a merged pull request does', () => {
+test('a day of the list settles no unpublished Work, whose publication may have failed after it; a merged pull request does for the last Work of its item', () => {
   inZone('UTC', () => {
     // Ended on the 13th, its task done on the 14th, the publication failed on the 15th: the Host does not tell the last.
     const failedAt = '2026-01-15T06:00:00.000Z'
     assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt }), undefined)
     assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-16T06:00:00.000Z' }), 'done')
+    // The Host compares only the last Work of the item with the merge. Of an earlier one it does not say which came first.
+    assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-14T06:00:00.000Z', later: true }), undefined)
   })
 })
 

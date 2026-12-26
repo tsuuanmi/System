@@ -203,9 +203,13 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
   // Beside the pages, which may take all they have.
   const showing = Promise.all(status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]))
   const [host, workers, research, { works, short }, shown] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), paging, showing])
+  // The change that a running Work repairs has the pull request.
+  const known = new Set(shown.map(([id]) => id))
+  const repairs = new Set(shown.flatMap(([, one]) => ('result' in one && one.result.repairs !== undefined && !known.has(one.result.repairs) ? [one.result.repairs] : [])))
+  const repaired = await Promise.all([...repairs].map(async (work): Promise<[string, Answer<'work.show'>]> => [work, await answer('work.show', { work })]))
   const lists = await listing
   const names = namesFile === undefined ? undefined : await readNames(namesFile)
-  return view({ status, host, workers, research, works, shown, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })
+  return view({ status, host, workers, research, works, shown, repaired, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })
 }
 
 /** What `reading` gives, within `ms`; the route is closed afterwards, also when it fails. */
