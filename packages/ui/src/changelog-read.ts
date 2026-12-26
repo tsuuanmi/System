@@ -2,8 +2,11 @@
  * The dashboard's side of the Changelog: it starts `bin/changelog.ts`, which reads GitHub, and keeps the last good answer in
  * memory. Nobody waits for a read: each ask is answered at once with what is known.
  */
+import { answerOf, run, type Setup, type Watch } from './approve-button.ts'
 import type { Part, Release, Told } from './changelog.ts'
-import { answerOf, run, type Setup, type Watch } from './command.ts'
+
+/** The repository of a Changelog by its name, `owner/name`, as the command, `--changelog` and the row take it. */
+export const CHANGELOG_REPOSITORY = /^[A-Za-z\d][A-Za-z\d-]*\/(?!\.{1,2}$)[\w.-]+$/
 
 /** A read that nobody asked for by itself begins this long after the one before began. */
 const REGULAR_MS = 5 * 60_000
@@ -40,8 +43,8 @@ export function changelogs(setup: Setup, { now = Date.now, watch = (() => {}) as
     const one = (reading = run(setup, '', READ_MS, watch))
     void one.ran.then((ran) => {
       reading = undefined
-      // What it wrote as an error can hold a path or a login.
-      const found = answerOf({ ...ran, err: '' })
+      // What it wrote as an error can hold a path or a login, and what the system says of one that did not start a path.
+      const found = ran.unstarted === undefined ? answerOf({ ...ran, err: '' }) : 'the command could not start'
       failed = undefined
       if (typeof found === 'string') failed = found
       else if (!found.ok) failed = isText(found.reason) ? found.reason : 'the command gave no reason'

@@ -12,7 +12,8 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { hostHome } from '@system/api/socket'
-import { REPOSITORY } from './command.ts'
+import { REPOSITORY } from './approve-button.ts'
+import { CHANGELOG_REPOSITORY } from './changelog-read.ts'
 
 export const name = 'ui'
 
@@ -90,7 +91,7 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (port !== undefined && port < firstOwnPort()) throw refuse('port is one that only root can take')
   if (allow !== undefined && !(typeof allow === 'string' && /^[^\s\p{Cc}]+$/u.test(allow))) throw refuse('allow is one login, with no space in it')
   if (approve !== undefined && allow === undefined) throw refuse('approve needs allow')
-  if (changelog !== undefined && !(typeof changelog === 'string' && REPOSITORY.test(changelog))) throw refuse('changelog is a text of the form owner/name')
+  if (changelog !== undefined && !(typeof changelog === 'string' && CHANGELOG_REPOSITORY.test(changelog))) throw refuse('changelog is a text of the form owner/name')
   if (changelog !== undefined && allow === undefined) throw refuse('changelog needs allow')
   // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
   if (approve !== undefined && serve === undefined) throw refuse('approve needs serve, with which the address goes when the page goes')

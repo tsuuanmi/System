@@ -20,9 +20,8 @@ import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { hostHome } from '@system/api/socket'
-import { approvals, readSetup } from '../src/approve-button.ts'
-import { changelogs } from '../src/changelog-read.ts'
-import { REPOSITORY, type Setup, type Watch } from '../src/command.ts'
+import { approvals, readSetup, type Setup, type Watch } from '../src/approve-button.ts'
+import { changelogs, CHANGELOG_REPOSITORY } from '../src/changelog-read.ts'
 import { listenOn } from '../src/listen.ts'
 import { commandSession, hostSession } from '../src/read.ts'
 import { createSchedules } from '../src/schedules.ts'
@@ -47,7 +46,7 @@ function options(argv: string[]): { schedules?: boolean; port: number; socket?: 
     if (socket !== undefined && allow === undefined) throw new Error('--socket needs --allow: over it, a request with no login cannot be told from one of this machine')
     if (names === '') throw new Error('--names needs a file')
     if (file === '') throw new Error('--approve needs a file')
-    if (changelog !== undefined && !REPOSITORY.test(changelog)) throw new Error('--changelog is a text of the form owner/name')
+    if (changelog !== undefined && !CHANGELOG_REPOSITORY.test(changelog)) throw new Error('--changelog is a text of the form owner/name')
     // A proxy to a port can stay when the page has ended, and then serve the page of whoever listens there.
     if (file !== undefined && socket === undefined) throw new Error('--approve needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve')
     const given = file === undefined && process.send ? process.env.SYSTEM_UI_APPROVE : undefined

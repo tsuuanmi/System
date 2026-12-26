@@ -3920,7 +3920,7 @@ test('Home with three questions, a sign-in and six Accounts has at most 110 word
   assert.match(seen.join(' '), /^4 things for you .* 13 website accounts$/)
 })
 
-test('System with four things to look at and eight open pull requests has at most 120 words, each row one link or button whose name has its sign, and its lists behind a press', async () => {
+test('System with four things to look at, eight open pull requests and the row of the Changelog has at most 120 words, each row one link or button whose name has its sign, and its lists behind a press', async () => {
   const long = 'A change says in its title all that it does, so that nobody has to open it to know what became of it'
   const shown = made((answer) => {
     quiet(answer)
@@ -3933,8 +3933,11 @@ test('System with four things to look at and eight open pull requests has at mos
     answer.ended.failures.items = []
   }, { works: { result: { works: [1, 2, 3].map((n) => ({ id: WORK(n), status: 'failed' as const, title: `${long} ${n}`, workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${n + 3}:00:00.000Z`, reason: long })) } } })
   Object.assign(shown.tasks[1]!, { works: [{ id: WORK(9), status: 'succeeded', workflow: 'development', at: '2026-01-15T07:00:00.000Z' }] })
-  const at = await page(shown)
-  const html = at('#system')
+  const at = await page(shown, { changelog: async () => changelogOf() })
+  at('#system')
+  await at.settle()
+  const html = at.byId('view').innerHTML
+  assert.match(html, /id="changes"/)
   const words = seen(html).split(' ')
   assert.ok(words.length <= 120, `${words.length} words: ${words.join(' ')}`)
   assert.match(words.join(' '), /^4\+? to check 1 Host problem /)
@@ -4630,16 +4633,23 @@ test('the Changelog shows what comes next, then each release with its lines, and
   assert.equal(text(html()), 'System Changelog Release 27 is running. Coming next See what is new. PR 530 08:00 Pause a whole provider. PR 528 20:15, 14 Jan 1 change inside System Tests name what they share PR 531 '
     + 'Release 27 07:00, 14 Jan Brought by 27. PR 270 07:00, 10 Jan Earlier Release 26 07:00, 13 Jan Brought by 26. PR 260 07:00, 10 Jan Release 25 07:00, 12 Jan Brought by 25. PR 250 07:00, 10 Jan')
   // The whole row is the link, and only the folds hold the change without a line and the older releases.
-  assert.match(html(), /<a class="it new" href="https:\/\/github\.com\/example\/shop\/pull\/530"><span class="t">See what is new\.<\/span>/)
+  assert.match(html(), /<a class="it new" href="https:\/\/github\.com\/example\/shop\/pull\/530"><span>See what is new\.<\/span>/)
   assert.deepEqual([...html().matchAll(/<details data-note="([^"]*)"( open)?><summary>/g)].map(([, key, open]) => [key, open]), [['inside next', undefined], ['release 26', undefined], ['release 25', undefined]])
   assert.doesNotMatch(text(html().replace(/<details[\s\S]*?<\/details>/g, '')), /Tests name|Brought by 2[56]/)
+
+  // A time has its day where that is not the day of its release, and for what comes next where it is not today.
+  const dated = changelogOf({ numbers: [27] })
+  dated.releases[0]!.lines = ['15T05', '14T06', '13T23'].map((time, at) => told(at, 'New.', `2026-01-${time}:00:00.000Z`))
+  assert.deepEqual([...(await telling(dated)).html().matchAll(/PR \d+<\/span> <span>([^<]*)</g)].map(([, time]) => time), ['08:00', '20:15, 14 Jan', '05:00, 15 Jan', '06:00', '23:00, 13 Jan'])
 
   // Few words for a part without a line, and for no change at all.
   const inside = [{ title: 'Tidy', number: 531, url: pullUrl(531) }, { title: 'Tidier', number: 532, url: pullUrl(532) }]
   const none = changelogOf({ next: { lines: [], inside }, numbers: [27] })
   Object.assign(none.releases[0]!, { lines: [], inside })
   assert.equal(text((await telling(none)).html()), 'System Changelog Release 27 is running. Coming next Nothing new for you. 2 changes inside System Tidy PR 531 Tidier PR 532 Release 27 07:00, 14 Jan Nothing new for you. 2 changes inside System Tidy PR 531 Tidier PR 532')
-  assert.match(text((await telling(changelogOf({ next: { lines: [], inside: [] } }))).html()), /Coming next Nothing waits\. Release 27/)
+  const empty = changelogOf({ next: { lines: [], inside: [] }, numbers: [27] })
+  empty.releases[0]!.lines = []
+  assert.match(text((await telling(empty)).html()), /Coming next Nothing waits\. Release 27 07:00, 14 Jan No change is known\.$/)
   // A commit without its pull request may be one that waits.
   assert.match(text((await telling(changelogOf({ next: { lines: [], inside: [] }, unread: 1 }))).html()), /Coming next Nothing is known to wait\. Release 27/)
 
@@ -4684,6 +4694,12 @@ test('one row of System opens the Changelog, which leads back; GitHub is asked w
   next(changelogOf({ numbers: [26] }))
   await at.later()
   assert.equal(row(), 'Changelog 3 next')
+  // None that is known is said to be none only when each was read.
+  for (const [unread, says] of [[0, 'Release 27 0 next'], [1, 'Release 27']] as const) {
+    next(changelogOf({ next: { lines: [], inside: [] }, unread }))
+    await at.later()
+    assert.equal(row(), says)
+  }
   urls.splice(0)
 
   at.go('#changelog')

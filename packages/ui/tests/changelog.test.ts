@@ -31,8 +31,8 @@ interface State {
   /** What goes wrong, and in which of the three reads. */
   hang?: string
   fail?: string
-  /** How many milliseconds each read takes. */
-  slow?: number
+  /** Each read takes 5 s on the clock of a command that runs with `CLOCK`. */
+  slow?: boolean
   says?: Record<string, string>
 }
 
@@ -59,13 +59,15 @@ const [, commits] = args.match(/^(?:.*)commits\\?sha=dev&per_page=100&page=(\\d+
 const [, pulls] = args.match(/^(?:.*)pulls\\?state=closed&base=dev&sort=updated&direction=desc&per_page=100&page=(\\d+)$/) ?? []
 const step = args === api + 'activity?ref=refs/heads/main&per_page=100 --paginate --jq .[] | @json' ? 'activity' : args.startsWith(api) && commits ? 'commits' : args.startsWith(api) && pulls ? 'pulls' : await fail('unexpected gh ' + args)
 if (process.env.GH_PROMPT_DISABLED !== '1') await fail('gh would ask a question')
+const pass = () => state.slow && process.kill(process.ppid, 'SIGUSR2')
 if (state.hang === step) {
   // It leaves a process of its own, which holds its pipes.
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'inherit' })
   appendFileSync(file + '.pids', process.pid + '\\n' + child.pid + '\\n')
+  pass()
   await new Promise(done => setTimeout(done, 600000))
 }
-if (state.slow) await new Promise(done => setTimeout(done, state.slow))
+pass()
 if (state.fail === step) await fail('gh: Not Found for someone in /home/someone/.config (HTTP 404)')
 if (state.says?.[step] !== undefined) await say(state.says[step] === 'flood' ? ' '.repeat(33 * 1024 * 1024) : state.says[step])
 else if (step === 'activity') await say(state.activity.map(one => JSON.stringify(one) + '\\n').join(''))
@@ -73,6 +75,9 @@ else if (step === 'commits') await say(page(commits === '1' ? state.commits : [{
 else await say(page(state.pulls, Number(pulls)))
 process.exit(0)
 `
+
+/** Loaded into the command: its time stands still but for 5 s at each SIGUSR2, so that no load of the machine moves its limit. */
+const CLOCK = ['--import', `data:text/javascript,${encodeURIComponent("import { mock } from 'node:test'; mock.timers.enable({ apis: ['setTimeout', 'Date'] }); process.on('SIGUSR2', () => mock.timers.tick(5000))")}`]
 
 /** A directory with the stand-in and what it says, and the environment that finds it. */
 function standIn(t: TestContext, state: State, gh = true) {
@@ -97,7 +102,7 @@ type Stand = ReturnType<typeof standIn>
 
 function start(t: TestContext, state: State, { args = [REPOSITORY], limit = 60, gh = true } = {}) {
   const { env, pids, calls } = standIn(t, state, gh)
-  const child = spawn(process.execPath, [ENTRY, '--limit', String(limit), ...args], { env, timeout: 120_000 })
+  const child = spawn(process.execPath, [...(state.slow ? CLOCK : []), ENTRY, '--limit', String(limit), ...args], { env, timeout: 120_000 })
   let out = ''
   let err = ''
   child.stdout.on('data', chunk => { out += chunk })
@@ -227,19 +232,15 @@ describe('a failure is told', { concurrency: 4 }, () => {
   })
 
   test('a `gh` that hangs is ended at the time limit, with what it started', async t => {
-    const began = Date.now()
-    const run = start(t, { ...good(), hang: 'commits' }, { limit: 5 })
-    assert.deepEqual(await run.done, { status: 1, reply: { ok: false, reason: 'the read of the commits of dev did not end within the 5 s of the command' } })
-    assert.ok(Date.now() - began < 20_000, 'it ended long after its limit')
+    const run = start(t, { ...good(), hang: 'commits', slow: true }, { limit: 7 })
+    assert.deepEqual(await run.done, { status: 1, reply: { ok: false, reason: 'the read of the commits of dev did not end within the 7 s of the command' } })
     assert.equal(run.pids().length, 2)
     await until('a process is left', () => run.pids().every(ended))
   })
 
   test('several slow reads share one limit', async t => {
-    // Each alone ends within the limit, and the three together do not.
-    const { status, reply } = await start(t, { ...good(), slow: 3000 }, { limit: 7 }).done
-    assert.match(reply.reason ?? 'no failure', /^the read of .* did not end within the 7 s of the command$/)
-    assert.equal(status, 1)
+    // The third has taken 5 s when the three have taken 15.
+    assert.deepEqual(await start(t, { ...good(), hang: 'pulls', slow: true }, { limit: 12 }).done, { status: 1, reply: { ok: false, reason: 'the read of the pull requests did not end within the 12 s of the command' } })
   })
 
   test('a signal ends the command and what it started', async t => {
@@ -322,12 +323,14 @@ describe('the dashboard', { concurrency: 4 }, () => {
     // What a command that breaks down says of it can hold a path or a login.
     const broken = await served(t, { command: [process.execPath, '-e', "process.stderr.write('someone in /home/someone'); process.exitCode = 1"] })
     assert.equal((await broken.ended()).failed, 'the command ended without an answer (status 1)')
+    // So can what the system says of one that cannot start.
+    const absent = await served(t, { command: ['/home/someone/node'] })
+    assert.equal((await absent.ended()).failed, 'the command could not start')
   })
 
   test('a `gh` that hangs ends in a failure, or with the dashboard, and nothing is left', async t => {
-    const [slow, ...stopped] = [1, 2, 3].map(() => standIn(t, { ...good(), hang: 'commits' })) as [Stand, Stand, Stand]
-    const command = (limit: string): [string, ...string[]] => [process.execPath, ENTRY, '--limit', limit, REPOSITORY]
-    assert.deepEqual(await (await served(t, { command: command('5'), env: slow.env })).ended(), { repository: REPOSITORY, failed: 'the read of the commits of dev did not end within the 5 s of the command' })
+    const [slow, ...stopped] = [true, false, false].map(slow => standIn(t, { ...good(), hang: 'commits', slow })) as [Stand, Stand, Stand]
+    assert.deepEqual(await (await served(t, { command: [process.execPath, ...CLOCK, ENTRY, '--limit', '7', REPOSITORY], env: slow.env })).ended(), { repository: REPOSITORY, failed: 'the read of the commits of dev did not end within the 7 s of the command' })
     // The command `ui` itself, whose `gh` is the one on its `PATH`: ended by a signal, and as the page of a row whose Host is gone.
     await Promise.all(stopped.map(async (stand, n) => {
       const ui = spawn(process.execPath, [UI, '--port', '0', '--changelog', REPOSITORY], { env: { ...stand.env, SYSTEM_HOME: stand.dir }, stdio: ['ignore', 'pipe', 'inherit', ...(n ? ['ipc' as const] : [])] })
@@ -348,13 +351,31 @@ describe('the dashboard', { concurrency: 4 }, () => {
     await until('a process is left', () => [slow, ...stopped].flatMap(stand => stand.pids()).every(ended))
   })
 
+  test('without the allowed login the route answers as that of the Questions, and nothing is read', async t => {
+    let started = 0
+    const changelog = changelogs({ repository: REPOSITORY, command: [process.execPath, '-e', ''] }, { watch: (_group, running) => { if (running) started++ } })
+    const server = createUi({ open: () => { throw new Error('no Host') }, allow: 'a@example.com', changelog })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(async () => { await changelog.stop(); server.close() })
+    const ask = async (path: string, headers: Record<string, string>) => {
+      const answer = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/${path}`, { headers })
+      return [answer.status, await answer.text()]
+    }
+    for (const headers of [{}, { 'Tailscale-User-Login': 'b@example.com' }] as Record<string, string>[]) for (const query of ['', '?read']) {
+      const refused = await ask(`changelog.json${query}`, headers)
+      assert.deepEqual([refused, refused[0], started], [await ask('questions.json?schedule=weekly', headers), 403, 0])
+    }
+    assert.deepEqual([(await ask('changelog.json', { 'Tailscale-User-Login': 'a@example.com' }))[0], started], [200, 1])
+  })
+
   test('without a repository there is no Changelog, and a value that is no `owner/name` is refused in words', async t => {
     const server = createUi({ open: () => { throw new Error('no Host') } })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     t.after(() => void server.close())
     assert.equal((await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/changelog.json`)).status, 404)
-    for (const value of ['', 'system', 'https://github.com/example/system', 'example/..']) {
+    for (const value of ['', 'system', 'https://github.com/example/system', 'example/..', '_a/system']) {
       const ui = spawn(process.execPath, [UI, '--port', '0', '--changelog', value], { env: {}, stdio: ['ignore', 'ignore', 'pipe'], timeout: 60_000 })
       const [said, [status]] = await Promise.all([text(ui.stderr), once(ui, 'exit')])
       assert.deepEqual([status, said.split('\n')[0]], [2, 'ui: --changelog is a text of the form owner/name'], value)

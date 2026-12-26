@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process'
 import { writeSync } from 'node:fs'
 import { BASE, endTogether } from './approve.ts'
-import { REPOSITORY } from './command.ts'
+import { CHANGELOG_REPOSITORY } from './changelog-read.ts'
 
 const USAGE = 'usage: changelog [--limit <seconds>] <owner/name>, such as example/shop'
 /** The seconds the whole command may take, when `--limit` names no other. */
@@ -174,7 +174,7 @@ export async function changelog(args: string[]): Promise<number> {
   try {
     const seconds = args[0] === '--limit' ? Number(args[1]) : SECONDS
     const [repository = '', ...rest] = args[0] === '--limit' ? args.slice(2) : args
-    if (rest.length || !(seconds > 0 && seconds * 1000 <= TIMER_MS) || !REPOSITORY.test(repository)) throw new Error(USAGE)
+    if (rest.length || !(seconds > 0 && seconds * 1000 <= TIMER_MS) || !CHANGELOG_REPOSITORY.test(repository)) throw new Error(USAGE)
     tell({ ok: true, ...await read(repository, seconds, progress) })
     return 0
   } catch (error) {

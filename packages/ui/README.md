@@ -1046,7 +1046,7 @@ Works, a limit reset that expires within 48 hours and, where it cannot work, why
 
 System begins with whether it is well, in [a few words with a dot](#what-it-shows), "Host not ready" among them. Then comes one row for each kind
 of thing to look at, then what was not read, the open pull requests, the Host and the failed Works. A usual day, with four things to look
-at and eight open pull requests, has at most 120 words, which `tests/page.test.ts` holds.
+at, eight open pull requests and the row of the Changelog, has at most 120 words, which `tests/page.test.ts` holds.
 
 A row of a thing to look at is one link: a sign, which a screen reader reads as "Trouble" or "To check", a name with its number,
 in a second line what it is about, cut after 60 characters, and at the right a time where one is known.
@@ -1065,7 +1065,7 @@ stays open, and the focus stays on its row, when the page reads again; the headi
 | Row | At its right | Its part |
 | --- | --- | --- |
 | "Not read", only where something was not | How many parts | Each part, with why where the Host says it |
-| "Release 27", the one that runs, or "Changelog" where none of those known does; only with [the setting](#the-row-of-the-host) | How many changes come next, those inside System included, such as "29 next" | No part: it is a link to the [Changelog](#changelog) |
+| "Release 27", the one that runs, or "Changelog" where none of those known does; only with [the setting](#the-row-of-the-host) | How many changes come next, those inside System included, such as "29 next"; nothing where none is known and [some were not read](#tell-what-each-release-brought) | No part: it is a link to the [Changelog](#changelog) |
 | "Open pull requests" | How many, those that a list left out included, with "+" where there may be more, or "not known"; before it how many of those listed have a failed CI, with "+" where some are not listed | Each with its link, title, CI and [Review](#approve-a-merge-on-the-page); how many are not shown |
 | "Host" | Whether it is ready, and its release, cut where it is a long path | The same whole, and each problem whole |
 | "Failed Works" | How many of the period | The counts of the period, how many have not succeeded since and were not published, the Works, and "Most common reasons" |
@@ -1083,16 +1083,18 @@ Its row on System opens it, and "System" above its heading leads back. From top 
 | "Earlier" | One fold for each older release |
 | "24 older releases", "2 changes not listed here" | What [`older` and `unread`](#tell-what-each-release-brought) count, each a link to the commits on GitHub; only where there are any |
 
-- **A row** is one link to its pull request: the sentence, cut after two lines, and at the right "PR 530" and the time of its merge,
-  with the day where that is not today. The newest is first.
-- **A pull request without a line** stands only in the fold "25 changes inside System" under the rows of its part, by its title.
+- **A row** is one link to its pull request: the whole sentence, on as many lines as it needs, and at the right "PR 530" and the time of its merge,
+  with the day where that is not the day of its release or, under "Coming next", not today. The newest is first.
+- **A pull request without a line** stands only in the fold "25 changes inside System" under the rows of its part, by its title, cut after two lines.
 - **A part without a line** says "Nothing new for you." before that fold. With nothing merged since the release "Coming next" says
-  "Nothing waits.", or, where a change could not be placed, "Nothing is known to wait.".
+  "Nothing waits.", or, where a change could not be placed, "Nothing is known to wait.". A release without any change that was read says
+  "No change is known.".
 - **When GitHub is read.** The page asks the dashboard at `GET /changelog.json`, which answers at once with what it knows and never waits
   for GitHub. With `?read`, as when the page is opened and on the round arrow, GitHub is read then. Without it, as by the page every
   five minutes while it is seen and by System for its row, GitHub is read only when the last read began at least five minutes ago. One read runs at a
   time, whoever asks. No other page asks.
 - **A read that failed** leaves the last good answer, and one line above it says why, and from when that answer is. System says nothing of it.
+  Of a command that cannot start it says only that, without its path.
   A read has the 120 seconds of [the command](#tell-what-each-release-brought), and ends with the dashboard, with the `gh` it started.
 
 Like every page it is drawn once System was read, which tells the release that runs: until then it says that System is read, or why it was not.
