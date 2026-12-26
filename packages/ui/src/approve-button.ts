@@ -142,7 +142,7 @@ const signal = (group: number, name: NodeJS.Signals) => {
  * Start the command with one line on its input. It leads a process group of its own, which is ended at the time limit, by
  * `stop`, and when the command itself has ended.
  */
-function run({ command: [file, ...args], env }: Setup, line: string, ms: number, watch: Watch): { ran: Promise<Ran>; stop(why: string): void } {
+export function run({ command: [file, ...args], env }: Setup, line: string, ms: number, watch: Watch): { ran: Promise<Ran>; stop(why: string): void } {
   let stop: (why: string) => void = () => {}
   const ran = new Promise<Ran>((resolve) => {
     let child: ReturnType<typeof spawn>
@@ -205,7 +205,7 @@ const text = (value: unknown): value is string => typeof value === 'string'
 const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every(text)
 
 /** The object of the line the command answered, or why there is none. */
-function answerOf({ out, err, status, unstarted, stopped }: Ran): Record<string, unknown> | string {
+export function answerOf({ out, err, status, unstarted, stopped }: Ran): Record<string, unknown> | string {
   if (unstarted !== undefined) return `the command could not start: ${unstarted}`
   try {
     const found = JSON.parse(out) as Record<string, unknown> | null

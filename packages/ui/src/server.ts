@@ -15,6 +15,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import type { Approvals } from './approve-button.ts'
+import type { Changelogs } from './changelog-read.ts'
 import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
@@ -35,6 +36,8 @@ export interface Options {
   names?: string
   /** Reads and merges for the operator. */
   approve?: Approvals
+  /** Tells what each release brought, to whoever may read the page. */
+  changelog?: Changelogs
   /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
   schedules?: Schedules
   now?: () => number
@@ -187,7 +190,7 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/answer.json', '/approve', '/label', '/schedule', ...HOME_SCREEN.keys()]
+const ROUTES = ['/', '/view.json', '/questions.json', '/changelog.json', '/item.json', '/failed.json', '/answer.json', '/approve', '/label', '/schedule', ...HOME_SCREEN.keys()]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -255,6 +258,8 @@ export function createUi(options: Options): Server {
       const listed = await questions.list(new URLSearchParams(query).get('schedule')).catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
       return json([200, listed])
     }
+    // It answers with what is known. `?read` is of a page that was opened, or of Refresh.
+    if (options.changelog && path === '/changelog.json') return json([200, options.changelog.ask(query === 'read')])
     const route = path === '/item.json' ? view.item : path === '/failed.json' ? view.failed : path === '/answer.json' ? view.answer : undefined
     if (route) {
       const answer = await route(query)
