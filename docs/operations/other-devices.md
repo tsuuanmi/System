@@ -280,7 +280,7 @@ user, with that unit but for its `ExecStartPre` line; that line, run under syste
 mode 0755. On a shared Linux machine with `tailscaled` 1.102.4 as an ordinary user, a read-only SSH key and a served
 address, line 3 named an address with nothing behind it, line 4 also showed services of other projects and line 5 a
 login key without options. The block was run on the shared machine; the hiding of `environment=`, a tab before a key
-and `--tun` with a space saw made-up input only, and the `nc` step of the policy was not tried. Tailscale's policy, key expiry, `serve`,
+and `--tun` with a space saw made-up input only, and the `nc` step of the policy was not tried. Tailscale's policy, key expiry,
 `funnel`, static binaries and device removal were read on its pages (2026-12-24), not tried. Neither was that a network
 interface lets every account reach the network. Neither install was carried out from this text.
 
@@ -310,9 +310,26 @@ can log in to could list the owner's home (mode 750, group `staff`), and no long
 and a stand-in for the Host's machine. On Linux, three real notes were fetched through a submit key into a made-up
 folder. Not tried: a real folder of private data.
 
-Not tried: the refusal of a fourth unfinished Work from a device, and a development Work from one.
+Not tried: the refusal of a fourth unfinished Work from a device (over HTTP on the Host's machine the
+fourth was refused), and a development Work from one.
 
-The [tools at an HTTPS address](#the-tools-at-an-https-address) were tried by tests alone, with a
-stand-in for `tailscale`: a real Host and its row, requests on 127.0.0.1. No real `tailscale serve`
-ran, so that its join of the path with a request is known only from the dashboard's, no client of the
-three was registered, and no other device connected.
+The [tools at an HTTPS address](#the-tools-at-an-https-address) were tried on 2026-12-26 with a scratch
+Host on a Linux machine with `tailscaled` in userspace networking, behind a real `tailscale serve` on a
+port of its own; the dashboard's address on its port went on answering.
+
+- From a Mac and from a Linux machine of the tailnet, each with a token made there: no token and a wrong
+  one gave 401; the entry in `submit` mode listed `work_submit`, the read-only one did not, and neither
+  listed `work_publish`. The same submission sent twice from the Mac gave one Work, with the name of the
+  Mac's entry as `submittedFrom`.
+- The Mac's entry, taken out, was refused from the first request after, within about 8 seconds of the
+  edit, and the other device went on. A last day in the past gave 401. After the Host was killed the
+  address no longer answered.
+- Another user ID on the Host's machine, from a container on the host's network, got 403 without the
+  path. It could read the path from the arguments of the command, and got 401 with it. It could not read
+  the environment of the server.
+- Claude Code 2.1.358 on another Linux machine registered the HTTPS address and connected. A session each
+  of Claude Code, Codex CLI 0.171.0 and Antigravity CLI 1.6.4 called a tool, but on the Host's machine
+  and over plain HTTP on 127.0.0.1.
+
+Not tried: a session of one of the three on a Mac, a session of Codex CLI or Antigravity CLI over the
+HTTPS address, use over days, and the row on an installed Host.

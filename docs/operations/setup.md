@@ -1530,8 +1530,12 @@ that does not fit is refused whole, and the Host then goes on with the entries i
 name of a device that submits from `machines` refuses its next call too, as for a key. A disabled
 row stays listed in `settings.pendingRestart`.
 
-Not tried: `tailscale serve` with this row, the three registrations, and a connection from another
-device.
+Tried on 2026-12-26 with a scratch Host and a real `tailscale serve`: a Mac and a Linux machine of the
+tailnet reached the tools, and Claude Code on another Linux machine registered the address and connected.
+Sessions of the three clients called a tool only on the Host's machine, over plain HTTP. Not tried: a
+session of one of them on a Mac, a session of Codex CLI or Antigravity CLI over the HTTPS address, use
+over days, and the row on an installed Host. The rest is in
+[What has been tried](other-devices.md#what-has-been-tried).
 
 ## Open the dashboard
 
