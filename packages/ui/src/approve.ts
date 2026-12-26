@@ -25,6 +25,8 @@ const PAUSE = 1000
 const OUTPUT = 4 * 1024 * 1024
 /** How many of the newest commits of `dev` are looked at for a run of `check` that ended with a result. */
 const COMMITS = 20
+/** Why nothing is merged of a pull request that was ready, and is a draft now. */
+const DRAFT = 'the pull request is a draft again'
 /** How the comment that records an approval begins. */
 const TITLE = '**Dashboard (approve command)**'
 /** The gate's line for a run of `check` that tested the join with an older `dev`: the one an approval passes over. */
@@ -37,8 +39,11 @@ const REFUSED = /(Head|Base) branch was modified|is not mergeable|is still a dra
 export const SECONDS = { input: 30, git: 30, gh: 60, gate: 600, lock: 900 }
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 
-/** For `merge`, `answer` and `reasons` are what the operator was shown of the gate, and `pressed` is the ISO time of the press. */
-export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string; answer: 'merge' | 'ask'; reasons: string[]; pressed?: string }
+/**
+ * For `merge`, `answer` and `reasons` are what the operator was shown of the gate, `ready` that it was no draft then, and
+ * `pressed` is the ISO time of the press.
+ */
+export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string; answer: 'merge' | 'ask'; reasons: string[]; ready?: true; pressed?: string }
 
 export interface Reply {
   ok: boolean
@@ -48,6 +53,8 @@ export interface Reply {
   url?: string
   answer?: string
   reasons?: string[]
+  /** For `read`, and with `unshown` or `later`: the pull request is no draft. */
+  ready?: true
   /** For `merge`: the gate now gives what was not shown, so nothing was sent; `answer` and `reasons` are what is to be shown. */
   unshown?: true
   /** For `merge`: whether the pull request was merged, `unknown` when GitHub could not be asked. */
@@ -166,21 +173,23 @@ function requestOf(line: string): Request {
     throw new Error('the line is not JSON')
   }
   if (typeof found !== 'object' || found === null || Array.isArray(found)) throw new Error('the line is not an object')
-  const { do: verb, number, head, answer, reasons, pressed } = found as Record<string, unknown>
+  const { do: verb, number, head, answer, reasons, ready, pressed } = found as Record<string, unknown>
   if (verb !== 'read' && verb !== 'merge') throw new Error('`do` is `read` or `merge`')
-  const fields = verb === 'read' ? ['do', 'number'] : ['do', 'number', 'head', 'answer', 'reasons', 'pressed']
+  const fields = verb === 'read' ? ['do', 'number'] : ['do', 'number', 'head', 'answer', 'reasons', 'ready', 'pressed']
   if (Object.keys(found).some(key => !fields.includes(key))) throw new Error(`the request of \`${verb}\` has a field it does not know`)
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error('`number` is a positive whole number')
   if (verb === 'read') return { do: verb, number }
   if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) throw new Error('`head` is 40 lowercase hexadecimal digits')
   if (answer !== 'merge' && answer !== 'ask') throw new Error('`answer` is `merge` or `ask`, as it was shown')
   if (!Array.isArray(reasons) || !reasons.every(one => typeof one === 'string')) throw new Error('`reasons` is a list of texts, as they were shown')
-  if (pressed === undefined) return { do: verb, number, head, answer, reasons }
+  if (ready !== undefined && ready !== true) throw new Error('`ready` is `true`, or is left out')
+  const merge: Request = { do: verb, number, head, answer, reasons, ...(ready ? { ready } : {}) }
+  if (pressed === undefined) return merge
   const at = typeof pressed === 'string' ? new Date(pressed) : undefined
   // Another text can be read as a time that it does not name, such as one of 30 February.
   if (!at || Number.isNaN(at.getTime()) || at.toISOString() !== pressed) throw new Error('`pressed` is an ISO time of the form 2026-01-15T10:00:00.000Z')
   if (at.getTime() - Date.now() > AHEAD) throw new Error('`pressed` lies in the future')
-  return { do: verb, number, head, answer, reasons, pressed }
+  return { ...merge, pressed }
 }
 
 /** The one line of a stream. No more is read than a line may hold. */
@@ -328,21 +337,25 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
       if (late) return late
       throw error
     }
-    const late = over(await view())
+    const last = await view()
+    const late = over(last)
     if (late) return late
     const { head, reasons } = judged
     const answer = approvable(judged.answer, reasons)
     if (head !== pull.headRefOid) throw new Error('the head moved while the pull request was read; read it again')
-    return { ok: true, number, title: pull.title, head, url: pull.url, answer, reasons }
+    return { ok: true, number, title: pull.title, head, url: pull.url, answer, reasons, ...(last.isDraft ? {} : { ready: true }) }
   }
 
   const { head } = request
   const records = program?.records ?? 'the approval'
   let url: string | undefined
-  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...more })
+  /** Whether the last look found no draft. */
+  let isReady = false
+  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...(isReady && (more.unshown || more.later) ? { ready: true as const } : {}), ...more })
   const look = async (): Promise<Pull> => {
     const pull = await view()
     url = pull.url
+    isReady = !pull.isDraft
     return pull
   }
   /** Whether `gh pr ready` was sent, also when it failed. */
@@ -369,7 +382,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     if (pull.state !== 'OPEN') return `the pull request is closed${earlier(pull.headRefOid)}`
     if (pull.baseRefName !== BASE) return `the pull request goes into ${pull.baseRefName}, not ${BASE}${earlier(pull.headRefOid)}`
     if (pull.headRefOid !== head) return `the head is ${pull.headRefOid}, not ${head}${earlier(pull.headRefOid)}`
-    if (program && pull.isDraft) return 'the pull request is a draft again'
+    if ((program || request.ready) && pull.isDraft) return DRAFT
     return undefined
   }
 
@@ -390,7 +403,8 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     // Merged by someone else: the answer is `ok`, and still says that the comment failed.
     if (done) return uncommented ? { ...done, reason: `${done.reason}; ${uncommented}` } : done
     const added = earlier(pull.headRefOid)
-    return no(added ? `${reason}; the head is now ${pull.headRefOid}${added}` : reason, wrong(pull) ? {} : passes)
+    const ends = wrong(pull)
+    return no(added ? `${reason}; the head is now ${pull.headRefOid}${added}` : ends === DRAFT ? `${reason}; ${ends}` : reason, ends ? {} : passes)
   }
 
   const body = program?.comment ?? `${TITLE}\n\nThe operator approved on the dashboard, at ${asked.toISOString().slice(0, 19).replace('T', ' ')} UTC, the merge of head \`${head}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
@@ -495,7 +509,8 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
   try {
     if (!program) held = await lock(repository, setup.seconds('lock'))
   } catch (error) {
-    return stopped((error as Error).message, {})
+    // On another system than Linux no wait gives one.
+    return stopped((error as Error).message, process.platform === 'linux' ? again() : {})
   }
   // While another holds the lock, it may be merging this pull request.
   if (!program && !held) {
@@ -509,7 +524,8 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     const done = already(pull)
     if (done) return done
     if (pull.state !== 'OPEN') return no(`${busy}; the pull request is closed`)
-    return no(`${busy}; it is open, and whoever holds the lock may still merge it`, { merged: 'unknown', ...(wrong(pull) ? {} : again()) })
+    const ends = wrong(pull)
+    return no(`${busy}; ${ends === DRAFT ? `${ends}; ` : ''}it is open, and whoever holds the lock may still merge it`, { merged: 'unknown', ...(ends ? {} : again()) })
   }
   try {
     let ready: Awaited<ReturnType<typeof prepare>>
@@ -589,8 +605,9 @@ export async function approve(args: string[], input: Readable): Promise<number> 
     tell(reply)
     return reply.ok ? 0 : 1
   } catch (error) {
-    // A request that was refused named no pull request.
-    tell({ ok: false, ...(verb === 'read' ? {} : { merged: verb ? 'unknown' : false }), reason: (error as Error).message })
+    // A request that was refused named no pull request. A merge gets here only when the checkout could not be read, which is
+    // before anything is sent.
+    tell({ ok: false, ...(verb === 'read' ? {} : verb ? { merged: 'unknown', later: true } : { merged: false }), reason: (error as Error).message })
     return 1
   }
 }

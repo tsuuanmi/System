@@ -36,8 +36,9 @@ if (part.tidies) process.on('SIGTERM', () => { writeFileSync(`${file}.term`, '')
 if (part.hang) {
   const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('.'); setTimeout(() => {}, 600000)"], { stdio: ['ignore', 'pipe', 'ignore'] })
   await new Promise((resolve) => child.stdout.once('data', resolve))
-  appendFileSync(`${file}.pids`, `${process.pid}\n${child.pid}\n`)
+  // Before the IDs: a test that sees them may end this process at once, and its answer is then given all the same.
   if (part.out) process.stdout.write(part.out)
+  appendFileSync(`${file}.pids`, `${process.pid}\n${child.pid}\n`)
   await new Promise((resolve) => setTimeout(resolve, 600_000))
 }
 if (part.leaves) {

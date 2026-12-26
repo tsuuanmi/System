@@ -4,12 +4,14 @@
  * known of it is kept in memory. A merge is passed on only for a head that a read showed as one to approve, with the answer
  * and reasons of the gate that the pressed page showed. One merge runs at a time: a press waits for those due before it, and
  * one that the command says has only to wait is due again later. No time ends a press, and a file has those that have no end
- * yet, for the next start of the page.
+ * yet, for the next start of the page. Only the page that has the lock of that file, which ends with its process, reads for
+ * and takes approvals: one without it has none, and takes up those of the file when it gets the lock.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fsOf, literalsIn, replace, stringsIn, textOf } from './names.ts'
 
 /** The one repository, and the command that reads and merges its pull requests: the operator's file, or what the row gives. */
@@ -31,6 +33,8 @@ export interface Read {
   reasons?: string[]
   /** Of one that is open, stands for `answer` and `reasons`: a press of Merge gives it back, to say what was shown. */
   shown?: string
+  /** It was no draft: a press then holds only while it is none. */
+  ready?: true
   /** Of a pull request that is no longer open. `answer` and `reasons` beside it are for a page that knows no `closed`. */
   closed?: { merged: boolean; into: string; commit?: string }
   /** Why there is no answer. */
@@ -52,6 +56,8 @@ export interface Merge {
   reasons?: string[]
   /** Nothing was sent, since the gate gave what was not shown: `answer` and `reasons` are shown now. */
   unshown?: true
+  /** With `unshown`, or while it waits: the pull request is no draft now. */
+  ready?: true
   /** The command saw the comment that records the approval written. */
   recorded?: true
   /** When it ended. */
@@ -69,6 +75,7 @@ interface Press {
   url: string
   answer: 'merge' | 'ask'
   reasons: string[]
+  ready?: true | undefined
   at: number
   /** How often this start of the page had an answer of the command. */
   asks: number
@@ -105,6 +112,10 @@ const GOOD_MS = 30 * 60_000
 const AGAIN_MS = 60_000
 const SOON = 10
 const LATER_MS = 10 * 60_000
+/** Between two tries of a page to get the lock of the approvals. */
+const TAKE_MS = 5000
+/** Why a page offers no approval while another one does. */
+const OTHER = 'another dashboard page of this Host home carries out the approvals, so this one offers none until that one has ended'
 /** Between SIGTERM, on which `bin/approve.ts` ends what it started in other groups, and SIGKILL. */
 const GRACE_MS = 2000
 /** The most the command may print. */
@@ -230,7 +241,7 @@ export function answerOf({ out, err, status, unstarted, stopped }: Ran): Record<
 function readIn(ran: Ran, number: number, repository: string): Read {
   const found = answerOf(ran)
   if (typeof found === 'string') return { failed: found }
-  const { ok, title, head, url, answer, reasons, reason } = found
+  const { ok, title, head, url, answer, reasons, reason, ready } = found
   if (!ok) return { failed: text(reason) ? reason : 'the command gave no reason' }
   if (found.number !== number || !text(title) || !text(head) || !/^[0-9a-f]{40}$/.test(head) || !text(url) || !(answer === 'merge' || answer === 'ask' || answer === 'not-yet') || !texts(reasons)) return { failed: 'the command\'s answer is not one to this read' }
   // GitHub does not tell the cases of a name apart.
@@ -240,7 +251,7 @@ function readIn(ran: Ran, number: number, repository: string): Read {
     if (answer !== 'not-yet' || typeof merged !== 'boolean' || !text(into) || !(commit === undefined || (text(commit) && /^[0-9a-f]{40}$/.test(commit)))) return { failed: 'the command\'s answer is not one to this read' }
     return { title, head, url, answer, reasons, closed: { merged, into, ...(commit === undefined ? {} : { commit }) } }
   }
-  return { title, head, url, answer, reasons, shown: shownOf(answer, reasons) }
+  return { title, head, url, answer, reasons, shown: shownOf(answer, reasons), ...(ready === true ? { ready } : {}) }
 }
 
 /** `waits`: nothing was sent, and the same press can be tried again. */
@@ -248,10 +259,10 @@ function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | '
   const found = answerOf(ran)
   // A command that never started has sent nothing, and does not say what an earlier one did.
   if (typeof found === 'string') return { ok: false, merged: 'unknown', reason: found, ...(ran.unstarted === undefined ? {} : { waits: 'again' }) }
-  const { ok, merged, reason, answer, reasons, unshown, recorded, later, red } = found
+  const { ok, merged, reason, answer, reasons, unshown, ready, recorded, later, red } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(ready === true ? { ready } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
 }
 
 const isHead = (value: unknown): value is string => text(value) && /^[0-9a-f]{40}$/.test(value)
@@ -270,10 +281,29 @@ function keptIn(path: string): Press[] {
   const refuse = () => new Error('it is not a list of approvals')
   if (!Array.isArray(found)) throw refuse()
   return found.map((one: Record<string, unknown> | null) => {
-    const { number, head, url, answer, reasons, at, begun } = one ?? {}
+    const { number, head, url, answer, reasons, ready, at, begun } = one ?? {}
     if (!Number.isSafeInteger(number) || !isHead(head) || !text(url) || !(answer === 'merge' || answer === 'ask') || !texts(reasons) || !text(at) || Number.isNaN(Date.parse(at))) throw refuse()
-    return { number: number as number, head, url, answer, reasons, at: Date.parse(at), asks: 0, ...(begun === true ? { begun } : {}) }
+    return { number: number as number, head, url, answer, reasons, at: Date.parse(at), asks: 0, ...(ready === true ? { ready } : {}), ...(begun === true ? { begun } : {}) }
   })
+}
+
+/**
+ * The lock at `path`, or nothing while another has it. SQLite takes it as a lock of the operating system, which goes when the
+ * process ends, however it ends. No other code may open the file: closing it anywhere in this process would free the lock.
+ */
+function lockAt(path: string): DatabaseSync | undefined {
+  let lock: DatabaseSync | undefined
+  try {
+    lock = new DatabaseSync(path)
+    // Nothing is ever written, so no journal is kept beside the file.
+    lock.exec('PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE')
+    return lock
+  } catch (error) {
+    lock?.close()
+    // SQLITE_BUSY, in the low byte of each of its codes.
+    if (((error as { errcode?: number }).errcode ?? 0) % 256 === 5) return undefined
+    throw error
+  }
 }
 
 /** `file` keeps the presses that have no end yet; without it they end with this process. */
@@ -281,7 +311,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   const { repository } = setup
   /** The last read of each number, what of it may be merged, and the press that its dialog shows. */
   const reads = new Map<number, { read?: Read; at?: number }>()
-  const grants = new Map<number, { head: string; url: string; answer: 'merge' | 'ask'; reasons: string[]; shown: string; at: number }>()
+  const grants = new Map<number, { head: string; url: string; answer: 'merge' | 'ask'; reasons: string[]; ready?: true | undefined; shown: string; at: number }>()
   const merges = new Map<number, Press>()
   /** Every press in its order, until it is no longer told of. */
   let presses: Press[] = []
@@ -294,31 +324,45 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   const running = new Set<ReturnType<typeof run>>()
   let stopping: Promise<unknown> | undefined
   let ended = () => {}
-  /** Why the file could not be read at the start, and why the last write of it failed. */
+  /** The last merge and what follows from its answer. */
+  let going: Promise<void> | undefined
+  /** Why the file could not be read when this page got it, and why the last write of it failed. */
   let trouble: string | undefined
   let unkept: string | undefined
   /** The presses that the file holds, and the next write of it after one that failed. */
   let held: Press[] = []
   let rewrite: NodeJS.Timeout | undefined
-  if (file !== undefined) {
+  /** The lock of the file, and why this page, which has a file and not its lock, offers no approval. */
+  let lock: DatabaseSync | undefined
+  let without: string | undefined
+  /** What the file holds for a page of another repository: written back as it is. */
+  let foreign: Press[] = []
+  /** Get the lock and take up what the file holds, or try again later. Until then this page has no press. */
+  const take = (path: string): void => {
     try {
-      // The Host may have been given another repository since.
-      presses = keptIn(file).filter(({ url, number }) => url.toLowerCase() === `https://github.com/${repository}/pull/${number}`.toLowerCase())
+      fsOf(() => mkdirSync(dirname(path), { recursive: true, mode: 0o700 }))
+      lock = lockAt(join(dirname(path), 'approvals.lock'))
+      without = lock ? undefined : OTHER
     } catch (error) {
-      trouble = `The approvals that waited before the last start of the dashboard could not be read: ${(error as Error).message}. Press again for each that is not merged.`
+      without = `the lock of the approvals cannot be taken (${(error as Error).message}), so this page offers none until it can`
     }
-    held = presses
-    for (const press of presses) {
-      merges.set(press.number, press)
-      due.push(press)
+    if (without !== undefined) return void (rewrite = setTimeout(() => { take(path); next() }, TAKE_MS).unref())
+    try {
+      const here = ({ url, number }: Press) => url.toLowerCase() === `https://github.com/${repository}/pull/${number}`.toLowerCase()
+      for (const press of keptIn(path)) (here(press) ? held : foreign).push(press)
+    } catch (error) {
+      trouble = `The approvals that waited could not be read: ${(error as Error).message}. Press again for each that is not merged.`
     }
+    presses = [...held]
+    for (const press of held) merges.set(press.number, press)
+    due.push(...held)
   }
   /** Write the presses that have no end. A failure stops no merge: it is told, and the file is written again until that goes well. */
   const keep = () => {
     if (file === undefined) return
     clearTimeout(rewrite)
     const left = presses.filter(({ end }) => !end)
-    const going = left.map(({ number, head, url, answer, reasons, at, begun }) => ({ number, head, url, answer, reasons, at: new Date(at).toISOString(), begun }))
+    const going = [...foreign, ...left].map(({ number, head, url, answer, reasons, ready, at, begun }) => ({ number, head, url, answer, reasons, ready, at: new Date(at).toISOString(), begun }))
     try {
       fsOf(() => {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -333,7 +377,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   }
   const unkeptSays = () => {
     const again = held.filter(({ end }) => end).map(({ number }) => `PR ${number}`)
-    return `The approvals that wait ${unkept} ${again.length ? `A start of the dashboard before that would try again what is over: the approval of ${again.join(', ')}.` : 'After a start of the dashboard before that, look at each of them.'}`
+    return `The approvals that wait ${unkept} ${again.length ? `A page that starts or takes over before that would try again what is over: the approval of ${again.join(', ')}.` : 'When a page starts or takes over before that, look at each of them.'}`
   }
 
   const start = (line: object, ms: number) => {
@@ -343,8 +387,8 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   }
 
   /** Let a merge be pressed for what a read, or the refusal of a merge, now shows. */
-  const grant = (number: number, { head, url, answer, reasons, shown }: Read) => {
-    if (answer === 'merge' || answer === 'ask') grants.set(number, { head: head!, url: url!, answer, reasons: reasons!, shown: shown!, at: now() })
+  const grant = (number: number, { head, url, answer, reasons, ready, shown }: Read) => {
+    if (answer === 'merge' || answer === 'ask') grants.set(number, { head: head!, url: url!, answer, reasons: reasons!, ready, shown: shown!, at: now() })
   }
 
   const recent = (at: number) => now() - at <= GOOD_MS
@@ -353,7 +397,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   const mergeOf = (press: Press): Merge => {
     const { head, url, end } = press
     const again = unkept !== undefined && end && held.includes(press)
-    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}), ...(again ? { unkept: `Its end ${unkept} A start of the dashboard before that would try this approval again.` } : {}) }
+    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}), ...(again ? { unkept: `Its end ${unkept} A page that starts or takes over before that would try this approval again.` } : {}) }
   }
 
   const state = (number: number): State => {
@@ -376,10 +420,10 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     if (!press) return
     if (press.end) return next()
     merging = press
-    const { number, head, answer, reasons, begun } = press
+    const { number, head, answer, reasons, ready, begun } = press
     press.begun = true
     keep()
-    void start({ do: 'merge', number, head, answer, reasons, pressed: new Date(press.at).toISOString() }, mergeMs).then((ran) => {
+    going = start({ do: 'merge', number, head, answer, reasons, ready, pressed: new Date(press.at).toISOString() }, mergeMs).then((ran) => {
       const { waits: on, ...end } = mergeIn(ran, number, head)
       merging = undefined
       press.asks++
@@ -387,6 +431,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       if (on) {
         // This try sent nothing; what one before a stop did is known only when the pull request was read.
         press.begun = end.merged === false ? undefined : begun
+        press.ready ??= end.ready
         keep()
         press.later = { waits: on, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(on === 'gate' && end.reasons ? { reasons: end.reasons } : {}) }
         if (!stopping) press.again = setTimeout(() => { due.push(press); next() }, press.asks <= SOON ? AGAIN_MS : LATER_MS).unref()
@@ -395,7 +440,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
         const before = reads.get(number)?.read
         // After a new start there is no read to say it of.
         if (end.unshown && before) {
-          const read: Read = { ...before, answer: end.answer as Read['answer'] & string, reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!) }
+          const read: Read = { ...before, answer: end.answer as Read['answer'] & string, reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!), ...(end.ready ? { ready: true } : {}) }
           reads.set(number, { read, at: now() })
           grant(number, read)
         }
@@ -408,8 +453,11 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     })
   }
 
+  if (file !== undefined) take(file)
+
   return {
-    repository,
+    /** That of the approvals this page offers: a text that names none while it offers none. */
+    get repository() { return without === undefined ? repository : '' },
     state,
     /** Go on with the presses that the file held. */
     start: next,
@@ -424,14 +472,16 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
           return { number, head, url, at: new Date(at).toISOString(), state, ...(on === undefined ? {} : { waits: on }), ...(reason === undefined ? {} : { reason }), ...(reasons ? { reasons } : {}), ...(end ? { ended: end.ended } : {}) }
         }),
         closed: [...shut].filter(([, { at }]) => recent(at)).map(([number, { url, closed, at }]) => ({ number, url, at: new Date(at).toISOString(), ...closed })),
-        ...(trouble ?? unkept ? { trouble: [trouble, unkept && unkeptSays()].filter(Boolean).join(' ') } : {}),
+        ...(without ?? trouble ?? unkept ? { trouble: [without && `${without[0]!.toUpperCase()}${without.slice(1)}.`, trouble, unkept && unkeptSays()].filter(Boolean).join(' ') } : {}),
       }
     },
     /** Call `listener` when a merge has ended, however it did. */
     onEnd(listener: () => void) {
       ended = listener
     },
-    read(number: number): State {
+    /** The state with the read that runs, or why this page starts none. */
+    read(number: number): State | string {
+      if (without !== undefined) return without
       const under = reads.has(number) && !reads.get(number)!.read
       const press = merges.get(number)
       if (stopping || under || (press && !press.end)) return state(number)
@@ -455,13 +505,14 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       const before = merges.get(number)
       if (before?.head === head && !grants.has(number)) return state(number)
       if (stopping) return 'the dashboard is stopping'
+      if (without !== undefined) return without
       const granted = grants.get(number)
       if (granted?.head !== head || !recent(granted.at)) return 'no read of the last 30 minutes showed this head as one to approve: read it again'
       // Another page, or a later read, can have shown something else than the pressed page did.
       if (granted.shown !== shown) return 'another read of this pull request gave another answer: look at what is shown now'
       grants.delete(number)
-      const { url, answer, reasons } = granted
-      const press: Press = { number, head, url, answer, reasons, at: now(), asks: 0 }
+      const { url, answer, reasons, ready } = granted
+      const press: Press = { number, head, url, answer, reasons, ready, at: now(), asks: 0 }
       merges.set(number, press)
       presses.push(press)
       due.push(press)
@@ -475,13 +526,19 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       if (!press || press.end || press.head !== head) return 'no approval of this head waits'
       if (stopping) return 'the dashboard is stopping'
       if (press === merging) return 'its merge runs already, so it cannot be taken back'
-      finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before the dashboard was started again' } : { ok: false, merged: false, reason: 'the approval was taken back' })
+      finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before this dashboard page took it up' } : { ok: false, merged: false, reason: 'the approval was taken back' })
       return state(number)
     },
-    /** End what runs, and send nothing more. The file has what has no end yet: it is written once more where the last write failed. */
+    /**
+     * End what runs, and send nothing more. The file has what has no end yet: it is written once more where the last write
+     * failed, and then another page may have it.
+     */
     stop(): Promise<unknown> {
       if (!stopping && unkept !== undefined) keep()
-      return stopping ??= Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran)))
+      return stopping ??= Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran))).then(() => going).then(() => {
+        clearTimeout(rewrite)
+        lock?.close()
+      })
     },
   }
 }

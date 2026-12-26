@@ -5361,7 +5361,7 @@ test('from the press on the rows of the pull request say what becomes of it, in 
   assert.ok(!at('#system').includes('<b>answers'))
 })
 
-test('that the file of the approvals could not be read or written is said on System, and counts as a part that was not read', async () => {
+test('that the file of the approvals could not be read or written is said on System, and counts as a part that was not read; without a repository to approve in there is no Review', async () => {
   const { at, shown } = await pressing(['Merge PR 41?'])
   const parts = () => Number(/Not read (\d+) parts?/.exec(text(at('#system')))![1])
   const before = parts()
@@ -5370,6 +5370,11 @@ test('that the file of the approvals could not be read or written is said on Sys
   await at.later()
   assert.match(text(at('#system')), /The approvals that waited could not be read: <it> is not JSON\./)
   assert.equal(parts(), before + 1)
+  // A page that offers no approval names no repository for them.
+  assert.match(at('#system'), /data-review=/)
+  shown.approve.repository = ''
+  await at.later()
+  assert.doesNotMatch(at('#system'), /data-review=|data-bynum=/)
 })
 
 test('a press that the dashboard refused, did not answer or forgot is said for what it is, and nothing is said to be merged', async () => {
