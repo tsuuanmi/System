@@ -8,7 +8,7 @@ import { Worker } from 'node:worker_threads'
 import { compile, convert } from 'html-to-text'
 import { pdfText } from './pdf-text.ts'
 
-interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
+interface Quotation { passages: string[]; plainPassages?: string[]; codePassages?: string[]; address?: string }
 /** `start` is its first line, `end` the line after its last one or after its `Source:` line. */
 interface Written extends Quotation { runs: string[][]; start: number; end: number }
 
@@ -21,8 +21,8 @@ const code = '\0'
 /** What opens a fence, also in a list item, and what closes one. */
 const fence = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,}).*)$/
 const fenceEnd = /^\s*(`{3,}|~{3,})\s*$/
-/** What opens a fence inside a quotation, with no more than a language: other words there are words of the passage. */
-const quotedFence = /^(`{3,}|~{3,})\s*[\w+#.-]*$/
+/** What opens a fence inside a quotation, and its language when it has no more than that: other words there are words of the passage. */
+const quotedFence = /^(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})(?=[^`]*$)|(~{3,}))\s*(?:([\w+#.-]*)$|)/
 
 const opensQuotation = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*>/
 /**
@@ -82,9 +82,11 @@ function quotationsOf(written: string[]): Written[] {
     if (!lines[i]!.startsWith('>')) continue
     const start = i
     const passages: string[] = ['']
-    const plainRuns: string[][] = [[]]
-    // The lines of the plain form from one that opens a fence on: when a line closes it, the two go and those between stand as written.
-    let fenced: { mark: string; lines: { run: string[]; at: number; line: string }[] } | undefined
+    const plainPassages: string[] = ['']
+    // The lines of the form without fences, and those from one that opens a fence on: when a line closes it, the two go and those between stand as written.
+    const codeRuns: string[][] = [[]]
+    let fenced: { mark: string; bare: boolean; lines: { run: string[]; at: number; line: string }[] } | undefined
+    let hasCode = false
     const runs: string[][] = [[]]
     while (i < lines.length && lines[i]!.startsWith('>')) {
       const raw = lines[i++]!
@@ -92,19 +94,27 @@ function quotationsOf(written: string[]): Written[] {
       if (line) {
         runs.at(-1)!.push(raw)
         passages[passages.length - 1] = passages.at(-1) ? `${passages.at(-1)} ${line}` : line
-        const run = plainRuns.at(-1)!
-        const place = { run, at: run.push(line.replace(/^(?:[0-9]+[.)]|[-*+]|#{1,6})\s+/, '')) - 1, line }
-        const opening = line.match(quotedFence)?.[1]
-        if (!fenced) { if (opening) fenced = { mark: opening, lines: [place] } }
-        else if (line.match(fenceEnd)?.[1]!.startsWith(fenced.mark)) {
-          for (const [n, { run, at, line }] of fenced.lines.entries()) run[at] = n ? line : ''
-          run[place.at] = ''
+        const plain = line.replace(/^(?:[0-9]+[.)]|[-*+]|#{1,6})\s+/, '')
+        plainPassages[plainPassages.length - 1] += `${plainPassages.at(-1) ? ' ' : ''}${plain}`
+        const run = codeRuns.at(-1)!
+        const place = { run, at: run.push(plain) - 1, line }
+        if (!fenced) {
+          const [, ticks, tildes, language] = line.match(quotedFence) ?? []
+          const mark = ticks ?? tildes
+          if (mark) fenced = { mark, bare: language !== undefined, lines: [place] }
+        } else if (line.match(fenceEnd)?.[1]!.startsWith(fenced.mark)) {
+          if (fenced.bare) {
+            for (const [n, { run, at, line }] of fenced.lines.entries()) run[at] = n ? line : ''
+            run[place.at] = ''
+            hasCode = true
+          }
           fenced = undefined
         } else fenced.lines.push(place)
-      } else if (passages.at(-1)) { passages.push(''); plainRuns.push([]); runs.push([]) }
+      } else if (passages.at(-1)) { passages.push(''); plainPassages.push(''); codeRuns.push([]); runs.push([]) }
     }
-    if (passages.length > 1 && !passages.at(-1)) { passages.pop(); plainRuns.pop(); runs.pop() }
-    const plainPassages = plainRuns.map(run => run.filter(Boolean).join(' ').replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1'))
+    if (passages.length > 1 && !passages.at(-1)) { passages.pop(); plainPassages.pop(); codeRuns.pop(); runs.pop() }
+    const unlinked = (form: string) => form.replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    for (let p = 0; p < plainPassages.length; p++) plainPassages[p] = unlinked(plainPassages[p]!)
     let source = i
     if (lines[source]?.trim() === '') source++
     const line = lines[source]
@@ -118,7 +128,7 @@ function quotationsOf(written: string[]): Written[] {
       }
       break
     }
-    quotations.push({ passages, runs, start, end: line?.startsWith('Source:') ? source + 1 : i, ...(plainPassages.some((plain, i) => plain !== passages[i]) ? { plainPassages } : {}), ...(address ? { address } : {}) })
+    quotations.push({ passages, runs, start, end: line?.startsWith('Source:') ? source + 1 : i, ...(plainPassages.some((plain, i) => plain !== passages[i]) ? { plainPassages } : {}), ...(hasCode ? { codePassages: codeRuns.map(run => unlinked(run.filter(Boolean).join(' '))) } : {}), ...(address ? { address } : {}) })
     if (address) for (const quotation of quotations.slice(runStart)) quotation.address = address
     if (!lines[source]?.startsWith('>')) runStart = quotations.length
     i--
@@ -201,8 +211,9 @@ function pageText(body: string): string {
   }).replace(/\u200b+/g, '\u200b').replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
     .replace(/\f{2,}/g, '\t').replace(/[^\S\v\t]+/g, ' ').replace(/[ \t]?\v[ \t\v]*/g, '\n').trim()
 }
-/** The body with a tab between the columns of a `pre` that holds no other, as the page text has it. */
-const servedBody = (body: string) => body.replace(/<pre[\s>][^]*?(?:<\/pre|$)/gi, pre => pre.replace(/[^\S\n]{2,}/g, '\t'))
+/** The body with a tab for the columns and the odd line breaks of a `pre` that holds no other. One in a comment or a script is none. */
+const servedBody = (body: string) => body.replace(/<!--[^]*?(?:-->|$)|<script[\s>][^]*?(?:<\/script|$)|(<pre[\s>][^]*?(?:<\/pre(?![^\s>/])|$))/gi,
+  (all, pre?: string) => pre?.replace(/[^\S\n]{2,}|[\v\f\r]/g, '\t') ?? all)
 /** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
 export const plainText = (text: string) => text.replace(/\s{2,}|[\t-\r]/g, '\n').replace(/[^\S\n]/g, ' ').trim()
 /**
@@ -308,8 +319,8 @@ function normalize(text: string): Normal {
 }
 
 /** The forms a passage matches in. */
-function formsOf({ passages, plainPassages }: Quotation, i: number): Normal[] {
-  return [passages[i], plainPassages?.[i]].flatMap(form => {
+function formsOf({ passages, plainPassages, codePassages }: Quotation, i: number): Normal[] {
+  return [...new Set([passages[i], plainPassages?.[i], codePassages?.[i]])].flatMap(form => {
     const normal = form === undefined ? undefined : normalize(form)
     return normal?.flat ? [normal] : []
   })
@@ -657,7 +668,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
         if (strings === decoded && !bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
       })
     }
-    if (searched.length) nearestPassages(page.text.normalize('NFC'), searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'), written: quotation.passages[i]!.normalize('NFC') })))
+    if (searched.length) nearestPassages(page.text.normalize('NFC'), searched.map(({ quotation, i }) => ({ plain: (quotation.codePassages ?? quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'), written: quotation.passages[i]!.normalize('NFC') })))
       .forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
     return { absent, partial: page.partial, movedTo: page.movedTo }
   }

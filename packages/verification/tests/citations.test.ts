@@ -71,12 +71,14 @@ Source: https://source.test/end!`), [
     passages: ['1. First. 2. Second.', '## [Release](https://example.org/v(4))'],
     plainPassages: ['First. Second.', 'Release'], address: 'https://source.test/page',
   }])
-  // A code fence in a quotation has a second form without its two lines, its code as written; one that nothing closes, or that opens with more than a language, has none.
-  assert.deepEqual(readQuotations('> Run:\n> ```sh\n> # a comment\n>\n> - b\n> ~~~\n> ````\n> - c\n> ~~~\n> - d\n> ~~~\nSource: https://source.test/page'), [{
-    passages: ['Run: ```sh # a comment', '- b ~~~ ```` - c ~~~ - d ~~~'], plainPassages: ['Run: # a comment', '- b ~~~ c - d'], address: 'https://source.test/page',
+  // A closed code fence in a quotation adds a form without its two lines, its code as written; one that nothing closes, or that opens with more than a language, adds none.
+  assert.deepEqual(readQuotations('> - Run:\n> - ```sh\n> # a comment\n>\n> - b\n> ~~~\n> ````\n> - c\n> ~~~\n> - d\n> ~~~\nSource: https://source.test/page'), [{
+    passages: ['- Run: - ```sh # a comment', '- b ~~~ ```` - c ~~~ - d ~~~'], plainPassages: ['Run: ```sh a comment', 'b ~~~ ```` c ~~~ d ~~~'],
+    codePassages: ['Run: # a comment', '- b ~~~ c - d'], address: 'https://source.test/page',
   }])
   for (const passage of ['```sh\n> - b', '````\n> - b\n> ```', '```not so\n> - b\n> ```'])
-    assert.deepEqual(readQuotations(`> ${passage}`)[0]!.plainPassages, [passage.replaceAll('\n> ', ' ').replace('- b', 'b')], passage)
+    assert.deepEqual(readQuotations(`> ${passage}`), [{ passages: [passage.replaceAll('\n> ', ' ')], plainPassages: [passage.replaceAll('\n> ', ' ').replace('- b', 'b')] }], passage)
+  assert.deepEqual(readQuotations('> ```js title=x\n> a\n> ```\n> ```sh\n> b\n> ```')[0]!.codePassages, ['```js title=x a ``` b'])
   assert.deepEqual(readQuotations('> A 5. or # inside.\nSource: https://source.test/page'), [{
     passages: ['A 5. or # inside.'], address: 'https://source.test/page',
   }])
@@ -396,6 +398,9 @@ test('a passage is found only where the page says it, and a page that shows no t
     // In preformatted text a line break and columns part digits, also where elements stand between; in other text neither does.
     [html, '<pre>Deaths 3\n5 of <i>the men</i>\nleft early, 1 <b>000</b> stayed</pre><p>Births 3\n5, twins 4   6</p><script>x = "Costs 3   5 there"</script>', ['Deaths 3 5', 'Deaths 3.', 'of the men left early', '1000 stayed', 'Births 35', 'twins 46', 'Costs 35 there'], ['Deaths 35']],
     [html, '<PRE class="a">Deaths 3    5\nLosses 3\t5\nIt pays 6  million\n<pre>Gains <b>1</b> 000</pre><b>Costs 3 </b><i> 5</i></PRE><p>Births 3   5</p>', ['Deaths 3 5', 'Costs 3 5', 'Gains 1000', 'Births 35'], ['Deaths 35', 'Losses 35', 'Costs 35', 'pays 6.']],
+    // Where a `pre` of the page as served begins and ends, and every line break in it.
+    [html, '<!-- <pre> --><script>x = "<pre>Costs 3   5 there"</script><script>y = "Gains 3   5 here"</script><pre>a </prefix> Deaths 3   5 now\rLosses 3\r5 now\fBirths 3\f5 now</pre>',
+      ['Costs 35 there', 'Gains 35 here', 'Deaths 3 5 now'], ['Deaths 35 now', 'Losses 35 now', 'Births 35 now']],
     // What stands apart on the page without a space in its source, footnote numbers included.
     [html, '<h2>Results</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end <span>menu</span><span>of drugs</span> in 2020<sup>12</sup><p><b>Methods</b>We asked them.</p>',
       ['it helped', 'first', 'second', 'lines', 'end menu', 'of drugs', 'in 2020', 'We asked them.', 'Results it helped', 'helpedfirst'], []],
@@ -504,6 +509,9 @@ test('a passage is found only where the page says it, and a page that shows no t
     const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> Absent ${q} ${i}${mark}`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
     assert.deepEqual([many.text.match(/^- not found:/gm)?.length, many.text.includes('/long (search limit)\n')], [absent, true])
   }
+  // A fence adds no walk for the passages beside it: it takes two itself.
+  const beside = await check(`> \`\`\`\n> Absent\n> \`\`\`\n${Array.from({ length: 200 }, (_, i) => `>\n> Absent ${i}\n`).join('')}Source: ${base}/long`)
+  assert.equal(beside.text.match(/^- not found:/gm)?.length, 159)
   // The strings of a JSON page are searched after all of it as served, so they take the bound from no passage that is there.
   const last = await check(`${Array.from({ length: 120 }, (_, i) => `> Absent ${i}`).join('\n>\n')}\n>\n> Known words.\nSource: ${base}/long-json`)
   assert.ok(last.text.includes('- found: [report:121] "Known words."') && last.text.includes('/long-json (search limit)\n'), last.text.slice(0, 2_000))
@@ -581,6 +589,8 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const twoItems = await gate.run(workerRequest(quote('1. Case matters.\n> 2. “Curly”—dash.')))
   assert.match(twoItems.text!, /1 quotations: 1 found, 0 not found/)
   assert.equal((await gate.run(workerRequest(quote('```text\n> Case matters.\n> ```')))).status, 'succeeded')
+  // A list or a heading that the page renders is found without its markers, also in a fence.
+  assert.equal((await gate.run(workerRequest(quote('```\n> # Case matters.\n> 2. “Curly”—dash.\n> ```')))).status, 'succeeded')
   assert.equal((await gate.run(workerRequest(quote('```text\n> Absent words.\n> ```')))).status, 'failed')
   for (const words of ['5 Case matters.', 'Case 5. matters.', 'Case # matters.', '####### Case matters.', '-Case matters.', '5. Absent words.']) {
     const result = await gate.run(workerRequest(quote(words)))

@@ -174,7 +174,7 @@ the first one is reported in the gate's reason.
 A passage matches either as written or with each quoted line's initial Markdown marker
 removed and Markdown links `[words](address)` read as `words`. A marker is a number followed
 by `.` or `)`, a single `-`, `*` or `+`, or one to six `#`, followed by white space.
-In the second form a closed code fence inside the quotation, opened with no more than a language, goes without its two fence lines, and the lines between them keep their markers.
+A passage with lines of a closed code fence, opened with no more than a language, matches also without the two fence lines and with the lines between them as written.
 Numbers and `#` inside a line and parentheses outside links remain text. Every passage must
 match in full in one of these forms; words between its parts cannot be dropped. An absent
 passage is reported as written. The HTML page text omits MathML `annotation` and
