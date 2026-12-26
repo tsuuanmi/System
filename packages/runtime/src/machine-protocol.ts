@@ -10,7 +10,7 @@ import type { WorkerRequest, WorkerResult } from '@system/work'
 import { plain, sha } from '@system/work/elsewhere'
 import { z } from 'zod'
 
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 /** The most of a log, and of a prompt, that an answer has, in bytes. What else a result says has to fit in as much. */
 export const TEXT_BYTES = 8 * 1024 * 1024
 /** The largest bundle of a change that an answer has, in bytes. */

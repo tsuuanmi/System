@@ -177,13 +177,17 @@ test('a machine that is away, or speaks another protocol, fails the Attempt as o
 /** The deletion of the chat hangs too, so a turn that waits for it without a limit is seen. */
 const stuck = (path: string, res: ServerResponse) => path.endsWith('/DeleteChat') ? undefined : websites['kimi-website']!.before(path, res)
 const lost = { status: 'failed', unavailable: 'overloaded', reason: 'the machine studio: it did not answer turn; the request was not repeated' }
-const stops: [string, (worker: Worker, step: WorkerRequest, cancel: AbortController) => unknown, object][] = [
+const stops: [string, (worker: Worker, step: WorkerRequest, cancel: AbortController, unnamed: Worker) => unknown, object][] = [
   ['its connection is lost', (_, step) => {
     const [ssh, ...others] = processes({ request: step })
     assert.deepEqual(others, [])
     process.kill(ssh!, 'SIGKILL')
   }, lost],
   ['another Host settles the Attempt', async (worker, step) => assert.equal(await worker.settle!(step.attempt, { work: 'w-1', step: 'idea' }), true), lost],
+  ['another Host, whose Account names no machine, settles the Attempt', async (_, step, __, unnamed) => {
+    assert.equal(await unnamed.settle!(step.attempt, { work: 'w-1', step: 'idea' }), true)
+    assert.deepEqual(processes({ request: step }), [], 'the ssh is left')
+  }, lost],
   ['the Attempt is cancelled', (_, __, cancel) => cancel.abort(), { status: 'cancelled', unavailable: undefined, reason: 'cancelled; the website request was stopped' }],
 ]
 /** The program as a connection starts it, with a stdin that the test holds and a stdout that nobody reads. */
@@ -230,7 +234,7 @@ describe('the end of a turn', { concurrency: 5 }, () => {
     await until(site.hasRead, 'the reading of the chat to delete')
     const { pid } = site.programs().at(-1)
     const stopped = performance.now()
-    await stop(worker, step, cancel)
+    await stop(worker, step, cancel, site.here())
     const { status, unavailable, reason } = await running
     assert.deepEqual({ status, unavailable, reason }, expected)
     assert.ok(alive(pid), 'the program deletes the chat it made')

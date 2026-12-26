@@ -272,8 +272,8 @@ stream text, including a partial answer on failure, within the Host's
 modes can be compared by latency; the website reports no token count or cost,
 and none is guessed. There is no `quota()` operation: the only Quota reading is the
 one a [DeepSeek limit](#deepseek) names. `settle()` of the
-four rows that use `fetch` returns true, because they start no process; that of [Muse](#muse) and of an Account with a
-[`machine`](#turns-on-another-machine) has something to end.
+four rows that use `fetch` ends the `ssh` of a [turn on another machine](#turns-on-another-machine), the only process
+they start, whether or not the Account names a `machine` now; that of [Muse](#muse) ends its command.
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
@@ -375,7 +375,8 @@ long. The Host stores no text over 256 KiB, wherever the turn ran.
 
 An Account with a `machine` can have more turns under way than `maxConcurrentAttempts`, because an Attempt can end while its
 turn there goes on: `failed` when the connection is lost, `cancelled` on a cancel or a stop of the Host, and `lost` when the
-Host died. For that last one the next Host asks `settle`, which ends only the `ssh` on the Host's machine. The Account's
+Host died. For that last one the next Host asks `settle`, which ends only the `ssh` on the Host's machine, also when `machine` was
+taken out of the Account meanwhile. The Account's
 capacity is then free, so its next turn can run beside the old one: for at most 15 seconds after a closed connection, and, when
 the network was cut without a word, up to the row's `timeoutMinutes` and 15 seconds more. Each Attempt that ended so can cost
 one more turn of the login for that time, and the quota of a turn whose answer is lost.

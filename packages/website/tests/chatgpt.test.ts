@@ -384,9 +384,11 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     ['Your account has been deactivated.', true], ['Too many requests: this organization was suspended', true], [{ code: 'account_deactivated' }, true],
     ['this model is deactivated', undefined], ['unauthorized: if your account was suspended, contact support', undefined],
     ['Your ChatGPT account has been banned.', true], [{ message: 'Forbidden', code: 'account_deactivated' }, true], ['Your account has been disabled for violating our policies.', true],
+    ['Your account has been temporarily suspended.', true], ['Your account has been permanently banned.', true], ['This organization is currently disabled.', true],
     ...['When your account is disabled, contact your admin.', 'Unless your account was suspended, retry.', 'Access to this feature for your ChatGPT account is disabled.',
       'Your account is disabled from using this model.', '{"account_disabled":false}',
-      'GitHub: your account is suspended', 'GitHub. Your account is suspended', 'GitHub:\nyour account is suspended', 'npm error: Account suspended', 'GitHub: account_suspended', 'account_disabled: false', 'Your account was disabled for image generation.'].map(error => [`unauthorized. ${error}`, undefined] as const),
+      'GitHub: your account is suspended', 'GitHub. Your account is suspended', 'GitHub:\nyour account is suspended', 'npm error: Account suspended', 'GitHub: account_suspended', 'account_disabled: false', 'Your account was disabled for image generation.',
+      'This feature has been temporarily disabled.', 'Your account is temporarily disabled for image generation.', 'Your account is not suspended.'].map(error => [`unauthorized. ${error}`, undefined] as const),
     ['<html>unauthorized: this account has been suspended</html>', undefined], ['unauthorized: this account has been suspended</p>', undefined], ['<p>\nunauthorized.\nThis account has been suspended.\n</p>', undefined],
   ] as const) {
     const result = await (await setup(t, reported(error))).worker.run(request())

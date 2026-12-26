@@ -181,7 +181,8 @@ describe('an Account that names a machine', LINUX, () => {
     assert.match(signedOut.reason!, /NONE/)
     const faults: [string, object, string][] = [
       ['off', { hello: 'down' }, 'it could not be reached'],
-      ['another protocol', { hello: { patch: { protocol: 99 } } }, 'it speaks protocol 99, and this Host 2'],
+      ['another protocol', { hello: { patch: { protocol: 99 } } }, 'it speaks protocol 99, and this Host 3'],
+      ['the protocol of before', { hello: { patch: { protocol: 2 } } }, 'it speaks protocol 2, and this Host 3'],
       ['unable', { hello: { patch: { unable: 'no namespace' } } }, 'it cannot run an Attempt: no namespace'],
       ['a start refused', { start: { answer: '{"refused":"the disk is full"}' } }, 'it refused start: the disk is full'],
     ]
