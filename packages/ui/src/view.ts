@@ -607,9 +607,8 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
   const url = publication?.url
   const comment = publication?.comment
   // The Host gives the Verdict of the newest Check alone, which tells how long that one ran where the Host does not give the
-  // times. A Check may also fail without a Verdict, so of several that failed it is not known whose it is.
-  const alike = work.steps.flatMap((step) => (step.kind === 'check' ? step.attempts : [])).filter((one) => one.status === (check?.verdict === 'pass' ? 'succeeded' : 'failed'))
-  const judged = check?.verdict === 'pass' || alike.length === 1 ? alike.at(-1) : undefined
+  // times.
+  const judged = work.steps.flatMap((step) => (step.kind === 'check' ? step.attempts : [])).findLast((one) => one.status === (check?.verdict === 'pass' ? 'succeeded' : 'failed'))
   const timeOf = (one: Attempt) => ranFor(one) ?? (one === judged ? check?.durationMs : undefined)
   const steps = work.steps.map((step) => ({ step, sums: sumsOf(step, timeOf) }))
   return {

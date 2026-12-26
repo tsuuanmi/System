@@ -343,9 +343,6 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   assert.deepEqual(figures(), timed)
   for (const one of checks.steps.flatMap(({ attempts }) => attempts)) Object.assign(one, { startedAt: '2026-01-15T08:00:00.000Z', endedAt: '2026-01-15T08:10:00.000Z' })
   assert.deepEqual(figures(), timed)
-  // Of two that failed, a Host without the times does not tell which gave the Verdict.
-  const unclear = workShow(RUNNING, [['check', 'failed', [['failed', 'host']]], ['check-1', 'failed', [['failed', 'host']]]])
-  assert.deepEqual(sent(detail({ ...unclear, check: checks.check })).total, {})
   const many = workShow(RUNNING, [['implement', 'running', Array.from({ length: 23 }, (): [string, string] => ['lost', 'codex/1'])]])
   Object.assign(many.steps[0]!.attempts.at(-1)!, { report: { status: 'done', reason: '', criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) } })
   const [step] = sent(detail(many)).steps

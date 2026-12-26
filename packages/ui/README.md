@@ -151,7 +151,8 @@ how many are left out. Items done over 7 days ago are only counted.
 
 ### The dialog of a task
 
-The state with its reason, the pull requests, and the Works, newest first, 10 at a time. A repair and a review stand under
+The state with its reason, the pull requests, and the Works, newest first, 10 at a time. Of more than five pull requests,
+those merged or closed are one fold under the others, such as "44 merged or closed". A repair and a review stand under
 the change they belong to. A Work folds out its ID, why it ended or what it waits for, [its steps](#the-steps-of-a-work)
 and what it published. The Works are read when the dialog opens and not again; its state and pull requests follow the page.
 
@@ -168,6 +169,7 @@ They look the same in the dialog of a task, of a failed Work, of a running Work 
   together, and how many tries where there were several: `Opus 5.6 · Claude 3 · 6 min · $2.10`. A Check says whether it
   passed and how long it ran, and a step of a program of the Host says "Host". One that runs says since when, and one that
   failed why.
+- **Rounds** count from 2: Check, Review, Repair, Check 2, Review 2, Repair 2.
 - **Opened**, it has each Attempt: when it began, how long it ran and how it ended, the whole name of its model, the tokens
   in, how many of these came from the cache, the tokens out, the cost, why it failed, and the criteria of its report with
   their evidence.
@@ -176,8 +178,9 @@ They look the same in the dialog of a task, of a failed Work, of a running Work 
 the Worker reported, else from the beginning to the end of the Attempt. A cost is what the CLI says the tokens would cost at
 API prices, not what is paid, and the dialog says so. What was not recorded is counted as lacking, never as 0: the time of a
 lost Attempt, and the cost of every Worker that reports none, such as Codex and the websites. With a Host that does not give the
-times of an Attempt, only the newest Check that gave a Verdict has one, and none where several failed. A Work that ran and that
-the page lists no more keeps the steps that were read, and reads "No longer listed".
+times of an Attempt, only the newest Check that gave a Verdict has one. A Work that ran and that
+the page lists no more keeps the steps and the end that were read; one whose end was not read says "No longer listed". "Read
+again" asks for its steps also then.
 
 ### Research
 

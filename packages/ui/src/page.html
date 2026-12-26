@@ -48,7 +48,7 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 .use{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;margin-top:12px}.meter{display:block;height:10px;background:var(--on);border:1px solid var(--mid);border-radius:5px;overflow:hidden}.meter{position:relative}.meter i{display:block;height:100%;background:var(--blue)}.meter b{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}.meter{grid-column:1/-1;grid-row:2}.up{grid-column:2;grid-row:1;text-align:end;font-size:.875rem}
 .task{font-weight:500;overflow-wrap:anywhere}.stack .task{display:inline-block;padding:2px 0}.work{margin-top:0;border-bottom:1px solid var(--line)}.work>summary{border:0}.work.under{margin-left:18px;border-left:2px solid var(--line);padding-left:10px}.work ol,.work ul{margin:4px 0;padding-left:18px}.work li{margin:6px 0;overflow-wrap:anywhere}.work details{margin-top:2px}.work details summary{padding:4px 0;border:0;font-weight:400}#appr ul{margin:4px 0;padding-left:20px}#appr li{margin:2px 0}#appr details{margin-top:2px}#appr summary{padding:2px 0;border:0;font-weight:400}
 /* A step of a Work: its name, what it took below it, and why where it failed. */
-.work .steps{list-style:none;padding:0}.steps>li{border-top:1px solid var(--line)}.steps summary>span{display:block;padding-left:1.1em}.steps summary>.bad{white-space:normal}
+.work .steps{list-style:none;padding:0}.steps>li{max-width:none;border-top:1px solid var(--line)}.steps summary{max-width:var(--measure)}.steps summary>span{display:block;padding-left:1.1em}.steps summary>.bad{white-space:normal}
 .open{width:100%;padding:0;border:0;border-radius:0;background:none;text-align:start;font:inherit;overflow-wrap:anywhere}
 /* The parts of the dialog of a pull request stand apart, and what is held together stays on one line. */
 #appr>*+:not(.act),#end>*+*{margin-top:14px}
@@ -57,7 +57,7 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 [aria-disabled=true]{opacity:.5;cursor:default}
 /* The button of a dialog that merges, and the one that opens Review. */
 dialog :is(.main,[data-merge]){background:var(--clay);border-color:var(--clay);color:var(--bg);font-weight:600}
-.prs{margin:4px 0;padding-left:18px}dialog{overflow-wrap:anywhere}@media(min-width:821px){.stack td:last-child{white-space:nowrap}}@media(min-width:821px) and (max-width:960px){.stack .word{max-width:12em}}dialog{--x:22px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 32px));padding:0 var(--x) 22px;max-height:88vh;overflow:hidden auto}dialog::backdrop{background:#0007}dialog h2{margin-top:22px;font-size:1.3125rem}
+.prs{margin:4px 0;padding-left:18px}.shut details{margin-top:0}dialog{overflow-wrap:anywhere}@media(min-width:821px){.stack td:last-child{white-space:nowrap}}@media(min-width:821px) and (max-width:960px){.stack .word{max-width:12em}}dialog{--x:22px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 32px));padding:0 var(--x) 22px;max-height:88vh;overflow:hidden auto}dialog::backdrop{background:#0007}dialog h2{margin-top:22px;font-size:1.3125rem}
 /* The heading of a dialog and the button that closes it, at its right, stay in sight while the rest scrolls. */
 dialog[open]{display:flex;flex-direction:column}dialog>*{flex:none}
 dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 calc(-1*var(--x)) 10px;padding:18px calc(56px + var(--x)) 12px var(--x);max-width:none;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
@@ -759,9 +759,10 @@ const old=()=>!D?.at||clock()-new Date(D.at)>=3e5;
 // The open task: its Project and ID, the rows its dialog shows, what was asked for, and the Works that were read.
 let T;
 const KIND={development:'Change',review:'Review','diff-review':'Reading of the diff',research:'Research',brainstorm:'Proposals',investigate:'Investigation',attest:'Check of a report',sort:'Sorting of results',engineering:'Measurement'},
-NAME={implement:'Writing the change',check:'Running the Check',review:'Review',report:'Report',citations:'Check of the citations',synthesis:'Synthesis',quotations:'Quotations',sort:'Sorting',attest:'Checking the claims',measure:'Measuring',faults:'Trying faults',verdict:'Judging the limits','idea-a':'Proposal A','idea-b':'Proposal B'},
+NAME={implement:'Writing the change',check:'Check',review:'Review',report:'Report',citations:'Check of the citations',synthesis:'Synthesis',quotations:'Quotations',sort:'Sorting',attest:'Checking the claims',measure:'Measuring',faults:'Trying faults',verdict:'Judging the limits','idea-a':'Proposal A','idea-b':'Proposal B'},
 ENDED={running:'Running',succeeded:'Succeeded',failed:'Failed'};
-const stepName=id=>{const m=/^\w+-(\d+)\.(.+)$/.exec(id),one=m?m[2]:id;return (own(NAME,one)||cap(one))+(m?`, lane ${m[1]}`:'')};
+// The rounds of a step count from 2 after the first, which has the name alone: `check` and `check-1` are Check and Check 2, `repair-1` is Repair.
+const stepName=id=>{const m=/^\w+-(\d+)\.(.+)$/.exec(id),one=m?m[2]:id,[,step,k]=/^(check|review|repair)-(\d+)$/.exec(one)||[],round=+k+(step==='repair'?0:1);return (step?cap(step)+(round>1?' '+round:''):own(NAME,one)||cap(one))+(m?`, lane ${m[1]}`:'')};
 const dur=ms=>ms===undefined?'':ms<6e4?Math.max(1,Math.round(ms/1e3))+' s':ms<36e5?Math.round(ms/6e4)+' min':`${Math.floor(Math.round(ms/6e4)/60)} h ${Math.round(ms/6e4)%60} min`;
 const count=v=>v.toLocaleString('en-GB'),dim=t=>t?`<p class="d">${e(t)}</p>`:'',bad=t=>t?`<p class="bad">${e(t)}</p>`:'',out0=(u,t)=>link(u)?`<a href="${e(u)}">${t}</a>`:t;
 const fold=(k,name,h)=>`<details data-note="${e(k)}"${S.open[k]?' open':''}><summary>${name}</summary>${h}</details>`;
@@ -807,20 +808,23 @@ const GONE='No longer listed';
 // The row that holds the Work whose dialog is open: of failed Works, or the one of a running Work or a published change.
 const rowOf=id=>{const failed=D.failures.rows.find(r=>r.works.some(w=>w.id===id)),r=D.running.find(w=>w.id===id),w=r||D.ended.done.find(w=>w.id===id&&w.workflow==='development'&&link(w.url));
 return failed||w&&{id,title:w.title,project:w.project,why:false,works:[{id,title:w.title,workflow:w.workflow,status:r?'running':'succeeded',at:w.since}]}};
-// One that ran, or was a published change, and is in no list any more keeps what was read of it.
-const workHtml=()=>{const now=rowOf(T.work),was=T.row;if(now)T.row=now;const b=now||was?.why===false&&{...was,works:was.works.map(w=>w.status==='running'?{...w,status:GONE}:w)};if(!b)return '<h2>Work</h2><p class="d">This Work is no longer listed.</p>';
+// One that ran, or was a published change, and is in no list any more keeps what was read of it, its end too.
+const ENDS=['succeeded','failed'];
+const workHtml=()=>{const now=rowOf(T.work),was=T.row;if(now)T.row=now;const b=now||was?.why===false&&{...was,works:was.works.map(w=>w.status==='running'?{...w,status:ENDS.find(s=>s===T.full.get(w.id)?.status)||GONE}:w)};if(!b)return '<h2>Work</h2><p class="d">This Work is no longer listed.</p>';
 return `<h2>${e(bare(b.title||b.id))}</h2><p class="d">${e(b.project||'No project')}, ${e(b.id)}${b.works.length>1?`, ${b.works.length} times`:''}</p>${b.why===false?'':`<h2>Why</h2><p class="wrap">${e(b.reason?because(b.full??b.reason):'The reason was not read.')}</p>`}<h2>${b.why===false?'Steps':'Works'}</h2>${workRows(b.works,read0())}${rest(b.works.length)}${worksAt()}`};
 const taskHtml=()=>{const i=D.tasks.findIndex(t=>t.project===T.project&&t.id===T.id),t=D.tasks[i];
 // Not in a list that was read whole, or of a Project that no list could be of.
 // `status` cuts a long ID and ends it with "…", so the open task may be that one.
 if(!t)return `<h2>Task</h2><p class="d">${!D.tasks.some(x=>x.project===T.project&&x.id.endsWith('…')&&T.id.startsWith(x.id.slice(0,-1)))&&(D.tasksWhole.includes(T.project)||(!D.listsUnknown&&!D.listsLeft&&!D.projects.includes(T.project)))?'This task is not in the list.':'The task list is not known, so this task cannot be shown.'}</p>`;
 const prs=t.prs?t.prs.map(p=>`<li>${out0(p.url,`PR ${e(p.number)}`)} <span class="d">${p.state?e(p.state):'state not known: '+e(p.unknown)}</span></li>`):t.pulls.map(p=>`<li>${out0(p.url,`PR ${e(p.number)}`)}</li>`);
+// Of more than five, those that are over are one fold.
+const over=prs.length>5?prs.filter((_,i)=>['merged','closed'].includes(t.prs?.[i].state)):[],still=prs.filter(x=>!over.includes(x)),list=L=>L.length?`<ul class="prs">${L.join('')}</ul>`:'';
 const full=read0(),total=t.works?.length;
 const works=!t.works?'<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>':!total?`<p class="d">${/the Host holds no Work w-/.test(t.because)?'The Host no longer holds the Works this task names.':'No Work yet.'}</p>`:workRows(t.works,full)+rest(total);
-return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p><p><b>${e(own(Object.fromEntries(COL),t.column))}:</b> ${reason(t)}</p>${prs.length?`<h2>Pull requests</h2><ul class="prs">${prs.join('')}</ul>`:''}<h2>Works</h2>${works}${worksAt()}`};
+return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p><p><b>${e(own(Object.fromEntries(COL),t.column))}:</b> ${reason(t)}</p>${prs.length?`<h2>Pull requests</h2>${list(still)}${over.length?`<div class="shut">${fold(`prs ${t.project} ${t.id}`,over.length+' merged or closed',list(over))}</div>`:''}`:''}<h2>Works</h2>${works}${worksAt()}`};
 // Drawn again, the dialog keeps its place and the focus.
 const paint=first=>{const d=$('dlg'),at=d.scrollTop,f=!first&&key(document.activeElement),h=T.work?workHtml():taskHtml();if(first)show(h);else{d.innerHTML=h+CLOSE;const t=d.querySelector('h2');t.id='dh';t.tabIndex=-1;d.scrollTop=at;if(f)d.querySelector(f)?.focus({preventScroll:true})}};
-const readWorks=async()=>{const mine=T,of=mine.work?rowOf(mine.work):D.tasks.find(t=>t.project===mine.project&&t.id===mine.id);if(mine.busy||!of?.works?.length)return;mine.busy=true;mine.failed='';paint();const began=clock();
+const readWorks=async()=>{const mine=T,of=mine.work?rowOf(mine.work)||mine.row:D.tasks.find(t=>t.project===mine.project&&t.id===mine.id);if(mine.busy||!of?.works?.length)return;mine.busy=true;mine.failed='';paint();const began=clock();
 try{const got=await within(LONG,async signal=>{const a=await fetch(`${mine.work?`failed.json?work=${encodeURIComponent(mine.work)}`:`item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`}&from=${mine.asked}`,{cache:'no-store',signal});if(!a.ok)throw Error(a.status===404?`the dashboard no longer lists this ${mine.work?'Work':'task'}`:'the dashboard answered '+a.status);return a.json()});if(got.failed)throw Error(got.failed);for(const w of got.works)mine.full.set(w.id,w);mine.at??=began;mine.asked+=10}catch(x){mine.failed=x instanceof TypeError?'the dashboard did not answer':x.message}
 mine.busy=false;if(mine===T&&$('dlg').open)paint()};
 // The dialog follows the address.

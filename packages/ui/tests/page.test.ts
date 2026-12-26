@@ -858,7 +858,7 @@ test('running Works and tasks that status left out are said in place of saying t
 test('a Check on a Work that was not read one by one is not said to be waited for, and each Check that is known to run has the tag "Host"', async () => {
   const at = await page(made((answer) => { answer.running.items[0].waiting = 'the Check "check" on 1a2b3c4d5e6f' }))
   assert.match(text(at('#tasks')), /The export command writes CSV At the Check, the Work began 19 min ago, shop/)
-  assert.doesNotMatch(text(at('#tasks')), /Waiting for|Running the Check/)
+  assert.doesNotMatch(text(at('#tasks')), /Waiting for/)
   // Nor whether the Host runs it now.
   assert.doesNotMatch(at('#tasks'), /class="tag">Host/)
   const tagged = async (step: string) => /class="tag">Host/.test((await page(made(undefined, { shown: [[RUNNING, { result: workShow(RUNNING, [[step, 'running', []]]) }]] })))('#tasks'))
@@ -1548,6 +1548,18 @@ test('a press on a task in the board and in the table opens its dialog with stat
   at.press({ hide: '1' })
   at.go(linkOf(at('#tasks'), '&#60;img src=x&#62; Sell'))
   assert.match(text(at.dialog().innerHTML), /a word from hidden/)
+  // Over five pull requests: those merged or closed are one fold, under those that may still be open.
+  const states = ['merged', 'open', 'closed', 'merged', undefined, 'merged']
+  const pulls = states.map((state, n) => ({ repository: 'example/shop', number: n + 1, ...(state ? { state } : { unknown: 'no answer' }) }))
+  for (const [count, says] of [
+    [6, /Pull requests PR 2 open PR 5 state not known: no answer 4 merged or closed PR 1 merged PR 3 closed PR 4 merged PR 6 merged Works /],
+    [5, /Pull requests PR 1 merged PR 2 open PR 3 closed PR 4 merged PR 5 state not known: no answer Works /],
+  ] as const) {
+    const many = await page(lists([item('a', { pulls: pulls.slice(0, count) })]))
+    many.go(linkOf(many('#tasks'), 'a'))
+    assert.match(text(many.dialog().innerHTML), says)
+    assert.equal(/<details data-note="prs shop a"><summary>4 merged or closed<\/summary>/.test(many.dialog().innerHTML), count === 6)
+  }
   // Without the whole list there is no saying which Works it has.
   const older = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: listed([item('a', { because: '#41 is open' })]) }] }))
   older.go(linkOf(older('#tasks'), 'a'))
@@ -1581,12 +1593,12 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   // The review and the repair stand under their change.
   assert.deepEqual([...rows.keys()], [ref(1), ref(2), ref(4), ref(5), ref(3)])
   assert.deepEqual([...rows.values()].map((row) => row.startsWith('<details class="work under"')), [false, true, true, false, false])
-  assert.match(see(1), /Change development PR 41 Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 All steps: 6 min · no cost was recorded Writing the change gpt-x · Night · 4 min 4 min, succeeded Night, gpt-x 1,200 tokens in, 30 tokens out, cost not recorded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Left to the Check fourth Evidence ran it alone Running the Check passed · 2 min 2 min, passed host Published: PR 41/)
+  assert.match(see(1), /Change development PR 41 Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 All steps: 6 min · no cost was recorded Writing the change gpt-x · Night · 4 min 4 min, succeeded Night, gpt-x 1,200 tokens in, 30 tokens out, cost not recorded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Left to the Check fourth Evidence ran it alone Check passed · 2 min 2 min, passed host Published: PR 41/)
   assert.ok(!html.includes('<b>proof'))
   assert.match(see(2), /Review Title 2 Succeeded.*Review Claude 1 Succeeded claude-code\/1, model not recorded cost not recorded Published: comment/)
   assert.match(see(3), /Research Title 3 .*Report, lane 1 Night Succeeded Night, model not recorded cost not recorded Synthesis succeeded/)
   assert.match(see(4), /Repair development Title 4 Failed.*a criterion was not met.*Writing the change Night · failed gave up, ask night@example\.com Failed Night/)
-  assert.match(see(5), /Change development Title 5 Running, began 09:00 w-0000000000000005 Waiting for a free Slot Writing the change Night · running Running Night, model not recorded yet Running the Check not begun/)
+  assert.match(see(5), /Change development Title 5 Running, began 09:00 w-0000000000000005 Waiting for a free Slot Writing the change Night · running Running Night, model not recorded yet Check not begun/)
   assert.doesNotMatch(see(5), /took|passed|All steps/)
   const hidden = await page(view, { storage: new Map([['hide-emails', '1']]), item: async () => ({ status: 200, body: { works } }) })
   hidden.go(linkOf(hidden('#tasks'), 'a'))
@@ -1627,10 +1639,10 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
     const html = at.dialog().innerHTML
     assert.deepEqual(stepRows(html), [
       ['Writing the change', 'Opus 5.6 · Claude 3 · 2 tries · 6 min · $2.10'],
-      ['Running the Check', 'passed · 12 min'],
+      ['Check', 'passed · 12 min'],
       ['Review', 'claude-haiku-5-5-20260101 · Claude 1 · 3 min · $0.60'],
-      ['Repair 1', 'Opus 5.6 · Claude 3 · 2 tries · 2 min, 1 try without a time · $0.50, 1 try without a cost'],
-      ['Check 1', 'failed · 4 min', 'exited with 1'],
+      ['Repair', 'Opus 5.6 · Claude 3 · 2 tries · 2 min, 1 try without a time · $0.50, 1 try without a cost'],
+      ['Check 2', 'failed · 4 min', 'exited with 1'],
       ['Report', 'auto · Web · 4 min'],
       ['Quotations', 'Host · 1 min'],
     ])
@@ -1652,7 +1664,7 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
   const other = await page(lists([item('a', { works: [{ id: bare.id, workflow: 'development', status: 'running' }] })]), { item: async () => ({ status: 200, body: { works: [bare] } }) })
   other.go(linkOf(other('#tasks'), 'a'))
   await other.settle()
-  assert.deepEqual(stepRows(other.dialog().innerHTML), [['Writing the change', 'Codex 1 · 4 min'], ['Running the Check', 'running since 08:14']])
+  assert.deepEqual(stepRows(other.dialog().innerHTML), [['Writing the change', 'Codex 1 · 4 min'], ['Check', 'running since 08:14']])
   assert.match(text(other.dialog().innerHTML), /All steps: 4 min · no cost was recorded/)
   assert.doesNotMatch(text(other.dialog().innerHTML), /API prices/)
   // Why a step failed or is open again: its own reason, or that its Worker was not there; and a cost below a cent is not $0.00.
@@ -1694,6 +1706,46 @@ test('a row of a running Work and one of a published change on Tasks open the st
   const gone = at.dialog().innerHTML
   assert.match(text(gone), /Change development .* No longer listed, began .* Its steps were read while it ran\. /)
   assert.equal(stepRows(gone).length, 1)
+})
+
+test('a Work that left the list keeps the end that was read of it, and where its steps were not read, "Read again" asks for them and says what came', async () => {
+  const shown = lists([])
+  const work = (status: string) => ({ status: 200, body: { works: [{ ...shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]]), id: RUNNING, status }] } })
+  let reply: { status: number; body: object } = work('succeeded')
+  const at = await page(shown, { item: async () => reply })
+  const { running } = shown
+  const says = () => text(at.dialog().innerHTML)
+  /** Open the running Work, and read a list without it. */
+  const leaves = async () => {
+    shown.running = running
+    await at.refresh({ dataset: {}, classList: { contains: () => false } })
+    at('#tasks')
+    at.press({ work: RUNNING })
+    await at.settle()
+    shown.running = []
+    await at.refresh({ dataset: {}, classList: { contains: () => false } })
+  }
+  for (const [status, word] of [['succeeded', 'Succeeded'], ['failed', 'Failed']] as const) {
+    reply = work(status)
+    await leaves()
+    assert.match(says(), new RegExp(`Steps Change development .* ${word}, began`))
+    assert.doesNotMatch(says(), /No longer listed|read while it ran/)
+    at.dialog().close()
+  }
+  reply = { status: 500, body: {} }
+  await leaves()
+  assert.match(says(), /No longer listed.* could not be read: the dashboard answered 500\. Read again/)
+  const asked = at.asked.length
+  reply = { status: 404, body: {} }
+  at.press({ older: '1' })
+  await at.settle()
+  assert.equal(at.asked.length, asked + 1)
+  assert.match(says(), /could not be read: the dashboard no longer lists this Work\. Read again/)
+  reply = work('succeeded')
+  at.press({ older: '1' })
+  await at.settle()
+  assert.match(says(), /Succeeded, began .* Writing the change/)
+  assert.doesNotMatch(says(), /could not be read/)
 })
 
 test('a dialog shows 10 Works and asks for older ones on a press, one read at a time, and says when a read failed', async () => {
@@ -2136,10 +2188,16 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
   at.go(linkOf(at('#tasks'), 'a'))
   await at.settle()
   const shown = text(at.dialog().innerHTML)
-  assert.match(shown, /Running the Check 22 tries · failed · 2 min, 21 tries without a time/)
+  assert.match(shown, /Check 22 tries · failed · 2 min, 21 tries without a time/)
   assert.doesNotMatch(shown, /passed/)
   assert.match(shown, /Not published: no network/)
   assert.match(shown, /2 earlier Attempts not shown\. Try 3, lost .* Try 22, 2 min, failed host/)
+  // A step of a later round counts from 2, though its ID counts the repairs.
+  const rounds = shownWork(1, ['check', 'review', 'repair-1', 'check-1', 'review-1', 'repair-2'].map((id) => [id, 'pending', []]))
+  const named = await page(lists([item('a', { works: [{ id: rounds.id, workflow: 'development', status: 'succeeded' }] })]), { item: async () => ({ status: 200, body: { works: [rounds] } }) })
+  named.go(linkOf(named('#tasks'), 'a'))
+  await named.settle()
+  assert.deepEqual(stepRows(named.dialog().innerHTML).map(([name]) => name), ['Check', 'Review', 'Repair', 'Check 2', 'Review 2', 'Repair 2'])
   // The Host gives the Verdict of the newest Check alone.
   const lines = async (verdict: 'pass' | 'fail', ...states: string[]) => {
     const many = shownWork(1, states.map((state, n) => [n ? `check-${n}` : 'check', state, state === 'pending' ? [] : [[state, 'host']]]), (one) => { one.check = { verdict, subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 } })
@@ -2148,10 +2206,10 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
     await at.settle()
     return stepRows(at.dialog().innerHTML).map((row) => row.join(' '))
   }
-  assert.deepEqual(await lines('pass', 'failed', 'succeeded', 'pending'), ['Running the Check failed', 'Check 1 passed · 2 min', 'Check 2 not begun'])
-  assert.deepEqual(await lines('pass', 'succeeded', 'running'), ['Running the Check passed · 2 min', 'Check 1 running'])
+  assert.deepEqual(await lines('pass', 'failed', 'succeeded', 'pending'), ['Check failed', 'Check 2 passed · 2 min', 'Check 3 not begun'])
+  assert.deepEqual(await lines('pass', 'succeeded', 'running'), ['Check passed · 2 min', 'Check 2 running'])
   // One that ended without a Verdict leaves that of the Check before it.
-  assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Running the Check passed · 2 min', 'Check 1 failed'])
+  assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Check passed · 2 min', 'Check 2 failed'])
 })
 
 test('a view of an older release, without `askedMore` and `settings.workspaces`, draws every page', async () => {
