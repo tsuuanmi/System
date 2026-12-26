@@ -484,8 +484,9 @@ with why, and the resting ones folded away; at most 200 of each, with the number
 `retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
 not count. Otherwise pause the Schedule. A Question whose title another one of the Project has neither rests nor wakes, and is
-refused in the same words as a new one; its own file is no other. A file that is a link is moved by hand. The next rest or wake waits until the list is read again,
-the resting ones stay folded or unfolded, and the focus stays in the dialog.
+refused in the same words as a new one; its own file is no other. A file that is a link is moved by hand. After a rest or wake the list is
+read again, for at most 30 seconds. Until then "Rest" and "Wake" are dim and do nothing, which the dialog says below the list; what came of the press stays, and every
+other button works. The resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
 `<Host home>/projects/<project>/schedules/` but the entry of a new Schedule. A directory on the way there that is a link is refused; the directory of one Schedule, or a
@@ -821,7 +822,7 @@ shows that part, and the address bar is not part of the page.
   where the paragraph goes on, nor does "no." before a number.
 - Items with a date stand first, the newest first over all Projects, then the others.
 - What else stands before the first item of a list is an item of its own where it holds a question, also above "- Nothing.",
-  which alone asks nothing. Other text there is not shown: Home then does not say that all is quiet, and System says under
+  which alone asks nothing. The question is its heading, and where other sentences stand before it the whole text is under "Why". Other text there is not shown: Home then does not say that all is quiet, and System says under
   "Not read" which Project's notes hold more than is shown.
 - Not shown either are backticks,
   the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a

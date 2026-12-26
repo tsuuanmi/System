@@ -343,6 +343,10 @@ test('text before the list of the notes is asked where it holds a question, and 
   const of = (body: string) => page({ ...made((answer) => { quiet(answer); answer.operator.asked.items = [{ project: 'shop', text: body, omitted: 0 }] }, noAccounts) })
   assert.match(text((await of('- Nothing.'))()), /^All quiet /)
   assert.match(text((await of('May the old export go?\n\n- Nothing.'))()), /^1 thing for you .*May the old export go\?/)
+  // The question is what the row and the heading begin with, however much stands before it, which is under "Why".
+  const long = await of(`The shop was rewritten. ${'It took long. '.repeat(20)}\n\nMay it go?\n\n- Nothing.`)
+  assert.match(waiting(long())[0]!.lines[0]!, /^May it go\? The shop was rewritten\./)
+  assert.match(text(sheets(long)[0]!), /^May it go\? shop Why The shop was rewritten\./)
   const at = await of('The shop <b>waits</b> for a word.\n\n- Nothing.')
   assert.match(text(at()), /^Not known what waits /)
   assert.match(text(at('#system')), /Not read: Some of the notes of shop, which hold more than is shown\./)
@@ -2681,6 +2685,24 @@ test('until its answer a press of the dialog of a pull request is said to be sen
   refuse()
   await twice.at.settle()
   assert.match(twice.at.byId('appr').innerHTML, /data-merge/)
+  assert.match(text(twice.at.byId('appr').innerHTML), /^Nothing was started: no\./)
+  // Without an answer the reopened dialog says so, and has no button until the state is read, a read that ends after the limit too.
+  const lost = await approving([is({ read: read() }), new Promise(() => {}), is({ read: read() }), new Promise(() => {}), is({ read: read() })])
+  await lost.open()
+  await lost.press({ merge: HEAD })
+  lost.at.dialog().close()
+  await lost.open()
+  await lost.at.overdue()
+  const unknown = () => {
+    assert.match(text(lost.at.byId('appr').innerHTML), /^Whether anything was started is not known/)
+    assert.doesNotMatch(lost.at.byId('appr').innerHTML, /data-merge/)
+  }
+  unknown()
+  await lost.at.later()
+  unknown()
+  await lost.at.overdue()
+  assert.match(text(lost.at.byId('appr').innerHTML), /^The dashboard could not be asked; asking again\./)
+  assert.match(await lost.next(), /data-merge/)
 })
 
 test('after a refusal in plain text the page says that the dashboard cannot approve now, and stops asking', async () => {
@@ -3040,6 +3062,7 @@ test('the dialog changes to a picked cadence at the minutes of today, after the 
   const set = (values: Record<string, string>) => { for (const [id, value] of Object.entries(values)) at.byId(id).value = value }
   set({ cad: 'h3', reports: '4' })
   at.press({ scheck: '1' })
+  assert.equal(text(at.byId('next').innerHTML), 'Asking…')
   await at.settle()
   assert.match(text(at.byId('next').innerHTML), /never elapses <x>/)
   assert.doesNotMatch(at.byId('next').innerHTML, /data-ssave|<x>/)
@@ -3679,6 +3702,12 @@ test('a refusal of a Question stands in the middle of the dialog, at the field i
   assert.ok((await refused('evidence: empty')).includes('focus in a fold that is open'))
   // One that names no field stands before the button.
   assert.deepEqual(await refused('the settings file was changed'), ['Not done: the settings file was changed.', 'before qact', centred])
+  // What is said of the next press leaves the field that the last answer named.
+  Object.assign(at.byId('swhy'), { closest: (selector: string) => (selector === '.field' ? {} : null) })
+  seen.length = 0
+  at.press({ qsend: '1' })
+  assert.deepEqual([at.byId('swhy').textContent, ...seen], ['Sending…', 'before qact'])
+  await at.settle()
   // A rest that is refused, too.
   at.press({ sch: 'often' })
   await at.settle()
@@ -3770,7 +3799,7 @@ test('until its answer a press is said to be sent and a second one is held off, 
     await at.settle()
     const dim: (string | undefined)[] = []
     const selector = /SENDS='([^']*)'/.exec(SCRIPT)?.[1] ?? 'none'
-    at.found.set(selector, [{ setAttribute: (...one: string[]) => dim.push(one.join('=')), removeAttribute: () => dim.push(undefined) }])
+    at.found.set(selector, [{ dataset: press, setAttribute: (...one: string[]) => dim.push(one.join('=')), removeAttribute: () => dim.push(undefined) }])
     const says = () => [at.byId(id).textContent, at.byId(id).className]
     at.press(press)
     assert.deepEqual([says(), dim.at(-1)], [['Sending…', 'd'], 'aria-disabled=true'], name)
@@ -3821,6 +3850,51 @@ test('until its answer a press is said to be sent and a second one is held off, 
   refuse()
   await other.settle()
   assert.doesNotMatch(other.byId('view').innerHTML, /still being sent/)
+})
+
+test('while the list is read again after a rest, what came of it stays, another rest is held off and every other press works, and that read ends after the time limit', async () => {
+  for (const [answer, says] of [
+    [async () => { throw new TypeError('lost') }, /^It is not known whether this was done: the dashboard did not answer\./],
+    [async () => ({ status: 422, body: { refused: 'it is the last' } }), /^Not done: it is the last\.$/],
+  ] as const) {
+    const sent: string[] = []
+    let list: Promise<object> = Promise.resolve({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] })
+    const at = await page(scheduled(), { schedule: (body) => (sent.push(body.do), body.do === 'rest' ? answer() : Promise.resolve({ status: 422, body: { refused: 'no' } })), questions: () => list })
+    at('#research')
+    at.press({ sch: 'often' })
+    await at.settle()
+    const dim = new Map<string, boolean>()
+    at.found.set(/SENDS='([^']*)'/.exec(SCRIPT)![1]!, ['qrest', 'spause'].map((kind) => ({ dataset: { [kind]: '1' }, setAttribute: () => dim.set(kind, true), removeAttribute: () => dim.set(kind, false) })))
+    list = new Promise(() => {})
+    at.press({ qrest: 'a.yml' })
+    await at.settle()
+    assert.match(at.byId('swhy').textContent, says)
+    assert.deepEqual([...dim], [['qrest', true], ['spause', false]])
+    assert.equal(at.byId('qread').textContent, 'Reading the Questions… Rest and Wake wait for it.')
+    at.press({ qrest: 'a.yml' })
+    await at.settle()
+    assert.match(at.byId('swhy').textContent, says)
+    assert.deepEqual(sent, ['rest'])
+    await at.overdue()
+    assert.match(at.byId('swhy').textContent, says)
+    assert.match(at.byId('qlist').innerHTML, /The Questions are not shown: the dashboard did not answer\./)
+    assert.deepEqual([dim.get('qrest'), at.byId('qread').textContent], [false, ''])
+    // Another press works after it, and also while the list is read.
+    at.press({ qrest: 'a.yml' })
+    await at.settle()
+    at.press({ spause: '1' })
+    await at.settle()
+    assert.deepEqual([sent, at.byId('swhy').textContent], [['rest', 'rest', 'pause'], 'Not done: no.'])
+    // A dialog opened meanwhile reads its own list, and waits for no other.
+    list = Promise.resolve({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] })
+    at.dialog().close()
+    at.press({ sch: 'often' })
+    await at.settle()
+    assert.equal(dim.get('qrest'), false)
+    at.press({ qrest: 'a.yml' })
+    await at.settle()
+    assert.equal(sent.length, 4)
+  }
 })
 
 test('one rest or wake is sent at a time, the fold stays as it was and the focus stays in the dialog', async () => {

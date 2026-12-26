@@ -152,7 +152,7 @@ button,.q,select,input,aside a,:is(#view,#dlg) summary{min-height:44px}
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
 const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,shownSch,asking=0,inflight=false,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,sending=false,unsaid,followed,turn=0,shownPull,shownAsk,opener,pressed,want,fresh,away;
+let D,R,shownSch,asking=0,inflight=false,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,sending=false,moving,unsaid,followed,turn=0,shownPull,shownAsk,opener,pressed,want,fresh,away;
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
 try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
@@ -573,7 +573,9 @@ if(twice&&!R.reading&&!fresh){twice=false;setTimeout(()=>load(true),6000)}};
 const prune=()=>{if(!D.at)return;if(D.results.length&&!D.results.some(r=>r.project===S.by))S.by='';if(D.listsUnknown)return;const T=D.tasks;if(!T.some(t=>t.column===S.status))S.status='';if(!(S.worker==='-'?T.some(alone):T.some(t=>t.workers.includes(S.worker))))S.worker='';if(!T.some(t=>t.when===S.when))S.when='';if(!D.projects.includes(S.project))S.project=''};
 // The buttons that send. One press is sent at a time: until its answer they are dim, and a press on one says why nothing is sent.
 const SENDS='button:is([data-save],[data-spause],[data-ssure],[data-ssave],[data-sback],[data-qsend],[data-qrest],[data-qwake])',SENDING='Sending…',STILL='The press before is still being sent. Press again after its answer.',
-dims=()=>{for(const b of document.querySelectorAll(SENDS))if(sending)b.setAttribute('aria-disabled','true');else b.removeAttribute('aria-disabled')},
+// `moving` is the turn of the dialog whose Questions are read again after a rest or wake.
+waits0=b=>sending||moving===turn&&('qrest' in b.dataset||'qwake' in b.dataset),
+dims=()=>{for(const b of document.querySelectorAll(SENDS))if(waits0(b))b.setAttribute('aria-disabled','true');else b.removeAttribute('aria-disabled')},
 // Where the open dialog says what came of a press, and with no dialog open the page.
 place=()=>$('dlg').open?$('swhy')||$('said'):undefined,
 tell=(t,bad)=>{const w=place();if(w){w.textContent=t;w.className=bad?'bad':'d'}else if(!$('dlg').open){S.said=t;draw()}},
@@ -704,7 +706,8 @@ const follow=async(mine,opened)=>{const n=shownPull.number,s=await get(n);if(!he
 if(opened&&!s.reading&&!s.read&&(!s.merge||s.merge.old))return ask({do:'read',number:n},mine);take(s,mine)};
 const ask=async(body,mine)=>{const n=body.number,x=body.do==='merge'&&{state:'runs',known:newest(n,R)};if(x){sent.set(n,x);draw()}const P=shownPull;P.sends=true;if(P.state.read||P.state.merge||P.lost)paintPull();const said=await post(body);P.sends=false;
 if(x&&sent.get(n)===x){const no=said.refused||said.off&&'the dashboard cannot approve now';if(said.state)x.taken=true;else Object.assign(x,{state:no?'not-sent':'not-known',reason:no});draw();if(!said.refused)load(false,true)}
-if(!here(mine)){if($('dlg').open&&$('appr')&&shownPull.number===n&&shownPull.painted)paintPull();return}if(said.state)return take(said.state,mine);
+// A dialog of the same pull request that was opened meanwhile is told it in place of the one that was closed.
+if(!here(mine)){if(!$('dlg').open||!$('appr')||shownPull.number!==n)return;mine=++turn;shownPull.sent??=P.sent}if(said.state)return take(said.state,mine);
 // This press started nothing.
 if(said.off){shownPull.sent=undefined;return cannot()}
 if(!said.refused){shownPull.unsure=true;return silent(mine,false,'Whether anything was started is not known. Asking the dashboard for the state.')}const s=await get(body.number);if(!here(mine))return;shownPull.sent=undefined;if(s?.off)return cannot();if(s)shownPull.state=s;paintPull(`Nothing was started: ${e(said.refused)}.`);if(!s||going(s))later(mine)};
@@ -769,7 +772,7 @@ const taken=()=>{const w=S.wrote;if(!w||D.error||D.reading||D.schedulesUnknown)r
 // Nothing the Host says shows a changed `at`: a second read after the write, with no refusal, is the sign.
 const shows=w.do==='restore'?there:w.do==='change'?(w.seen??=D.at)!==D.at:!there;if(shows||(no&&no!==w.refusal)){S.said='';S.wrote=undefined}};
 // What did not go through is said of one press, and goes with the next.
-const unsay=()=>{if(sending)return false;const f=$('swhy');if(f)f.textContent='';if(!/^(Not done|It is not known)/.test(S.said))return false;S.said='';return true};
+const unsay=()=>{const f=$('swhy');if(f)f.textContent='';if(!/^(Not done|It is not known)/.test(S.said))return false;S.said='';return true};
 // A write, from the dialog of turn `mine` or from a row. The Host takes it over within seconds, so System is read again.
 const write=async(body,mine)=>{if(!free())return;const wrote={do:body.do,name:body.name??D.settings?.aside.find(x=>x.id===body.id)?.name,refusal:refusal()};S.wrote=undefined;const a=await once(()=>postSchedule(body)),open=mine!==undefined&&here(mine);
 if(a.why){if(open)tell(missed(a),true);else{S.said=missed(a);draw()}return load(a.unknown)}
@@ -789,9 +792,10 @@ const after=buttons(),next=after[Math.max(0,Math.min(at,after.length-1))];(next|
 // that stay in place cover its edges.
 const unmoved=(said,field)=>{const why=$('swhy');tell(said,true);if(field){const more=$(field)?.closest?.('details');if(more)more.open=true;$('f'+field)?.append?.(why);$(field)?.focus?.({preventScroll:true})}else $('qact')?.before?.(why);why.scrollIntoView?.({block:'center'})};
 const untold=(mine,said,field)=>{if(here(mine))unmoved(said,field);else{S.said=said;draw()}};
-// Until the list is read again, another press does nothing.
-const qmove=(verb,file)=>{if(!free())return;const mine=turn;return once(async()=>{const a=await postSchedule({do:verb,name:shownSch.name,file});
-if(a.why)untold(mine,missed(a,TWICE));if(a.unknown)load(true);else if(!a.why&&here(mine))load();if(here(mine))await questions(verb,file)})};
+// Until the list is read again, the buttons of the old one do nothing: what came of the press stands meanwhile, and every other press works.
+const qmove=async(verb,file)=>{if(!free()||moving===turn)return;const mine=turn,a=await once(()=>postSchedule({do:verb,name:shownSch.name,file}));
+if(a.why)untold(mine,missed(a,TWICE));if(a.unknown)load(true);if(!here(mine))return;if(!a.why)load();
+moving=mine;dims();$('qread').textContent='Reading the Questions… Rest and Wake wait for it.';await questions(verb,file);if(moving===mine){moving=undefined;dims()}};
 // The form of a new Question. What need not be filled in starts with a text that is right as it stands.
 const BRIEF=[['title','The question, in one line'],['goal','What to look at',4],['decides','What the answer decides',2],['evidence','What counts as evidence',3,'Official documentation or published measurements count; a forum post alone does not.'],['context','What the reader has to know',3,'This brief is complete: you have no access to any file of the asker beyond the public pages named here.'],['constraints','Limits, one a line',5,'Cite only pages you opened during this run, each with its address and a word-for-word quotation.\nAt most 15 quotations, those that carry the decision.\nAt most 700 words.\nFor a commit, cite its own page with its full hash, never an address that names a branch.']];
 // The answer of the server names a key of the Task or of the entry; the page says the words of the form.
@@ -846,7 +850,7 @@ fail:v=>{T={fail:v,want:10,asked:0,full:new Map(),busy:false,failed:''};S.open[`
 const outside=a=>{if(a&&/^https?:\/\//i.test(a.getAttribute('href'))&&matchMedia('(display-mode: standalone)').matches){a.target='_blank';a.rel='noopener'}};
 // A link to a part of the page System, from that page or another one, opens it.
 const jump=(v,to)=>{v.preventDefault();want=to.dataset.to;S.open['part '+want]=true;if(view0()==='system')draw();else location.hash='system'};
-addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;const no=unsay();for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;if(no)draw();dims();return}});
+addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;const no=!waits0(t)&&unsay();for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;if(no)draw();dims();return}});
 addEventListener('keydown',v=>{if(v.key==='Enter'&&v.target.id==='label'&&!v.isComposing)return save(v.target.dataset.ref);if(v.key==='Enter'&&v.target.id==='num'&&!v.isComposing){v.preventDefault?.();return act.bynum()}});
 addEventListener('toggle',v=>{const g=v.target.dataset?.note;if(g)S.open[g]=v.target.open},true);
 settle();let last=location.hash;
