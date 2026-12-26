@@ -1759,7 +1759,12 @@ test('a Host boots on settings that say something else than it serves, and tells
 - id: schedule
   config:
     schedules:
-${schedule('repo')}${schedule(secret)}`
+${schedule('repo')}${schedule(secret)}- insert:
+  - { name: '@system/website/kimi', disabled: true }
+  - { id: patched, name: cordis:group, group: true }
+- id: patched
+  config: [{ name: '@system/website/kimi', disabled: true }]
+`
   writeFileSync(path, wrong)
   const child = await serve(t, home)
   const settled = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
@@ -1781,7 +1786,9 @@ ${schedule('repo')}${schedule(secret)}`
     ['claude-code', 'config', line('  config: {', wrong.indexOf('- id: claude-code')), 'last'],
     ['schedule', 'schedules[1].project', line(schedule(secret)), 'no workspace'],
   ] as const) assert.ok(reason.split('; ').some((one) => one.replace('cordis.patch.yml: ', '').startsWith(`${row}: ${key} (line ${at}) `) && one.includes(rule)), `${row} ${key} ${at}: ${reason}`)
-  assert.equal(reason.split('; ').length, 8, reason)
+  assert.equal(reason.split('; ').filter((one) => one.startsWith('a row without an id (line ')).length, 2, reason)
+  assert.equal(reason.split('; ').length, 10, reason)
+  assert.deepEqual(told.settings!.pendingRestart, [], 'the Host booted on this file, so nothing of it waits, whatever ids the start gave')
   assert.doesNotMatch(reason, new RegExp(secret))
   assert.equal(told.ready, true)
   assert.deepEqual(told.rows.filter((row) => row.state === 'not mounted').map((row) => row.id).toSorted(), ['kimi-website', 'within'])
@@ -1793,6 +1800,19 @@ ${schedule('repo')}${schedule(secret)}`
   const { settings } = await settled(({ reason }) => reason === undefined)
   assert.equal(settings!.reason, undefined)
   assert.ok(settings!.pendingRestart.includes('work'))
+
+  // The contract of the answer takes only texts as the ids of rows.
+  writeFileSync(path, `${right}- insert:
+  - plain text
+  - { name: '@system/website/kimi', config: { notASetting: true } }
+  - { id: 5, name: '@system/website/kimi', disabled: true }
+  - { id: named, name: '@system/website/kimi', disabled: true }
+`)
+  const odd = (await settled(({ reason }) => reason !== undefined)).settings!
+  assert.ok(odd.pendingRestart.includes('named'), String(odd.pendingRestart))
+  const first = right.split('\n').length + 1
+  for (const [row, fault] of [['a row without an id', 'no mapping'], ['a row without an id', 'give it one'], ['5: id', 'must be a string']].entries()) assert.ok(odd.reason!.split('; ').some((one) => one.includes(`${fault[0]} (line ${first + row})`) && one.includes(fault[1]!)), `${fault}: ${odd.reason}`)
+  assert.match(odd.reason!, /; a row without an id settings refused: [^;]*notASetting/)
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
 })

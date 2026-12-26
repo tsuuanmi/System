@@ -15,7 +15,8 @@ const ctx = { get: () => undefined, schedule: { stop: async () => {}, start: () 
 /** Follows `path` from a boot on what it holds now. `applied` has the rows given a new config. */
 function follow(t: TestContext, path: string) {
   const applied: string[] = []
-  const settings = followSettings(ctx, profile, path, loadOptionalPatches('host', path) ?? [], (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never)
+  const patches = loadOptionalPatches('host', path) ?? []
+  const settings = followSettings(ctx, profile, path, patches, patches, (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never)
   t.after(() => settings.stop())
   const tick = async () => {
     t.mock.timers.tick(500)
@@ -117,6 +118,7 @@ test('a reason is true of the row that the patches leave, and names the line tha
   t.mock.timers.enable({ apis: ['setInterval'] })
   const kind = 'is refused: disabled must be a boolean, and a start leaves out a row that has it'
   const key = 'is no key of a row and has no effect: a setting of the plugin stands under config'
+  const unnamed = 'give it one, by which pendingRestart and a patch can name it'
   for (const [text, ...reasons] of [
     [`- insert:
   - { id: empty, name: cordis:group, group: true }
@@ -129,7 +131,11 @@ test('a reason is true of the row that the patches leave, and names the line tha
   config:
   - { id: within, name: '@system/website/kimi', disabled: no }
   - { name: '@system/website/kimi', model: sonnet }
-`, 'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts', `within: disabled (line 4) ${kind}`, `a row without an id: model (line 5) ${key}`],
+`, 'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts', `within: disabled (line 4) ${kind}`, `a row without an id: model (line 5) ${key}`, `a row without an id (line 5): ${unnamed}`],
+    // A start fails on a text among inserted rows, also in a patch it skips. A list in the config of a plugin holds no rows.
+    [`- { id: nowhere, insert: [text] }
+- { id: research, config: [text] }
+`, 'patch insert: entry "nowhere" not found', 'a row without an id (line 1) is no mapping but a plain value, and a start fails on it'],
     // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
     [`- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi', disabled: no }] }]
 - { id: added, group: false }
@@ -195,6 +201,27 @@ test('an edit applies live beside rows that are patched in a group with `group: 
   await until('the half is read', () => halves > 0)
   writeFileSync(path, contents('weekly'))
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
+})
+
+test('an edit of rows without an id is not applied live, and each of them is checked', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  // The last one is in a group that only a later patch makes one.
+  const contents = (config: string, other: string) => `- insert:
+  - { name: '@system/website/kimi', config: ${config} }
+  - { name: '@system/website/kimi', config: ${config} }
+  - { name: '@system/website/kimi', config: ${other} }
+  - { id: late, name: cordis:group, config: [{ name: '@system/website/kimi', config: ${config} }] }
+- { id: late, group: true }
+`
+  writeFileSync(path, contents('{}', '{}'))
+  const { applied, told } = follow(t, path)
+  writeFileSync(path, contents('{ notASetting: true }', '{ accounts: [] }'))
+  const { pendingRestart, reason } = await told()
+  assert.deepEqual([applied, pendingRestart], [[], []])
+  const refused = reason?.split('; ').filter((one) => one.includes('settings refused')) ?? []
+  assert.equal(refused.length, 3, reason)
+  for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
 })
 
 test('a settings file that goes away between its two reads takes nothing away', async (t) => {

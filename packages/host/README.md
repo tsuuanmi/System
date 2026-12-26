@@ -281,7 +281,9 @@ row are alike:
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
 | A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart, except that `disabled` on the `machines` row itself holds [from the next request](#other-machines), although `pendingRestart` names the row. |
 
-`host.status.settings.pendingRestart` names the rows with edits waiting for a restart.
+`host.status.settings.pendingRestart` names the rows with edits waiting for a restart. It leaves out a
+row whose `id` is missing or no text: while the file holds one, `settings.reason` tells of it with the other
+faults below.
 
 Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
@@ -312,11 +314,13 @@ takes steps.
 
 `settings.reason` also tells what the file says and a start passes over without a word.
 The rows are judged as all patches of the file leave them, so what a later patch mends is no fault.
-Each fault names the row, the key and the line, and no value; one whose line is not found, as in a group written without `group: true`, is not told. It stops neither a start nor the rest of the edit:
+Each fault names the row, the line and, where one is at fault, the key, and no value; one whose line is not found, as in a group written without `group: true`, is not told. But for a plain value among the rows of an `insert`, a fault stops no start, and none stops the rest of the edit:
 
 | Fault | What the Host does with it |
 | --- | --- |
-| An option of the wrong kind, such as a `disabled` that is neither a boolean nor a `!!js` expression: YAML reads `no` as a text. | The next start leaves the row out. |
+| An option of the wrong kind, such as a number as `id`, or a `disabled` that is neither a boolean nor a `!!js` expression: YAML reads `no` as a text. | The next start leaves the row out. |
+| A row without an `id`. | A start gives it one, by which nothing in the file can name it. |
+| A plain value, such as a text, among the rows of an `insert`. | The next start fails on it, whatever a later patch of the file does. |
 | A key of a row that the Loader does not define, such as `accounts` beside `config` or `disable`; beside `insert`, any key but `id`. | It has no effect. |
 | A patch that gives a row a `config` where an earlier one of the file gave it one. A patch that DSH skips, such as one with another `name` than the row's, gives none. | Only the last one counts. |
 | A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row. | Each of its Firings is refused when it is due. |
