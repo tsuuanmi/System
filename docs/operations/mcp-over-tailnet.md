@@ -87,12 +87,16 @@ The row serves nothing until it has a device. The next section adds one.
 3. **On the Host's machine, Coordinator.** A serving Host applies the change without a restart. The Host's log says
    `mcp: the server runs at …`, then `mcp: the address is served on port 8444 …`. That line holds what
    `tailscale serve` printed, with the address. Give the address to the operator.
-4. **Operator.** Allow the device to reach that port in
+4. **In Tailscale's admin console, operator.** Allow the device to reach that port in
    [the policy of the network](other-devices.md#the-policy-of-the-network-and-key-expiry).
 
 ## Register the client
 
 **On the device, operator.** Do this in the terminal of step 1, for each client you use. The address ends in `/mcp`.
+
+Where a client already has a server named `system`, as from an SSH key, use another name, such as `system-https`. Write
+it in place of the word `system` in the `add` and `remove` commands, and in `mcp__system__`, `mcp_servers.system` and
+`mcp(system/` of the tool permissions under [Try it](#try-it).
 
 Claude Code ([MCP](https://code.claude.com/docs/en/mcp.md)):
 
@@ -133,10 +137,10 @@ device can read its arguments, the token among them. Have each client ask before
    curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://<host>.<tailnet>.ts.net:8444/mcp
    ```
 
-2. With the token it lists the tools:
+2. With the token it lists the tools. The last line is the status: `200` is right, `401` says the token is refused.
 
    ```sh
-   curl -sS -X POST https://<host>.<tailnet>.ts.net:8444/mcp -H "Authorization: Bearer $T" \
+   curl -sS -w '\n%{http_code}\n' -X POST https://<host>.<tailnet>.ts.net:8444/mcp -H "Authorization: Bearer $T" \
      -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
    ```
@@ -192,13 +196,33 @@ Each month decide again.
    set `disabled: true` on the row. Within a few seconds, and without a restart, the token is refused, also for a
    client that is connected. The other entries go on. After the last entry is gone, the address no longer answers.
    `disabled` rows stay listed in `settings.pendingRestart`.
-2. **On the device, operator.** See it: step 2 of [Try it](#try-it) answers `401` or does not connect. Then remove the
-   registration of each client:
+2. **On the device, operator.** See it, before you remove anything. In a new terminal `T` is not set, and without a
+   token the answer is `401` whether the entry is there or not. So set `T` again. Where Codex CLI was used:
+
+   ```sh
+   T=$(cat ~/.system-token)
+   ```
+
+   Otherwise run this, paste the token and press Enter. The client's file holds it after `Bearer`: `~/.claude.json`
+   for Claude Code, `~/.gemini/config/mcp_config.json` for Antigravity CLI.
+
+   ```sh
+   read -rs T
+   ```
+
+   `echo ${#T}` must print `64`. Then step 2 of [Try it](#try-it) prints `401`, or `000` when it does not connect.
+   Then remove the registration of each client:
 
    ```sh
    claude mcp remove --scope user system
    codex mcp remove system
    agy mcp remove system
+   ```
+
+   Where Codex CLI was used, also delete the file of the token:
+
+   ```sh
+   rm ~/.system-token
    ```
 
 3. **On the Host's machine, Coordinator.** `system host status` must have no `settings.reason`. To end a device that
