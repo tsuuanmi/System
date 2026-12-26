@@ -328,7 +328,7 @@ export function fold(stored: WorkRecord): WorkState {
         if (!step) throw new Error(`the record of Work ${record.id} dispatches step ${event.step}, which its Workflow does not have`)
         const kept = keptBy(step)
         step.state = 'running'
-        step.attempts.push({ id: event.attempt, status: 'running', ...(event.worker === undefined ? {} : { worker: event.worker }), ...(kept === undefined ? {} : { startedFrom: kept }) })
+        step.attempts.push({ id: event.attempt, status: 'running', startedAt: event.at, ...(event.worker === undefined ? {} : { worker: event.worker }), ...(kept === undefined ? {} : { startedFrom: kept }) })
         break
       }
       case 'observed': {
@@ -338,6 +338,7 @@ export function fold(stored: WorkRecord): WorkState {
         const same = from !== undefined && event.change?.commit === from.commit
         const unchanged = same && step.kind === 'worker' && event.status === 'succeeded'
         attempt.status = unchanged ? 'failed' : event.status
+        attempt.endedAt = event.at
         const reason = !unchanged ? event.reason : view.candidate ? 'the writer changed nothing for the open findings, so whoever submitted the Work decides' : 'the Worker finished without changing anything'
         if (reason !== undefined) attempt.reason = reason
         // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for
@@ -368,6 +369,7 @@ export function fold(stored: WorkRecord): WorkState {
         const { step, attempt } = find(event.step, event.attempt)
         const { type: _, at: _at, step: _step, attempt: _attempt, signal: _signal, ...verdict } = event
         view.check = verdict
+        attempt.endedAt = event.at
         if (event.verdict === 'pass') {
           attempt.status = 'succeeded'
           step.state = 'succeeded'
@@ -395,6 +397,7 @@ export function fold(stored: WorkRecord): WorkState {
       case 'attempt-lost': {
         const { step, attempt } = find(event.step, event.attempt)
         attempt.status = 'lost'
+        attempt.endedAt = event.at
         attempt.reason = `the Host stopped while the Attempt was running${event.reason === undefined ? '' : `; ${event.reason}`}`
         if (event.change !== undefined) attempt.change = event.change
         step.state = opensAfterStop(step) ? 'pending' : 'failed'

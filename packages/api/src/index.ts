@@ -96,6 +96,10 @@ export const attemptView = z
     usage: usage.optional(),
     /** The model this Attempt ran: the name its CLI announced, else the one passed to it; absent when there is neither. */
     model: z.string().optional(),
+    /** When the Attempt was dispatched. */
+    startedAt: z.string().optional(),
+    /** When its end was recorded; absent while it runs. Of a `lost` one, when a later start of the Host found that it was lost, not when it stopped. */
+    endedAt: z.string().optional(),
   })
   .strict()
 

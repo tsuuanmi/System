@@ -107,8 +107,12 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const task = view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
     return task && (task.works ?? [])
   })
-  /** The Works of the row of failed Works that holds the Work `work`, in the same way. */
-  const failed = (query: string | undefined) => some(query, ['work'], (view, params) => view.failures.rows.find((row) => row.works.some(({ id }) => id === params.get('work')))?.works)
+  /** The Works of the row of failed Works that holds the Work `work`, or that Work where it runs or is a published change, in the same way. */
+  const failed = (query: string | undefined) => some(query, ['work'], (view, params) => {
+    const asked = params.get('work')
+    const one = [...view.running, ...view.ended.done.filter(({ workflow, url }) => workflow === 'development' && url)].find(({ id }) => id === asked)
+    return view.failures.rows.find((row) => row.works.some(({ id }) => id === asked))?.works ?? (one && [one])
+  })
   const some = async (query: string | undefined, keys: string[], listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined) => {
     const params = new URLSearchParams(query)
     const from = params.get('from') ?? '0'
