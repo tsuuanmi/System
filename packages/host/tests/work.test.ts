@@ -442,6 +442,52 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
   assert.equal((await finished(home, next.work)).status, 'succeeded')
 })
 
+test('a Host killed just before or just after the record of a finished step ends the Work once with one pull request, and only a step without its outcome runs again', { timeout: 300_000 }, async (t) => {
+  for (const point of ['before', 'after']) {
+    const { dir, home, repo } = site(t, [
+      { ref: 'claude-code/1', tokenRef: 'WRITER' },
+      { ref: 'claude-code/2', tokenRef: 'WRITER_TOO' },
+      { ref: 'claude-code/3', tokenRef: 'READER', capabilities: ['review.finding'] },
+    ], 1, true)
+    writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  WRITER_TOO: another\n  READER: a-third\n', { mode: 0o600 })
+    const ran = join(dir, 'ran')
+    // The Host ends itself in the very write that adds the outcome of the finished step to the record of the Work.
+    const killed = `import { StatementSync } from 'node:sqlite'
+const { run } = StatementSync.prototype
+StatementSync.prototype.run = function (...values) {
+  const last = String(values[1]).startsWith('{') && JSON.parse(values[1]).events?.at(-1)
+  const outcome = last && last.type === 'observed' && last.step === 'implement' && last.status === 'succeeded'
+  if (outcome && '${point}' === 'before') process.kill(process.pid, 'SIGKILL')
+  const written = run.apply(this, values)
+  if (outcome) process.kill(process.pid, 'SIGKILL')
+  return written
+}`
+    const first = await serve(t, home, ['serve'], undefined, ['--import', `data:text/javascript,${encodeURIComponent(killed)}`])
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', { ...adds, run: ['sh', '-c', `echo ran >> '${ran}'`], ran: join(dir, 'status') }) })
+    await exited(first)
+    assert.equal(first.signalCode, 'SIGKILL', first.said())
+    const types = () => storedRecord(home, work).events.map(({ type, step }) => [type, step].filter(Boolean).join(' '))
+    const recorded = ['admitted', 'dispatched implement', ...(point === 'after' ? ['observed implement'] : [])]
+    assert.deepEqual(types(), recorded, point)
+
+    await serve(t, home)
+    const view = await finished(home, work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    const again = point === 'before' ? ['attempt-lost implement', 'dispatched implement', 'observed implement'] : []
+    assert.deepEqual(types(), [...recorded, ...again, 'dispatched check', 'verified check', 'integrated', 'published implement', 'dispatched review', 'observed review', 'published review', 'terminal'], point)
+    const attempts = view.steps[0]!.attempts
+    assert.equal(readFileSync(ran, 'utf8'), 'ran\n'.repeat(attempts.length), 'the Worker ran once for each Attempt of the record')
+    if (point === 'before') {
+      const { change } = attempts[0]!
+      assert.ok(change, 'the change of the Worker that had finished is kept')
+      assert.equal(git(repo, 'diff', '--name-only', view.base!.commit, change.commit), 'sum.mjs\nsum.test.mjs')
+      assert.equal(attempts[1]!.startedFrom, change.commit)
+    }
+    assert.deepEqual(github(home).prs.map((pr: any) => pr.headRefName), [`system/${work}`])
+    assert.equal(git(repo, 'ls-remote', 'origin', 'refs/heads/system/*'), `${view.candidate!.commit}\trefs/heads/system/${work}`)
+  }
+})
+
 test('a command of an Attempt and of a Check that kills by name reaches no process of another Attempt, of a running Check or of the Host, and the next Host ends what a killed one left of them and removes the scratch directory of the Check', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 3)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: stand-in\n  TOKEN_2: another\n', { mode: 0o600 })
