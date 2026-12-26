@@ -584,12 +584,11 @@ const sum = (figures: (number | undefined)[]) => figures.reduce((all, one) => (o
 
 /**
  * The time and cost of a step, all its Attempts together, and how many that ended lack a time (`untimed`) or, of those of
- * a Worker, a cost (`uncosted`). `verdictMs` is how long its Check ran, for a Host that does not give the times.
+ * a Worker, a cost (`uncosted`).
  */
-function sumsOf({ kind, attempts }: Result<'work.show'>['steps'][number], verdictMs: number | undefined) {
+function sumsOf({ kind, attempts }: Result<'work.show'>['steps'][number], timeOf: typeof ranFor) {
   const ended = attempts.filter(({ status }) => status !== 'running')
-  const ran = ended.map(ranFor)
-  if (verdictMs !== undefined && ran.at(-1) === undefined) ran.splice(-1, 1, verdictMs)
+  const ran = ended.map(timeOf)
   const costs = ended.flatMap((one) => (kind === 'check' || isProgram(one) ? [] : [one.usage?.costUsd]))
   const lacking = (figures: (number | undefined)[]) => figures.filter((one) => one === undefined).length || undefined
   return { ms: sum(ran), untimed: lacking(ran), costUsd: sum(costs), uncosted: lacking(costs) }
@@ -607,10 +606,12 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
   const last = tried.at(-1)
   const url = publication?.url
   const comment = publication?.comment
-  // The Host gives the Verdict of the newest Check alone: it is of the last one that ended, unless that ended without one.
-  const checked = work.steps.findLast((step) => step.kind === 'check' && (step.state === 'succeeded' || step.state === 'failed'))
-  const judged = check && checked?.state === (check.verdict === 'pass' ? 'succeeded' : 'failed') ? checked : undefined
-  const steps = work.steps.map((step) => ({ step, sums: sumsOf(step, step === judged ? check?.durationMs : undefined) }))
+  // The Host gives the Verdict of the newest Check alone, which tells how long that one ran where the Host does not give the
+  // times. A Check may also fail without a Verdict, so of several that failed it is not known whose it is.
+  const alike = work.steps.flatMap((step) => (step.kind === 'check' ? step.attempts : [])).filter((one) => one.status === (check?.verdict === 'pass' ? 'succeeded' : 'failed'))
+  const judged = check?.verdict === 'pass' || alike.length === 1 ? alike.at(-1) : undefined
+  const timeOf = (one: Attempt) => ranFor(one) ?? (one === judged ? check?.durationMs : undefined)
+  const steps = work.steps.map((step) => ({ step, sums: sumsOf(step, timeOf) }))
   return {
     id, status, workflow: workflow.id, title: short(title, 300), repairs: work.repairs, reviews: work.reviews?.work,
     admittedAt: work.admittedAt,
@@ -629,7 +630,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
         const { id, status, worker, model, reason, unavailable, usage, report, startedAt, endedAt } = attempt
         return {
           status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status, worker, program: isProgram(attempt) || undefined, model, unavailable, reason: short(reason),
-          startedAt, endedAt, ms: ranFor(attempt), costUsd: usage?.costUsd, inputTokens: usage?.inputTokens, cacheReadTokens: usage?.cacheReadTokens, outputTokens: usage?.outputTokens,
+          startedAt, endedAt, ms: timeOf(attempt), costUsd: usage?.costUsd, inputTokens: usage?.inputTokens, cacheReadTokens: usage?.cacheReadTokens, outputTokens: usage?.outputTokens,
           criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 1500) })),
           criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,
         }

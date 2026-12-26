@@ -335,6 +335,17 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   assert.ok(one.title.length <= 301 && one.reason.length <= 601 && one.steps[0].attempts[0].criteria[0].evidence.length <= 1501)
   assert.deepEqual({ ...one.steps[0].attempts[0], criteria: undefined }, { status: 'succeeded', worker: 'codex/1', model: 'gpt', ms: 1000, inputTokens: 10, outputTokens: 2, criteria: undefined })
   assert.deepEqual([one.total, one.steps[0].uncosted, one.steps[0].untimed], [{ ms: 1000 }, 1, undefined])
+  // The Verdict is of the Check that gave it: one that was lost after it has no time, and the total has that time once.
+  const checks = workShow(RUNNING, [['check', 'failed', [['failed', 'host']]], ['check-1', 'failed', [['lost', 'host'], ['lost', 'host']]]])
+  checks.check = { verdict: 'fail', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 1, timedOut: false, durationMs: 600_000 }
+  const figures = () => { const { steps, total } = sent(detail(checks)); return [total.ms, ...steps.map((step: any) => [step.ms, step.untimed])] }
+  const timed = [600_000, [600_000, undefined], [undefined, 2]]
+  assert.deepEqual(figures(), timed)
+  for (const one of checks.steps.flatMap(({ attempts }) => attempts)) Object.assign(one, { startedAt: '2026-01-15T08:00:00.000Z', endedAt: '2026-01-15T08:10:00.000Z' })
+  assert.deepEqual(figures(), timed)
+  // Of two that failed, a Host without the times does not tell which gave the Verdict.
+  const unclear = workShow(RUNNING, [['check', 'failed', [['failed', 'host']]], ['check-1', 'failed', [['failed', 'host']]]])
+  assert.deepEqual(sent(detail({ ...unclear, check: checks.check })).total, {})
   const many = workShow(RUNNING, [['implement', 'running', Array.from({ length: 23 }, (): [string, string] => ['lost', 'codex/1'])]])
   Object.assign(many.steps[0]!.attempts.at(-1)!, { report: { status: 'done', reason: '', criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) } })
   const [step] = sent(detail(many)).steps

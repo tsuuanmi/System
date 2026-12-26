@@ -1581,7 +1581,7 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   // The review and the repair stand under their change.
   assert.deepEqual([...rows.keys()], [ref(1), ref(2), ref(4), ref(5), ref(3)])
   assert.deepEqual([...rows.values()].map((row) => row.startsWith('<details class="work under"')), [false, true, true, false, false])
-  assert.match(see(1), /Change development PR 41 Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 All steps: 6 min · no cost was recorded Writing the change gpt-x · Night · 4 min 4 min, succeeded Night, gpt-x 1,200 tokens in, 30 tokens out, cost not recorded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Left to the Check fourth Evidence ran it alone Running the Check passed · 2 min Passed host Published: PR 41/)
+  assert.match(see(1), /Change development PR 41 Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 All steps: 6 min · no cost was recorded Writing the change gpt-x · Night · 4 min 4 min, succeeded Night, gpt-x 1,200 tokens in, 30 tokens out, cost not recorded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Left to the Check fourth Evidence ran it alone Running the Check passed · 2 min 2 min, passed host Published: PR 41/)
   assert.ok(!html.includes('<b>proof'))
   assert.match(see(2), /Review Title 2 Succeeded.*Review Claude 1 Succeeded claude-code\/1, model not recorded cost not recorded Published: comment/)
   assert.match(see(3), /Research Title 3 .*Report, lane 1 Night Succeeded Night, model not recorded cost not recorded Synthesis succeeded/)
@@ -1655,6 +1655,19 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
   assert.deepEqual(stepRows(other.dialog().innerHTML), [['Writing the change', 'Codex 1 · 4 min'], ['Running the Check', 'running since 08:14']])
   assert.match(text(other.dialog().innerHTML), /All steps: 4 min · no cost was recorded/)
   assert.doesNotMatch(text(other.dialog().innerHTML), /API prices/)
+  // Why a step failed or is open again: its own reason, or that its Worker was not there; and a cost below a cent is not $0.00.
+  const open = workShow(ref(3), [['implement', 'pending', [['failed', 'codex/1']]], ['reports-1.report', 'failed', []], ['reports-2.report', 'running', [['running', 'codex/1']]]])
+  Object.assign(open.steps[0]!.attempts[0]!, { unavailable: 'quota', usage: { costUsd: 0.001 } })
+  open.steps[1]!.reason = 'no Worker is left'
+  const odd = detail(open, 'Odd', ['reports-2.report-0'])
+  const last = await page(lists([item('a', { works: [{ id: odd.id, workflow: 'development', status: 'running' }] })]), { item: async () => ({ status: 200, body: { works: [odd] } }) })
+  last.go(linkOf(last('#tasks'), 'a'))
+  await last.settle()
+  assert.deepEqual(stepRows(last.dialog().innerHTML), [
+    ['Writing the change', 'Codex 1 · not finished · under $0.01', 'the Worker could not take it: quota'],
+    ['Report, lane 1', 'failed', 'no Worker is left'],
+    ['Report, lane 2', 'Codex 1 · not confirmed stopped'],
+  ])
 })
 
 test('a row of a running Work and one of a published change on Tasks open the steps of their Work, and the change keeps its link', async () => {
@@ -1673,6 +1686,14 @@ test('a row of a running Work and one of a published change on Tasks open the st
     assert.equal(stepRows(at.dialog().innerHTML).length, 1)
     at.dialog().close()
   }
+  // One that runs no more and is in no list keeps the steps that were read, and is not said to run.
+  at.press({ work: RUNNING })
+  await at.settle()
+  shown.running = []
+  await at.refresh({ dataset: {}, classList: { contains: () => false } })
+  const gone = at.dialog().innerHTML
+  assert.match(text(gone), /Change development .* No longer listed, began .* Its steps were read while it ran\. /)
+  assert.equal(stepRows(gone).length, 1)
 })
 
 test('a dialog shows 10 Works and asks for older ones on a press, one read at a time, and says when a read failed', async () => {
@@ -2107,7 +2128,7 @@ test('a link to a part of System opens it and brings it into view, from there an
 })
 
 test('each Check reads as it ended and the Verdict stands at its own, a result that was not published says why, and earlier Attempts are counted', async () => {
-  const work = shownWork(1, [['check', 'failed', Array.from({ length: 22 }, (): [string, string] => ['lost', 'host'])]], (one) => {
+  const work = shownWork(1, [['check', 'failed', Array.from({ length: 22 }, (_, n): [string, string] => [n < 21 ? 'lost' : 'failed', 'host'])]], (one) => {
     one.check = { verdict: 'fail', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 1, timedOut: false, durationMs: 90_000 }
     one.publication = { attempts: [{ at: AT, outcome: 'failed', reason: 'no network' }] }
   })
@@ -2118,19 +2139,19 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
   assert.match(shown, /Running the Check 22 tries · failed · 2 min, 21 tries without a time/)
   assert.doesNotMatch(shown, /passed/)
   assert.match(shown, /Not published: no network/)
-  assert.match(shown, /2 earlier Attempts not shown\./)
+  assert.match(shown, /2 earlier Attempts not shown\. Try 3, lost .* Try 22, 2 min, failed host/)
   // The Host gives the Verdict of the newest Check alone.
   const lines = async (verdict: 'pass' | 'fail', ...states: string[]) => {
-    const many = shownWork(1, states.map((state, n) => [n ? `check-${n}` : 'check', state, []]), (one) => { one.check = { verdict, subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 } })
+    const many = shownWork(1, states.map((state, n) => [n ? `check-${n}` : 'check', state, state === 'pending' ? [] : [[state, 'host']]]), (one) => { one.check = { verdict, subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 } })
     const at = await page(lists([item('a', { works: [{ id: many.id, workflow: 'development', status: 'succeeded' }] })]), { item: async () => ({ status: 200, body: { works: [many] } }) })
     at.go(linkOf(at('#tasks'), 'a'))
     await at.settle()
-    return at.dialog().innerHTML.split('<li>').slice(1).map((line) => text(line.split('</summary>')[0]!))
+    return stepRows(at.dialog().innerHTML).map((row) => row.join(' '))
   }
   assert.deepEqual(await lines('pass', 'failed', 'succeeded', 'pending'), ['Running the Check failed', 'Check 1 passed · 2 min', 'Check 2 not begun'])
   assert.deepEqual(await lines('pass', 'succeeded', 'running'), ['Running the Check passed · 2 min', 'Check 1 running'])
   // One that ended without a Verdict leaves that of the Check before it.
-  assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Running the Check passed', 'Check 1 failed'])
+  assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Running the Check passed · 2 min', 'Check 1 failed'])
 })
 
 test('a view of an older release, without `askedMore` and `settings.workspaces`, draws every page', async () => {

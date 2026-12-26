@@ -176,7 +176,8 @@ They look the same in the dialog of a task, of a failed Work, of a running Work 
 the Worker reported, else from the beginning to the end of the Attempt. A cost is what the CLI says the tokens would cost at
 API prices, not what is paid, and the dialog says so. What was not recorded is counted as lacking, never as 0: the time of a
 lost Attempt, and the cost of every Worker that reports none, such as Codex and the websites. With a Host that does not give the
-times of an Attempt, only the newest Check has one.
+times of an Attempt, only the newest Check that gave a Verdict has one, and none where several failed. A Work that ran and that
+the page lists no more keeps the steps that were read, and reads "No longer listed".
 
 ### Research
 
