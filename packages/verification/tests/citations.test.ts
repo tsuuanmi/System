@@ -425,7 +425,14 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, 'It was 99 % then. We hired 5 - 10 people, or 6 – 8 men. The ratio was 3 : 1 now. Take 1 / 2 daily. It costs 7 € now. Rates of 4% - 6% held. Is it "safe"? Up 8 °C here, 50 + men, 4 × 6 there.',
       ['It costs 7 €.', 'It was 99 %.'], ['It was 99.', 'We hired 5.', 'or 6.', 'The ratio was 3.', 'Take 1.', 'It costs 7.', 'Rates of 4%.', 'safe.', 'Up 8.', 'here, 50.', 'men, 4.']],
     [html, '<p><b>We can</b>\'t, <b>5</b>:30, <b>7</b>% and <b>pro</b>-choice.</p><script>x = "It can&#39;t; at 6:<!-- a -->30; so \\u0028we stop, up 8 &#37;"</script>', [], ['We can.', '5.', '7.', 'and pro.', 'It can.', 'at 6.', '30; so.', 'stop, up 8.']],
+    [plain, 'It was 4·5% lower, or 3٫5 there. All 1 000 came, 2\u202f000 left, 7 million stayed 5 ½ hours. It was 45％ then. It is safe？ He is 6′2″ tall. See the col·legi, 9 ~ 12 men, then 8\u00a0(all) of 30 ％ and here （today）.',
+      ['It was 4·5%.', 'All 1 000.', '7 million.', 'He is 6′2″.', 'the col·legi.', '"then 8"'], ['It was 4.', 'or 3.', 'All 1.', 'came, 2.', '"All 1"', 'left, 7.', 'stayed 5.', 'It was 45.', 'It is safe.', 'He is 6.', 'See the col.', 'legi, 9.', 'then 8.', 'of 30.', 'and here.']],
+    [html, '<p>We hired 5&#8239;000 people, and 1<span> </span>000 more.</p><script>x = "we saw 5&#8239;000 of"</script>', ['people.'], ['We hired 5.', 'and 1.', 'we saw 5.']],
+    // What stands before a quotation mark that is set aside counts too.
+    [plain, 'It was 4·5% lower for pro-choice men, US$6 or 1 000 a day, 5 - 10 tons, can\'t go, 2—3 left. 该药安全。5万 or 7 x 9, say"ok go" of 31\n% now', ['"ok go"', '"US$6 or 1 000"', '"lower for"', '"药安全"'], ['"5% lower"', '"choice men"', '"$6 or"', '"000 a day"', '"10 tons"', '"t go"', '"3 left"', '安全。5.', 'or 7.', 'go, 2.', 'of 31.']],
+    [html, '<p>In 2020 <b>men</b>"We asked" (one) of—them, <i>12</i>3 left | 4 and 5\n6 rose.</p><pre>5\n6 fell | 7 | 8 grew</pre>', ['"We asked"', '"one"', '"them"', '"3 left"', '"6 fell"', '"8 grew"'], []],
     // Another word, sign or line that only follows is no part of it.
+    [plain, 'They hired 5 people in 2020 – the last year. It was 2021 "then" in 2022 : more. It helps† them, it works—now, it heals! 该药安全，患者为 3\t000', ['They hired 5.', 'in 2020.', 'It was 2021.', 'in 2022.', 'It helps.', 'it works.', '"it heals"', '该药安全.', '患者为 3.', '"患者为"'], []],
     [plain, 'We studied cats & dogs. The mat—all day. It began in 2020: 5 towns joined in 2021\n- 5 more in 2022\n$349 each for adults[1], 该药安全患者为45%. The list - 5 | Grew 3 | -5 | Read it here (today)', ['The list.', 'Grew 3.', '"Read it here"', 'We studied cats.', 'The mat.', 'It began in 2020.', 'joined in 2021.', '5 more in 2022.', 'each for adults.', '该药安全.', '患者为.'], []],
     [html, '<p>It helped adults<sup>12</sup> and <b>men</b>We asked, too,<sup>3</sup> then.</p>', ['It helped adults.', 'and men.', 'We asked, too.'], []],
     // One pair of quotation marks around it is, with a closing mark in it or after it; half a pair is not.
@@ -437,8 +444,8 @@ test('a passage is found only where the page says it, and a page that shows no t
     // A line break tag in the passage stands for a line break.
     [html, '<table><tr><td>S$60 for issuance of LTVP<br class="a">S$30 for a Multiple Journey Visa</td><td>Room 3<br class="a">5 beds</td></tr></table><p>S$70 for a pass S$80 for two</p>',
       ['S$60 for issuance of LTVP<br> S$30 for a Multiple Journey Visa', 'LTVP<br/>S$30', '"LTVP<br />S$30 for a Multiple Journey Visa".', 'Room 3<br>5 beds', 'S$70 for a pass<br>S$80 for two.<br>'], ['LTVP<br>S$31', 'LTVP<hr>S$30', 'LTVP<br>for', 'Room 35 beds']],
-    // It parts words and numbers.
-    [plain, 'Room 35 beds, ineffective, end.Then', ['end.<br>Then'], ['Room 3<br>5 beds', 'in<br>effective']],
+    // The page parts there too.
+    [plain, 'Room 35 beds, ineffective, It was 4.5 at 6:30, 7\u00ad8 or 9 1', ['or 9<br>1'], ['Room 3<br>5 beds', 'in<br>effective', 'It was 4.<br>5', 'at 6:<br>30', '7<br>8 or']],
   ]
   // The path, the status, the body, and why the page proves nothing absent.
   const unread: [string, number, string, string | undefined][] = [
@@ -797,7 +804,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const earlier = '\nThe passages not found or not opened here were found by an earlier citation check of this Work.\n'
   assert.ok((await again(`${first}\n\n${other}`)).includes(`- not found: [quotations:2] "Other passage." at ${address}${earlier}`))
   assert.ok((await again(quote('Fourth.', `${address}over-limit`))).includes(`(page too large)${earlier}`), 'a page that does not open counts too')
-  for (const text of [quote('Case matters.'), `${first}\n${quote('Never found.')}`, '> No source.']) assert.ok(!(await again(text)).includes(earlier), text)
+  for (const text of [quote('Case matters.'), `${first}\n${quote('Never found.')}`, quote('Other passage'), '> No source.']) assert.ok(!(await again(text)).includes(earlier), text)
   for (const worker of [note, gate]) {
     for (const inputs of worker === gate ? [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]] : [[]]) {
       assert.deepEqual(await worker.run({ ...workerRequest('unused'), inputs }),

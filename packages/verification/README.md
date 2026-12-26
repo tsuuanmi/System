@@ -180,15 +180,21 @@ Three things of the passage, and none of the page, are set aside in both forms:
 - `.`, `,`, `;`, `:` and `…` at its end, however many: `the Pro plan.` is found in `the Pro plan, which`.
 - One pair of quotation marks around it, both `"` or both `'` once curly ones are read as straight, with the closing marks before and after the second one.
 - `<br>`, `<br/>` and `<br />` anywhere in it, each read as a line break. A passage that holds one is also searched as written, for a page that shows the tag.
-  Letters or digits that the break parts do not stand side by side on the page: `Room 3<br>5 beds` is not found in `Room 35 beds`.
+  The page parts there too: `Room 3<br>5 beds` is not found in `Room 35 beds`, nor `4.<br>5` in `4.5`.
 
-A place that does not have the marks set aside at the end does not count when the page goes on there with what they would hide:
+Such a mark can hide how the page goes on. So a place that does not have the marks set aside at the end counts only when what follows there is known to be
+no part of the last word or number:
 
-- more of the same word or number: `We can.` is not found in `We can't`, `C.` not in `C#`, `pro.` not in `pro-choice`, `10.` not in `10mg`. A sign directly
-  behind the words is part of them, but a dash (`—`) only behind a number. A number also goes on behind a space with `%` or `‰`, and on the same line with a unit
-  such as `°` or `€`, with `+`, or with a dash, `/`, `:` or a sign of calculation before another number: `5.` is not found in `5 - 10`, but `in 2020.` is in `in 2020: 5 towns`;
-- for a closing mark, `(`, `!` or `?`, also behind a space: `ends here.` is not found in `ends here (today)`;
-- in the body as served, a tag, an entity or a backslash, which can hide any of these.
+- Directly behind the passage: nothing, white space, a cell or an element, a `—`, a footnote sign such as `†`, `[`, or closing marks, quotation marks and closing brackets
+  without a letter or a digit behind them. Every other character refuses it: `We can.` is not found in `We can't`, `C.` not in `C#`, `pro.` not in `pro-choice` or `pro–choice`,
+  `10.` not in `10mg`, `4.` not in `4·5`. Between letters of a script without spaces between words, a letter can follow, and a full-width `，`, `。`, `、`, `；` or `：` after any passage.
+- Behind a number and a space on the same line: a word, a quotation mark, a bracket, `&`, a footnote sign, or a dash or closing mark with no number or sign behind it. `5.` is not found in
+  `5 000`, `5 ½`, `5 - 10` or `5 €`, but `in 2020.` is in `in 2020 – the year`. The words `hundred`, `thousand`, `dozen`, `million`, `billion`, `trillion`, `bn`, `mn` and `x` before a number, and
+  Chinese and Japanese ones such as `万`, make another number; such words of other languages are not known. A `%` or `‰` refuses it on the next line too.
+- For a closing mark, no `(`, `!` or `?`, also behind a space and in full width: `ends here.` is not found in `ends here (today)`.
+- In the body as served, no tag, entity or backslash behind a space or a closing mark, which can hide any of these.
+
+Where the page does not have the quotation mark set aside at the beginning, what stands before the passage is held to the same: `"5% lower"` is not found in `4·5% lower`, nor `"000 a day"` in `1 000 a day`.
 
 A passage written without such marks has none of these limits: `ends here` is found in `ends here (today)`.
 

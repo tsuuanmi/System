@@ -252,9 +252,9 @@ const dropped = /[\s`*|[\]\p{Cf}]+/gu
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
  * character of `flat`, and `parted`, in order, each digit of `flat` that a line break or a pipe parts from the digit before it.
- * `tail` is what was set aside at the end of a passage.
+ * `head` and `tail` are what was set aside at the ends of a passage.
  */
-interface Normal { tail?: string; whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
+interface Normal { head?: string; tail?: string; whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
 function normalize(text: string): Normal {
   const whole = text.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
   const flat = whole.replace(dropped, '')
@@ -286,7 +286,7 @@ function withoutEdgeMarks(passage: Normal): Normal {
   if (/["']/.test(flat[0]!) && flat[0] === flat[end - 1]) { start++; end--; dropClosing() }
   if (end - start === flat.length) return passage
   const { at } = passage.places()
-  return { ...normalize(end > start ? whole.slice(at[start], at[end - 1]! + 1) : ''), tail: flat.slice(end) }
+  return { ...normalize(end > start ? whole.slice(at[start], at[end - 1]! + 1) : ''), head: flat.slice(0, start), tail: flat.slice(end) }
 }
 
 /** The forms a passage matches in: none when it holds only marks. One with `<br>` is also searched as written, as a page can show the tag. */
@@ -366,41 +366,51 @@ function isWithin([left, right]: Sides): boolean {
 
 /** What one check may search: 160 walks over a page of the largest size. A place looked at costs as much as 2,000 characters and the passage. */
 const searchLimit = 160 * pageSizeLimit
+/** What makes another number of the one before it, in English and Chinese or Japanese. */
+const magnitude = /^(?:hundred|thousand|dozen|(?:m|b|tr)illi|[mb]n(?!\p{L})|x\s?\p{N}|[百千万萬亿億兆])/iu
+/** What shows nothing, not even a space. */
+const readable = (text: string) => text.replace(invisible, '').replace(/[`*]/g, '')
 /**
- * Whether the page goes on, behind the end of a passage whose `tail` it does not have there, with what that would hide:
- * more of the same word or number, or, for a closing mark, `(`, `!` or `?`. `after` is what stands there and `next` the same without what is dropped.
+ * Whether a passage can end where the page does not have its `tail`. Marks that were set aside would hide how the page goes on, so
+ * only what is known to be no part of the last word or number may follow, and no `(`, `!` or `?` in the place of a closing mark.
+ * `after` is what stands there and `next` the same without what is dropped.
  */
-function goesOn({ flat, tail }: Normal, after: string, next: string): boolean {
-  if (/[.,;:…]/.test(tail!) && /^(?:\(|[.,;:…"'\p{Pe}\p{Pf}]*[!?])/u.test(next)) return true
-  const right = after.replace(invisible, '').replace(/[`*]/g, '')
+function endsThere({ flat, tail }: Normal, after: string, next: string): boolean {
+  const compatible = next.normalize('NFKC')
+  if (/[.,;:…]/.test(tail!) && /^(?:\(|[.,;:"'\p{Pe}\p{Pf}]*[!?])/u.test(compatible)) return false
+  const right = readable(after)
   const gap = /^[\s|\u200b]*/.exec(right)![0]
   const beside = right.slice(gap.length)
-  // Without a space: a letter or a digit, unless an element begins there, a sign, or a mark with a letter or a digit behind it.
-  if (!gap && /^[\p{L}\p{M}\p{N}]/u.test(beside) && !unspaced.test(flat.at(-1)! + beside[0]!)) return true
-  if (/^\u200b*$/.test(gap) && /^(?:[#%‰&@_/\\\-‐‑–\p{S}]|[.,;:…"'\p{Pe}\p{Pf}]+[\p{L}\p{N}])/u.test(beside)) return true
-  // Behind a number also after a space: a percent sign, and on the same line a unit, a range, a ratio or a sum.
-  return /[\p{Nd}%]$/u.test(flat) && (/^[%‰]/.test(next)
-    || !/[\n\t|]/.test(gap) && /^(?:[°+\p{Sc}]|[\p{Pd}\p{Sm}/]\p{Sc}?\p{Nd})/u.test(next)
-    || /\s/.test(gap) && /^:\p{Nd}/u.test(next))
+  if (!beside) return true
+  const number = /[\p{N}%‰]$/u.test(flat)
+  if (/^\u200b*$/.test(gap)) {
+    // An element can begin there.
+    if (/^[\p{L}\p{M}\p{N}]/u.test(beside)) return gap !== '' || unspaced.test(flat.at(-1)! + beside[0]!) && !(number && magnitude.test(beside))
+    if (/^[—，。、；：]/.test(beside)) return !number || !/^.\s?\p{Sc}?\p{N}/u.test(beside)
+    return /^(?:[[†‡§¶•!?]|[.,;:…"'\p{Pe}\p{Pf}]+(?![.,;:…"'\p{Pe}\p{Pf}\p{L}\p{N}]))/u.test(beside)
+  }
+  if (!number) return true
+  if (/^[%‰]/.test(compatible)) return false
+  return /[\n\t|]/.test(gap) || !magnitude.test(beside) && /^(?:[\p{L}"'&\p{Ps}\p{Pe}\p{Pi}\p{Pf}†‡§¶•]|[\p{Pd}.,;:…]+(?![\p{Pd}.,;:…]|\s*[\p{S}\p{N}]))/u.test(beside)
+}
+/** The same for the beginning of a passage where the page does not have its `head`, a quotation mark. */
+function beginsThere({ flat }: Normal, before: string): boolean {
+  const left = readable(before)
+  const number = /^\p{N}/u.test(flat)
+  if (/(?:^|[\s|\u200b])$/.test(left)) return !number || !/\p{N}[^\S\n\t]*(?:[\p{Pd}\p{Sc}\p{Sk}\p{So}+<=>~±×÷−/:][^\S\n\t]*)?$/u.test(left)
+  if (/[\p{L}\p{M}\p{N}]$/u.test(left)) return unspaced.test(left.at(-1)! + flat[0]!)
+  if (left.endsWith('—')) return !number || !/\p{N}\s?—$/u.test(left)
+  return /(?:[，。、；：]|(?<![\p{L}\p{N}])["'¿¡\]\p{Ps}\p{Pi}])$/u.test(left)
 }
 /** In a body as served, what a tag, an entity or an escape there hides is not known. */
 const hidesNext = /^[.,;:…"'\p{Pe}\p{Pf}]*[<&\\]/u
-
-/** Whether a line break of the passage parts letters or digits that stand side by side in the text, where the passage begins at `from`. */
-function joinsLines({ whole, flat, places }: Normal, at: Uint32Array, from: number): boolean {
-  if (!whole.includes('\n')) return false
-  const own = places().at
-  for (let n = 1; n < flat.length; n++)
-    if (at[from + n] === at[from + n - 1]! + 1 && whole.slice(own[n - 1]! + 1, own[n]).includes('\n') && /^[\p{L}\p{M}\p{N}]{2}$/u.test(flat.slice(n - 1, n + 1))) return true
-  return false
-}
 
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
  * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known.
  */
 function says(text: Normal, passage: Normal, search: { left: number }, markupSides?: (at: number) => Sides): boolean | undefined {
-  const { flat, tail = '' } = passage
+  const { flat, head = '', tail = '' } = passage
   const sides = markupSides ?? sidesIn(text.whole)
   let from = -1
   // The passage parts the digits too, or it is not what the text says.
@@ -416,20 +426,29 @@ function says(text: Normal, passage: Normal, search: { left: number }, markupSid
     for (; parted[low]! < from + flat.length; low++) if (own[parted[low]! - from] === own[parted[low]! - from - 1]! + 1) return true
     return false
   }
+  // Nor may the text run on where a line break parts the passage.
+  const breaks: number[] = []
+  if (passage.whole.includes('\n')) {
+    const own = passage.places().at
+    for (let n = 1; n < flat.length; n++) if (passage.whole.slice(own[n - 1]! + 1, own[n]).includes('\n')) breaks.push(n)
+  }
+  const joinsLines = (at: Uint32Array) => breaks.some(n => !readable(text.whole.slice(at[from + n - 1]! + 1, at[from + n]).slice(0, 50)))
   while (search.left > 0) {
     const next = text.flat.indexOf(flat, from + 1)
     search.left -= next < 0 ? text.flat.length - from : next - from + 2_000 + flat.length
     if (next < 0) return false
     from = next
     const { at } = text.places()
-    if (joinsParted() || joinsLines(passage, at, from) || isWithin(sides(at[from]!))) continue
+    if (joinsParted() || joinsLines(at)) continue
+    const start = sides(at[from]!)
+    if (isWithin(start) || head && text.flat[from - 1] !== head && !beginsThere(passage, start[0])) continue
     // Where the page has the marks that were set aside, the passage ends behind them.
     const asWritten = text.flat.startsWith(tail, from + flat.length)
     const end = sides(at[from + flat.length + (asWritten ? tail.length : 0) - 1]! + 1)
     if (isWithin(end)) continue
     if (asWritten) return true
     const follows = text.flat.slice(from + flat.length, from + flat.length + 50)
-    if (!(markupSides && hidesNext.test(follows)) && !goesOn(passage, end[1], follows)) return true
+    if (!(markupSides && hidesNext.test(follows)) && endsThere(passage, end[1], follows)) return true
   }
   return undefined
 }
@@ -650,7 +669,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   }
   const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
   const details: string[] = []
-  const foundEarlier = foundPassages(checkedSources(earlier))
+  const foundEarlier = foundPassages(checkedSources(earlier), true)
   let missing = 0
   let known = 0
   const miss = (quotation: Quotation, i: number) => {
@@ -751,7 +770,7 @@ const listItem = /^\s*(?:[-*+]|[0-9]+[.)])\s+/
 /** A heading, a table row, a quotation or its source, a code fence, also in a list item, or a line in it, or a rule or heading's underline. */
 const notAStatement = /^\0|^\s*(?:#{1,6}\s|\||>|Source:|(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:```|~~~)|([-=*_])(?:\s*\1){2,}\s*$)/
 
-interface Passage { lines: string[]; address: string; forms: string[] }
+interface Passage { lines: string[]; address: string; forms: Normal[] }
 
 /** By step, the passages its last check lists as found, by number. */
 function checkedSources(checkedTexts: { text: string }[]): Map<string, Map<number, Passage>> {
@@ -759,7 +778,7 @@ function checkedSources(checkedTexts: { text: string }[]): Map<string, Map<numbe
   for (const { text } of checkedTexts) {
     const { quotations, found } = checkedText(text)
     const passages = quotations.flatMap(quotation =>
-      quotation.runs.map((lines, i) => quotation.address ? { lines, address: quotation.address, forms: formsOf(quotation, i).map(({ flat }) => flat) } : undefined))
+      quotation.runs.map((lines, i) => quotation.address ? { lines, address: quotation.address, forms: formsOf(quotation, i) } : undefined))
     for (const [step, numbers] of found) sources.set(step, new Map([...numbers].flatMap(number => {
       const passage = passages[number - 1]
       return passage ? [[number, passage] as const] : []
@@ -768,12 +787,13 @@ function checkedSources(checkedTexts: { text: string }[]): Map<string, Map<numbe
   return sources
 }
 
-/** Finds the passage with the words and the address of one that a check found. */
-function foundPassages(sources: Map<string, Map<number, Passage>>): (quotation: Quotation, i: number) => Passage | undefined {
+/** Finds the passage with the words and the address of one that a check found, and with the same marks at its end when `exact`. */
+function foundPassages(sources: Map<string, Map<number, Passage>>, exact = false): (quotation: Quotation, i: number) => Passage | undefined {
+  const key = (address: string, { flat, tail = '' }: Normal) => `${address} ${flat}${exact ? ` ${tail}` : ''}`
   const byWords = new Map<string, Passage>()
   for (const source of sources.values()) for (const passage of source.values())
-    for (const form of passage.forms) byWords.set(`${passage.address} ${form}`, passage)
-  return (quotation, i) => formsOf(quotation, i).map(({ flat }) => byWords.get(`${quotation.address} ${flat}`)).find(Boolean)
+    for (const form of passage.forms) byWords.set(key(passage.address, form), passage)
+  return (quotation, i) => quotation.address === undefined ? undefined : formsOf(quotation, i).map(form => byWords.get(key(quotation.address!, form))).find(Boolean)
 }
 
 const ownWords = 'a quotation no citation check found'
