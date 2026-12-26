@@ -55,6 +55,9 @@ test('each point of a development Work has exactly one next move', () => {
   assert.match(instructions, /^Write the test first/m)
   const implement = { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions, skills }
   assert.deepEqual(move(), { ...implement, attempt: 'w.implement.1', tried: [] })
+  const { workflow } = admitted
+  const earlier: WorkRecord = { id: 'w', events: [{ ...admitted, workflow: { ...workflow, version: 12, steps: workflow.steps.map(step => step.id === 'implement' ? { ...step, instructions: 'As version 12 asked.' } : step) } }] }
+  assert.deepEqual(nextMove(fold(earlier)), { ...implement, instructions: 'As version 12 asked.', attempt: 'w.implement.1', tried: [] }, 'a Work admitted under an earlier version goes on with the text it pinned')
   // A Worker that was out of quota leaves the step open, for another one or for itself once more; any other failure ends the Work.
   const away: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'failed', reason: 'out of quota', unavailable: 'quota' }
   assert.deepEqual(move(dispatched('implement'), away), { ...implement, attempt: 'w.implement.2', tried: [] })
@@ -173,7 +176,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.equal(await sharedText(['gone'], undefined), await sharedText([], undefined), 'the pinned Workflow of another release can name one: the Attempt goes on without it')
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'diff-review', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 13, 9])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 13, 10])
   for (const [workflow, step] of [['development', 'implement'], ['research', 'synthesis']] as const) {
     const instructions = workflows[workflow]!.steps.flatMap(one => one.kind === 'worker' && one.id === step ? [one.instructions] : [])[0]
     assert.match(instructions ?? '', /can be published: [^.]*nothing of the Memory/, `${workflow}: the Worker knows that its words are published, because the Host takes out only whole lines of the Memory`)

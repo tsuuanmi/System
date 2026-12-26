@@ -83,8 +83,8 @@ recommendation, which can be to do the work by hand.
 
 A Worker's report and a passing Check are not acceptance.
 
-1. Read the diff against each acceptance criterion, and the test and red evidence that the
-   report names for it. What is missing there goes into the repair.
+1. Read the diff against each acceptance criterion, and the rows of the report's table
+   of cases that its evidence names. What the table lacks goes into the repair.
 2. Read the review that the `development` Work had by itself. The Host opened the pull
    request, had it read by an Account that wrote none of it, and gave important
    findings back to the writer, at most twice

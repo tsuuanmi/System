@@ -26,9 +26,19 @@ Start from a clean tree and green tests, so a later red is yours.
 3. Before any code, name the existing tests that the change reaches (of each module you change and of its callers) and run them. A test already red is reported by name and kept out of your change; a flaky one follows **Flaky tests** below.
 4. Where the code has no tests, first write one that records what it does now around the change: green now, red when you break that code. The red test of the new behaviour comes after it.
 
-## 2. List the behaviours, pick a slice and its seam
+## 2. List the cases, pick a slice and its seam
 
-Write a short list of the behaviours to cover, with their variants and the existing behaviour at risk. It grows while you work, and only one item at a time becomes a test: writing every test first tests an imagined design.
+Before the first test, write a table of the cases, and keep it up to date while you work. The finished table is part of your report.
+
+| Rule or step | Case | Test that holds it | What turned it red: the missing code, or a break of the code |
+|---|---|---|---|
+
+- Each rule and step that the change adds or repairs has rows, and so has the existing behaviour at risk.
+- Ask of each such step what is seen when it fails or is cancelled halfway; when its input is not of the form; when there is more than the answer can hold, also as many small items; and when something else changes the same thing at the same time, arrives out of order or was left by an earlier run. Each of the four is a row.
+- Each limit, each number and each "only", "every" and "never" of the task has a row.
+- A case that cannot happen, or that no test can hold, has the reason in place of the test.
+
+Only one row at a time becomes a test: writing every test first tests an imagined design.
 
 Work in **vertical slices**: one behaviour, one test, the code for it, then the next. Each teaches the next.
 
@@ -39,7 +49,7 @@ The test sits at a **seam**: the public boundary where the behaviour is observab
 1. Before the body, name the production change that would make the test fail. The expected value never comes from the code under test, and only what is outside the system is faked ([the standard](standard.md)). A bug fix starts with a test that reproduces the bug.
 2. Run only that test, filtered by name when the runner allows.
 3. **Red** means an assertion fails with the message you predicted, because the behaviour is missing. An import, syntax or type error, a missing fixture or a timeout is not red: fix it and run again. A test that passes at once tests existing behaviour: break that code once to see it red, or change it.
-4. Keep the proof: the test's name, the command, the line it failed with, and why that is the predicted reason. The evidence of a criterion in your report quotes it. From here on the test is not weakened to reach green.
+4. Fill in the row: the test's name and what turned it red, with the line it failed with. The evidence of a criterion in your report names its rows. From here on the test is not weakened to reach green.
 
 ## 4. Green
 
@@ -59,7 +69,7 @@ Only the code this slice touched, staying green after each step. A wider cleanup
 
 ## Done when
 
-- Every item on the list has a test you saw red for the predicted reason, then green, or the report says why not.
+- Every row of the table has a test you saw red for the predicted reason, then green, or the reason why it has none, and the report holds the table.
 - The affected tests, build, typecheck and lint pass on the final tree.
 - Each existing test you modified or deleted has its one-line reason.
 - Each claim you make has a fresh run on the final tree whose exit code you read: [verify](../verify/SKILL.md).
