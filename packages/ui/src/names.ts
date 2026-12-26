@@ -34,8 +34,8 @@ export async function readNames(path: string): Promise<Names> {
   }
 }
 
-/** The text of a file of at most 1 MiB of UTF-8. A pipe does not hold it up. */
-export function textOf(path: string): string {
+/** The text of a file of at most `most` bytes, 1 MiB, of UTF-8. A pipe does not hold it up. */
+export function textOf(path: string, most = MOST_BYTES): string {
   let file: number
   try {
     // Without O_NONBLOCK, opening a pipe waits for a writer.
@@ -47,7 +47,7 @@ export function textOf(path: string): string {
   try {
     const stat = fstatSync(file)
     must(stat.isFile(), 'it is not a file')
-    must(stat.size <= MOST_BYTES, 'it is over 1 MiB')
+    must(stat.size <= most, 'it is over 1 MiB')
     const bytes = readFileSync(file)
     try {
       // Read leniently, a wrong byte would be written back as U+FFFD by the next save. A BOM stays, and is not JSON.

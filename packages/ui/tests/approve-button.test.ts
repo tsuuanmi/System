@@ -833,6 +833,7 @@ test('what the command leaves in its group is ended, one that left holds up no a
   await until(() => approve.state(42).merge!.merged === 'unknown')
   assert.equal(approve.state(43).merge!.merged, undefined)
   // Both are there for the next start, the one that ran too.
+  assert.equal(approve.takeBack(43, HEAD), 'the dashboard is stopping')
   assert.deepEqual((JSON.parse(readFileSync(file, 'utf8')) as { number: number }[]).map(({ number }) => number), [42, 43])
   assert.deepEqual(approve.read(44), { number: 44 })
   assert.equal(approve.merge(41, HEAD, shownAs('merge')), 'the dashboard is stopping')
@@ -937,6 +938,11 @@ test('approvals go on when the page is stopped and started again: one that ran, 
   await third.read()
   await third.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })
   assert.equal((await third.ended('merge')).merge!.merged, true)
+  // A page whose address is taken goes on with none: the file would say that a merge had begun.
+  const waiting = JSON.stringify([{ ...entry, url: URL_41 }])
+  writeFileSync(kept, waiting)
+  await assert.rejects(start(), /ui ended with 1/)
+  assert.equal(readFileSync(kept, 'utf8'), waiting)
   await third.stop()
 })
 
@@ -951,6 +957,57 @@ test('a merge that is refused for what was not shown after the page was started 
   await until(() => approve.state(41).merge?.ended)
   const { merge, read } = approve.state(41)
   assert.deepEqual([merge!.unshown, merge!.reasons, read], [true, ['missing: a review', 'ask: two'], undefined])
+})
+
+test('of an approval whose merge was cut off by the end of the page, one taken back before its next try is told as not known; one that only waited, as not sent', { timeout: 300_000 }, async (t) => {
+  const stand = standIn()
+  const file = join(stand.dir, 'approvals.json')
+  stand.says({ ...Object.fromEntries([41, 42, 43].map((number) => [`read ${number}`, readAnswer('merge', number)])), 'merge 41': { out: line({ ok: false, number: 41, head: HEAD, merged: false, later: true }) }, merge: { hang: true } })
+  const first = approvals(stand.setup, { file })
+  t.after(() => first.stop())
+  for (const number of [41, 42, 43]) {
+    first.read(number)
+    await until(() => first.state(number).read)
+    first.merge(number, HEAD, shownAs('merge'))
+    if (number === 41) await until(() => first.state(41).merge!.waits)
+    // Written before the command has started, for a page that is killed.
+    if (number === 42) assert.deepEqual((JSON.parse(readFileSync(file, 'utf8')) as { begun?: true }[]).map(({ begun }) => begun), [undefined, true])
+  }
+  await until(() => stand.pids().length === 2)
+  await first.stop()
+  // The next start has not come to any of them yet.
+  const second = approvals(stand.setup, { file })
+  t.after(() => second.stop())
+  const taken = [41, 42, 43].map((number) => (second.takeBack(number, HEAD) as State).merge!)
+  assert.deepEqual(taken.map(({ merged }) => merged), [false, 'unknown', false])
+  assert.match(taken[1]!.reason!, /^the approval was taken back, but its merge had begun/)
+})
+
+test('approvals that cannot be written are said and merged all the same, until a write goes well; a file of over 1 MiB is read back', { timeout: 300_000 }, async (t) => {
+  const stand = standIn()
+  const [folder, gate] = [join(stand.dir, 'ui'), join(stand.dir, 'go')]
+  const file = join(folder, 'approvals.json')
+  writeFileSync(folder, 'not a folder')
+  const reasons = [`ask: ${'x'.repeat(600_000)}`]
+  const large = (number: number) => ({ out: line({ ...JSON.parse(readAnswer('ask', number).out), reasons }) })
+  stand.says({ 'read 41': large(41), 'read 42': large(42), 'merge 41': { ...mergedOf(41), after: gate }, 'merge 42': mergedOf(42) })
+  const approve = approvals(stand.setup, { file })
+  t.after(() => approve.stop())
+  const press = async (number: number) => {
+    approve.read(number)
+    approve.merge(number, HEAD, (await until(() => approve.state(number).read)).shown!)
+  }
+  await press(41)
+  assert.match(approve.told().trouble!, /^The approvals that wait could not be written: the file cannot be written \(E[A-Z]+\)\./)
+  rmSync(folder)
+  await press(42)
+  assert.equal(approve.told().trouble, undefined)
+  assert.ok(statSync(file).size > 1024 * 1024)
+  const other = approvals(stand.setup, { file })
+  assert.deepEqual([other.told().trouble, other.told().presses.map(({ number }) => number)], [undefined, [41, 42]])
+  writeFileSync(gate, '')
+  await until(() => approve.state(42).merge!.merged)
+  assert.equal(approve.state(41).merge!.merged, true)
 })
 
 test('a server that ends on an error after it listens first ends the command and its process group', { timeout: 300_000 }, async (t) => {

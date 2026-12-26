@@ -402,18 +402,19 @@ From a press on, nothing of the read before it is shown but its lines in the fol
 
 **What holds for a press:**
 
-- The server passes on only a number and head that a read since its start answered with `merge` or `ask` within the last 30
-  minutes, and only from a page that showed that answer with those reasons. It sends the command what it read itself, never
-  text of the page.
-- When the gate now gives what was not shown, nothing is merged. The dialog shows the new answer, for a new press.
+- The server takes a press only for a number and head that a read of the last 30 minutes answered with `merge` or `ask`, and
+  only from a page that showed that answer with those reasons. It sends the command what it read itself.
+- When the gate now gives what was not shown, nothing is merged, and the dialog shows the new answer.
 - Two presses for one head, also from two devices, are one approval. One merge runs at a time; the others wait, and the one
   due longest goes next.
-- One press is enough: it holds until the pull request is merged or closed or has another head, the gate gives an `ask:` line
-  that was not shown, or you take it back. No time ends it.
+- One press is enough: no time ends it. It ends when the pull request is merged or closed or has another head or base, the gate
+  gives an `ask:` line that was not shown, you take it back, or marking it ready, the comment or the merge fails
+  or the command gives no answer.
 - While the gate answers `not-yet`, `dev` is red or the evidence cannot be read (`later: true`), it is tried again: a minute after
-  each of the first ten answers, then every 10 minutes. Any other answer ends it.
-- **Take the approval back** stands in the dialog while it waits. Then nothing more is sent. A merge that runs goes on.
-- Closing the page stops nothing. A read may take 11 minutes and a merge 35; then the command is ended.
+  each of the first ten answers, then every 10 minutes.
+- **Take the approval back** stands in the dialog while it waits. Then nothing more is sent. The outcome of a merge
+  that a stop had cut off is then said to be not known.
+- Closing the page stops nothing. The command is ended after 11 minutes for a read and 35 for a merge.
 - A stop of the page ends what runs. Approvals without an end are in `ui/approvals.json` of the Host home, mode 0600, and go on
   at the next start, also one whose merge ran. A file that cannot be read or written is said on System.
 
@@ -551,7 +552,7 @@ Who else can read the page, and press where it can write:
 - **Every process of the page's user,** which can send any header and take the token from `/view.json`; on the port of the row
   it first needs [the path](#the-path-of-the-row). These include the Workers of the Host while their sandbox is off, and its
   Checks, also a sandboxed one without [`network: false`](../verification/README.md#checks-config): code under review can then
-  approve a merge that the gate answers `merge` or `ask`, its own among them. With `--approve <file>` each can also read the
+  approve [what the button merges](#what-a-merge-needs), its own among them. With `--approve <file>` each can also read the
   key and run the command.
 - **`tailscaled` run as that user,** and so what it passes on. In userspace networking a device of your tailnet reaches every
   port of 127.0.0.1 with headers of its choosing; with `serve` it also needs the path. Your tailnet's access rules narrow which

@@ -70,6 +70,8 @@ interface Press {
   at: number
   /** How often this start of the page had an answer of the command. */
   asks: number
+  /** Its merge was started, and no answer has said since that nothing was merged. */
+  begun?: true | undefined
   again?: NodeJS.Timeout
   /** What the last answer said to wait for. */
   later?: Pick<Merge, 'waits' | 'reason' | 'reasons'>
@@ -257,7 +259,8 @@ function keptIn(path: string): Press[] {
   if (!existsSync(path)) return []
   let found: unknown
   try {
-    found = JSON.parse(textOf(path))
+    // Only the page writes it, as long as the reasons that were shown.
+    found = JSON.parse(textOf(path, Infinity))
   } catch (error) {
     // The parser's own message quotes the file.
     throw error instanceof SyntaxError ? new Error('it is not JSON') : error
@@ -265,9 +268,9 @@ function keptIn(path: string): Press[] {
   const refuse = () => new Error('it is not a list of approvals')
   if (!Array.isArray(found)) throw refuse()
   return found.map((one: Record<string, unknown> | null) => {
-    const { number, head, url, answer, reasons, at } = one ?? {}
+    const { number, head, url, answer, reasons, at, begun } = one ?? {}
     if (!Number.isSafeInteger(number) || !isHead(head) || !text(url) || !(answer === 'merge' || answer === 'ask') || !texts(reasons) || !text(at) || Number.isNaN(Date.parse(at))) throw refuse()
-    return { number: number as number, head, url, answer, reasons, at: Date.parse(at), asks: 0 }
+    return { number: number as number, head, url, answer, reasons, at: Date.parse(at), asks: 0, ...(begun === true ? { begun } : {}) }
   })
 }
 
@@ -307,7 +310,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   /** Write the presses that have no end. A failure stops no merge: it is told. */
   const keep = () => {
     if (file === undefined) return
-    const going = presses.filter(({ end }) => !end).map(({ number, head, url, answer, reasons, at }) => ({ number, head, url, answer, reasons, at: new Date(at).toISOString() }))
+    const going = presses.filter(({ end }) => !end).map(({ number, head, url, answer, reasons, at, begun }) => ({ number, head, url, answer, reasons, at: new Date(at).toISOString(), begun }))
     try {
       fsOf(() => {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -358,13 +361,18 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     if (!press) return
     if (press.end) return next()
     merging = press
-    const { number, head, answer, reasons } = press
+    const { number, head, answer, reasons, begun } = press
+    press.begun = true
+    keep()
     void start({ do: 'merge', number, head, answer, reasons, pressed: new Date(press.at).toISOString() }, mergeMs).then((ran) => {
       const { waits: on, ...end } = mergeIn(ran, number, head)
       merging = undefined
       press.asks++
       press.recorded ??= end.recorded
       if (on) {
+        // This try sent nothing; what one before a stop did is known only when the pull request was read.
+        press.begun = end.merged === false ? undefined : begun
+        keep()
         press.later = { waits: on, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(on === 'gate' && end.reasons ? { reasons: end.reasons } : {}) }
         if (!stopping) press.again = setTimeout(() => { due.push(press); next() }, press.asks <= SOON ? AGAIN_MS : LATER_MS).unref()
       } else if (!stopping || end.merged !== 'unknown') {
@@ -450,8 +458,9 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     takeBack(number: number, head: string): State | string {
       const press = merges.get(number)
       if (!press || press.end || press.head !== head) return 'no approval of this head waits'
+      if (stopping) return 'the dashboard is stopping'
       if (press === merging) return 'its merge runs already, so it cannot be taken back'
-      finish(press, { ok: false, merged: false, reason: 'the approval was taken back' })
+      finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before the dashboard was started again' } : { ok: false, merged: false, reason: 'the approval was taken back' })
       return state(number)
     },
     /** End what runs, and send nothing more: the file has what has no end yet. */

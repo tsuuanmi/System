@@ -3,13 +3,14 @@
  * `PATH` holds that `gh` and `git` alone, so no run reaches the real `gh`.
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
+import { promisify } from 'node:util'
 import { readState, updateState } from '../../work/tests/fixtures/ghstate.ts'
 import { approvals } from '../src/approve-button.ts'
 import { SECONDS } from '../src/approve.ts'
@@ -517,6 +518,8 @@ describe('merge', LINUX, () => {
       // One that was cancelled or skipped says nothing, and what failed before a success is over.
       [[ended(3, 'cancelled')], [[ended(2, 'skipped')], [passed(1)], [ended(1, 'failure')]]],
       [[ended(1, 'failure'), passed(2, 2)]],
+      // The 21st commit is not looked at.
+      [[going(2)], [...Array.from({ length: 19 }, () => []), [ended(1, 'failure')]]],
     ]
     await Promise.all(cases.map(async ([checks, older]) => {
       const got = await site(t, state => { state.checks = checks; if (older) state.older = older }).run()
@@ -530,12 +533,34 @@ describe('merge', LINUX, () => {
       [[passed(1), ended(2, 'failure')], 'failure'], [[ended(1, 'failure'), { ...going(2), check_suite: { id: 1 } }], 'failure'],
       // The newer one is of a newer commit.
       [[going(3)], 'failure', [[], [ended(2, 'failure')], [passed(1)]]],
+      [[going(2)], 'failure', [...Array.from({ length: 18 }, () => []), [ended(1, 'failure')]]],
       // Something else is in the way as well.
       [[ended(1, 'failure')], 'failure', undefined, { state: 'CLOSED' }], [[ended(1, 'failure')], 'failure', undefined, { headRefOid: OTHER }],
     ]
     await Promise.all(cases.map(async ([checks, conclusion, older, onChecks]) => {
       const got = await refused(site(t, state => { state.checks = checks; if (older) state.older = older; if (onChecks) state.onChecks = onChecks }), new RegExp(`^\`check\` on dev ended ${conclusion}$`))
       assert.deepEqual([got.reply.later, got.reply.red], onChecks ? [undefined, undefined] : [true, true], JSON.stringify([checks, onChecks]))
+    }))
+  })
+
+  test('for a program every check suite of the newest commit of `dev` has to have succeeded, each by its newest run', async t => {
+    const cases: [State['checks'], string | undefined][] = [
+      [[ended(1, 'failure'), passed(2)], '`check` on dev ended failure'],
+      [[going(1), passed(2)], '`check` on dev is in_progress'],
+      [[ended(1, 'cancelled')], '`check` on dev ended cancelled'],
+      [[], '`check` has not run on the newest dev'],
+      // Whatever the other suite does, this one stays red.
+      [[ended(1, 'failure'), going(2)], '`check` on dev ended failure'],
+      [[passed(1, 1), ended(2, 'failure'), { ...ended(3, 'failure'), check_suite: { id: 1 } }, passed(4, 2)], '`check` on dev ended failure'],
+      [[ended(1, 'failure'), passed(2), passed(3, 1)], undefined],
+    ]
+    await Promise.all(cases.map(async ([checks, reason]) => {
+      const here = site(t, state => { state.checks = checks })
+      const script = `import { reader, SECONDS } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'approve.ts'))}
+        const github = await reader({ checkout: ${JSON.stringify(here.checkout)}, gate: '', seconds: step => SECONDS[step] }, { step: '' })
+        console.log(JSON.stringify([await github.red()]))`
+      const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { env: { HOME: here.dir, PATH: join(here.dir, 'bin'), GH_STATE: here.file }, timeout: LIMIT })
+      assert.deepEqual(JSON.parse(stdout), [reason ?? null], JSON.stringify(checks))
     }))
   })
 
@@ -798,12 +823,13 @@ describe('a lock that is not free', LINUX, () => {
     const got = await here.run({ ...MERGE, pressed })
     assert.equal(got.reply.merged, true, got.out + got.err)
     assert.ok(here.state().comments[0]!.includes(`, at ${pressed.slice(0, 19).replace('T', ' ')} UTC,`), here.state().comments[0])
-    // A clock that runs up to a minute ahead: the comment names no time to come.
+    // A clock that runs up to a minute ahead: the comment has that time too, so that another try knows it, and is written then.
     const ahead = site(t)
-    const taken = await ahead.run({ ...MERGE, pressed: new Date(Date.now() + 55_000).toISOString() })
+    const soon = Date.now() + 4_000
+    const taken = await ahead.run({ ...MERGE, pressed: new Date(soon).toISOString() })
     assert.equal(taken.reply.merged, true, taken.out + taken.err)
-    const [, day, time] = /, at (\S+) (\S+) UTC,/.exec(ahead.state().comments[0]!)!
-    assert.ok(Date.parse(`${day}T${time}Z`) <= Date.now(), ahead.state().comments[0])
+    assert.ok(Date.now() >= soon)
+    assert.ok(ahead.state().comments[0]!.includes(`, at ${new Date(soon).toISOString().slice(0, 19).replace('T', ' ')} UTC,`), ahead.state().comments[0])
     await refused(site(t), /`pressed` lies in the future/, { ...MERGE, pressed: new Date(Date.now() + 2 * 60_000).toISOString() })
   })
 

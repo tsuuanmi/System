@@ -62,9 +62,9 @@ if (step === 'checks') {
 }
 // The commits of `dev`, the newest first: `older` has the runs of each one before it.
 const older: object[][] = state.older ?? []
-if (step === 'commits') answer([...Array(older.length + 1).keys()].map((n) => String(n).repeat(40)))
+if (step === 'commits') answer([...Array(older.length + 1).keys()].slice(0, 20).map((n) => String(n).padStart(40, '0')))
 if (step === 'before') {
-  const check_runs = older[Number(/commits\/(\d)/.exec(args.at(-1)!)![1]) - 1]
+  const check_runs = older[Number(/commits\/(\d+)/.exec(args.at(-1)!)![1]) - 1]
   answer({ total_count: check_runs!.length, check_runs })
 }
 if (step === 'own') answer(state.comments)

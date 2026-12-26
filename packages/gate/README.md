@@ -10,7 +10,8 @@ Who merges is not the gate: a Coordinator does, [`merge`](../merge/README.md) do
 pull request that this command answers `merge` for, and the
 [command of `ui`](../ui/README.md#merge-what-the-operator-approved) does for a pull
 request the operator approved. The command of `ui` runs this one first, merges only on
-`merge` or `ask`, never on `not-yet`, and asks more than this answer.
+`merge` or `ask`, or where a `not-yet` misses nothing but
+[a join tested with the newest `dev`](../ui/README.md#what-a-merge-needs), and asks more than this answer.
 
 The row [`evolution`](../evolution/README.md) of the Host uses the same reader of a change
 (`@system/gate/changes`), rule (`@system/gate/rule`) and reader of a review's last line and short part

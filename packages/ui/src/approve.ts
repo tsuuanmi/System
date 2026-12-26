@@ -29,7 +29,7 @@ const COMMITS = 20
 const TITLE = '**Dashboard (approve command)**'
 /** The gate's line for a run of `check` that tested the join with an older `dev`: the one an approval passes over. */
 const OUTDATED = new RegExp(`^missing: the run of \`${CHECK}\` tested the join with ${BASE} [0-9a-f]{40}, which is out of date: `)
-/** How far ahead of this machine's clock a press may be, for a dashboard on another device: it is taken as pressed now. */
+/** How far ahead of this machine's clock a press may be, for a dashboard on another device: its comment waits for that time. */
 const AHEAD = 60_000
 /** What `gh` says when GitHub refused a merge. A failure that says none of this can have reached GitHub and still go through. */
 const REFUSED = /(Head|Base) branch was modified|is not mergeable|is still a draft|base branch policy prohibits/i
@@ -179,9 +179,8 @@ function requestOf(line: string): Request {
   const at = typeof pressed === 'string' ? new Date(pressed) : undefined
   // Another text can be read as a time that it does not name, such as one of 30 February.
   if (!at || Number.isNaN(at.getTime()) || at.toISOString() !== pressed) throw new Error('`pressed` is an ISO time of the form 2026-01-15T10:00:00.000Z')
-  const now = Date.now()
-  if (at.getTime() - now > AHEAD) throw new Error('`pressed` lies in the future')
-  return { do: verb, number, head, answer, reasons, pressed: new Date(Math.min(at.getTime(), now)).toISOString() }
+  if (at.getTime() - Date.now() > AHEAD) throw new Error('`pressed` lies in the future')
+  return { do: verb, number, head, answer, reasons, pressed }
 }
 
 /** The one line of a stream. No more is read than a line may hold. */
@@ -402,6 +401,9 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
 
   /** Write the comment that records the approval: nothing when it is seen to be written, else why no merge may be sent. */
   const record = async (): Promise<string | undefined> => {
+    // A comment names no time to come, and each try for one press has to write the same.
+    const early = asked.getTime() - Date.now()
+    if (early > 0) await new Promise(resolve => setTimeout(resolve, early))
     const written = Date.now()
     commentSent = true
     try {
