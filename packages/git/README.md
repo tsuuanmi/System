@@ -91,6 +91,10 @@ What `addWorktree` made and did not finish it removes itself, and gives git `tim
 things can stay for the caller to settle: what a removal that hangs has not removed, and what a registration killed before it wrote the
 `.git` of the worktree has made, an empty directory or an entry in `worktrees` of the git directory.
 
+When the `git worktree prune` of another git, which a fetch or a commit can start, takes the half-made registration of an `addWorktree`
+before git has locked it, git ends with `could not open '.../locked' for writing: No such file or directory`, and `addWorktree` registers the
+worktree once more. A second such failure, and any other, is the caller's.
+
 Three things can still meet a call: a git that this process did not start, such as the operator's; a call that is
 still running after those 10 seconds, and then also the calls that waited behind it, which stop
 waiting together; and one for which git did not say within 2 seconds where the repository is:
