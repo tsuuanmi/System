@@ -2,7 +2,7 @@
 type: operations
 status: active
 summary: Reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose keys, ask a machine that holds private data and bring notes to it, take a device away and check that nothing is open.
-related: [operations/setup, operations/add-a-machine]
+related: [operations/mcp-over-tailnet, operations/setup, operations/add-a-machine]
 ---
 
 # Reach a Host from other devices
@@ -77,7 +77,7 @@ Every later `tailscale` command takes that `--socket`. To reach another device o
 | --- | --- | --- |
 | The Host | [`host.sock` in the Host home](../../packages/host/README.md#use), no port | Who can open the Host home: keep it 0700. |
 | The dashboard | A port of 127.0.0.1 only, never beyond; or [a socket](../../packages/ui/README.md) | A port of 127.0.0.1 is open to every account of the machine unless the program itself refuses them ([its README](../../packages/ui/README.md)), and in userspace networking to your devices. |
-| [The tools over HTTP](#the-tools-at-an-https-address), where the `mcp` row lists a device | A port of 127.0.0.1 only, never beyond; a free one at each start | Every account of the machine can connect, and in userspace networking your devices; it answers only under the random path, to the token of a device. `tailscale serve` passes on to it what comes to its address. |
+| [The tools over HTTP](mcp-over-tailnet.md), where the `mcp` row lists a device | A port of 127.0.0.1 only, never beyond | [Who can reach it](mcp-over-tailnet.md#what-is-left-open) |
 
 Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`, which
 [serves the public internet](https://tailscale.com/docs/features/tailscale-funnel).
@@ -90,7 +90,7 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | --- | --- | --- |
 | Read the Host from a session | Operator makes the key, Coordinator allows it | [Read from another device](setup.md#read-from-another-device) |
 | Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
-| Read or submit without SSH, at an HTTPS address | Operator makes the token, Coordinator adds the entry | [Reach the tools over HTTPS](setup.md#reach-the-tools-over-https); [what it leaves open](#the-tools-at-an-https-address) |
+| Read or submit without SSH, at an HTTPS address | Operator makes the token, Coordinator adds the entry | [Use the tools from a device](mcp-over-tailnet.md); [what it leaves open](mcp-over-tailnet.md#what-is-left-open) |
 | A terminal on the Host's machine | Operator | An ordinary SSH login, with a key without a fixed command: it gives [everything System can do](#keys) |
 | Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
@@ -102,29 +102,8 @@ Each job over SSH needs the Host's machine to run `sshd`.
 
 ## The tools at an HTTPS address
 
-The row `mcp` of the Host serves the tools of the read-only and the submit mode
-[over HTTP](../../packages/mcp/README.md#over-http), at an address of the tailnet, to a device that
-sends its token. [The steps](setup.md#reach-the-tools-over-https) set it up.
-
-**Who can reach it.** Every program on every device that the policy of the network allows to that
-port, the Host's machine included. Tailscale's login is not checked, since every such program would
-pass it: the token alone decides. The process itself listens on 127.0.0.1, which other accounts of
-the Host's machine can connect to; without the random path, which only the row and its command of
-`tailscale serve` are given, it answers them 403, so they cannot even try a token. On Linux they can
-read that path from the arguments of the command unless `/proc` hides other users' processes
-([as for the dashboard](../../packages/ui/README.md#the-path-of-the-row)); a token is still needed.
-There is no limit on how often one is tried: make each with `openssl rand -hex 32`, not by hand.
-Root on either machine can read what passes there.
-
-**What is left open:**
-
-- A token is sent with each request. So whoever answers on the port in the moment between the end of
-  the process and the end of the command of `serve` could read one, and so could whoever does in the
-  cases in which [that command stays](../../packages/ui/README.md#the-address-of-the-row).
-- A client keeps the token in a file of its user, or in that user's environment, and every program
-  of that user can read it.
-- The way back from each: [take the entry out](setup.md#reach-the-tools-over-https), and make a new
-  token.
+A device can use the tools without SSH, at an address of the tailnet, with a token of its own.
+[The guide](mcp-over-tailnet.md) has the steps and says [who can reach it](mcp-over-tailnet.md#what-is-left-open).
 
 ## Ask a machine that holds private data
 
@@ -208,7 +187,7 @@ Make one SSH key, or one token, for each purpose, on the device that uses it, an
 | Read | A line with `restrict`, an expiry date and the fixed command `system mcp --read-only` | [Revoke a key](setup.md#revoke-a-key) |
 | Submit | The same, with `system mcp --submit <machine>` | [Take back a key that submits](setup.md#take-back-a-key-that-submits) |
 | Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#approve-from-another-device) | [Revoke a key](setup.md#revoke-a-key) |
-| Tools over HTTPS, without SSH | An entry of the `mcp` row: a name, a mode, the SHA-256 of a token made on the device, and a last day | [Take it back](setup.md#reach-the-tools-over-https) |
+| Tools over HTTPS, without SSH | An entry of the `mcp` row: a name, a mode, the SHA-256 of a token made on the device, and a last day | [Take it back](mcp-over-tailnet.md#take-a-device-back) |
 | Enter another machine | The key pair of [Add another machine](add-a-machine.md#1-make-the-key) | [Undo](add-a-machine.md#undo) |
 
 A key without a fixed command gives a shell as your user, and so everything System can do. An expiry
@@ -233,7 +212,7 @@ date, like removing the line, [does not end an open connection](setup.md#revoke-
 
 **Operator:** [remove the device](https://tailscale.com/docs/features/access-control/device-management/how-to/remove)
 from the network. Then take back each SSH key it held, as in [Keys](#keys): removing the device does not remove its
-line in `authorized_keys`, nor its entry of the [`mcp` row](setup.md#reach-the-tools-over-https). Run the check.
+line in `authorized_keys`, nor its entry of the [`mcp` row](mcp-over-tailnet.md#take-a-device-back). Run the check.
 
 ## The check
 
@@ -310,26 +289,6 @@ can log in to could list the owner's home (mode 750, group `staff`), and no long
 and a stand-in for the Host's machine. On Linux, three real notes were fetched through a submit key into a made-up
 folder. Not tried: a real folder of private data.
 
-Not tried: the refusal of a fourth unfinished Work from a device (over HTTP on the Host's machine the
-fourth was refused), and a development Work from one.
+Not tried: the refusal of a fourth unfinished Work from a device, and a development Work from one.
 
-The [tools at an HTTPS address](#the-tools-at-an-https-address) were tried on 2026-12-26 with a scratch
-Host on a Linux machine with `tailscaled` in userspace networking, behind a real `tailscale serve` on a
-port of its own; the dashboard's address on its port went on answering.
-
-- From a Mac and from a Linux machine of the tailnet, each with a token made there: no token and a wrong
-  one gave 401; the entry in `submit` mode listed `work_submit`, the read-only one did not, and neither
-  listed `work_publish`. The same submission sent twice from the Mac gave one Work, with the name of the
-  Mac's entry as `submittedFrom`.
-- The Mac's entry, taken out, was refused from the first request after, within about 8 seconds of the
-  edit, and the other device went on. A last day in the past gave 401. After the Host was killed the
-  address no longer answered.
-- Another user ID on the Host's machine, from a container on the host's network, got 403 without the
-  path. It could read the path from the arguments of the command, and got 401 with it. It could not read
-  the environment of the server.
-- Claude Code 2.1.358 on another Linux machine registered the HTTPS address and connected. A session each
-  of Claude Code, Codex CLI 0.171.0 and Antigravity CLI 1.6.4 called a tool, but on the Host's machine
-  and over plain HTTP on 127.0.0.1.
-
-Not tried: a session of one of the three on a Mac, a session of Codex CLI or Antigravity CLI over the
-HTTPS address, use over days, and the row on an installed Host.
+What was tried of the tools at an HTTPS address is in [their guide](mcp-over-tailnet.md#what-has-been-tried).

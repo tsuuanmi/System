@@ -2,7 +2,7 @@
 type: operations
 status: active
 summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout, carry one Work through it, then install the Host in its home, keep it serving and update it.
-related: [operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/documentation]
+related: [operations/mcp-over-tailnet, operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/documentation]
 ---
 
 # Set up a development workspace
@@ -1446,96 +1446,8 @@ or in place of it. The steps there hold here, with these differences:
 
 ### Reach the tools over HTTPS
 
-A client on another device can also register the tools of System at an HTTPS address inside your
-tailnet, with a token in place of an SSH key. A token gives what the key of the same mode gives,
-[read-only](../../packages/mcp/README.md#read-only-mode) or
-[submit](../../packages/mcp/README.md#submit-mode), and nothing more. The row `mcp` of the Host
-([settings](../../packages/mcp/README.md#over-http)) runs the server and gives it the address with
-[Tailscale Serve](https://tailscale.com/kb/1312/serve). Read
-[who can reach it and what is left open](other-devices.md#the-tools-at-an-https-address) first. The
-Host's machine needs Tailscale, set up as for [the dashboard](#open-the-dashboard), with its
-notes on a shared machine; the port of the address is another one than the dashboard's.
-
-For a device that submits, first do steps 1 and 4 of
-[Submit from another device](#submit-from-another-device): hide private files from the Workers, and
-name the device under `machines`. The name of the entry below is the name of the machine.
-
-1. **Make a token on the device**, for this device alone, and take its SHA-256:
-
-   ```sh
-   T=$(openssl rand -hex 32)
-   printf %s "$T" | shasum -a 256
-   ```
-
-   Only the 64 hex digits of the second command go to the Host's machine. The token stays on the
-   device, and goes into no chat.
-
-2. **Add the entry** on the Host's machine, to `~/.system/cordis.patch.yml`, in place of a `[]` that
-   stands there:
-
-   ```yaml
-   - id: mcp
-     config:
-       serve: { https: 8444 }
-       devices:
-         - { name: laptop, mode: submit, token: 'sha256:<the 64 hex digits>', until: 2027-01-26 }
-   ```
-
-   `mode` is `read-only` or `submit`. `until` is the last day the entry holds, in the Host's time
-   zone: choose one month ahead. Further devices are further entries, each with a name and a token
-   of its own. Where `tailscale` is not on the Host's `PATH`, or its `tailscaled` has a socket of its
-   own, give `serve.command` as for [the dashboard](#open-the-dashboard). A serving Host applies the
-   change without a restart. The Host's log says `mcp: the server runs at …`, then
-   `mcp: the address is served on port 8444 …` with what `tailscale serve` printed, which holds the
-   address. Then allow your devices to reach that port in
-   [the policy of the network](other-devices.md#the-policy-of-the-network-and-key-expiry).
-
-3. **Register the server on the device**, with the address and `/mcp` after it, in the client you use
-   there. The token is in `T`, from step 1:
-
-   ```sh
-   # Claude Code (https://code.claude.com/docs/en/mcp.md)
-   claude mcp add --transport http --scope user system https://<host>.<tailnet>.ts.net:8444/mcp --header "Authorization: Bearer $T"
-   # Codex CLI: it reads the token from the variable each time it starts, so set it where the client is started
-   codex mcp add system --url https://<host>.<tailnet>.ts.net:8444/mcp --bearer-token-env-var SYSTEM_MCP_TOKEN
-   # Antigravity CLI
-   agy mcp add --header "Authorization: Bearer $T" system https://<host>.<tailnet>.ts.net:8444/mcp
-   ```
-
-   Claude Code and Antigravity CLI keep the token in a file of your user. While such a command runs,
-   other users of the device can read its arguments, the token among them. For Codex CLI, keep the
-   token in a file that only you can read, and set `SYSTEM_MCP_TOKEN` from it. Have each client ask
-   before a tool that writes, as in [Connect a Coordinator](#connect-a-coordinator).
-
-4. **Try it.** Without a token the address answers 401:
-
-   ```sh
-   curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://<host>.<tailnet>.ts.net:8444/mcp
-   ```
-
-   In the client, a read-only device lists no `work_submit`, a device that submits lists
-   `work_submit`, `todo_add` and `todo_change`, and neither lists `work_publish` or `account_list`.
-   Ask it for `status`.
-
-**Renew it.** Each month decide again: change `until` and save. For a new token, do step 1 again,
-replace the digits of the entry and register the server again (`claude mcp remove system` first,
-and the same for the others).
-
-**Take it back.** Remove the device's entry from `devices` and save, or set `disabled: true` on the
-row to end every device. Within a few seconds, and without a restart, the token is refused, also for
-a client that is connected; the other entries go on. After the last entry is gone, the address no
-longer answers. Then **see it**: the command of step 4 with `-H "Authorization: Bearer $T"` from the
-device answers 401, or does not connect, and `system host status` has no `settings.reason`. A config
-that does not fit is refused whole, and the Host then goes on with the entries it had. Removing the
-name of a device that submits from `machines` refuses its next call too, as for a key. A disabled
-row stays listed in `settings.pendingRestart`.
-
-Tried on 2026-12-26 with a scratch Host and a real `tailscale serve`: a Mac and a Linux machine of the
-tailnet reached the tools, and Claude Code on another Linux machine registered the address and connected.
-Sessions of the three clients called a tool only on the Host's machine, over plain HTTP. Not tried: a
-session of one of them on a Mac, a session of Codex CLI or Antigravity CLI over the HTTPS address, use
-over days, and the row on an installed Host. The rest is in
-[What has been tried](other-devices.md#what-has-been-tried).
+A client on another device can also use the tools of System at an HTTPS address inside your tailnet, with a token
+in place of an SSH key: [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md).
 
 ## Open the dashboard
 

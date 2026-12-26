@@ -71,10 +71,10 @@ machine.
 ## Over HTTP
 
 The row `mcp` of the [Profile](../host/README.md#rows) serves the read-only and the submit mode to
-other devices of the tailnet. The [setup guide](../../docs/operations/setup.md#reach-the-tools-over-https)
-says how to turn it on, renew it and take it back, and
-[Reach a Host from other devices](../../docs/operations/other-devices.md#the-tools-at-an-https-address)
-who can reach it and what is left open.
+other devices of the tailnet.
+[Use System's MCP tools from a device of your tailnet](../../docs/operations/mcp-over-tailnet.md) says how to turn it
+on, add a device and take it back, and
+[who can reach it](../../docs/operations/mcp-over-tailnet.md#what-is-left-open).
 
 | Setting | What it is |
 | --- | --- |

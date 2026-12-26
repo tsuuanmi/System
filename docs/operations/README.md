@@ -27,6 +27,8 @@ when they are supported and tested.
 - [Reach a Host from other devices](other-devices.md): Tailscale on an own or a shared
   machine, the keys, asking a machine that holds private data, taking a device away and a
   check that nothing is open to others.
+- [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md): an HTTPS
+  address with a token for each device, the three clients, and what to do when it fails.
 - [Turn research results into short notes](research-notes.md): a loop on a timer that writes one
   note a Topic for a person and keeps its Questions up to date; what it may do by itself.
 - [Run an analysis again as a Check](check-an-analysis.md): a project's Work passes only
