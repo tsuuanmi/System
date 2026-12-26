@@ -1157,7 +1157,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 | What happened | Where it runs | First line of the log |
 | --- | --- | --- |
 | The machine took it | There | `[this Attempt ran on the machine <name>]` |
-| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
+| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt (also because [a directory with its ID](#the-requests) is there), the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
 | The repository is not listed, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
 - **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
@@ -1257,6 +1257,8 @@ and the `id` that `hello` gave; with another `id` it is refused before the rest 
   CLI does not answer `--version`, bubblewrap makes no process namespace or, with `sandbox` on, there is no `socat` or bubblewrap
   makes no network namespace inside the first. `flock` is needed too. An Attempt ID that git takes in no ref (`a..b`, or one that ends in `.`
   or `.lock`) is refused in every request.
+- **A directory that is there already** under the `root` with the ID of the Attempt, while nothing of the Attempt is kept in `~/.system-workers`, was left by
+  an earlier one. The `start` is refused with `<directory> is there already: an earlier Attempt with this ID left it`, and no later `stop` or `remove` touches it.
 - **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. The program
   writes it to no file and no command line. Where the CLI printed it, the result has `[token]`, and no part of it where a text was cut. One
   of fewer than 20 characters is refused. It is found only as its own characters, one after the other. Not found are one in pieces or in
