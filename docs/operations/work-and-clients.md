@@ -56,7 +56,8 @@ the Task with what they said.
   change, one that brings the operator nothing new, has no such line: nobody writes `none`.
   Good: `Changelog: You can hide email addresses on the dashboard.` Bad:
   `Changelog: view.ts masks the login of each Account.` The line reaches the pull request with the goal, and
-  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release.
+  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release, and the
+  dashboard [shows it](../../packages/ui/README.md#changelog).
   In a Task file, write a `goal` that holds the line as a block with `|`: a folded text joins the line to the sentence
   before it. Where only a repair brings the line, add it to the text of the pull request by hand: the Host makes that
   text from the first Task, and a repair does not change it.
@@ -465,7 +466,7 @@ unavailable Worker, the time limit or a stop of the Host. Which ones keep nothin
 candidate: no Check, branch or pull request follows from it. After an unavailable Worker or a stop of the Host another Worker
 (after a stop, in a review or repair step inside a `development` Work, any) goes on from it (`startedFrom` in `work show`), so the Work can still succeed. After the time limit (`timedOut` on the Attempt)
 any able Worker does, the same one included, [once for the step](../../packages/work/README.md#an-attempt-that-reached-the-time-limit);
-a second Attempt that reaches the limit ends the Work, and its reason says so. Use the steps below when the Work has failed.
+the next Attempt of the step that reaches the limit ends the Work, and its reason says so. Use the steps below when the Work has failed.
 
 1. Run `system work show --work <work id>`. Read the Attempt,
    its reason, report (absent when it was cut off or its criterion IDs were wrong) and optional `change.commit`. A capture failure is included

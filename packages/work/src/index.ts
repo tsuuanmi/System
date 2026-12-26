@@ -565,7 +565,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .filter((worker) => !move.tried.includes(worker.ref))
       .flatMap((worker) => { const at = returnOf(worker, from); return at === undefined ? [] : [{ worker, at }] })
       .sort((a, b) => a.at - b.at)
-  /** The latest return a step waits for. The record says when the step became ready, or that its Attempt reached the time limit, so a restart keeps the bound. */
+  /** The latest return a step waits for. The record says when the step became ready, or that its Attempt reached the time limit with a change, so a restart keeps the bound. */
   const latestReturn = (work: WorkState, step: string): number => Date.parse(readySince(table.get(work.view.id)!, step)) + RETURN_MS
   /** For a repair, the last change on its pull request: by the record of the Work that made it, or as the lane read it for a repair Work. */
   const changeBefore = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): LastChange | undefined =>
@@ -584,7 +584,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const resting = own.filter((worker) => states[worker.ref]!.state === 'resting')
     if (resting.length === 0) return undefined
     // The wait for a place of that login has no bound, so it uses none of the time: once asked, the login has it from then,
-    // or from the end of a later Attempt that reached the time limit.
+    // or from the end of a later Attempt that reached the time limit with a change.
     const asked = table.get(work.view.id)!.events.findLast((event) => event.type === 'dispatched' && event.step === move.step && (event.login ?? event.worker) === last.login)
     const latest = Math.max(latestReturn(work, move.step), asked ? Date.parse(asked.at) + RETURN_MS : 0)
     const [first] = resting.flatMap((worker) => { const back = returnOf(worker, at); return back === undefined || back > latest ? [] : [{ worker, back }] }).sort((a, b) => a.back - b.back)

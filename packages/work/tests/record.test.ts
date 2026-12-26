@@ -140,10 +140,13 @@ test('a change step that reached the time limit goes on once from the change it 
   const ends = (reason: string) => ({ kind: 'finish', status: 'failed', reason: `step implement failed: attempt timed out after 60 minutes${reason}` })
   for (const kept of [undefined, base]) assert.deepEqual(move(...cut(1, { change: kept })), ends(''), 'without a change there is nothing to go on from')
 
-  const second = '; it is the second Attempt of the step that reached the time limit'
+  const second = '; an earlier Attempt of the step had already reached the time limit with a change'
   assert.deepEqual(move(...cut(1), ...cut(2, { change })), ends(second))
   assert.deepEqual(fold(work(...cut(1), ...cut(2, { change }))).view.steps[0]!.attempts.map((attempt) => [attempt.timedOut, attempt.change?.commit]), [[true, early.commit], [true, CANDIDATE]])
   assert.deepEqual(move(...cut(1), ...cut(2, { status: 'cancelled', change: undefined })), ends(second), 'also when the Host stopped as it ended')
+  const both = work(...cut(1), ...cut(2, { change, unavailable: 'overloaded' }))
+  assert.deepEqual(nextMove(fold(both)), ends(second), 'also when its Worker was unavailable')
+  assert.equal(fold(both).view.steps[0]!.attempts[1]!.unavailable, 'overloaded', 'which the Attempt still says')
   // One that the stop of the Host left without a change was gone on from by the rule of a stop, and used up nothing.
   const empty = cut(1, { status: 'cancelled', change: undefined })
   const after = move(...empty, ...cut(2))

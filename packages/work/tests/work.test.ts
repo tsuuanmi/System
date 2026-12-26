@@ -1459,7 +1459,7 @@ test('a change step that reached the time limit runs once more from its kept cha
     assert.deepEqual(work.workers().map(({ state }) => state), ['blind'], 'the Account does not rest')
     assert.equal(view.status, times === 1 ? 'succeeded' : 'failed', view.reason)
     assert.equal(seen.check.length, times === 1 ? 1 : 0)
-    if (times === 2) assert.match(view.reason!, /; it is the second Attempt of the step that reached the time limit$/)
+    if (times === 2) assert.match(view.reason!, /; an earlier Attempt of the step had already reached the time limit with a change$/)
   }
 
   // A text step has no change to go on from, whatever its Worker returns.

@@ -619,12 +619,17 @@ commit the step starts from, also one whose capture left something out. The next
 included. The Account does not rest for the time limit. The 60 minutes in which the step may
 [wait for a Worker to be back](#waiting-for-a-worker-to-be-back) count from the end of that Attempt.
 
-After it, the next Attempt of the step that reaches the time limit fails the Work, its change kept, and the reason says that it
-was the second. Both are read from the record, so a restart between them changes nothing. An Attempt between them that ended
+After it, the next Attempt of the step that reaches the time limit fails the Work, its change kept, also when that Attempt
+ended `unavailable` or the Host was stopping. The reason says that an earlier Attempt of the step had already reached the time
+limit with a change. The two are read from the record, so a restart between them changes nothing. An Attempt between them that ended
 `unavailable`, `lost` or `cancelled` counts under its own rule and not as one of the two, so a step can have more than two
-Attempts. A time limit without a change, and any of a text step but the [review inside a Work](#review-and-repairs-inside-a-work), fails the step at once, unless the Host was stopping: that
-Attempt is `cancelled`, and opens its step as a stop does, but not when an earlier one reached the limit with a change. One
-without a change does not count as the first of the two.
+Attempts.
+
+A time limit without a change, and any of a text step but the [review inside a Work](#review-and-repairs-inside-a-work),
+fails the step at once, unless the Attempt also ended `unavailable`, which counts under its own rule, or the Host was stopping:
+that Attempt is `cancelled`, and opens its step as a stop does. Neither opens it when an earlier one reached the limit with a
+change. One without a change does not count as the first of the two. A text step whose CLI had printed its whole result, with
+status `done`, when the limit came has not failed: it [succeeds with that text](../runtime/README.md#the-attempt).
 
 #### What a port returns is checked
 
@@ -1237,7 +1242,7 @@ the same home and leaves the domain alone. Routing does not read the kept readin
 ### Waiting for a Worker to be back
 
 When no Worker a step may go to can take it now, regular or stand-by, and one of them is known to be back within
-60 minutes of the time the step became ready, or of the end of its Attempt that reached the time limit, the Work stays `running` and waits for the first one back. An `over`
+60 minutes of the time the step became ready, or of the end of its Attempt that reached the time limit with a change, the Work stays `running` and waits for the first one back. An `over`
 Worker is back when its windows have reset or, when no reset is known, when its rest has ended; a `resting` one when its
 rest has ended, and one that is both when both have. A [repair](#repairs-and-publication-safety) waits so for the `resting` login that
 wrote the change also when others can take it now, and counts the 60 minutes by a rule of its own. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
@@ -1266,7 +1271,7 @@ when it is (a window without a reset time, a refused login, which only a person 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again; [a program](#slots-ownership-and-restart) that was stopped is.
 
-A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the end of an Attempt that reached the time limit, the Attempts that count against a second try, and
+A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the end of an Attempt that reached the time limit with a change, the Attempts that count against a second try, and
 what [Routing](#routing) reads back from them. The Claude
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:

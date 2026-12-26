@@ -407,7 +407,7 @@ test('a repair that ran out of time goes on once from its kept files, one that l
   assert.deepEqual([second!.base!.commit, second!.continues], [first!.base!.commit, first!.continues], 'on the reviewed commit, in the session that wrote the change')
   const [ended, left] = [await finished(twice), await finished(empty)]
   assert.deepEqual([ended, left].map(({ status, steps }) => [status, steps[3]!.attempts.length]), [['failed', 2], ['failed', 1]])
-  assert.match(ended.reason!, /second Attempt of the step that reached the time limit; 1 important finding is open on pull request/)
+  assert.match(ended.reason!, /an earlier Attempt of the step had already reached the time limit with a change; 1 important finding is open on pull request/)
   assert.ok(half)
 
   const stopped = await send({ reviews: [verdictOf(1)], repairs: [async request => { work.holdMoves(); return nothing(request) }] })
