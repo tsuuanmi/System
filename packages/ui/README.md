@@ -351,7 +351,8 @@ was pressed: "Pause", "Change" or "Delete" with the title of the Schedule, "Rest
 
 An outcome stays there until its button, "Put away" to a screen reader, is pressed, or the same press on the same thing goes
 through; nothing else takes it away. The page keeps it, so loading the page again ends it. A dialog covers the line until it is closed. One that is
-open when the answer comes, and has a place for the outcome of a press, says that it is told on the page.
+open when the answer comes, and has a place for the outcome of a press, says that it is told on the page. Of a press that went through
+such a dialog says "This went through:" and what was pressed.
 
 ## Change the Schedules on the page
 
@@ -359,9 +360,11 @@ With the setting `schedules: true` of [the row](#the-row-of-the-host), which nee
 `--socket` and `--allow` by hand, the [fold of its Project](#research) on Research shows each
 Schedule's cadence (`every 15 minutes`, `every 6 hours`, `daily at 08:00`, in the time zone of the
 Host; also `every hour from 00:20 to 08:20` for a range of hours, and `every 5 hours from 00:00 to 20:00` for a step
-of hours that begins again each day and runs more than once in it, up to the last time of the day). Where no such words would be true, as for
-`*:0/45`, which runs once an hour, the `at` stands as it is written behind "expression". A cadence that begins
-a line or follows a full stop begins with a capital letter. The dialog of a Schedule has:
+of hours that begins again each day and runs more than once in it, up to the last time of the day; and with certain days before it, `on day 1 and 15, at 03:10` or `Mondays, every hour from
+08:20 to 12:20`). Where no such words would be true, as for
+`*:0/45`, which runs once an hour, or are known, as for days of the week and of the month together, the `at` stands as it is written behind "expression". A cadence that begins
+a line or follows a full stop begins with a capital letter. A next time that has passed reads "Was due at" that time. The dialog of a Schedule has its name
+below a title that is another, and:
 
 - **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
   keeps it. It stands in the list as "Paused", with "Take up again". The row says before the press what that does, as far
@@ -467,7 +470,7 @@ a new title in the file of one of them helps.
 
 A refused press says why, in the middle of the dialog, or [in the line at the end of the window](#a-press-until-its-answer) when the dialog was closed; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed stays in the page, also when another Project is chosen and after the button "Close" or Escape, until its Question is added or the page
-is loaded again. [Without an answer](#a-press-until-its-answer) the page adds that pressing again, with nothing changed, adds nothing twice.
+is loaded again. A form that is open when its Question is added, as after another Project was chosen meanwhile, is then empty again, with the focus and the fold as they were, unless something else was typed in it. [Without an answer](#a-press-until-its-answer) the page adds that pressing again, with nothing changed, adds nothing twice.
 
 The Question is a new file, with mode 0600 or that of a neighbour, written under a name that does not end in `.yml`
 and then given its own, so that a Firing reads it whole or not at all. The name is the title in lower-case letters,
@@ -493,7 +496,7 @@ with why, and the resting ones folded away; at most 200 of each, with the number
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
 not count. Otherwise pause the Schedule. A Question whose title another one of the Project has neither rests nor wakes, and is
 refused in the same words as a new one; its own file is no other. A file that is a link is moved by hand. After a rest or wake the list is
-read again, for at most 30 seconds. Until then "Rest" and "Wake" are dim and do nothing, which the dialog says below the list; what came of the press stays, and every
+read again, for at most 30 seconds, also in a dialog of the Schedule that was opened again before the answer, where the focus stays at the Question that has it. Until then "Rest" and "Wake" are dim and do nothing, which the dialog says below the list; what came of the press stays, and every
 other button works. The resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
@@ -577,15 +580,19 @@ with no SSH.
   `not-yet`: "Cannot be merged yet");
 - one sentence on who acts next. Under `not-yet` it is "You have nothing to do now." only when
   each `missing:` line has a cause that ends without the operator, such as a run of CI, a review
-  or a repair. With an open conversation, or a line of a form the page does not know, it says that
+  or a repair. With an open conversation, a check that waits for a person, or a line of a form the page does not know, it says that
   it may wait for the operator;
 - under "Still waited for", what the `missing:` lines say, each cause once and nowhere else, in
-  short words without a hash, a Work ID or a path;
+  short words without a hash, a Work ID or a path. A check that ended otherwise than by failing is said to be what it is:
+  cancelled, skipped, out of time or without a result. While tests run, it does not also say that they have not run;
 - under "Yours to decide", an item for each `ask:` line, in words that name what it is about
   and, where it has paths, the number of files. Lines that differ only in their path are one item,
   and the paths are folded; an item on the lock file or the workspace file names that file, and
-  one on a version that moves names the package it moves in. What a review of an earlier head
-  names begins with "An earlier review". Under `not-yet` it says that the
+  one on a version that moves names the package it moves in. What the reviews name is said once however many name it: the kinds in the words of the
+  gate's own lines, such as "the merge rule" for `merge-rule`, and an unknown kind as it stands; and that what a review found is not known. A kind that only a review of an earlier head names
+  stands behind "An earlier review". Weakened tests are one item for the reviews of this head and one for those of earlier heads, since a like number does not say that the tests are the same: the number of
+  tests where one review names some, else how many reviews do. Each of these says to read more in the comment on the pull request, with a link to the pull request: the gate does not
+  give the address of the comment. Under `not-yet` it says that the
   decision is not for now;
 - under `merge` and `ask`, "Approve and merge", the one filled button of the dialog, which
   merges that commit into `dev`; `approve.ts` reads CI and the reviews again right before;
@@ -687,11 +694,13 @@ when the dialog is closed, on every page, in every browser and after a reload.
 The dialog of the row has the reason whole and follows to the end. The page holds only that a press was sent, refused
 or not answered, until the view tells of it or of a later press or end. A dashboard started again knows
 no press. A question that names several says first what goes on, then what went wrong, with the number, and else how many
-are over: "1 of 2 merged" or "1 merged, 1 closed".
+are over: "1 of 2 merged", "1 merged, 1 closed" or, with a third that may be open, "1 merged, 1 closed of 3".
 
-[`src/view.ts`](src/view.ts) reads which pull requests a question names: `linked` may be open, `gone` are not in the whole
-list of their repository, and `unsure` says that the text holds another number, or was cut. A question is settled when one
-was merged by a press, or found merged or closed by a read, and no other may be open or an issue (`#7`). It
+[`src/view.ts`](src/view.ts) reads which pull requests a question names in a plain form (`#41`, `owner/name#41`, spoken words such as "PR 41", and
+`https://github.com/owner/name/pull/41` with at most one mark of punctuation behind it): `linked` may be open, and `gone` are not in the whole
+list of their repository. `unsure` says that one so named is neither, that the text was cut, or that without these forms it still holds a digit or
+github.com, as with `utf8` or any other spelling of an address: such a question stays on Home until its line in the notes goes.
+Any other is settled when one was merged by a press, or found merged or closed by a read, and no other may be open or an issue (`#7`): it
 does not count, and leaves Home with the view that began after that. One in the notes 30 minutes later is shown again.
 
 ### What can still reach it
@@ -758,7 +767,7 @@ shows that part, and the address bar is not part of the page.
   left to right and from top to bottom in the order of importance. A
   line of running text stays at about 80 characters at most. Text and its sizes grow a
   little on very wide windows. A column of the board without a task is only as wide as its
-  heading, on one line, where the window is wider than 820 px.
+  heading, on one line, where the window is wider than 1100 px; from there down the board is [one list](#on-a-phone-and-with-a-finger).
 - [Changelog](#changelog) is a page of its own that only System leads to, and System is the present page in the list and the bar while
   it is open.
 - Three other addresses open the page that holds what they name, and become its address: `#health` opens System,
@@ -769,7 +778,7 @@ shows that part, and the address bar is not part of the page.
 - What opened a dialog has the focus again when it closes, also when a new view was drawn meanwhile; where it is gone,
   the heading of the page has it, as it has for a task opened by its address. "Close" keeps the focus when the dialog is written again.
 - The dialogs of an Account, a Schedule and a task end with, or have above the buttons, "Read at" and the time of the view they show; that of a
-  task follows the view and adds when its Works were read, and that of a Schedule says apart when its Questions were.
+  task follows the view and adds when its Works were read, and that of a Schedule says apart when its Questions were, where that is another time.
 - To a screen reader "Rest" and "Wake" name their Question, and "Take up again" and "Put back" their Schedule.
 - The dialog of an Account is its one full account: the name that [Home](#home) gives it, with the whole ref and the email
   below, the field of the label where the page can write, its state, in the warning colour when it is neither
@@ -842,7 +851,7 @@ shows that part, and the address bar is not part of the page.
 - "Find a task", above the board and the table, holds back each task that lacks one of the words typed: each word is looked for, without regard to case
   or accents, in the title, the ID and the Project. While something is typed only the tasks, their count and "Clear filters" are
   written again, and a read keeps what was typed with the focus and the cursor. While a letter is still being put
-  together from several keys, in any field, a new view waits until it is whole, but only as long as that field has the focus.
+  together from several keys, in any field, a new view waits until it is whole, but only as long as that field has the focus: within half a second after that it is drawn.
 - Tasks has filters for Project, status, Worker ("Nobody" among
   them) and due date. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
@@ -902,7 +911,9 @@ shows that part, and the address bar is not part of the page.
   the same Work succeeded, or when an item of the work list that names it is done. Where that list says on which day
   the item was done, this holds for a Work that ended before that day, or on it unless the Host says it is the item's
   last Work and failed: else which came first is not known. Such a day settles no unpublished Work, since the Host does
-  not tell when a publication failed; its item settles it where its merged pull requests alone make it done. The day a
+  not tell when a publication failed; its item settles it where its merged pull requests alone make it done and it is the item's last
+  Work, the only one the Host compares with the last merge. Of an earlier one the Host's answer does not tell whether its
+  publication failed before or after that merge, so it stays under "Succeeded, not published". The day a
   Work ended is taken in the time zone of the Host, and a Work whose end time `status` does not give is not settled by
   a day. A row is settled when all its Works are, and says which: "succeeded later", "repaired later" or "its task is
   done".
@@ -935,7 +946,7 @@ shows that part, and the address bar is not part of the page.
 - System also says why the
   names file could not be read, which also counts as a part that was not read; and of an open pull request whose checks passed that it "waits for its merge", a draft
   too, unless it is known to belong to work
-  that still runs: a running review of `work.list` names it, or it is the pull request of a running
+  that still runs: a running review of `work.list` names it, a running Work that `work.show` was asked for published it or repairs its change, of a task or not, or it is the pull request of a running
   Work of a task. That is the one the Work published or reads, and for a repair or a review that of
   its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
   a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
@@ -1139,12 +1150,12 @@ its whole text. The text is [read when the dialog opens](#what-it-reads), not be
 the conclusion as the list gives it, and says that it reads. A read that failed says why and has the button "Try
 again". An answer that failed says its reason. The text was written by a Worker and holds words of websites, so it is
 shown as text: marks of Markdown for headings, lists, quotations, code and bold give those, any other line stands as it
-is written, and HTML in it is letters. A line that begins with three backticks and holds another after them is such a line, and a block of
-code ends only at a line with the fence alone. Of a fence only one word, the name of a language, is not shown. Characters that turn the direction of writing are taken out, also of addresses. A link is one only to an `http` or `https` address, and the address is always seen, behind the
+is written, and HTML in it is letters. A line or a list item that begins with three backticks or three tildes and holds another after them is such a line, and a block of
+code ends only at a line with the fence alone. A fence on the line of a list marker opens its block in that item. A line after an empty one, a block of code or a quotation ends the lists whose items it is not set in to. Of a fence only one word, the name of a language, is not shown. Characters that turn the direction of writing are taken out, also of addresses. A link is one only to an `http` or `https` address, and the address is always seen, behind the
 words of the link. Every line wraps.
 
 **Schedules.** Below the answers each Project that has a Schedule has one fold. Its line has how many there are, how many are paused, when the next
-one asks, and, with a sign, how many report a reason, a trouble or a failed last question, and their names. In the fold a Schedule is a
+one asks, of the times still to come, or, where none is, since when one was due, and, with a sign, how many report a reason, a trouble or a failed last question, and their names. In the fold a Schedule is a
 row of two lines, its title and its cadence with its next time, or in place of these what troubles it, behind "Asking now" while it asks; a press opens
 [its dialog](#change-the-schedules-on-the-page), which says all of its troubles. Paused ones follow, and deleted ones in a fold of their own. A fold
 stays open or closed when the page reads again. A Project without any has no line. Schedules whose Project is not known have a
@@ -1159,7 +1170,7 @@ lists are asked at once and have a third of the time of a read, 20 seconds, less
 does not know the operation, it holds what
 `status` gives, the page says how many tasks are left out and System says why. Items done
 more than 7 days ago are in neither; the page says how many. A column of the board shows its
-first 30 tasks and has a button for the rest; [on a phone](#on-a-phone-and-with-a-finger) a state shows its first 10.
+first 30 tasks and has a button for the rest; [in the list](#on-a-phone-and-with-a-finger) a state shows its first 10.
 After a press on that button the first row that it brought has the focus.
 
 ### The dialog of a task
@@ -1205,9 +1216,9 @@ such as a phone on its side.
 - A bar at the bottom holds Home, Tasks, Research and System; the present page has the ink of the text and
   bolder type. The bar stands above the home indicator, and each page has
   room below its end so that the last row can be read above the bar.
-- The board of Tasks is "List": one list down the page, with a heading and its number for each state, in the order in
-  progress, stalled, to do, waiting, done and, where there is one, not known. A window that becomes a phone or no longer
-  is one is drawn anew. The table keeps its order.
+- The board of Tasks is "List", here and in every window of 1100 px or narrower, whose columns would break words: one list down the page, with a heading and its number for each state, in the order in
+  progress, stalled, to do, waiting, done and, where there is one, not known. A window that comes to that width or leaves it
+  is drawn anew. The table keeps its order.
 - "Find a task" has the whole width. Below it stand the switch between list and table and "Filters", which folds the
   filters away and says how many are set. Nothing there scrolls sideways: what does not fit goes to the next line.
 - A dialog comes up from the bottom at full width. Its heading stays in sight at the
@@ -1237,7 +1248,7 @@ a system draws from the manifest alone is light also in dark mode.
 
 One read asks `status`, `host.status`, `worker.list`, `research.list`, pages of `work.list`
 (200 Works each), every page of `todo.list` for each Project with a list and `work.show` of
-at most 20 running Works, and, but for the dialogs below, nothing else of the [client contract](../api/README.md). It
+at most 20 running Works and of the Works that these repair, and, but for the dialogs below, nothing else of the [client contract](../api/README.md). It
 never asks `account.list`, which shows emails. The pages of `work.list` go back until one ends
 before the period of `status`, at most 30 of them. The pages after the first have a third of
 the read, and less after a slow `status`; where one fails or is not in by then, the view has

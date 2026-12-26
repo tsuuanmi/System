@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { questionEntries } from '@system/api/questions'
 import { call, socketPath } from '@system/api/socket'
@@ -304,6 +304,9 @@ test('a title that another Question of the Project has, active or resting, is re
     }
   }
   assert.deepEqual(got, wanted)
+  // Compared character for character.
+  assert.equal((await press(chosen({ title: 'New' }))).status, 200)
+  assert.equal((await press(chosen({ title: 'New' , goal: 'Another.' }))).status, 422)
 })
 
 test('a directory of another Schedule that the page may not open holds up no press, and what it may open there counts', { skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory') }, async (t) => {
@@ -504,6 +507,20 @@ test('a Question rests and wakes, and the last one of a Schedule does not rest',
   const before = tree(home)
   assert.deepEqual((await move('wake', 'c.yml')).body, { refused: SAME_TITLE })
   assert.deepEqual(tree(home), before)
+  // A wake and a new Question of one title, sent at once in either order, make one active Question.
+  // The one looks for its title while the other moves or writes its file, where it begins some turns later.
+  for (let n = 0; n < 20; n++) put(`other-${n}.yml`)
+  for (const later of ['ask', 'wake'] as const) for (const turns of [0, 8, 16, 24, 32, 40, 60, 80]) {
+    const title = `${later} ${turns}`
+    put('retired/one.yml', admitted(title))
+    const sends = { wake: () => questions.move('weekly', 'one.yml', 'wake'), ask: () => questions.ask(chosen({ title }), []) }
+    const first = sends[later === 'ask' ? 'wake' : 'ask']()
+    for (let n = 0; n < turns; n++) await setImmediate()
+    const ends = await Promise.allSettled([first, sends[later]()])
+    const active = files().filter((file) => file.endsWith('.yml') && readFileSync(join(dir(), file), 'utf8').startsWith(`title: ${title}\n`))
+    assert.deepEqual([title, ends.filter(({ status }) => status === 'fulfilled').length, active.length], [title, 1, 1])
+    for (const file of active) rmSync(join(dir(), file))
+  }
   // A link stays where it is: a relative one would point elsewhere from retired/.
   symlinkSync('a.yml', join(dir(), 'link.yml'))
   assert.match((await move('rest', 'link.yml')).body.refused, /is a link/)
