@@ -1006,6 +1006,9 @@ describe('the command', () => {
       development(here, id, 'claude-code/1', { status: 'running', ...(publication ? { publication } : {}) })
       await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
     }
+    // One that runs for another pull request does not hold this one.
+    own(head, 'running', CLEAN, 'opened', `${URL}9`)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
     // One that ended without an address is not taken for the one that opened it.
     own(head, 'failed', line(1, 0, 'none'))
     delete here.works.get(id)!.publication!.url

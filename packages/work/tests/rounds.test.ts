@@ -512,7 +512,7 @@ test('each branch of a Work waits out a fault of its repository, and nothing of 
   assert.equal(await resolve(repo, `refs/heads/system/${id}-repair-2`), view.candidate!.commit)
 })
 
-test('a result that was pushed is not pushed again when only what follows failed, also when its pull request was merged and its branch deleted, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
+test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged and its branch deleted, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
   let shift = 0
   const now = Date.now
@@ -534,8 +534,8 @@ test('a result that was pushed is not pushed again when only what follows failed
   const before = requests(reset, 'repair-1')[0]!.base!.commit
   await git(github().remote, ['update-ref', `refs/heads/system/${reset}`, before])
   setGithub(s => { delete s.mode })
-  // Past the time of every further try: one that is made is made at once.
-  shift = 10 * 60_000
+  // Past the time of the second try and not of a third: the first one that meets what happened has to settle each Work.
+  shift = 61_000
   wakeLane()
   const views = await Promise.all(ids.map(finished))
   assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'failed', 'failed'], JSON.stringify(views.map(({ reason }) => reason)))
@@ -544,6 +544,8 @@ test('a result that was pushed is not pushed again when only what follows failed
   assert.equal(await remoteHead(views[1]!), before, 'who took the commit off the branch meant to')
   assert.match(views[2]!.reason!, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/)
 
+  // Past the time of every further try: one that is made is made at once.
+  shift = 10 * 60_000
   const large = await finished(await send({ reviews: [verdictOf(1)], repairs: [async request => ({ status: 'succeeded', change: await change(request.base!, 'large.txt', 'x'.repeat(33 * 1024 * 1024)), report })] }))
   assert.deepEqual([large.status, failedTries(large.id, 'repair-1')], ['failed', 1])
   assert.match(large.reason!, /larger than the 32 MiB/)
@@ -561,10 +563,13 @@ test('a result that was pushed is not pushed again when only what follows failed
   const outside = await finished(withMore)
   assert.deepEqual([outside.status, failedTries(withMore, 'repair-1')], ['failed', 2])
   assert.ok(outside.reason!.includes(`the pull request branch moved to ${more}`), outside.reason)
+})
 
-  // The answer to the opening of each was lost. The branch goes before the next try: of a pull request that was merged, and of
-  // one that is open.
-  shift = 0
+test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, and one whose pull request is open without its branch fails', { timeout: 300_000 }, async t => {
+  const { send } = await rounds(t)
+  let shift = 0
+  const now = Date.now
+  t.mock.method(Date, 'now', () => now() + shift)
   const first = async (request: WorkerRequest): Promise<WorkerResult> => { setGithub(s => { s.mode = 'lost-create' }); return { status: 'succeeded', change: await change(request.base!, 'first.txt'), report } }
   const [taken, open] = [await send({ first }), await send({ first })]
   await soon(() => [taken, open].every(id => failedTries(id, 'implement') === 1), 90)
@@ -574,7 +579,7 @@ test('a result that was pushed is not pushed again when only what follows failed
   shift = 10 * 60_000
   wakeLane()
   const [one, other] = [await finished(taken), await finished(open)]
-  assert.deepEqual([one.status, requests(taken, 'review').length], ['succeeded', 1], one.reason)
+  assert.deepEqual([one.status, failedTries(taken, 'implement'), requests(taken, 'review').length], ['succeeded', 1, 1], one.reason)
   assert.match(one.reason!, /was merged when its review was published$/)
   assert.equal(other.status, 'failed')
   assert.match(other.reason!, /in 3 tries: .*couldn't find remote ref/)

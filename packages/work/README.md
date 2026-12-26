@@ -760,7 +760,9 @@ lists the steps of a repair once a review asked for it. As for any step, the sub
    comment then names it, by the ID of its Attempt. Its text is the `output` of that Attempt in `work show`.
 3. The Host reads the end of that text (`evidenceOf` in `@system/api/evidence`, which the [`gate`](../gate/README.md) uses too): its last line
    and the short part above it. When the two name different numbers of important findings, the higher one counts.
-   A review with no important finding in either ends the Work as `succeeded`, with minor findings too.
+   From the short part a finding counts only in its exact form, `- important: ` at the start of a line somewhere below a line that is `Short findings:` and nothing else:
+   one written `* important:`, or with only a bold heading above it, is not counted, and a review that names no other beside `important=0` is taken for clean.
+   A review with no important finding counted in either ends the Work as `succeeded`, with minor findings too.
 4. With an important finding the writer repairs it. The step [waits for the writer's Account](#repairs-and-publication-safety),
    for which [a place is kept](#repairs-and-publication-safety), and goes on in its session, given the
    line `say` and the text of the review. A Worker without that session is given the [record](#repairs-and-publication-safety) as well, which the Host makes when the step starts. A Worker changes nothing
@@ -1212,8 +1214,9 @@ Time does not end the pause. It ends when the blocked Account
 - **is out of the settings**.
 
 A Host that restarts reads the block back from the records, also one that another login had ended, unless the Account has worked since:
-an Attempt has succeeded that began after every block of the Account said before that Attempt ended. A late block of the old login, which
-changed nothing when it came, is in the records too. So when it came while the Attempt that worked was running, the pause is back after a restart.
+an Attempt has succeeded that began after every block of the Account said before that Attempt ended, and no block was said after it, but by an
+Attempt that began before the last block which that success ended was said. A late block of the old login, which
+changed nothing when it came, is in the records too. So when it came while the Attempt that worked was running, the pause is back after a restart, unless a later Attempt has worked too.
 An earlier release passes over the field and reads a sign-out.
 
 ### Quota readings
