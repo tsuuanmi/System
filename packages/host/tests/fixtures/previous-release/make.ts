@@ -11,10 +11,10 @@
  * of the machine that takes Checks. The `claude` stand-in is called through a few lines that give a review inside a
  * Work its findings and the repair of them its files, and ends with an error when no repair ran. It starts the Host
  * again for each set of Accounts and settings a kind of record needs: among them Works that go on through their review,
- * clean or repaired; a Work another machine submits; a Check that passes there and one that comes back; and an Attempt
- * that reaches its time limit. It kills the Host once under a running synthesis and once under a change that has
- * written a file, and at the end stops it with SIGTERM while one Work runs. `host backup` of the same commit makes the
- * copy.
+ * clean or repaired; a Work another machine submits; a Check that passes there and one that comes back; an Attempt
+ * that reaches its time limit; and an Account that its provider blocks. It kills the Host once under a running
+ * synthesis and once under a change that has written a file, and at the end stops it with SIGTERM while one Work runs.
+ * `host backup` of the same commit makes the copy.
  * Everything goes to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release
  * itself answers when it starts again after the copy, with no Worker for the step that was stopped, and the pull
  * requests its `gh` then held. Times, durations, commits and the directory differ from one run to the next, and with
@@ -225,6 +225,11 @@ try {
   await finish('failed', question('research', 'Ask two Accounts what the answer is.', { quotaTokens: ['stand-in', 'stand-in-out-of-quota'] }))
   await stop()
 
+  // The provider blocks an Account, which pauses its provider: no other serve has this one, so none of them is paused.
+  await serve([account(5, 'WORKS', ['develop.implement'])])
+  await finish('failed', change('Write the answer with a blocked Account.', '42', { mode: 'apierror', message: 'Your account has been disabled.', apiStatus: 403 }))
+  await stop()
+
   // The Host is killed under a synthesis; the next one records the loss and gives the step to another Account.
   await serve([works, hangs])
   const lost = submit(choice('Choose the colour of the gate.', { hangTokens: ['stand-in-that-hangs'], pids: join(dir, 'hangs-first') })).work
@@ -265,7 +270,8 @@ try {
   const expected = { release: commit, ...views, key, pullRequests: githubState().prs, artifacts: Object.fromEntries(ids.map(read)) }
   writeFileSync(join(copy, 'expected.json'), `${JSON.stringify(expected, null, 1)}\n`)
   const made = ['state.sqlite', 'attachments', 'expected.json']
-  const personal = [homedir(), userInfo().username, hostname()]
+  // A user or a machine called `system` is named as the product is, which every store holds.
+  const personal = [homedir(), userInfo().username, hostname()].filter((word) => word.toLowerCase() !== 'system')
   for (const entry of made.flatMap((name) => [name, ...(name === 'attachments' ? readdirSync(join(copy, name), { recursive: true, withFileTypes: true }).filter((file) => file.isFile()).map((file) => join(file.parentPath, file.name).slice(copy.length + 1)) : [])])) {
     if (entry === 'attachments') continue
     const text = readFileSync(join(copy, entry), 'latin1')
