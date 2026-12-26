@@ -1430,7 +1430,7 @@ or in place of it. The steps there hold here, with these differences:
 3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
    without letting the old key in.
 
-Not tried: such a key over SSH, and the three registrations.
+[What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
 
 ## Open the dashboard
 

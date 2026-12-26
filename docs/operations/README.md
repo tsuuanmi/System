@@ -16,15 +16,17 @@ when they are supported and tested.
 - [Add another machine](add-a-machine.md): give the Host's machine a tested SSH
   connection to another Linux machine or Mac, and take it back.
 - [Sign in an Account](sign-in-an-account.md): add an Account or sign one in again,
-  step by step, for every kind of login.
+  step by step, for every kind of login, and renew your own Claude Code login.
 - [Reopen Remote Control](reopen-remote-control.md): move every project's
-  `claude remote-control` server to the installed Claude Code with one command.
+  `claude remote-control` server to the installed Claude Code with one command, or open a
+  new project directory with a server of its own.
 - [Use System through a client](work-and-clients.md): submit or reopen Work,
   follow evidence and hand off safely.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
   first and writes as the work moves, and how to begin in a project.
 - [Reach a Host from other devices](other-devices.md): Tailscale on an own or a shared
-  machine, the keys, taking a device away and a check that nothing is open to others.
+  machine, the keys, asking a machine that holds private data, taking a device away and a
+  check that nothing is open to others.
 - [Run an analysis again as a Check](check-an-analysis.md): a project's Work passes only
   when the Host's own run of its analysis gives the recorded outputs.
 - [Try a new environment](execution-and-portability.md#try-a-new-environment): prove it with
