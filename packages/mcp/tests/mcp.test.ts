@@ -51,7 +51,7 @@ test('initialize tells the client when to use System, which Workflow takes which
   for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
 })
 
-test('an answer of a newer Host reaches the client with the fields this server does not know, and one that lacks a field or has a wrong type is an error', async (t) => {
+test('an answer of a newer Host reaches the client with the fields and the texts of fixed values this server does not know, and one that lacks a field or has a wrong type is an error', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
   const attempt = { id: 'a', status: 'succeeded', later: { a: 1 } }
   const newer = {
@@ -60,26 +60,40 @@ test('an answer of a newer Host reaches the client with the fields this server d
     admittedAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', later: 'new',
   }
   const { task: _task, ...lacking } = newer
-  const answers: Record<string, unknown> = { newer, lacking, wrong: { ...newer, steps: [{ ...newer.steps[0], attempts: [{ ...attempt, status: 5 }] }] } }
-  const served = await serve(socketPath(home), async (_name, params) => answers[(params as { work: string }).work])
+  const nested = (fields: object) => ({ ...newer, steps: [{ ...newer.steps[0], attempts: [{ ...attempt, ...fields }] }] })
+  const { status: _status, ...unsaid } = attempt
+  const answers: Record<string, unknown> = {
+    newer, lacking, wrong: nested({ status: 5 }), unsaid: { ...newer, steps: [{ ...newer.steps[0], attempts: [unsaid] }] },
+    value: { ...nested({ report: { status: 'done', reason: '', criteria: [{ id: 'one', status: 'later', evidence: 'e' }] } }), acceptance: 'later' },
+  }
+  const workers = { workers: [{ ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'later' }] }
+  const served = await serve(socketPath(home), async (name, params) => name === 'worker.list' ? workers : name === 'todo.list' ? { none: 'later' } : answers[(params as { work: string }).work])
   t.after(async () => { await served.close(); rmSync(home, { recursive: true, force: true }) })
   const c = await connect(t, home)
   const result = await c.call('work_publish', { work: 'newer' })
   assert.equal(result.isError, undefined, JSON.stringify(result.content))
   assert.deepEqual(result.structuredContent, newer)
   assert.deepEqual(JSON.parse(result.content[0].text), newer)
-  for (const [work, field] of [['lacking', 'task'], ['wrong', 'steps.0.attempts.0.status']]) {
-    const reply = await c.rpc('tools/call', { name: 'work_publish', arguments: { work } })
+  for (const [tool, args, answer] of [['worker_list', {}, workers], ['work_show', { work: 'value' }, answers.value]] as const) {
+    const later = await c.rpc('tools/call', { name: tool, arguments: args })
+    assert.deepEqual(later.result?.structuredContent, answer, `${tool}: ${JSON.stringify(later)}`)
+  }
+  for (const [tool, work, field] of [['work_publish', 'lacking', 'task'], ['work_publish', 'wrong', 'steps.0.attempts.0.status'], ['work_publish', 'unsaid', 'steps.0.attempts.0.status'], ['todo_list', 'a text where only `true` fits', 'none']]) {
+    const reply = await c.rpc('tools/call', { name: tool, arguments: { work } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, work)
     assert.ok((reply.error?.message ?? reply.result.content[0].text).includes(`${field}: `), JSON.stringify(reply))
   }
-  // The client checks an answer against the schema it was given, so no object in it may be closed.
+  // The client checks an answer against the schema it was given, so no object in it may be closed and no text held to fixed values.
   for (const { name, outputSchema } of (await c.rpc('tools/list')).result.tools) {
     assert.doesNotMatch(JSON.stringify(outputSchema), /"additionalProperties":false/, name)
+    assert.doesNotMatch(JSON.stringify(outputSchema), /"enum":\[|"const":"/, name)
+    if (name === 'todo_list') assert.match(JSON.stringify(outputSchema), /"const":true/, 'a field that is only ever true is not opened')
     // Inside a choice between objects the server would refuse a further field as a choice that does not fit.
     assert.doesNotMatch(JSON.stringify(outputSchema), /"(?:anyOf|oneOf)":\[[^\]]*"type":"object"/, name)
     assert.ok(outputSchema.required?.length > 0 || name.startsWith('todo_'), `${name} still says which fields an answer has`)
   }
+  // The issue of a union does not say that only a value is unknown: fixed texts are one `z.enum` or one `z.literal`.
+  for (const name of operationNames) assert.doesNotMatch(JSON.stringify(operations[name].result['~standard'].jsonSchema.output({ target: 'draft-2020-12' })), /"(?:anyOf|oneOf)":\[[^\]]*"const":/, name)
 })
 
 test('with no Host running, a call says not connected, to ask again before the operator is told and not to submit a new Work', async (t) => {

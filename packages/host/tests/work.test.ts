@@ -1793,6 +1793,19 @@ ${schedule('repo')}${schedule(secret)}`
   const { settings } = await settled(({ reason }) => reason === undefined)
   assert.equal(settings!.reason, undefined)
   assert.ok(settings!.pendingRestart.includes('work'))
+
+  // The contract of the answer takes only texts as the ids of rows.
+  writeFileSync(path, `${right}- insert:
+  - plain text
+  - { name: '@system/website/kimi', config: { notASetting: true } }
+  - { id: 5, name: '@system/website/kimi', disabled: true }
+  - { id: named, name: '@system/website/kimi', disabled: true }
+`)
+  const odd = (await settled(({ reason }) => reason !== undefined)).settings!
+  assert.ok(odd.pendingRestart.includes('named'), String(odd.pendingRestart))
+  const first = right.split('\n').length + 1
+  for (const [row, fault] of [['a row without an id', 'no mapping'], ['a row without an id', 'give it one'], ['5: id', 'must be a string']].entries()) assert.ok(odd.reason!.split('; ').some((one) => one.includes(`${fault[0]} (line ${first + row})`) && one.includes(fault[1]!)), `${fault}: ${odd.reason}`)
+  assert.match(odd.reason!, /; a row without an id settings refused: [^;]*notASetting/)
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
 })

@@ -58,6 +58,9 @@ function parseFault(contents: string): string {
 /** The keys of a row that the Loader reads: the type makes a version with another list fail the typecheck. */
 const ROW_KEYS: Record<keyof EntryOptions, true> = { id: true, name: true, config: true, group: true, disabled: true, inject: true, intercept: true, isolate: true }
 
+/** What a reason calls a row that has no id. */
+const UNNAMED = 'a row without an id'
+
 type Path = (string | number)[]
 /** The line, as ` (line 3)`, that gives a row what it has under a key; nothing for what the Profile gives. */
 type Where = (id: string, key: string, rest?: Path) => string
@@ -88,14 +91,18 @@ function faults(profile: string, patches: Patches, contents: string): { found: s
   const base = parseEntryYaml(readFileSync(profile, 'utf8')) as EntryOptions[]
   const own = structuredClone(patches)
   const paths = new Map<string, Path>()
-  const unnamed = new Set<string>()
-  /** Keep where each row of a patch is written. One without an id gets one here, by which it is found again. */
+  const unnamed = new Map<string, Path>()
+  const found: string[] = []
+  /** Keep where each row of a patch is written. One without an id gets one here, by which it is found again. A plain value among the rows of an `insert` is told here, because a start fails on it whatever the later patches leave. */
   const note = (rows: unknown, path: Path) => {
     if (!Array.isArray(rows)) return
     for (const [index, row] of (rows as (FileRow | null)[]).entries()) {
-      if (typeof row !== 'object' || row === null) continue
       const at = [...path, index]
-      if (!row.id) unnamed.add(row.id = `\0${at.join('.')}`)
+      if (typeof row !== 'object' || row === null) {
+        if (path[1] === 'insert') found.push(`${UNNAMED}${line(at)} is no mapping but a plain value, and a start fails on it`)
+        continue
+      }
+      if (!row.id) unnamed.set(row.id = `\0${at.join('.')}`, at)
       paths.set(`${path[0]} ${row.id}`, at)
       if (row.group) note(row.config, [...at, 'config'])
     }
@@ -125,11 +132,12 @@ function faults(profile: string, patches: Patches, contents: string): { found: s
     return row ? line([...row, key, ...rest]) : ''
   }
 
-  const found: string[] = []
   for (const [id, row] of rows) {
+    const nameless = unnamed.get(id)
+    if (nameless) found.push(`${UNNAMED}${line(nameless)}: give it one, by which pendingRestart and a patch can name it`)
     const tell = ([key, ...rest]: Path, what: string) => {
       const at = where(id, String(key), rest)
-      if (at) found.push(`${unnamed.has(id) ? 'a row without an id' : id}: ${[key, ...rest].join('.')}${at} ${what}`)
+      if (at) found.push(`${nameless ? UNNAMED : id}: ${[key, ...rest].join('.')}${at} ${what}`)
     }
     for (const key of Object.keys(row)) if (!Object.hasOwn(ROW_KEYS, key)) tell([key], 'is no key of a row and has no effect: a setting of the plugin stands under config')
     // The Loader's own rule for the options it refuses.
@@ -306,7 +314,9 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
         const compared = (row: Row | undefined) => row && appliesLive(before) ? { ...row, config: undefined } : row
         if (!isDeepStrictEqual(compared(before), compared(after))) pendingRestart.push(id)
       }
-      state = { ...state, pendingRestart }
+      // The file can give a row no id or a number for one; `reason` tells of such a row, and the contract takes only texts.
+      const named = pendingRestart.filter((id) => typeof id === 'string')
+      state = { ...state, pendingRestart: named }
       for (const [id, row] of desired) {
         if (!appliesLive(row) && !isWorkRow(row)) continue
         const pending = pendingRestart.includes(id)
@@ -317,11 +327,11 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
           // The restart would fail on it.
           else await check(row)
         } catch (error) {
-          refused.push(`${id} settings refused: ${message(error)}`)
+          refused.push(`${id ?? UNNAMED} settings refused: ${message(error)}`)
         }
       }
       refused.push(...await homeless(desired, where))
-      state = { pendingRestart, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
+      state = { pendingRestart: named, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
     } catch (error) {
       // Nothing of the file was applied, so it is read again even when it comes back as it was.
       inspected = false

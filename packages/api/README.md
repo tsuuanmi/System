@@ -69,8 +69,8 @@ such as `2026-02-30`, is `invalid_params`.
 
 An answer is the operation's result, the same through both routes: MCP gives it as
 `structuredContent` and as JSON text, the command line prints that text on stdout.
-A Host newer than the client may give fields that the client does not know; both routes
-pass them on.
+A Host newer than the client may give fields that the client does not know, and an unknown
+text in a field of fixed texts; both routes pass them on.
 
 ### Errors
 

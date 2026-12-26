@@ -117,6 +117,7 @@ test('a reason is true of the row that the patches leave, and names the line tha
   t.mock.timers.enable({ apis: ['setInterval'] })
   const kind = 'is refused: disabled must be a boolean, and a start leaves out a row that has it'
   const key = 'is no key of a row and has no effect: a setting of the plugin stands under config'
+  const unnamed = 'give it one, by which pendingRestart and a patch can name it'
   for (const [text, ...reasons] of [
     [`- insert:
   - { id: empty, name: cordis:group, group: true }
@@ -129,7 +130,11 @@ test('a reason is true of the row that the patches leave, and names the line tha
   config:
   - { id: within, name: '@system/website/kimi', disabled: no }
   - { name: '@system/website/kimi', model: sonnet }
-`, 'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts', `within: disabled (line 4) ${kind}`, `a row without an id: model (line 5) ${key}`],
+`, 'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts', `within: disabled (line 4) ${kind}`, `a row without an id: model (line 5) ${key}`, `a row without an id (line 5): ${unnamed}`],
+    // A start fails on a text among inserted rows, also in a patch it skips. A list in the config of a plugin holds no rows.
+    [`- { id: nowhere, insert: [text] }
+- { id: research, config: [text] }
+`, 'patch insert: entry "nowhere" not found', 'a row without an id (line 1) is no mapping but a plain value, and a start fails on it'],
     // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
     [`- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi', disabled: no }] }]
 - { id: added, group: false }

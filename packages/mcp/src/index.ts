@@ -89,21 +89,27 @@ function advertised(params: z.ZodObject) {
 }
 
 /**
- * The schema of a tool's answers, open to fields it does not name, at every depth. A session keeps this server while the
- * Host is updated, and a newer Host, which has checked the answer against its own contract, may add fields. The rest of
- * the schema holds: a missing field or a wrong type is refused.
+ * The schema of a tool's answers, open at every depth to fields it does not name and, in a field of fixed texts, to a
+ * text it does not know. A session keeps this server while the Host is updated, and a newer Host, which has checked the
+ * answer against its own contract, may add both. The rest of the schema holds: a missing field or a wrong type is refused.
  */
 function answered(result: z.ZodObject) {
   const standard = result['~standard']
-  const open = ({ jsonSchema }: { jsonSchema: { additionalProperties?: unknown } }) => {
+  const open = ({ jsonSchema }: { jsonSchema: { additionalProperties?: unknown; type?: unknown; enum?: unknown; const?: unknown } }) => {
     if (jsonSchema.additionalProperties === false) delete jsonSchema.additionalProperties
+    if (jsonSchema.type !== 'string') return
+    delete jsonSchema.enum
+    delete jsonSchema.const
   }
+  /** Whether a newer Host may have added what the issue is about. `true` as the only value of a field stays the only one. */
+  const added = (issue: z.core.$ZodIssue) =>
+    issue.code === 'unrecognized_keys' || (issue.code === 'invalid_value' && typeof issue.input === 'string' && issue.values.some((known) => typeof known === 'string'))
   return {
     '~standard': {
       ...standard,
       validate: (value: unknown) => {
-        // The server sends the answer itself, not this value, so the further fields stay in it.
-        const issues = result.safeParse(value).error?.issues.filter(({ code }) => code !== 'unrecognized_keys') ?? []
+        // The server sends the answer itself, not this value, so what was added stays in it.
+        const issues = result.safeParse(value, { reportInput: true }).error?.issues.filter((issue) => !added(issue)) ?? []
         return issues.length > 0 ? { issues } : { value }
       },
       jsonSchema: { ...standard.jsonSchema, output: (options: Parameters<typeof standard.jsonSchema.output>[0]) => standard.jsonSchema.output({ ...options, libraryOptions: { override: open } }) },
