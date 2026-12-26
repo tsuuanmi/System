@@ -75,4 +75,8 @@ test('a file of learning that cannot be used is left out whole and named with wh
     { project: 'library', file: 'learning', why: 'the directory learning is a link to another place, or no directory' },
     { project: 'shop', file: 'retries.yml', why: 'is a link or no file' },
   ])
+  // Of very many files of a Project the first 200 are read, and that there are more is said.
+  for (let n = 0; n < 200; n++) put(topic({ topic: `a${String(n).padStart(3, '0')}` }), `a${String(n).padStart(3, '0')}.yml`)
+  const { topics, refused } = readLearning(home)
+  assert.deepEqual([topics.length, topics.at(-1)!.topic, refused.at(-1)], [200, 'a199', { project: 'shop', file: 'learning', why: 'it holds over 200 files, and 2 of them are not read' }])
 })

@@ -16,7 +16,7 @@ import { isScalar, parse, stringify, visit } from 'yaml'
 import { codeOf, MOST_FILE, parsed, read, refused, Refused, shown, type Schedules } from './schedules.ts'
 
 /** The most files of one directory the page is given; the rest are counted. */
-const MOST_LISTED = 200
+export const MOST_LISTED = 200
 /** The most characters of a field of a new Question. */
 const MOST_FIELD = 20_000
 const MOST_TITLE = 300
@@ -30,9 +30,10 @@ export type Listed = { file: string } & ({ title: string } | { why: string })
 interface Made { directories: string[]; file?: { path: string; ino: number } }
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
- * time where that can be told; how many more there are; the files that are none; and how long a round takes, in milliseconds.
+ * time where that can be told, or why the Host stops at it; how many more there are; the files that are none; and how long
+ * a round takes, in milliseconds.
  */
-export type Turn = { name: string } & ({ failed: string } | { nextAt?: string; questions: (({ title: string } | { file: string; why: string }) & { at?: string })[]; more?: number; refused: Listed[]; resting: number; every?: number })
+export type Turn = { name: string } & ({ failed: string } | { nextAt?: string; questions: (({ title: string; why?: string } | { file: string; why: string }) & { at?: string })[]; more?: number; refused: Listed[]; resting: number; every?: number })
 export interface Listing { questions: Listed[]; resting: Listed[]; more?: number; restingMore?: number }
 
 export const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -154,10 +155,11 @@ function brief(given: Record<string, unknown>): Record<string, unknown> {
   return task
 }
 
-/** Whether the Host would admit a Question for the Workflow of the entry of its Schedule. */
-function admits(entry: Record<string, unknown>, task: Record<string, unknown>): boolean {
+/** Why the Host would not admit a Question for the Workflow of the entry of its Schedule; nothing where it would. */
+function refusal(entry: Record<string, unknown>, task: Record<string, unknown>): string | undefined {
   const declared = workflows[entry.workflow as string]?.task
-  return declared !== undefined && taskErrors(entry.round === undefined ? task : { ...task, round: String(entry.round) }, declared).length === 0
+  if (declared === undefined) return 'the Schedule names no Workflow'
+  return taskErrors(entry.round === undefined ? task : { ...task, round: String(entry.round) }, declared).join('; ') || undefined
 }
 
 /** Take away what a refused press made: its file, if the name still holds that one, and each directory that is empty. */
@@ -292,15 +294,20 @@ export function createQuestions(schedules: Schedules) {
     }
   }
 
-  /** The times each cadence was last asked for. They hold until the first of them has passed. */
-  const elapses = new Map<unknown, { count: number; until: number; times: string[] }>()
+  /** The times asked for, by their count and cadence. They hold until the first of them has passed. */
+  const elapses = new Map<string, { until: number; times: Promise<string[]> }>()
   /** The next `count` times of `at`; none where the calendar does not tell, which is asked again after a minute. */
-  async function timesOf(at: unknown, count: number): Promise<string[]> {
-    const known = elapses.get(at)
-    if (known?.count === count && schedules.now() < known.until) return known.times
-    const times = await schedules.times(at, count).catch((): string[] => [])
-    elapses.set(at, { count, until: times.length ? Date.parse(times[0]!) : schedules.now() + 60_000, times })
-    return times
+  function timesOf(at: unknown, count: number): Promise<string[]> {
+    for (const [key, { until }] of elapses) if (schedules.now() >= until) elapses.delete(key)
+    const key = JSON.stringify([count, at])
+    const known = elapses.get(key)
+    if (known) return known.times
+    const asked = { until: Infinity, times: schedules.times(at, count).catch((): string[] => []).then((times) => {
+      asked.until = times.length ? Date.parse(times[0]!) : schedules.now() + 60_000
+      return times
+    }) }
+    elapses.set(key, asked)
+    return asked.times
   }
 
   async function turn(entry: Record<string, unknown>): Promise<Turn> {
@@ -311,23 +318,28 @@ export function createQuestions(schedules: Schedules) {
       const last = typeof state.lastQuestion === 'string' ? state.lastQuestion : ''
       const files = ymls(directory)
       const order = [...files.filter((file) => file > last), ...files.filter((file) => file <= last)]
-      const asked: ({ title: string } | { file: string; why: string })[] = []
+      const asked: ({ title: string; why?: string } | { file: string; why: string })[] = []
       const none: Listed[] = []
+      // The place of the first that the Host refuses at admission: it asks that one again each time, and none after it.
+      let stop = Infinity
       for (const file of order.slice(0, MOST_LISTED)) {
         const one = await question(within, join(directory!, file), entry.round !== undefined)
-        if ('title' in one) asked.push({ title: shown(one.title)! })
-        else (one.unread ? asked : none).push({ file, why: one.why })
+        if ('title' in one) {
+          const why = stop === Infinity ? refusal(entry, one.task) : undefined
+          if (why !== undefined) stop = asked.length
+          asked.push({ title: shown(one.title)!, ...(why === undefined ? {} : { why: shown(`the Host refuses it, and asks none after it: ${why}`)! }) })
+        } else (one.unread ? asked : none).push({ file, why: one.why })
       }
       const more = Math.max(0, order.length - MOST_LISTED)
       // With more files than are read, how many of them have a turn is not known.
       const times = asked.length && !more ? await timesOf(entry.at, asked.length + 1) : []
-      const round = times.length > asked.length ? Date.parse(times[asked.length]!) - Date.parse(times[0]!) : undefined
+      const round = stop === Infinity && times.length > asked.length ? Date.parse(times[asked.length]!) - Date.parse(times[0]!) : undefined
       const nextAt = state.at === entry.at && typeof state.nextAt === 'string' && !Number.isNaN(Date.parse(state.nextAt)) ? state.nextAt : undefined
       const ahead = nextAt !== undefined && Date.parse(nextAt) > schedules.now()
       // The times after the stored one follow it only where the calendar gives that one too.
       const follow = ahead && times[0] !== undefined && Date.parse(times[0]) === Date.parse(nextAt)
       const questions = asked.map((one, n) => {
-        const at = n === 0 ? (ahead ? nextAt : undefined) : follow ? times[n] : undefined
+        const at = n >= stop ? undefined : n === 0 ? (ahead ? nextAt : undefined) : follow ? times[n] : undefined
         return at === undefined ? one : { ...one, at }
       })
       return { name, ...(nextAt === undefined ? {} : { nextAt }), questions, ...(more ? { more } : {}), refused: none, resting: ymls(directory && readable(directory, 'retired')).length, ...(round === undefined ? {} : { every: round }) }
@@ -381,7 +393,7 @@ export function createQuestions(schedules: Schedules) {
         // A link to the file that is to rest leads nowhere after.
         if (lstatSync(path).isSymbolicLink() && (await realpath(path).catch(() => undefined)) === (await realpath(source))) continue
         const one = await question(within, path, entry.round !== undefined)
-        if ('title' in one && admits(entry, one.task)) {
+        if ('title' in one && refusal(entry, one.task) === undefined) {
           another = true
           break
         }

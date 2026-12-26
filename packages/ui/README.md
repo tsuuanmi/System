@@ -203,9 +203,11 @@ come next: from the first file after the one asked last, and round. Each has:
 - when it comes next, after the first with "about", since a Question that fails is asked again and moves the others.
 
 A time that cannot be told is left out: that of an older answer that was not read, and every next time while the stored one of
-the Schedule has passed, is of another cadence or is not one that the calendar of this machine gives. Files that the Host does
-not ask are named below. At most 200 files of a Schedule are read; with more, only the first next time is known. Paused and
-deleted Schedules are counted, each kind in a fold, where they can be taken up again or put back.
+the Schedule has passed or is of another cadence. Where the calendar of this machine does not give the stored one, only the
+first Question has a next time. At a Question whose Task the Host refuses, the Schedule stops, since the Host asks that one
+again each time: the page says so with why, and neither it nor any after it has a next time. Files that the Host does not ask
+are named below. At most 200 files of a Schedule are read; the rest are counted, and then too only the first next time is
+known. Paused and deleted Schedules are counted, each kind in a fold, where they can be taken up again or put back.
 
 Without `schedules` the page reads no file, so a Schedule has neither cadence nor Questions, and its Project is that of its
 last Work: "No project known" where that was not among those that [the read goes back to](#what-it-reads).
@@ -792,7 +794,8 @@ writes it, whole and by a rename; the page writes none.
 | `note` | Markdown: headings, lists, quotations, bold, tables and footnotes, `[^1]` with a line `[^1]: <text or link>` |
 
 A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole and named on Research, with why and
-no word of it. A field that is not listed here is passed over. A directory `learning` that is a link is not followed. A Topic
+no word of it. A field that is not listed here is passed over. A directory `learning` that is a link is not
+followed, and of one with over 200 files the first 200 by name are read and the rest counted. A Topic
 without insights shows nothing.
 
 ## Tell what each release brought

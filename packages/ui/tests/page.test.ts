@@ -583,14 +583,14 @@ test('Questions has one fold for each Schedule in use, by its own name, whose Qu
   const result = (title: string, day: string, project = 'shop') => ({ ...view.results[0]!, title, project, at: `2026-01-${day}T09:00:00.000Z` })
   view.results = [result('Alpha', '13'), result('Alpha', '11'), result('<i>Gamma', '14', 'library')]
   Object.assign(view.settings, { turns: [
-    { name: 'often', nextAt: '2026-01-15T11:00:00.000Z', questions: [{ title: '<i>Gamma', at: '2026-01-15T11:00:00.000Z' }, { title: 'Alpha', at: '2026-01-15T13:00:00.000Z' }, { file: 'big.yml', why: 'is over 1 MiB' }, { title: 'Beta', at: '2026-01-16T13:00:00.000Z' }], refused: [{ file: 'c<i>.yml', why: 'is not a YAML map' }], resting: 2, every: 34 * HOUR },
+    { name: 'often', nextAt: '2026-01-15T11:00:00.000Z', questions: [{ title: '<i>Gamma', at: '2026-01-15T11:00:00.000Z' }, { title: 'Alpha', at: '2026-01-15T13:00:00.000Z' }, { file: 'big.yml', why: 'is over 1 MiB' }, { title: 'Beta', at: '2026-01-16T13:00:00.000Z' }, { title: 'Delta', why: 'the Host <i>refuses it' }], refused: [{ file: 'c<i>.yml', why: 'is not a YAML map' }], resting: 2, every: 34 * HOUR },
     { name: 'morning', questions: [{ title: 'Only', at: '2026-01-16T08:00:00.000Z' }], refused: [], resting: 0, every: 24 * HOUR },
     { name: 'odd', failed: 'no <i>directory' },
   ] })
   const both = await page(view)
   const often = () => planned(both('#research'), 'schedule often')!
-  assert.equal(text(often().line), 'often Every 15 minutes. Next at 11:00 shop · 4 questions, 2 resting · each about every 34 h Asking now · late')
-  assert.equal(text(often().rows), 'Open the Schedule <i>Gamma next 11:00 Alpha asked 2 days ago · next about 13:00 big.yml is over 1 MiB Beta asked 3 h ago · next about Fri 13:00 c<i>.yml is not asked: is not a YAML map')
+  assert.equal(text(often().line), 'often Every 15 minutes. Next at 11:00 shop · 5 questions, 2 resting · each about every 34 h Asking now · late')
+  assert.equal(text(often().rows), 'Open the Schedule <i>Gamma next 11:00 Alpha asked 2 days ago · next about 13:00 big.yml is over 1 MiB Beta asked 3 h ago · next about Fri 13:00 Delta the Host <i>refuses it c<i>.yml is not asked: is not a YAML map')
   assert.doesNotMatch(both('#research'), /<i>/)
   assert.match(text(both.press({ sch: 'often' })), /^Beta often\. .*Questions/)
   // One the Host has not read yet gives no times.
@@ -614,6 +614,15 @@ test('Questions has one fold for each Schedule in use, by its own name, whose Qu
   const passed = await page(view)
   assert.match(text(passed('#research')), / Questions often Every 15 minutes\. Was due at 08:55 shop .* five Every 6 hours\. Next at 12:00 shop /)
   assert.match(text(passed.press({ sch: 'often' })), /Every 15 minutes\. Was due at 08:55 /)
+  // The dialog says of the one whose last question failed that it did, and of no other.
+  Object.assign(view.schedules[1]!, { last: 'failed' })
+  const failed = await page(view)
+  failed('#research')
+  assert.match(text(failed.press({ sch: 'often' })), / The last question failed /)
+  assert.doesNotMatch(text(failed.press({ sch: 'five' })), /question failed/)
+  // With no Schedule in use the deleted ones can still be put back.
+  const deleted = { ...scheduled({ entries: [], aside: scheduled().settings.aside.slice(1) }), schedules: [] }
+  assert.match(text((await page(deleted))('#research')), / Questions 1 deleted gone Deleted .* Put back Answers /)
 })
 
 const LEARNED = (n: number, since: string, more: object = {}) => ({ learned: `Lesson ${n}`, why: `Reason ${n}`, do: null as string | null, source: `https://example.com/${n}`, since, ...more })
@@ -636,6 +645,9 @@ test('Research begins with what was learned, the newest first and 5 of them, and
   assert.equal(text(html), 'Use <i> twice Retries <i> · shop · 14 Jan Why: Reason 2 What to do: Set <i> one Source: https://example.com/2 Note Why it <b>matters')
   assert.match(html, /<a href="https:\/\/example\.com\/2">https:\/\/example\.com\/2<\/a>/)
   assert.doesNotMatch(at('#research') + html, /<i>|<b>matters/)
+  // A long title of a Topic is cut, and never the day after it.
+  assert.match(at('#research'), /<span class="d two"><span>Tax<\/span><span> · 12 Jan<\/span><\/span>/)
+  assert.match(SOURCE, /\.it \.two\{display:flex\}\.two>:first-child\{overflow:hidden;text-overflow:ellipsis\}\.two>:last-child\{flex:none;white-space:pre\}/)
   noSkip(`<h1>Research</h1>${html}`, 'insight')
   // Nothing to do is not said, and the filter holds here too, also for the files left out.
   assert.doesNotMatch(text(at.press({ insight: rows()[1]![0]! })), /What to do/)
@@ -661,6 +673,8 @@ test('a note has its tables of at most 3 columns and its footnotes as a list of 
     '<p>After &#60;u&#62;</p>',
     `<hr><ol><li>The &#60;i&#62;manual (${link('https://example.com/a')})</li><li>&#60;script&#62;a()&#60;/script&#62; javascript:alert(2) ${link('https://example.com/b')}</li></ol>`,
   ].join(''))
+  // What stands in a block of code is no footnote, also in one that a list opens.
+  assert.equal(await drawn('```\n[^1]: code\n```\n- ~~~\n  x\n[^1]: too\n  ~~~\n\n[^1]: text'), '<pre>[^1]: code</pre><ul><li><pre>  x\n[^1]: too</pre></li></ul><hr><ol><li>text</li></ol>')
   // A wider table, and a line with a bar and no table under it, stay as they are written.
   assert.equal(await drawn('| a | b | c | d |\n|---|---|---|---|\n| 1 | 2 | 3 | 4 |'), '<p>| a | b | c | d |<br>|---|---|---|---|<br>| 1 | 2 | 3 | 4 |</p>')
   assert.equal(await drawn('a | b\nc | d'), '<p>a | b<br>c | d</p>')

@@ -5,7 +5,7 @@
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { below, isMap, keyTwice, ymls } from './questions.ts'
+import { below, isMap, keyTwice, MOST_LISTED, ymls } from './questions.ts'
 import { codeOf, parsed, read, refused, Refused } from './schedules.ts'
 
 const MOST_INSIGHTS = 3
@@ -33,7 +33,10 @@ function insightOf(value: unknown, nth: string): Insight {
 }
 
 function topicOf(path: string, file: string): Omit<Topic, 'project'> | undefined {
-  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) throw refused('is a link or no file')
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  // Taken away since it was listed.
+  if (!stat) return undefined
+  if (!stat.isFile()) throw refused('is a link or no file')
   const found = read(path, '')
   if (!found) return undefined
   const { document, value } = parsed(found.bytes.toString(), '', false)
@@ -65,10 +68,12 @@ export function readLearning(home: string): Learning {
     for (const { name: project } of projects === undefined ? [] : readdirSync(projects, { withFileTypes: true }).filter((one) => one.isDirectory()).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       tried(project, 'learning', () => {
         const directory = below(join(projects!, project), 'learning', false)
-        for (const file of ymls(directory)) tried(project, file, () => {
+        const files = ymls(directory)
+        for (const file of files.slice(0, MOST_LISTED)) tried(project, file, () => {
           const topic = topicOf(join(directory!, file), file)
           if (topic) found.topics.push({ project, ...topic })
         })
+        if (files.length > MOST_LISTED) throw refused(`it holds over ${MOST_LISTED} files, and ${files.length - MOST_LISTED} of them are not read`)
       })
     }
   })

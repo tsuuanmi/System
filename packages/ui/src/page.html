@@ -86,11 +86,11 @@ dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index
 .it>svg:last-child,.sign svg,.end svg{width:16px;height:16px;color:var(--dim)}
 :is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .board:not(.list) .t{-webkit-line-clamp:3}
-.it .t:not(:last-child){-webkit-line-clamp:1}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .t:not(:last-child){-webkit-line-clamp:1}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.it .two{display:flex}.two>:first-child{overflow:hidden;text-overflow:ellipsis}.two>:last-child{flex:none;white-space:pre}
 /* Research: one column. An answer has its sign at the right. The line of a Schedule has its name, and below it when it asks and what. */
 .top{display:flex;justify-content:space-between;gap:12px}.one{max-width:640px}.one details{margin-top:0}
 .it.an{grid-template-columns:minmax(0,1fr) auto 16px}.an>svg{grid-column:3}.an .sig{grid-row:1}.an .t:not(:last-child){-webkit-line-clamp:2}
-.turns summary>.d{display:block;padding-left:1.1em}summary>.bad{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}summary .d{font-weight:400}summary>.bad{padding-left:1.1em}summary .bad svg{width:16px;height:16px;vertical-align:-3px}
+.turns summary>.d{display:block;padding-left:1.1em}summary>.bad{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}summary .d{font-weight:400}summary>.bad{padding-left:1.1em}
 /* System: rows, and below a row that is open what it holds, on the page itself. */
 #view a.it[href]{display:grid;text-decoration:none}.it.look:not(.now){grid-template-columns:22px minmax(0,1fr) 16px}.it.stalled>svg:first-child{color:var(--amber)}
 .well{display:flex;align-items:center;gap:12px}.well .dot{width:12px;height:12px;background:var(--amber)}.well .ok{background:var(--green)}.well.ill .dot{background:var(--clay)}
@@ -401,7 +401,7 @@ const wasAsked=(s,q)=>q.title&&[...D.results.filter(r=>r.project===s.project&&r.
 // A Schedule in a fold, by its own name, with its Questions as they come next. One that is asked again after a failure moves
 // the others, so their times are "about".
 const sch=s=>{const t=s.turn,L=t?.questions,held=trouble(s),read=!s.unread||D.schedulesUnknown,asks=s.last==='running';
-const row=(q,i)=>{const at=wasAsked(s,q);return `<li>${q.title?e(q.title):`${e(q.file)} <span class="bad">${e(q.why)}</span>`}<br><span class="d">${[at&&`asked ${ago(at)} ago`,q.at&&read&&`next ${i?'about ':''}${again(q.at)}`].filter(Boolean).join(' · ')}</span></li>`};
+const row=(q,i)=>{const at=wasAsked(s,q);return `<li>${e(q.title||q.file)}${q.why?` <span class="bad">${e(q.why)}</span>`:''}<br><span class="d">${[at&&`asked ${ago(at)} ago`,q.at&&read&&`next ${i?'about ':''}${again(q.at)}`].filter(Boolean).join(' · ')}</span></li>`};
 return fold('schedule '+s.name,`${e(s.name)}<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${nextSays(s)}${asks&&!held?', asking now':''}</span><span class="d">${[e(s.project||'No project known'),L&&n(L.length+(t.more||0),'question')+(t.resting?`, ${t.resting} resting`:''),t?.every&&`each about every ${lasts(t.every)}`].filter(Boolean).join(' · ')}</span>${held?`<span class="bad">${asks?'Asking now · ':''}${e(held)}</span>`:''}`,
 `<p class="gap"><button data-sch="${e(s.name)}" aria-label="Open the Schedule ${e(s.name)}">Open the Schedule</button></p>${t?.failed?bad(`The questions are not shown: ${t.failed}.`):''}${L?.length?`<ol class="sum">${L.map(row).join('')}</ol>`:''}${qmore(t?.more)}${(t?.refused||[]).map(x=>bad(`${x.file} is not asked: ${x.why}`)).join('')}`)};
 const schedules=()=>{if(lacks('host.status'))return newer(['host.status']);const L=ofBy(plans()).sort((a,b)=>new Date(a.nextAt??8e15)-new Date(b.nextAt??8e15)),paused=aside('paused'),gone=aside('deleted'),
@@ -410,7 +410,7 @@ return (D.schedulesUnknown?`<p class="d">The schedules are not known. ${WHY}</p>
 // What the answers taught, of every Topic, the newest first. A press opens one with the note of its Topic.
 const insights=()=>ofBy(D.learning.topics).flatMap(t=>t.insights.map((x,i)=>({...x,topic:t,key:`${t.project}/${t.topic}/${i}`}))).sort((a,b)=>b.since.localeCompare(a.since)),dayOf=d=>dm(d+'T12:00');
 const learned=()=>{if(!D.learning)return '';const L=insights(),most=S.more.insights?L.length:5,out=ofBy(D.learning.refused);
-return `<h2>Insight and Learning</h2><section id="col-insights">${L.slice(0,most).map(x=>`<button class="it an" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span data-fit="" class="t">${e(bare(x.learned))}</span><span class="d">${e(x.topic.title)} · ${dayOf(x.since)}</span></span>${svg('go')}</button>`).join('')||(out.length?'':none('Nothing was learned yet.'))}${L.length>most?`<p class="gap"><button data-more="insights">Show ${L.length-most} more</button></p>`:''}</section>${out.map(x=>bad(`${[x.project,x.file].filter(Boolean).join('/')} is left out: ${x.why}`)).join('')}`};
+return `<h2>Insight and Learning</h2><section id="col-insights">${L.slice(0,most).map(x=>`<button class="it an" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span data-fit="" class="t">${e(bare(x.learned))}</span><span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span></span>${svg('go')}</button>`).join('')||(out.length?'':none('Nothing was learned yet.'))}${L.length>most?`<p class="gap"><button data-more="insights">Show ${L.length-most} more</button></p>`:''}</section>${out.map(x=>bad(`${[x.project,x.file].filter(Boolean).join('/')} is left out: ${x.why}`)).join('')}`};
 const insightHtml=x=>`<h2>${e(bare(x.learned))}</h2><p class="d">${e([x.topic.title,x.topic.project,dayOf(x.since)].join(' · '))}</p>${[['Why',e(x.why)],['What to do',x.do&&e(x.do)],['Source',link(x.source)&&`<a href="${e(x.source)}">${e(x.source)}</a>`]].map(([k,h])=>h?`<p class="note say gap"><b>${k}:</b> ${h}</p>`:'').join('')}${x.topic.note.trim()?`<h2>Note</h2><div id="note" class="say whole">${marked(x.topic.note,true)}</div>`:''}`;
 // That a press is sent or was saved, why the settings are not known, and what the Host says of an edit it refused.
 const said=()=>!D.settings?'':(S.said?`<p class="d" role="status">${e(S.said)}</p>`:'')+[D.settings.failed,...D.host.problems.filter(x=>x.startsWith('an edit of the settings'))].filter(Boolean).map(x=>`<p class="bad">${e(x)}</p>`).join('');
@@ -437,8 +437,10 @@ return out+e(t.slice(at))};
 const cells=t=>t.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(x=>x.trim().replaceAll('\\|','|'));
 const table=(all,i)=>{if(!all[i].includes('|')||!all[i+1]?.includes('|'))return;const head=cells(all[i]),under=cells(all[i+1]);if(head.length>3||under.length!==head.length||!under.every(x=>/^:?-+:?$/.test(x)))return;let end=i+2;while(all[end]?.includes('|'))end++;
 const line=(L,tag)=>`<tr>${head.map((_,n)=>`<${tag}>${inline(L[n]??'')}</${tag}>`).join('')}</tr>`;return {end,html:`<table><thead>${line(head,'th')}</thead><tbody>${all.slice(i+2,end).map(x=>line(cells(x),'td')).join('')}</tbody></table>`}};
+// A line that opens a block of code, with its marks and what follows them, and whether a line ends the block of these marks.
+const fence=t=>/^(`{3,}(?!`)(?!.*`)|~{3,}(?!~)(?!.*~))(.*)$/.exec(t)||[],closes=(t,tick)=>t.startsWith(tick)&&!t.replaceAll(tick[0],'');
 // With `note` it draws tables too, and the texts of footnotes as a list at the end.
-const marked=(text,note)=>{feet=new Map();let all=text.split(/\r?\n/);if(note)all=all.filter(x=>{const[,k,t]=/^\[\^([^\[\]\s]+)\]:\s*(.*)$/.exec(x)||[];if(!k||feet.has(k))return true;feet.set(k,[feet.size+1,t])});
+const marked=(text,note)=>{feet=new Map();let all=text.split(/\r?\n/);let within;if(note)all=all.filter(x=>{const rest=x.trim();if(within){if(closes(rest,within))within=undefined;return true}within=fence(rest.replace(/^(?:[-*+•]|\d{1,9}[.)])\s+/,''))[1];const[,k,t]=/^\[\^([^\[\]\s]+)\]:\s*(.*)$/.exec(x)||[];if(!k||feet.has(k))return true;feet.set(k,[feet.size+1,t])});
 let out='',lines=[],quoted=false,code,blank=false,closed=false;const lists=[],levels=[];
 // The lines so far as one part: after a line of a list they go on with it.
 const flush=near=>{if(lines.length)out+=quoted?`<blockquote>${lines.join('<br>')}</blockquote>`:near?`<br>${lines.join('<br>')}`:`<p>${lines.join('<br>')}</p>`;lines=[];quoted=false},
@@ -446,8 +448,8 @@ shut=n=>{while(lists.length>n)out+=`</li></${lists.pop().tag}>`},begin=(tag,deep
 // The name of a language is no word of the text; more than one word is.
 opens=(tick,info)=>{code={tick,lines:/\s/.test(info.trim())?[info.trim()]:[]}};
 let near=false;const part=()=>{flush(near);near=false};
-for(let i=0;i<all.length;i++){const raw=all[i],line=raw.replace(/\t/g,'    '),rest=line.trim(),deep=line.length-line.trimStart().length,fence=t=>/^(`{3,}(?!`)(?!.*`)|~{3,}(?!~)(?!.*~))(.*)$/.exec(t)||[],[,tick,info]=fence(rest);
-if(code){if(rest.startsWith(code.tick)&&!rest.replaceAll(code.tick[0],'')){end();closed=true}else code.lines.push(raw);continue}
+for(let i=0;i<all.length;i++){const raw=all[i],line=raw.replace(/\t/g,'    '),rest=line.trim(),deep=line.length-line.trimStart().length,[,tick,info]=fence(rest);
+if(code){if(closes(rest,code.tick)){end();closed=true}else code.lines.push(raw);continue}
 if(!rest){part();blank=true;continue}
 const grid=note&&table(all,i);if(grid){part();shut(0);out+=grid.html;i=grid.end-1;continue}
 const over=closed||quoted&&rest[0]!=='>';closed=false;
