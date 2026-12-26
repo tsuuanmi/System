@@ -543,7 +543,7 @@ describe('merge', LINUX, () => {
     }))
   })
 
-  test('for a program every check suite of the newest commit of `dev` has to have succeeded, each by its newest run', async t => {
+  test('for a program every check suite of the newest commit of `dev` has to have succeeded, each by its newest run, else its merge stops', async t => {
     const cases: [State['checks'], string | undefined][] = [
       [[ended(1, 'failure'), passed(2)], '`check` on dev ended failure'],
       [[going(1), passed(2)], '`check` on dev is in_progress'],
@@ -555,12 +555,14 @@ describe('merge', LINUX, () => {
       [[ended(1, 'failure'), passed(2), passed(3, 1)], undefined],
     ]
     await Promise.all(cases.map(async ([checks, reason]) => {
-      const here = site(t, state => { state.checks = checks })
-      const script = `import { reader, SECONDS } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'approve.ts'))}
-        const github = await reader({ checkout: ${JSON.stringify(here.checkout)}, gate: '', seconds: step => SECONDS[step] }, { step: '' })
-        console.log(JSON.stringify([await github.red()]))`
+      const here = site(t, state => { state.checks = checks; state.pull.isDraft = false })
+      const script = `import { perform, reader, SECONDS } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'approve.ts'))}
+        const setup = { checkout: ${JSON.stringify(here.checkout)}, gate: '', seconds: step => SECONDS[step] }
+        const red = await (await reader(setup, { step: '' })).red()
+        const { merged, reason } = await perform(setup, ${JSON.stringify({ do: 'merge', number: 7, head: HEAD, answer: 'merge', reasons: [] })}, new Date(), { step: '' }, { records: 'the decision', comment: 'It is merged.' })
+        console.log(JSON.stringify([red, merged, reason]))`
       const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { env: { HOME: here.dir, PATH: join(here.dir, 'bin'), GH_STATE: here.file }, timeout: LIMIT })
-      assert.deepEqual(JSON.parse(stdout), [reason ?? null], JSON.stringify(checks))
+      assert.deepEqual(JSON.parse(stdout), [reason ?? null, !reason, reason ?? null], JSON.stringify(checks))
     }))
   })
 
@@ -607,6 +609,7 @@ describe('merge', LINUX, () => {
     const got = await here.run()
     assert.deepEqual([got.reply.ok, got.reply.merged], [false, false])
     assert.match(got.reply.reason, /could not ready/)
+    assert.equal(got.reply.later, undefined, 'it is not tried again')
     assert.deepEqual(here.writes(), ['ready'])
   })
 
@@ -656,12 +659,16 @@ describe('merge', LINUX, () => {
   })
 
   test('a comment that cannot be written stops the merge, with that said and why', async t => {
-    const here = site(t, state => { state.fail = 'comment' })
-    const got = await here.run()
-    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
-    assert.match(got.reply.reason, /^the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment failed: could not comment$/)
-    assert.deepEqual(here.writes(), ['ready', 'comment'])
-    assert.equal(here.state().pull.state, 'OPEN')
+    // Also when nothing else was sent before it.
+    for (const isDraft of [true, false]) {
+      const here = site(t, state => { state.fail = 'comment'; state.pull.isDraft = isDraft })
+      const got = await here.run()
+      assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
+      assert.match(got.reply.reason, /^the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment failed: could not comment$/)
+      assert.equal(got.reply.later, undefined, 'it is not tried again')
+      assert.deepEqual(here.writes(), [...(isDraft ? ['ready'] : []), 'comment'])
+      assert.equal(here.state().pull.state, 'OPEN')
+    }
   })
 
   test('an older comment of the command is not taken for this one: a second press does not merge on the first', async t => {

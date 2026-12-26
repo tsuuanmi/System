@@ -408,15 +408,17 @@ From a press on, nothing of the read before it is shown but its lines in the fol
 - Two presses for one head, also from two devices, are one approval. One merge runs at a time; the others wait, and the one
   due longest goes next.
 - One press is enough: no time ends it. It ends when the pull request is merged or closed or has another head or base, the gate
-  gives an `ask:` line that was not shown, you take it back, or marking it ready, the comment or the merge fails
-  or the command gives no answer.
-- While the gate answers `not-yet`, `dev` is red or the evidence cannot be read (`later: true`), it is tried again: a minute after
-  each of the first ten answers, then every 10 minutes.
+  gives an `ask:` line that was not shown, you take it back, or marking it ready, the comment, the merge or a read after one of
+  these was sent fails, or the command starts and gives no answer.
+- While the gate answers `not-yet`, `dev` is red, the evidence cannot be read (`later: true`) or the command cannot start, it is
+  tried again: a minute after each of the first ten tries, then every 10 minutes.
 - **Take the approval back** stands in the dialog while it waits. Then nothing more is sent. The outcome of a merge
   that a stop had cut off is then said to be not known.
 - Closing the page stops nothing. The command is ended after 11 minutes for a read and 35 for a merge.
 - A stop of the page ends what runs. Approvals without an end are in `ui/approvals.json` of the Host home, mode 0600, and go on
   at the next start, also one whose merge ran. A file that cannot be read or written is said on System.
+- After a write that failed, the page writes the file again each minute and at its stop. A start before that goes well would try
+  again an approval that is over: System says so, and so does the dialog, also in the answer to a take-back.
 
 **The end** is said as what the command answered: merged; not merged, and why; not sent; or not known, with a link to
 look before you do anything else.
@@ -432,7 +434,7 @@ reload, until 30 minutes after its end:
 | --- | --- |
 | "Merging…" | The press was made, or its merge runs |
 | "Waiting for dev", "Waiting for PR 7" | `dev` is red, or another merge runs |
-| "Waiting", "Trying again" | The second line says what is missing, or could not be read |
+| "Waiting", "Trying again" | The second line says what is missing, or could not be read or started |
 | "Merged", "Closed" | The command or a read said so |
 | "Not merged" | The command merged nothing; the second line says why |
 | "Not sent" | You took the approval back, or the dashboard refused the press |

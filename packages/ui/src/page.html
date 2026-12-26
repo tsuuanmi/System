@@ -722,7 +722,7 @@ if(!shut&&!sends&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this comm
 const kept=r&&!r.failed&&!r.closed,given=m?.reasons?.length&&!(m.unshown&&kept)?lines(m.reasons,`lines ${n}`):kept?lines(r.reasons,`lines ${n}`,before?' before the press':''):'';
 if(s.reading)return h+'<p class="d">Reading the pull request. This takes from seconds to minutes; closing this does not stop it.</p>';
 if(m&&!ended(m)){const w=m.waits;return h+`<p>${w?`Waiting for ${own(UNTIL,w)||'the merge of PR '+e(w)}, then m`:'M'}erging into dev the <span class="keep">commit <code>${e(m.head.slice(0,12))}</code>.</span> ${w?'The approval holds until then.':'This can take over ten minutes.'} Closing this stops nothing.</p>${w==='gate'?sides(still(m.reasons),'not-yet',n,m.url):dim(m.reason&&cap1(m.reason))}${sends?again:w?`<p class="gap"><button data-takeback="${e(m.head)}">Take the approval back</button></p>`:''}`+given}
-if(m&&!(m.unshown&&unsure))h+=`<p class="d">The ${UNSENT.test(m.reason)?'approval':'merge'} of <span class="keep">commit <code>${e(m.head.slice(0,12))}</code></span> ended at ${till(m.ended)}.</p><div id="end">${outcome(m,n,kept)}</div>`;
+if(m&&!(m.unshown&&unsure))h+=`<p class="d">The ${UNSENT.test(m.reason)?'approval':'merge'} of <span class="keep">commit <code>${e(m.head.slice(0,12))}</code></span> ended at ${till(m.ended)}.</p><div id="end">${outcome(m,n,kept)}${m.unkept?`<p class="bad">${e(m.unkept)}</p>`:''}</div>`;
 return h+(!r&&!m&&!note?'<p class="d">No read of this pull request is kept.</p>':'')+given+again};
 // Whether a press to merge has no answer yet, also one of a dialog that was closed since.
 const unanswered=n=>{const x=sent.get(n);return x?.state==='runs'&&!x.taken};

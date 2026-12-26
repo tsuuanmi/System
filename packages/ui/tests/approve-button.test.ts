@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -745,7 +745,8 @@ test('each answer of the command, and each way to have none, is kept as what is 
   gives(merge({ out: 'x'.repeat(2 * 1024 * 1024) }), { ok: false, merged: 'unknown', reason: 'the command said more than 1 MiB' })
   await Promise.all(cases)
 
-  // A command that cannot start has merged nothing. It is there for the read, and gone for the merge.
+  // A command that cannot start has sent nothing, so the approval is tried again. It is there for the read, and gone for the merge.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const stand = standIn()
   const program = join(stand.dir, 'program')
   symlinkSync(process.execPath, program)
@@ -755,9 +756,14 @@ test('each answer of the command, and each way to have none, is kept as what is 
   await until(() => going.state(41).read)
   rmSync(program)
   going.merge(41, HEAD, shownAs('merge'))
-  const end = await until(() => (going.state(41).merge?.merged === undefined ? undefined : going.state(41).merge))
-  assert.equal(end.merged, false)
-  assert.match(end.reason!, /^the command could not start: .*ENOENT/)
+  const again = await until(() => (going.state(41).merge!.waits || going.state(41).merge!.ended ? going.state(41).merge : undefined))
+  assert.equal(again.waits, 'again')
+  assert.match(again.reason!, /^the command could not start: .*ENOENT/)
+  symlinkSync(process.execPath, program)
+  stand.says({ merge: MERGED })
+  t.mock.timers.tick(60_000)
+  assert.equal((await until(() => (going.state(41).merge!.ended ? going.state(41).merge : undefined))).merged, true)
+  rmSync(program)
   going.read(41)
   assert.match((await until(() => going.state(41).read)).failed!, /^the command could not start/)
 })
@@ -959,7 +965,7 @@ test('a merge that is refused for what was not shown after the page was started 
   assert.deepEqual([merge!.unshown, merge!.reasons, read], [true, ['missing: a review', 'ask: two'], undefined])
 })
 
-test('of an approval whose merge was cut off by the end of the page, one taken back before its next try is told as not known; one that only waited, as not sent', { timeout: 300_000 }, async (t) => {
+test('of an approval whose merge was cut off by the end of the page, one taken back before a try has read what became of it is told as not known; one that only waited, as not sent', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const file = join(stand.dir, 'approvals.json')
   stand.says({ ...Object.fromEntries([41, 42, 43].map((number) => [`read ${number}`, readAnswer('merge', number)])), 'merge 41': { out: line({ ok: false, number: 41, head: HEAD, merged: false, later: true }) }, merge: { hang: true } })
@@ -975,6 +981,19 @@ test('of an approval whose merge was cut off by the end of the page, one taken b
   }
   await until(() => stand.pids().length === 2)
   await first.stop()
+  const kept = readFileSync(file, 'utf8')
+  // A try that could not read the pull request, or did not start, does not say what the one before the stop did.
+  stand.says({ merge: { out: line({ ok: false, merged: 'unknown', later: true, reason: 'could not view' }) } })
+  for (const [setup, why] of [[stand.setup, /^could not view$/], [{ ...stand.setup, command: [join(stand.dir, 'none')] as [string] }, /^the command could not start/]] as const) {
+    writeFileSync(file, kept)
+    const page = approvals(setup, { file })
+    t.after(() => page.stop())
+    page.start()
+    assert.match((await until(() => (page.state(42).merge!.reason ? page.state(42).merge : undefined))).reason!, why)
+    assert.equal((page.takeBack(42, HEAD) as State).merge!.merged, 'unknown', `${why}`)
+    await page.stop()
+  }
+  writeFileSync(file, kept)
   // The next start has not come to any of them yet.
   const second = approvals(stand.setup, { file })
   t.after(() => second.stop())
@@ -1008,6 +1027,54 @@ test('approvals that cannot be written are said and merged all the same, until a
   writeFileSync(gate, '')
   await until(() => approve.state(42).merge!.merged)
   assert.equal(approve.state(41).merge!.merged, true)
+})
+
+test('an approval that ended or was taken back while the file cannot be written is said to be tried again by a new start, until the page has written the file, each minute or at its stop', { timeout: 300_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const by of ['a minute', 'the stop']) {
+    const stand = standIn()
+    const [folder, away] = [join(stand.dir, 'ui'), join(stand.dir, 'away')]
+    const file = join(folder, 'approvals.json')
+    const held = () => (JSON.parse(readFileSync(file, 'utf8')) as { number: number }[]).map(({ number }) => number)
+    stand.says({ read: readAnswer('merge'), 'read 42': readAnswer('merge', 42), merge: { out: line({ ok: false, merged: false, later: true }) }, 'merge 42': { hang: true } })
+    const approve = approvals(stand.setup, { file })
+    t.after(() => approve.stop())
+    for (const number of [41, 42]) {
+      approve.read(number)
+      await until(() => approve.state(number).read)
+      approve.merge(number, HEAD, shownAs('merge'))
+      if (number === 41) await until(() => approve.state(41).merge!.waits)
+    }
+    await until(() => stand.pids().length === 2)
+    renameSync(folder, away)
+    writeFileSync(folder, 'not a folder')
+    const { merge } = approve.takeBack(41, HEAD) as State
+    assert.deepEqual([merge!.merged, merge!.reason], [false, 'the approval was taken back'])
+    const why = /could not be written: the file cannot be written \(E[A-Z]+\)\. .*A start of the dashboard before that would try this approval again\.$/
+    assert.match(merge!.unkept ?? '', why)
+    // Not of one that is no longer over: the one whose merge runs is to be tried again.
+    assert.match(approve.told().trouble!, /would try again what is over: the approval of PR 41\.$/)
+    // Still not to be written.
+    t.mock.timers.tick(60_000)
+    assert.match(approve.state(41).merge!.unkept ?? '', why)
+    rmSync(folder)
+    renameSync(away, folder)
+    assert.deepEqual(held(), [41, 42])
+    if (by === 'a minute') {
+      t.mock.timers.tick(60_000)
+      assert.deepEqual([held(), approve.told().trouble, approve.state(41).merge!.unkept], [[42], undefined, undefined])
+    }
+    await approve.stop()
+    // The one that the stop cut off goes on.
+    assert.deepEqual(held(), [42], by)
+    const sent = stand.asked().length
+    stand.says({ merge: MERGED, 'merge 42': mergedOf(42) })
+    const next = approvals(stand.setup, { file })
+    t.after(() => next.stop())
+    next.start()
+    await until(() => next.state(42).merge!.ended)
+    assert.deepEqual(stand.asked().slice(sent).map(({ number }) => number), [42], by)
+  }
 })
 
 test('a server that ends on an error after it listens first ends the command and its process group', { timeout: 300_000 }, async (t) => {

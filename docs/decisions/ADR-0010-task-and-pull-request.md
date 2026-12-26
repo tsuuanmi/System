@@ -98,7 +98,8 @@ approved workspace. The Host records the version of the schema itself.
 - **A repair is a Task that names the Work it repairs, or a step of that Work.** It starts from the head of that
   Work's pull request, and its candidate is added there as one more commit.
 - **There is no milestone branch.** One Work is one pull request to `dev`, merged by
-  squash, and `dev` stays releasable after every merge.
+  squash. A merge does not make `dev` releasable: a release takes a commit whose Check
+  passed ([ADR-0005](ADR-0005-verified-integration-and-release.md#release-in-the-development-phase)).
 
 ### Review and merge
 

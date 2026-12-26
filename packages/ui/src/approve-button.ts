@@ -58,6 +58,8 @@ export interface Merge {
   ended?: string
   /** Given with a state: the end is over 30 minutes old. */
   old?: true
+  /** Given with a state: why a new start would try this one again, though it is over. */
+  unkept?: string
 }
 
 /** One press of Merge, and what of it is over. */
@@ -244,8 +246,8 @@ function readIn(ran: Ran, number: number, repository: string): Read {
 /** `waits`: nothing was sent, and the same press can be tried again. */
 function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | 'url'> {
   const found = answerOf(ran)
-  // A command that never started has merged nothing.
-  if (typeof found === 'string') return { ok: false, merged: ran.unstarted === undefined ? 'unknown' : false, reason: found }
+  // A command that never started has sent nothing, and does not say what an earlier one did.
+  if (typeof found === 'string') return { ok: false, merged: 'unknown', reason: found, ...(ran.unstarted === undefined ? {} : { waits: 'again' }) }
   const { ok, merged, reason, answer, reasons, unshown, recorded, later, red } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
@@ -295,6 +297,9 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   /** Why the file could not be read at the start, and why the last write of it failed. */
   let trouble: string | undefined
   let unkept: string | undefined
+  /** The presses that the file holds, and the next write of it after one that failed. */
+  let held: Press[] = []
+  let rewrite: NodeJS.Timeout | undefined
   if (file !== undefined) {
     try {
       // The Host may have been given another repository since.
@@ -302,24 +307,33 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     } catch (error) {
       trouble = `The approvals that waited before the last start of the dashboard could not be read: ${(error as Error).message}. Press again for each that is not merged.`
     }
+    held = presses
     for (const press of presses) {
       merges.set(press.number, press)
       due.push(press)
     }
   }
-  /** Write the presses that have no end. A failure stops no merge: it is told. */
+  /** Write the presses that have no end. A failure stops no merge: it is told, and the file is written again until that goes well. */
   const keep = () => {
     if (file === undefined) return
-    const going = presses.filter(({ end }) => !end).map(({ number, head, url, answer, reasons, at, begun }) => ({ number, head, url, answer, reasons, at: new Date(at).toISOString(), begun }))
+    clearTimeout(rewrite)
+    const left = presses.filter(({ end }) => !end)
+    const going = left.map(({ number, head, url, answer, reasons, at, begun }) => ({ number, head, url, answer, reasons, at: new Date(at).toISOString(), begun }))
     try {
       fsOf(() => {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
         replace(file, `${JSON.stringify(going)}\n`)
       })
       unkept = undefined
+      held = left
     } catch (error) {
-      unkept = `The approvals that wait could not be written: ${(error as Error).message}. After the next start of the dashboard, look at each of them.`
+      unkept = `could not be written: ${(error as Error).message}. It is tried again each minute.`
+      rewrite = setTimeout(keep, AGAIN_MS).unref()
     }
+  }
+  const unkeptSays = () => {
+    const again = held.filter(({ end }) => end).map(({ number }) => `PR ${number}`)
+    return `The approvals that wait ${unkept} ${again.length ? `A start of the dashboard before that would try again what is over: the approval of ${again.join(', ')}.` : 'After a start of the dashboard before that, look at each of them.'}`
   }
 
   const start = (line: object, ms: number) => {
@@ -338,7 +352,8 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     press === merging ? {} : due.includes(press) ? (merging ? { waits: merging.number } : { waits: 'again' }) : press.later ?? {}
   const mergeOf = (press: Press): Merge => {
     const { head, url, end } = press
-    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}) }
+    const again = unkept !== undefined && end && held.includes(press)
+    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}), ...(again ? { unkept: `Its end ${unkept} A start of the dashboard before that would try this approval again.` } : {}) }
   }
 
   const state = (number: number): State => {
@@ -409,7 +424,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
           return { number, head, url, at: new Date(at).toISOString(), state, ...(on === undefined ? {} : { waits: on }), ...(reason === undefined ? {} : { reason }), ...(reasons ? { reasons } : {}), ...(end ? { ended: end.ended } : {}) }
         }),
         closed: [...shut].filter(([, { at }]) => recent(at)).map(([number, { url, closed, at }]) => ({ number, url, at: new Date(at).toISOString(), ...closed })),
-        ...(trouble ?? unkept ? { trouble: [trouble, unkept].filter(Boolean).join(' ') } : {}),
+        ...(trouble ?? unkept ? { trouble: [trouble, unkept && unkeptSays()].filter(Boolean).join(' ') } : {}),
       }
     },
     /** Call `listener` when a merge has ended, however it did. */
@@ -463,8 +478,9 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before the dashboard was started again' } : { ok: false, merged: false, reason: 'the approval was taken back' })
       return state(number)
     },
-    /** End what runs, and send nothing more: the file has what has no end yet. */
+    /** End what runs, and send nothing more. The file has what has no end yet: it is written once more where the last write failed. */
     stop(): Promise<unknown> {
+      if (!stopping && unkept !== undefined) keep()
       return stopping ??= Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran)))
     },
   }

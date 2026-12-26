@@ -2648,6 +2648,7 @@ test('each end of a merge has its own sentence, none says merged or failed when 
     [{ ok: false, merged: true, reason: 'it was merged already, at the head <i>other</i>' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: it was merged already, at the head <i>other<\/i>$/],
     [{ ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] }, /^Not merged\. the gate answers <i>not-yet<\/i> Still waited for missing: a review$/],
     [{ ok: false, merged: false, reason: 'the approval was taken back' }, /^Not sent\. The approval was taken back\.$/],
+    [{ ok: false, merged: false, reason: 'the approval was taken back', unkept: 'A start would try it <i>again</i>.' }, /^Not sent\. The approval was taken back\. A start would try it <i>again<\/i>\.$/],
     [{ ok: false, merged: 'unknown', reason: 'gh pr merge <i>failed</i>' }, /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge <i>failed<\/i>$/],
     [{ ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' }, /^The outcome is not known\./],
     [{ ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' }, /^The outcome is not known\./],
