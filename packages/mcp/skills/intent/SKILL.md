@@ -87,23 +87,27 @@ and name the research Works in the `context` of the development Task.
 `attest`, `sort` or `brainstorm` Task can go to outside websites. Quote them, with a translation, only where every word may be published; otherwise say it in general terms and
 keep the original in the notes, without a secret or company data that may not reach a provider: name it only.
 
-## 6. Compare the Task with their words
+## 6. Compare the Task with their words and the repository
 
-Do this before every submission. Put the message of step 1 beside the Task and go both ways. In a Task without criteria, a sentence of its `goal`, `decides` or `evidence` stands for one.
+Do this before every submission. Put the message of step 1 beside the Task and go three ways; a Task that did not begin with the operator's words goes only the third. In a Task without criteria, a sentence of its `goal`, `decides` or `evidence` stands for one.
 
 1. **From their words to the Task.** Each mark of step 1 has a criterion, a constraint or a line in the reading that says
    it is left out. Names, numbers and "not" are still exact: "only by editing the config" has not become "easier to
    configure".
 2. **From the Task to their words.** Each criterion comes from their words, from a rule of the repository you can name,
    or from you. Those from you guard the wish; one that widens it goes, or is told to them in the reading.
+3. **From the Task to the repository.** Check each statement about what the program does as `docs/operations/work-and-clients.md`,
+   "Write a Task", says. Look at whose rights and which files each command in the Task uses, then run it, or say there that
+   it was not run. No constraint keeps the Worker from a file that a criterion needs, or in which the change makes a fact untrue.
+   What the Worker needs and cannot reach by itself, such as the ID or the result of an earlier Work, stands in the `context`.
 
-Change the Task until both hold. If you cannot write a criterion they would recognise, something is still open: back to
+Change the Task until each way holds. If you cannot write a criterion they would recognise, something is still open: back to
 step 3.
 
 ## Before a Task is submitted
 
 Two pull requests that change the same file conflict. This holds in every project, for every Task that changes a
-repository, also one that did not begin with the operator's words, such as a repair or a Task from a review's finding.
+repository, also one that did not begin with the operator's words, such as a repair or a Task from a review's finding. So does the third way of [step 6](#6-compare-the-task-with-their-words-and-the-repository).
 
 Name the files the Task will likely change, with their tests, READMEs and documents. Compare them with each change that
 is to be merged:
