@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: Reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose keys, ask a machine that holds private data, take a device away and check that nothing is open.
+summary: Reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose keys, ask a machine that holds private data and bring notes to it, take a device away and check that nothing is open.
 related: [operations/setup, operations/add-a-machine]
 ---
 
@@ -154,6 +154,23 @@ Two limits:
 Do not use [Add another machine](add-a-machine.md) for this: it sends the Host's code to the other
 machine and brings prompts and logs back to the Host.
 
+### Bring notes to that machine
+
+The [notes made from research results](research-notes.md) can go into a folder there. **Operator:** allow this by itself,
+and name the one folder: permission to read the private data is not permission to write into it.
+
+- **It fetches; nothing is pushed.** A job there (launchd on a Mac), every few minutes, opens the connection with that
+  machine's own key. It finds the Works of the notes by title with `work_list`, takes the `result` from `work_show` and
+  reads it with `artifact_read`. A submit key may call all three, and so may a [read-only one](setup.md#read-from-another-device).
+- **It checks again.** What it reads is the Worker's answer, not the file that the Host's machine checked. It refuses a
+  text with embeds, HTML, code or an address that is not in the sources.
+- **A plain program writes, not a model.** The Claude of step 3 keeps having no tool that writes.
+- **One folder, and only its own notes,** between two marker lines. A note that the person edited there, renamed, moved
+  or deleted is left as they made it.
+- **Nothing goes back:** nothing read from the private data, not even the name of a file.
+
+To stop it, turn off the job there; the notes stay.
+
 ## Keys
 
 Make one SSH key for each purpose, on the device that uses it, and never copy it to another:
@@ -259,5 +276,9 @@ answer and accepted it, and only that text reached the item on the Host's machin
 and which of the two was needed was not recorded. Another account of the Mac that the Host's machine
 can log in to could list the owner's home (mode 750, group `staff`), and no longer after
 `chmod 700 ~`.
+
+[Bringing notes to that machine](#bring-notes-to-that-machine) was tried on a Mac under launchd, with a made-up folder
+and a stand-in for the Host's machine. On Linux, three real notes were fetched through a submit key into a made-up
+folder. Not tried: a real folder of private data.
 
 Not tried: the refusal of a fourth unfinished Work from a device, and a development Work from one.
