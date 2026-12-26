@@ -1,9 +1,9 @@
-/** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
+/** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home; and the text of the skills beside it. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operationNames, operations, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
@@ -156,4 +156,33 @@ test('an argument the entry does not know ends it with a usage error instead of 
     assert.match(run.stderr, /usage: system mcp \[--read-only \| --submit <machine>\]/, args.join(' '))
     assert.equal(run.stdout, '')
   }))
+})
+
+test('each place that a skill of a Coordinator names is there, and step 6 of `intent` also compares every Task with the repository', () => {
+  const read = (path: string) => readFileSync(resolve(import.meta.dirname, '../../..', path), 'utf8')
+  const headings = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => heading!)
+  const [intent, system] = [read('packages/mcp/skills/intent/SKILL.md'), read('packages/mcp/skills/system/SKILL.md')]
+  // An installed skill is a link to its directory, so it names a document by its path in the release and the heading there.
+  for (const skill of [intent, system]) {
+    const named = [...skill.matchAll(/`([^`\s]+\.md)`,\s+("[^"]+"(?:(?:,|\s+and)\s+"[^"]+")*)/g)]
+    assert.ok(named.length > 0)
+    for (const [, path, places] of named) {
+      for (const [, place] of places!.matchAll(/"([^"]+)"/g)) assert.ok(headings(read(path!)).includes(place!.replace(/\s+/g, ' ')), `${path} has no heading "${place}"`)
+    }
+    const anchors = headings(skill).map((heading) => heading.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-'))
+    for (const [, anchor] of skill.matchAll(/\]\(#([^)]+)\)/g)) assert.ok(anchors.includes(anchor!), `no heading for #${anchor}`)
+  }
+
+  const section = (name: RegExp) => intent.split(/^## /m).find((part) => name.test(part))!.replace(/\s+/g, ' ')
+  const step = section(/^6\. /)
+  const third = /3\. \*\*From the Task to the repository\.\*\*.*?(?= Change the Task until )/.exec(step)?.[0] ?? assert.fail('step 6 has no way from the Task to the repository')
+  for (const rule of [
+    /statement about what the program does as `docs\/operations\/work-and-clients\.md`, "Write a Task", says/,
+    /whose rights and which files each command in the Task uses/, /run it, or say there that it was not run/,
+    /No constraint keeps the Worker from a file that a criterion needs/, /the change makes a fact untrue/,
+    /cannot reach by itself, .* stands in the `context`/,
+  ]) assert.match(third, rule)
+  assert.match(step, /go three ways; a Task that did not begin with the operator's words goes only the third/)
+  assert.match(step, /until each way holds/)
+  assert.match(section(/^Before a Task is submitted/), /third way of \[step 6\]/, 'the other documents send a Task without the operator\'s words to this section')
 })
