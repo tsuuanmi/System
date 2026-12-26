@@ -302,9 +302,9 @@ With [`schedules`](#the-row-of-the-host), the dialog of a Schedule has:
 - **Delete:** asks once more, then keeps the entry like a paused one, folded away, with "Put back".
 
 "Take up again" and "Put back" follow the Host's [rules of one added again](../schedule/README.md#time-and-state): a stored
-time that has passed, or a request still pending, goes at once. The row says before the press what it will do, as far as the
-state file tells. The page changes no other field, and leaves the state files in `<Host home>/schedules/` and a Work that
-runs alone.
+time that has passed, a request still pending, or a last Work that failed and was not asked again, goes at once. The row says
+before the press what it will do, as far as the state file tells. The page changes no other field, and leaves the state files
+in `<Host home>/schedules/` and a Work that runs alone.
 
 After a write the page says that the Host takes it over within seconds, until a read shows it. When the Host refuses the
 settings, Research and System show its reason.
@@ -348,8 +348,8 @@ Host's check of its entry. Refused are also:
   the answer to the other. The page does not compare with a file over 1 MiB, a link out of `schedules/` or a directory it may
   not open; where `schedules/` itself cannot be listed, the press is refused.
 
-The same brief sent again to the same Schedule adds nothing and is answered as the first press, so a press without an answer
-can be repeated.
+The same brief sent again to the same Schedule, while its Question is active, adds nothing and is answered as the first press,
+so a press without an answer can be repeated. That of a resting Question is refused, for its title.
 
 The Question is a new file, written under a name that does not end in `.yml` and then given its own, so that a Firing reads
 it whole or not at all. No file is written over another. Its name is made from the title: lower case letters without accents,
@@ -490,7 +490,9 @@ was not there at the press. A second press on the same head writes a second comm
 
 #### After something goes wrong
 
-- **A step before the merge fails:** nothing is merged, and the pull request is read once more to tell what is there.
+- **A step before the merge fails:** the command merges nothing, and reads the pull request once more to tell what is there.
+  `merged` is `unknown` when that read fails too, or when another merge held the lock to the end of the wait and the pull
+  request is still open: whoever holds the lock may still merge it.
 - **The comment fails or gets no reply:** its comments are read. Where it is there, the merge goes on; else no merge is sent.
 - **After the merge call** GitHub is read, up to three times. Found closed without a merge, `merged` is `false`. Found
   open, it is `false` only when `gh` says clearly that GitHub refused; any other end, a lost connection or a time limit among
@@ -584,7 +586,8 @@ and Ctrl-C at the Host reaches the Host alone. It reads the Host through its soc
 
 - **What it is given.** `SYSTEM_HOME`, the Host's `TZ`, the login in `SYSTEM_UI_ALLOW` and the path in `SYSTEM_UI_PATH`: the
   environment, since other users can list arguments. With `schedules` also the Host's `PATH`, so that an `at` is read as the
-  Host reads it; with `approve` or `changelog` its `HOME` and `PATH`. Nothing else of the Host's environment. The commands it
+  Host reads it; with `approve` or `changelog` its `HOME` and `PATH`; with `approve` also `SYSTEM_UI_APPROVE`, which
+  holds the repository and the merge command and stands in no file. Nothing else of the Host's environment. The commands it
   starts get `HOME`, `PATH` and `SYSTEM_HOME` alone, so `gh` has to find its sign-in under `HOME`: a `GH_TOKEN` or
   `GH_CONFIG_DIR` of the Host does not reach it.
 - **The names file** is made as `{}` with mode 0600 where there is none, and its directory with 0700. What is there is left.

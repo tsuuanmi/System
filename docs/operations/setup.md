@@ -1479,7 +1479,8 @@ network. Never use `tailscale funnel`.
 address. Open it from a device signed in with that login. When it does not open, read the end of that line: a command
 that waits for something and serves nothing yet is logged so too. `ui: … is not served` or
 `… does not run` gives the reason. A port of the address that something else serves, also one an
-earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off` frees it.
+earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off`, with the `--socket` you use
+if any, frees it.
 
 **Turn on more.** Each of these stands beside `allow` in the same `config`:
 
@@ -1519,7 +1520,8 @@ Schedules that were paused or deleted on the page.
 **With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as
 `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. The row then takes neither `approve` nor `schedules`. The proxy must
 send a `Host` of `localhost`, `127.0.0.1` or a name ending in `.ts.net`. Its config stays when the page is gone: run
-`tailscale serve --https=8443 off` before you turn the page off, stop the Host or change the port. While nothing listens on
+`tailscale serve --https=8443 off`, with the `--socket` you use if any, before you turn the page off, stop the Host or change
+the port. While nothing listens on
 the port, also during a restart or an update of the Host, another user of the machine can, and is then handed your requests
 with your login and shows their page at your address.
 
