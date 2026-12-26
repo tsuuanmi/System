@@ -291,7 +291,7 @@ the separate `work.checks` limit ([controller](../work/README.md#slots-ownership
 | --- | --- | --- |
 | `ref` | required | `claude-code/<number>`: how a Work record and `worker.list` name the Worker. |
 | `tokenRef` | required | The name under which the credentials service holds the login's token. On macOS with the sandbox on it is refused: the login is [a file in `configDir`](#the-sandbox-on-macos). |
-| `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a Work submitted with a tier goes only to a Worker that offers it. Without a tier the Worker runs `standard`, else the row's `model`. |
+| `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a step that asks for a tier goes only to a Worker that offers it ([which one it asks for](../work/README.md#routing)). Without a tier the Worker runs `standard`, else the row's `model`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
 | `standby` | none | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
 | `quotaCeilingPercent` | the `work` row's value | The Account's own [quota ceiling](../work/README.md#routing), in percent used, 1 to 100. A number outside that is refused with the Account named. |

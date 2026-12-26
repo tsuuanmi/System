@@ -15,7 +15,7 @@ import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
-import { canonicalJson } from '@system/artifacts'
+import { canonicalJson, hashDomain } from '@system/artifacts'
 import { addWorktree, captureTree, git, removeWorktree, resolve } from '@system/git'
 import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, repositoryPaths, roundComment } from '../src/publish.ts'
@@ -1648,6 +1648,23 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await Promise.all([finished('orphan-text'), finished(prose.work)])
 })
 
+test('only a development Work without a tier gets frontier, and its key and request stay those of what was asked', async t => {
+  const task = taskObject(`Asked twice ${nextSerial()}`)
+  const first = await submit({ task })
+  assert.equal((await finished(first.work)).tier, undefined, 'nobody offers it')
+  const asked = { repository: repo, task, workflow: 'development' }
+  const recorded = ctx.storageDomain.get('system_work')!.table('work').get(first.work) as WorkRecord
+  assert.deepEqual([first.key, recorded.events[0].request], [hashDomain('system.work.key/v1', { ...asked, commit: (await head())! }), hashDomain('system.work.request/v1', asked)])
+
+  t.after(registerWorker('strong/1', ['develop.implement', 'brainstorm.idea', 'brainstorm.synthesis', 'tier.frontier']))
+  const again = await submit({ task })
+  assert.deepEqual([again.work, again.duplicate], [first.work, true], 'the same request is the Work that was recorded without a tier')
+  assert.equal((await finished((await submit()).work)).tier, 'frontier')
+  behave.worker = async () => ({ status: 'succeeded', text: 'An idea.', model: 'm' })
+  const other = await finished((await work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: `Untiered ${nextSerial()}` } })).work)
+  assert.deepEqual([other.status, other.tier, seen.worker.at(-1)!.tier], ['succeeded', undefined, undefined], other.reason)
+})
+
 test('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', { timeout: 300_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00.000Z') })
   const second = registerWorker('fake/2', ['develop.implement', 'tier.economy'])
@@ -1658,7 +1675,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
 
   const untiered = [await run(), await run()]
   assert.equal(new Set(untiered.map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
-  assert.equal(untiered.some((view) => 'tier' in view), false, 'a Work submitted without a tier has no tier in its view')
+  assert.equal(untiered.some((view) => 'tier' in view), false, 'nobody offers frontier, so a Work submitted without a tier has none')
   assert.deepEqual(work.workers().map((worker) => worker.state), ['blind', 'blind'], 'a Worker with no reading is blind')
   // A tier narrows the choice to the Workers that offer it, whoever's turn it is, and the Worker is told the tier.
   for (const _ of [1, 2]) {
@@ -1690,7 +1707,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
     runtime: 'fake',
     login: 'three',
     concurrency: 2,
-    capabilities: ['develop.implement', 'tier.frontier'],
+    capabilities: ['develop.implement', 'tier.standard'],
     run: async (request) => { await hold; return { ...(await succeed(request, 'probed/1')), report, ...carried } },
     quota: async () => { asked++; await slow; return answer },
   })
@@ -1877,23 +1894,23 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.equal((await routed()).asked, 1)
   assert.deepEqual(await unread(), ['blind', unreadSince])
   // Only this Account offers the tier. An Attempt that ends well without a reading leaves the time; one that brings a reading ends it.
-  await run({ tier: 'frontier' })
+  await run({ tier: 'standard' })
   assert.deepEqual(await unread(), ['blind', unreadSince])
   carried = inMinutes(5)
-  await run({ tier: 'frontier' })
+  await run({ tier: 'standard' })
   carried = {}
   minutes(6)
-  await run({ tier: 'frontier' })
+  await run({ tier: 'standard' })
   assert.deepEqual(await unread(), ['blind', undefined], 'an Attempt is no question')
   // An Attempt brings a reading while a question is out that then gets no answer: that question was asked before the last reading.
   hold = new Promise((done) => { letGo = done })
-  const reads = (await submit({ tier: 'frontier' })).work
+  const reads = (await submit({ tier: 'standard' })).work
   await until(() => work.show(reads)!.steps[0]!.attempts.length === 1)
   minutes(11)
   let giveUp = () => {}
   slow = new Promise((done) => { giveUp = done })
   const before = asked
-  const asks = (await submit({ tier: 'frontier' })).work
+  const asks = (await submit({ tier: 'standard' })).work
   await until(() => asked > before)
   minutes(1)
   carried = inMinutes(5)

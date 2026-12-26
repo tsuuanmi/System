@@ -169,8 +169,10 @@ const REST_DOUBLINGS = 4
 const REST_STATE = { overloaded: 'resting', quota: 'over', 'signed-out': 'signed-out' } as const
 type AccountFailure = keyof typeof REST_STATE
 const ofAccount = (unavailable: Unavailable | undefined): unavailable is AccountFailure => unavailable !== undefined && unavailable !== 'too-long'
-/** The Attempt that changed a pull request last, the commit it left and the login that made it. */
-interface LastChange { attempt: string; commit: string; login: string | undefined; tier: Tier; at: number }
+/** The tier of a development Work submitted without one, where a Worker offers it. */
+const DEVELOPMENT_TIER: Tier = 'frontier'
+/** The Attempt that changed a pull request last, the commit it left, the login that made it and the tier its Work was recorded with. */
+interface LastChange { attempt: string; commit: string; login: string | undefined; tier: Tier | undefined; at: number }
 interface Rest {
   state: (typeof REST_STATE)[AccountFailure]
   /** When the last failure that counted was seen, and until when the Account rests, in milliseconds since the epoch. */
@@ -1277,7 +1279,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             const last = writer && changeBefore(work, move)
-            launch(work, move, () => runWorker(work, move, worker, last && last.tier === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined))
+            launch(work, move, () => runWorker(work, move, worker, last && (last.tier ?? 'standard') === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined))
             return true
           }
           stalled.delete(id)
@@ -1480,7 +1482,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const changesOf = (work: WorkState): (LastChange & { step: string; landed: boolean })[] => table.get(work.view.id)!.events.flatMap(event => {
     if (event.type !== 'observed' || event.status !== 'succeeded' || event.change === undefined) return []
     const attempt = work.view.steps.find(step => step.id === event.step)?.attempts.find(one => one.id === event.attempt)
-    return attempt?.status !== 'succeeded' ? [] : [{ step: event.step, attempt: attempt.id, commit: event.change.commit, login: loginOf(work, attempt), tier: work.admitted.tier ?? 'standard', at: Date.parse(event.at), landed: work.rounds ? work.rounds.published.has(event.step) : landed(work) }]
+    return attempt?.status !== 'succeeded' ? [] : [{ step: event.step, attempt: attempt.id, commit: event.change.commit, login: loginOf(work, attempt), tier: work.admitted.tier, at: Date.parse(event.at), landed: work.rounds ? work.rounds.published.has(event.step) : landed(work) }]
   })
   /** The Attempt that changed the pull request of a Work last, by the record of the Work alone. */
   const ownChange = (work: WorkState): LastChange | undefined => changesOf(work).at(-1)
@@ -1498,7 +1500,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
   /** For a repair or a review: the last Attempt whose change is on the pull request, for a repair at the head it starts from. */
-  const lastChange = async ({ admitted }: WorkState): Promise<LastChange | undefined> => {
+  const lastChange = async ({ admitted }: { admitted: Pick<Admitted, 'repair' | 'review' | 'base'> }): Promise<LastChange | undefined> => {
     const named = admitted.repair?.work ?? admitted.review?.work
     const root = named && (state(named)?.admitted.repair?.work ?? named)
     const repository = root && state(root)?.admitted.repository
@@ -1712,6 +1714,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let base: GitTree | undefined
     let approved: typeof config.workspaces[number] | undefined
     let repair: Admitted['repair']
+    let untold = params.tier === undefined && workflow.id === 'development' ? DEVELOPMENT_TIER : undefined
     let record: WorkerRequest['record']
     let destination: Admitted['destination']
     let review: (NonNullable<Admitted['review']> & { evidence: string }) | undefined
@@ -1770,6 +1773,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           base = await repairHead(repository, destination.remote, branch)
           repair = { work: original.view.id, branch, number: pr!.number, url: pr!.url, repository: target }
           record = await recordOf(chainOf(original).filter(landed), repair, base.commit, refuse)
+          // As its writer's session has it. Where git cannot say which change is the last, the tier of the Work named stands for it.
+          if (params.tier === undefined) untold = (await lastChange({ admitted: { repair, base } }).catch(() => undefined) ?? original.admitted).tier
         } catch (error) {
           if (error instanceof ApiError) throw error
           refuse(message(error))
@@ -1787,6 +1792,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const project = approved === undefined ? undefined : projectName(approved)
     const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
+    // Only what was asked, so that the same request finds its Work whatever tier the Host gave it.
     const asked = { ...(params.tier === undefined ? {} : { tier: params.tier }), ...(params.replay === undefined ? {} : { replay: params.replay }) }
     const lanes = params.reports === undefined ? {} : { reports: params.reports }
     const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked, ...lanes })
@@ -1809,11 +1815,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const open = running().filter((work) => work.admitted.submittedFrom === sender.machine).map((work) => work.view.id)
         if (open.length >= sender.works) throw new ApiError('refused', `the machine ${sender.machine} has ${open.length} Works that have not ended, and may have ${sender.works}: ${open.join(', ')}; submit this one when one of them has ended`)
       }
+      const offered = (tier: Tier): boolean => workflow.steps.every((step) => step.kind !== 'worker' || capable([step.capability, `tier.${tier}`]).length > 0)
+      const tier = params.tier ?? (untold !== undefined && offered(untold) ? untold : undefined)
       const expanded = (() => {
         try {
           // Only a new pull request is reviewed here: a repair is asked for by a Coordinator, who asks for its review too.
           const own = expandPools(declared, (capability, least) => {
-            const required = [capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]
+            const required = [capability, ...(tier === undefined ? [] : [`tier.${tier}`])]
             const able = capable(required)
             const regular = able.filter((worker) => !standsBy(worker, required))
             const asked = new Set(regular.map((worker) => providerOf(worker.ref))).size >= least ? regular : able
@@ -1825,7 +1833,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
       })()
       for (const step of expanded.steps) {
-        const required = step.kind === 'worker' ? [step.capability, ...(params.tier === undefined || (hasRounds(expanded) && step.produces === 'text') ? [] : [`tier.${params.tier}`])] : []
+        const required = step.kind === 'worker' ? [step.capability, ...(tier === undefined || (hasRounds(expanded) && step.produces === 'text') ? [] : [`tier.${tier}`])] : []
         if (step.kind === 'worker' && capable(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
         if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
       }
@@ -1847,7 +1855,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
       await add({
         id,
-        events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(sender ? { submittedFrom: sender.machine } : {}), ...(destination ? { destination } : {}), ...(repair ? { repair: { ...repair, record: recordArtifact!.id } } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+        events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(sender ? { submittedFrom: sender.machine } : {}), ...(destination ? { destination } : {}), ...(repair ? { repair: { ...repair, record: recordArtifact!.id } } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked, ...(tier === undefined ? {} : { tier }) }],
       })
       kick()
       return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }

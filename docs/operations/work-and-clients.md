@@ -48,7 +48,7 @@ The Worker does not see the Coordinator's conversation. It has the Task, the Pro
 `development`, `investigate`, `engineering` and `review`, a checkout. Write down what you know that it needs. A Task
 that comes from the operator's own words goes through the skill
 [`intent`](../../packages/mcp/skills/intent/SKILL.md) first: what to look up, what little to ask, and how to compare
-the Task with what they said.
+the Task with what they said and with the repository.
 
 - **A line for the operator.** When the operator will see or can do something new, or something they met is
   repaired, the last line of `goal` is `Changelog: <sentence>`: one plain sentence of at most 80 characters that says what

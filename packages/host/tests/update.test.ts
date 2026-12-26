@@ -147,7 +147,7 @@ test('a first update installs a release and writes a launcher that runs it; one 
   assert.ok(existsSync(fallbackRelease), 'the release before it is kept')
 })
 
-test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned, --to goes back, and an update that knows no release before, or finds no Host, removes none', { timeout: 300_000, skip: systemd }, async (t) => {
+test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned, --to goes back, waits alike and is followed by an update forward, and an update that knows no release before, or finds no Host, removes none', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const spawnHost = () => spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -231,6 +231,26 @@ syncBuiltinESMExports()`
   const backLauncher = readFileSync(join(s.home, 'bin', 'system'), 'utf8')
   assert.match(backLauncher, new RegExp(`# Fixture release ${readFileSync(join(root(second), 'version'), 'utf8')}\n`), 'going back writes that release\'s launcher')
   assert.equal(backLauncher, secondLauncher)
+
+  // Forward again after going back, to the newer release, which serves.
+  const backPid = pid(s.home)
+  const forward = await update(s).done
+  assert.deepEqual(JSON.parse(forward.stdout), { release: third, previous: second, restarted: true }, forward.stderr)
+  assert.equal((await ask(s.home)).root, root(third), 'the Host answers from the release after the one it went back to')
+  const forwardPid = pid(s.home)
+  assert.notEqual(forwardPid, backPid)
+
+  // Going back waits for a running Work too.
+  writeFileSync(join(s.home, 'running'), '1')
+  const waitingBack = update(s, '--to', second)
+  await Promise.race([waitingBack.done, until('--to to wait', () => waitingBack.stderr().includes('waiting for 1 running Work'))])
+  assert.equal(waitingBack.child.exitCode, null, `--to did not wait: ${waitingBack.stderr()}`)
+  assert.equal(current(s.home), `releases/${third}`, 'current is not switched while --to waits')
+  assert.deepEqual([(await ask(s.home)).root, pid(s.home)], [root(third), forwardPid], 'the Host is not restarted while --to waits')
+  writeFileSync(join(s.home, 'running'), '0')
+  const waited = await waitingBack.done
+  assert.deepEqual(JSON.parse(waited.stdout), { release: second, previous: third, restarted: true }, waited.stderr)
+  assert.equal((await ask(s.home)).root, root(second))
 
   // `previous` is never the target: current is pointed at the other release, and the Host runs the target.
   rmSync(join(s.home, 'current'))

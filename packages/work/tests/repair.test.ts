@@ -286,10 +286,10 @@ exec ${realGit} "$@"
   for (const unavailable of ['quota', 'signed-out'] as const) {
     const [rested, asked] = [await written(), await written()]
     ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: unavailable, unavailable } : undefined
-    const own = await repair(rested)
+    const own = await repair(rested, 'Repair', 'standard')
     await publication(own)
     assert.deepEqual(by(own), ['writer/1', 'other/1'], `its own Attempt ended ${unavailable}`)
-    const next = await repair(asked)
+    const next = await repair(asked, 'Repair', 'standard')
     await publication(next)
     assert.deepEqual(by(next), ['other/1'], `known to be ${unavailable}`)
     ends = undefined
@@ -431,7 +431,7 @@ exec ${realGit} "$@"
   removeWriter()
   removeWriter = writer()
   ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : undefined
-  const spent = await repair(twice)
+  const spent = await repair(twice, 'Repair', 'standard')
   await until(() => /^the Worker writer\/1 for step/.test(work.show(spent)!.waiting ?? ''))
   shift += 11 * 60_000
   wakeLane()
@@ -440,7 +440,7 @@ exec ${realGit} "$@"
   removeWriter()
   removeWriter = writer()
   ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded', quota: { observedAt: new Date(Date.now()).toISOString(), windows: { five_hour: { percentUsed: 100, resetsAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString() } } } } : undefined
-  const far = await repair(never)
+  const far = await repair(never, 'Repair', 'standard')
   await publication(far)
   assert.deepEqual(by(far), ['writer/1', 'other/1'], 'back after more than an hour')
   ends = undefined
