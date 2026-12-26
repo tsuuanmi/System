@@ -42,7 +42,9 @@ jobs:
           files=$(printf '%s\n' packages/*/tests/*.test.ts | awk -v shard=${{ matrix.shard }} -v slow="$slow" '
             BEGIN { split(slow, names, " "); for (n in names) at["packages/" names[n] ".test.ts"] = n }
             ($0 in at ? at[$0] : ++others) % 3 == shard % 3')
-          node --test $files
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/files.tmp.mjs --test-reporter-destination=stderr $files
+        env:
+          NODE_COMPILE_CACHE: ${{ github.workspace }}/node_modules/.cache/compile
 
   rest:
     runs-on: ubuntu-24.04
