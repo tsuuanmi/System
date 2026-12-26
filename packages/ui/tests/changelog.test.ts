@@ -300,6 +300,11 @@ describe('the dashboard', { concurrency: 4 }, () => {
     assert.deepEqual([(await page.ended()).failed, reads()], ['the read of the commits of dev failed: HTTP 404', 4])
     stand.says(world(6, [2, 4], evenly))
     assert.deepEqual(await page.ended('?read'), { ...good, at: '2026-01-01T00:06:00.000Z' })
+    // How long ago the last read was is not known when the clock was set back.
+    clock -= 60 * 60_000
+    assert.deepEqual([(await page.ended()).at, reads()], ['2025-12-31T23:06:00.000Z', 6])
+    await page.stop()
+    assert.deepEqual([(await page.ask('?read')).reading, reads()], [undefined, 6])
   })
 
   test('an answer of the command that is cut or malformed is a failure', async t => {
@@ -314,6 +319,9 @@ describe('the dashboard', { concurrency: 4 }, () => {
       const told = await (await served(t, { command: [process.execPath, '-e', 'process.stdout.write(process.argv[1])', answer] })).ended()
       assert.deepEqual([told.next !== undefined, /^the command's answer is not /.test(told.failed ?? '')], [fits, !fits], answer)
     }))
+    // What a command that breaks down says of it can hold a path or a login.
+    const broken = await served(t, { command: [process.execPath, '-e', "process.stderr.write('someone in /home/someone'); process.exitCode = 1"] })
+    assert.equal((await broken.ended()).failed, 'the command ended without an answer (status 1)')
   })
 
   test('a `gh` that hangs ends in a failure, or with the dashboard, and nothing is left', async t => {
@@ -352,4 +360,22 @@ describe('the dashboard', { concurrency: 4 }, () => {
       assert.deepEqual([status, said.split('\n')[0]], [2, 'ui: --changelog is a text of the form owner/name'], value)
     }
   })
+})
+
+// Alone, since it stops the timers of the whole process.
+test('a command that does not keep its own limit is ended after three minutes', async t => {
+  const changelog = changelogs({ repository: REPOSITORY, command: [process.execPath, '-e', 'setTimeout(() => {}, 600000)'] }, { now: () => 0 })
+  const wait = globalThis.setTimeout
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => changelog.stop())
+  assert.equal(changelog.ask(true).reading, true)
+  t.mock.timers.tick(3 * 60_000 - 1)
+  await new Promise(done => wait(done, 200))
+  assert.equal(changelog.ask(false).reading, true)
+  t.mock.timers.tick(1)
+  for (let tries = 0; changelog.ask(false).reading; tries++) {
+    assert.ok(tries < 400, 'it was not ended')
+    await new Promise(done => wait(done, 50))
+  }
+  assert.equal(changelog.ask(false).failed, 'the command did not answer within 3 min')
 })

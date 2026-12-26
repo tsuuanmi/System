@@ -4617,9 +4617,9 @@ const changelogOf = ({ next = {} as object, numbers = [27, 26, 25], ...more }: {
 const pullUrl = (number: number) => `https://github.com/example/shop/pull/${number}`
 const told = (number: number, sentence: string, time: string) => ({ sentence, number, url: pullUrl(number), time })
 /** The page of the Changelog on `answer`; what it asked, and `next` to answer something else. */
-const telling = async (answer: object | undefined, { hash = '#changelog', storage = new Map<string, string>() } = {}) => {
+const telling = async (answer: object | Promise<object> | undefined, { hash = '#changelog', storage = new Map<string, string>() } = {}) => {
   const urls: string[] = []
-  const at = await page(made(), { hash, storage, changelog: async (url) => { urls.push(url); return answer } })
+  const at = await page(made(), { hash, storage, changelog: async (url) => { urls.push(url); if (answer instanceof Error) throw answer; return answer } })
   await at.settle()
   return { at, urls, next: (to: object | undefined) => void (answer = to), html: () => at.byId('view').innerHTML }
 }
@@ -4715,7 +4715,25 @@ test('one row of System opens the Changelog, which leads back; GitHub is asked w
     await at.later()
     assert.ok(focused.includes(selector), focused.join())
   }
-  at.focus({ closest: () => null })
+  at.focus({ dataset: {}, closest: () => null })
+
+  // A dashboard that does not answer leaves what is shown, and is asked again soon.
+  at.delays.length = 0
+  next(new TypeError('no network'))
+  await at.later()
+  assert.match(text(html()), /^System Changelog Not read again: the dashboard did not answer\. This is from 08:58\. Release 27/)
+  assert.ok(at.delays.includes(15_000), at.delays.join())
+  // An answer that comes after that to a later ask is not shown.
+  let answered!: (old: object) => void
+  next(new Promise<object>((resolve) => { answered = resolve }))
+  at.press({ now: '1' })
+  await at.settle()
+  next(changelogOf({ older: 7 }))
+  at.press({ now: '1' })
+  await at.settle()
+  answered(changelogOf({ older: 5 }))
+  await at.settle()
+  assert.match(text(html()), / 7 older releases$/)
 
   // With nothing known yet, it says that it reads, or why it could not.
   assert.match(text((await telling({ repository: 'example/shop', reading: true })).html()), /^System Changelog Reading GitHub\.$/)

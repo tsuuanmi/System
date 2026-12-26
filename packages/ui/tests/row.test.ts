@@ -478,14 +478,29 @@ function says(home: string, merge: object = {}) {
   return { checkout, approve: { repository: 'example/shop', checkout }, asked: () => lines('.log').map((line) => JSON.parse(line) as object), envs: () => lines('.env').map((line) => JSON.parse(line) as Record<string, string>), pids: () => lines('.pids').map(Number) }
 }
 
-test('a row with approve runs a page whose read and merge reach approve.ts with the checkout, HOME, PATH and SYSTEM_HOME alone; one without it has no button', linux, async (t) => {
+test('a row with approve runs a page whose read and merge reach approve.ts with the checkout, HOME, PATH and SYSTEM_HOME alone, as the Changelog and its gh have them; one without it has no button', linux, async (t) => {
   const { home, mount, serve, pages, target } = site(t)
   const given = standingIn(t)
   process.env.INVENTED_TOKEN = 'invented'
-  t.after(() => void delete process.env.INVENTED_TOKEN)
+  const before = process.env.PATH
+  t.after(() => {
+    delete process.env.INVENTED_TOKEN
+    process.env.PATH = before
+  })
+  // A `gh` that writes down what it was given.
+  const bin = join(home, 'bin')
+  const seen = join(home, 'gh.env')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.writeFileSync('${seen}.part', JSON.stringify(process.env))\nfs.renameSync('${seen}.part', '${seen}')\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${before}`
   const command = says(home)
-  const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
-  const page = await approver(await target(0))
+  const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve, changelog: 'example/shop' })
+  const at = await target(0)
+  assert.equal((await fetch(`${at}/changelog.json`, { headers: PAGE })).status, 200)
+  await until('gh runs', () => existsSync(seen))
+  // Neither the login nor the path of the page, nor what the Host has beside them. The last is of the command itself.
+  assert.deepEqual(JSON.parse(readFileSync(seen, 'utf8')), { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home, GH_PROMPT_DISABLED: '1' })
+  const page = await approver(at)
   assert.equal(page.approve?.repository, 'example/shop')
   assert.deepEqual(given.map((one) => JSON.parse(one)), [{ repository: 'example/shop', command: [process.execPath, APPROVE, command.checkout] }])
   await page.press({ do: 'read', number: 41 })

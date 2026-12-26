@@ -1095,6 +1095,8 @@ Its row on System opens it, and "System" above its heading leads back. From top 
 - **A read that failed** leaves the last good answer, and one line above it says why, and from when that answer is. System says nothing of it.
   A read has the 120 seconds of [the command](#tell-what-each-release-brought), and ends with the dashboard, with the `gh` it started.
 
+Like every page it is drawn once System was read, which tells the release that runs: until then it says that System is read, or why it was not.
+
 What was read is kept in memory only, and is text of others: the page shows it as text, and [Hide emails](#hide-emails) holds for it.
 
 ### Research
