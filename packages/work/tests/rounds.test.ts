@@ -78,11 +78,18 @@ const remoteHead = (view: WorkView) => resolve(github().remote, `refs/heads/${vi
 const requests = (id: string, step: string) => asked.filter(request => request.work === id && request.step === step)
 /** What somebody else does to the pull request of a Work: close or merge it, or push a commit on its branch. */
 const setPr = (id: string, state: 'CLOSED' | 'MERGED') => setGithub(s => { s.prs.find((one: any) => one.number === work.show(id)!.publication!.number).state = state })
-/** The pull request is merged, at the commit the Work pushed unless another is named, and its branch deleted. */
-const mergeAndDelete = async (id: string, head = work.show(id)!.candidate!.commit) => {
-  const { integration } = work.show(id)!
-  setGithub(s => { Object.assign(s.prs.find((one: any) => one.headRefName === integration.branch), { state: 'MERGED', headRefOid: head }) })
-  await git(github().remote, ['update-ref', '-d', `refs/heads/${integration.branch}`])
+/** The pull request is merged into its base branch on the remote, by a squash unless a merge commit is asked for, at the commit the Work pushed unless another is named. */
+const merge = async (id: string, head = work.show(id)!.candidate!.commit, how: 'squash' | 'merge commit' = 'squash') => {
+  const { remote } = github()
+  const base = (await resolve(remote, 'refs/heads/dev'))!
+  const commit = (await git(remote, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit-tree', `${head}^{tree}`, '-p', base, ...(how === 'squash' ? [] : ['-p', head]), '-m', how])).trim()
+  await git(remote, ['update-ref', 'refs/heads/dev', commit, base])
+  setGithub(s => { Object.assign(s.prs.find((one: any) => one.headRefName === work.show(id)!.integration.branch), { state: 'MERGED', headRefOid: head }) })
+}
+/** The same, and its branch deleted. */
+const mergeAndDelete = async (id: string, ...as: [head?: string, how?: 'squash' | 'merge commit']) => {
+  await merge(id, ...as)
+  await git(github().remote, ['update-ref', '-d', `refs/heads/${work.show(id)!.integration.branch}`])
 }
 const pushOn = async (request: WorkerRequest) => {
   const human = await change(request.base!, 'human.txt')
@@ -565,15 +572,19 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   assert.ok(outside.reason!.includes(`the pull request branch moved to ${more}`), outside.reason)
 })
 
-test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, and one whose pull request is open without its branch fails', { timeout: 300_000 }, async t => {
+test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, one merged by a merge commit ends without a review of nothing, and one whose pull request is open without its branch fails', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
   let shift = 0
   const now = Date.now
   t.mock.method(Date, 'now', () => now() + shift)
-  const first = async (request: WorkerRequest): Promise<WorkerResult> => { setGithub(s => { s.mode = 'lost-create' }); return { status: 'succeeded', change: await change(request.base!, 'first.txt'), report } }
-  const [taken, open] = [await send({ first }), await send({ first })]
-  await soon(() => [taken, open].every(id => failedTries(id, 'implement') === 1), 90)
+  const first = async (request: WorkerRequest, file = 'first.txt'): Promise<WorkerResult> => { setGithub(s => { s.mode = 'lost-create' }); return { status: 'succeeded', change: await change(request.base!, file), report } }
+  // A file of its own: two Works that make the same change can have one commit, and the merge of one would hold the head of the other.
+  const own = (request: WorkerRequest) => first(request, `${request.work}.txt`)
+  const [taken, open, gone, there] = [await send({ first }), await send({ first }), await send({ first: own }), await send({ first: own })]
+  await soon(() => [taken, open, gone, there].every(id => failedTries(id, 'implement') === 1), 90)
   await mergeAndDelete(taken)
+  await mergeAndDelete(gone, undefined, 'merge commit')
+  await merge(there, undefined, 'merge commit')
   await git(github().remote, ['update-ref', '-d', `refs/heads/system/${open}`])
   setGithub(s => { delete s.mode })
   shift = 10 * 60_000
@@ -583,4 +594,9 @@ test('a change whose pull request was opened and merged, and whose branch was de
   assert.match(one.reason!, /was merged when its review was published$/)
   assert.equal(other.status, 'failed')
   assert.match(other.reason!, /in 3 tries: .*couldn't find remote ref/)
+  for (const [id, branch] of [[gone, 'deleted'], [there, 'still there']] as const) {
+    const view = await finished(id)
+    assert.deepEqual([view.status, failedTries(id, 'implement'), requests(id, 'review').length], ['failed', 2, 0], `merged by a merge commit, its branch ${branch}: ${view.reason}`)
+    assert.ok(view.reason!.endsWith(`the base branch dev already holds the head ${view.candidate!.commit} of the pull request, so there is no range left to review`), view.reason)
+  }
 })
