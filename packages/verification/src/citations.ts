@@ -252,8 +252,9 @@ const dropped = /[\s`*|[\]\p{Cf}]+/gu
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
  * character of `flat`, and `parted`, in order, each digit of `flat` that a line break or a pipe parts from the digit before it.
+ * `closed` is a passage that lost a closing mark at its end.
  */
-interface Normal { whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
+interface Normal { closed?: boolean; whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
 function normalize(text: string): Normal {
   const whole = text.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
   const flat = whole.replace(dropped, '')
@@ -274,12 +275,28 @@ function normalize(text: string): Normal {
   } }
 }
 
-/** The forms a passage matches in. */
+/** The passage without the closing marks at its end and one pair of quotation marks around it. It is a part of the passage, so it is found wherever that is. */
+function withoutEdgeMarks(passage: Normal): Normal {
+  const { flat, whole } = passage
+  let start = 0
+  let end = flat.length
+  let closed = false
+  // Not a pattern: one that ends in `$` takes quadratic time on a long run of marks.
+  const dropClosing = () => { while (end > start && '.,;:…'.includes(flat[end - 1]!)) { end--; closed = true } }
+  dropClosing()
+  if (/["']/.test(flat[0]!) && flat[0] === flat[end - 1]) { start++; end--; dropClosing() }
+  if (end - start === flat.length) return passage
+  const { at } = passage.places()
+  return { ...normalize(end > start ? whole.slice(at[start], at[end - 1]! + 1) : ''), closed }
+}
+
+/** The forms a passage matches in: none when it holds only marks. One with `<br>` is also searched as written, as a page can show the tag. */
 function formsOf({ passages, plainPassages }: Quotation, i: number): Normal[] {
   return [passages[i], plainPassages?.[i]].flatMap(form => {
-    const normal = form === undefined ? undefined : normalize(form)
-    return normal?.flat ? [normal] : []
-  })
+    if (form === undefined) return []
+    const broken = form.replace(/<br ?\/?>/g, '\n')
+    return broken === form ? [form] : [broken, form]
+  }).map(form => withoutEdgeMarks(normalize(form))).filter(({ flat }) => /[^\p{P}]/u.test(flat))
 }
 
 /** Scripts that write no space between words: there an edge within a run of letters is no edge within a word. */
@@ -326,6 +343,8 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
       const [, right] = sides(at)
       const entity = /^&#?[a-z\d]+;?/i.exec(right)?.[0]
       if (entity) { after += read(entity); at += entity.length; continue }
+      // A number can go on behind its mark and a comment.
+      if (/^[.,]/.test(right)) { after += right[0]!; at++; continue }
       if (!right.startsWith('<!--')) break
       const end = whole.indexOf('-->', at + 4)
       search.left -= (end < 0 ? whole.length : end) - at
@@ -350,6 +369,8 @@ function isWithin([left, right]: Sides): boolean {
 
 /** What one check may search: 160 walks over a page of the largest size. A place looked at costs as much as 2,000 characters and the passage. */
 const searchLimit = 160 * pageSizeLimit
+/** Where the page goes on so, a closing mark in its place would hide it: `99.` is not `99%`. Behind a tag or an entity of a body as served anything can stand. */
+const hiddenMark = /[(%+!?<&]/
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
  * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known.
@@ -375,6 +396,7 @@ function says(text: Normal, passage: Normal, search: { left: number }, sides = s
     search.left -= next < 0 ? text.flat.length - from : next - from + 2_000 + flat.length
     if (next < 0) return false
     from = next
+    if (passage.closed && hiddenMark.test(text.flat[from + flat.length] ?? '')) continue
     const { at } = text.places()
     if (!joinsParted() && !isWithin(sides(at[from]!)) && !isWithin(sides(at[from + flat.length - 1]! + 1))) return true
   }

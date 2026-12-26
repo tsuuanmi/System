@@ -171,9 +171,21 @@ A passage matches either as written or with each quoted line's initial Markdown 
 removed and Markdown links `[words](address)` read as `words`. A marker is a number followed
 by `.` or `)`, a single `-`, `*` or `+`, or one to six `#`, followed by white space.
 Numbers and `#` inside a line and parentheses outside links remain text. Every passage must
-match in full in one of these forms; words between its parts cannot be dropped. An absent
+match in full in one of these forms, but for the marks at its ends (below); words between its parts cannot be dropped. An absent
 passage is reported as written. The HTML page text omits MathML `annotation` and
 `annotation-xml` elements so machine-readable formula sources do not repeat the drawn formula.
+
+Three things of the passage, and none of the page, are set aside in both forms:
+
+- `.`, `,`, `;`, `:` and `…` at its end, however many: `the Pro plan.` is found in `the Pro plan, which`. A place where the page goes on, spaces
+  aside, with `(`, `%`, `+`, `!` or `?` does not count then, as the closing mark would hide it: `99.` is not found in `99%`, nor `ends here.` in
+  `ends here (today)`, though `99` and `ends here` are. `<` and `&` stop it too, as a tag or an entity of the body as served can hide such a mark.
+- One pair of quotation marks around it, both `"` or both `'` once curly ones are read as straight, with the closing marks before and after the second one.
+- `<br>`, `<br/>` and `<br />` anywhere in it, each read as a line break. A passage that holds one is also searched as written, for a page that shows the tag.
+
+No other mark or sign is set aside: not `%`, `$`, `+`, `-`, `#`, `?`, `!` or a round bracket, no mark inside the passage, and at its beginning only
+the first half of such a pair, so the full stop of `.458` stays.
+
 A match in the page text counts as found, and for a passage of several words one in the body as served too. It counts only
 where the page says the passage:
 
@@ -196,11 +208,10 @@ Two results of this rule are accepted. A word that an element parts can be cut t
 
 All passages of one check, whichever quotation holds them, share one bound: as many characters as 160 walks over a page of 8 MiB, where
 each place looked at counts as 2,000 characters and the length of the passage. A passage not decided when it is met is neither found nor absent: it has no
-line of its own, and its address has a `not opened` line with reason `search limit`. The check of a page of 8 MiB that holds its passages only
+line of its own, and its address has a `not opened` line with reason `search limit`. A passage with `<br>` that is absent takes two walks for each one of another passage. The check of a page of 8 MiB that holds its passages only
 within other words or numbers held the Host's process for 3 to 5 s on a loaded machine, the normalising of the page included, with 40 passages as with 2,000.
 
-A quotation empty after
-this removal is not found on an opened page that can prove a passage absent. Case, dashes and all other characters
+A passage that holds nothing but punctuation (`\p{P}`), such as `…` or `"?"`, is not found, also where the page has it. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short

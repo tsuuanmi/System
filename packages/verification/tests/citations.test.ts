@@ -410,6 +410,23 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, 'Việt Nam có thuốc'.normalize('NFD'), ['Việt Nam có thuốc'], ['Viet Nam']],
     [plain, 'Việt Nam có thuốc', ['Việt Nam có thuốc'.normalize('NFD')], []],
     [plain, 'effec\u00adtive in\u2060 Per\u200csian', ['effective in Persian', 'effective\u00ad in Per\u200csian'], []],
+    // Closing marks at the end of the passage are set aside, no other mark and no sign, and a number that goes on is another one.
+    [plain, 'We pay $349 monthly for the Pro plan, it was 14 days (n=24); $149, $249, and so on: p .458 of 99 (all)\nIt ends here',
+      ['We pay $349 monthly for the Pro plan.', 'it was 14 days (n=24).', '$149, $249...', '$149, $249…', 'and so on.', 'It ends here.', 'p .458;', '.458:'],
+      ['We pay $349 monthly for the Pro plans.', 'We pay $34.', 'We pay 349 monthly', '$149; $249.', 'It ends here!', 'It ends here?', '99%', '99+', 'of 99,', '$99.', '#99.', '-99.', '.99', ';and so on', 'of 99 all.']],
+    [plain, 'It costs $99.50 or 1,000 in all, "?!" … said it. "', ['It costs $99.50.', '1,000,'], ['$99.', 'It costs $99.', '"It costs $99."', '1,', 'or 1,', '".50 or 1,000"', '…', '...', '"', '""', '"."', '?!', '"?!"', "'"]],
+    [html, '<p>It costs 4.<!-- a -->5 or 6,&shy;000 in all.</p>', ['It costs 4.5.', 'or 6,000.'], ['It costs 4.', 'or 6,']],
+    // Nor may the page go on there with a mark or sign that the passage leaves out, unless another place says it.
+    [html, '<p>It gave 99% to 50+ men. Is it safe? It works! It ends here <i>(today)</i>. Up 7&#37; now, 8% then 8 more.</p>', ['It gave 99%.', 'It gave 99', 'then 8.'], ['It gave 99.', 'to 50.', 'Is it safe.', 'It works.', '"It works."', 'It ends here.', 'Up 7.']],
+    // One pair of quotation marks around it is, with a closing mark in it or after it; half a pair is not.
+    [plain, 'We reach 99.9% field-level accuracy. Starter is $500 a month in document credits: the "Pro" plan is .458 more',
+      ['"99.9% field-level accuracy"', '“99.9% field-level accuracy”', "'99.9% field-level accuracy'", '‘99.9% field-level accuracy’', '"Starter is $500 a month in document credits."', '“Starter is $500 a month in document credits”.', '**"Starter is $500 a month in document credits,"**;', '"the "Pro" plan"', '".458 more"'],
+      ['"99.9% field-level accuracy', '99.9% field-level accuracy"', '"99.9% field-level accuracy\'', '""99.9% field-level accuracy""', '"9% field-level accuracy"', '"the Pro plan"', '"99.9% field-level accuracy!"', '(99.9% field-level accuracy)']],
+    // What the page itself has there is found as before.
+    [html, '<p>He said "it helps all."</p><p>Write a &lt;br&gt; tag.</p><script>x = {"one key":"two words"}; y = "one<br>line, two<br/>lines"</script>', ['"it helps all."', 'Write a <br> tag', '"one key":"two words"', 'one<br>line', 'two<br/>lines'], ['one<b>line']],
+    // A line break tag in the passage stands for a line break.
+    [html, '<table><tr><td>S$60 for issuance of LTVP<br class="a">S$30 for a Multiple Journey Visa</td><td>Room 3<br class="a">5 beds</td></tr></table><p>S$70 for a pass S$80 for two</p>',
+      ['S$60 for issuance of LTVP<br> S$30 for a Multiple Journey Visa', 'LTVP<br/>S$30', '"LTVP<br />S$30 for a Multiple Journey Visa".', 'Room 3<br>5 beds', 'S$70 for a pass<br>S$80 for two.<br>'], ['LTVP<br>S$31', 'LTVP<hr>S$30', 'LTVP<br>for', 'Room 35 beds']],
   ]
   // The path, the status, the body, and why the page proves nothing absent.
   const unread: [string, number, string, string | undefined][] = [
@@ -457,7 +474,7 @@ test('a passage is found only where the page says it, and a page that shows no t
   assert.ok(both.verdict === 'fail' && both.text.includes('- not found: [report:1] "Absent words."') && !both.text.includes('[report:2]') && both.text.includes('/many-places (search limit)\n'), both.text)
   // All passages count against one bound: on a page of 8 MiB it is met after 160 walks, in one quotation as in 40.
   for (const [quotations, passages] of [[1, 2_000], [40, 50]] as const) {
-    const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> Absent ${q} ${i}`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
+    const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> "Absent ${q} ${i}."`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
     assert.deepEqual([many.text.match(/^- not found:/gm)?.length, many.text.includes('/long (search limit)\n')], [160, true])
   }
   assert.ok((await check(`> Absent words.\nSource: ${base}/moved-home`)).text.includes(`(redirected to the home page ${base}/)`))
@@ -691,6 +708,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   await rewritten(`A claim.\n${own}\n\n> [lane.report:2]\nAfter.`, `A claim.\n\n${other}\nAfter.`)
   // The words of a found passage at its address are that passage, as its report wrote it; elsewhere, or in part, they are not.
   await rewritten(`A claim.\n> First line second\n> line.\n\n> Other passage.\nSource: ${address}\nAfter.`, `A claim.\n\n${first}\n\n${other}\nAfter.`)
+  await rewritten(`A claim.\n> "Other passage"\nSource: ${address}\nAfter.`, `A claim.\n\n${other}\nAfter.`)
   for (const near of [`> Other passage.\nSource: ${address}y`, '> Other passage.', `> Other\nSource: ${address}`, `> Third.\nSource: ${address}x`])
     await rewritten(`A claim.\n${near}`, ownStatement)
   // A label counts whatever stands beside it on its line, and what stands there is dropped.
