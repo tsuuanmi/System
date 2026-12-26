@@ -546,6 +546,8 @@ reason says what was found and where. No setting turns this off. Refused are, as
 
 - anything at `.claude-plugin/plugin.json` in a directory of `.claude/skills` (`refusePlugins`), the directories directly in it and not those further down;
 - in `.claude/settings.json`, an `enabledPlugins` with a value other than `false`, and an `extraKnownMarketplaces` that is not empty;
+  either key is refused too when its value is no object or list, `null` and `false` included;
+- an entry of `.claude/skills` that is listed and not found under its name, as one whose name is not valid UTF-8;
 - a place on the way to a plugin file that cannot be read, is no regular file or directory, or is a link. Only `.claude` and the
   entries of `.claude/skills` may be links: they are followed, and refused where they lead to nothing. A `.claude/skills` that is itself a link is refused, whatever it leads to.
 
@@ -554,6 +556,7 @@ Any other skill without a plugin file reaches the Worker.
 Hooks, the `apiKeyHelper` and `env` were tried [with the real CLI](#seen-with-the-real-cli). Tried with the real command line too: the
 settings and arguments of the row also keep the helpers for AWS, Google Cloud and a proxy (by `env`) and the MCP servers of
 `.mcp.json`, of agents and of plugins (by `--strict-mcp-config`) from running. A key that is named nowhere here was not tried.
+Which version of the command line that second trial used, and on which day, was not recorded.
 With the sandbox off nothing is taken back or refused: a command has the operator's access anyway.
 
 ### Paths of your own: `denyRead`
