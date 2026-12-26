@@ -226,7 +226,7 @@ attachments, `host.sock`, Schedule state under `schedules/` and a directory for 
 also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. With the
 [`ui` row](../ui/README.md#the-row-of-the-host) on it makes the names file, `ui/names.json`, and the page it
 runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `approve`, the
-[approvals that wait](../ui/README.md#what-the-dialog-does) in `ui/approvals.json`, and, with `schedules: true`,
+[approvals that wait](../ui/README.md#what-the-dialog-does) in `ui/approvals.json`, with their lock `ui/approvals.lock`, and, with `schedules: true`,
 [Schedules](../ui/README.md#change-the-schedules-on-the-page) in the settings file and `ui/schedules-aside.yml`, and
 [Question files](../ui/README.md#ask-and-rest-questions-on-the-page). The Host
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in

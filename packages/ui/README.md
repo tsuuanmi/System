@@ -466,10 +466,12 @@ From a press on, nothing of the read before it is shown but its lines in the fol
 - Closing the page stops nothing. The command is ended after 11 minutes for a read and 35 for a merge.
 - A stop of the page ends what runs. Approvals without an end are in `ui/approvals.json` of the Host home, mode 0600, and go on
   at the next start, also one whose merge ran. A file that cannot be read or written is said on System.
-- One page of a Host home carries out approvals, the row's or one [run by hand](#run-it-by-hand). A second page has no "Review"
-  and says why on System; its server refuses each read and approval. It tries every 5 seconds to take over, which it can once
-  the first has ended, also by a kill, and then goes on with the approvals that wait in the file. Those of another `repository`
-  stay there for a page of that one. The lock is `ui/approvals.lock`, which nothing has to remove.
+- Only the page that has the lock `ui/approvals.lock` of the Host home reads pull requests for approval, and takes, shows and
+  carries out approvals. A page without it, since another page has it, the row's or one [run by hand](#run-it-by-hand), or since
+  it cannot be taken, has no approval and no "Review", and says why on System; its server refuses each read and approval. It
+  tries every 5 seconds, gets the lock once the other page has ended, also by a kill, and then goes on with the approvals that
+  wait in the file. Those of another `repository` stay there for a page of that one. The lock's file stays when a page
+  ends, and keeps no other from it. An approvals file that cannot be read then is left as it is until a press.
 - After a write that failed, the page writes the file again each minute and at its stop. A page that starts or takes over before
   that goes well would try again an approval that is over: System says so, and so does the dialog, also in the answer to a
   take-back.
@@ -849,11 +851,6 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 - Of more than 20 running Works, those beyond show only the step and Worker that `status` names, so the Works of an Account may be
   more than its dialog shows.
 - What the server knows of reads, and of merges that ended, is lost when it stops.
-- A page that cannot take the lock of the approvals, as when `ui` of the Host home cannot be written, goes on with those pressed
-  on it, says so on System and tries again each minute. It neither shows nor carries out those in the file until then. Two such
-  pages do not know of each other. While it then finds another page with the lock, its own wait, unsent and only in its memory,
-  and can be taken back on it, for which "Review" stays there until they end, though it starts nothing new; an approval of the
-  same head on the other page is taken back there.
 - A dashboard of a release that knows no lock does not hold back another page.
 
 ## Tests
