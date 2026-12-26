@@ -163,8 +163,8 @@ async function allEnded(here: Site, count: number): Promise<void> {
 }
 
 /** The command ends with this and merges nothing: nothing on GitHub was changed. */
-async function refused(here: Site, reason: RegExp, input: object = MERGE): Promise<Run> {
-  const got = await here.run(input)
+async function refused(here: Site, reason: RegExp, input: object = MERGE, options?: Parameters<Site['run']>[1]): Promise<Run> {
+  const got = await here.run(input, options)
   assert.equal(got.status, 1, got.out + got.err)
   assert.equal(got.reply.ok, false, got.out)
   assert.equal(got.reply.merged, false, got.out)
@@ -455,7 +455,9 @@ describe('merge', LINUX, () => {
       for (const shown of [[outdated('f'), ...asks], asks]) assert.equal((await not(reasons).run({ ...MERGE, answer, reasons: shown })).reply.merged, true, `${answer} ${shown}`)
     }
     const added = await refused(not([outdated('e'), 'ask: a test was removed']), /^the gate now answers ask with what was not shown: ask: a test was removed$/)
-    assert.equal(added.reply.unshown, true)
+    assert.deepEqual([added.reply.unshown, added.reply.ready], [true, undefined])
+    const ready = await refused(site(t, state => { state.pull.isDraft = false; state.gate.reasons = ['ask: a test was removed'] }), /what was not shown/)
+    assert.equal(ready.reply.ready, true)
     await refused(site(t, state => { state.gate.reasons = ['note: of another form'] }), /what was not shown: note: of another form$/)
     for (const other of [
       `missing: the head conflicts with the newest dev, ${OTHER}`, 'missing: a review', 'note: of another form', 'missing: the check `check` is in_progress',
@@ -515,11 +517,15 @@ describe('merge', LINUX, () => {
     assert.deepEqual(here.calls(), [])
   })
 
-  test('a system without the lock of Linux merges nothing, and still reads', async t => {
+  test('a lock that cannot be made is tried again later; a system without the lock of Linux merges nothing, and still reads', async t => {
+    const spent = `import { Server } from 'node:net'
+      Server.prototype.listen = function () { process.nextTick(() => this.emit('error', Object.assign(new Error('listen EMFILE'), { code: 'EMFILE' }))); return this }`
+    const { reply } = await refused(site(t), /^listen EMFILE$/, MERGE, { more: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(spent)}` } })
+    assert.equal(reply.later, true)
     const here = site(t)
     const more = { NODE_OPTIONS: '--import=data:text/javascript,Object.defineProperty(process,%22platform%22,{value:%22darwin%22})' }
     const got = await here.run(MERGE, { more })
-    assert.deepEqual([got.status, got.reply.merged], [1, false], got.out)
+    assert.deepEqual([got.status, got.reply.merged, got.reply.later], [1, false, undefined], got.out)
     assert.match(got.reply.reason, /merging needs Linux; this is darwin/)
     assert.deepEqual(here.writes(), [])
     assert.equal((await here.run(READ, { more })).reply.ok, true)

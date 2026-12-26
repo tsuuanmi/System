@@ -458,19 +458,21 @@ From a press on, nothing of the read before it is shown but its lines in the fol
   gives an `ask:` line that was not shown, it was ready when it was read for the approval and is a draft again, you take it
   back, or marking it ready, the comment, the merge or a read after one of these was sent fails, or the command starts and
   gives no answer.
-- While the gate answers `not-yet`, `dev` is red, the checkout or the evidence cannot be read (`later: true`) or the command
-  cannot start, it is tried again: a minute after each of the first ten tries, then every 10 minutes.
+- While the gate answers `not-yet`, `dev` is red, the checkout or the evidence cannot be read, the lock of the merges cannot be
+  taken (`later: true`) or the command cannot start, it is tried again: a minute after each of the first ten tries, then every
+  10 minutes.
 - **Take the approval back** stands in the dialog while it waits. Then nothing more is sent. The outcome of a merge
   that a stop had cut off is then said to be not known.
 - Closing the page stops nothing. The command is ended after 11 minutes for a read and 35 for a merge.
 - A stop of the page ends what runs. Approvals without an end are in `ui/approvals.json` of the Host home, mode 0600, and go on
   at the next start, also one whose merge ran. A file that cannot be read or written is said on System.
-- One page of a Host home carries out approvals, the row's or one [run by hand](#run-it-by-hand). A second page has no
-  "Review" and says why on System. It tries every 5 seconds to take over, which it can once the first has ended, also by a
-  kill, and then goes on with the approvals that wait in the file. Those of another `repository` stay there for a page of that one.
-  The lock is `ui/approvals.lock`, which nothing has to remove.
-- After a write that failed, the page writes the file again each minute and at its stop. A start before that goes well would try
-  again an approval that is over: System says so, and so does the dialog, also in the answer to a take-back.
+- One page of a Host home carries out approvals, the row's or one [run by hand](#run-it-by-hand). A second page has no "Review"
+  and says why on System; its server refuses each read and approval. It tries every 5 seconds to take over, which it can once
+  the first has ended, also by a kill, and then goes on with the approvals that wait in the file. Those of another `repository`
+  stay there for a page of that one. The lock is `ui/approvals.lock`, which nothing has to remove.
+- After a write that failed, the page writes the file again each minute and at its stop. A page that starts or takes over before
+  that goes well would try again an approval that is over: System says so, and so does the dialog, also in the answer to a
+  take-back.
 
 **The end** is said as what the command answered: merged; not merged, and why; not sent; or not known, with a link to
 look before you do anything else.
@@ -514,7 +516,7 @@ line of JSON from standard input and writes one. It takes nothing of a request f
 | Request | Answer, beside `ok` |
 | --- | --- |
 | `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, the gate's `answer` and `reasons`, and `ready: true` for one that is no draft. Of one no longer open, `closed` holds `merged`, `into` and, when merged, `commit`, beside `answer` `not-yet` |
-| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"],"ready":true,"pressed":"2026-01-15T10:00:00.000Z"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`) and a `reason` for what did not go as asked; the gate's `answer` and `reasons` when they stopped it, with `unshown: true` for what was not shown; `later: true` when this run sent nothing and the same request can be made again, with `red: true` when `dev` is red; `recorded: true` when it did not succeed after the command saw the comment written, but not after a signal |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"],"ready":true,"pressed":"2026-01-15T10:00:00.000Z"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`) and a `reason` for what did not go as asked; the gate's `answer` and `reasons` when they stopped it, with `unshown: true` for what was not shown and `ready: true` beside it for one that is no draft; `later: true` when this run sent nothing and the same request can be made again, with `red: true` when `dev` is red; `recorded: true` when it did not succeed after the command saw the comment written, but not after a signal |
 
 `ok` is `false`, with a `reason` and exit status 1, when the request was not carried out. `merged` is left out only by a `read`
 that failed: a line that is refused has `merged: false`, and a command that a signal ended `unknown`, also when it read.
@@ -846,8 +848,10 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 - Of more than 20 running Works, those beyond show only the step and Worker that `status` names, so the Works of an Account may be
   more than its dialog shows.
 - What the server knows of reads, and of merges that ended, is lost when it stops.
-- A page that cannot take the lock of the approvals, as when `ui` of the Host home cannot be written, goes on with those
-  pressed on it, says so on System and tries again each minute. Two such pages do not know of each other.
+- A page that cannot take the lock of the approvals, as when `ui` of the Host home cannot be written, goes on with those pressed
+  on it, says so on System and tries again each minute. It neither shows nor carries out those in the file until then. Two such
+  pages do not know of each other. While it then finds another page with the lock, its own wait, unsent and only in its memory,
+  and can be taken back on it; an approval of the same head on the other page is taken back there.
 - A dashboard of a release that knows no lock does not hold back another page.
 
 ## Tests

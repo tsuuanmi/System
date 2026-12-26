@@ -53,7 +53,7 @@ export interface Reply {
   url?: string
   answer?: string
   reasons?: string[]
-  /** For `read`: the pull request is no draft. */
+  /** For `read`, and with `unshown`: the pull request is no draft. */
   ready?: true
   /** For `merge`: the gate now gives what was not shown, so nothing was sent; `answer` and `reasons` are what is to be shown. */
   unshown?: true
@@ -462,7 +462,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     // Under `merge` the gate says what holds, and there is nothing to decide. Under `ask` each reason but the passed one is to
     // decide, and under `not-yet` each `ask:` line.
     const added = verdict.answer === 'merge' ? [] : judged.reasons.filter(one => !request.reasons.includes(one) && (verdict.answer === 'ask' ? !OUTDATED.test(one) : one.startsWith('ask: ')))
-    const unshown = (reason: string) => ({ reply: no(reason, { ...verdict, unshown: true }) })
+    const unshown = (reason: string) => ({ reply: no(reason, { ...verdict, unshown: true, ...(now.isDraft ? {} : { ready: true }) }) })
     if (added.length) return unshown(`the gate now answers ${verdict.answer} with what was not shown: ${added.join('; ')}`)
     if (verdict.answer === 'not-yet') return { reply: no('the gate answers not-yet', { ...verdict, ...again() }) }
     if (verdict.answer === 'ask' && request.answer !== 'ask') return unshown('the gate now answers ask, where merge was shown')
@@ -506,7 +506,8 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
   try {
     if (!program) held = await lock(repository, setup.seconds('lock'))
   } catch (error) {
-    return stopped((error as Error).message, {})
+    // On another system than Linux no wait gives one.
+    return stopped((error as Error).message, process.platform === 'linux' ? again() : {})
   }
   // While another holds the lock, it may be merging this pull request.
   if (!program && !held) {

@@ -56,6 +56,8 @@ export interface Merge {
   reasons?: string[]
   /** Nothing was sent, since the gate gave what was not shown: `answer` and `reasons` are shown now. */
   unshown?: true
+  /** With `unshown`: the pull request is no draft now. */
+  ready?: true
   /** The command saw the comment that records the approval written. */
   recorded?: true
   /** When it ended. */
@@ -257,10 +259,10 @@ function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | '
   const found = answerOf(ran)
   // A command that never started has sent nothing, and does not say what an earlier one did.
   if (typeof found === 'string') return { ok: false, merged: 'unknown', reason: found, ...(ran.unstarted === undefined ? {} : { waits: 'again' }) }
-  const { ok, merged, reason, answer, reasons, unshown, recorded, later, red } = found
+  const { ok, merged, reason, answer, reasons, unshown, ready, recorded, later, red } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown, ...(ready === true ? { ready } : {}) } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
 }
 
 const isHead = (value: unknown): value is string => text(value) && /^[0-9a-f]{40}$/.test(value)
@@ -335,6 +337,8 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   let other = false
   /** What the file holds for a page of another repository: written back as it is. */
   let foreign: Press[] = []
+  /** When a press ended here without the lock, by its number and head: the file may still have it. */
+  const over = new Map<string, number>()
   /** Whether this page has the file. When it gets it, it takes up the presses there beside its own. */
   const own = (path: string): boolean => {
     if (lock) return true
@@ -346,8 +350,8 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       const kept = keptIn(path)
       const here = ({ url, number }: Press) => url.toLowerCase() === `https://github.com/${repository}/pull/${number}`.toLowerCase()
       foreign = kept.filter((press) => !here(press))
-      // One that was pressed here too is this page's, also when it is over.
-      held = kept.filter((press) => here(press) && !presses.some(({ number, head }) => number === press.number && head === press.head))
+      // One that waits here too is this page's, and one that ended here is over, unless it was approved again since.
+      held = kept.filter((press) => here(press) && !presses.some(({ number, head, end }) => !end && number === press.number && head === press.head) && !(press.at <= (over.get(`${press.number} ${press.head}`) ?? -Infinity)))
     } catch (error) {
       trouble = `The approvals that waited before the last start of the dashboard could not be read: ${(error as Error).message}. Press again for each that is not merged.`
     }
@@ -388,7 +392,8 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   }
   const unkeptSays = () => {
     const again = held.filter(({ end }) => end).map(({ number }) => `PR ${number}`)
-    return `The approvals that wait ${unkept} ${again.length ? `A start of the dashboard before that would try again what is over: the approval of ${again.join(', ')}.` : 'After a start of the dashboard before that, look at each of them.'}`
+    const unread = lock || other ? '' : ' Until then those that the file holds from before are neither shown nor carried out.'
+    return `The approvals that wait ${unkept} ${again.length ? `A page that starts or takes over before that would try again what is over: the approval of ${again.join(', ')}.` : 'When a page starts or takes over before that, look at each of them.'}${unread}`
   }
 
   const start = (line: object, ms: number) => {
@@ -404,11 +409,11 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
 
   const recent = (at: number) => now() - at <= GOOD_MS
   const waits = (press: Press): NonNullable<Press['later']> =>
-    press === merging ? {} : due.includes(press) ? (merging ? { waits: merging.number } : { waits: 'again' }) : press.later ?? {}
+    press === merging ? {} : due.includes(press) ? (merging ? { waits: merging.number } : { waits: 'again', ...(other ? { reason: OTHER } : {}) }) : press.later ?? {}
   const mergeOf = (press: Press): Merge => {
     const { head, url, end } = press
     const again = unkept !== undefined && end && held.includes(press)
-    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}), ...(again ? { unkept: `Its end ${unkept} A start of the dashboard before that would try this approval again.` } : {}) }
+    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}), ...(again ? { unkept: `Its end ${unkept} A page that starts or takes over before that would try this approval again.` } : {}) }
   }
 
   const state = (number: number): State => {
@@ -421,10 +426,11 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   const finish = (press: Press, end: Omit<Merge, 'head' | 'url'>) => {
     clearTimeout(press.again)
     press.end = { ...end, ...(press.recorded ? { recorded: true } : {}), ended: new Date(now()).toISOString() }
+    if (file !== undefined && !lock) over.set(`${press.number} ${press.head}`, now())
     keep()
   }
 
-  /** Start the merge of the press that has been due longest. */
+  /** Start the merge of the press that has been due longest; none while another page has the file. */
   const next = (): void => {
     if (merging || stopping) return
     const press = due.shift()
@@ -434,6 +440,12 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     const { number, head, answer, reasons, ready, begun } = press
     press.begun = true
     keep()
+    // Seen by `keep`, which tries for the file again.
+    if (other) {
+      merging = undefined
+      press.begun = begun
+      return void due.unshift(press)
+    }
     going = start({ do: 'merge', number, head, answer, reasons, ready, pressed: new Date(press.at).toISOString() }, mergeMs).then((ran) => {
       const { waits: on, ...end } = mergeIn(ran, number, head)
       merging = undefined
@@ -450,7 +462,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
         const before = reads.get(number)?.read
         // After a new start there is no read to say it of.
         if (end.unshown && before) {
-          const read: Read = { ...before, answer: end.answer as Read['answer'] & string, reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!) }
+          const read: Read = { ...before, answer: end.answer as Read['answer'] & string, reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!), ...(end.ready ? { ready: true } : {}) }
           reads.set(number, { read, at: now() })
           grant(number, read)
         }
@@ -466,8 +478,11 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   keep(false)
 
   return {
-    /** That of the approvals this page offers: none, as a text that names no repository, while another page has them. */
-    get repository() { return other ? '' : repository },
+    /**
+     * That of the approvals this page offers: none, as a text that names no repository, while another page has them. With
+     * presses of its own it is named, since the browser offers only there to take one back.
+     */
+    get repository() { return other && !presses.length ? '' : repository },
     state,
     /** Go on with the presses that the file held. */
     start: next,
