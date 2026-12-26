@@ -2,7 +2,7 @@
 type: operations
 status: active
 summary: Reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose keys, ask a machine that holds private data and bring notes to it, take a device away and check that nothing is open.
-related: [operations/setup, operations/add-a-machine]
+related: [operations/mcp-over-tailnet, operations/setup, operations/add-a-machine]
 ---
 
 # Reach a Host from other devices
@@ -77,7 +77,7 @@ Every later `tailscale` command takes that `--socket`. To reach another device o
 | --- | --- | --- |
 | The Host | [`host.sock` in the Host home](../../packages/host/README.md#use), no port | Who can open the Host home: keep it 0700. |
 | The dashboard | A port of 127.0.0.1 only, never beyond; or [a socket](../../packages/ui/README.md) | A port of 127.0.0.1 is open to every account of the machine unless the program itself refuses them ([its README](../../packages/ui/README.md)), and in userspace networking to your devices. |
-| [The tools over HTTP](#the-tools-at-an-https-address), where the `mcp` row lists a device | A port of 127.0.0.1 only, never beyond; a free one at each start | Every account of the machine can connect, and in userspace networking your devices; it answers only under the random path, to the token of a device. `tailscale serve` passes on to it what comes to its address. |
+| [The tools over HTTP](mcp-over-tailnet.md), where the `mcp` row lists a device | A port of 127.0.0.1 only, never beyond | [Who can reach it](mcp-over-tailnet.md#what-is-left-open) |
 
 Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`, which
 [serves the public internet](https://tailscale.com/docs/features/tailscale-funnel).
@@ -90,7 +90,7 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | --- | --- | --- |
 | Read the Host from a session | Operator makes the key, Coordinator allows it | [Read from another device](setup.md#read-from-another-device) |
 | Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
-| Read or submit without SSH, at an HTTPS address | Operator makes the token, Coordinator adds the entry | [Reach the tools over HTTPS](setup.md#reach-the-tools-over-https); [what it leaves open](#the-tools-at-an-https-address) |
+| Read or submit without SSH, at an HTTPS address | Operator makes the token, Coordinator adds the entry | [Use the tools from a device](mcp-over-tailnet.md); [what it leaves open](mcp-over-tailnet.md#what-is-left-open) |
 | A terminal on the Host's machine | Operator | An ordinary SSH login, with a key without a fixed command: it gives [everything System can do](#keys) |
 | Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
@@ -102,29 +102,8 @@ Each job over SSH needs the Host's machine to run `sshd`.
 
 ## The tools at an HTTPS address
 
-The row `mcp` of the Host serves the tools of the read-only and the submit mode
-[over HTTP](../../packages/mcp/README.md#over-http), at an address of the tailnet, to a device that
-sends its token. [The steps](setup.md#reach-the-tools-over-https) set it up.
-
-**Who can reach it.** Every program on every device that the policy of the network allows to that
-port, the Host's machine included. Tailscale's login is not checked, since every such program would
-pass it: the token alone decides. The process itself listens on 127.0.0.1, which other accounts of
-the Host's machine can connect to; without the random path, which only the row and its command of
-`tailscale serve` are given, it answers them 403, so they cannot even try a token. On Linux they can
-read that path from the arguments of the command unless `/proc` hides other users' processes
-([as for the dashboard](../../packages/ui/README.md#the-path-of-the-row)); a token is still needed.
-There is no limit on how often one is tried: make each with `openssl rand -hex 32`, not by hand.
-Root on either machine can read what passes there.
-
-**What is left open:**
-
-- A token is sent with each request. So whoever answers on the port in the moment between the end of
-  the process and the end of the command of `serve` could read one, and so could whoever does in the
-  cases in which [that command stays](../../packages/ui/README.md#the-address-of-the-row).
-- A client keeps the token in a file of its user, or in that user's environment, and every program
-  of that user can read it.
-- The way back from each: [take the entry out](setup.md#reach-the-tools-over-https), and make a new
-  token.
+A device can use the tools without SSH, at an address of the tailnet, with a token of its own.
+[The guide](mcp-over-tailnet.md) has the steps and says [who can reach it](mcp-over-tailnet.md#what-is-left-open).
 
 ## Ask a machine that holds private data
 
@@ -208,7 +187,7 @@ Make one SSH key, or one token, for each purpose, on the device that uses it, an
 | Read | A line with `restrict`, an expiry date and the fixed command `system mcp --read-only` | [Revoke a key](setup.md#revoke-a-key) |
 | Submit | The same, with `system mcp --submit <machine>` | [Take back a key that submits](setup.md#take-back-a-key-that-submits) |
 | Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#approve-from-another-device) | [Revoke a key](setup.md#revoke-a-key) |
-| Tools over HTTPS, without SSH | An entry of the `mcp` row: a name, a mode, the SHA-256 of a token made on the device, and a last day | [Take it back](setup.md#reach-the-tools-over-https) |
+| Tools over HTTPS, without SSH | An entry of the `mcp` row: a name, a mode, the SHA-256 of a token made on the device, and a last day | [Take it back](mcp-over-tailnet.md#take-a-device-back) |
 | Enter another machine | The key pair of [Add another machine](add-a-machine.md#1-make-the-key) | [Undo](add-a-machine.md#undo) |
 
 A key without a fixed command gives a shell as your user, and so everything System can do. An expiry
@@ -233,13 +212,15 @@ date, like removing the line, [does not end an open connection](setup.md#revoke-
 
 **Operator:** [remove the device](https://tailscale.com/docs/features/access-control/device-management/how-to/remove)
 from the network. Then take back each SSH key it held, as in [Keys](#keys): removing the device does not remove its
-line in `authorized_keys`, nor its entry of the [`mcp` row](setup.md#reach-the-tools-over-https). Run the check.
+line in `authorized_keys`, nor its entry of the [`mcp` row](mcp-over-tailnet.md#take-a-device-back). Run the check.
 
 ## The check
 
 **Coordinator**, on the Host's machine, as the Host's user; again after each change above. The block only reads, and
-prints no key, no secret and no command line of a process;
+prints no key, no command line of a process and no secret but those of line 3;
 a login key's own `command="…"` is printed as it is written. Its output names your devices: keep it out of anything public.
+Line 3 also holds the random path of the dashboard and of the tools, where they are served: it may be shown to your own
+agent session, and goes into nothing public and to nobody else.
 
 ```sh
 sock="$HOME/.local/run/tailscale/tailscaled.sock"
@@ -248,7 +229,7 @@ echo '== 1 directories'; stat -c '%a %U %n' "$HOME/.local/run/tailscale" "$HOME/
 echo '== 2 tailscaled'; ps -ww -C tailscaled -o user=,args= | awk '{ out = $1; gsub(/-tun +/, "-tun=")
   for (i = 2; i <= NF; i++) if (match($i, /^--?(tun=userspace-networking|socks5-server|outbound-http-proxy-listen)/))
     out = out " " substr($i, 1, RLENGTH); print out }'
-echo '== 3 serve'; ts serve status
+echo '== 3 serve'; ts serve status --json
 echo '== 4 your processes that listen'
 ss -ltnpH | awk 'match($0, /pid=[0-9]+/) { print substr($0, RSTART + 4, RLENGTH - 4), $4 }' | sort -u |
   while read -r pid address; do echo "$address $pid $(ps -o comm= -p "$pid")"; done
@@ -265,7 +246,7 @@ echo '== 6 devices'; ts status
 | --- | --- | --- |
 | 1 | `700` and your user for each directory. With the package install the first two do not exist. | `chmod 700 <directory>`; for another owner, stop and ask the operator. |
 | 2 | Your `tailscaled` with `--tun=userspace-networking` on a shared machine, and no `--socks5-server` or `--outbound-http-proxy-listen`. | Take the option out of the unit and restart it. |
-| 3 | `No serve config`, or only what you meant to serve, `tailnet only`, no `Funnel on`; each target on `127.0.0.1` or `localhost` that it passes to is in line 4 word for word, `localhost` read as `127.0.0.1`. A `unix:` target is not in line 4: it is right when the directory of its socket is `700` and yours. | **Operator:** turn off what is not so ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)): on a shared machine another account can take a free port and receive what `serve` passes on. |
+| 3 | `{}`, or only what you meant to serve, at the top or under `Foreground`, and no `true` under `AllowFunnel`; the address and port of each target on `127.0.0.1` or `localhost`, under `Proxy` or `TCPForward`, are in line 4, `localhost` read as `127.0.0.1`. A `unix:` target is not in line 4: it is right when the directory of its socket is `700` and yours. | **Operator:** turn off what is not so ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)): on a shared machine another account can take a free port and receive what `serve` passes on. |
 | 4 | Every address where a process of yours listens. One that begins with `127.`, `[::1]:` or `[::ffff:127.` stays on this machine (and, in userspace networking, your devices). Any other is open to the whole local network: `tailscaled` is expected there; of each other one the operator says whether it is known and meant. | Only for a process open to the local network: it is System's when its working directory (`readlink /proc/<pid>/cwd`) is in the Host home or a checkout of System; stop it by its number and start it on this machine only. A program of System started from another directory is not seen that way: where the directory does not tell, ask the operator. Stop nothing else without the operator's word. |
 | 5 | Every key for System has `restrict`, `expiry-time="…"` and `command="… system mcp --read-only"` or `… --submit <machine>"`; the one that approves merges has `restrict` and `command="… approve.ts <checkout>"`, and needs no date. None has `port-forwarding`, `agent-forwarding` or `X11-forwarding`, which open forwarding again. Every other line is a login key you know; `NO OPTIONS` limits it in nothing. | [Revoke](setup.md#revoke-a-key) a key you do not know, or a key for System that lacks one of these or allows more. |
 | 6 | Only devices you know. | [Take it away](#take-a-device-away). |
@@ -279,10 +260,12 @@ The facts on `tailscaled` come from the source of version 1.102.4 and one Linux 
 user, with that unit but for its `ExecStartPre` line; that line, run under systemd as a user, closed a directory of
 mode 0755. On a shared Linux machine with `tailscaled` 1.102.4 as an ordinary user, a read-only SSH key and a served
 address, line 3 named an address with nothing behind it, line 4 also showed services of other projects and line 5 a
-login key without options. The block was run on the shared machine; the hiding of `environment=`, a tab before a key
-and `--tun` with a space saw made-up input only, and the `nc` step of the policy was not tried. Tailscale's policy, key expiry, `serve`,
-`funnel`, static binaries and device removal were read on its pages (2026-12-24), not tried. Neither was that a network
-interface lets every account reach the network. Neither install was carried out from this text.
+login key without options. The block was run on the shared machine, with line 3 without `--json`. With it, line 3 was
+run there only as `tailscale serve status --json` by itself: its answer had the address under `Foreground`. The hiding
+of `environment=`, a tab before a key and `--tun` with a space saw made-up input only, and the `nc` step of the policy
+was not tried. Tailscale's policy, key expiry, `funnel`, static binaries and device removal were read on its pages
+(2026-12-24), not tried. Neither was that a network interface lets every account reach the network. Neither install
+was carried out from this text.
 
 Submitting from another device was tried on 2026-12-26 from a second Linux machine with a submit key
 over SSH, on an installed Host. A research Work was sent, the connection was killed half a second
@@ -312,7 +295,4 @@ folder. Not tried: a real folder of private data.
 
 Not tried: the refusal of a fourth unfinished Work from a device, and a development Work from one.
 
-The [tools at an HTTPS address](#the-tools-at-an-https-address) were tried by tests alone, with a
-stand-in for `tailscale`: a real Host and its row, requests on 127.0.0.1. No real `tailscale serve`
-ran, so that its join of the path with a request is known only from the dashboard's, no client of the
-three was registered, and no other device connected.
+What was tried of the tools at an HTTPS address is in [their guide](mcp-over-tailnet.md#what-has-been-tried).
