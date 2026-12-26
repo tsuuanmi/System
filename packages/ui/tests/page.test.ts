@@ -3661,7 +3661,7 @@ test('the one button of Research asks a question for the Project chosen in its f
   assert.equal(research.split('data-ask').length, 2)
   const form = at.press({ ask: '' })
   assert.match(form, /<select id="qproject"><option selected>shop<\/option><option>library<\/option><\/select>/)
-  const [open, folded] = form.split('<details><summary>Already filled in</summary>') as [string, string]
+  const [open, folded] = form.split(/<details><summary[^>]*>Already filled in<\/summary>/) as [string, string]
   const fields = (html: string) => [...html.matchAll(/<(?:input|textarea|select) id="(\w+)"/g)].map(([, id]) => id)
   assert.deepEqual(fields(open), ['qproject', 'qtitle', 'qgoal', 'qdecides'])
   assert.deepEqual(fields(folded.split('</details>')[0]!), ['qevidence', 'qcontext', 'qconstraints', 'qin', 'qname', 'cad', 'time', 'expr'])
@@ -4071,15 +4071,20 @@ test('what a press changes in a dialog opened again before its answer leaves the
   assert.deepEqual(await rest({ dataset: { qwake: 'r.yml' } }), ['r.yml'])
   assert.deepEqual(await rest({ closest: (selector: string) => (selector === '#qlist summary' ? {} : null) }), ['summary'])
   assert.deepEqual(await rest({ dataset: { spause: '1' } }), [])
-  // The form is drawn again without what was added, its fold as it was.
-  const folds: boolean[] = []
-  const form = await again({ ask: '' }, { qsend: '1' }, { id: 'qgoal' }, (at, focused) => {
-    Object.assign(at.byId('qform'), { querySelector: () => ({ get open() { return true }, set open(open: boolean) { folds.push(open) } }) })
-    const takes = (id: string) => ({ focus: () => { focused.push(id); at.focus({ id, closest: () => null, dataset: {} }) } })
-    at.dialog().querySelector = () => takes('dh')
-    Object.assign(at.byId('qgoal'), takes('qgoal'))
-  })
-  assert.deepEqual([form[0], form.at(-1), folds], ['dh', 'qgoal', [true]])
+  // The form is drawn again without what was added, its fold as it was: with the focus in a field, on the fold and on the button.
+  for (const what of ['field', 'fold', 'button']) {
+    const folds: boolean[] = []
+    const held: { id: string; tagName?: string; parentElement?: object; dataset: object } = { id: what === 'field' ? 'qgoal' : '', dataset: what === 'button' ? { qsend: '1' } : {} }
+    const form = await again({ ask: '' }, { qsend: '1' }, held, (at, focused) => {
+      if (what === 'fold') Object.assign(held, { id: /<summary(?: id="([^"]*)")?>Already filled in</.exec(at.dialog().innerHTML)![1] ?? '', tagName: 'SUMMARY', parentElement: { dataset: {} } })
+      Object.assign(at.byId('qform'), { querySelector: () => ({ get open() { return true }, set open(open: boolean) { folds.push(open) } }) })
+      const takes = (name: string, element: object) => ({ focus: () => { focused.push(name); at.focus({ closest: () => null, dataset: {}, ...element }) } })
+      at.dialog().querySelector = () => takes('heading', { id: 'dh' })
+      if (held.id) Object.assign(at.byId(held.id), takes(what, held))
+      else at.found.set('[data-qsend="1"]', takes(what, held) as never)
+    })
+    assert.deepEqual([form[0], form.at(-1), folds], ['heading', what, [true]])
+  }
 })
 
 test('an outcome in the line holds no email while emails are hidden, is put away alone, and keeps a focus on its button when another comes', async () => {
