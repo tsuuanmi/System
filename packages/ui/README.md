@@ -346,12 +346,12 @@ limit, and then [asks for the state](#what-the-dialog-does). A refusal is said t
 **Where the outcome is told, and until when.** A refusal, or that the outcome is not known, stands in the dialog of the press while that is open.
 When that dialog was closed before the answer, also when it was opened again or another one is open, and for a press on a row, the outcome
 stands in a line at the end of the window, on every page and above the bar of a phone, however far the page is scrolled. It begins with what
-was pressed: "Pause", "Change" or "Delete" with the title of the Schedule, "Rest" or "Wake" with that of the Question, "Ask a question: " with the
-one typed, "Label of Codex 1". Several stand one under another, the newest first; they take at most a third of the window and scroll in it.
+was pressed: "Pause", "Change" or "Delete" with the title of the Schedule, "Rest" or "Wake" with that of the Question, "Take up again" or
+"Put back" with the name of the Schedule, "Ask a question: " with the title typed, "Label of Codex 1". Several stand one under another, the newest first; they take at most a third of the window and scroll in it.
 
 An outcome stays there until its button, "Put away" to a screen reader, is pressed, or the same press on the same thing goes
-through; nothing else takes it away. The page keeps it, so loading the page again ends it. A dialog covers the line until it is closed: one with a
-place for the outcome of a press says that the line holds it.
+through; nothing else takes it away. The page keeps it, so loading the page again ends it. A dialog covers the line until it is closed. One that is
+open when the answer comes, and has a place for the outcome of a press, says that it is told on the page.
 
 ## Change the Schedules on the page
 

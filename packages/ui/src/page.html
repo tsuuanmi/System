@@ -583,9 +583,9 @@ dims=()=>{for(const b of document.querySelectorAll(SENDS))b.setAttribute('aria-d
 // Where the open dialog tells of a press. With none open, Research says that one is sent.
 place=()=>$('dlg').open&&($('swhy')||$('said')),
 tell=(t,bad)=>{const w=place();if(w){w.textContent=t;w.className=bad?'bad':'d'}else if(!$('dlg').open){S.said=t;draw()}},
-// What became of the presses whose dialog was gone at the answer, until each is put away or the same press (`k`, of a label its Account) goes through.
+// What became of presses whose dialog was gone at the answer, until it is put away or the same press (`k`, of a label its Account) goes through.
 air=()=>{const o=$('told'),f=key(document.activeElement),h=veil({L:kept,accounts:R.accounts}).L.map(({id,k,what='Label of '+title(k),said})=>`<p><span><b>${e(what)}</b> ${e(said)}</span><button class="round" data-unsay="${id}" aria-label="Put away: ${e(what)}">${svg('close')}</button></p>`).join('');
-if(h===aired)return;o.innerHTML=aired=h;if(/unsay/.test(f))(o.querySelector(f)||o.querySelector('button')||$('now')).focus()},
+if(h===aired)return;o.innerHTML=aired=h;if(/unsay/.test(f))(o.querySelector(f)||o.querySelector('button')||$('now')).focus({preventScroll:!h})},
 // The reason stands at the field it names, or before the button, in the middle of the dialog: what stays in place covers its edges.
 settled0=(own,x,field)=>{const why=place();if(!own||!why){kept.unshift({...x,id:++presses});air();return why&&tell('What came of the press before is told on the page, under this dialog.',true)}
 tell(x.said,true);if(field){const more=$(field)?.closest?.('details');if(more)more.open=true;$('f'+field)?.append?.(why);$(field)?.focus?.({preventScroll:true})}else $('qact')?.before?.(why);why.scrollIntoView?.({block:'center'})},

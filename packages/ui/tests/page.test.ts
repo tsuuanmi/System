@@ -3864,15 +3864,15 @@ test('the outcome of a press whose dialog was closed stands in a line on every p
       at(hash)
       holds([says], `a newer view, ${hash}`)
     }
-    // The focus goes on to the next button of the line, and from the last one to one that is always there.
+    // The focus goes on to the next button of the line, and from the last one to one that is always there, which leaves the page where it is.
     const focused: string[] = []
     const line = at.byId('told')
     Object.assign(line, { querySelector: (selector: string) => (line.innerHTML.includes(selector === 'button' ? '<button' : selector.slice(1, -1)) ? { focus: () => focused.push(selector) } : null) })
-    Object.assign(at.byId('now'), { focus: () => focused.push('now') })
+    Object.assign(at.byId('now'), { focus: (options?: { preventScroll?: boolean }) => focused.push(`now, ${options?.preventScroll ? 'still' : 'scrolled'}`) })
     at.focus({ tagName: 'BUTTON', dataset: { unsay: '1' }, closest: () => null })
     at.putAway()
     holds([], 'put away')
-    assert.deepEqual(focused, ['now'])
+    assert.deepEqual(focused, ['now, still'])
     at.focus({ tagName: 'BODY', dataset: {}, closest: () => null })
     // The same press that did not go through leaves the first; the one that did takes both.
     for (const lines of [[says], [says, says], []]) {

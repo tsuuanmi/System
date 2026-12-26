@@ -626,7 +626,7 @@ function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operat
   const bare = omitted && listed.length > 0 && !unmarked(listed.at(-1)!).trim()
   const asked = optionsAsked(project, before!, parts, omitted, changedAt)
   // The question before numbered options is the last paragraph.
-  const prose = listed.length ? unmarked(asked ? before!.trim().split(PARAGRAPH).slice(0, -1).join('\n\n') : before!).trim() : ''
+  const prose = listed.length ? unmarked(before!).trim().split(PARAGRAPH).slice(0, asked && -1).join('\n\n').trim() : ''
   const asks = ASKS.test(prose)
   const rows: Asked[] = [...(asks ? [{ project, ...proseOf(prose, changedAt) }] : []), ...(asked ? [asked.row] : [])]
   for (const [n, raw] of items.entries()) {
