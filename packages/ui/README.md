@@ -62,6 +62,9 @@ and the rules that a change of the code must keep.
 
 ### Home
 
+Home holds what waits for the operator and what quota is left, and nothing else. With three questions, a signed-out Account
+and six Accounts it is to be at most 850 points high at 402 x 714; no test measures that.
+
 **What waits.** The heading counts it: "3 things for you", or "3+" where more may wait, because notes or sign-ins were left
 out, cut or not read, the last read failed or the view is old. Without a row it is "All quiet", or "Not known what waits"
 where more may wait. The line under it is [how System is](#system), and leads there.
@@ -91,7 +94,8 @@ rest under "Why". You answer it in the chat with the Coordinator. How a text of 
 **Which pull request a text names.** Its address and `owner/name#41` name one. `#41`, "PR 41" and "pull request 41" do so
 only where `status` lists exactly one repository. No rule on words can rule out that such a number is of another one, so the
 dialog says which pull request each button reads. One that `status` does not list has a button only in the repository the
-page approves in: not for a bare `#41`, which may be an issue, nor for a number that the text says is of another repository.
+page approves in, and only where `status` does not list all that are open there: else it is not open any more. Named
+only as a bare `#41`, which may be an issue, or by a number that the text says is of another repository, it gets none.
 
 A question leaves Home by itself only when that is sure: one of its pull requests was merged by a press or found merged or
 closed by a read, no other it names may be open or an issue, and nothing else in it could name one, such as a digit or a
@@ -164,13 +168,13 @@ A press reads the whole text; until it is in, the conclusion of the list stands 
 holds words of websites. So headings, lists, quotations, code and bold are drawn from their Markdown, HTML in it is letters,
 characters that turn the direction of writing are taken out, and the address of a link is always seen.
 
-**Schedules** stand below, one fold for each Project: how many, how many are paused, when the next one asks, and which
-are in trouble. A row has the title, the cadence and the next time, or what troubles it. Its title is that of its last
-Work: where that is not among those that [the read goes back to](#what-it-reads), it shows its name alone. The page
-reads the settings file only with [`schedules`](#the-row-of-the-host); without that there is no cadence, and such a
-Schedule stands under "No project known". A cadence is said in words where they are true of the expression (`every 6
-hours`, `daily at 08:00`, `Mondays, every hour from 08:20 to 12:20`), in the time zone of the Host, and else stands as
-it is written behind "Expression".
+**Schedules** stand below, one fold for each Project: how many, how many are paused, when the next one asks, and which are in
+trouble. A row has the title, the cadence and the next time, or what troubles it. Its title is that of its last Work: where
+that is not among those that [the read goes back to](#what-it-reads), it shows its name alone. The page reads the settings
+file only with [`schedules`](#the-row-of-the-host). Without that there is no cadence, and the Project is that of the last
+Work: a Schedule whose last Work was not read stands under "No project known". A cadence is said in words where they are true
+of the expression (`every 6 hours`, `daily at 08:00`, `Mondays, every hour from 08:20 to 12:20`), in the time zone of the
+Host, and else stands as it is written behind "Expression".
 
 ### System
 
@@ -188,8 +192,9 @@ not published, Schedules in trouble. Then rows that open their part below:
 | "Failed Works" | The counts of the period, the Works, and the reasons that came at least twice |
 
 **Failed Works** are those of the period that failed or whose result was not published. Works with the same Project, Workflow
-and title are one row, which opens them. A row is settled, and stands last, when for each of its Works a later one of the
-same work succeeded, a later repair succeeded, or its task is done. These rules keep that from being said too early:
+and title are one row, which opens them; those that failed and those whose result was not published are two. A row is
+settled, and stands last, when for each of its Works a later one of the same work succeeded, a later repair succeeded, or its
+task is done. These rules keep that from being said too early:
 
 - A success counts only when it is not known to be unpublished, and none does while `status` counts unpublished Works that
   the page does not have. Of a Work on no page that was read, nothing is said of what came later.
@@ -220,7 +225,9 @@ one button, the table is a stack, and a dialog comes up from the bottom, with "A
 pointer is coarse, what can be pressed is at least 44 px high; a field's text is 16 px, so that Safari does not zoom in.
 
 From the home screen the page runs under the name "System" without Safari's bars, and a link to another site opens outside
-it. It keeps nothing for use without a connection.
+it. It keeps nothing for use without a connection. The manifest is `/manifest.webmanifest`, the icons `/apple-touch-icon.png`
+(180 px) and `/icon-512.png`, all answered under the same rules as the page. [`src/icons.ts`](src/icons.ts) draws the icons
+when they are first asked for, so the repository holds no binary file.
 
 ### Hide emails
 
@@ -235,8 +242,8 @@ Four things, each only when the page is set up for it: a label, the Schedules, t
 
 ### A press until its answer
 
-One press is sent at a time. Until its answer the page says "Sending…" and the buttons that send do nothing. After 30
-seconds without an answer they work again.
+Of the presses on a label, a Schedule and a Question one is sent at a time. Until its answer the page says "Sending…" and
+their buttons send nothing. After 30 seconds without an answer they work again.
 
 - **A refusal** is said with its reason, as "Not done" or "Not saved".
 - **No answer** (none in that time, a status of 500 or more, or one that cannot be read) is never said to be "Not done". The
@@ -245,7 +252,8 @@ seconds without an answer they work again.
   on a row, in a line at the end of the window on every page, which begins with what was pressed. It stays until it is put
   away, or the same press on the same thing goes through; loading the page again ends it.
 
-A press on "Review" or "Approve and merge" has the same time limit, and its dialog [asks for the state](#what-the-dialog-does).
+"Review" and "Approve and merge" neither wait for such a press nor hold one back. They have the same time limit, and their
+dialog says itself what was sent and [asks for the state](#what-the-dialog-does).
 
 ### Names of Accounts
 
@@ -344,10 +352,13 @@ The same brief sent again to the same Schedule adds nothing and is answered as t
 can be repeated.
 
 The Question is a new file, written under a name that does not end in `.yml` and then given its own, so that a Firing reads
-it whole or not at all. No file is written over another. Its name is the title in lower case; where the directory numbers its
-files, it gets the number after the highest, and `z` in front where that needs a digit more, so that it sorts last. A new
-Schedule gets its Question first and then its entry, so no stop leaves a Schedule without one; when the entry is refused, the
-file is taken away again. The page then says when the Schedule fires next and how many Questions stand before the new one.
+it whole or not at all. No file is written over another. Its name is made from the title: lower case letters without accents,
+digits and hyphens, at most 60 characters, or `question` where nothing is left. Where the files are numbered, those at rest
+among them, it gets the number after the highest in front, and `z` before that where it needs a digit more, so that it sorts
+last; where none is, a title that begins with a number gets `q-`. A name that is taken, also by a file at rest, gets `-2`,
+`-3` and so on. A new Schedule gets its Question first and then its entry, so no stop leaves a Schedule without one; when the
+entry is refused, the file is taken away again. The page then says when the Schedule fires next and how many Questions stand
+before the new one.
 
 **Rest and wake.** "Rest" moves a file into `retired/`, "Wake" moves it back; neither overwrites a file. The last Question
 that the Host would take cannot rest: pause the Schedule. One whose title another one has neither rests nor wakes. A file
@@ -481,9 +492,9 @@ was not there at the press. A second press on the same head writes a second comm
 
 - **A step before the merge fails:** nothing is merged, and the pull request is read once more to tell what is there.
 - **The comment fails or gets no reply:** its comments are read. Where it is there, the merge goes on; else no merge is sent.
-- **After the merge call** GitHub is read, up to three times. `merged` is `false` only when `gh` says clearly that GitHub
-  refused. Any other end with the pull request still open, a lost connection or a time limit among them, is `unknown`, as is
-  one that cannot be read: GitHub can still merge it. Nothing is sent twice.
+- **After the merge call** GitHub is read, up to three times. Found closed without a merge, `merged` is `false`. Found
+  open, it is `false` only when `gh` says clearly that GitHub refused; any other end, a lost connection or a time limit among
+  them, is `unknown`, as is a pull request that cannot be read: GitHub can still merge it. Nothing is sent twice.
 - **Merged already,** also by someone else meanwhile: told as merged, with what was still sent. Merged into another base than
   `dev`, or at another head: `ok` false, `merged` true.
 - **Two merges** of one repository by this command on one machine never run at once. The second waits for the first,
@@ -621,8 +632,9 @@ read answers all that waited when it began.
 **So `tailscaled` has to run as the page's own user:** the connections of one that runs as root, or as any other user, are closed.
 Where it runs as root, use [a socket](#over-a-socket). [Who passes the guard](#what-can-still-reach-it) is said above.
 
-On another system than Linux there is no guard: any process of any user can connect and send the header. The page on a port there
-writes nothing, shows the cadences without a button, and does not run with `approve`.
+On another system than Linux there is no guard: any process of any user can connect and send the header, and with `serve` is
+kept out only by [the path](#the-path-of-the-row). The page on a port there writes nothing, shows the cadences without a
+button, and does not run with `approve`.
 
 ### Over a socket
 
@@ -674,7 +686,8 @@ the whole internet.
   must also be `localhost`, `127.0.0.1` or end in `.ts.net`, so that a website whose name resolves to this machine reads
   nothing.
 - **Without one,** a request that carries that header, or names a host other than `localhost` or `127.0.0.1`, gets 403. Any
-  process of any user of the machine can then read the page, and on another system than Linux also with one.
+  process of any user of the machine can then read the page.
+- **With `serve`** a request without the page's path gets 403 too.
 - **Every answer** forbids the browser all but the page's own script, style, images and origin, and is not stored.
 - **An exception** is answered with 500, and the page goes on. It writes one line, `ui: <name of the error> in <route>`, and
   nothing else of the error or the request.
@@ -690,19 +703,22 @@ A label, a Schedule, a Question, and a read or a merge of a pull request are eac
 
 ## What it reads
 
-One read asks `status`, `host.status`, `worker.list`, `research.list`, `work.list` (200 Works a page, back to the start of the
-period of `status`, at most 30 pages), every page of `todo.list` for each Project with a list, and `work.show` of at most 20
-running Works and of those they repair. It never asks `account.list`, which shows emails. A dialog reads apart, and only what the
-last view lists: a task `/item.json`, a failed Work `/failed.json`, an answer `/answer.json` (`research.show` and
-`artifact.read`), the Questions `/questions.json`. Anything else is 404.
+One read asks `status`, `host.status`, `worker.list`, `research.list`, `work.list` (200 Works a page, back to the start of
+the period of `status`, at most 30 pages), every page of `todo.list` for each Project with a list, and `work.show` of at most
+20 running Works and of those they repair. It never asks `account.list`, which shows emails. A dialog reads apart. A task
+`/item.json`, a failed Work `/failed.json` and an answer `/answer.json` (`research.show` and `artifact.read`) are read only
+where the last good view lists them, else the answer is 404, as for any path the page does not have. The Questions
+`/questions.json`, there only with `schedules`, are those of a Schedule that the settings file has at that moment; for any
+other name, and for the three before while there is no good view, the answer is 200 with why in `failed`.
 
 - **Time.** A read ends within 60 seconds, and a read that is over asks nothing more. The task lists and the further pages of
   `work.list` have a third of it. When `status` cannot be read, System was not read; another operation that fails or is late
   leaves its part empty and is named on System. An operation that the Host does not have is no failure.
 - **When.** The server keeps the last good view in memory and gives it at once, with `reading` while a read runs and `error` after
   one that failed; only without a view does a request wait. It reads again when it is asked and that view is 4.5 minutes old, when
-  a page is opened or seen again, on the round arrow, after a write, and by itself when a merge ends. No read begins within 15
-  seconds of the one before, but after a write or a merge, nor within a minute of one that failed, but on the arrow.
+  a page is opened or seen again, on the round arrow, after a write of a Schedule or a Question, and by itself when a merge
+  ends. A saved label is put into the view without a read. No read begins within 15 seconds of the one before, but after such a
+  write or a merge; nor, while there is a good view, within a minute of one that failed, but on the arrow or after those.
 - **The page** asks every 5 minutes while it is seen, every 3 seconds while System is read or a press goes on, and every
   8 where it shows a pull request that it may approve. With `have=<tag>` it is told only what changed. An approval never
   rests on the view: it rests on [the command's own read](#what-the-dialog-does).
