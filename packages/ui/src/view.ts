@@ -75,6 +75,8 @@ export function view(answers: Answers) {
     return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, diffOnly: work.workflow.id === 'diff-review', url: work.publication?.url, repairs: work.repairs }] as const]
   }))
 
+  const unread = new Set(answers.shown.flatMap(([id, answer]) => ('failed' in answer ? [id] : [])))
+
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
   for (const one of status.todo.items) if (one.unknown !== undefined) unknown.push(`task list of ${one.project}: ${one.unknown}`)
@@ -212,8 +214,8 @@ export function view(answers: Answers) {
   const pullsOfWork = (work: NonNullable<ListItem['works']>[number], made: ListItem['works']) => {
     const read = work.reviews === undefined ? undefined : made.find(({ id }) => id === work.reviews)
     const change = work.repairs ?? read?.repairs ?? work.reviews
-    // A change that is new has no pull request before it publishes one.
-    if (change === undefined) return [urlOf(work.id)].filter((url) => url !== undefined)
+    // A change that is new has no pull request before it publishes one, which a Work that could not be read may have done.
+    if (change === undefined) return unread.has(work.id) ? undefined : [urlOf(work.id)].filter((url) => url !== undefined)
     const of = new Set([work.id, change, ...made.filter(({ repairs }) => repairs === change).map(({ id }) => id)])
     for (const { id, reviews } of made) if (reviews !== undefined && of.has(reviews)) of.add(id)
     const urls = [...of].flatMap((id) => urlOf(id) ?? [])
@@ -582,8 +584,9 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
   return {
     id, status, workflow: workflow.id, title: short(title, 300), repairs: work.repairs, reviews: work.reviews?.work,
     admittedAt: work.admittedAt,
-    // A publication that was tried again moved the last event past the end.
-    took: status === 'running' || tried.length > 1 ? undefined : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
+    // What a Work publishes for its steps comes before its end, unless it is the last event of the record. Without a step
+    // it comes after the end, and only the first try comes right after it.
+    took: status === 'running' || (last?.step === undefined ? tried.length > 1 : last.at === work.updatedAt) ? undefined : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
     reason: short(work.reason), waiting: status === 'running' ? short(work.waiting) : undefined,
     check: check && { verdict: check.verdict, ms: check.durationMs },
     pr: publication?.number ?? work.reviews?.number,

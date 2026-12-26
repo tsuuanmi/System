@@ -342,6 +342,10 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   Object.assign(work, { publication: { attempts: [{ at: AT, outcome: 'failed', reason: 'no network' }, { at: AT, outcome: 'opened', number: 3, url: 'https://example.com/pull/3' }], number: 3, url: 'https://example.com/pull/3' } })
   assert.equal(sent(detail(work)).took, undefined)
   assert.deepEqual(sent(detail(work)).published, { number: 3, url: 'https://example.com/pull/3' })
+  // What a Work published for its steps came before its end, also what was tried again, unless it is the last event.
+  const [first, again, review] = [{ at: AT, outcome: 'failed', step: 'implement' }, { at: AT, outcome: 'opened', step: 'implement' }, { at: AT, outcome: 'opened', step: 'review' }]
+  const tookAfter = (...attempts: object[]) => sent(detail(Object.assign(work, { publication: { attempts } }))).took
+  assert.deepEqual([tookAfter(again!, review!), tookAfter(first!, again!, review!), tookAfter(again!, { ...review!, outcome: 'failed' }, { ...review!, at: '2026-01-15T09:10:00.000Z' })], [600_000, 600_000, undefined])
   assert.equal(sent(detail(Object.assign(work, { status: 'running', publication: undefined }))).took, undefined)
 })
 

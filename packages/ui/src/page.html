@@ -238,7 +238,7 @@ const bare=t=>String(t??'').replace(/`/g,'');
 const pr=p=>link(p.url)?`<a href="${e(p.url)}">PR ${e(p.number)}</a>`:`PR ${e(p.number)}`,box=h=>`<div class="box">${h}</div>`,none=t=>`<p class="empty d">${t}</p>`,more=(c,w)=>c?`<p class="d gap">${c} more ${w} not shown.</p>`:'';
 // In the table each word of a Worker is apart, so that its column breaks between words only.
 const words=t=>t.split(' ').map(w=>`<span class="word">${e(w)}</span>`).join(' '),tags=(L,x,say=e)=>L.length?L.map(w=>`<span class="tag">${say(called(w))}</span>`).join(''):x;
-const work=r=>`<div class="li"><div>${e(bare(r.title||r.id))}<br><span class="d">${e(r.waiting?`Waiting for ${because(r.waiting)}`:r.atCheck?'At the Check':r.step?stepName(r.step):'Step not known')}, the Work began ${ago(r.since)} ago, ${e(r.project||'no project')}</span></div><div>${tags(r.workers,r.waiting||r.atCheck?'':r.step==='check'?'<span class="tag">Host</span>':'')}</div></div>`;
+const work=r=>`<div class="li"><div>${e(bare(r.title||r.id))}<br><span class="d">${e(r.waiting?`Waiting for ${because(r.waiting)}`:r.atCheck?'At the Check':r.step?stepName(r.step):'Step not known')}, the Work began ${ago(r.since)} ago, ${e(r.project||'no project')}</span></div><div>${tags(r.workers,r.waiting||r.atCheck?'':/^check(-\d+)?$/.test(r.step)?'<span class="tag">Host</span>':'')}</div></div>`;
 // What `status` left out may be of any Project and on any Account, so then none is not said.
 const left=()=>D.runningLeft?`<p class="d gap">${n(D.runningLeft,'running Work')} not shown.</p>`:'';
 // The running Works, newest first, and the published changes that no task shown here names: folds of Tasks, that say what they leave out.
@@ -437,7 +437,7 @@ end();part();shut(0);return out};
 // The whole text is read when its dialog is open, and only then. Until it is in, the conclusion that the list gives stands there.
 // What turns the direction of writing is taken out first: it could hide an email, or the end of an address.
 const whole=async id=>{const mine=turn,safe=t=>marked(veil({t:String(t??'').replace(/\p{Bidi_Control}/gu,''),accounts:R.accounts}).t),known=safe(R.results.find(x=>x.id===id)?.conclusion),put=h=>void($('whole').innerHTML=h);put(known+'<p class="d" role="status">Reading the whole answer…</p>');let got;
-try{const a=await fetch('answer.json?work='+encodeURIComponent(id),{cache:'no-store'});if(!a.ok)throw Error(a.status===404?'the dashboard no longer lists this answer':'the dashboard answered '+a.status);got=await a.json()}catch(x){got={failed:x instanceof TypeError?'the dashboard did not answer':x.message}}
+try{got=await within(LONG,async signal=>{const a=await fetch('answer.json?work='+encodeURIComponent(id),{cache:'no-store',signal});if(!a.ok)throw Error(a.status===404?'the dashboard no longer lists this answer':'the dashboard answered '+a.status);return a.json()})}catch(x){got={failed:x instanceof TypeError?'the dashboard did not answer':x.message}}
 if(!here(mine))return;const{text}=got;got=veil({got,accounts:R.accounts}).got;
 put(got.missing?`${known}<p class="d">${e(cap1(OPS['research.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`:got.failed?`${known}${bad(`The whole answer could not be read: ${got.failed}.`)}<p><button data-reanswer="${e(id)}">Try again</button></p>`:bad(got.reason&&because(got.reason))+(text?.trim()?safe(text):dim('It has no text.')))};
 // The Works of the period that the counts hold and the list does not, failed and unpublished.
@@ -464,7 +464,7 @@ const late=()=>clock()-new Date(D.at)>6e5;
 // What was not read and may hide something that needs a look. The page System shows the lines of `D.unknown` and what an older Host
 // lacks in their own words, so `gaps` holds only the rest.
 const gaps=()=>{const{open:o,left,unsure,rows}=D.failures,cut=Object.values(D.tasksLeft).reduce((a,b)=>a+b,0),state=D.tasks.filter(t=>t.column==='unknown').length;
-return [D.error&&!late()&&`What changed since ${till(D.at)}`,D.settings?.failed&&'The settings of the Schedules',D.listsLeft&&`The task lists of ${n(D.listsLeft,'more Project')}`,D.askedLeft&&`The notes of ${n(D.askedLeft,'more Project')}`,D.askedMore.length&&`Some of the notes of ${D.askedMore.join(', ')}, which hold more than is shown`,D.signedOutLeft&&n(D.signedOutLeft,'more sign-in'),cut&&`${n(cut,'task')} of a list that was cut`,state&&`The state of ${n(state,'task')}`,o===0&&(D.ended.failed&&(left.failed||unsure)||rows.some(b=>b.status==='failed'&&!SETTLED.includes(b.later)))&&'What came after some failed Works'].filter(Boolean)};
+return [D.error&&!late()&&`What changed since ${till(D.at)}`,D.settings?.failed&&'The settings of the Schedules',D.listsLeft&&`The task lists of ${n(D.listsLeft,'more Project')}`,D.askedLeft&&`The notes of ${n(D.askedLeft,'more Project')}`,D.askedMore?.length&&`Some of the notes of ${D.askedMore.join(', ')}, which hold more than is shown`,D.signedOutLeft&&n(D.signedOutLeft,'more sign-in'),cut&&`${n(cut,'task')} of a list that was cut`,state&&`The state of ${n(state,'task')}`,o===0&&(D.ended.failed&&(left.failed||unsure)||rows.some(b=>b.status==='failed'&&!SETTLED.includes(b.later)))&&'What came after some failed Works'].filter(Boolean)};
 const unreadParts=()=>[...new Set([...D.unknown.map(x=>cap1(line0(x.replace(/^(work\.show|todo\.list) [^:]*/,'$1')).split(': ')[0])),...D.namesFailed?['The names']:[],...Object.keys(OPS).filter(lacks).map(o=>cap1(OPS[o])),...gaps()])];
 // What needs a look, a row for each kind with where it stands: a page, or with "@" a part of System. Each has its key, that place, its
 // sign, a name, what it is about, and when the newest of it began or, for a Schedule, when it asks next.
@@ -485,7 +485,7 @@ const part=(id,icon,name,value,h,bad)=>{const open=S.open['part '+id];return `<h
 const well=()=>{const c=looks().length,some=unreadParts().length,trouble=late()?`${ago(D.at)} old, not known now`:D.host.ready?'':'Host not ready';return [trouble||(c?`${c}${some?'+':''} to check`:some?n(some,'part')+' not read':''),!!trouble]};
 const sign=()=>{const[says,trouble]=well();return `<p class="sign"><a id="how" class="${trouble?'bad':'d'}" href="#system"><i class="dot${says?'':' ok'}"></i>${says||'System is well'}${svg('go')}</a></p>`};
 // What may hide a question or a sign-in: what was left out or not read, and what came since a view that is old.
-const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.askedMore.length||D.asked.some(a=>a.cut)||D.signedOutLeft||D.error||late();
+const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.askedMore?.length||D.asked.some(a=>a.cut)||D.signedOutLeft||D.error||late();
 const waits=()=>{const c=D.asked.filter(a=>!settled(a)).length+out().length;return c?`${c}${hidden()?'+':''} ${c===1&&!hidden()?'thing':'things'} for you`:hidden()?'Not known what waits':'All quiet'};
 // That an Account is signed out, and since when that is known.
 const gone=r=>{const since=D.signedOut.find(x=>x.account===r)?.since??D.accounts.find(a=>a.ref===r)?.signedOutSince;return since?`Signed out, seen ${ago(since)} ago`:'Signed out'};
@@ -566,18 +566,18 @@ const o=$('old'),t=D.error?`System could not be read: ${D.error}. This is from $
 // The Changelog is asked for only by the page that shows it and by System, while they are seen, and is answered at once with what
 // is known. `read` has GitHub read now; else the dashboard reads it when its last read is five minutes old, which it is at the next ask.
 const readLog=async read=>{clearTimeout(logTimer);const mine=++logAsk,here=view0();if(document.visibilityState!=='visible'||here!=='system'&&here!=='changelog')return;let next,lost=false;
-try{const a=await fetch('changelog.json'+(read&&here==='changelog'?'?read':''),{cache:'no-store'});if(!a.ok&&a.status!==404)throw 0;next=a.ok?await a.json():null}catch{lost=true;next=Log===null?null:{...Log,reading:undefined,failed:'the dashboard did not answer'}}
+try{next=await within(LIMIT,async signal=>{const a=await fetch('changelog.json'+(read&&here==='changelog'?'?read':''),{cache:'no-store',signal});if(!a.ok&&a.status!==404)throw 0;return a.ok?a.json():null})}catch{lost=true;next=Log===null?null:{...Log,reading:undefined,failed:'the dashboard did not answer'}}
 if(mine!==logAsk)return;const moved=(next||Log||here==='changelog')&&JSON.stringify(next)!==JSON.stringify(Log);Log=next;if(next)logTimer=setTimeout(()=>readLog(),next.reading?3000:lost?15000:301000);if(moved&&D?.at)draw()};
 // A request ends after its time limit, also where its answer stops halfway. What it asked for may still have been done.
-const LIMIT=3e4,within=(ms,act)=>{const c=new AbortController();let t;return Promise.race([act(c.signal),new Promise((_,no)=>{t=setTimeout(()=>{no(new TypeError('no answer'));c.abort()},ms)})]).finally(()=>clearTimeout(t))};
+// The server takes up to a minute for a view, a text or Works, so these have longer.
+const LIMIT=3e4,LONG=9e4,within=(ms,act)=>{const c=new AbortController();let t;return Promise.race([act(c.signal),new Promise((_,no)=>{t=setTimeout(()=>{no(new TypeError('no answer'));c.abort()},ms)})]).finally(()=>clearTimeout(t))};
 // Only the answer to the latest request is drawn. A window that is seen asks again: soon while the server reads or a press goes
 // on, and within ten seconds where one of another browser may come. Such an answer with nothing new draws nothing, so that an
 // open list of a filter stays open.
 const load=async(refresh,again,opened)=>{clearTimeout(timer);timer=undefined;const mine=++asking;inflight=true;if(!again)reading=true;if(refresh)fresh??={at:R?.at,asks:0};says();let next,lost=false;
 // The answer leaves out the view named here.
 const query=[refresh?'refresh':opened&&'open',R?.tag&&'have='+R.tag].filter(Boolean).join('&');
-// A server that has no view yet answers after a whole read of System, which takes up to a minute.
-try{const got=await within(9e4,async signal=>{const a=await fetch('view.json'+(query&&'?'+query),{cache:'no-store',signal});if(!a.ok)throw Error('the dashboard answered '+a.status);return a.json()});next={...got.tag&&got.tag===R?.tag&&R,error:undefined,reading:undefined,approve:undefined,...got}}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;
+try{const got=await within(LONG,async signal=>{const a=await fetch('view.json'+(query&&'?'+query),{cache:'no-store',signal});if(!a.ok)throw Error('the dashboard answered '+a.status);return a.json()});next={...got.tag&&got.tag===R?.tag&&R,error:undefined,reading:undefined,approve:undefined,...got}}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;
 let moved=false;if(!lost)for(const[n,x]of sent)if(x.taken||newest(n,next)>x.known){sent.delete(n);moved=true}
 const same=again&&!moved&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);inflight=reading=false;
 // Within 15 seconds of a read the server begins no other: a refresh is then asked for again.
@@ -761,7 +761,9 @@ const count=v=>v.toLocaleString('en-GB'),dim=t=>t?`<p class="d">${e(t)}</p>`:'',
 const fold=(k,name,h)=>`<details data-note="${e(k)}"${S.open[k]?' open':''}><summary>${name}</summary>${h}</details>`;
 const attempt=(a,k)=>{const tokens=[a.inputTokens!==undefined&&count(a.inputTokens)+' tokens in',a.outputTokens!==undefined&&count(a.outputTokens)+(a.inputTokens===undefined?' tokens out':' out')];
 return `<li>${e([a.worker&&called(a.worker),a.model,dur(a.ms),...tokens,a.status].filter(Boolean).join(', '))}${dim(a.unavailable&&'The Worker could not take it: '+times(a.unavailable))}${dim(a.reason&&because(a.reason))}${a.criteria?.length?`<ul>${a.criteria.map(c=>`<li><b class="${c.status==='met'||c.status==='check'?'':'bad'}">${c.status==='check'?'Left to the Check':e(cap(c.status))}</b> ${e(c.id)}${fold(`${k} ${c.id}`,'Evidence',`<div class="note">${e(c.evidence)}</div>`)}</li>`).join('')}</ul>`:''}${dim(a.criteriaLeft&&`${a.criteriaLeft} more ${a.criteriaLeft===1?'criterion':'criteria'}`)}</li>`};
-const steps=w=>`<ol>${w.steps.map(s=>`<li><b>${e(stepName(s.id))}</b><span class="d">: ${s.state==='pending'?'not begun':e(s.state)}</span>${dim(s.reason&&times(s.reason))}${dim(s.earlier&&s.earlier+' earlier Attempts not shown.')}${s.attempts.length?`<ul>${s.attempts.map((a,i)=>attempt(a,`crit ${w.id} ${s.id} ${i}`)).join('')}</ul>`:''}${s.kind==='check'&&w.check?`<p class="${w.check.verdict==='pass'?'':'bad'}">Check ${w.check.verdict==='pass'?'passed':'failed'} in ${dur(w.check.ms)}</p>`:''}</li>`).join('')}</ol>`;
+// The Host gives the Verdict of the newest Check alone: it is of the last one that ended, unless that ended without one.
+const judged=w=>{const s=w.steps.findLast(s=>s.kind==='check'&&['succeeded','failed'].includes(s.state));return w.check&&s?.state===(w.check.verdict==='pass'?'succeeded':'failed')?s:undefined};
+const steps=w=>`<ol>${w.steps.map(s=>`<li><b>${e(stepName(s.id))}</b><span class="d">: ${s.state==='pending'?'not begun':e(s.state)}</span>${dim(s.reason&&times(s.reason))}${dim(s.earlier&&s.earlier+' earlier Attempts not shown.')}${s.attempts.length?`<ul>${s.attempts.map((a,i)=>attempt(a,`crit ${w.id} ${s.id} ${i}`)).join('')}</ul>`:''}${s===judged(w)?`<p class="${w.check.verdict==='pass'?'':'bad'}">Check ${w.check.verdict==='pass'?'passed':'failed'} in ${dur(w.check.ms)}</p>`:''}</li>`).join('')}</ol>`;
 const published=w=>{const p=w.published;return (p?`<p>Published: ${[p.url&&out0(p.url,p.number?`PR ${e(p.number)}`:'pull request'),p.comment&&out0(p.comment,'comment')].filter(Boolean).join(', ')}</p>`:'')+bad(w.notPublished&&'Not published: '+times(w.notPublished))};
 // A row of a Work: what the list says of it, and what was read of it once that is there.
 const workRow=(info,w,under)=>{const k=`work ${info.id}`,read=w&&!w.failed?w:{},x={...info,admittedAt:info.at,...read},kind=info.reviews?own(KIND,x.workflow)||'Review':info.repairs?'Repair':own(KIND,x.workflow)||cap(x.workflow);
@@ -795,7 +797,7 @@ return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p><p><b>
 // Drawn again, the dialog keeps its place and the focus.
 const paint=first=>{const d=$('dlg'),at=d.scrollTop,f=!first&&key(document.activeElement),h=T.fail?failHtml():taskHtml();if(first)show(h);else{d.innerHTML=h+CLOSE;const t=d.querySelector('h2');t.id='dh';t.tabIndex=-1;d.scrollTop=at;if(f)d.querySelector(f)?.focus({preventScroll:true})}};
 const readWorks=async()=>{const mine=T,of=mine.fail?rowOf(mine.fail):D.tasks.find(t=>t.project===mine.project&&t.id===mine.id);if(mine.busy||!of?.works?.length)return;mine.busy=true;mine.failed='';paint();const began=clock();
-try{const a=await fetch(`${mine.fail?`failed.json?work=${encodeURIComponent(mine.fail)}`:`item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`}&from=${mine.asked}`,{cache:'no-store'});if(!a.ok)throw Error(a.status===404?`the dashboard no longer lists this ${mine.fail?'Work':'task'}`:'the dashboard answered '+a.status);const got=await a.json();if(got.failed)throw Error(got.failed);for(const w of got.works)mine.full.set(w.id,w);mine.at??=began;mine.asked+=10}catch(x){mine.failed=x instanceof TypeError?'the dashboard did not answer':x.message}
+try{const got=await within(LONG,async signal=>{const a=await fetch(`${mine.fail?`failed.json?work=${encodeURIComponent(mine.fail)}`:`item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`}&from=${mine.asked}`,{cache:'no-store',signal});if(!a.ok)throw Error(a.status===404?`the dashboard no longer lists this ${mine.fail?'Work':'task'}`:'the dashboard answered '+a.status);return a.json()});if(got.failed)throw Error(got.failed);for(const w of got.works)mine.full.set(w.id,w);mine.at??=began;mine.asked+=10}catch(x){mine.failed=x instanceof TypeError?'the dashboard did not answer':x.message}
 mine.busy=false;if(mine===T&&$('dlg').open)paint()};
 // The dialog follows the address.
 const sync=()=>{const k=named0();if(T?.fail){if(!k&&$('dlg').open)return paint();T=undefined}if(!k){if(T){T=undefined;if($('dlg').open)$('dlg').close()}return}if(!D?.at)return;
@@ -843,7 +845,7 @@ const worded=(why,cad)=>{let field;const said=why.split('; ').map(part=>part.rep
 // The Projects that can take a question: those the page lists that are a workspace of the Host. The one last chosen is the first.
 let lastAsked='';try{lastAsked=localStorage.getItem('ask-project')||''}catch{}
 const choose=p=>{lastAsked=p;try{localStorage.setItem('ask-project',p)}catch{}};
-const askable=()=>changes()?[...new Set([...D.projects,...scheduleProjects()])].filter(p=>D.settings.workspaces.includes(p)).sort((a,b)=>(b===lastAsked)-(a===lastAsked)):[];
+const askable=()=>changes()?[...new Set([...D.projects,...scheduleProjects()])].filter(p=>D.settings.workspaces?.includes(p)).sort((a,b)=>(b===lastAsked)-(a===lastAsked)):[];
 // What was typed stays until its Question is added. The open form keeps the Projects it was opened with, in their order.
 let draft={},shownForm;
 const line=(id,word,control)=>`<p class="field" id="f${id}"><label for="${id}">${word}</label>${control}</p>`;

@@ -876,7 +876,7 @@ shows that part, and the address bar is not part of the page.
   are. One whose state is not known reads "Could not be checked:" and why.
 - Below the tasks, "N Works running" is a fold with the running Works that `status` lists, the one that began last
   first, of one Project where that filter is set. Each shows its step in the words of the dialog of a task, how long
-  ago the Work, not the step, began, its Project and its Workers.
+  ago the Work, not the step, began, its Project and its Workers, or the tag "Host" while a Check of a Work that was read one by one runs.
 - A second fold, "N published changes beside the tasks", holds the changes that no task there names, by its Works, its pull
   requests or, where `todo.list` did not give them, the numbers in its reason: of
   `ended.latest` of `status` the `development` Works that succeeded and have a pull request, one row for each pull
@@ -949,7 +949,7 @@ shows that part, and the address bar is not part of the page.
   that still runs: a running review of `work.list` names it, a running Work that `work.show` was asked for published it or repairs its change, of a task or not, or it is the pull request of a running
   Work of a task. That is the one the Work published or reads, and for a repair or a review that of
   its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
-  a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
+  a review, where `work.show` of the running Work failed, and where `todo.list` failed and the reason in `status` names a running Work, every pull
   request of the task counts. A [`diff-review`](../work/README.md#diff-review) holds no merge and does not
   count here, except in that last case.
 - The row of failed Works that need a look leaves out the settled ones, and there is none when all are settled. It never says more than the count of
@@ -1179,19 +1179,20 @@ The row of a task on the board and its title in the table open its dialog: the t
 and ID, the state with its reason, the pull requests with their state and a link, and its
 Works, newest first. A Work's row says what it was ("Change", "Repair", "Review",
 "Research" and so on, with the ID of its Workflow where that says more), the pull request it
-published to or reviews, its title, how it ended, when it began and how long it took. A
+published to or reviews, its title, how it ended, when it began and how long it took, but for a Work whose result was
+published again after its end: when it ended is then not known. A
 repair and a review stand under the change they belong to where that change is among the
 rows. The row folds out the Work's ID, why it ended or what it waits
 for, its steps with each Attempt (Worker, model, duration, tokens, outcome and reason, and
-the criteria of its report with their evidence folded), the verdict of the Check with its
-duration, and the pull request or comment it published.
+the criteria of its report with their evidence folded), the Verdict of the newest Check with its
+duration at the step of that Check, and the pull request or comment it published.
 
 - The address names the open task (`#<view>?task=<project>/<id>`), so a link and a reload
   open it, and going back closes it.
 - The Works are read when the dialog opens, 10 at a time, newest first, with a button for
   older ones. They are not read again while it stays open; its state, reason and pull
   requests follow the reads of the page, and so does the end of a Work that was read while it
-  ran. A read that failed says so and can be asked again.
+  ran. A read that failed, or that has no answer [in time](#what-it-reads), says so and can be asked again.
 - "This task is not in the list." is said of a list that was read whole, and of a Project
   that no list here is of when no list is unknown or left out; else the dialog says that the
   list is not known. It says so too when `status` cut a long ID that the open one begins
@@ -1293,7 +1294,8 @@ asks again 3 seconds after each answer, or 15 seconds after a request that faile
 says. The server begins no read within 15 seconds of the last: after a press on "Read again" the page then asks again in
 the same way, and "Reading…" stands until the new view is there. A window that is not visible asks when it is seen again. While the page reads, by itself or after a press, the time of the view stands beside "Reading…". A view over 10 minutes old is said to be so
 old, also while a request has no answer, and what it says of System is then not said to be so now. A request for the view ends after 90 seconds, since a server
-without a view answers only after a whole read; the page then says that the dashboard did not answer. An answer that says nothing new draws nothing. A new view is drawn over the old one:
+without a view answers only after a whole read; the page then says that the dashboard did not answer. One for the text of an answer or
+for Works ends after 90 seconds too, and one for the Changelog after 30, with the same reason; the Changelog is then asked for again as after any request that failed. An answer that says nothing new draws nothing. A new view is drawn over the old one:
 the open dialog, the filters and what was typed stay, but a list of a filter that is
 open at that moment may close.
 
@@ -1308,6 +1310,9 @@ part empty and is named on the page System. One that the Host does not have is n
 that page says once, in plain words, what needs a newer release of the Host, and so does the page
 where that part would be. It is told by the code `unknown_operation`, over MCP by the whole
 answer "Tool research_list not found" of a server without that tool.
+
+A page that is still open after the Host went back to the release before draws every page from the view of that server. Where that view does not
+tell which notes hold more than is shown, the page says nothing of it, and where it does not name the workspaces, Research has no button to ask a question.
 
 An exception in a request is answered with 500 and "The page could not answer.", or ends the answer
 where it had begun, and the page goes on, with a read or a merge that runs. The page writes one line
