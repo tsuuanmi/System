@@ -56,9 +56,9 @@ Attempt before the removal starts, so a Host killed during the removal
 [finds it at its next start](#settlement-after-a-restart). Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
-result with a reason. The worktree and the Attempt directory are removed whatever
+result with a reason. The worktree and the Attempt directory that it made are removed whatever
 happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
-result nothing.
+result nothing. An Attempt whose directory [is there already](#settlement-after-a-restart) fails and removes nothing.
 
 A change step whose earlier Attempt was cut off carries that Attempt's commit as
 `kept`. The worktree is then a checkout of it, and the capture is still one commit on
@@ -1157,7 +1157,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 | What happened | Where it runs | First line of the log |
 | --- | --- | --- |
 | The machine took it | There | `[this Attempt ran on the machine <name>]` |
-| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
+| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt (also because [a directory with its ID](#the-requests) is there), the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
 | The repository is not listed, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
 - **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
@@ -1257,6 +1257,8 @@ and the `id` that `hello` gave; with another `id` it is refused before the rest 
   CLI does not answer `--version`, bubblewrap makes no process namespace or, with `sandbox` on, there is no `socat` or bubblewrap
   makes no network namespace inside the first. `flock` is needed too. An Attempt ID that git takes in no ref (`a..b`, or one that ends in `.`
   or `.lock`) is refused in every request.
+- **A directory that is there already** under the `root` with the ID of the Attempt, while nothing of the Attempt is kept in `~/.system-workers`, was left by
+  an earlier one. The `start` is refused with `<directory> is there already: an earlier Attempt with this ID left it`, and no later `stop` or `remove` touches it.
 - **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. The program
   writes it to no file and no command line. Where the CLI printed it, the result has `[token]`, and no part of it where a text was cut. One
   of fewer than 20 characters is refused. It is found only as its own characters, one after the other. Not found are one in pieces or in
@@ -1345,6 +1347,9 @@ An Attempt can get the ID of an earlier one, after a restore or when the store n
 holds the Work. When an Attempt with a repository starts, `runAttempt` therefore moves what is kept under
 its ID to `refs/system/earlier/<attempt>`, where settling does not look. That ref keeps the
 last change moved there. Nothing removes the refs under `refs/system/earlier`.
+Where the earlier Attempt's directory is still in `root`, the later one fails before that move and before a Worker
+starts: `could not prepare the worktree: EEXIST: file already exists, mkdir '<directory>'` (`the working directory` for a
+text step without a repository). The directory, the registration of its worktree and the ref stay as they are.
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
