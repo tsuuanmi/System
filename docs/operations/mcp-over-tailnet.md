@@ -123,9 +123,9 @@ Antigravity CLI. It has only your user's own file of servers:
 agy mcp add --header "Authorization: Bearer $T" system https://<host>.<tailnet>.ts.net:8444/mcp
 ```
 
-Claude Code and Antigravity CLI keep the token in a file of your user. While an `add` command runs, other users of the
-device can read its arguments, the token among them. Have each client ask before a tool that writes, as in
-[Connect a Coordinator](setup.md#connect-a-coordinator).
+Claude Code and Antigravity CLI keep the token in a file of your user. While an `add` command runs, or a `curl`
+command of [Try it](#try-it) with the token, other users of the device can read its arguments, the token among them.
+Have each client ask before a tool that writes, as in [Connect a Coordinator](setup.md#connect-a-coordinator).
 
 ## Try it
 
@@ -187,8 +187,20 @@ Merging and releasing are done on the Host's machine.
 Each month decide again.
 
 - **On the Host's machine, Coordinator:** change `until` and save.
-- For a new token: do step 1 of [Add a device](#add-a-device) again, replace the digits of the entry, then
-  [remove the registration](#take-a-device-back) on the device and [register again](#register-the-client).
+
+For a new token:
+
+1. **On the device, operator.** Do step 1 of [Add a device](#add-a-device) again and keep that terminal open.
+2. **On the Host's machine, Coordinator.** Replace the digits of the entry with the new ones and save.
+3. **On the device, operator.** In the terminal of step 1, remove the registration of each client you use:
+
+   ```sh
+   claude mcp remove --scope user system
+   codex mcp remove system
+   agy mcp remove system
+   ```
+
+4. **On the device, operator.** In the same terminal, [register again](#register-the-client).
 
 ## Take a device back
 

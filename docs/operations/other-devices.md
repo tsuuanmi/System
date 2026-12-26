@@ -217,9 +217,10 @@ line in `authorized_keys`, nor its entry of the [`mcp` row](mcp-over-tailnet.md#
 ## The check
 
 **Coordinator**, on the Host's machine, as the Host's user; again after each change above. The block only reads, and
-prints no key, no secret and no command line of a process;
+prints no key, no command line of a process and no secret but those of line 3;
 a login key's own `command="…"` is printed as it is written. Its output names your devices: keep it out of anything public.
-Line 3 also holds the random path of the dashboard and of the tools, where they are served: it goes into no chat.
+Line 3 also holds the random path of the dashboard and of the tools, where they are served: it may be shown to your own
+agent session, and goes into nothing public and to nobody else.
 
 ```sh
 sock="$HOME/.local/run/tailscale/tailscaled.sock"
@@ -259,10 +260,12 @@ The facts on `tailscaled` come from the source of version 1.102.4 and one Linux 
 user, with that unit but for its `ExecStartPre` line; that line, run under systemd as a user, closed a directory of
 mode 0755. On a shared Linux machine with `tailscaled` 1.102.4 as an ordinary user, a read-only SSH key and a served
 address, line 3 named an address with nothing behind it, line 4 also showed services of other projects and line 5 a
-login key without options. The block was run on the shared machine; the hiding of `environment=`, a tab before a key
-and `--tun` with a space saw made-up input only, and the `nc` step of the policy was not tried. Tailscale's policy, key expiry,
-`funnel`, static binaries and device removal were read on its pages (2026-12-24), not tried. Neither was that a network
-interface lets every account reach the network. Neither install was carried out from this text.
+login key without options. The block was run on the shared machine, with line 3 without `--json`. With it, line 3 was
+run there only as `tailscale serve status --json` by itself: its answer had the address under `Foreground`. The hiding
+of `environment=`, a tab before a key and `--tun` with a space saw made-up input only, and the `nc` step of the policy
+was not tried. Tailscale's policy, key expiry, `funnel`, static binaries and device removal were read on its pages
+(2026-12-24), not tried. Neither was that a network interface lets every account reach the network. Neither install
+was carried out from this text.
 
 Submitting from another device was tried on 2026-12-26 from a second Linux machine with a submit key
 over SSH, on an installed Host. A research Work was sent, the connection was killed half a second

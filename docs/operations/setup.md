@@ -1530,7 +1530,7 @@ Host home. A change of the row, and a restart or an update of the Host,
 **Take it away.** Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
 and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
 empty file is refused, so the page and its address stay, and the next start of the Host fails.
-The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
+The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status --json`
 lists nothing for the port and the address no longer opens. `ui/` in the Host home stays, with the labels and the
 Schedules that were paused or deleted on the page.
 
