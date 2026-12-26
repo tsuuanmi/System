@@ -26,7 +26,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
-| Git | 2.31 or later; 2.41 or later to run the Check of this repository, on any machine | [The tests of `packages/git`](../../packages/git/README.md#tests) need 2.41; the Host runs with 2.31, except over [a sparse checkout with files missing](../../packages/runtime/README.md#what-a-capture-takes). Another machine that runs Checks needs [the major and minor version of the Host's git](../../packages/verification/README.md#set-up-a-machine) too, so raise both together. With one older than 2.31 the first `system update` works, and a second one to the release `current` names refuses that good release: it says the directory "is not what the commit holds". One to another release already there installs it anew. |
+| Git | 2.31 or later; 2.38 or later for the [merge gate](../../packages/gate/README.md); 2.41 or later to run the Check of this repository, on any machine | [The tests of `packages/git`](../../packages/git/README.md#tests) need 2.41; the Host runs with 2.31, except over [a sparse checkout with files missing](../../packages/runtime/README.md#what-a-capture-takes). The gate needs `git merge-tree --write-tree`, which git has since 2.38. Another machine that runs Checks needs [the major and minor version of the Host's git](../../packages/verification/README.md#set-up-a-machine) too, so raise both together. With one older than 2.31 the first `system update` works, and a second one to the release `current` names refuses that good release: it says the directory "is not what the commit holds". One to another release already there installs it anew. |
 | Python | 3.8 or later | For the [documentation checks](../governance/documentation.md#check-a-change), two of which the Check runs. |
 
 ## Steps
@@ -487,6 +487,8 @@ is read only below its anchor, so keep the `checks` row above them.
    fill again whatever else you had put in it), and run
    `env -u XDG_CACHE_HOME -u XDG_CONFIG_HOME HOME=/home/me/system-worker corepack pnpm install --frozen-lockfile`
    once outside the sandbox, in a checkout of the new commit that has no `node_modules`, with your `commandHome` for `HOME`.
+   No Attempt runs once `works.running` of `system host status` is 0. To keep it so, submit nothing, then stop the Host before you
+   move the directory (`systemctl --user stop system-host`) and start it after the install (`systemctl --user start system-host`).
 
 3. **Apply.** [Try the settings](#add-a-project) as in step 3 of "Add a Project". The
    serving Host gives an edit of the line to `claude-code` and `codex` within a few
@@ -1656,7 +1658,8 @@ Three settings close it without an unknown key:
 - **`sandbox: true` together with `machines` on the `checks` row**, for a release
   without commit `e2edf62`: it refuses the row, so the boot trial fails. Take out one of the two.
 - **`reports: 1` on a Schedule**, for a release whose `packages/work/workflows/research.yml` has a
-  `version` below 13: it refuses the `schedule` row, so the boot trial fails. Take `reports` out, or write 2 or more.
+  `version` below 13: it refuses the `schedule` row, so the boot trial fails. Take `reports` out;
+  a release with version 8 to 12 also takes 2 or more, and one below 8 knows no `reports` and refuses any number.
 
 A store in which a Work ended or continued after a `too-long`
 [refusal](../../packages/work/README.md#routing), or in which a `lost` Attempt

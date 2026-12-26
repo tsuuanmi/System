@@ -272,8 +272,9 @@ stream text, including a partial answer on failure, within the Host's
 modes can be compared by latency; the website reports no token count or cost,
 and none is guessed. There is no `quota()` operation: the only Quota reading is the
 one a [DeepSeek limit](#deepseek) names. `settle()` of the
-four rows that use `fetch` ends the `ssh` of a [turn on another machine](#turns-on-another-machine), the only process
-they start, whether or not the Account names a `machine` now; that of [Muse](#muse) ends its command.
+four rows that use `fetch` ends the `ssh` of a [turn on another machine](#turns-on-another-machine), the only program
+their turns start, whether or not the Account names a `machine` now; that of [Muse](#muse) ends its command. The `ssh` that
+[asks another machine for an email](#which-login-an-account-holds) belongs to no Attempt, so no `settle()` ends it.
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
