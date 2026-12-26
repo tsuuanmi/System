@@ -24,6 +24,8 @@ const WRITER = { ...READER, Origin: `https://${PAGE}`, 'content-type': 'applicat
 const HEAD = 'a'.repeat(40)
 const OTHER = 'b'.repeat(40)
 const URL_41 = 'https://github.com/example/shop/pull/41'
+/** Why it is not known what became of an approval taken back: as true after a new start as after another page had it. */
+const BEGUN = 'the approval was taken back, but its merge had begun before this dashboard page took it up'
 
 /** What a page gives back of a read of `readAnswer`. */
 const shownAs = (answer: string) => createHash('sha256').update(JSON.stringify([answer, ['met: all']])).digest('hex')
@@ -1053,7 +1055,7 @@ test('of an approval whose merge was cut off by the end of the page, one taken b
   t.after(() => second.stop())
   const taken = [41, 42, 43].map((number) => (second.takeBack(number, HEAD) as State).merge!)
   assert.deepEqual(taken.map(({ merged }) => merged), [false, 'unknown', false])
-  assert.match(taken[1]!.reason!, /^the approval was taken back, but its merge had begun/)
+  assert.equal(taken[1]!.reason, BEGUN)
 })
 
 test('approvals that cannot be written are said and merged all the same, until a write goes well; a file of over 1 MiB is read back', { timeout: 300_000 }, async (t) => {
@@ -1117,6 +1119,11 @@ test('a page without the lock of the approvals, which another page has or which 
     assert.deepEqual([page.repository, presses, page.state(44), stand.asked()], ['', [], { number: 44 }, []], by)
     assert.match(trouble!, new RegExp(why.source, 'i'))
     if (by !== 'no folder') assert.deepEqual(held(), kept)
+    // It goes on trying, however often the lock was not free.
+    for (const _ of [1, 2]) {
+      t.mock.timers.tick(5000)
+      assert.match(String(page.read(44)), why, by)
+    }
 
     if (by === 'another page') await holder!.stop()
     else if (by === 'a directory in its place') rmdirSync(lock)
@@ -1125,7 +1132,8 @@ test('a page without the lock of the approvals, which another page has or which 
     t.mock.timers.tick(5000)
     assert.deepEqual([page.repository, page.told().trouble, page.told().presses.map(({ number }) => number), held()], ['example/shop', undefined, [40, 41, 42, 43], kept], by)
     // Its merge had begun before, so what became of it is not known; nothing of it is left to be sent.
-    assert.equal((page.takeBack(41, HEAD) as State).merge!.merged, 'unknown')
+    const { merge } = page.takeBack(41, HEAD) as State
+    assert.deepEqual([merge!.merged, merge!.reason], ['unknown', BEGUN], by)
     assert.equal(page.takeBack(41, HEAD), 'no approval of this head waits')
     await until(() => [40, 42, 43].every((number) => page.state(number).merge!.waits === 'again') && stand.asked().length === 3)
     const sent = (number: number, more = {}) => ({ do: 'merge', number, head: HEAD, answer: 'merge', reasons: ['met: all'], ...more })

@@ -526,7 +526,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       if (!press || press.end || press.head !== head) return 'no approval of this head waits'
       if (stopping) return 'the dashboard is stopping'
       if (press === merging) return 'its merge runs already, so it cannot be taken back'
-      finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before the dashboard was started again' } : { ok: false, merged: false, reason: 'the approval was taken back' })
+      finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before this dashboard page took it up' } : { ok: false, merged: false, reason: 'the approval was taken back' })
       return state(number)
     },
     /**
