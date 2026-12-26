@@ -62,6 +62,8 @@ const STEADY_MS = 2_000
 /** How much of what a process says of its end is kept, and how much of it is said. */
 const MOST_KEPT = 2_000
 const MOST_SAID = 500
+/** The shortest part of the page's path that is kept from the log: a shorter one says nothing, and is in many words. */
+const LEAST_PART = 4
 
 /** The first port that a user who is not root can take. */
 function firstOwnPort(): number {
@@ -140,15 +142,25 @@ function makeNames(path: string): void {
   }
 }
 
-/** What a process wrote, its end only. `secret` is replaced before the cut, which could else leave the end of it. */
-function tail(child: ChildProcess, streams: ('stdout' | 'stderr')[], secret?: string): () => string {
+/** What a process wrote, its end only. */
+function tail(child: ChildProcess, streams: ('stdout' | 'stderr')[]): () => string {
   let text = ''
   for (const stream of streams) child[stream]!.setEncoding('utf8').on('data', (more: string) => {
-    text += more
-    if (secret !== undefined) text = text.replaceAll(secret, '<path>')
-    text = text.slice(-MOST_KEPT)
+    text = (text + more).slice(-MOST_KEPT)
   })
   return () => text.trim().replace(/\s*\n\s*/g, ' | ')
+}
+
+/**
+ * Replaces each part of `path` of `LEAST_PART` characters or more, wherever it stands: a command can end within the path,
+ * the cut of its output can fall in it, and its other stream can come between. A port of `ports` after a colon stays.
+ */
+function withoutPath(path: string, ports: number[]): (text: string) => string {
+  const parts: string[] = []
+  // The longest first, as a pattern takes the first that fits.
+  for (let length = path.length; length >= LEAST_PART; length--) for (let at = 0; at + length <= path.length; at++) parts.push(path.slice(at, at + length))
+  const pattern = new RegExp(`(:(?:${ports.join('|')})\\b)|${parts.join('|')}`, 'g')
+  return (text) => text.replace(pattern, (_part, kept?: string) => kept ?? '<path>')
 }
 
 /** The last reason said of a process, and when; no reason after it ran. */
@@ -243,9 +255,11 @@ function serveRun({ https, command }: NonNullable<Config['serve']>, allow: strin
     child,
     end,
     watch() {
-      const output = tail(child, ['stdout', 'stderr'], path)
+      const output = tail(child, ['stdout', 'stderr'])
+      const hidePath = withoutPath(path, [port, https])
       // The log is read by every client that reads the Host's log: no login and no email of it goes there, nor the path.
-      const clean = () => output().replaceAll(allow, '<login>').replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>').slice(-MOST_SAID)
+      // The path last, so that no part of it that a login holds too keeps the login from being found.
+      const clean = () => hidePath(output().replaceAll(allow, '<login>').replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>')).slice(-MOST_SAID)
       const steady = setTimeout(() => {
         told.reason = undefined
         say(`the address is served on port ${https} by \`tailscale serve\`: ${clean()}`)
