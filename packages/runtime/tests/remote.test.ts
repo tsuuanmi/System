@@ -43,7 +43,7 @@ describe('an Account that names a machine', LINUX, () => {
 
   /** The other machine, a repository whose Attempts go there, and the Worker of the Account. */
   async function site(t: TestContext, over: { entry?: object; row?: object; clocks?: Deps['clocks'] } = {}) {
-    const host = `host-${++count}`
+    const host = `host-${++count}-${RUN}`
     const dir = scratch(t, 'system-elsewhere-', '/var/tmp')
     const [home, out, hostRoot] = ['home', 'out', 'host'].map((name) => join(dir, name)) as [string, string, string]
     for (const made of [home, out]) mkdirSync(made)
@@ -217,6 +217,8 @@ describe('an Account that names a machine', LINUX, () => {
       assert.equal(show(s.repo, result, 'half.txt'), 'interrupted edit\n')
       assert.deepEqual([marked(request.attempt), s.left(), s.leaks()], [[], [], ''])
     }
+    const blocked = await s.worker.run(await s.request({ mode: 'apierror', message: 'Your account has been suspended.', apiStatus: 403 }))
+    assert.deepEqual([blocked.unavailable, blocked.blocked], ['signed-out', undefined], 'a block that is said there is a sign-out here')
     s.faults({ start: { patch: { refused: 'no runner began' } } })
     const result = await s.worker.run(await s.request({ mode: 'hang', pids: join(s.out, 'pids') }))
     assert.deepEqual([result.status, result.unavailable, s.ran().includes('here')], ['failed', 'overloaded', false])

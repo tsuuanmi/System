@@ -724,7 +724,7 @@ time; otherwise it is the operator's. Give a contained Check a persistent cache 
 ```
 
 The cache is shared by every Check that gets it, so it is a path from one Check to the next: give it only to repositories
-that trust each other.
+that trust each other. It may hold downloads, such as the stores of package managers, and never build output, which another checkout made.
 
 ## Use and tests
 

@@ -329,6 +329,10 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const failedTurn = await run({ mode: 'errorthendone', message: 'the model exploded' })
   assert.deepEqual([failedTurn.status, failedTurn.reason], ['failed', 'the model exploded'], 'a completed turn after it does not make up for a failed one')
 
+  const barred = await failed('unexpected status 401 Unauthorized: Your OpenAI account has been deactivated')
+  assert.deepEqual([barred.unavailable, barred.blocked], ['signed-out', true])
+  assert.match(barred.reason!, /^the provider of Codex has blocked the Account: /)
+
   const crash = await run({ mode: 'exit3' })
   assert.deepEqual([crash.status, crash.unavailable], ['failed', undefined])
   assert.match(crash.reason!, /exited with status 3: boom: the fake CLI crashed/)

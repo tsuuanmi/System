@@ -18,6 +18,19 @@ const QUOTA_LIMITED =
 const SIGNED_OUT =
   /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth (?:access )?token (?:has )?(?:expired|revoked)|oauth session expired and could not be refreshed|this login reached its time limit|claude\.ai login expired|profile login expired|login expired · (?:run \/login to )?sign in again|your account does not have access to claude|your account is on hold|belongs to a disabled organization|this organization has been disabled|your organization has disabled (?:api key authentication|claude subscription access)|could not resolve authentication method|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
 
+/**
+ * A line that says the account or its organization itself is blocked, not a case ("when your account is disabled") or a feature. Before
+ * it stand only words of the CLI's own, as in "API Error: 403", and the JSON after them: any other can name another service.
+ */
+const BLOCKED = (() => {
+  const [words, one, named] = ['(?:disabled|deactivated|suspended|banned)', '(?:account|organi[sz]ation)', '(?:(?:your|this|the) (?:(?:openai|chatgpt|codex|claude(?: code)?|anthropic) )?)?']
+  const before = '(?:(?:(?:api error|failed to authenticate|please run /login|invalid api key|too many requests|unexpected status|unauthorized|forbidden|\\d{3})(?: ?[:.·])? ){1,6}(?:\\{.{0,200}?"(?:message|code)": ?")?)?'
+  const said = `(?:has been|is|was) (?:(?:temporarily|permanently|currently) )?${words}\\b(?! (?:from|in|on|for(?! (?:violat|abus)))\\b)|${words}(?=$|[.:,·])`
+  return new RegExp(`^${before}(?:${named}${one}(?: org-[\\w-]{1,80}| [\\w.+-]{1,80}@[\\w.-]{1,80})? (?:${said})|we(?:['’]ve| have) (?:(?:temporarily|permanently) )?${words} (?:your|this|the) ${one}\\b|your (?:(?:anthropic|openai)_)?api[_ ]key belongs to a ${words} ${one}\\b|${one}_${words}\\b(?!"? ?[:=]))`, 'im')
+})()
+/** Whether `read` says it. A tag of a page, a word of an MCP server or a line that ends in a colon, anywhere in all that was `printed`, makes it none. */
+export const saysBlocked = (printed: string, read = printed): boolean => BLOCKED.test(read) && !/<[!/a-z]|mcp|:\s*$/im.test(printed)
+
 /** The sandbox lacked the toolchain the repository asks for (printed by the CLI's own shell, so only its words say so). */
 const TOOLCHAIN =
   /(?:corepack\/pnpm|node \d+).*not accessible inside the sandbox|only (?:\/usr\/bin\/)?node v?10\.\d+|sandbox has only node 10\.\d+|\bbwrap\b.*(?:not found|no such file|failed)|(?:not found|no such file).*\bbwrap\b/i
@@ -63,10 +76,11 @@ export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailur
 const CLI_NAME: Record<Cli, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 /** What a Coordinator can act on for each kind, put before the CLI's own words in a reason. `signIn` is the act that signs this login in again. */
-export function vendorPhrase(kind: VendorFailure, cli: Cli, signIn: string): string {
+export function vendorPhrase(kind: VendorFailure | 'blocked', cli: Cli, signIn: string): string {
   const name = CLI_NAME[cli]
   if (kind === 'quota') return `${name} is out of quota or rate limited`
   if (kind === 'signed-out') return `${name} is signed out (${signIn})`
+  if (kind === 'blocked') return `the provider of ${name} has blocked the Account`
   if (kind === 'overloaded') return `${name} is overloaded or down`
   if (kind === 'too-long') return `the prompt is too long for ${name}`
   if (kind === 'toolchain') return 'the sandbox lacks a toolchain the repository needs'

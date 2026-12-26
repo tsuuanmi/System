@@ -347,10 +347,11 @@ esac
   assert.deepEqual(running(), [])
   // A Host killed while bubblewrap starts leaves the program until its time limit: the next Host ends it before it answers.
   const gate = citationWorkers(resolve)[1]!
-  const left = gate.run({ ...workerRequest(`> Words.\nSource: http://page.test:${port}/hanging`), attempt: 'left.citations.1' })
+  const abandoned = `left-${randomInt(1e6, 1e7)}`
+  const left = gate.run({ ...workerRequest(`> Words.\nSource: http://page.test:${port}/hanging`), attempt: `${abandoned}.citations.1` })
   for (let i = 0; i < 200 && !running().length; i++) await sleep(20)
   assert.equal(running().length, 1)
-  assert.equal(await gate.settle!('left.citations.1', { work: 'left', step: 'citations' }), true)
+  assert.equal(await gate.settle!(`${abandoned}.citations.1`, { work: abandoned, step: 'citations' }), true)
   assert.deepEqual(running(), [], 'no process of a settled Attempt is alive')
   await left
   // A bubblewrap that cannot make its namespaces is no fault of the PDF.

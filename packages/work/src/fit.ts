@@ -15,6 +15,7 @@ const workerResult = z.object({
   report: workerReport.optional(),
   change: gitTree.optional(),
   unavailable: unavailable.optional(),
+  blocked: z.boolean().optional(),
   timedOut: z.boolean().optional(),
   text,
   reason: text,
