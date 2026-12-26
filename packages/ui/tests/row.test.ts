@@ -403,8 +403,14 @@ test('a config is refused without a value of it: no port without serve, and a se
   const fits = rowConfig({ allow: LOGIN, serve })!
   assert.deepEqual([fits.port, fits.serve], [undefined, { https: 8443, command: ['tailscale'] }])
   assert.equal(rowConfig({ port: 8787, allow: LOGIN, serve })!.port, 8787)
+  // The Changelog only reads, so it needs no serve.
+  assert.deepEqual([rowConfig({ port: 8787, allow: LOGIN, changelog: 'example/shop' })!.changelog, 'changelog' in fits], ['example/shop', false])
   const first = process.getuid!() === 0 ? 1 : process.platform === 'linux' ? Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) : 1024
   for (const [config, why] of [
+    [LOGIN, 'it is no list of settings'],
+    [{ port: 8787, allow: LOGIN, host: 'example.com' }, 'it has no setting host'],
+    [{ port: 65536, allow: LOGIN }, 'port is a whole number from 1 to 65535'],
+    [{ port: 8787, allow: LOGIN, names: ['names.json'] }, 'names is a path'],
     [{ port: 8787, allow: `${LOGIN} b` }, 'allow is one login, with no space in it'],
     [{ allow: LOGIN }, 'give both port and allow, or neither'],
     [{ serve }, 'serve needs allow'],
@@ -416,6 +422,8 @@ test('a config is refused without a value of it: no port without serve, and a se
     [{ allow: LOGIN, serve: { https: 8443, command: 'tailscale' } }, 'serve.command is a program and its options, as a list of texts'],
     [{ allow: LOGIN, serve: { https: 8443, command: [] } }, 'serve.command is a program and its options, as a list of texts'],
     [{ allow: LOGIN, serve: { https: 8443, command: ['tailscale', ''] } }, 'serve.command is a program and its options, as a list of texts'],
+    ...[true, '', 'shop', 'example/..', 'https://github.com/example/shop', '--approve=/x'].map((changelog) => [{ port: 8787, allow: LOGIN, changelog }, 'changelog is a text of the form owner/name'] as const),
+    [{ changelog: 'example/shop' }, 'changelog needs allow'],
     [{ allow: LOGIN, port: 8787, names: '~/names.json' }, 'names is a path, and ~ is not your home in it'],
     ...(first > 1 ? [[{ allow: LOGIN, port: first - 1 }, 'port is one that only root can take'] as const] : []),
   ] as const) {
@@ -474,7 +482,7 @@ function says(home: string, merge: object = {}) {
   return { checkout, approve: { repository: 'example/shop', checkout }, asked: () => lines('.log').map((line) => JSON.parse(line) as object), envs: () => lines('.env').map((line) => JSON.parse(line) as Record<string, string>), pids: () => lines('.pids').map(Number) }
 }
 
-test('a row with approve runs a page whose read and merge reach approve.ts with the checkout, HOME, PATH and SYSTEM_HOME alone; one without it has no button', linux, async (t) => {
+test('a row with approve runs a page whose read and merge reach approve.ts with the checkout, HOME, PATH and SYSTEM_HOME alone; one without it has no button, and one with changelog gives its command the same three', linux, async (t) => {
   const { home, mount, serve, pages, target } = site(t)
   const given = standingIn(t)
   process.env.INVENTED_TOKEN = 'invented'
@@ -501,6 +509,20 @@ test('a row with approve runs a page whose read and merge reach approve.ts with 
   assert.equal(bare.approve, undefined)
   assert.equal((await bare.press({ do: 'read', number: 41 })).status, 405)
   assert.equal(command.asked().length, 2)
+
+  // With `changelog` and without `approve`, a `gh` that writes down what it was given.
+  const bin = join(home, 'bin')
+  const seen = join(home, 'gh.env')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.writeFileSync('${seen}.part', JSON.stringify(process.env))\nfs.renameSync('${seen}.part', '${seen}')\n`, { mode: 0o755 })
+  const before = process.env.PATH
+  process.env.PATH = `${bin}:${before}`
+  t.after(() => void (process.env.PATH = before))
+  mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), changelog: 'example/shop' })
+  assert.equal((await fetch(`${await target(1)}/changelog.json`, { headers: PAGE })).status, 200)
+  await until('gh runs', () => existsSync(seen))
+  // Neither the login nor the path of the page, nor what the Host has beside them. The last is of the command itself.
+  assert.deepEqual(JSON.parse(readFileSync(seen, 'utf8')), { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home, GH_PROMPT_DISABLED: '1' })
 })
 
 test('with serve the port answers a request only under the path of the target that the command was given', linux, async (t) => {
@@ -683,8 +705,10 @@ test('approve is two settings, a repository and a full path, with allow, and is 
   }
 })
 
-test('the page is given the time zone of the Host, and with schedules is started to edit them, with its PATH too; that needs a login and serve', { timeout: 300_000 }, async (t) => {
-  for (const [config, why] of [[{ schedules: true }, /schedules needs allow/], [{ port: 8787, allow: LOGIN, schedules: 'yes' }, /schedules is true or false/], [{ port: 8787, allow: LOGIN, schedules: true }, /schedules needs serve/]] as const) assert.throws(() => rowConfig(config), why)
+test('the page is given the time zone of the Host, with schedules is started to edit them, with its PATH too, and with changelog to tell it, with its HOME and PATH; schedules needs a login and serve', { timeout: 300_000 }, async (t) => {
+  for (const [config, why] of [[{ schedules: true }, 'schedules needs allow'], [{ port: 8787, allow: LOGIN, schedules: 'yes' }, 'schedules is true or false'], [{ port: 8787, allow: LOGIN, schedules: true }, 'schedules needs serve, with which the address goes when the page goes']] as const) {
+    assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
+  }
   assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
 
   const zone = process.env.TZ
@@ -701,12 +725,13 @@ test('the page is given the time zone of the Host, and with schedules is started
     return original.call(this, options)
   })
   const { mount, pages, serve } = site(t)
-  for (const [n, schedules] of [true, false].entries()) {
-    const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), schedules })
+  for (const [n, [schedules, changelog, keys]] of ([[true, undefined, ['PATH', 'TZ']], [false, undefined, ['TZ']], [false, 'example/shop', ['HOME', 'PATH', 'TZ']]] as const).entries()) {
+    const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), schedules, ...(changelog ? { changelog } : {}) })
     await until('the page runs', () => pages()[n])
     const { args, envPairs } = started.findLast((one) => one.args[1] === UI)!
     assert.equal(args.includes('--schedules'), schedules)
-    assert.deepEqual(envPairs.map((pair) => pair.split('=')[0]).sort().filter((key) => key === 'PATH' || key === 'TZ'), schedules ? ['PATH', 'TZ'] : ['TZ'])
+    assert.deepEqual(envPairs.map((pair) => pair.split('=')[0]).sort().filter((key) => ['HOME', 'PATH', 'TZ'].includes(key!)), keys)
+    assert.equal(args[args.indexOf('--changelog') + 1], changelog ?? args[0])
     await dispose()
   }
 })

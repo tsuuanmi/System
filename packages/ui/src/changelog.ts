@@ -5,10 +5,13 @@
 import { spawn } from 'node:child_process'
 import { writeSync } from 'node:fs'
 import { BASE, endTogether } from './approve.ts'
+import { CHANGELOG_REPOSITORY } from './changelog-read.ts'
 
 const USAGE = 'usage: changelog [--limit <seconds>] <owner/name>, such as example/shop'
 /** The seconds the whole command may take, when `--limit` names no other. */
 const SECONDS = 120
+/** The most a timer of Node holds. */
+const TIMER_MS = 2 ** 31 - 1
 /** The most MiB one answer may have: 100 texts of the longest that GitHub takes fit. */
 const OUTPUT = 32
 /** How many releases are told. */
@@ -20,9 +23,9 @@ const PAGES = 10
 const SENTENCE = 200
 
 interface Line { sentence: string; number: number; url: string; time: string }
-interface Part { lines: Line[]; inside: { title: string; number: number; url: string }[] }
-interface Release extends Part { number: number; commit: string; time: string }
-interface Told {
+export interface Part { lines: Line[]; inside: { title: string; number: number; url: string }[] }
+export interface Release extends Part { number: number; commit: string; time: string }
+export interface Told {
   next: Part
   releases: Release[]
   /** How many releases before these are not told. */
@@ -38,7 +41,8 @@ type Pull = Record<'title' | 'html_url', string> & Record<'body' | 'merged_at' |
 function sentenceOf(text: string): string | undefined {
   for (const line of text.split('\n')) {
     const sentence = /^\s*(?:-\s+)?Changelog:(.*)/.exec(line.replaceAll('**', ''))?.[1]?.trim()
-    if (!sentence) continue
+    // Whoever writes that there is none has no line.
+    if (!sentence || /^none\.?$/i.test(sentence)) continue
     const characters = [...sentence]
     return characters.length > SENTENCE ? `${characters.slice(0, SENTENCE - 1).join('')}…` : sentence
   }
@@ -170,7 +174,7 @@ export async function changelog(args: string[]): Promise<number> {
   try {
     const seconds = args[0] === '--limit' ? Number(args[1]) : SECONDS
     const [repository = '', ...rest] = args[0] === '--limit' ? args.slice(2) : args
-    if (rest.length || !(seconds > 0) || !/^[A-Za-z\d][A-Za-z\d-]*\/(?!\.{1,2}$)[\w.-]+$/.test(repository)) throw new Error(USAGE)
+    if (rest.length || !(seconds > 0 && seconds * 1000 <= TIMER_MS) || !CHANGELOG_REPOSITORY.test(repository)) throw new Error(USAGE)
     tell({ ok: true, ...await read(repository, seconds, progress) })
     return 0
   } catch (error) {

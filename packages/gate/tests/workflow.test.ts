@@ -63,11 +63,13 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   const { strategy } = jobs[job]!
   assert.ok(strategy, 'the tests are divided over a matrix')
   assert.equal(strategy['fail-fast'], false, 'a red shard ends no other')
-  assert.equal(strategy.matrix.shard.length, 3)
+  assert.equal(strategy.matrix.shard.length, 4)
+  const cache = /NODE_COMPILE_CACHE="\$PWD(\/[^"]+)"/.exec(scripts.test!)?.[1]
+  assert.equal(jobs[job]!.steps.find(step => step.run === run)!.env?.NODE_COMPILE_CACHE, `\${{ github.workspace }}${cache}`, 'each program that the tests start would compile its modules again')
 
   // The slowest files are named, so that no shard has several of them by the order of their names.
   const slow = /^slow='([^']+)'$/m.exec(run)?.[1]?.split(' ').map(name => `packages/${name}.test.ts`) ?? []
-  assert.ok(slow.length >= 3, 'each shard has a slow file')
+  assert.ok(slow.length >= 4, 'each shard has a slow file')
   for (const file of slow) assert.ok(existsSync(join(ROOT, file)), `${file} is named as slow and is not there`)
 
   // The shell splits a name at a space and Node reads brackets as a pattern: such a file would run in no shard, and none fails.
@@ -95,7 +97,7 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   const divided = strategy.matrix.shard.map(shard => run.replaceAll('${{ matrix.shard }}', String(shard)))
   const shards = divided.map(ran)
   assert.deepEqual(shards.flat().sort(), files)
-  for (const [at, shard] of shards.entries()) assert.deepEqual(shard.filter(file => slow.includes(file)).sort(), slow.filter((_, n) => n % 3 === at).sort(), 'the slow files are dealt in turn')
+  for (const [at, shard] of shards.entries()) assert.deepEqual(shard.filter(file => slow.includes(file)).sort(), slow.filter((_, n) => n % 4 === at).sort(), 'the slow files are dealt in turn')
 
   // A file that fails ends its shard, and only that one, as failed.
   writeFileSync(join(dir, files[0]!), 'process.exit(1)\n')

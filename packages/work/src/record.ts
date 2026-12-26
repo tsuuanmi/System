@@ -346,15 +346,15 @@ export function fold(stored: WorkRecord): WorkState {
         if (open) attempt.unavailable = event.unavailable
         // One that reached the time limit with a change is gone on from once; the next to reach it ends the step, whatever else ended it.
         const secondLimit = event.timedOut === true && step.attempts.some((other) => other !== attempt && other.timedOut === true && other.change !== undefined)
-        const goesOn = timedOutWithChange(event, from) && !secondLimit
-        if (secondLimit) attempt.reason = `${event.reason ?? 'the Attempt reached the time limit'}; it is the second Attempt of the step that reached the time limit`
+        const goesOn = timedOutWithChange(event, from)
+        if (secondLimit) attempt.reason = `${event.reason ?? 'the Attempt reached the time limit'}; an earlier Attempt of the step had already reached the time limit with a change`
         if (event.status !== 'succeeded' && event.change !== undefined && !same) attempt.change = event.change
         const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, blocked: _blocked, findings, report, ...told } = event
         Object.assign(attempt, told, report === undefined ? {} : { report: reportOf(report) })
         const text = isText(first.workflow.steps[steps.indexOf(step)])
         // A review that gave no fixed line is asked for once more, of another Account.
         const unread = rounds !== undefined && text && attempt.status === 'failed' && step.attempts.filter(gaveNoReview).length === 1
-        step.state = attempt.status === 'succeeded' ? 'succeeded' : open || goesOn || unread || (attempt.status === 'cancelled' && opensAfterStop(step) && !secondLimit) ? 'pending' : 'failed'
+        step.state = attempt.status === 'succeeded' ? 'succeeded' : !secondLimit && (open || goesOn || unread || (attempt.status === 'cancelled' && opensAfterStop(step))) ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         if (rounds && text && attempt.status === 'succeeded') {
           rounds.read = { step: step.id, commit: view.candidate!.commit, ...(findings ?? { important: 1 }) }

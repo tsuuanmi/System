@@ -839,6 +839,12 @@ async function ui(t: TestContext, args: string[], home: string, node: string[] =
   return { child, exited, line }
 }
 
+/**
+ * For the Node of `ui`: the 2 s between SIGTERM and SIGKILL do not run out within the test. However slow the machine is,
+ * a command that is sent SIGTERM then has its time to end on it, and one that is sent SIGKILL first still has none.
+ */
+const HELD_GRACE = `data:text/javascript,${encodeURIComponent('const later = setTimeout; globalThis.setTimeout = (run, ms, ...args) => later(run, ms === 2000 ? 600_000 : ms, ...args)')}`
+
 test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 300_000 }, async (t) => {
   await Promise.all((['SIGTERM', 'SIGINT', 'SIGHUP'] as const).map(async (signal) => {
     const stand = standIn()
@@ -846,7 +852,9 @@ test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its proc
     const file = join(stand.dir, 'approve.json')
     writeFileSync(file, JSON.stringify(stand.setup))
     const path = join(stand.dir, 'ui.sock')
-    const { child, exited } = await ui(t, ['--socket', path, '--allow', LOGIN, '--approve', file], stand.dir)
+    // A run that fails leaves none of them behind.
+    t.after(() => stand.pids().filter(alive).forEach((pid) => { try { process.kill(pid, 'SIGKILL') } catch {} }))
+    const { child, exited } = await ui(t, ['--socket', path, '--allow', LOGIN, '--approve', file], stand.dir, ['--import', HELD_GRACE])
     const page = await client(path)
     await page.press({ do: 'read', number: 41 })
     await until(() => stand.pids().length === 2)

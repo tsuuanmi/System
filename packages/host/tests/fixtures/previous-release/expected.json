@@ -1601,7 +1601,7 @@
        "id": "w-bce4e7e2959dbc24.implement.2",
        "status": "failed",
        "worker": "claude-code/1",
-       "reason": "attempt timed out after 6 s; it is the second Attempt of the step that reached the time limit",
+       "reason": "attempt timed out after 6 s; an earlier Attempt of the step had already reached the time limit with a change",
        "timedOut": true,
        "change": {
         "repository": "/tmp/sw/c16a99339/claude-1013/system-store-BJVNyf/repo",
