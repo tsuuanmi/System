@@ -202,19 +202,19 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
   const paging = answer('work.list', { limit: 200 }).then((first) => back(answer, first, status.result.ended.since, spare()))
   // Beside the pages, which may take all they have. The change that a running Work repairs has the pull request: it is asked
   // for as soon as that Work is told, and waits for no other answer.
-  const near = status.result.running.items.slice(0, SHOWN).map(({ id }) => id)
-  const changes = new Map<string, Promise<Answer<'work.show'>>>()
-  const showing = Promise.all(near.map(async (id): Promise<[string, Answer<'work.show'>]> => {
-    const one = await answer('work.show', { work: id })
-    const change = 'result' in one ? one.result.repairs : undefined
-    if (change !== undefined && !near.includes(change) && !changes.has(change)) changes.set(change, answer('work.show', { work: change }))
-    return [id, one]
-  }))
+  const shows = new Map<string, Answer<'work.show'> | undefined>()
+  const show = async (work: string): Promise<void> => {
+    if (shows.has(work)) return
+    shows.set(work, undefined)
+    const one = await answer('work.show', { work })
+    shows.set(work, one)
+    if ('result' in one && one.result.repairs) await show(one.result.repairs)
+  }
+  const showing = Promise.all(status.result.running.items.slice(0, SHOWN).map(({ id }) => show(id))).then(() => [...shows] as [string, Answer<'work.show'>][])
   const [host, workers, research, { works, short }, shown] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), paging, showing])
-  const repaired = await Promise.all([...changes].map(async ([id, one]): Promise<[string, Answer<'work.show'>]> => [id, await one]))
   const lists = await listing
   const names = namesFile === undefined ? undefined : await readNames(namesFile)
-  return view({ status, host, workers, research, works, shown, repaired, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })
+  return view({ status, host, workers, research, works, shown, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })
 }
 
 /** What `reading` gives, within `ms`; the route is closed afterwards, also when it fails. */

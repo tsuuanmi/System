@@ -217,7 +217,7 @@ test('a question tells the pull requests it names that may be open and those tha
   const other = { others: [{ repository: 'example/other', open: { items: [], omitted: 0 } }] }
   const [o, g] = ['example/shop#41', 'example/shop#39']
   for (const [question, linked, gone, unsure, more] of [
-    ['Merge PRs 41 and 39?', [o], [g]], ['Merge PR 39?', [], [g]], ['Merge #39?', [], [g]], ['Merge example/shop#39 (https://github.com/example/shop/pull/39)?', [], [g]], ['Raise it?', [], []],
+    ['Merge PRs 41 and 39?', [o], [g]], ['Merge PR 39?', [], [g]], ['Merge #39?', [], [g]], ['Merge example/shop#39, that is https://github.com/example/shop/pull/39?', [], [g]], ['Raise it?', [], []],
     // A list that is not whole, or was not read, does not tell that one is over.
     ['Merge PR 39?', [g], [], undefined, { open: { omitted: 2 } }], ['Merge #39?', [], [], true, { open: { omitted: 2 } }],
     ['Merge PR 39?', [g], [], undefined, { open: { atLeast: true } }],
@@ -228,8 +228,8 @@ test('a question tells the pull requests it names that may be open and those tha
     ['Merge PR 41 and #370?', [o], [], true, { open: { omitted: 2 } }], ['Merge example/shop#41 and #7?', [o], [], true, { open: { omitted: 2 } }], ['Merge PR 41 and 365?', [o], [], true],
     ['Merge PR 41 within 30 minutes?', [o], [], true], ['Merge PR 41, (365)?', [o], [], true], ['Merge PRs 41-43?', [o], [], true], ['Merge PR 41 and PR-370?', [o], [], true], ['Merge https://github.com/example/shop/pull/41,370?', [o], [], true],
     ['Merge PR 39? Recommend: ye', [], [g], true, { omitted: 9 }], ['Raise it? Recommend: ye', [], [], true, { omitted: 9 }],
-    // Digits of a word, a name or an address are none.
-    ['May PR 41 go in, with the new rule?', [o], []], ['Merge PR 41 with utf8, the 2nd ADR-0010, claude-code/1 and v1.2.3, see https://example.com/7/a-8?n=9?', [o], []],
+    // So may a digit of a word or an address, and an address with more than one mark behind it.
+    ['May PR 41 go in, with the new rule?', [o], []], ['Merge PR 41 with utf8?', [o], [], true], ['Merge PR 41, see https://example.com/a-8?', [o], [], true], ['Merge example/shop#39 (https://github.com/example/shop/pull/39)?', [], [g], true],
   ] as [string, string[], string[], true?, object?][]) assert.deepEqual(told(question, more), [linked, gone, unsure], question)
 })
 

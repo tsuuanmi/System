@@ -17,10 +17,8 @@ export interface Answers {
   works: Answer<'work.list'>
   /** Why the further pages of `work.list` stopped short of the period. */
   worksShort?: string
-  /** `work.show` of running Works, with the ID each was asked for. */
+  /** `work.show` of running Works and of those that they repair, with the ID each was asked for. */
   shown: [id: string, answer: Answer<'work.show'>][]
-  /** `work.show` of the Works that running ones repair, with the ID each was asked for. */
-  repaired?: [id: string, answer: Answer<'work.show'>][]
   /** For each Project that `status` gives a list of, the pages of `todo.list` joined; absent where none was asked. */
   lists?: [project: string, answer: Answer<'todo.list'>][]
   /** What the operator's names file holds; absent when none was given. */
@@ -39,13 +37,8 @@ const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
 
-/** An address of github.com, with or without its scheme, also inside another one: its repository and the number of its pull request, also as `#41`. */
-const GITHUB = /(?<![\w.-])(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)(?:(?:\/pulls?\/|#(?=\d+(?![\w-])))(\d+…?))?(?:(?!github\.com\/)[^\s,;()<>"'\]])*/gi
-/** A pull request named in one more way: "PR-41", "PR41", "GH-41", "no.41" or "pull/41". */
-const OTHERWISE = /(?<![\p{L}\p{N}_])(?:PRs?|pulls?|GH|nos?)[-./]?(\p{N}+)/giu
-/** What holds digits that are no number of their own: an address, and a word or a name. */
-const ADDRESS = /(?:https?:\/\/|(?<![\w.-])(?:www\.)?github\.com\/)[^\s,;()<>"'\]]*/gi
-const NAME = /(?<![\p{L}\p{N}_])\p{N}*[\p{L}_][\p{L}\p{N}_]*(?:[./-][\p{L}\p{N}_]+)*/giu
+/** The address of a pull request with at most one mark of punctuation written onto it. */
+const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{P}?(?:\s|$))/gu
 
 /** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
@@ -73,7 +66,7 @@ export function view(answers: Answers) {
   /** The Attempts that are not confirmed stopped, as far as `status` lists them. */
   const unconfirmed = new Set(status.host.unconfirmed.items)
 
-  /** For each running Work that was shown: the step that runs, its Attempts that are at work, and the steps that ended. */
+  /** For each Work that was shown: the step that runs, its Attempts that are at work, and the steps that ended. */
   const shown = new Map(answers.shown.flatMap(([id, answer]) => {
     const work = got(`work.show ${id}`, answer)
     if (!work) return []
@@ -81,8 +74,6 @@ export function view(answers: Answers) {
     const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
     return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, diffOnly: work.workflow.id === 'diff-review', url: work.publication?.url, repairs: work.repairs }] as const]
   }))
-
-  const changes = new Map((answers.repaired ?? []).map(([id, answer]) => [id, got(`work.show ${id}`, answer)?.publication?.url]))
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
@@ -136,21 +127,21 @@ export function view(answers: Answers) {
    * `status` does not list, of a repository whose list is not whole, is `unlisted`: named in one of those two ways, or,
    * with one repository, by a spoken number that the text does not say to be of another one. The page shows an unlisted
    * one only for the repository it may approve in. One that a whole list does not hold is `gone`: not open any more, or,
-   * where it is `alone`, named only as `#41`, maybe an issue. `unsure`: the text holds a number that is not one of these.
+   * where it is `alone`, named only as `#41`, maybe an issue. `unsure`: one so named is neither, or what is left
+   * of the text without these plain forms holds a digit or github.com, which may name another in any spelling.
    */
-  const linkedIn = (asked: string) => {
-    const text = asked.replace(GITHUB, (_, repository, number) => ` ${repository}${number ? `#${number}` : ''} `)
+  const linkedIn = (text: string) => {
     const spoken = [...text.matchAll(SPOKEN)].map((match) => ({ match, numbers: match[2]!.match(/\d+/g)!.slice(0, match[1] ? undefined : 1).map(Number) }))
     const refs = pullsIn(`${text}\n${spoken.flatMap(({ numbers }) => numbers.map((number) => `#${number}`)).join(' ')}`)
     const keyOf = (repository: string, number: number) => `${repository.toLowerCase()}#${number}`
     /** Those that the text names with their repository. */
-    const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g)]
+    const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g), ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g)]
       .map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]))
     const gone: { repository: string; number: number; alone?: true }[] = []
     const found: { repository: string; number: number; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
-      const named = full.has(keyOf(repository, number)) || asked.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
+      const named = full.has(keyOf(repository, number)) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
       return named || by.length ? [{ repository, number }] : []
     })
     const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
@@ -174,12 +165,16 @@ export function view(answers: Answers) {
       for (const number of spoken.flatMap(({ numbers }) => numbers)) if (!foreign.has(number)) add(only, number)
       if (whole.has(only.toLowerCase())) for (const { ref, number } of refs) if (ref === `#${number}` && !foreign.has(number)) add(only, number, true)
     }
-    const known = new Set([...found, ...gone].map(({ number }) => number))
-    const bare = asked.replace(GITHUB, ' $2 ').replace(ADDRESS, ' ')
-    const otherwise = [...bare.matchAll(OTHERWISE)].map((match) => match[1]!)
-    // Without those first, so that a number written onto one, as in "PR-41/370", is not taken for a part of its name.
-    const alone = bare.replace(OTHERWISE, ' ').replace(NAME, ' ').match(/\p{N}+/gu) ?? []
-    return { found, gone, unsure: [...otherwise, ...alone].some((number) => !known.has(Number(number))) }
+    const own = sole ? status.pullRequests.items[0]!.repository : ''
+    const named = spoken.flatMap(({ match, numbers }) => {
+      const beside = [NAMED_BEFORE.exec(text.slice(0, match.index)), NAMED_AFTER.exec(text.slice(match.index + match[0].length))]
+      const names = beside.flatMap((one) => one?.[1]!.replace(/\.+$/, '') ?? [])
+      return numbers.flatMap((number) => (names.length ? names : [own]).map((name) => keyOf(name, number)))
+    })
+    // A "|" stands for each form taken out, so that what was beside it makes no new one. After "PR" only the first number is one.
+    const left = text.replace(SPOKEN, (words, plural) => (plural ? '|' : words.replace(/\d+/, '|'))).replace(ADDRESS, '|')
+      .replace(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g, (_, name = own, number) => (named.push(keyOf(name, Number(number))), '|'))
+    return { found, gone, unsure: named.some((key) => !seen.has(key)) || /\p{N}|github\.com/iu.test(left) }
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
@@ -208,7 +203,7 @@ export function view(answers: Answers) {
 
   /** The address of the pull request a Work published to or reads, where an answer tells it. */
   const published = new Map(status.ended.latest.items.map(({ id, pullRequest }) => [id, pullRequest]))
-  const urlOf = (id: string) => works.get(id)?.reviews?.url ?? shown.get(id)?.url ?? changes.get(id) ?? published.get(id)
+  const urlOf = (id: string) => works.get(id)?.reviews?.url ?? shown.get(id)?.url ?? published.get(id)
 
   /**
    * The addresses of the pull requests that a running Work of a task is on. A repair or a review is on that of its change,
@@ -225,14 +220,9 @@ export function view(answers: Answers) {
     return urls.length ? urls : undefined
   }
 
-  /**
-   * The addresses of the pull requests of work that still runs, as far as that is known: a running review's, that of a running
-   * Work and of the one it repairs, and a task's. A reading of the diff alone holds no merge.
-   */
-  const inWork = new Set([
-    ...[...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])),
-    ...[...shown.values()].flatMap(({ diffOnly, url, repairs }) => (diffOnly ? [] : [url, repairs === undefined ? undefined : urlOf(repairs)].filter((one) => one !== undefined))),
-  ])
+  /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, those of the Works shown, and a task's. A reading of the diff alone holds no merge. */
+  const inWork = new Set([...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])))
+  for (const { diffOnly, url, repairs } of shown.values()) if (!diffOnly) for (const one of [url, repairs && urlOf(repairs)]) if (one) inWork.add(one)
 
   const tasks = status.todo.items.flatMap(({ project, list }) => {
     const items = lists.get(project)?.items ?? list?.items ?? []

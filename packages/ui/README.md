@@ -696,11 +696,11 @@ or not answered, until the view tells of it or of a later press or end. A dashbo
 no press. A question that names several says first what goes on, then what went wrong, with the number, and else how many
 are over: "1 of 2 merged", "1 merged, 1 closed" or, with a third that may be open, "1 merged, 1 closed of 3".
 
-[`src/view.ts`](src/view.ts) reads which pull requests a question names: `linked` may be open, `gone` are not in the whole
-list of their repository, and `unsure` says that the text holds another number, or was cut. An address of github.com is read first, the same with `https://`, `http://` or neither:
-it names its repository and, where it is that of a pull request or ends with `#41` after the repository, the number. No other digit of an address counts, and none of a word or a name, such as
-`utf8`, `ADR-0010` or `v1.2.3`, but those of "no.370", "PR-370", "GH-370" and "pull/370" do. A question is settled when one
-was merged by a press, or found merged or closed by a read, and no other may be open or an issue (`#7`). It
+[`src/view.ts`](src/view.ts) reads which pull requests a question names in a plain form (`#41`, `owner/name#41`, spoken words such as "PR 41", and
+`https://github.com/owner/name/pull/41` with at most one mark of punctuation behind it): `linked` may be open, and `gone` are not in the whole
+list of their repository. `unsure` says that one so named is neither, that the text was cut, or that without these forms it still holds a digit or
+github.com, as with `utf8` or any other spelling of an address: such a question stays on Home until its line in the notes goes.
+Any other is settled when one was merged by a press, or found merged or closed by a read, and no other may be open or an issue (`#7`): it
 does not count, and leaves Home with the view that began after that. One in the notes 30 minutes later is shown again.
 
 ### What can still reach it
