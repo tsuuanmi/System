@@ -1436,25 +1436,23 @@ or in place of it. The steps there hold here, with these differences:
 
 The Host runs the [dashboard](../../packages/ui/README.md) itself, and with one setting gives it an
 HTTPS address inside your tailnet, with [Tailscale Serve](https://tailscale.com/kb/1312/serve).
+What each setting means is in [the row of the Host](../../packages/ui/README.md#the-row-of-the-host).
 
-**First, on a shared machine.** The page needs Linux there
-([what can still reach it](../../packages/ui/README.md#the-guard-of-a-port)). Where `tailscaled`
-runs as your own user without root, see to these before you add the setting:
+**First, on Linux:** `tailscaled` has to run as the user of the Host, else the page
+[closes each connection](../../packages/ui/README.md#the-guard-of-a-port) and the address shows nothing. Where it
+runs as root, run the page by hand [over a socket](../../packages/ui/README.md#over-a-socket) instead.
 
-- The folder of its socket is yours alone: `chmod 700 <folder>`. The socket itself is open to
+**On a shared machine** use the page on Linux only, and see to these before you add the setting:
+
+- The folder of the socket of `tailscaled` is yours alone: `chmod 700 <folder>`. The socket itself is open to
   everyone, and through it any account of the machine reaches your tailnet as this machine. A
   folder that was deleted comes back with mode 0755, so look again after that.
-- It offers no SOCKS5 or HTTP proxy: through one, other users act on your tailnet as this machine.
-- In userspace networking, a device of your tailnet reaches each port of this machine's 127.0.0.1
-  directly, with a login of its choosing, the page's port among them. With `serve`, the page there
-  answers only under [a path](../../packages/ui/README.md#the-path-of-the-row) that the device has to
-  have learnt. Your tailnet's access rules narrow which devices can connect.
+- `tailscaled` offers no SOCKS5 or HTTP proxy, and your tailnet's access rules let only your devices connect.
+  [Who can still reach the page](../../packages/ui/README.md#what-can-still-reach-it) says why.
 
 **Turn it on.** First, on the Host's machine, run `tailscale serve status`, with the `--socket`
 you use if any, and turn off each entry that points at the page, such as one to
 `http://127.0.0.1:8787` that you made with `--bg`: `tailscale serve --https=<its port> off`.
-Once nothing of yours listens on that port, another user of the machine can, and is then handed
-your requests with your login.
 
 Then add to `~/.system/cordis.patch.yml`, in place of a `[]` that stands there:
 
@@ -1467,85 +1465,63 @@ Then add to `~/.system/cordis.patch.yml`, in place of a `[]` that stands there:
 ```
 
 Where `tailscale` is not on the Host's `PATH`, or its `tailscaled` has a socket of its own, name
-the program and its options, each as one text:
+the program and its options, each as one text, under `serve`:
 
 ```yaml
       command: [/home/me/.local/bin/tailscale, --socket=/home/me/run/tailscaled.sock]
 ```
 
-A serving Host applies it without a restart. Where `tailscaled` runs as your own user, this needs
-no administrator and opens no port of the machine to its network. Never use `tailscale funnel`.
+A serving Host applies it without a restart. It needs no administrator and opens no port of the machine to its
+network. Never use `tailscale funnel`.
 
-The page's port then answers only what came through this address: the row names
-[a random path](../../packages/ui/README.md#the-path-of-the-row) in the target of `tailscale serve`,
-and a request without it gets 403, also one from this machine with your login. Your browser's address
-has no path in it. Who can still learn the path, such as whoever can list this machine's processes,
-is said there.
+**See that it is on.** The Host's log says `ui: the page runs at …`, then
+`ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
+address. Open it from a device signed in with that login. When it does not open, read the end of that line: a command
+that waits for something and serves nothing yet is logged so too. `ui: … is not served` or
+`… does not run` gives the reason. A port of the address that something else serves, also one an
+earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off` frees it.
 
-**Approve merges there.** The page can also
-[merge a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no
-SSH key. It needs `serve`, as above, so that the address goes when the page goes; turn off each
-proxy of your own at its address, wherever it points, and each one to the page's port, from whatever
-address. It needs Linux, and `git` and `gh` on the Host's `PATH`, with
-`gh` signed in under the Host's `HOME` to an account that may merge and comment. Add `approve` to
-the same `config`, with a checkout of the repository by its full path:
+**Turn on more.** Each of these stands beside `allow` in the same `config`:
 
 ```yaml
+    changelog: owner/name
+    schedules: true
     approve:
       repository: owner/name
       checkout: /home/me/name
 ```
 
-If a proxy of your own ever served the page at this address, on the same port, first give
-`serve.https` a port that no proxy of yours ever served. Or, in each browser that opened it, close every
-tab and installed app of that address and then clear its data and cached files: a script that somebody left there while nothing of yours listened
-[could merge](../../packages/ui/README.md#what-can-still-reach-it).
+| Setting | What the page then does | What it needs |
+| --- | --- | --- |
+| `changelog` | Shows [what comes next and what each release brought](../../packages/ui/README.md#changelog) | `gh` on the Host's `PATH`, signed in under the Host's `HOME` to an account that may read the repository |
+| `schedules` | [Changes, pauses and deletes Schedules](../../packages/ui/README.md#change-the-schedules-on-the-page), and [asks and rests their Questions](../../packages/ui/README.md#ask-and-rest-questions-on-the-page), whose text goes to outside websites | `serve` |
+| `approve` | [Merges a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no SSH key | Linux, `serve`, a checkout of the repository by its full path, and `git` and `gh` as above, to an account that may merge and comment |
 
-Read [who else can then press it](../../packages/ui/README.md#what-can-still-reach-it) first: every
-process of your user that reaches the port and learns the path, among them a Check that keeps the
-machine's network, and, with `tailscaled` in userspace networking, a device of your tailnet that has
-learnt it. An update or a restart of
-the Host, or a change of the row, [cuts a merge off](../../packages/ui/README.md#the-row-of-the-host):
-look at the pull request on GitHub afterwards.
-
-**Show what changed.** Add `changelog: owner/name` beside `allow` for a page that tells
-[what comes next and what each release brought](../../packages/ui/README.md#changelog). It needs `gh` on the Host's `PATH`, signed in
-under the Host's `HOME` to an account that may read the repository, and it only reads.
-
-**See that it is on.** The Host's log says `ui: the page runs at …`, then
-`ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
-address. Open it from a device signed in with that login. The second line is also written for a
-command that still runs and serves nothing yet, such as one that waits for something: when the
-address does not open, read what the command printed, at the end of that line. `ui: … is not served` or
-`… does not run` gives the reason; a port of the address that something else serves, also one an
-earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off`, with the `--socket` you
-use if any, frees it.
+Before `schedules` or `approve`, read [who else can then press](../../packages/ui/README.md#what-can-still-reach-it), and turn
+off each proxy of your own at the address or to the page's port. If one ever served the page at this address, on the same port,
+give `serve.https` a port that no proxy of yours ever served.
 
 To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 ([format](../../packages/ui/README.md#names-of-accounts)).
 
-To change, pause and delete [Schedules on the page](../../packages/ui/README.md#change-the-schedules-on-the-page),
-add `schedules: true` beside `allow` and `serve`: it needs `serve`, as `approve` does, so that the address
-goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)); a proxy of your
-own that serves or served this address asks for the same steps as for `approve`. Whoever the page answers can then edit them. A paused or
-deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
-The same setting lets them [ask a research question](../../packages/ui/README.md#ask-and-rest-questions-on-the-page),
-in a Schedule or with a new one, and rest and wake Questions. What they ask goes to outside websites.
+**Move it.** To another port of the address, change `serve.https` and save: the running Host ends the old address and serves the
+new one, as the log says. Open the new address on each device, and add it to the home screen again. Labels stay, being in the
+Host home. A change of the row, and a restart or an update of the Host,
+[cuts a merge off](../../packages/ui/README.md#what-the-dialog-does): look at the pull request on GitHub afterwards.
 
-**Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
+**Take it away.** Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
 and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
 empty file is refused, so the page and its address stay, and the next start of the Host fails.
 The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
-lists nothing for the port and the address no longer opens.
+lists nothing for the port and the address no longer opens. `ui/` in the Host home stays, with the labels and the
+Schedules that were paused or deleted on the page.
 
-**With a proxy of your own.** The row then merges nothing and edits no Schedule: it refuses `approve` and `schedules` without `serve`.
-Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as
-`tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host` of `localhost`,
-`127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is gone: run
-`tailscale serve --https=8443 off`, with the `--socket` you use if any, before you turn the page
-off, stop the Host or change the port. While nothing listens on the port, also during a restart or
-an update of the Host, another user of the machine can, and is then handed your requests with your
-login and shows their page at your address.
+**With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as
+`tailscale serve --bg --https=8443 http://127.0.0.1:8787`. The row then takes neither `approve` nor `schedules`. The proxy must
+send a `Host` of `localhost`, `127.0.0.1` or a name ending in `.ts.net`. Its config stays when the page is gone: run
+`tailscale serve --https=8443 off` before you turn the page off, stop the Host or change the port. While nothing listens on
+the port, also during a restart or an update of the Host, another user of the machine can, and is then handed your requests
+with your login and shows their page at your address.
 
 ## Update and go back
 
