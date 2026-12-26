@@ -91,6 +91,9 @@ dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index
 .well+.one{margin-top:10px}.one>.part:first-child{border-top:0}
 .part .st{max-width:min(45vw,300px);overflow:hidden;text-overflow:ellipsis}
 .in{padding-bottom:18px;overflow-wrap:anywhere}.in .box{display:block;background:none;border:0;padding:0}
+/* The Changelog: a row is one link, with its number and time at the right. */
+.back a,.run{display:inline-flex;align-items:center;gap:8px}.back a{color:var(--dim);text-decoration:none}.back svg{width:16px;height:16px}.run{display:flex}
+#view .part a.it{min-height:56px;font:400 1.0625rem/1.3 system-ui,sans-serif}.it.new{grid-template-columns:minmax(0,1fr) auto;font-size:1rem}.it.new .t:not(:last-child){-webkit-line-clamp:2}.new .st span{display:block;text-align:end}h2 .d{font:400 .875rem system-ui,sans-serif}
 /* The whole text of an answer. */
 .whole :is(ul,ol,pre,blockquote,hr,h3,h4,h5,h6){margin:0}.whole>:not(:first-child){margin-top:12px}.whole :is(h3,h4,h5,h6){font-size:1rem;font-weight:600;line-height:1.35}.whole>:is(h3,h4,h5,h6):not(:first-child){margin-top:22px}.whole h3{font-size:1.125rem}
 .whole :is(ul,ol){padding-left:1.5em}.whole li+li,.whole li>:is(p,ul,ol,pre,blockquote){margin-top:6px}.whole pre{white-space:pre-wrap}.whole :is(pre,code){font:.875rem/1.5 ui-monospace,monospace}
@@ -432,7 +435,7 @@ const line0=x=>x.replace(/^(host\.status|worker\.list|research\.list|work\.list|
 const sec=h=>h?`<section>${h}</section>`:'';
 const NAV=[['home','Home'],['tasks','Tasks'],['research','Research'],['system','System']];
 // The icons: the paths of a 24 x 24 picture.
-const ICON={home:['M4 11l8-7 8 7','M6 10v10h12V10'],tasks:['M9 6h11M9 12h11M9 18h11','M4 6h1M4 12h1M4 18h1'],research:['M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14','M16 16l4 4'],system:['M3 12h4l3-7 4 14 3-7h4'],account:['M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8','M5 20c0-4 3-6 7-6s7 2 7 6'],merge:['M7 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4','M7 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4','M17 11a2 2 0 1 0 0 4a2 2 0 1 0 0-4','M7 8v8M7 8c0 4 4 5 8 5'],ask:['M4 5h16v11h-9l-4 4v-4H4z'],close:['M6 6l12 12M18 6L6 18'],runs:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M10 9l5 3-5 3z'],stalled:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M10 9v6M14 9v6'],failed:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M12 8v5M12 16v.1'],nothing:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M8 12h8'],plus:['M12 5v14M5 12h14'],go:['M9 5l7 7-7 7']};
+const ICON={home:['M4 11l8-7 8 7','M6 10v10h12V10'],tasks:['M9 6h11M9 12h11M9 18h11','M4 6h1M4 12h1M4 18h1'],research:['M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14','M16 16l4 4'],system:['M3 12h4l3-7 4 14 3-7h4'],account:['M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8','M5 20c0-4 3-6 7-6s7 2 7 6'],merge:['M7 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4','M7 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4','M17 11a2 2 0 1 0 0 4a2 2 0 1 0 0-4','M7 8v8M7 8c0 4 4 5 8 5'],ask:['M4 5h16v11h-9l-4 4v-4H4z'],close:['M6 6l12 12M18 6L6 18'],runs:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M10 9l5 3-5 3z'],stalled:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M10 9v6M14 9v6'],failed:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M12 8v5M12 16v.1'],nothing:['M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16','M8 12h8'],plus:['M12 5v14M5 12h14'],go:['M9 5l7 7-7 7'],back:['M15 5l-7 7 7 7'],changes:['M5 4h14v16H5z','M9 9h6M9 13h6']};
 const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 const tabs=r=>NAV.map(([k,h])=>`<a href="#${k}"${k===r?' aria-current="page"':''}>${svg(k)}<span>${h}</span></a>`).join('');
 // The first of its limit resets to expire within 48 hours.
@@ -485,13 +488,30 @@ end=a.state==='signed-out'?'signed out':!ready(a)&&a.until&&new Date(a.until)>cl
 return `<button class="q${able(a)?'':' off'}" id="${e('quota-'+a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span>${e(title(a.ref))}</span>${b?`<i class="dot"></i><span class="rw">, ${running0(b)}</span>`:''}${ends?`<span class="d">reset expires<span class="rw"> ${again(ends)}</span></span>`:''}${top?`<span class="d">other ${pct(top)}</span>`:''}${old&&!end?`<span class="rw">, read ${again(old)}</span>`:''}</span>${end?`<span class="end"><span class="rw">, </span>${end}</span>`:WINDOWS.map(([k,h])=>{const w=W.find(x=>x.name===k);return `<span class="w"><span class="rw">, ${h} </span>${w?`<span class="meter"><i data-w="${Math.round(w.used)}"></i>${a.ceiling===undefined||a.ceiling===DEFAULT?'':`<b data-c="${e(a.ceiling)}"></b>`}</span><span${old?' class="d"':''}>${old?'~':''}${pct(w)}</span>`:'<span aria-hidden="true">–</span><span class="rw">not known</span>'}</span>`}).join('')}</button>`};
 const quota=()=>{const L=D.accounts.filter(a=>COMMAND.test(a.ref)),unknown=lacks('worker.list')?newer(['worker.list']):D.accountsUnknown?none(`The quota is not known. ${WHY}`):D.accounts.length?'':none('No account is ready.');
 return `<div class="qh"><h2>Quota</h2>${L.length?WINDOWS.map(([,h])=>`<span aria-hidden="true">${h}</span>`).join(''):''}</div>${unknown||[...L.filter(able),...L.filter(a=>!able(a))].map(quotaRow).join('')+(others().length?`<button class="q off" id="others" data-others="1"><span>${othersName()}</span><span class="end">${svg('go')}</span></button>`:'')}`};
+// The Changelog as the dashboard last told it: `null` where it has none, nothing before the first answer.
+let Log,logAsk=0,logTimer;
+// The release that the Host runs, by its commit, which System shows in short.
+const runsAt=L=>L.releases.findIndex(x=>x.commit.slice(0,7)===D.host.release);
+const change=x=>`<a class="it new" href="${e(link(x.url))}"><span class="t">${e(bare(x.sentence??x.title))}</span> <span class="st"><span>PR ${e(x.number)}</span>${x.time?` <span>${till(x.time)}</span>`:''}</span></a>`;
+// The lines of a part, and in a fold the changes without one.
+const brought=(k,p,none0)=>(p.lines.map(change).join('')||`<p class="d gap">${p.inside.length?'Nothing new for you.':none0}</p>`)+(p.inside.length?fold('inside '+k,n(p.inside.length,'change')+' inside System',p.inside.map(change).join('')):'');
+const changelog=()=>{const L=veil({...Log,accounts:R.accounts}),top='<p class="back"><a href="#system">'+svg('back')+'System</a></p><h1>Changelog</h1>',why=L.failed&&e(L.failed);
+if(!L.next)return top+(why?`<p class="bad">GitHub could not be read: ${why}.</p>`:dim('Reading GitHub.'));
+const at=runsAt(L),shown=Math.max(at,0)+1,all=(b,t)=>`<p class="d gap"><a href="https://github.com/${e(L.repository)}/commits/${b}">${t}</a></p>`,its=x=>brought(x.number,x,'No change is known.');
+return `${top}${why?`<p class="bad">Not read again: ${why}. This is from ${till(L.at)}.</p>`:''}<p class="sign run"><i class="dot${at<0?'':' ok'}"></i>${at<0?'Another version':'Release '+e(L.releases[at].number)} is running.</p><div class="one"><h2>Coming next</h2>${brought('next',L.next,L.unread?'Nothing is known to wait.':'Nothing waits.')}${
+L.releases.slice(0,shown).map((x,i)=>`<h2>Release ${e(x.number)} <span class="d">${till(x.time)}${i<at?', not running yet':''}</span></h2>${its(x)}`).join('')}${
+L.releases.length>shown?'<h2>Earlier</h2>':''}${L.releases.slice(shown).map(x=>fold('release '+x.number,`Release ${e(x.number)} <span class="d">${till(x.time)}</span>`,its(x))).join('')}${
+L.older?all('main',n(L.older,'older release')):''}${L.unread?all('dev',n(L.unread,'change')+' not listed here'):''}</div>`};
+// Its row on System, which says nothing of a failure.
+const logRow=()=>{if(!Log?.repository)return '';const x=Log.next&&Log.releases[runsAt(Log)];return `<h2 class="part"><a class="it now" id="changes" href="#changelog">${svg('changes')}<span class="t">${x?'Release '+e(x.number):'Changelog'}</span> <span class="st">${Log.next?Log.next.lines.length+Log.next.inside.length+' next':''}</span>${svg('go')}</a></h2>`};
 const V={
 home:()=>{const rows=D.asked.filter(a=>!leaves(a)).map(askRow).join('')+out().map(signRow).join('');return `<h1>${waits()}</h1>${sign()}<div class="home">${sec(rows)}<section id="quota" tabindex="-1">${quota()}</section></div>`},
 tasks:()=>{const p=chosen();return `<h1>Tasks</h1>${tasks(p).whole}${running(p)}${changed(p)}`},
 research:()=>`<div class="top"><h1>Research</h1>${askable().length?`<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>`:''}</div>${said()}<div class="one">${answers()}<h2>Schedules</h2>${schedules()}</div>`,
+changelog,
 system:()=>{const[says,trouble]=well(),L=looks(),some=unreadParts().length,{count:cut,atLeast,repositories}=D.pullsLeft,all=D.pulls.length+cut,open=atLeast||repositories||D.pullsUnknown,fails=D.pulls.filter(p=>p.checks==='failing').length;
 return `<h1 class="well${trouble?' ill':''}"><i class="dot${says?'':' ok'}"></i><span>${says||'System is well'}</span></h1><div class="one">${L.map(lookRow).join('')}${
-some?part('unread','stalled','<span class="rw">To check: </span>Not read',n(some,'part'),`<p class="d">${L.length||!D.host.ready?'More may need a look':'It is not known whether System is well'}.</p>${newer(Object.keys(OPS))}${D.unknown.map(x=>`<p class="bad">${e(line0(x))}</p>`).join('')}${gaps().map(x=>`<p class="bad">Not read: ${e(x)}.</p>`).join('')}${D.namesFailed?`<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>`:''}`):''}${
+some?part('unread','stalled','<span class="rw">To check: </span>Not read',n(some,'part'),`<p class="d">${L.length||!D.host.ready?'More may need a look':'It is not known whether System is well'}.</p>${newer(Object.keys(OPS))}${D.unknown.map(x=>`<p class="bad">${e(line0(x))}</p>`).join('')}${gaps().map(x=>`<p class="bad">Not read: ${e(x)}.</p>`).join('')}${D.namesFailed?`<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>`:''}`):''}${logRow()}${
 part('pulls','merge','Open pull requests',(fails?`${fails}${cut||open?'+':''} failing · `:'')+(open?all?all+'+':'not known':all),(D.pulls.length?box(D.pulls.map(p=>{const f=fateAt(p),why=f&&fateWhy(f);return `<div class="li"><div>${pr(p)} ${e(p.title)}${why?`<br><span class="bad">${e(why)}</span>`:''}</div><span class="${p.checks==='failing'?'bad':'d'}">${p.draft?'Draft, ':''}${e(CI[p.checks]||p.checks)}${p.checks==='passed'&&!p.busy&&!f?', waits for its merge':''}</span>${review(p,'h')}</div>`}).join('')):cut||open?'':none('None.'))+pullsLeft()+byNumber(),fails)}${
 part('host','system','Host',`${D.host.ready?'Ready':'Not ready'} · ${D.host.release}`,`<div class="wrap">${D.host.ready?'Ready':'<span class="bad">Not ready</span>'}, release ${e(D.host.release)}${D.host.problems.map(x=>`<br><span class="bad">${e(x)}</span>`).join('')}</div>`,!D.host.ready)}${
 part('failed','failed','Failed Works',D.failures.all,`<p class="d">Since ${till(D.ended.since)}: ${D.ended.succeeded} succeeded, ${D.ended.failed} failed, ${D.ended.notPublished} not published.</p>${counts()}<div id="col-failed">${failures()}</div><h3 class="gap">Most common reasons</h3>${D.ended.reasons.length?box(D.ended.reasons.map(f=>`<div class="li"><div class="d">${e(f.reason)}${f.full?fold(`reason ${f.full}`,'The whole reason',`<div class="note">${e(f.full)}</div>`):''}</div><span class="tag">${n(f.count,'time')}</span></div>`).join('')):none(D.ended.failed||D.ended.notPublished?'No reason came twice.':'None.')}`)}</div>${D.accounts.length||hide?`<p class="end2"><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>`:''}`}};
@@ -512,8 +532,8 @@ const state0=()=>{const said=D?.error;return `<h1>${said?'System was not read':'
 // A field that lost the focus, as one that is gone has, may never say that it ended.
 let composing,held=false;
 // A row of System that a read took away leaves the focus to the heading.
-const draw=()=>{if(composing&&composing===document.activeElement){held=true;return}composing=undefined;held=false;const x=document.activeElement,f=key(x),caret=['num','find'].includes(x?.id)?[x.selectionStart,x.selectionEnd]:undefined,side=document.activeElement?.closest?.('aside'),bar=document.activeElement?.closest?.('#tabs');let r=view0();if(!D?.at){$('nav').innerHTML='<b>System</b>';$('view').innerHTML=state0();$('tabs').innerHTML='';document.title='System';says();$('old').hidden=true;return}if(!own(V,r))r='home';
-$('nav').innerHTML='<b>System</b>'+($('tabs').innerHTML=tabs(r));
+const draw=()=>{if(composing&&composing===document.activeElement){held=true;return}composing=undefined;held=false;const x=document.activeElement,f=key(x),caret=['num','find'].includes(x?.id)?[x.selectionStart,x.selectionEnd]:undefined,side=document.activeElement?.closest?.('aside'),bar=document.activeElement?.closest?.('#tabs');let r=view0();if(!D?.at){$('nav').innerHTML='<b>System</b>';$('view').innerHTML=state0();$('tabs').innerHTML='';document.title='System';says();$('old').hidden=true;return}if(!own(V,r)||r==='changelog'&&Log===null)r='home';
+$('nav').innerHTML='<b>System</b>'+($('tabs').innerHTML=tabs(r==='changelog'?'system':r));
 agedAs=late();try{$('view').innerHTML=V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
 document.title=($('view').querySelector('h1')?.textContent||'')+' · System';says();
 bars();
@@ -522,7 +542,12 @@ refate();const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).que
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
 const refate=()=>{if(!shownAsk||!$('dlg').open)return;const a=shownAsk[1]=D.asked.find(x=>askId(x)===shownAsk[0])||shownAsk[1];$('fates').innerHTML=reviews(a);if(!$('dlg').contains(document.activeElement))$('dh').focus({preventScroll:true})};
 // The time of the view is said while System is read: by this request, or by the server while it gives the last view.
-const says=()=>{if(D?.at&&late()!==agedAs)return draw();$('sync').textContent=(D?.at&&(R.reading||fresh)?`Updated ${till(D.at)} · `:'')+(reading||fresh||R?.reading?'Reading…':'')};
+const says=()=>{if(D?.at&&late()!==agedAs)return draw();$('sync').textContent=(D?.at&&(R.reading||fresh)?`Updated ${till(D.at)} · `:'')+(reading||fresh||R?.reading||view0()==='changelog'&&Log?.reading?'Reading…':'')};
+// The Changelog is asked for only by the page that shows it and by System, while they are seen, and is answered at once with what
+// is known. `read` has GitHub read now; else the dashboard reads it when its last read is five minutes old, which it is at the next ask.
+const readLog=async read=>{clearTimeout(logTimer);const mine=++logAsk,here=view0();if(document.visibilityState!=='visible'||here!=='system'&&here!=='changelog')return;let next,lost=false;
+try{const a=await fetch('changelog.json'+(read&&here==='changelog'?'?read':''),{cache:'no-store'});if(!a.ok&&a.status!==404)throw 0;next=a.ok?await a.json():null}catch{lost=true;next=Log===null?null:{...Log,reading:undefined,failed:'the dashboard did not answer'}}
+if(mine!==logAsk)return;const moved=(next||Log||here==='changelog')&&JSON.stringify(next)!==JSON.stringify(Log);Log=next;if(next)logTimer=setTimeout(()=>readLog(),next.reading?3000:lost?15000:301000);if(moved&&D?.at)draw()};
 // Only the answer to the latest request is drawn. A window that is seen asks again: soon while the server reads or a press goes
 // on, and within ten seconds where one of another browser may come. Such an answer with nothing new draws nothing, so that an
 // open list of a filter stays open.
@@ -784,7 +809,7 @@ const CLOSE='<p class="end2"><button class="round" data-close="1" aria-label="Cl
 const show=h=>{if(!$('dlg').open)opener=key(pressed)||key(document.activeElement);shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
 // The first filter, or on a phone, where the filters are folded away, their button.
 const first=()=>{const s=$('view').querySelector('.bar select');s?.focus({preventScroll:true});if(s?.offsetParent===null)$('view').querySelector('.bar .fold')?.focus({preventScroll:true})};
-const act={now:()=>load(true),save,part:k=>{S.open['part '+k]=!S.open['part '+k];draw()},filters:()=>{S.filters=!S.filters;draw()},
+const act={now:()=>{readLog(true);return load(true)},save,part:k=>{S.open['part '+k]=!S.open['part '+k];draw()},filters:()=>{S.filters=!S.filters;draw()},
 review:v=>{const n=+v;show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`);shownPull={number:n,state:{}};follow(turn,true)},
 bynum:()=>{const v=S.num.trim();if(/^[1-9]\d{0,8}$/.test(v))return act.review(v);S.numWhy=$('numwhy').textContent='Type a number of 1 to 9 digits.'},
 reread:()=>{shownPull.lost=shownPull.sent=undefined;ask({do:'read',number:shownPull.number},++turn)},
@@ -816,7 +841,7 @@ addEventListener('hashchange',()=>{settle();const from=last;last=location.hash;
 // Only the task in the address changed: the page under the dialog stays as it is.
 const at=h=>h.slice(1).split('?')[0]||'home';
 if(at(from)===at(last)&&(from+last).includes('?task=')){if(named0()&&!from.includes('?task='))history.replaceState({task:true},'');return sync()}
-opener=undefined;if($('dlg').open)$('dlg').close();const part=want;draw();if(part)return;scrollTo(0,0);const h=$('view').querySelector('h1');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}});
+opener=undefined;if($('dlg').open)$('dlg').close();const part=want;draw();readLog(true);if(part)return;scrollTo(0,0);const h=$('view').querySelector('h1');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}});
 addEventListener('compositionstart',v=>{composing=v.target});
 addEventListener('compositionend',()=>{composing=undefined;if(held)draw()});
 // What is typed to find a task writes only what is found, never the field.
@@ -825,7 +850,7 @@ addEventListener('input',v=>{if(v.target.id==='find')seek(v.target.value);if(v.t
 // What was checked is what Save writes: any edit of the form takes the button away.
 const form=v=>{const i=v.target.id;if(shownForm&&/^(q(title|goal|decides|evidence|context|constraints|in|name)|cad|time|expr)$/.test(i))draft={...draft,[i]:v.target.value};if(i==='qin')return void($('qnew').hidden=!!v.target.value);if(!['cad','time','expr','reports'].includes(i))return;edits++;const next=$('next');if(next)next.innerHTML='';if(i==='cad'){$('ftime').hidden=v.target.value!=='daily';$('fexpr').hidden=v.target.value!=='custom'}};
 addEventListener('change',v=>{const i=v.target.id;if(i==='qproject'){choose(v.target.value);openForm(v.target.value,shownForm);return $('qproject').focus()}form(v);if(['when','project','status','worker','sort','by'].includes(i)){S[i]=v.target.value;draw()}});
-draw();load(false,false,true);
+draw();load(false,false,true);readLog(true);
 setInterval(()=>{if(document.visibilityState==='visible')load()},3e5);
-addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'){away=+clock();return}const long=clock()-away>15000;away=undefined;if(long||old())load(false,false,true);else if(awaited&&!timer&&!inflight)load(false,true)});
+addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'){away=+clock();return}readLog();const long=clock()-away>15000;away=undefined;if(long||old())load(false,false,true);else if(awaited&&!timer&&!inflight)load(false,true)});
 }</script></body></html>

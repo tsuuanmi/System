@@ -5,20 +5,9 @@
  * with the answer and reasons of the gate that the pressed page showed. One merge runs at a time: a press waits for those due
  * before it, and one that the command says has only to wait for `dev` is due again later, until 30 minutes after the press.
  */
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { answerOf, REPOSITORY, run, type Ran, type Setup, type Watch } from './command.ts'
 import { literalsIn, stringsIn, textOf } from './names.ts'
-
-/** The one repository, and the command that reads and merges its pull requests: the operator's file, or what the row gives. */
-export interface Setup {
-  repository: string
-  command: [string, ...string[]]
-  /** The whole environment of the command; without it, that of this process. */
-  env?: NodeJS.ProcessEnv
-}
-
-/** A repository by its name, `owner/name`. */
-export const REPOSITORY = /^[\w.-]+\/[\w.-]+$/
 
 export interface Read {
   title?: string
@@ -95,10 +84,6 @@ const MERGE_MS = 35 * 60_000
 const GOOD_MS = 30 * 60_000
 /** Between two asks of a merge that waits for `dev`; the first comes after half of it. */
 const AGAIN_MS = 60_000
-/** Between SIGTERM, on which `bin/approve.ts` ends what it started in other groups, and SIGKILL. */
-const GRACE_MS = 2000
-/** The most the command may print. */
-const OUTPUT = 1024 * 1024
 
 export function readSetup(path: string): Setup {
   const text = textOf(path)
@@ -117,105 +102,11 @@ export function readSetup(path: string): Setup {
   return { repository, command: command as [string, ...string[]] }
 }
 
-interface Ran {
-  out: string
-  err: string
-  status: number | null
-  /** Why it was not started. */
-  unstarted?: string
-  /** Why it was ended here. */
-  stopped?: string
-}
-
-/** Told of the process group of each command when it starts and when it has ended. */
-export type Watch = (group: number, running: boolean) => void
-
-const signal = (group: number, name: NodeJS.Signals) => {
-  try {
-    process.kill(-group, name)
-  } catch {
-    // Nothing of the group runs any more.
-  }
-}
-
-/**
- * Start the command with one line on its input. It leads a process group of its own, which is ended at the time limit, by
- * `stop`, and when the command itself has ended.
- */
-function run({ command: [file, ...args], env }: Setup, line: string, ms: number, watch: Watch): { ran: Promise<Ran>; stop(why: string): void } {
-  let stop: (why: string) => void = () => {}
-  const ran = new Promise<Ran>((resolve) => {
-    let child: ReturnType<typeof spawn>
-    try {
-      child = spawn(file, args, { detached: true, stdio: 'pipe', ...(env ? { env } : {}) })
-    } catch (error) {
-      return resolve({ out: '', err: '', status: null, unstarted: (error as Error).message })
-    }
-    // Without the file descriptors for its pipes there are none, and the reason comes as an event.
-    if (!child.stdout) return void child.on('error', (error) => resolve({ out: '', err: '', status: null, unstarted: error.message }))
-    const group = child.pid
-    if (group) watch(group, true)
-    const out: Buffer[] = []
-    let size = 0
-    let err = ''
-    let stopped: string | undefined
-    let unstarted: string | undefined
-    let kill: NodeJS.Timeout | undefined
-    let drain: NodeJS.Timeout | undefined
-    // A process that left the group may hold a pipe open: the pipes are closed, so it holds nothing up.
-    const close = () => { child.stdout!.destroy(); child.stderr!.destroy() }
-    stop = (why) => {
-      if (stopped !== undefined || !group) return
-      stopped = why
-      signal(group, 'SIGTERM')
-      kill = setTimeout(() => { signal(group, 'SIGKILL'); close() }, GRACE_MS)
-    }
-    const timer = setTimeout(() => stop(`the command did not answer within ${ms / 60_000} min`), ms)
-    child.stdout!.on('data', (chunk: Buffer) => {
-      if ((size += chunk.length) <= OUTPUT) out.push(chunk)
-      else stop('the command said more than 1 MiB')
-    })
-    // The end of what it says of a failure.
-    child.stderr!.on('data', (chunk: Buffer) => (err = (err + chunk.toString()).slice(-2000)))
-    // A command that ends before it reads closes the pipe.
-    child.stdin!.on('error', () => {})
-    child.stdin!.end(`${line}\n`)
-    child.on('error', (error) => { if (!group) unstarted = error.message })
-    child.on('exit', () => {
-      if (group) {
-        signal(group, 'SIGKILL')
-        watch(group, false)
-      }
-      drain = setTimeout(close, 1000)
-    })
-    child.on('close', (status) => {
-      clearTimeout(timer)
-      clearTimeout(kill)
-      clearTimeout(drain)
-      resolve({ out: size <= OUTPUT ? Buffer.concat(out).toString() : '', err: err.trim().replace(/\s+/g, ' ').slice(-300), status, ...(unstarted === undefined ? {} : { unstarted }), ...(stopped === undefined ? {} : { stopped }) })
-    })
-  })
-  return { ran, stop: (why) => stop(why) }
-}
-
 /** The same answer with the same reasons, in any order, gives the same text. */
 const shownOf = (answer: string, reasons: string[]): string => createHash('sha256').update(JSON.stringify([answer, [...reasons].sort()])).digest('hex')
 
 const text = (value: unknown): value is string => typeof value === 'string'
 const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every(text)
-
-/** The object of the line the command answered, or why there is none. */
-function answerOf({ out, err, status, unstarted, stopped }: Ran): Record<string, unknown> | string {
-  if (unstarted !== undefined) return `the command could not start: ${unstarted}`
-  try {
-    const found = JSON.parse(out) as Record<string, unknown> | null
-    if (typeof found?.ok === 'boolean') return found
-  } catch {}
-  // Also when it was ended here: what it answered before that holds.
-  if (stopped !== undefined) return stopped
-  const said = err ? `: ${err}` : ''
-  return out.trim() ? `the command's answer is not the one JSON line that was expected${said}` : `the command ended without an answer (${status === null ? 'by a signal' : `status ${status}`})${said}`
-}
 
 function readIn(ran: Ran, number: number, repository: string): Read {
   const found = answerOf(ran)

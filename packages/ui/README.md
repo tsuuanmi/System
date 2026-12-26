@@ -3,7 +3,8 @@
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
 shows [what waits for the operator and what quota is left](#home), the whole work list
 of each Project with [what was done for each task](#the-dialog-of-a-task), the [answers of research](#research)
-and the Schedules, and how System itself is, with its failures. It reads
+and the Schedules, how System itself is, with its failures, and, when set up for it, [what changed in System](#changelog), which
+`bin/changelog.ts`, [a command of the package](#tell-what-each-release-brought), reads from GitHub. It reads
 System and asks it for no change. It can do three things, each only when set up for it: write
 the label of an Account in the operator's own [names file](#save-a-label-on-the-page),
 [merge a pull request the operator approves](#approve-a-merge-on-the-page), through a
@@ -29,8 +30,9 @@ release beside the Host, so a new release brings its new page. The
 | `approve` | Turns on the page's [button that merges](#approve-a-merge-on-the-page), on Linux. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
 | `approve.repository` | `owner/name`: where the buttons stand. |
 | `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
+| `changelog` | `owner/name`: the repository whose releases the page tells as its [Changelog](#changelog). Without it there is no such page and no link to it. It needs `allow`, and no right to approve. |
 
-Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and
+Without `port`, `allow`, `serve`, `approve` and `changelog` the row starts nothing. Else it needs `allow`, and
 `port` or `serve`; with `approve` or `schedules` it needs `serve`. A config that does not fit, or has
 a setting the row does not know, is wrong: the reason is given without the values, a Host does not boot with it,
 and a running Host that reads it from `cordis.patch.yml` keeps the page it has and says the reason in
@@ -49,7 +51,8 @@ of the same release and the checkout, started without a shell or SSH. No file ho
 and another user of the machine cannot change it. The command gets `HOME`, `PATH` and `SYSTEM_HOME`
 and no other variable, so `gh` has to find its sign-in under `HOME`: a `GH_TOKEN`, `GH_CONFIG_DIR`
 or `XDG_CONFIG_HOME` of the Host does not reach it. A `PATH` of the Host without `gh` makes each
-read fail, and the dialog says that `gh pr view` could not start. It has the Host's `TZ`, where the
+read fail, and the dialog says that `gh pr view` could not start. With `changelog` the page has the Host's `HOME` and `PATH` too, and
+the name of the repository in its arguments; it runs `bin/changelog.ts` of the same release with the same three variables. It has the Host's `TZ`, where the
 Host has one, so that its days are those of the Host; with `schedules` also the Host's `PATH`, so
 that the page reads an `at` as the Host does. A names
 file that is not there is made
@@ -65,7 +68,7 @@ first line is not its address is killed and counts as one that did not start. Wh
 disposed or the Host stops, the page gets SIGTERM, then SIGKILL after 2 seconds, and the Host waits
 for its end. A page whose Host was killed ends by itself.
 
-A read or a merge that runs then is ended too: **a change of the row, a restart of the Host and an
+A read, also one of the Changelog, or a merge that runs then is ended too: **a change of the row, a restart of the Host and an
 update cut a merge off.** The page ends the command, and the row ends the process group of one that
 the page left, as after a page that did not answer: SIGTERM, then SIGKILL after 1 second, and waits
 up to 1 second more for it to be gone, so a page that does not answer and such a command take about
@@ -134,13 +137,14 @@ By hand, without the row, it runs from a checkout or an [install](../../docs/ope
 whose dependencies are installed, on Node 24.
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [--schedules] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [--changelog <owner/name>] [--schedules] [-- <command> ...]
 ```
 
 It prints its address, `ui: http://127.0.0.1:<port>/`, and listens on `127.0.0.1` alone.
 The port is 8787 unless `--port` says otherwise; `--port 0` takes a free one. With
 [`--socket`](#over-a-socket) it listens on a Unix socket in place of a port. It runs
-until it is stopped. `--approve` and `--schedules` need `--socket` and `--allow`
+until it is stopped. `--changelog` turns on the [Changelog](#changelog), read by the `gh` of the machine the page runs on.
+`--approve` and `--schedules` need `--socket` and `--allow`
 ([why](#what-can-still-reach-it)).
 
 ### On the Host's machine
@@ -736,6 +740,8 @@ shows that part, and the address bar is not part of the page.
   line of running text stays at about 80 characters at most. Text and its sizes grow a
   little on very wide windows. A column of the board without a task is only as wide as its
   heading, on one line, where the window is wider than 820 px.
+- [Changelog](#changelog) is a page of its own that only System leads to, and System is the present page in the list and the bar while
+  it is open.
 - Three other addresses open the page that holds what they name, and become its address: `#health` opens System,
   `#accounts` the quota on Home, and `#project-<name>` Tasks with the filter of that Project.
 - A link to a part of System leads there from any page, opens the part and gives its row the focus.
@@ -1059,9 +1065,37 @@ stays open, and the focus stays on its row, when the page reads again; the headi
 | Row | At its right | Its part |
 | --- | --- | --- |
 | "Not read", only where something was not | How many parts | Each part, with why where the Host says it |
+| "Release 27", the one that runs, or "Changelog" where none of those known does; only with [the setting](#the-row-of-the-host) | How many changes come next, those inside System included, such as "29 next" | No part: it is a link to the [Changelog](#changelog) |
 | "Open pull requests" | How many, those that a list left out included, with "+" where there may be more, or "not known"; before it how many of those listed have a failed CI, with "+" where some are not listed | Each with its link, title, CI and [Review](#approve-a-merge-on-the-page); how many are not shown |
 | "Host" | Whether it is ready, and its release, cut where it is a long path | The same whole, and each problem whole |
 | "Failed Works" | How many of the period | The counts of the period, how many have not succeeded since and were not published, the Works, and "Most common reasons" |
+
+### Changelog
+
+The Changelog tells what changed in System, in the sentences that [pull requests hold for the operator](../../docs/operations/work-and-clients.md#write-a-task).
+Its row on System opens it, and "System" above its heading leads back. From top to bottom it has:
+
+| Part | What it holds |
+| --- | --- |
+| "Release 27 is running." | The release whose commit the Host runs. Where that is none of the five that are told: "Another version is running." |
+| "Coming next" | What was merged after the last release |
+| "Release 27", with its time | What that release brought. One that is newer than the one that runs stands above it with "not running yet"; where another version runs, the newest stands here |
+| "Earlier" | One fold for each older release |
+| "24 older releases", "2 changes not listed here" | What [`older` and `unread`](#tell-what-each-release-brought) count, each a link to the commits on GitHub; only where there are any |
+
+- **A row** is one link to its pull request: the sentence, cut after two lines, and at the right "PR 530" and the time of its merge,
+  with the day where that is not today. The newest is first.
+- **A pull request without a line** stands only in the fold "25 changes inside System" under the rows of its part, by its title.
+- **A part without a line** says "Nothing new for you." before that fold. With nothing merged since the release "Coming next" says
+  "Nothing waits.", or, where a change could not be placed, "Nothing is known to wait.".
+- **When GitHub is read.** The page asks the dashboard at `GET /changelog.json`, which answers at once with what it knows and never waits
+  for GitHub. With `?read`, as when the page is opened and on the round arrow, GitHub is read then. Without it, as by the page every
+  five minutes while it is seen and by System for its row, GitHub is read only when the last read began at least five minutes ago. One read runs at a
+  time, whoever asks. No other page asks.
+- **A read that failed** leaves the last good answer, and one line above it says why, and from when that answer is. System says nothing of it.
+  A read has the 120 seconds of [the command](#tell-what-each-release-brought), and ends with the dashboard, with the `gh` it started.
+
+What was read is kept in memory only, and is text of others: the page shows it as text, and [Hide emails](#hide-emails) holds for it.
 
 ### Research
 
@@ -1462,15 +1496,16 @@ It prints one JSON line. With `ok` true, and exit status 0, it holds:
 
 - **A release** is a move of `main`, and the first after `main` was made has the number 1. What `main` held when it was
   made stands under none. With no release yet, `next` holds all of `dev`.
-- **The line** is the first that begins with `Changelog:`, also after `- ` or in bold, and has a sentence. The marks of
-  bold are left out, and a sentence over 200 characters is cut to 200, the last of them `…`.
+- **The line** is the first that begins with `Changelog:`, also after `- ` or in bold, and has a sentence. `none`, in any case and with
+  or without a full stop, is no sentence. The marks of bold are left out, and a sentence over 200 characters is cut to 200, the last of them `…`.
 - **What it reads** of the pull requests are the 1000 closed ones into `dev` that were changed last, and fewer when it has found all it
   needs. `unread` counts what was not among them, and a commit that was pushed to `dev` without a pull request.
 - **A failure** gives `ok` false with a `reason`, and exit status 1. So does a value that is no `owner/name`, an answer
   that is cut, of another form or over 32 MiB, and a commit of `main` that is not on `dev`. Of what `gh` says the reason holds
   the HTTP status alone, or the exit status where there is none (4: `gh` is not signed in), since its words can hold a login or a path.
-- **Time.** The whole command ends within 120 seconds, or those of `--limit <seconds>`, given before the repository. At the limit, and on
+- **Time.** The whole command ends within 120 seconds, or those of `--limit <seconds>`, given before the repository, at most
+  2147483, which a timer of Node can hold; all its reads share that time. At the limit, and on
   SIGTERM, SIGINT or SIGHUP, it ends the `gh` that runs with its process group and gives a reason. Killed with SIGKILL it ends
   nothing.
 
-`tests/changelog.test.ts` runs the command with a stand-in `gh`, alone on its `PATH`.
+`tests/changelog.test.ts` runs the command with a stand-in `gh`, alone on its `PATH`, and the dashboard that starts it.

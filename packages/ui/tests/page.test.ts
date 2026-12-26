@@ -29,7 +29,7 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
 const PART = /<div id="fates">([\s\S]*?)<\/div>/
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
-async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), questions = async (_name: string | null): Promise<object> => ({ questions: [], resting: [] }), standalone = false, gone = new Set<string>(), whole = async (_work: string | null): Promise<{ status?: number; body: object }> => ({ status: 404, body: {} }) } = {}) {
+async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), questions = async (_name: string | null): Promise<object> => ({ questions: [], resting: [] }), standalone = false, gone = new Set<string>(), whole = async (_work: string | null): Promise<{ status?: number; body: object }> => ({ status: 404, body: {} }), changelog = async (_url: string): Promise<object | undefined> => undefined } = {}) {
   const element = () => ({ id: '', focus() {}, value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null, querySelectorAll: (_selector: string): object[] => [] })
   const elements = new Map<string, ReturnType<typeof element>>()
   const listeners = new Map<string, (event?: object) => void>()
@@ -105,6 +105,10 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
       if (url.startsWith('answer.json')) {
         const { status = 200, body } = await whole(new URLSearchParams(url.slice(url.indexOf('?'))).get('work'))
         return { ok: status === 200, status, json: async () => JSON.parse(JSON.stringify(body)) }
+      }
+      if (url.startsWith('changelog.json')) {
+        const told = JSON.stringify(await changelog(url))
+        return { ok: told !== undefined, status: told === undefined ? 404 : 200, json: async () => JSON.parse(told) }
       }
       if (url === 'schedule') {
         const answer = await schedule(JSON.parse(options!.body!))
@@ -4599,3 +4603,129 @@ test('System says of an open pull request that it waits for its merge when its c
   assert.deepEqual(await ready([repair, work(1)]), [])
 })
 
+
+/** A Changelog as the dashboard tells it, of the releases `numbers`, where the Host runs the release 27. */
+const changelogOf = ({ next = {} as object, numbers = [27, 26, 25], ...more }: { next?: object; numbers?: number[]; [key: string]: unknown } = {}) => ({
+  repository: 'example/shop',
+  at: '2026-01-15T08:58:00.000Z',
+  next: { lines: [told(530, 'See what is new.', '2026-01-15T08:00:00.000Z'), told(528, 'Pause a whole provider.', '2026-01-14T20:15:00.000Z')], inside: [{ title: 'Tests name what they share', number: 531, url: pullUrl(531) }], ...next },
+  releases: numbers.map((number) => ({ number, commit: number === 27 ? status().host.release : String(number).padStart(40, '0'), time: `2026-01-${number - 13}T07:00:00.000Z`, lines: [told(number * 10, `Brought by ${number}.`, '2026-01-10T07:00:00.000Z')], inside: [] })),
+  older: 0,
+  unread: 0,
+  ...more,
+})
+const pullUrl = (number: number) => `https://github.com/example/shop/pull/${number}`
+const told = (number: number, sentence: string, time: string) => ({ sentence, number, url: pullUrl(number), time })
+/** The page of the Changelog on `answer`; what it asked, and `next` to answer something else. */
+const telling = async (answer: object | undefined, { hash = '#changelog', storage = new Map<string, string>() } = {}) => {
+  const urls: string[] = []
+  const at = await page(made(), { hash, storage, changelog: async (url) => { urls.push(url); return answer } })
+  await at.settle()
+  return { at, urls, next: (to: object | undefined) => void (answer = to), html: () => at.byId('view').innerHTML }
+}
+
+test('the Changelog shows what comes next, then each release with its lines, and what has no line only in a fold', async () => {
+  const { at, html } = await telling(changelogOf())
+  assert.deepEqual(headings(html()), ['1 Changelog', '2 Coming next', '2 Release 27 07:00, 14 Jan', '2 Earlier'])
+  assert.equal(text(html()), 'System Changelog Release 27 is running. Coming next See what is new. PR 530 08:00 Pause a whole provider. PR 528 20:15, 14 Jan 1 change inside System Tests name what they share PR 531 '
+    + 'Release 27 07:00, 14 Jan Brought by 27. PR 270 07:00, 10 Jan Earlier Release 26 07:00, 13 Jan Brought by 26. PR 260 07:00, 10 Jan Release 25 07:00, 12 Jan Brought by 25. PR 250 07:00, 10 Jan')
+  // The whole row is the link, and only the folds hold the change without a line and the older releases.
+  assert.match(html(), /<a class="it new" href="https:\/\/github\.com\/example\/shop\/pull\/530"><span class="t">See what is new\.<\/span>/)
+  assert.deepEqual([...html().matchAll(/<details data-note="([^"]*)"( open)?><summary>/g)].map(([, key, open]) => [key, open]), [['inside next', undefined], ['release 26', undefined], ['release 25', undefined]])
+  assert.doesNotMatch(text(html().replace(/<details[\s\S]*?<\/details>/g, '')), /Tests name|Brought by 2[56]/)
+
+  // Few words for a part without a line, and for no change at all.
+  const inside = [{ title: 'Tidy', number: 531, url: pullUrl(531) }, { title: 'Tidier', number: 532, url: pullUrl(532) }]
+  const none = changelogOf({ next: { lines: [], inside }, numbers: [27] })
+  Object.assign(none.releases[0]!, { lines: [], inside })
+  assert.equal(text((await telling(none)).html()), 'System Changelog Release 27 is running. Coming next Nothing new for you. 2 changes inside System Tidy PR 531 Tidier PR 532 Release 27 07:00, 14 Jan Nothing new for you. 2 changes inside System Tidy PR 531 Tidier PR 532')
+  assert.match(text((await telling(changelogOf({ next: { lines: [], inside: [] } }))).html()), /Coming next Nothing waits\. Release 27/)
+  // A commit without its pull request may be one that waits.
+  assert.match(text((await telling(changelogOf({ next: { lines: [], inside: [] }, unread: 1 }))).html()), /Coming next Nothing is known to wait\. Release 27/)
+
+  // What GitHub gives is text, and a link only to an https address; "Hide emails" hides an email in it.
+  const bad = { ...told(530, '<img src=x> for a@example.com', AT), url: 'javascript:alert(1)' }
+  const rude = changelogOf({ next: { lines: [bad], inside: [{ title: '<b>b@example.com</b>', number: 1, url: pullUrl(1) }] }, failed: '<i>no</i>' })
+  const shown = await telling(rude)
+  assert.doesNotMatch(shown.html(), /<img|<b>|<i>|javascript:/)
+  assert.match(text(shown.html()), /<img src=x> for a@example\.com .*<b>b@example\.com<\/b>/)
+  shown.at.press({ hide: '1' })
+  assert.doesNotMatch(shown.html(), /example\.com/)
+  at('#home')
+})
+
+test('the Changelog says which release runs, or that another version does, and counts what it does not list with a link to GitHub', async () => {
+  const head = (html: string) => text(/<\/h1>([\s\S]*?)<h2/.exec(html)![1]!)
+  const behind = await telling(changelogOf({ numbers: [28, 27, 26] }))
+  assert.equal(head(behind.html()), 'Release 27 is running.')
+  assert.deepEqual(headings(behind.html()).slice(1), ['2 Coming next', '2 Release 28 07:00, not running yet', '2 Release 27 07:00, 14 Jan', '2 Earlier'])
+  const { html } = await telling(changelogOf({ numbers: [26, 25], older: 24, unread: 2 }))
+  assert.equal(head(html()), 'Another version is running.')
+  assert.deepEqual(headings(html()).slice(1), ['2 Coming next', '2 Release 26 07:00, 13 Jan', '2 Earlier'])
+  assert.match(html(), /<a href="https:\/\/github\.com\/example\/shop\/commits\/main">24 older releases<\/a>/)
+  assert.match(html(), /<a href="https:\/\/github\.com\/example\/shop\/commits\/dev">2 changes not listed here<\/a>/)
+  assert.doesNotMatch(behind.html(), /\/commits\//)
+  // Before the first release all of it comes next.
+  assert.deepEqual(headings((await telling(changelogOf({ numbers: [] }))).html()), ['1 Changelog', '2 Coming next'])
+})
+
+test('one row of System opens the Changelog, which leads back; GitHub is asked when it opens, on Refresh and while it is seen, and a failure is said there alone', async () => {
+  const { at, urls, next, html } = await telling(changelogOf(), { hash: '#system' })
+  const row = () => text(/<h2 class="part"><a class="it now" id="changes" href="#changelog">([\s\S]*?)<\/a><\/h2>/.exec(html())?.[1] ?? 'none')
+  assert.deepEqual([row(), urls.splice(0)], ['Release 27 3 next', ['changelog.json']])
+  // Neither a failure nor an answer that is not there yet is said on System.
+  next({ ...changelogOf(), failed: 'the read failed' })
+  await at.later()
+  assert.doesNotMatch(text(html()), /the read failed/)
+  next({ repository: 'example/shop', reading: true })
+  await at.later()
+  assert.equal(row(), 'Changelog')
+  assert.ok(at.delays.at(-1)! <= 5000, 'it asks on while GitHub is read')
+  next(changelogOf({ numbers: [26] }))
+  await at.later()
+  assert.equal(row(), 'Changelog 3 next')
+  urls.splice(0)
+
+  at.go('#changelog')
+  await at.settle()
+  assert.deepEqual(urls.splice(0), ['changelog.json?read'])
+  assert.match(html(), /<a [^>]*href="#system"[^>]*><svg [\s\S]*?<\/svg>System<\/a>/)
+  assert.deepEqual([...at.nav().matchAll(/<a href="#(\w+)"( aria-current="page")?/g)].map(([, to, current]) => [to, !!current]), [['home', false], ['tasks', false], ['research', false], ['system', true]])
+  at.delays.length = 0
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(urls.splice(0), ['changelog.json?read'])
+  // Over five minutes later the page that is seen asks by itself, and one that is not seen does not.
+  assert.ok(at.delays.some((ms) => ms > 300_000), at.delays.join())
+  next({ ...changelogOf(), failed: 'the read of the releases failed: HTTP 502' })
+  await at.later()
+  assert.match(text(html()), /^System Changelog Not read again: the read of the releases failed: HTTP 502\. This is from 08:58\. Release 27/)
+  at.seen(false)
+  await at.later()
+  assert.deepEqual(urls.splice(0), ['changelog.json'])
+  at.seen(true)
+  await at.settle()
+  assert.deepEqual(urls.splice(0), ['changelog.json'])
+  // The focus stays on a fold and on a link when an answer changes the page.
+  for (const [active, selector] of [[{ tagName: 'SUMMARY', parentElement: { dataset: { note: 'inside next' } } }, '[data-note="inside next"]>summary'], [{ tagName: 'A', dataset: {}, getAttribute: () => pullUrl(530) }, `a[href="${pullUrl(530)}"]`]] as const) {
+    const focused: string[] = []
+    at.focus({ closest: () => null, ...active })
+    at.byId('view').querySelector = (found: string) => ({ focus: () => focused.push(found) })
+    next(changelogOf({ older: focused.length + urls.length + 1 }))
+    await at.later()
+    assert.ok(focused.includes(selector), focused.join())
+  }
+  at.focus({ closest: () => null })
+
+  // With nothing known yet, it says that it reads, or why it could not.
+  assert.match(text((await telling({ repository: 'example/shop', reading: true })).html()), /^System Changelog Reading GitHub\.$/)
+  assert.match(text((await telling({ repository: 'example/shop', failed: 'the read failed' })).html()), /^System Changelog GitHub could not be read: the read failed\.$/)
+
+  // No other page asks, and without the setting there is no such page and no link to it.
+  for (const hash of ['#home', '#tasks', '#research']) assert.deepEqual((await telling(changelogOf(), { hash })).urls, [])
+  for (const hash of ['#system', '#changelog']) {
+    const off = await telling(undefined, { hash })
+    assert.doesNotMatch(off.html(), /[Cc]hangelog/)
+    assert.match(headings(off.html())[0]!, hash === '#system' ? /to check|well/ : /for you/)
+  }
+})
