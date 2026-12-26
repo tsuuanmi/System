@@ -101,12 +101,15 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
 - **Submitted:** on 7 January at the operator's place, once the window is over, at the commit of the
   candidate. When a repair makes a new commit inside the window, what the run still counts for is
   decided [as the requirement says](../requirements/stability.md#two-levels).
-- **Accepted:** when the case holds, with every limit measured and met ([what a pass
-  is](../requirements/pass.md#engineering)), and the installed Host served the commit of the candidate
-  over the whole window, a repair as above excepted, because the requirement asks for a measurement [on
-  the pinned version](../requirements/stability.md). No program compares the two, so whoever judges task
-  5 does. The limits are those the case has at that commit, where the Work reads them; they are in `dev`
-  already, and none is loosened for this run.
+- **Accepted:** when the case holds, with every limit measured and met
+  ([what a pass is](../requirements/pass.md#engineering)): the operator's decision. The limits are those
+  the case has at the commit of the candidate, where the Work reads them; they are in `dev` already, and
+  none is loosened for this run.
+- **What the requirement adds:** an Engineering result is measured
+  [on the pinned version](../requirements/stability.md). So the candidate is pinned, and the installed
+  Host serves it, before 2026-12-31T17:00Z, also when the 48 hours start later, and it serves that commit
+  over the whole window, a repair as above excepted. No program compares the two, so whoever judges
+  task 5 does.
 
 **The result comes after the first 48 hours, inside the 7 days. A claim about the first 48 hours alone
 does not include it:** when it is made, task 5 has no result, and counts among the 10 as not accepted
@@ -163,7 +166,9 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
   say little about a rate. The result is read with the number of Questions that ended, which the source
   of each percentage gives.
 - **The Engineering run does not measure the recovery of the installed Host.** The case kills scratch
-  Hosts and starts them again at once: 1.4 seconds on 2026-12-26. After a crash or a kill, systemd
+  Hosts and starts them again at once: 1.4 seconds in the run of 2026-12-26, by the operator's statement.
+  `node packages/schedule/bin/faults.ts`, run alone for this record on the same day with the code of
+  commit `6760f590`, gave 0.4 seconds as the longest of three kills. After a crash or a kill, systemd
   waits 60 seconds before it starts the installed Host again (`RestartSec` in
   `packages/host/src/unit.ts`), and the boot comes on top. So the real recovery takes longer than the
   60 seconds that the limit `recovery` allows. A met limit does not show otherwise: it holds for a
