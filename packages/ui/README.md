@@ -99,7 +99,7 @@ together, and a program that leaves the group by itself, such as with `setsid`, 
 the row ends. A command that ends by itself, or a
 program that is not there, leaves the page running: it is started again after 10 seconds, and the
 log says `ui: the address is not served, …` as often as it says that of the page, with the login
-and every email left out, and [the path](#the-path-of-the-row) written as `<path>`. One that still runs after 2 seconds is logged as
+and every email left out, and [the path](#the-path-of-the-row), also each part of it of four characters or more, written as `<path>`. One that still runs after 2 seconds is logged as
 `ui: the address is served on port …`, followed by what it printed: read it, since a command that
 waits for something, and serves nothing yet, is logged so too, and one that ends by itself later than
 that is logged both ways each time. Its environment is `HOME` and

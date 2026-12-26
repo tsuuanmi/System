@@ -1,7 +1,9 @@
 /** The `ui` row on its own: what the disposal of the row does, the command of `serve`, and what a Host does not show. */
 import assert from 'node:assert/strict'
 import { ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -384,7 +386,8 @@ test('a reason that changes each time, such as one with an ID, is said once in f
   t.mock.method(performance, 'now', () => real() + later)
   const { mount, serve, starts, count } = site(t)
   mount({ allow: LOGIN, serve: serve('ids') })
-  const told = /^ui: the address is not served.*request \d+ failed/
+  // Four digits of the ID can be of the path too, and are then not said.
+  const told = /^ui: the address is not served.*request \S+ failed/
   await until('the reason is said', () => count(told) === 1)
   for (const n of [2, 3]) {
     await pause()
@@ -573,14 +576,60 @@ test('what the command of serve prints of its target reaches the log without the
   for (const secret of [stays, cut]) assert.ok(!said().includes(secret.slice(-16)), said())
 })
 
-test('a target that the command of serve prints in two pieces reaches the log without any part of the path', { timeout: 300_000 }, async (t) => {
-  // The clock stands, so the line of a command that serves is not said between the pieces.
-  clock(t)
-  const { mount, serve, target, said } = site(t)
-  mount({ allow: LOGIN, serve: serve('pieces') })
-  const secret = new URL(await target(0)).pathname.slice(1)
-  await until('the reason is said', () => /^ui: the address is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path> \| bye$/m.test(said()))
-  for (const part of [secret.slice(0, 16), secret.slice(-16)]) assert.ok(!said().includes(part), said())
+test('a target that the command of serve prints in pieces or only in part reaches the log without any part of the path', { timeout: 300_000 }, async (t) => {
+  // The clock stands, so the line of a command that serves is not said before the test lets it.
+  const { tick } = clock(t)
+  const { home, mount, serve, target, said } = site(t)
+  /** The line said of the start `n` of a command, which has to be `line`, with no four characters of its path in a row. */
+  const holds = async (n: number, line: RegExp) => {
+    const secret = new URL(await target(n)).pathname.slice(1)
+    const lines = () => said().match(/^ui: the address .*$/gm) ?? []
+    const last = (await until('the command is spoken of', () => lines()[n]))!
+    assert.match(last, line)
+    // A port can hold four digits that the path has too.
+    const rest = last.replace(/127\.0\.0\.1:\d+|port 8443/g, '')
+    for (let at = 0; at + 4 <= secret.length; at++) assert.ok(!rest.includes(secret.slice(at, at + 4)), `${secret.slice(at)} in: ${last}`)
+  }
+  const dispose = mount({ allow: LOGIN, serve: serve('pieces') })
+  await holds(0, /^ui: the address is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path> \| bye$/)
+  await dispose()
+
+  /** A command that writes `output`, an expression of its target `url`, whose last 16 characters are half of the path. */
+  const writes = (output: string, stays = false) => ({ https: 8443, command: [process.execPath, '-e', `
+    const url = process.argv.at(-1)
+    process.stdout.write(${output})
+    require('node:fs').appendFileSync(${JSON.stringify(join(home, 'starts'))}, JSON.stringify({ pid: process.pid, args: [url] }) + '\\n')
+    ${stays ? 'setInterval(() => {}, 60_000)' : 'process.exitCode = 1'}
+  `] })
+  const cases: [output: string, line: RegExp, stays?: boolean][] = [
+    ["'proxy ' + url.slice(0, -16)", /is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>$/],
+    ["'proxy ' + url.slice(0, -16)", /is served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>$/, true],
+    // The last 2000 characters, which the row keeps, begin 4 characters before the end of the first half:
+    // the shortest part that is replaced.
+    ["url.slice(0, -16) + '\\n'.repeat(2000 - 4 - 4) + 'bye\\n'", /is not served.*: status 1 <path> \| bye$/],
+    // Something else, as from the other stream, stands between the halves; `e` could be of the path.
+    ["'proxy ' + url.slice(0, -16) + 'ended\\n' + url.slice(-16)", /is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>e?nded \| <path>$/],
+  ]
+  for (const [n, [output, line, stays]] of cases.entries()) {
+    const dispose = mount({ allow: LOGIN, serve: writes(output, stays) })
+    await target(n + 1)
+    await read()
+    if (stays) tick(2_000)
+    await holds(n + 1, line)
+    await dispose()
+  }
+
+  // Both ports stay in the log, also when the path has their digits.
+  const port = await freePort()
+  const random = t.mock.method(crypto, 'randomBytes', () => Buffer.from(`8443${port}`.padEnd(32, 'a'), 'hex'))
+  syncBuiltinESMExports()
+  t.after(() => {
+    random.mock.restore()
+    syncBuiltinESMExports()
+  })
+  mount({ port, allow: LOGIN, serve: writes("'https://machine.example.ts.net:8443/ proxy ' + url") })
+  const last = await until('the command is spoken of', () => said().match(/^ui: the address .*$/gm)?.[cases.length + 1])
+  assert.ok(last.endsWith(`: status 1 https://machine.example.ts.net:8443/ proxy http://127.0.0.1:${port}/<path>`), last)
 })
 
 test('approve.ts run by the row tells a PATH without gh as the reason of the read', linux, async (t) => {
