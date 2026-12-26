@@ -2,9 +2,9 @@
 id: RES-0019
 type: research
 status: active
-date: 2026-12-25
-summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result.
-related: [requirements/stability, ADR-0009, architecture/component-boundaries, operations/recovery-and-releases]
+date: 2026-12-26
+summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
+related: [requirements/stability, requirements/pass, ADR-0009, architecture/component-boundaries, operations/recovery-and-releases]
 ---
 
 # Release candidate of 1 January 2027
@@ -13,11 +13,14 @@ related: [requirements/stability, ADR-0009, architecture/component-boundaries, o
 
 Does one pinned commit of System pass gates 1 to 3 of
 [Stable release qualification](../requirements/stability.md#release-gates) and 48 hours of real
-use without a blocker, for Development and for Research from sources?
+use without a blocker, for Development, for Research from sources and for Engineering of one named
+system, the Schedules of System's own Host? The answer for Engineering
+[comes after those 48 hours](#the-engineering-task).
 
 This record is the scope that gate 1 asks for. The method is that of the stability requirement;
 what is here is only what is particular to this candidate. The scope is the operator's decision of
-2026-12-25. Two marks tell apart what is missing; neither is a result or a default:
+2026-12-25, and of 2026-12-26 for Engineering and for how the ten tasks divide. Two marks tell apart
+what is missing; neither is a result or a default:
 
 - **"Not recorded"** is a field of the scope that nobody has written down yet. Whoever coordinates the
   candidate fills each one before the window starts. One still open at the start leaves gate 1 unmet.
@@ -29,14 +32,14 @@ what is here is only what is particular to this candidate. The scope is the oper
 | Item of gate 1 | This candidate |
 | --- | --- |
 | Candidate | One commit. Its hash: not recorded. |
-| Use cases | Development and Research from sources, with the evidence that [the requirement](../requirements/stability.md) asks for each. Not Engineering, and not Research by analysis. |
-| Allowed Workflows | `development` and `research` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review`, `investigate` or `attest`, belong to the claim: not recorded. |
+| Use cases | Development, Research from sources, and Engineering for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`. Each with the evidence that [the requirement](../requirements/stability.md) asks for it, which also says that an Engineering result holds only for the system it names. Not Research by analysis. |
+| Allowed Workflows | `development`, `research` and `engineering` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review`, `investigate` or `attest`, belong to the claim: not recorded. |
 | Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/recovery-and-releases.md#what-has-been-tried). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
 | Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../requirements/stability.md#the-sandbox)). |
-| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/stability.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. |
+| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/stability.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. The Engineering task has [a window of its own](#the-engineering-task) inside those 7 days. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
 | Risks | [Below](#known-risks). That the operator agreed to them: not recorded. |
-| Pass criteria | Gates 1 to 3, the whole window without a blocker, and each of the 10 tasks judged by the evidence its use case asks for. How many of the 10 must be accepted: not recorded. |
+| Pass criteria | Gates 1 to 3, the whole window without a blocker, and each of the 10 tasks judged by the evidence its use case asks for. At least 7 of the 10 must be accepted, as agreed on 2026-12-25. |
 | Blockers | Those of [the requirement](../requirements/stability.md#two-levels), with none added and none taken out. |
 | Who approves | The operator accepts the result, for the pinned commit. |
 | Installation | [Install the Host](../operations/setup.md#install-the-host) |
@@ -44,8 +47,9 @@ what is here is only what is particular to this candidate. The scope is the oper
 | Approval | [Record an operator's answer](../operations/work-and-clients.md#record-an-operators-answer) |
 | Diagnosis | [When something fails](../operations/setup.md#when-something-fails) and [Recover safely](../operations/recovery-and-releases.md#recover-safely) |
 
-The claim is that of a release candidate, not of a stable release. It does not cover unattended
-operation, which gate 2 lets a candidate claim only when it was tested.
+The claim is that of a release candidate, not of a stable release. Of unattended operation, which
+gate 2 lets a candidate claim only when it was tested, it covers no more than what the case measures
+of the Schedules.
 
 ### Workers and their versions
 
@@ -67,25 +71,60 @@ needs nothing else. Where a website gives no exact model ID, its field says that
 
 Each is a real task, listed here before the window starts, so that none is chosen or left out for
 its result. A task that fails or is not submitted stays in the list and in the count of 10. A task
-that may not be published is described without naming a private project. How the 10 divide between
-the two use cases: not recorded.
+that may not be published is described without naming a private project. The 10 divide into
+4 of Development, 1 of Engineering and 5 of Research from sources.
 
 | Task | Use case | What is asked |
 | --- | --- | --- |
-| 1 | not recorded | not recorded |
-| 2 | not recorded | not recorded |
-| 3 | not recorded | not recorded |
-| 4 | not recorded | not recorded |
-| 5 | not recorded | not recorded |
-| 6 | not recorded | not recorded |
-| 7 | not recorded | not recorded |
-| 8 | not recorded | not recorded |
-| 9 | not recorded | not recorded |
-| 10 | not recorded | not recorded |
+| 1 | Development | not recorded |
+| 2 | Development | not recorded |
+| 3 | Development | not recorded |
+| 4 | Development | not recorded |
+| 5 | Engineering | Whether the Schedules of the Host keep the seven limits of their case: [the Engineering task](#the-engineering-task). |
+| 6 | Research from sources | not recorded |
+| 7 | Research from sources | not recorded |
+| 8 | Research from sources | not recorded |
+| 9 | Research from sources | not recorded |
+| 10 | Research from sources | not recorded |
 
 Gate 2 also asks for at least one real failure with its repair, hold or recovery. A repair of a
 task's own result is such a case and leaves the candidate as it is; a repair of System is a new
 commit, [treated as the requirement says](../requirements/stability.md#two-levels).
+
+### The Engineering task
+
+Task 5 is one Work of the [`engineering`](../operations/work-and-clients.md#judge-a-running-system)
+Workflow on the case `packages/schedule/cases/schedules.yml`.
+
+- **Window:** from 2026-12-31T17:00Z, which is 1 January, 00:00 at the operator's place, to
+  2027-01-06T17:00Z: six days.
+- **Submitted:** on 7 January at the operator's place, once the window is over, at the commit of the
+  candidate. When a repair makes a new commit inside the window, what the run still counts for is
+  decided [as the requirement says](../requirements/stability.md#two-levels).
+- **Accepted:** when the case holds, with every limit measured and met
+  ([what a pass is](../requirements/pass.md#engineering)). The limits are those the case has at the
+  commit of the candidate, where the Work reads them; they are in `dev` already, and none is loosened
+  for this run.
+- **What the requirement adds:** an Engineering result is measured
+  [on the pinned version](../requirements/stability.md). So the candidate is pinned, and the installed
+  Host serves it, before 2026-12-31T17:00Z, also when the 48 hours start later. A run does not count for
+  task 5 when the commit that the installed Host served in the window is another than the commit of the
+  candidate, a repair as above excepted; no program compares these two, so whoever judges task 5 does.
+
+**The result comes after the first 48 hours, inside the 7 days. A claim about the first 48 hours alone
+does not include it:** when it is made, task 5 has no result, and counts among the 10 as not accepted
+yet.
+
+The case ran whole on the installed Host three times before. None of these runs is a result of the
+candidate, and the claim does not rest on them. The figures of each stand in the result of its Work.
+
+- `w-9f681ac7ac981143`, 2026-12-22T14:00Z to 2026-12-23T13:30Z, over three releases: three limits broken
+  (`unanswered` 5.6 percent, `first-failure` 6.1 percent, `growth` 1.42 GB a day, when its limit was 1),
+  three met, and `unreported` not measured, because no record of due times existed when the window began.
+- `w-a5ac63ce6b84c665`, 2026-12-23T13:20Z to 2026-12-24T03:50Z, at commit `63ba2b6`: all seven met, with
+  439 Questions.
+- `w-8414a9c0eb1d2f45`, 2026-12-25T18:00Z to 2026-12-26T00:00Z, at commit `bbd9a50d`: all seven met, with
+  2 Questions, which is too few to judge.
 
 ## Recovery cases
 
@@ -119,13 +158,27 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
 - **The Check leaves tests out**, the run of the real `claude` among them
   ([which](../architecture/component-boundaries.md#full-set-of-checks)).
 - **The sample is small.** Ten tasks of one operator on one machine show nothing about a rate of failure.
+- **The Engineering run has few Questions.** The report of `w-8414a9c0eb1d2f45` counts from its pace 48
+  in six days and 56 in seven, as arithmetic and no forecast. The pace was higher in
+  `w-a5ac63ce6b84c665`, because eleven more Schedules of research ran then. What breaks a limit depends
+  on how many Questions ended, at any pace. Among fewer than 50 that ended, one without a result breaks
+  the limit of 2 percent (`unanswered`), and among fewer than 100, two do. Among fewer than 60, three
+  failed first Works break that of 5 percent (`first-failure`). So one or two bad Questions can cost
+  task 5 its acceptance, and limits that are met say little about a rate. The result is read with the
+  number of Questions that ended, which the source of each percentage gives.
+- **The Engineering run does not measure the recovery of the installed Host.** The case kills scratch
+  Hosts and starts them again at once: 1.407 seconds in `w-8414a9c0eb1d2f45`, the longest of three
+  kills. After a crash or a kill, systemd waits 60 seconds before it starts the installed Host again
+  (`RestartSec` in `packages/host/src/unit.ts`), and the boot comes on top. So the real recovery takes
+  longer than the 60 seconds that the limit `recovery` allows. A met limit does not show otherwise: it
+  holds for a scratch Host started at once, and the result may not be cited for the installed one.
 - **Models and websites change on their side.** A website cannot be pinned, and its result holds for the
   day it was tested.
 
 ## Limits
 
-This record holds no result. The Works, Artifacts, Verdicts, incidents, interventions and costs that
-gate 4 asks for are to come, and those of the ten tasks only once the window has started.
+This record holds no result of the candidate. The Works, Artifacts, Verdicts, incidents, interventions
+and costs that gate 4 asks for are to come, and those of the ten tasks only once the window has started.
 
 The claim is justified only when all of these hold:
 
@@ -133,7 +186,8 @@ The claim is justified only when all of these hold:
 - each recovery case was exercised on the candidate, the parts marked "not shown" among them, with
   nothing lost and nothing done twice. A case that is only named as a limit of the result does not
   justify the claim;
-- each of the ten tasks was judged by the evidence its use case asks for, as many were accepted as the
-  pass criteria say, and gate 2 has its real failure with the repair, hold or recovery;
+- each of the ten tasks was judged by the evidence its use case asks for, except task 5 in a claim about
+  the first 48 hours alone, which says that the result for Engineering is to come; at least 7 of the
+  10 were accepted, and gate 2 has its real failure with the repair, hold or recovery;
 - the window ended without a blocker;
 - the operator accepted the result for the pinned commit.
