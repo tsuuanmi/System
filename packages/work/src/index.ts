@@ -27,7 +27,7 @@ import { places } from './places.ts'
 import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readsDiff, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, PUBLISH_AGAIN_MS, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows, type WorkflowFile } from './workflows.ts'
 import { destinationRepository, diffFindingsOf, isPublic, machinePaths, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
-import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
+import { NO_WORKER, report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { sharedText } from './shared.ts'
 import { textStepContent } from './step-text.ts'
@@ -1315,7 +1315,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (state === 'resting') return `${member.ref} (resting until ${until})`
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
-          const left = `no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}`
+          const left = `${NO_WORKER} ${move.capabilities.join(', ')}: ${each.join(', ')}`
           await append(id, inPool(work.admitted.workflow, move.step) ? { type: 'abandoned', at: now(), step: move.step, reason: left } : { type: 'terminal', at: now(), status: 'failed', reason: withOpen(work, `step ${move.step} failed: ${left}`) })
           return true
         }
@@ -2003,7 +2003,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           refused = held
           if (result.outcome !== 'failed') {
             const { remote, base } = work.admitted.destination!
-            const { head, mergeBase } = await reviewHead(work.admitted.repository!, remote, integration.branch!, base)
+            const { head, mergeBase } = await reviewHead(work.admitted.repository!, remote, integration.branch!, base, { repository: result.repository, number: result.number! })
             if (head.commit !== candidate!.commit) throw new Refused(`the pull request branch moved to ${head.commit}, which is not the commit that passed the Check`)
             const text = evidenceFor(id, { number: result.number!, url: result.url!, baseRefName: base }, head.commit, mergeBase, work.admitted.check, await reportsOn([work], missing))
             const writers = await writersIn([work], work.admitted.repository!, mergeBase, head.commit)

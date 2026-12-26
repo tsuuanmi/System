@@ -43,7 +43,7 @@ Work of the next step before it submits one.
    the redaction below, is not submitted, and the run stops: a marker can be much longer than
    the word it replaces.
 3. **the judgement**: the change Work [has its own review and repairs](../work/README.md#review-and-repairs-inside-a-work),
-   at most two, and the row submits none. Once that Work succeeded, the row reads the last line of its last review with the
+   at most two, and the row submits none. Once that Work succeeded, the row reads the last line of its last review and the short part above it with the
    reader of `@system/api/evidence`, as the [`gate`](../gate/README.md) does, and judges the whole change of the final
    commit by [every limit](#what-stops-a-run). Then the run is `ready`, else `stopped` with the reason.
 

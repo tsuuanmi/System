@@ -758,8 +758,11 @@ lists the steps of a repair once a review asked for it. As for any step, the sub
    Host reads the [logins that may not take it](#review) from the Work and the commits when it publishes the change, and records them with that. Of the others one that has
    not read this head [comes first](#routing); a repair makes a new head, so the login that read the one before may read it. The same
    comment then names it, by the ID of its Attempt. Its text is the `output` of that Attempt in `work show`.
-3. The Host reads the last line of that text (`evidenceOf` in `@system/api/evidence`, which the [`gate`](../gate/README.md) uses too).
-   `important=0` ends the Work as `succeeded`, with minor findings too.
+3. The Host reads the end of that text (`evidenceOf` in `@system/api/evidence`, which the [`gate`](../gate/README.md) uses too): its last line
+   and the short part above it. When the two name different numbers of important findings, the higher one counts.
+   From the short part a finding counts only in its exact form, `- important: ` at the start of a line somewhere below a line that is `Short findings:` and nothing else:
+   one written `* important:`, or with only a bold heading above it, is not counted, and a review that names no other beside `important=0` is taken for clean.
+   A review with no important finding counted in either ends the Work as `succeeded`, with minor findings too.
 4. With an important finding the writer repairs it. The step [waits for the writer's Account](#repairs-and-publication-safety),
    for which [a place is kept](#repairs-and-publication-safety), and goes on in its session, given the
    line `say` and the text of the review. A Worker without that session is given the [record](#repairs-and-publication-safety) as well, which the Host makes when the step starts. A Worker changes nothing
@@ -782,7 +785,7 @@ Account; after a second such answer the Work ends `failed` and says so, everythi
 A publication that fails is tried again after one and after five minutes, and the third failure ends the Work as `failed` with its reason; `waiting`
 says when the next try is. A try that a stop of the Host cuts off can count as one that failed. Four failures end it at the first try that meets one, because the next would meet it too: the pull request is closed or merged,
 somebody else moved the branch, what would be published holds a login value, or the change is larger than the Host looks through before a push. A repair whose push is recorded is
-[not pushed again](#repairs-and-publication-safety): the next try brings the comment up to date and reads the head, also when the pull request was merged meanwhile. Such a review is counted in the comment, without its findings. Nothing is forced. A failed try keeps the number and address
+[not pushed again](#repairs-and-publication-safety): the next try brings the comment up to date and reads the head, also when the pull request was merged meanwhile: once the branch of a merged one is gone, the head is the last one the git host has. Such a review is counted in the comment, without its findings. Nothing is forced. A failed try keeps the number and address
 of the pull request it found or opened, so a review and a repair of the ended Work can be asked for while that is open. `work publish` on the ended Work
 publishes what is due; it does not start the review. A repair of the ended Work is given the reviews of its head that the Work had, as those of `review` Works.
 
@@ -885,7 +888,7 @@ the ID of the Work whose pull request is read. A Coordinator [submits it](../../
 The file holds what the Worker is asked, such as which written rules of the architecture it judges and how it ranks a finding.
 Near the end the text has a short part: the line `Short findings:`, then one line for each
 finding, `- important: <file>:<line>: <what is wrong>` or `- minor: ...`, or the one line `- none`. The Host takes it
-from there for [the comment](#the-comment-on-reviews-and-repairs), and judges nothing in it. It repeats
+from there for [the comment](#the-comment-on-reviews-and-repairs), and counts the important ones: more of them than the last line says is what counts. It repeats
 the review and replaces none of it. Right after it the text ends with one line, which the [`gate`](../gate/README.md) reads, and of which the
 Host reads the numbers for the comment, and to decide how a `development` Work goes on:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
@@ -1046,8 +1049,8 @@ The step does not wait for a better Worker that is busy, except as the rules on 
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the Accounts of the [Runtime rows](../runtime/README.md#accounts), `claude-code` and `codex`, and of the
-[website rows](../website/README.md#the-rows) have the setting). A stand-by Worker takes a step only when every regular Worker for it is `over`, `signed-out` or
-`resting`, is not asked again for this step, or is busy and already had an Attempt of it. A regular
+[website rows](../website/README.md#the-rows) have the setting). A stand-by Worker takes a step only when every regular Worker for it is `over`, `signed-out`,
+`resting` or `paused` with its provider, is not asked again for this step, or is busy and already had an Attempt of it. A regular
 Worker never asked for the step that is merely busy is waited for. One already asked that may be asked
 [once more](#waiting-for-a-worker-to-be-back) comes before a stand-by only while it is idle. A regular Worker the step may not go to (its login
 wrote the change under review, or its provider answered another step with the same
@@ -1210,7 +1213,10 @@ Time does not end the pause. It ends when the blocked Account
   before the block does not;
 - **is out of the settings**.
 
-A Host that restarts reads the block back from the records, also one that another login had ended, unless the Account has worked since.
+A Host that restarts reads the block back from the records, also one that another login had ended, unless the Account has worked since:
+an Attempt has succeeded that began after every block of the Account said before that Attempt ended, and no block was said after it, but by an
+Attempt that began before the last block which that success ended was said. A late block of the old login, which
+changed nothing when it came, is in the records too. So when it came while the Attempt that worked was running, the pause is back after a restart, unless a later Attempt has worked too.
 An earlier release passes over the field and reads a sign-out.
 
 ### Quota readings

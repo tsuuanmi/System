@@ -24,6 +24,8 @@ const URL = 'https://github.com/example/system/pull/7'
 /** When the pull request was opened, as GitHub writes it. */
 const OPENED = '2026-12-01T00:00:00Z'
 const CLEAN = 'The change holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none\n'
+/** A review whose short part names a finding that its last line does not count. */
+const CONTRADICTED = CLEAN.replace('Merge', 'Short findings:\n- important: a.ts:1: x\n- minor: a.ts:2: y\nMerge')
 const line = (important: number, tests: number, asked: string) => `Read.\n\nMerge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
 
 test('the last line `review.yml` asks for is read, with each kind it names', () => {
@@ -706,7 +708,7 @@ describe('the command', () => {
     here.review({ head: 'a'.repeat(40) })
     await answers(here, 'merge', ...none)
     const [other, open] = ['b'.repeat(40), /missing: .*w-0000000000000001 read a{40}/]
-    for (const [text, ...asked] of [[line(1, 0, 'none')], [line(0, 1, 'none'), /ask: .*w-0000000000000002 \(an earlier head\) names 1 test/], [line(0, 0, 'credentials'), /ask: .*w-0000000000000002 \(an earlier head\) names .*: credentials$/], ['No line.\n']] as [string, ...RegExp[]][]) {
+    for (const [text, ...asked] of [[line(1, 0, 'none')], [line(0, 1, 'none'), /ask: .*w-0000000000000002 \(an earlier head\) names 1 test/], [line(0, 0, 'credentials'), /ask: .*w-0000000000000002 \(an earlier head\) names .*: credentials$/], ['No line.\n'], [CONTRADICTED]] as [string, ...RegExp[]][]) {
       here.works.clear()
       here.review({ head: 'a'.repeat(40) })
       here.review({ head: other, text })
@@ -995,8 +997,27 @@ describe('the command', () => {
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read with its fixed line by the review Attempt w-00000000000000aa\.review\.1/)
     own(head, 'succeeded', line(1, 0, 'none'))
     await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
+    own(head, 'succeeded', CONTRADICTED)
+    await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
     own(head, 'running')
     await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
+    // It pushed its commit, and the answer that names the pull request was lost, or no try to open one is recorded yet.
+    for (const publication of [{ attempts: [{ at: '2026-12-01T00:00:00.000Z', step: 'implement', outcome: 'failed' as const, commit: head }] }, undefined]) {
+      development(here, id, 'claude-code/1', { status: 'running', ...(publication ? { publication } : {}) })
+      await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
+    }
+    // One that runs for another pull request does not hold this one.
+    own(head, 'running', CLEAN, 'opened', `${URL}9`)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
+    // One that ended without an address is not taken for the one that opened it.
+    own(head, 'failed', line(1, 0, 'none'))
+    delete here.works.get(id)!.publication!.url
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
+    // A repair Work is waited for as a repair of what it repairs, and not a second time.
+    development(here, id, 'claude-code/1', { status: 'running', repairs: 'w-00000000000000bb' })
+    development(here, 'w-00000000000000bb', 'claude-code/1', { publication: { url: URL, attempts: [] } })
+    await answers(here, 'not-yet', /missing: the repair Work w-00000000000000aa is still running$/)
+    here.works.clear()
     own('a'.repeat(40), 'succeeded', line(1, 0, 'none'))
     await answers(here, 'not-yet', /missing: the review Attempt .* read a{40}/)
     // What one names that the comment does not name is heard; one of a Work whose commit was taken from another pull request is not.
