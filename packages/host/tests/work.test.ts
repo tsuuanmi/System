@@ -1759,7 +1759,12 @@ test('a Host boots on settings that say something else than it serves, and tells
 - id: schedule
   config:
     schedules:
-${schedule('repo')}${schedule(secret)}`
+${schedule('repo')}${schedule(secret)}- insert:
+  - { name: '@system/website/kimi', disabled: true }
+  - { id: patched, name: cordis:group, group: true }
+- id: patched
+  config: [{ name: '@system/website/kimi', disabled: true }]
+`
   writeFileSync(path, wrong)
   const child = await serve(t, home)
   const settled = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
@@ -1781,7 +1786,9 @@ ${schedule('repo')}${schedule(secret)}`
     ['claude-code', 'config', line('  config: {', wrong.indexOf('- id: claude-code')), 'last'],
     ['schedule', 'schedules[1].project', line(schedule(secret)), 'no workspace'],
   ] as const) assert.ok(reason.split('; ').some((one) => one.replace('cordis.patch.yml: ', '').startsWith(`${row}: ${key} (line ${at}) `) && one.includes(rule)), `${row} ${key} ${at}: ${reason}`)
-  assert.equal(reason.split('; ').length, 8, reason)
+  assert.equal(reason.split('; ').filter((one) => one.startsWith('a row without an id (line ')).length, 2, reason)
+  assert.equal(reason.split('; ').length, 10, reason)
+  assert.deepEqual(told.settings!.pendingRestart, [], 'the Host booted on this file, so nothing of it waits, whatever ids the start gave')
   assert.doesNotMatch(reason, new RegExp(secret))
   assert.equal(told.ready, true)
   assert.deepEqual(told.rows.filter((row) => row.state === 'not mounted').map((row) => row.id).toSorted(), ['kimi-website', 'within'])

@@ -7,7 +7,7 @@ import { followSettings as follow } from '../../src/settings.ts'
 
 export { configNow } from '../../src/settings.ts'
 
-export function followSettings(...[ctx, profile, path, patches]: Parameters<typeof follow>) {
+export function followSettings(...[ctx, profile, path, patches, written]: Parameters<typeof follow>) {
   const home = dirname(path)
   const record = (event: object) => appendFileSync(join(home, 'settings-events.jsonl'), `${JSON.stringify(event)}\n`)
   record({ event: 'watch' })
@@ -27,7 +27,7 @@ export function followSettings(...[ctx, profile, path, patches]: Parameters<type
     }
     return receipt
   }
-  return follow(ctx, profile, path, patches, async (...args) => {
+  return follow(ctx, profile, path, patches, written, async (...args) => {
     record({ event: 'reconcile' })
     const fault = join(home, 'fail-reconcile')
     if (existsSync(fault)) {

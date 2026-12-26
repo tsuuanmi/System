@@ -15,7 +15,8 @@ const ctx = { get: () => undefined, schedule: { stop: async () => {}, start: () 
 /** Follows `path` from a boot on what it holds now. `applied` has the rows given a new config. */
 function follow(t: TestContext, path: string) {
   const applied: string[] = []
-  const settings = followSettings(ctx, profile, path, loadOptionalPatches('host', path) ?? [], (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never)
+  const patches = loadOptionalPatches('host', path) ?? []
+  const settings = followSettings(ctx, profile, path, patches, patches, (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never)
   t.after(() => settings.stop())
   const tick = async () => {
     t.mock.timers.tick(500)
@@ -200,6 +201,27 @@ test('an edit applies live beside rows that are patched in a group with `group: 
   await until('the half is read', () => halves > 0)
   writeFileSync(path, contents('weekly'))
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
+})
+
+test('an edit of rows without an id is not applied live, and each of them is checked', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  // The last one is in a group that only a later patch makes one.
+  const contents = (config: string, other: string) => `- insert:
+  - { name: '@system/website/kimi', config: ${config} }
+  - { name: '@system/website/kimi', config: ${config} }
+  - { name: '@system/website/kimi', config: ${other} }
+  - { id: late, name: cordis:group, config: [{ name: '@system/website/kimi', config: ${config} }] }
+- { id: late, group: true }
+`
+  writeFileSync(path, contents('{}', '{}'))
+  const { applied, told } = follow(t, path)
+  writeFileSync(path, contents('{ notASetting: true }', '{ accounts: [] }'))
+  const { pendingRestart, reason } = await told()
+  assert.deepEqual([applied, pendingRestart], [[], []])
+  const refused = reason?.split('; ').filter((one) => one.includes('settings refused')) ?? []
+  assert.equal(refused.length, 3, reason)
+  for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
 })
 
 test('a settings file that goes away between its two reads takes nothing away', async (t) => {

@@ -173,6 +173,7 @@ const lock = await acquireLock(home, 'Host').catch((error: unknown) => {
 
 // The operator's own settings: a list of patches over the Profile, in DSH's patch format. Absent is fine; unreadable stops the boot.
 const overrides = scratch?.patches ?? loadOptionalPatches(NAME, join(home, 'cordis.patch.yml')) ?? []
+const written = structuredClone(overrides)
 const ctx = await boot(NAME, PROFILE, overrides)
 const report = readiness(ctx.get('loader') as LoaderView | undefined)
 
@@ -194,7 +195,7 @@ ctx.get('evolution')?.start()
 // The dashboard too: `check` above, the trial of an update among them, starts no page.
 ;(ctx.get('dashboard') as Dashboard | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
-const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
+const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides, written)
 const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))
 const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)

@@ -92,8 +92,8 @@ test('an answer of a newer Host reaches the client with the fields and the texts
     assert.doesNotMatch(JSON.stringify(outputSchema), /"(?:anyOf|oneOf)":\[[^\]]*"type":"object"/, name)
     assert.ok(outputSchema.required?.length > 0 || name.startsWith('todo_'), `${name} still says which fields an answer has`)
   }
-  // The issue of a union does not say that only a value is unknown: fixed texts are one `z.enum` or one `z.literal`.
-  for (const name of operationNames) assert.doesNotMatch(JSON.stringify(operations[name].result['~standard'].jsonSchema.output({ target: 'draft-2020-12' })), /"(?:anyOf|oneOf)":\[[^\]]*"const":/, name)
+  // The issue of a union does not say that only a value is unknown: fixed texts are one `z.enum` or one `z.literal`, which may be nullable.
+  for (const name of operationNames) assert.doesNotMatch(JSON.stringify(operations[name].result['~standard'].jsonSchema.output({ target: 'draft-2020-12' })), /"(?:anyOf|oneOf)":\[(?!\{[^{}]*\},\{"type":"null"\}\])[^\]]*"(?:const|enum)":/, name)
 })
 
 test('with no Host running, a call says not connected, to ask again before the operator is told and not to submit a new Work', async (t) => {

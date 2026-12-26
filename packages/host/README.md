@@ -282,7 +282,8 @@ row are alike:
 | A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart, except that `disabled` on the `machines` row itself holds [from the next request](#other-machines), although `pendingRestart` names the row. |
 
 `host.status.settings.pendingRestart` names the rows with edits waiting for a restart. It leaves out a
-row whose `id` is missing or no text; `settings.reason` tells of it with the other faults below.
+row whose `id` is missing or no text: while the file holds one, `settings.reason` tells of it with the other
+faults below.
 
 Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its

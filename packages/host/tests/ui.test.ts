@@ -261,7 +261,7 @@ test('a change of the row that cannot be applied leaves the page of the config b
     if (++calls === 1) throw new Error('the row does not mount')
   }
   settings()
-  const follow = followSettings(ctx as never, resolve(import.meta.dirname, '..', 'cordis.yml'), join(home, 'cordis.patch.yml'), [], reconcile as never)
+  const follow = followSettings(ctx as never, resolve(import.meta.dirname, '..', 'cordis.yml'), join(home, 'cordis.patch.yml'), [], [], reconcile as never)
   t.after(() => follow.stop())
   settings({ port: 8787, allow: LOGIN })
   await until('the change is refused', () => follow.status().reason)
