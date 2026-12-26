@@ -1508,6 +1508,10 @@ learnt it. An update or a restart of
 the Host, or a change of the row, [cuts a merge off](../../packages/ui/README.md#the-row-of-the-host):
 look at the pull request on GitHub afterwards.
 
+**Show what changed.** Add `changelog: owner/name` beside `allow` for a page that tells
+[what comes next and what each release brought](../../packages/ui/README.md#changelog). It needs `gh` on the Host's `PATH`, signed in
+under the Host's `HOME` to an account that may read the repository, and it only reads.
+
 **See that it is on.** The Host's log says `ui: the page runs at …`, then
 `ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
 address. Open it from a device signed in with that login. The second line is also written for a
@@ -1545,7 +1549,7 @@ login and shows their page at your address.
 
 ## Update and go back
 
-A release whose `ui` row has no setting `approve` or `schedules` refuses a config that names it, and
+A release whose `ui` row has no setting `approve`, `schedules` or `changelog` refuses a config that names it, and
 a Host does not boot with a row that is refused: remove such lines from `cordis.patch.yml` before you
 go back to one.
 

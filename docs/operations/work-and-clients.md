@@ -56,7 +56,8 @@ the Task with what they said.
   change, one that brings the operator nothing new, has no such line: nobody writes `none`.
   Good: `Changelog: You can hide email addresses on the dashboard.` Bad:
   `Changelog: view.ts masks the login of each Account.` The line reaches the pull request with the goal, and
-  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release.
+  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release, and the
+  dashboard [shows it](../../packages/ui/README.md#changelog).
   In a Task file, write a `goal` that holds the line as a block with `|`: a folded text joins the line to the sentence
   before it. Where only a repair brings the line, add it to the text of the pull request by hand: the Host makes that
   text from the first Task, and a repair does not change it.
