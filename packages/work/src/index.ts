@@ -2005,6 +2005,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             const { remote, base } = work.admitted.destination!
             const { head, mergeBase } = await reviewHead(work.admitted.repository!, remote, integration.branch!, base, { repository: result.repository, number: result.number! })
             if (head.commit !== candidate!.commit) throw new Refused(`the pull request branch moved to ${head.commit}, which is not the commit that passed the Check`)
+            // As after a merge by a merge commit: a review of the empty range would be a clean one of nothing.
+            if (mergeBase === head.commit) throw new Refused(`the base branch ${base} already holds the head ${head.commit} of the pull request, so there is no range left to review`)
             const text = evidenceFor(id, { number: result.number!, url: result.url!, baseRefName: base }, head.commit, mergeBase, work.admitted.check, await reportsOn([work], missing))
             const writers = await writersIn([work], work.admitted.repository!, mergeBase, head.commit)
             outcome = { ...outcome, writers, evidence: (await artifacts.putText({ kind: 'review-evidence', text, work: id })).id }

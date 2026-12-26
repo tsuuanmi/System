@@ -788,9 +788,9 @@ A review whose text ends without the line, or that ran out of its time, is no cl
 Account; after a second such answer the Work ends `failed` and says so, everything kept. The comment does not name a review without the line.
 
 A publication that fails is tried again after one and after five minutes, and the third failure ends the Work as `failed` with its reason; `waiting`
-says when the next try is. A try that a stop of the Host cuts off can count as one that failed. Four failures end it at the first try that meets one, because the next would meet it too: the pull request is closed or merged,
-somebody else moved the branch, what would be published holds a login value, or the change is larger than the Host looks through before a push. A repair whose push is recorded is
-[not pushed again](#repairs-and-publication-safety): the next try brings the comment up to date and reads the head, also when the pull request was merged meanwhile: once the branch of a merged one is gone, the head is the last one the git host has. Such a review is counted in the comment, without its findings. Nothing is forced. A failed try keeps the number and address
+says when the next try is. A try that a stop of the Host cuts off can count as one that failed. Five failures end it at the first try that meets one, because the next would meet it too: the pull request is closed or merged,
+somebody else moved the branch, the base branch already holds the head to be reviewed, what would be published holds a login value, or the change is larger than the Host looks through before a push. A repair whose push is recorded is
+[not pushed again](#repairs-and-publication-safety): the next try brings the comment up to date and reads the head, also when the pull request was merged meanwhile: once the branch of a merged one is gone, the head is the last one the git host has. Such a review is counted in the comment, without its findings. A change merged by a squash before the Host reads its range still has one and is reviewed; one whose head itself is on the base branch by then, as after a merge commit, has none left: the Work ends `failed` without that review, and the reason says so. Nothing is forced. A failed try keeps the number and address
 of the pull request it found or opened, so a review and a repair of the ended Work can be asked for while that is open. `work publish` on the ended Work
 publishes what is due; it does not start the review. A repair of the ended Work is given the reviews of its head that the Work had, as those of `review` Works.
 

@@ -18,7 +18,7 @@ const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
 const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string(), viewerDidAuthor: z.boolean() })).optional() })
 type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
-/** A try that the same try made again cannot better: the pull request is closed or merged, its branch moved, a text holds a login value or the change is too large to look through. */
+/** A try that the same try made again cannot better: the pull request is closed or merged, its branch moved, its base branch holds its head, a text holds a login value or the change is too large to look through. */
 export class Refused extends Error {}
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
