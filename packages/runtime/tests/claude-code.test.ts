@@ -1648,6 +1648,25 @@ test('an Attempt is given the files of its own worktree, never those kept for an
     assert.deepEqual(await worker.settle!(request.attempt, request), { reason: 'nothing was kept: its directory was gone' })
     assert.deepEqual([kept(request.attempt), kept(request.attempt, 'earlier')], ['', earlier], 'one that changed nothing keeps nothing, and the earlier change is not deleted')
   }
+
+  // The directory of an earlier Attempt that nothing settled: a later one with its ID starts no Worker and removes nothing of it.
+  const unsettled = await makeRequest(repo, { attempt: `${WORK}.implement.6` })
+  const { dir, worktree } = await abandoned(root, unsettled, { 'half.txt': 'timeline A\n' })
+  const { base: _, ...bare } = unsettled
+  for (const request of [unsettled, { ...bare, produces: 'text' as const }]) {
+    let began = false
+    const refused = await runAttempt({ root, request, turn: async () => (began = true, {}) })
+    assert.deepEqual([refused.status, began, existsSync(join(worktree, 'half.txt')), worktrees(repo)], ['failed', false, true, 2], refused.reason)
+    assert.ok(refused.reason!.includes(`'${dir}'`), refused.reason)
+  }
+  assert.ok(await worker.settle!(unsettled.attempt, unsettled))
+
+  // One that made its directory itself removes it, also when its worktree cannot be made.
+  const baseless = await makeRequest(repo, { attempt: `${WORK}.implement.7` })
+  baseless.base.commit = 'f'.repeat(40)
+  const unmade = await runAttempt({ root, request: baseless, turn: async () => ({}) })
+  assert.match(unmade.reason!, /^could not prepare the worktree: /)
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of it')
 })
 
 test('a stopped Attempt deletes its files before it waits for the removals of others, and only its registration waits', BOUND, async (t) => {

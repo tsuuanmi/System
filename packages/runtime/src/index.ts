@@ -375,7 +375,8 @@ export function openRoot(root: string): string {
  * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
  * failed result without a change never says that nothing was changed. A cancelled one keeps it when that takes no longer than its limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
- * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
+ * the Attempt directory that it made are removed whatever happens; one that cannot be removed costs the result nothing. Where
+ * something has the name of the Attempt directory already, it fails and leaves that as it is.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   let { request } = o
@@ -386,6 +387,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   try {
     // The Attempt runs under the real path of the root. Nothing is made or removed in one that is refused.
     place = placeOf(openRoot(o.root), request.attempt)
+    // Not recursive, so that it throws for what is there already: an earlier Attempt with this ID left it, and `clear` would remove it.
+    mkdirSync(place.dir, { mode: 0o700 })
   } catch (error) {
     return unprepared(error)
   }
@@ -412,7 +415,6 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   }
   try {
     try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
       if (text && !request.base) mkdirSync(worktree)
       else {
         const { repository, commit } = request.base!

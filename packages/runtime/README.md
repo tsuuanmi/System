@@ -56,9 +56,9 @@ Attempt before the removal starts, so a Host killed during the removal
 [finds it at its next start](#settlement-after-a-restart). Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
-result with a reason. The worktree and the Attempt directory are removed whatever
+result with a reason. The worktree and the Attempt directory that it made are removed whatever
 happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
-result nothing.
+result nothing. An Attempt whose directory [is there already](#settlement-after-a-restart) fails and removes nothing.
 
 A change step whose earlier Attempt was cut off carries that Attempt's commit as
 `kept`. The worktree is then a checkout of it, and the capture is still one commit on
@@ -1345,6 +1345,9 @@ An Attempt can get the ID of an earlier one, after a restore or when the store n
 holds the Work. When an Attempt with a repository starts, `runAttempt` therefore moves what is kept under
 its ID to `refs/system/earlier/<attempt>`, where settling does not look. That ref keeps the
 last change moved there. Nothing removes the refs under `refs/system/earlier`.
+Where the earlier Attempt's directory is still in `root`, the later one fails before that move and before a Worker
+starts: `could not prepare the worktree: EEXIST: file already exists, mkdir '<directory>'` (`the working directory` for a
+text step without a repository). The directory, the registration of its worktree and the ref stay as they are.
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
