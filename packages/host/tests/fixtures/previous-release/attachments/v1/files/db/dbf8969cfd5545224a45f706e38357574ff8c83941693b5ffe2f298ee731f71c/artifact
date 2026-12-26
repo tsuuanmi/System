@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","mcp_servers":[],"plugins":[],"tools":["Bash"]}
+{"type":"result","subtype":"success","is_error":true,"result":"Your account has been disabled.","api_error_status":403,"usage":{},"total_cost_usd":0}

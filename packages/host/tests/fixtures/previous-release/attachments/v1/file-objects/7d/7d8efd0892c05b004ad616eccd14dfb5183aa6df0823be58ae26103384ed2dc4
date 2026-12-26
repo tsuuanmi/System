@@ -1,0 +1,31 @@
+Pull request: #1, https://github.com/test/project/pull/1
+Head you read: 7eac16c5023b9996107b8c8198ec1b09ac74f248
+Merge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e
+The change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 7eac16c5023b9996107b8c8198ec1b09ac74f248
+The Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt
+
+You review the pull request of Work w-a636c45a5165cb93. Each Work below gives its Task, as a Worker was given it, then its report.
+A criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.
+Tasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:
+Work w-a636c45a5165cb93:
+Task of Work w-a636c45a5165cb93, in full:
+title:
+Write the answer for a pull request.
+
+goal:
+Write the answer.
+FAKE {"mode":"write","files":{"answer.txt":"42\n"},"criteria":[{"id":"answer","status":"met","evidence":"answer.txt:1"}]}
+
+context:
+An invented repository.
+
+constraints:
+- One file.
+
+acceptance:
+- answer: The answer is 42.
+
+- Attempt w-a636c45a5165cb93.implement.1 by claude-code/1: succeeded
+  report: wrote answer.txt
+  - answer: met: answer.txt:1
+- Check Verdict of the Host: pass on 7eac16c5023b9996107b8c8198ec1b09ac74f248; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false

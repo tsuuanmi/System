@@ -344,8 +344,8 @@ checked by that release's own `recordSchema`, and named here.
 
 **What the tests do not show:**
 
-- every value of a field: of the reasons a Worker is unavailable only the spent quota is
-  stored, and no research round or Check that timed out is;
+- every value of a field: of the reasons a Worker is unavailable only the spent quota and a
+  blocked Account are stored, and no research round or Check that timed out is;
 - the fields that the installed release does not write: `newerThanTheStore` in `store.test.ts` names each;
 - a Schedule's state;
 - a store of real size, or one that several releases wrote. That is what
