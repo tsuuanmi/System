@@ -215,7 +215,8 @@ The rules above hold for what is left, and it is not found when it has no letter
 marks at its ends such as `%`, `?`, `!` and brackets, and a mark at its beginning that is not half of the pair are never set aside.
 
 All passages of one check, whichever quotation holds them, share one bound: as many characters as 160 walks over a page of 8 MiB, where
-each place looked at counts as 2,000 characters and the length of the passage. Each further search for a passage counts like the first. A passage not decided when it is met is neither found nor absent: it has no
+each place looked at counts as 2,000 characters and the length of the passage. Each further search for a passage counts like the first, and so does one in the strings of a JSON page, which
+comes after all passages were looked for in that page as served: many absent passages on a large JSON page leave less for the pages after it. A passage not decided when it is met is neither found nor absent: it has no
 line of its own, and its address has a `not opened` line with reason `search limit`. The check of a page of 8 MiB that holds its passages only
 within other words or numbers held the Host's process for 3 to 5 s on a loaded machine, the normalising of the page included, with 40 passages as with 2,000.
 
@@ -234,7 +235,7 @@ with an attribute named exactly `src` whose value starts with
 The check does not try to pass, wait out or retry these pages.
 
 A page can also open and still prove no passage absent. Then a quotation with a passage that is not on it counts as not opened, as with a PDF,
-while a passage that is on it is found. The reasons are `HTTP 202`; `no page text`, for a page that only holds a script, for example, or a script and a title without a `body` tag;
+while a passage that is on it is found. The reasons are `HTTP 202`; `page too complex`, for JSON whose strings are not known within the limits; `no page text`, for a page that only holds a script, for example, or a script and a title without a `body` tag;
 `needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript, or JS, to be enabled; and
 `redirected to the home page <address>`, when a redirect led from another path to the path `/`, on any host. After any other redirect
 the `not found` line names the final address. Both are written without the query, which can hold a token. Entailment is not judged.

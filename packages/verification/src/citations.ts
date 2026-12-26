@@ -619,7 +619,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
     const decoded = page.strings === undefined ? undefined : [normalize(plainText(page.strings)), normalize(page.strings)]
     const absent = new Map<Quotation, Map<number, string | undefined>>()
     const searched: { quotation: Quotation; i: number }[] = []
-    // What is missing in all of the page as served is looked for in its strings: that takes no bound from a passage that is there.
+    // What is missing in all of the page as served is looked for in its strings, so that this takes no bound from a passage of this page that is there.
     for (const strings of decoded ? [undefined, decoded] : [undefined]) for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
       const missed = absent.get(quotation) ?? new Map<number, string | undefined>()
       absent.set(quotation, missed)

@@ -164,6 +164,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/utf16-meta', 'text/html', 'utf8', `<meta charset="utf-16">${stray}`, true],
   ]
   const hits: string[] = []
+  const longJson = JSON.stringify(['Item\n'.repeat(20_000), 'End.'])
   const server = createServer((req, res) => {
     hits.push(req.url!)
     assert.equal(req.headers.host?.split(':')[0], 'page.test')
@@ -184,7 +185,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.setHeader('content-type', 'text/html')
       res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
     }
-    if (req.url === '/long-json') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(['Item\n'.repeat(20_000), 'End.'])); return }
+    if (req.url === '/long-json') { res.setHeader('content-type', 'application/json'); res.end(longJson); return }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/encoded') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-encoding', 'br'); res.end('words'); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.write('words'); return } // Its body never ends.
@@ -246,8 +247,8 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   const read = `${'Item\n'.repeat(20_000)}${'Word\n'.repeat(20_000)}End.`
   const strings = `${'Item\n'.repeat(20_000)}\n\ud800End.`
   for (const [path, end, expected] of [['unclosed', 'conversion', 'page too complex'], ['unclosed', 'attempt', 'cancelled'], ['unclosed', 'memory', 'page too complex'], ['unclosed', 'download', read],
-    // JSON is still compared as served, and proves nothing absent when its strings are not known.
-    ['long-json', 'conversion', 'page too complex'], ['long-json', 'download', strings]] as const) {
+    // JSON still has its text as served, and proves nothing absent, when its strings are not known.
+    ['long-json', 'conversion', `page too complex: ${longJson}`], ['long-json', 'download', strings]] as const) {
     const ends = { download: new AbortController(), conversion: new AbortController(), attempt: new AbortController() }
     const times = [ends.download.signal, ends.conversion.signal]
     const timed = t.mock.method(AbortSignal, 'timeout', () => times.shift()!)
@@ -265,7 +266,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     })
     const opened = await openPage(`${base}/${path}`, ends.attempt.signal, resolve)
     timed.mock.restore()
-    const outcome = 'reason' in opened ? opened.reason : opened.partial ?? opened.strings ?? opened.text
+    const outcome = 'reason' in opened ? opened.reason : opened.partial ? `${opened.partial}: ${opened.text}` : opened.strings ?? opened.text
     assert.ok(outcome === expected, `${end}: ${outcome.slice(0, 40)} … ${outcome.slice(-40)}`)
     assert.equal(finished, end === 'download', `${end}: the end does not wait for the text`)
     assert.equal(heap, 1024)
