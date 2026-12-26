@@ -604,8 +604,9 @@ test('a target that the command of serve prints in pieces or only in part reache
   const cases: [output: string, line: RegExp, stays?: boolean][] = [
     ["'proxy ' + url.slice(0, -16)", /is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>$/],
     ["'proxy ' + url.slice(0, -16)", /is served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>$/, true],
-    // The last 2000 characters, which the row keeps, begin 8 characters before the end of the first half.
-    ["url.slice(0, -16) + '\\n'.repeat(2000 - 8 - 4) + 'bye\\n'", /is not served.*: status 1 <path> \| bye$/],
+    // The last 2000 characters, which the row keeps, begin 4 characters before the end of the first half:
+    // the shortest part that is replaced.
+    ["url.slice(0, -16) + '\\n'.repeat(2000 - 4 - 4) + 'bye\\n'", /is not served.*: status 1 <path> \| bye$/],
     // Something else, as from the other stream, stands between the halves; `e` could be of the path.
     ["'proxy ' + url.slice(0, -16) + 'ended\\n' + url.slice(-16)", /is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>e?nded \| <path>$/],
   ]
@@ -618,15 +619,17 @@ test('a target that the command of serve prints in pieces or only in part reache
     await dispose()
   }
 
-  // A port stays in the log, also when the path has its digits.
-  const random = t.mock.method(crypto, 'randomBytes', () => Buffer.from('8443'.repeat(8), 'hex'))
+  // Both ports stay in the log, also when the path has their digits.
+  const port = await freePort()
+  const random = t.mock.method(crypto, 'randomBytes', () => Buffer.from(`8443${port}`.padEnd(32, 'a'), 'hex'))
   syncBuiltinESMExports()
   t.after(() => {
     random.mock.restore()
     syncBuiltinESMExports()
   })
-  mount({ allow: LOGIN, serve: writes("'https://machine.example.ts.net:8443/ proxy ' + url") })
-  await until('the ports are said', () => /is not served.*https:\/\/machine\.example\.ts\.net:8443\/ proxy http:\/\/127\.0\.0\.1:\d+\/<path>$/m.test(said()))
+  mount({ port, allow: LOGIN, serve: writes("'https://machine.example.ts.net:8443/ proxy ' + url") })
+  const last = await until('the command is spoken of', () => said().match(/^ui: the address .*$/gm)?.[cases.length + 1])
+  assert.ok(last.endsWith(`: status 1 https://machine.example.ts.net:8443/ proxy http://127.0.0.1:${port}/<path>`), last)
 })
 
 test('approve.ts run by the row tells a PATH without gh as the reason of the read', linux, async (t) => {
