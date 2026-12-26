@@ -1633,6 +1633,11 @@ before an update that failed after switching, the automatic rollback would put
 release does not ask the machine, and begins the step again while the first still runs. Go back once
 `elsewhere/` in the Host home is empty.
 
+Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow.
+
+A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
+that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
+
 Three settings close it without an unknown key:
 
 - **`disabled: true` on the `schedule` row**, for a release without commit `bad4929`: it

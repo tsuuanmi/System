@@ -164,6 +164,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/utf16-meta', 'text/html', 'utf8', `<meta charset="utf-16">${stray}`, true],
   ]
   const hits: string[] = []
+  const longJson = JSON.stringify(['Item\n'.repeat(20_000), 'End.'])
   const server = createServer((req, res) => {
     hits.push(req.url!)
     assert.equal(req.headers.host?.split(':')[0], 'page.test')
@@ -184,6 +185,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.setHeader('content-type', 'text/html')
       res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
     }
+    if (req.url === '/long-json') { res.setHeader('content-type', 'application/json'); res.end(longJson); return }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/encoded') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-encoding', 'br'); res.end('words'); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.write('words'); return } // Its body never ends.
@@ -240,10 +242,13 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   if (!('body' in page)) return
   assert.equal(page.text, 'Case matters\nWords across tags & entities.\nUnchanged “quotes”—dashes.\nA © — ©')
   assert.match(page.body, /<b>across<\/b>/)
-  assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
-  // Each end comes when the HTML goes to a thread: the process is free to see it, and the thread has stopped when the page returns.
+  assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}', strings: 'words\n\ud800Raw JSON' })
+  // Each end comes when the page goes to a thread: the process is free to see it, and the thread has stopped when the page returns.
   const read = `${'Item\n'.repeat(20_000)}${'Word\n'.repeat(20_000)}End.`
-  for (const [end, expected] of [['conversion', 'page too complex'], ['attempt', 'cancelled'], ['memory', 'page too complex'], ['download', read]] as const) {
+  const strings = `${'Item\n'.repeat(20_000)}\n\ud800End.`
+  for (const [path, end, expected] of [['unclosed', 'conversion', 'page too complex'], ['unclosed', 'attempt', 'cancelled'], ['unclosed', 'memory', 'page too complex'], ['unclosed', 'download', read],
+    // JSON still has its text as served, and proves nothing absent, when its strings are not known.
+    ['long-json', 'conversion', `page too complex: ${longJson}`], ['long-json', 'download', strings]] as const) {
     const ends = { download: new AbortController(), conversion: new AbortController(), attempt: new AbortController() }
     const times = [ends.download.signal, ends.conversion.signal]
     const timed = t.mock.method(AbortSignal, 'timeout', () => times.shift()!)
@@ -259,9 +264,9 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       // Without a listener of its own, a late error of the thread ends the Host.
       if (end === 'conversion') thread.emit('error', new Error('late'))
     })
-    const opened = await openPage(`${base}/unclosed`, ends.attempt.signal, resolve)
+    const opened = await openPage(`${base}/${path}`, ends.attempt.signal, resolve)
     timed.mock.restore()
-    const outcome = 'text' in opened ? opened.text : opened.reason
+    const outcome = 'reason' in opened ? opened.reason : opened.partial ? `${opened.partial}: ${opened.text}` : opened.strings ?? opened.text
     assert.ok(outcome === expected, `${end}: ${outcome.slice(0, 40)} … ${outcome.slice(-40)}`)
     assert.equal(finished, end === 'download', `${end}: the end does not wait for the text`)
     assert.equal(heap, 1024)
@@ -406,6 +411,13 @@ test('a passage is found only where the page says it, and a page that shows no t
     [html, '<p>one&nbsp;the drug works&mdash;now &quot;it helps all&quot;<!-- a -->.</p><script>x = "one&nbsp;The cure works&mdash;now &quot;It heals all&quot; 7<!-- a -->."; while (n-->5 of m) "in&shy;effective for all"</script><i title="4&#46;5% of all&nbsp;men"></i>',
       ['the drug works', 'it helps all', 'The cure works', 'It heals all', '5 of m', 'of all'], ['effective for all', '5% of all']],
     ['application/json', '{"a":"one\\nThe","b":"\\u003cp\\u003eWords"}', ['The', 'Words'], ['he']],
+    // Its strings count decoded too, names included, each by itself and with the rules of a page text.
+    ['application/json', '["he said \\"go home\\" now","caf\\u00e9 is open now",{"the \\"key\\" words":"\\u00e0 3  5"},"\\u00e0 6  million"]',
+      ['he said "go home" now', 'café is open now', 'café is open now.', 'the "key" words', 'à 3 5', 'is open now",{"the'], ['now café', 'now café is open now', 'afé is open now', 'à 35', 'à 6.']],
+    ...['application/ld+json; charset=utf-8', 'text/json'].map(type => [type, '"caf\\u00e9 is open now"', ['café is open now'], []] as [string, string, string[], string[]]),
+    // One that does not parse, and one of another type, count only as served.
+    ['application/json', '["caf\\u00e9 is open now","it is here"', ['it is here'], ['café is open now']],
+    [plain, '["caf\\u00e9 is open now","it is here"]', ['it is here'], ['café is open now']],
     // The same visible words in other characters.
     [plain, 'Việt Nam có thuốc'.normalize('NFD'), ['Việt Nam có thuốc'], ['Viet Nam']],
     [plain, 'Việt Nam có thuốc', ['Việt Nam có thuốc'.normalize('NFD')], []],
@@ -452,6 +464,7 @@ test('a passage is found only where the page says it, and a page that shows no t
     ['/moved', 302, '/other?token=1', undefined],
   ]
   const server = createServer((req, res) => {
+    if (req.url === '/long-json') { res.setHeader('content-type', 'application/json'); res.end(`["${'x'.repeat(8 * 1024 * 1024 - 100)}","Known words."]`); return }
     const page = pages[Number(/^\/page\/(\d+)$/.exec(req.url!)?.[1])]
     const [, status, body] = unread.find(([path]) => path === req.url) ?? []
     if (status === 302) { res.writeHead(302, { location: body }); res.end(); return }
@@ -482,6 +495,9 @@ test('a passage is found only where the page says it, and a page that shows no t
     const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> Absent ${q} ${i}${mark}`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
     assert.deepEqual([many.text.match(/^- not found:/gm)?.length, many.text.includes('/long (search limit)\n')], [absent, true])
   }
+  // The strings of a JSON page are searched after all of it as served, so they take the bound from no passage that is there.
+  const last = await check(`${Array.from({ length: 120 }, (_, i) => `> Absent ${i}`).join('\n>\n')}\n>\n> Known words.\nSource: ${base}/long-json`)
+  assert.ok(last.text.includes('- found: [report:121] "Known words."') && last.text.includes('/long-json (search limit)\n'), last.text.slice(0, 2_000))
   // A long run of marks takes no quadratic time.
   assert.equal((await check(`> ${'.'.repeat(1_000_000)}x\nSource: ${base}/other`)).verdict, 'fail')
   assert.ok((await check(`> Absent words.\nSource: ${base}/moved-home`)).text.includes(`(redirected to the home page ${base}/)`))

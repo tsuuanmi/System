@@ -346,7 +346,7 @@ A citation check reports each quotation as one of these:
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
 | `not opened`: any reason but these and those of the next three rows, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
 | `not opened`: `words not in the text of the PDF` | The PDF was read, and its text lacks a passage: the PDF shows it otherwise, as in a table, or does not hold it. | Open the PDF and look for the words before you use the claim. |
-| `not opened`: `HTTP 202`, `no page text`, `needs JavaScript`, `redirected to the home page …`, `search limit` | The page was read, but that cannot prove the words absent. | Open the page and look for the words before you use the claim. |
+| `not opened`: `HTTP 202`, `no page text`, `needs JavaScript`, `redirected to the home page …`, `search limit`, and `page too complex` for a JSON page | The page was read, but that cannot prove the words absent. | Open the page and look for the words before you use the claim. |
 | `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
