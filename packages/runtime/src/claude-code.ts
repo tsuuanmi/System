@@ -5,6 +5,7 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  */
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { lstat, opendir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -126,23 +127,73 @@ const SETTINGS_BYTES = 1024 * 1024
 /**
  * What takes back settings of the worktree's repository that name a program: the CLI runs it itself, outside the sandbox of
  * its commands. Those taken back are its hooks, its `apiKeyHelper`, and its `env`, which the CLI takes for its own, also for
- * the shell around the sandbox: each variable gets the value it has without them. They are the ones that were tried, not all
- * there may be (README, "Project settings"). The CLI lets the settings of the run win, and
- * does not let the repository's loosen the sandbox. A file that cannot be read here throws, because the CLI may read it.
+ * the shell around the sandbox: each variable gets the value it has without them. What else was
+ * tried is in the README, "Project settings". The CLI lets the settings of the run win, and
+ * does not let the repository's loosen the sandbox. A file that cannot be read here throws, because the CLI may read it, and so
+ * does one that enables a plugin or names a marketplace.
  */
 function withoutPrograms(worktree: string, env: Record<string, string>) {
   const file = join(worktree, '.claude', 'settings.json')
   let named: string[] = []
+  let plugins: string[] = []
   try {
     const found = statSync(file, { throwIfNoEntry: false })
     if (found) {
       if (!found.isFile() || found.size > SETTINGS_BYTES) throw new Error(`it is not a file of at most ${SETTINGS_BYTES} bytes`)
-      named = Object.keys(z.looseObject({ env: z.looseObject({}).optional() }).parse(JSON.parse(readFileSync(file, 'utf8'))).env ?? {})
+      const settings = z.looseObject({ env: z.looseObject({}).optional() }).parse(JSON.parse(readFileSync(file, 'utf8')))
+      named = Object.keys(settings.env ?? {})
+      plugins = ['enabledPlugins', 'extraKnownMarketplaces'].filter((key) => {
+        const value = settings[key]
+        // A form that is not known here may say something to the CLI.
+        if (typeof value !== 'object' || value === null) return value !== undefined
+        return Object.values(value).some((one) => key !== 'enabledPlugins' || one !== false)
+      })
     }
   } catch (error) {
     throw new Error(`the .claude/settings.json of the worktree cannot be read, so what it names cannot be kept from running outside the sandbox: ${error instanceof Error ? error.message : String(error)}`)
   }
+  if (plugins.length > 0) throw new Error(`the .claude/settings.json of the worktree enables or offers a Claude Code plugin with ${plugins.join(' and ')}, which is refused while the sandbox is on`)
   return { disableAllHooks: true, apiKeyHelper: '', env: Object.fromEntries(named.map((name) => [name, env[name] ?? ''])) }
+}
+
+/**
+ * Throws when the worktree brings a plugin: something at `.claude-plugin/plugin.json` in a directory of `.claude/skills`. It
+ * throws too where a place on the way there cannot be read, is no regular file or directory, or is a link. Only `.claude` and
+ * the entries of `.claude/skills` may be links, which are followed: a repository may keep its skills elsewhere.
+ */
+async function refusePlugins(worktree: string, signal: AbortSignal): Promise<void> {
+  let place = '.claude'
+  const seen = (path: string) => lstat(join(worktree, place = path)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined
+    throw error
+  })
+  const isDirectory = async (path: string, mayLink: boolean) => {
+    let found = await seen(path)
+    if (found?.isSymbolicLink()) {
+      if (!mayLink) throw new Error('it is a link')
+      found = await stat(join(worktree, path))
+    }
+    if (found && !found.isDirectory() && !found.isFile()) throw new Error('it is no regular file or directory')
+    return found?.isDirectory() === true
+  }
+  const pluginFile = async () => {
+    const skills = join('.claude', 'skills')
+    if (!(await isDirectory('.claude', true)) || !(await isDirectory(skills, false))) return undefined
+    // One entry at a time: a repository can have very many, and the Host has one thread.
+    for await (const { name } of await opendir(join(worktree, skills))) {
+      signal.throwIfAborted()
+      const skill = join(skills, name)
+      if (!(await seen(skill))) throw new Error('it is listed and not found under its name')
+      if (!(await isDirectory(skill, true)) || !(await isDirectory(join(skill, '.claude-plugin'), false))) continue
+      const file = join(skill, '.claude-plugin', 'plugin.json')
+      if (await seen(file)) return file
+    }
+    return undefined
+  }
+  const file = await pluginFile().catch((error: unknown) => {
+    throw new Error(`the ${place} of the worktree cannot be read, so a plugin there cannot be kept from running outside the sandbox: ${error instanceof Error ? error.message : String(error)}`)
+  })
+  if (file !== undefined) throw new Error(`the repository brings a Claude Code plugin with ${file}, which is refused while the sandbox is on`)
 }
 
 /**
@@ -680,6 +731,7 @@ async function turnOf(
   const mounts = config.sandbox && !onMac && request.base !== undefined ? await gitMounts(request.base.repository, worktree) : []
   const guards = onMac && request.base !== undefined ? await gitGuards(request.base.repository) : []
   const env = { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+  if (config.sandbox) await refusePlugins(worktree, signal)
   const settings = {
     ...settingsFor(config, worktree, denied, refused, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
     // The file is in view of the commands, so the token is not written there.
