@@ -435,6 +435,9 @@ test('a question in prose before numbered options is the question, with the opti
   assert.deepEqual(askedOf('2026-01-14 07:30 UTC: It is old. May it go? Say when.\n- Nothing.', 'See https://example.com/?a=1 first. May\nit go?\n- Nothing.', 'May it go? It is old.\n- Nothing.').map(({ at, question, note, rest }: any) => [at, question ?? note, rest]), [
     ['2026-01-14T07:30:00.000Z', 'May it go?', 'It is old. May it go? Say when.'], [undefined, 'May it go?', 'See https://example.com/?a=1 first. May\nit go?'], [undefined, 'May it go?', 'It is old.'],
   ])
+  assert.deepEqual(askedOf('2026-01-14 07:30 UTC: It is old. May it go? Recommend: yes.\n- Nothing.', '2026-01-14 07:30 UTC: May it go? Or not?\n- Nothing.').map(({ at, question, recommend, rest }: any) => [at, question, recommend, rest]), [
+    ['2026-01-14T07:30:00.000Z', 'May it go?', 'yes.', 'It is old. May it go? Recommend: yes.'], ['2026-01-14T07:30:00.000Z', 'May it go? Or not?', undefined, undefined],
+  ])
   assert.deepEqual(askedOf('Two things.\n\n**Which of\nthese?**\n1. Delete it.\n2) Keep it,\n   for now.\n- Say when.'), [
     { project: 'p0', question: 'Which of these?', options: '1. Delete it.\n2) Keep it,\n   for now.', changedAt },
     { project: 'p0', note: 'Say when.', changedAt },

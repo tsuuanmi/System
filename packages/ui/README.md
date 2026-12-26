@@ -308,8 +308,7 @@ has the field "Label" with Save, and an empty one removes the label. Otherwise
 the page has no field and every write is refused.
 
 One save is sent at a time, [as every press is](#a-press-until-its-answer). One that is refused is
-said in the dialog as "Not saved" with the reason, or, when the dialog was closed meanwhile, as that Account's dialog is opened
-again. What is typed while a save is under way stays in the field.
+said as "Not saved" with the reason. What is typed while a save is under way stays in the field.
 
 A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
 
@@ -342,7 +341,16 @@ sent. A press without an answer ends after 30 seconds, and the buttons work agai
 Without an answer (none came in that time, a status of 500 or more, or one that cannot be read) the page says that it is
 not known whether the press was done, never "Not done" or "Not saved", and reads System again. It sends nothing again by itself. A
 refusal is said as "Not done" with its reason. The dialog of a pull request says "Sending…" in place of its buttons, with the same time
-limit, and then [asks for the state](#what-the-dialog-does).
+limit, and then [asks for the state](#what-the-dialog-does). A refusal is said there at once, and the buttons are back when the state was read.
+
+**Where the outcome is told, and until when.** A refusal, or that the outcome is not known, stands in the dialog of the press while that is open.
+When that dialog was closed before the answer, also when it was opened again or another one is open, a line above
+every page tells it, with what was pressed, such as "Pause often. Not done: …" or "Label of Codex 1. Not saved: …"; a dialog that is open and
+is of an Account or a Schedule with those buttons, or the form of a Question, tells it as well. Other dialogs cover that line until they are closed. The outcome of a press on a row is told in the same line.
+
+It stays there until it was shown: while a dialog without a line for it covers the page, or nobody sees the window, neither "Close", Escape
+nor any other press takes it away. After that, one of a Schedule or a Question goes with the next press of a button, and Escape is none; one
+of a label goes with the next view of System that is newer than the one it was shown over, or with the next save on the same Account.
 
 ## Change the Schedules on the page
 
@@ -415,9 +423,8 @@ line goes once a read shows it: the Schedule is gone from what the Host lists, o
 or the Host says a new reason for refusing the settings. Nothing the Host says shows a changed `at`
 or `reports`, so for a change a second read of System after it, with no such reason, ends the line.
 A view that is given while System is still being read says nothing of the write. When the Host
-refused the settings, Research shows the Host's reason. "Not done" and its reason, or that it is not
-known whether it was done, go with the next
-press of a button. On a touch screen or a narrow window the buttons and fields of the dialog are at
+refused the settings, Research shows the Host's reason. A press that was not done, or of which that is not known, is
+[told until it was shown](#a-press-until-its-answer). On a touch screen or a narrow window the buttons and fields of the dialog are at
 least 44 px high.
 
 ## Ask and rest Questions on the page
@@ -457,7 +464,7 @@ file over 1 MiB, a link out of `schedules/`, or a directory there that it may no
 `schedules/` itself cannot be listed, the press is refused with its name. Where two Questions have one title already,
 a new title in the file of one of them helps.
 
-A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
+A refused press says why, in the middle of the dialog, or [where every outcome is told](#a-press-until-its-answer) when the dialog was closed; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed stays in the page, also when another Project is chosen and after the button "Close" or Escape, until its Question is added or the page
 is loaded again. [Without an answer](#a-press-until-its-answer) the page adds that pressing again, with nothing changed, adds nothing twice.
 
@@ -822,7 +829,7 @@ shows that part, and the address bar is not part of the page.
   where the paragraph goes on, nor does "no." before a number.
 - Items with a date stand first, the newest first over all Projects, then the others.
 - What else stands before the first item of a list is an item of its own where it holds a question, also above "- Nothing.",
-  which alone asks nothing. The question is its heading, and where other sentences stand before it the whole text is under "Why". Other text there is not shown: Home then does not say that all is quiet, and System says under
+  which alone asks nothing. The question is its heading, and where other sentences stand before it, also after a date, the whole text is under "Why". Other text there is not shown: Home then does not say that all is quiet, and System says under
   "Not read" which Project's notes hold more than is shown.
 - Not shown either are backticks,
   the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a

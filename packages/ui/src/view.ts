@@ -648,14 +648,12 @@ const PARAGRAPH = /\n[ \t]*\n/
 /** A question mark that ends a sentence, and not one in an address. */
 const ASKS = /\?["')\]]*(?:\s|$)/
 
-/** Prose that holds a question: where its first sentence is none, the question with the whole prose as its detail. */
+/** Prose that holds a question: where it does not begin with one, the question with the whole prose as its detail. */
 function proseOf(prose: string, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
-  const form = formOf(prose, undefined, changedAt)
-  if (form.note === undefined || ASKS.test(form.note)) return form
-  const { note: _, rest: __, ...when } = form
+  const { note, ...form } = formOf(prose, undefined, changedAt)
   const { text } = timed(prose)
   const sentences = text.split(PARAGRAPH).flatMap((part) => oneLine(part).split(new RegExp(String.raw`(?<=${STOP})\s+`, 'u')))
-  return { ...when, question: sentences.find((one) => ASKS.test(one)), rest: text }
+  return ASKS.test(sentences[0]!) ? { ...form, note } : { ...form, question: sentences.find((one) => ASKS.test(one)), rest: text }
 }
 
 /** A question in the prose directly before a list, with the numbered entries after it as its options. */

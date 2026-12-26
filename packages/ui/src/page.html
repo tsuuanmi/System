@@ -27,7 +27,7 @@ main{position:relative;padding:28px clamp(16px,3vw,64px) 64px;width:100%}
 /* The one line on the time of the view has the room above the title, so that nothing moves when it comes. */
 #sync{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:.8125rem;line-height:1.3}
 .round{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}#now{float:right;margin-left:12px}svg{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#old{background:var(--soft);color:var(--softink);border-radius:10px;padding:10px 14px;margin-bottom:16px}
+#old,#told{background:var(--soft);color:var(--softink);border-radius:10px;padding:10px 14px;margin-bottom:16px}
 button,select{font:500 .9375rem system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;min-height:40px;padding:7px 14px}
 select{font-size:1rem;font-weight:400}button{cursor:pointer}button:hover{background:var(--on)}.seg{display:inline-flex;background:var(--on);border-radius:10px;padding:3px}.seg button{border:0;background:none;min-height:36px}.seg [aria-pressed=true]{background:var(--card);font-weight:600;box-shadow:0 0 0 1px var(--mid)}select{appearance:none;padding-right:32px;background-image:linear-gradient(45deg,#0000 50%,var(--dim) 50%),linear-gradient(-45deg,#0000 50%,var(--dim) 50%);background-size:6px 6px;background-position:right 18px center,right 12px center;background-repeat:no-repeat}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--clay);outline-offset:2px}
@@ -147,12 +147,12 @@ button,.q,select,input,aside a,:is(#view,#dlg) summary{min-height:44px}
 @media(pointer:coarse),(max-width:500px){#qlist :is(button,summary),#qlist~.end2 button,#qform :is(button,summary,input,select),#qform~.end2 button{min-height:44px;font-size:1rem}}
 </style></head><body>
 <aside id="nav" aria-label="Main"></aside>
-<main><p id="sync" class="d"></p><p id="old" role="status" hidden></p><button id="now" class="round" data-now="1" aria-label="Read again" title="Read again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-5l2 2"/><path d="M19 4v5h-5"/></svg></button><div id="view"></div></main>
+<main><p id="sync" class="d"></p><p id="old" role="status" hidden></p><p id="told" role="status" hidden></p><button id="now" class="round" data-now="1" aria-label="Read again" title="Read again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-5l2 2"/><path d="M19 4v5h-5"/></svg></button><div id="view"></div></main>
 <nav id="tabs" aria-label="Pages"></nav>
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
 const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,shownSch,asking=0,inflight=false,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,sending=false,moving,unsaid,followed,turn=0,shownPull,shownAsk,opener,pressed,want,fresh,away;
+let D,R,shownSch,asking=0,inflight=false,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,sending=false,moving,kept=[],followed,turn=0,shownPull,shownAsk,opener,pressed,want,fresh,away;
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
 try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
@@ -379,8 +379,8 @@ const rows=L.map(s=>{const bad=trouble(s);return `<button class="acc sc" data-sc
 const held=L.filter(trouble),next=L.find(s=>s.nextAt)?.nextAt,line=[L.length,paused.length&&`${paused.length} paused`,!L.length&&!paused.length&&`${gone.length} deleted`,L.length&&(next?'next '+till(next):'next time not known')].filter(Boolean).join(' · ');
 return fold('schedules '+p,`${e(p||'No project known')} <span class="d">${line}</span>${held.length?`<span class="bad">${svg('failed')}<span class="rw">Trouble: </span> ${held.length} · ${e(held.map(s=>s.title||s.name).join(', '))}</span>`:''}`,`<div>${rows}</div>`+(gone.length?fold('deleted '+p,`${gone.length} deleted`,gone.map(x=>off(x,'Deleted','Put back')).join('')):''))};
 const schedules=()=>{if(lacks('host.status'))return newer(['host.status']);const L=[...new Set([...D.projects,...scheduleProjects()])].map(sch).join('');return (D.schedulesUnknown?`<p class="d">The schedules are not known. ${WHY}</p>`:L?'':none('No schedule yet.'))+L};
-// What came of the last press, why the settings are not known, and what the Host says of an edit it refused.
-const said=()=>!D.settings?'':(S.said?`<p class="${/^(Saved|Sending|The press before)/.test(S.said)?'d':'bad'}" role="status">${e(S.said)}</p>`:'')+[D.settings.failed,...D.host.problems.filter(x=>x.startsWith('an edit of the settings'))].filter(Boolean).map(x=>`<p class="bad">${e(x)}</p>`).join('');
+// That a press is sent or was saved, why the settings are not known, and what the Host says of an edit it refused.
+const said=()=>!D.settings?'':(S.said?`<p class="d" role="status">${e(S.said)}</p>`:'')+[D.settings.failed,...D.host.problems.filter(x=>x.startsWith('an edit of the settings'))].filter(Boolean).map(x=>`<p class="bad">${e(x)}</p>`).join('');
 const scheduleProjects=()=>[...plans(),...D.settings?.aside||[]].map(s=>s.project||'');
 const answered=r=>[r.project,...r.status==='succeeded'?[r.outcome,r.points&&`${r.points.found} of ${r.points.asked} points found`,r.evidence&&'evidence '+r.evidence]:[r.status],'asked at '+till(r.at)].filter(Boolean).join(', ');
 // An answer: its title, then its Project and when it was asked, with a sign where it failed or found nothing.
@@ -539,7 +539,7 @@ const draw=()=>{if(composing&&composing===document.activeElement){held=true;retu
 $('nav').innerHTML='<b>System</b>'+($('tabs').innerHTML=tabs(r==='changelog'?'system':r));
 agedAs=late();try{$('view').innerHTML=V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
 document.title=($('view').querySelector('h1')?.textContent||'')+' · System';says();
-bars();dims();
+bars();dims();air();
 refate();const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).querySelector(f)||/^#(look-|unread$)/.test(f)&&$('view').querySelector('h1');if(back){if(back.tagName==='H1')back.tabIndex=-1;back.focus({preventScroll:true});if(caret)back.setSelectionRange?.(...caret)}sync();if(want)bring()};
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
 const refate=()=>{if(!shownAsk||!$('dlg').open)return;const a=shownAsk[1]=D.asked.find(x=>askId(x)===shownAsk[0])||shownAsk[1];$('fates').innerHTML=reviews(a);if(!$('dlg').contains(document.activeElement))$('dh').focus({preventScroll:true})};
@@ -563,7 +563,7 @@ const query=[refresh?'refresh':opened&&'open',R?.tag&&'have='+R.tag].filter(Bool
 // A server that has no view yet answers after a whole read of System, which takes up to a minute.
 try{const got=await within(9e4,async signal=>{const a=await fetch('view.json'+(query&&'?'+query),{cache:'no-store',signal});if(!a.ok)throw Error('the dashboard answered '+a.status);return a.json()});next={...got.tag&&got.tag===R?.tag&&R,error:undefined,reading:undefined,approve:undefined,...got}}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;
 let moved=false;if(!lost)for(const[n,x]of sent)if(x.taken||newest(n,next)>x.known){sent.delete(n);moved=true}
-const same=again&&!moved&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);inflight=reading=false;
+const same=again&&!moved&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);inflight=reading=false;kept=kept.filter(x=>!x.r||!x.at||x.at===D.at);
 // Within 15 seconds of a read the server begins no other: a refresh is then asked for again.
 if(fresh){if(R.reading)fresh.began=true;else if(lost||fresh.began||R.at!==fresh.at||++fresh.asks>6)fresh=undefined}
 if(same)says();else{prune();taken();draw()}
@@ -576,9 +576,19 @@ const SENDS='button:is([data-save],[data-spause],[data-ssure],[data-ssave],[data
 // `moving` is the turn of the dialog whose Questions are read again after a rest or wake.
 waits0=b=>sending||moving===turn&&('qrest' in b.dataset||'qwake' in b.dataset),
 dims=()=>{for(const b of document.querySelectorAll(SENDS))if(waits0(b))b.setAttribute('aria-disabled','true');else b.removeAttribute('aria-disabled')},
-// Where the open dialog says what came of a press, and with no dialog open the page.
+// Where the open dialog says what came of a press; with no dialog open that a press is sent is said on Research.
 place=()=>$('dlg').open?$('swhy')||$('said'):undefined,
 tell=(t,bad)=>{const w=place();if(w){w.textContent=t;w.className=bad?'bad':'d'}else if(!$('dlg').open){S.said=t;draw()}},
+// What became of a press whose own dialog was gone at the answer: on every page, and in an open dialog that has a line for it.
+// `at` is the view that stood when it was first shown to somebody. A label (`r`) goes with the next view after that one, and any
+// other with the next press.
+air=()=>{const w=place(),news=x=>veil({t:`${x.r?'Label of '+title(x.r):x.what}. ${x.said}`,accounts:R.accounts}).t,L=kept.filter(x=>!x.at);
+if(document.visibilityState==='visible'&&(w||!$('dlg').open)&&L.length){if(w){w.textContent=[w.textContent,...L.map(news)].filter(Boolean).join(' ');w.className='bad'}for(const x of L)x.at=D.at}
+const o=$('told'),t=kept.map(news).join(' ');o.hidden=!t;if(o.textContent!==t)o.textContent=t},
+// The reason stands at the field it names, or before the button, in the middle of the dialog: the heading and the button
+// that stay in place cover its edges.
+settled0=(own,x,field)=>{const why=own&&place();if(!why){kept.push(x);return air()}
+tell(x.said,true);if(field){const more=$(field)?.closest?.('details');if(more)more.open=true;$('f'+field)?.append?.(why);$(field)?.focus?.({preventScroll:true})}else $('qact')?.before?.(why);why.scrollIntoView?.({block:'center'})},
 free=()=>{if(sending)tell(STILL);return !sending},
 once=async act=>{sending=true;tell(SENDING);dims();try{return await act()}finally{sending=false;dims();const w=place(),over=t=>t===SENDING||t===STILL;if(w&&over(w.textContent))w.textContent='';if(over(S.said)){S.said='';draw()}}};
 // The answer to a write; `why` where it did not go through, and `unknown` where it may have been done. The fetch keeps its default
@@ -590,12 +600,12 @@ const missed=(a,then='System is read again: look at it before you press again.')
 // The dialog is not drawn again: what was typed since this save was asked for stays.
 const saved=(r,label,at)=>{const a=D.accounts.find(x=>x.ref===r),who=a&&ids(a),f=$('label');$('dh').textContent=title(r);$('who').textContent=who||'';$('who').hidden=!who;
 if(!f)return;$('said').textContent='';if(f.dataset.typed>at)return;f.value=label;if(hide&&holds(label))$('fld').innerHTML=field(r)};
-// Save the label in the field of the dialog. Where that dialog is closed before the answer, it says what went wrong when it is opened again.
-const save=async r=>{if(!free())return;unsaid=undefined;const label=$('label').value,at=edits,here=()=>shownAcc===r&&$('dlg').open,a=await once(()=>written('label',{token:R.write,ref:r,label}));
+// Save the label in the field of the dialog.
+const save=async r=>{if(!free())return;kept=kept.filter(x=>x.r!==r);const label=$('label').value,at=edits,here=()=>shownAcc===r&&$('dlg').open,a=await once(()=>written('label',{token:R.write,ref:r,label}));
 if(!a.why){const kept=Object.entries(R.labels).filter(([k])=>k!==r);R={...R,tag:undefined,labels:Object.fromEntries(a.label?[...kept,[r,a.label]]:kept)};D=veil(R);draw();load();if(here())saved(r,a.label??'',at);return}
-const said=a.unknown?missed(a):`Not saved: ${a.why}.`;if(here()&&$('said'))tell(said,true);else unsaid={r,said};if(a.unknown)load(true)};
+settled0(here(),{r,said:a.unknown?missed(a):`Not saved: ${a.why}.`});if(a.unknown)load(true)};
 // With emails hidden, a label that holds one has no field: what it shows is not what would be saved.
-const field=r=>{const l=own(R.labels,r)??'';return !D.write?'':hide&&holds(l)?'<p class="d">The label holds an email. Turn Hide emails off to change it.</p>':`<p class="row gap"><label for="label">Label</label> <input id="label" data-ref="${e(r)}" autocomplete="off" value="${e(l)}"><button data-save="${e(r)}">Save</button></p><p id="said" class="bad" role="alert">${unsaid?.r===r?e(unsaid.said):''}</p>`};
+const field=r=>{const l=own(R.labels,r)??'';return !D.write?'':hide&&holds(l)?'<p class="d">The label holds an email. Turn Hide emails off to change it.</p>':`<p class="row gap"><label for="label">Label</label> <input id="label" data-ref="${e(r)}" autocomplete="off" value="${e(l)}"><button data-save="${e(r)}">Save</button></p><p id="said" class="bad" role="alert"></p>`};
 // The dialog of one pull request: what the dashboard says of it, asked every few seconds while something goes on.
 const ANSWER={merge:'Can be merged',ask:'Can be merged if you agree','not-yet':'Cannot be merged yet'};
 // The forms of `missing:` that the gate prints, each with what the dialog says of it: short, for a reader who does not know
@@ -710,7 +720,9 @@ if(x&&sent.get(n)===x){const no=said.refused||said.off&&'the dashboard cannot ap
 if(!here(mine)){if(!$('dlg').open||!$('appr')||shownPull.number!==n)return;mine=++turn;shownPull.sent??=P.sent}if(said.state)return take(said.state,mine);
 // This press started nothing.
 if(said.off){shownPull.sent=undefined;return cannot()}
-if(!said.refused){shownPull.unsure=true;return silent(mine,false,'Whether anything was started is not known. Asking the dashboard for the state.')}const s=await get(body.number);if(!here(mine))return;shownPull.sent=undefined;if(s?.off)return cannot();if(s)shownPull.state=s;paintPull(`Nothing was started: ${e(said.refused)}.`);if(!s||going(s))later(mine)};
+if(!said.refused){shownPull.unsure=true;return silent(mine,false,'Whether anything was started is not known. Asking the dashboard for the state.')}
+// The reason is said at once, and a button is there once the state was read.
+const no=`Nothing was started: ${e(said.refused)}.`;shownPull.unsure=true;paintPull(no);const s=await get(n);if(!here(mine))return;shownPull.sent=undefined;shownPull.unsure=false;if(s?.off)return cannot();if(s)shownPull.state=s;paintPull(no);if(!s||going(s))later(mine)};
 const old=()=>!D?.at||clock()-new Date(D.at)>=3e5;
 // The open task: its Project and ID, the rows its dialog shows, what was asked for, and the Works that were read.
 let T;
@@ -771,11 +783,11 @@ const taken=()=>{const w=S.wrote;if(!w||D.error||D.reading||D.schedulesUnknown)r
 // A view given while System is read again may be older than the write, so it says nothing of it.
 // Nothing the Host says shows a changed `at`: a second read after the write, with no refusal, is the sign.
 const shows=w.do==='restore'?there:w.do==='change'?(w.seen??=D.at)!==D.at:!there;if(shows||(no&&no!==w.refusal)){S.said='';S.wrote=undefined}};
-// What did not go through is said of one press, and goes with the next.
-const unsay=()=>{const f=$('swhy');if(f)f.textContent='';if(!/^(Not done|It is not known)/.test(S.said))return false;S.said='';return true};
+// What did not go through goes with the next press, once it was shown.
+const unsay=()=>{const f=$('swhy');if(f)f.textContent='';kept=kept.filter(x=>x.r||!x.at)};
 // A write, from the dialog of turn `mine` or from a row. The Host takes it over within seconds, so System is read again.
-const write=async(body,mine)=>{if(!free())return;const wrote={do:body.do,name:body.name??D.settings?.aside.find(x=>x.id===body.id)?.name,refusal:refusal()};S.wrote=undefined;const a=await once(()=>postSchedule(body)),open=mine!==undefined&&here(mine);
-if(a.why){if(open)tell(missed(a),true);else{S.said=missed(a);draw()}return load(a.unknown)}
+const write=async(body,mine)=>{if(!free())return;const x=D.settings?.aside.find(x=>x.id===body.id),wrote={do:body.do,name:body.name??x?.name,refusal:refusal()};S.said='';S.wrote=undefined;const a=await once(()=>postSchedule(body)),open=mine!==undefined&&here(mine);
+if(a.why){settled0(open,{what:`${x?x.as==='paused'?'Take up again':'Put back':cap(body.do)} ${wrote.name}`,said:missed(a)});return load(a.unknown)}
 S.said='Saved. The Host takes it over within seconds.';S.wrote=wrote;if(open)$('dlg').close();draw();
 // The Host may take it over after the next read has begun: one more follows, some seconds after the end of that one.
 twice=true;return load()};
@@ -788,13 +800,9 @@ const questions=async(verb,file)=>{const mine=turn;let got;try{got=await within(
 if(!here(mine))return;const list=$('qlist'),buttons=()=>[...list.querySelectorAll?.(`[data-q${verb}]`)??[]],at=verb?buttons().findIndex(x=>x.dataset['q'+verb]===file):-1,open=list.querySelector?.('details')?.open;
 list.innerHTML=qlist(veil({q:got,accounts:R.accounts}).q,open);dims();$('qread').textContent=got.failed?'':`Read at ${till(clock())}.`;if(!verb)return;
 const after=buttons(),next=after[Math.max(0,Math.min(at,after.length-1))];(next||$('dh')).focus?.({preventScroll:true})};
-// The reason stands at the field it names, or before the button, in the middle of the dialog: the heading and the button
-// that stay in place cover its edges.
-const unmoved=(said,field)=>{const why=$('swhy');tell(said,true);if(field){const more=$(field)?.closest?.('details');if(more)more.open=true;$('f'+field)?.append?.(why);$(field)?.focus?.({preventScroll:true})}else $('qact')?.before?.(why);why.scrollIntoView?.({block:'center'})};
-const untold=(mine,said,field)=>{if(here(mine))unmoved(said,field);else{S.said=said;draw()}};
 // Until the list is read again, the buttons of the old one do nothing: what came of the press stands meanwhile, and every other press works.
-const qmove=async(verb,file)=>{if(!free()||moving===turn)return;const mine=turn,a=await once(()=>postSchedule({do:verb,name:shownSch.name,file}));
-if(a.why)untold(mine,missed(a,TWICE));if(a.unknown)load(true);if(!here(mine))return;if(!a.why)load();
+const qmove=async(verb,file)=>{if(!free()||moving===turn)return;const mine=turn,name=shownSch.name,a=await once(()=>postSchedule({do:verb,name,file}));
+if(a.why)settled0(here(mine),{what:`${cap(verb)} ${file} of ${name}`,said:missed(a,TWICE)});if(a.unknown)load(true);if(!here(mine))return;if(!a.why)load();
 moving=mine;dims();$('qread').textContent='Reading the Questions… Rest and Wake wait for it.';await questions(verb,file);if(moving===mine){moving=undefined;dims()}};
 // The form of a new Question. What need not be filled in starts with a text that is right as it stands.
 const BRIEF=[['title','The question, in one line'],['goal','What to look at',4],['decides','What the answer decides',2],['evidence','What counts as evidence',3,'Official documentation or published measurements count; a forum post alone does not.'],['context','What the reader has to know',3,'This brief is complete: you have no access to any file of the asker beyond the public pages named here.'],['constraints','Limits, one a line',5,'Cite only pages you opened during this run, each with its address and a word-for-word quotation.\nAt most 15 quotations, those that carry the decision.\nAt most 700 words.\nFor a commit, cite its own page with its full hash, never an address that names a branch.']];
@@ -819,14 +827,14 @@ if(v('qin'))body.schedule=v('qin');else{const k=v('cad');body.added={name:v('qna
 for(const[k]of BRIEF)body[k]=v('q'+k);
 // What is said of this press stands at its button, and not at a field that the last answer named.
 const w=$('swhy');if(w.closest?.('.field'))$('qact').before(w);const typed=JSON.stringify(draft),before=refusal(),a=await once(()=>postSchedule(body));
-if(a.why){const{said,field}=a.unknown?{said:missed(a,TWICE)}:worded(a.why,cad);untold(mine,said,field);return load(a.unknown)}
+if(a.why){const{said,field}=a.unknown?{said:missed(a,TWICE)}:worded(a.why,cad);settled0(here(mine),{what:'Ask a question',said},field);return load(a.unknown)}
 if(JSON.stringify(draft)===typed)draft={};
 const when=`Schedule ${a.name} fires next ${a.at?'at '+till(a.at):till()}${a.before?`. ${n(a.before,'Question')} ${a.before===1?'stands':'stand'} before it in its turn.`:' and asks it then, unless its last Work still runs.'}${a.there?` Its directory already held ${n(a.there,'Question')}, which it asks too.`:''}`;
 S.said='';S.wrote={do:body.added?'restore':'change',name:a.name,refusal:before};
 if(here(mine))show(`<h2>Question added</h2><p class="wrap" role="status">${e(when)}</p>`);else S.said=`Saved. ${when}`;draw();twice=true;return load()};
 const openForm=(p,offered)=>{show(qform(p,offered));shownForm=offered};
 const CLOSE='<p class="end2"><button class="round" data-close="1" aria-label="Close">'+svg('close')+'</button></p>';
-const show=h=>{if(!$('dlg').open){opener=key(pressed)||followed||key(document.activeElement)||'h1';followed=undefined}shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();if(sending)tell(STILL);dims();t.focus()};
+const show=h=>{if(!$('dlg').open){opener=key(pressed)||followed||key(document.activeElement)||'h1';followed=undefined}shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();if(sending)tell(STILL);dims();air();t.focus()};
 // The first filter, or on a phone, where the filters are folded away, their button.
 const first=()=>{const s=$('view').querySelector('.bar select');s?.focus({preventScroll:true});if(s?.offsetParent===null)$('view').querySelector('.bar .fold')?.focus({preventScroll:true})};
 const act={now:()=>{readLog(true);return load(true)},save,part:k=>{S.open['part '+k]=!S.open['part '+k];draw()},filters:()=>{S.filters=!S.filters;draw()},
@@ -850,13 +858,13 @@ fail:v=>{T={fail:v,want:10,asked:0,full:new Map(),busy:false,failed:''};S.open[`
 const outside=a=>{if(a&&/^https?:\/\//i.test(a.getAttribute('href'))&&matchMedia('(display-mode: standalone)').matches){a.target='_blank';a.rel='noopener'}};
 // A link to a part of the page System, from that page or another one, opens it.
 const jump=(v,to)=>{v.preventDefault();want=to.dataset.to;S.open['part '+want]=true;if(view0()==='system')draw();else location.hash='system'};
-addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;const no=!waits0(t)&&unsay();for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;if(no)draw();dims();return}});
+addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;if(!waits0(t))unsay();for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;dims();air();return}});
 addEventListener('keydown',v=>{if(v.key==='Enter'&&v.target.id==='label'&&!v.isComposing)return save(v.target.dataset.ref);if(v.key==='Enter'&&v.target.id==='num'&&!v.isComposing){v.preventDefault?.();return act.bynum()}});
 addEventListener('toggle',v=>{const g=v.target.dataset?.note;if(g)S.open[g]=v.target.open},true);
 settle();let last=location.hash;
 // The page is drawn again while a dialog is open, so the browser may not find what opened it, or it is gone: then the heading has the focus.
 // Closing the dialog of a task goes back where its link was followed, and else takes the task out of the address.
-addEventListener('close',v=>{if(opener&&!$('dlg').open){const s=document.querySelector(opener)||$('view').querySelector('h1');if(s?.tagName==='H1')s.tabIndex=-1;s?.focus?.();opener=undefined}if(v.target.id==='dlg'&&!$('dlg').open&&T?.fail)T=undefined;if(v.target.id!=='dlg'||$('dlg').open||!named0())return;T=undefined;if(history.state?.task)history.back();else{history.replaceState(null,'',`#${view0()}`);last=location.hash}},true);
+addEventListener('close',v=>{air();if(opener&&!$('dlg').open){const s=document.querySelector(opener)||$('view').querySelector('h1');if(s?.tagName==='H1')s.tabIndex=-1;s?.focus?.();opener=undefined}if(v.target.id==='dlg'&&!$('dlg').open&&T?.fail)T=undefined;if(v.target.id!=='dlg'||$('dlg').open||!named0())return;T=undefined;if(history.state?.task)history.back();else{history.replaceState(null,'',`#${view0()}`);last=location.hash}},true);
 addEventListener('hashchange',()=>{settle();const from=last;last=location.hash;
 // Only the task in the address changed: the page under the dialog stays as it is.
 const at=h=>h.slice(1).split('?')[0]||'home';
@@ -872,5 +880,5 @@ const form=v=>{const i=v.target.id;if(shownForm&&/^(q(title|goal|decides|evidenc
 addEventListener('change',v=>{const i=v.target.id;if(i==='qproject'){choose(v.target.value);openForm(v.target.value,shownForm);return $('qproject').focus()}form(v);if(['when','project','status','worker','sort','by'].includes(i)){S[i]=v.target.value;draw()}});
 draw();load(false,false,true);readLog(true);
 setInterval(()=>{if(document.visibilityState==='visible')load()},3e5);
-addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'){away=+clock();return}readLog();const long=clock()-away>15000;away=undefined;if(long||old())load(false,false,true);else if(awaited&&!timer&&!inflight)load(false,true)});
+addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'){away=+clock();return}air();readLog();const long=clock()-away>15000;away=undefined;if(long||old())load(false,false,true);else if(awaited&&!timer&&!inflight)load(false,true)});
 }</script></body></html>

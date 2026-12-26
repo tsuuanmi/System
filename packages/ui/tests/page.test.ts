@@ -2703,6 +2703,24 @@ test('until its answer a press of the dialog of a pull request is said to be sen
   await lost.at.overdue()
   assert.match(text(lost.at.byId('appr').innerHTML), /^The dashboard could not be asked; asking again\./)
   assert.match(await lost.next(), /data-merge/)
+  // It knows that a merge was sent, also where the state tells of none.
+  const forgot = await approving([is({ read: read() }), new Promise(() => {}), is({ read: read() }), is({})])
+  await forgot.open()
+  await forgot.press({ merge: HEAD })
+  forgot.at.dialog().close()
+  await forgot.open()
+  await forgot.at.overdue()
+  assert.match(text(await forgot.next()), /The dashboard no longer knows of this merge\. The outcome is not known\./)
+  // A refusal is said at once, while the state is still read, and there is no button until it is.
+  let state = (_: { body: object }) => {}
+  const slow = await approving([is({ read: read() }), { status: 409, body: { refused: 'it is no' } }, new Promise((resolve) => { state = resolve })])
+  await slow.open()
+  const refused = await slow.press({ merge: HEAD })
+  assert.match(text(refused), /^Nothing was started: it is no\./)
+  assert.doesNotMatch(refused, /Sending…|data-merge|data-reread/)
+  state(is({ read: read() }))
+  await slow.at.settle()
+  assert.match(slow.at.byId('appr').innerHTML, /Nothing was started: it is no\..*data-merge/)
 })
 
 test('after a refusal in plain text the page says that the dashboard cannot approve now, and stops asking', async () => {
@@ -3156,7 +3174,7 @@ test('the dialog pauses at once and deletes after a second press; a row takes up
   answer = { status: 422, body: { refused: 'the name has an entry again' } }
   at.press({ sback: 'i2' })
   await at.settle()
-  assert.match(text(at.byId('view').innerHTML), /Not done: the name has an entry again\./)
+  assert.match(at.byId('told').textContent, /^Put back gone\. Not done: the name has an entry again\.$/)
   at.press({ sch: 'often' })
   at.press({ spause: '1' })
   await at.settle()
@@ -3256,9 +3274,9 @@ test('a "Not done" goes with the next press, in the page and in the dialog', asy
   at('#research')
   at.press({ sback: 'i1' })
   await at.settle()
-  assert.match(text(at.byId('view').innerHTML), /Not done/)
+  assert.match(at.byId('told').textContent, /Not done/)
   at.press({ sch: 'often' })
-  assert.doesNotMatch(text(at.byId('view').innerHTML), /Not done/)
+  assert.deepEqual([at.byId('told').textContent, at.byId('told').hidden], ['', true])
   at.press({ spause: '1' })
   await at.settle()
   assert.match(at.byId('swhy').textContent, /Not done/)
@@ -3742,9 +3760,9 @@ test('without an answer the page does not say that a press on the Questions was 
   at.press({ qsend: '1' })
   at.dialog().close()
   await at.settle()
-  assert.match(at.byId('view').innerHTML, /class="bad" role="status">It is not known whether/)
+  assert.equal(at.byId('told').textContent, `Ask a question. ${unknown('the dashboard did not answer')}`)
   at.press({ now: '1' })
-  assert.doesNotMatch(at.byId('view').innerHTML, /It is not known whether/)
+  assert.equal(at.byId('told').textContent, '')
 })
 
 test('without an answer the page does not say that a press on a Schedule was not done, and reads System again', async () => {
@@ -3761,7 +3779,7 @@ test('without an answer the page does not say that a press on a Schedule was not
     at.dialog().close()
     at.press({ sback: 'i1' })
     await at.settle()
-    assert.ok(at.byId('view').innerHTML.includes(`<p class="bad" role="status">${unknown(why)}</p>`), why)
+    assert.equal(at.byId('told').textContent, `Take up again resting. ${unknown(why)}`)
   }
 })
 
@@ -3780,8 +3798,110 @@ test('without an answer the page does not say that a label was not saved, also w
   at.press({ save: 'codex/1' })
   at.dialog().close()
   await at.settle()
-  assert.ok(at.press({ acc: 'codex/1' }).includes(`role="alert">${unknown('the dashboard answered 200')}</p>`))
-  assert.doesNotMatch(at.press({ acc: 'claude-code/1' }), /It is not known whether/)
+  assert.equal(at.byId('told').textContent, `Label of Codex 1. ${unknown('the dashboard answered 200')}`)
+})
+
+test('what became of a press whose dialog was closed is told in the dialog that is open or on the page, and stays until it was shown', async () => {
+  const answers = [[{ status: 422, body: { refused: 'no' } }, 'Not done: no.'], [undefined, 'It is not known whether this was done: the dashboard did not answer.']] as const
+  const presses = [[{ sch: 'often' }, { spause: '1' }, 'Pause often. '], [{ sch: 'often' }, { qrest: 'a.yml' }, 'Rest a.yml of often. '], [{ ask: '' }, { qsend: '1' }, 'Ask a question. ']] as const
+  for (const [answer, says] of answers) for (const [open, press, lead] of presses) {
+    let end = () => {}
+    const at = await page(scheduled(), { schedule: () => new Promise((resolve, reject) => { end = () => (answer ? resolve(answer) : reject(new TypeError('lost'))) }), questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) })
+    const told = () => at.byId('told').textContent.startsWith(lead + says)
+    const start = async () => {
+      at('#research')
+      at.press(open)
+      await at.settle()
+      at.press(press)
+      at.dialog().close()
+      at.byId('swhy').textContent = ''
+    }
+    // Opened again before the answer: told in the dialog, with what was pressed.
+    await start()
+    at.press(open)
+    await at.settle()
+    end()
+    await at.settle()
+    assert.ok(at.byId('swhy').textContent.startsWith(lead + says), lead + at.byId('swhy').textContent)
+    assert.equal(at.byId('swhy').className, 'bad')
+    // Escape is no press: the page still has it, and the next press takes it.
+    at.dialog().close()
+    assert.ok(told(), lead)
+    at.press({ now: '1' })
+    assert.equal(at.byId('told').textContent, '')
+    // Behind a dialog without a line for it, the button "Close" and any other press there leave it: it was not shown yet.
+    await start()
+    at.press({ review: '41' })
+    end()
+    await at.settle()
+    at.press({ reread: '1' })
+    at.press({ close: '1' })
+    assert.deepEqual([at.dialog().open, told()], [false, true], lead)
+    // Every page has it, and the next press takes it.
+    at('')
+    assert.ok(told() && !at.byId('told').hidden, lead)
+    at.press({ now: '1' })
+    assert.equal(at.byId('told').textContent, '')
+    // Escape shows it on the page, so the next press takes it as well.
+    await start()
+    at.press({ review: '41' })
+    end()
+    await at.settle()
+    at.dialog().close()
+    assert.ok(told(), lead)
+    at.press({ now: '1' })
+    assert.equal(at.byId('told').textContent, '')
+    // In a window that nobody sees it was not shown.
+    await start()
+    at.seen(false)
+    end()
+    await at.settle()
+    at.seen(true)
+    assert.ok(told(), lead)
+    at.press({ close: '1' })
+    assert.equal(at.byId('told').textContent, '')
+  }
+  assert.match(SOURCE, /<p id="told" role="status" hidden><\/p>/)
+})
+
+test('what became of the save of a label is not lost by a save on another Account, and goes once it was shown and System was read after it', async () => {
+  const answers: (() => void)[] = []
+  const shown: any = { ...made(), write: 'made-up' }
+  const at = await page(shown, { label: () => new Promise((resolve, reject) => { answers.push(() => reject(new TypeError('lost'))) }) })
+  const says = /^Label of Codex 1\. It is not known whether this was done/
+  at.press({ acc: 'codex/1' })
+  at.press({ save: 'codex/1' })
+  at.dialog().close()
+  // Another dialog hides it: a read meanwhile does not take it.
+  at.press({ review: '41' })
+  answers.shift()!()
+  await at.settle()
+  shown.at = '2026-01-15T09:01:00.000Z'
+  await at.later()
+  at.dialog().close()
+  assert.match(at.byId('told').textContent, says)
+  at.press({ acc: 'claude-code/1' })
+  at.press({ save: 'claude-code/1' })
+  assert.match(at.byId('told').textContent, says)
+  answers.shift()!()
+  await at.settle()
+  assert.match(at.byId('told').textContent, says)
+  shown.at = '2026-01-15T09:02:00.000Z'
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(at.byId('told').textContent, '')
+  at.dialog().close()
+  at.byId('said').textContent = ''
+  at.press({ acc: 'codex/1' })
+  assert.equal(at.byId('said').textContent, '')
+  // Nor does a read take it that ends while nobody sees the window.
+  at.press({ save: 'codex/1' })
+  at.dialog().close()
+  at.seen(false)
+  shown.at = '2026-01-15T09:03:00.000Z'
+  answers.shift()!()
+  await at.settle()
+  assert.match(at.byId('told').textContent, says)
 })
 
 test('until its answer a press is said to be sent and a second one is held off, and after the time limit its outcome is not known and presses work again', async () => {
@@ -3815,8 +3935,7 @@ test('until its answer a press is said to be sent and a second one is held off, 
     at.press(open)
     await at.overdue()
     assert.deepEqual([dim.at(-1), at.viewed().at(-1)], [undefined, 'view.json?refresh'], name)
-    // The dialog of the same Account is told it, another one says nothing any more.
-    assert.match(says()[0]!, name === 'label' ? /^It is not known/ : /^$/, name)
+    assert.match(says()[0]!, /It is not known whether this was done/, name)
     // In the dialog that stays open the outcome is told in it.
     at.press(press)
     await at.overdue()
@@ -3836,7 +3955,8 @@ test('until its answer a press is said to be sent and a second one is held off, 
   assert.match(at.byId('view').innerHTML, /<p class="d" role="status">The press before is still being sent\./)
   assert.equal(sent.length, 1)
   await at.overdue()
-  assert.match(at.byId('view').innerHTML, /<p class="bad" role="status">It is not known whether this was done/)
+  assert.doesNotMatch(at.byId('view').innerHTML, /Sending|still being sent/)
+  assert.match(at.byId('told').textContent, /^Take up again resting\. It is not known whether this was done/)
   assert.match(SOURCE, /\[aria-disabled=true\]\{opacity:/)
   // What the page said of a press held off goes with the answer, also where that is told elsewhere.
   let refuse = () => {}
@@ -3894,6 +4014,28 @@ test('while the list is read again after a rest, what came of it stays, another 
     at.press({ qrest: 'a.yml' })
     await at.settle()
     assert.equal(sent.length, 4)
+    // A read of a dialog that was closed does not end the wait of a newer one.
+    const reads: ((list: object) => void)[] = []
+    const wait = async () => {
+      list = Promise.resolve({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] })
+      at.press({ sch: 'often' })
+      await at.settle()
+      list = new Promise((resolve) => reads.push(resolve))
+      at.press({ qrest: 'a.yml' })
+      await at.settle()
+      assert.equal(dim.get('qrest'), true)
+    }
+    await wait()
+    at.dialog().close()
+    await wait()
+    reads[0]!({ questions: [], resting: [] })
+    await at.settle()
+    at.press({ qrest: 'a.yml' })
+    await at.settle()
+    assert.deepEqual([dim.get('qrest'), sent.length], [true, 6])
+    reads[1]!({ questions: [], resting: [] })
+    await at.settle()
+    assert.equal(dim.get('qrest'), false)
   }
 })
 
@@ -4189,7 +4331,7 @@ test('a done task settles a failed Work only where it is known to have failed be
   assert.equal(sinceThen(at), '6')
 })
 
-test('a refusal that names the chosen Schedule stands at "When", and one that comes over another dialog is said on Research', async () => {
+test('a refusal that names the chosen Schedule stands at "When", and one that comes over another dialog is said there and on the page', async () => {
   let why = 'Schedule often: name must be 1 to 40'
   let held: Promise<void> | undefined
   const gone = new Set<string>()
@@ -4212,7 +4354,7 @@ test('a refusal that names the chosen Schedule stands at "When", and one that co
   gone.add('cad')
   release()
   await at.settle()
-  assert.match(text(at('#research')), /Not done: At: wrong\./)
+  assert.match(at.byId('told').textContent, /^Ask a question\. Not done: At: wrong\.$/)
 })
 
 test('a new Schedule whose directory already holds Questions says how many it asks too', async () => {
