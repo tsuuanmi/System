@@ -5,16 +5,16 @@ How a test is written and seen red, and when it earns its place, is
 what is **surplus**: a file, an export or a branch earns its place by having a caller.
 What a claim of done needs is in [`verify`](../verify/SKILL.md).
 
-## 1. List the behaviours
+## 1. Take the table
 
-Take the list of the skill's step 2. Each line is one thing the change makes observable at a
+Take the table of the skill's step 2. Each row with a test is one thing the change makes observable at a
 package's seam: a function's result, a row's service, an exit status, a stored record. Use the
-[glossary](../../../GLOSSARY.md)'s words. A private helper gets no line: the seam
+[glossary](../../../GLOSSARY.md)'s words. A private helper gets no row: the seam
 covers it.
 
-Done when every line names something a caller or the operator could watch break.
+Done when every such row names something a caller or the operator could watch break.
 
-## 2. Give each behaviour one test
+## 2. Give each row one test
 
 Search the package's tests for one that already drives the same seam.
 
@@ -23,18 +23,19 @@ Search the package's tests for one that already drives the same seam.
 - **None exists: add one test**, in the file that already covers that seam. A new
   test file is for a new seam.
 
-Done when each line maps to exactly one test.
+Done when each row names exactly one test, or the reason why it has none. One test can hold several rows.
 
 ## 3. Right, then enough
 
 - **Right:** seen red as the skill says. For code that came first, break the
   behaviour (a mutation) and see the test go red.
-- **Enough:** break each behaviour on the list once. A mutation no test catches
-  is a missing assertion: add it to that behaviour's test.
+- **Enough:** break the code of each row once (a wrong constant or branch, an empty return, a missing
+  side effect, no check for empty, malformed or unauthorized input, an off-by-one). A mutation no test
+  catches is a missing assertion: add it to that row's test.
 - **Then stop.** Two tests that go red for the same mutations are one test: keep
   the one at the wider seam and delete the other.
 
-Done when every behaviour has a mutation that turns its test red, and no test
+Done when the last column is filled for every row with a test, and no test
 is left that only repeats another.
 
 ## 4. Delete the surplus

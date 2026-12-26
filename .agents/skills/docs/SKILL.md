@@ -32,9 +32,13 @@ one and link to it from the other.
 ## 2. Write
 
 Describe System as it is now: no history of the change, no plan stated as a
-feature. Use the glossary's words. Say what was run and what was only read. Prefer
-changing a sentence to adding one, and delete what the change made untrue. Never
-edit a generated block by hand: `python3 scripts/docs.py sync` writes it.
+feature. Use the glossary's words. Prefer changing a sentence to adding one, and delete
+what the change made untrue. Never edit a generated block by hand:
+`python3 scripts/docs.py sync` writes it. The report holds, in a Work in the evidence of the criteria:
+
+- for each new or changed sentence about what the program does, the file and line of the code, or the test, that shows it; a sentence that says what always, never, only, every, all, no or nothing does, or names an exception, also has the case that was tried to make it false, and is made narrower where one is found or none can be tried;
+- for each command a reader pastes, that you ran it, or that it was not run;
+- for each name, value or rule that changed, the search for it in documents, skills, scripts, tests and fixtures, and what it found.
 
 A new skill is a directory `.agents/skills/<name>/` with a `SKILL.md`, a link of
 the same name in `.claude/skills/` and a row in

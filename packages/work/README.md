@@ -680,7 +680,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 12
+version: 13
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -696,7 +696,7 @@ steps:
     instructions: |
       Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
-      In the `evidence` of each criterion, name the test that holds it and say why that test was red ...
+      In the `evidence` of each criterion, give its rows of the finished table of cases, one line a row ...
     skills: [test, verify]
   - id: check
     kind: check
