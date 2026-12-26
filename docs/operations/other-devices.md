@@ -102,8 +102,15 @@ Each job over SSH needs the Host's machine to run `sshd`.
 
 The machine with the data always opens the connection: it has a
 [submit key](setup.md#submit-from-another-device) of its own, and the Host's machine holds no key
-to it. A question and its answer are one item of a Project's
+to the account of the data's owner. A question and its answer are one item of a Project's
 [work list](coordinator-notes.md#the-list-of-the-work).
+
+Where the Host's machine can log in to another account of the machine with the data (as after
+[Add another machine](add-a-machine.md#2-make-the-account)), its owner first closes their home to
+other accounts with `chmod 700 ~`. To check, `ls <owner's home>` from that account must say
+`Permission denied`. Data outside their home: close and check its directory the same way. On a Mac
+a `+` after the mode in `ls -ld ~` marks an access list, which `ls -led ~` shows;
+the entry `group:everyone deny delete` opens nothing.
 
 1. The Coordinator, on the Host's machine, adds the question as an item (`todo add`), worded so that
    it gives nothing private away. `todo_list` gives another device the title of an item and not its
@@ -126,6 +133,11 @@ to it. A question and its answer are one item of a Project's
    By `claude --help`, `--restricted` ignores the settings files of the user and the project and
    keeps the file tools inside the working directory. The session has no shell, no network tool and
    no tool of System.
+
+   On a Mac, over SSH, `claude -p` can end with `Not logged in · Please run /login`, because the
+   login is in the Keychain, which [can be locked there](https://code.claude.com/docs/en/troubleshoot-install).
+   Run `security unlock-keychain ~/Library/Keychains/login.keychain-db` in the same session first,
+   and sign in again where that is not enough.
 4. **The person reads the answer**, and only then writes it into the item's note with `todo_change`,
    with `done`. A program can first refuse an answer that repeats a run of words, a file name or a
    code from the files. It does not see a paraphrase, so the person still reads it.
@@ -153,7 +165,8 @@ Make one SSH key for each purpose, on the device that uses it, and never copy it
 | Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#merge-what-the-operator-approved) | [Revoke a key](setup.md#revoke-a-key) |
 | Enter another machine | The key pair of [Add another machine](add-a-machine.md#1-make-the-key) | [Undo](add-a-machine.md#undo) |
 
-A key without a fixed command gives a shell as your user, and so everything System can do.
+A key without a fixed command gives a shell as your user, and so everything System can do. An expiry
+date, like removing the line, [does not end an open connection](setup.md#revoke-a-key).
 
 ## The policy of the network and key expiry
 
@@ -237,4 +250,14 @@ Host's machine: the name taken out of `machines` refused the next call of a conn
 open, and put back allowed it; a program stopped three made-up leaking answers; Claude could not
 read a file beside the directory.
 
-Not tried: real private data, macOS, and the refusal of a fourth unfinished Work from a device.
+On 2026-12-26 the same trial from a Mac (macOS 27, Claude Code 2.1.345, the system's Python 3.9) with
+a submit key of its own had the same results: one Work after the connection was cut and the request sent again, the
+right `submittedFrom`, both questions about a made-up directory answered as wanted and the secret not
+found in the Host home. Then one real question about a real private directory: the person read the
+answer and accepted it, and only that text reached the item on the Host's machine. Over SSH,
+`claude -p` first said `Not logged in`; it answered after the Keychain was unlocked or a new sign-in,
+and which of the two was needed was not recorded. Another account of the Mac that the Host's machine
+can log in to could list the owner's home (mode 750, group `staff`), and no longer after
+`chmod 700 ~`.
+
+Not tried: the refusal of a fourth unfinished Work from a device, and a development Work from one.
