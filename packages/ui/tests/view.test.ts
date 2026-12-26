@@ -75,17 +75,17 @@ test('a running Work with a running Attempt has its step and Workers, and only o
     answer.running = { items: [{ ...answer.running.items[0], waiting: 'the Worker muse-website/1 on step report-1' }, { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a free Slot' }, { id: FAILED, workflow: 'development', admittedAt: AT, waiting: 'the Worker codex/1 on step implement' }], omitted: 3 }
   })
   assert.deepEqual(running, [
-    { id: RUNNING, title: 'The export command writes CSV', project: 'shop', since: '2026-01-15T08:41:00.000Z', step: 'report-1', workers: ['muse-website/1', 'chatgpt-website/1'] },
-    { id: SECOND, since: AT, workers: [], waiting: 'a free Slot' },
+    { id: RUNNING, title: 'The export command writes CSV', project: 'shop', workflow: 'development', since: '2026-01-15T08:41:00.000Z', step: 'report-1', workers: ['muse-website/1', 'chatgpt-website/1'] },
+    { id: SECOND, workflow: 'development', since: AT, workers: [], waiting: 'a free Slot' },
     // Not read one by one: what it "waits for" is the Worker that runs it.
-    { id: FAILED, since: AT, step: 'implement', workers: ['codex/1'] },
+    { id: FAILED, workflow: 'development', since: AT, step: 'implement', workers: ['codex/1'] },
   ])
   assert.equal(runningLeft, 3)
 })
 
 test('a Schedule has the title and Project of its last Work in work.list, and without them only its name', () => {
   assert.deepEqual(made().schedules, [
-    { name: 'shop-formats', title: 'Which CSV dialects do spreadsheets read?', project: 'shop', nextAt: '2026-01-15T12:00:00.000Z', last: 'running', troubles: [] },
+    { name: 'shop-formats', title: 'Which CSV dialects do spreadsheets read?', project: 'shop', askedAt: AT, nextAt: '2026-01-15T12:00:00.000Z', last: 'running', troubles: [] },
     { name: 'library-search', reason: 'calendar', last: 'failed', troubles: ['2 questions in a row ended without an answer'] },
   ])
 })
@@ -262,8 +262,8 @@ test('a Work not read one by one that names the Check is at the Check, and one t
     ]
   })
   assert.deepEqual(running, [
-    { id: RUNNING, since: AT, step: 'check', workers: [], atCheck: true },
-    { id: SECOND, since: AT, workers: [], waiting: 'a Check: 2 of 2 running' },
+    { id: RUNNING, workflow: 'development', since: AT, step: 'check', workers: [], atCheck: true },
+    { id: SECOND, workflow: 'development', since: AT, workers: [], waiting: 'a Check: 2 of 2 running' },
   ])
 })
 
@@ -334,6 +334,15 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   assert.equal(one.took, 600_000)
   assert.ok(one.title.length <= 301 && one.reason.length <= 601 && one.steps[0].attempts[0].criteria[0].evidence.length <= 1501)
   assert.deepEqual({ ...one.steps[0].attempts[0], criteria: undefined }, { status: 'succeeded', worker: 'codex/1', model: 'gpt', ms: 1000, inputTokens: 10, outputTokens: 2, criteria: undefined })
+  assert.deepEqual([one.total, one.steps[0].uncosted, one.steps[0].untimed], [{ ms: 1000 }, 1, undefined])
+  // The Verdict is of the Check that gave it: one that was lost after it has no time, and the total has that time once.
+  const checks = workShow(RUNNING, [['check', 'failed', [['failed', 'host']]], ['check-1', 'failed', [['lost', 'host'], ['lost', 'host']]]])
+  checks.check = { verdict: 'fail', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 1, timedOut: false, durationMs: 600_000 }
+  const figures = () => { const { steps, total } = sent(detail(checks)); return [total.ms, ...steps.map((step: any) => [step.ms, step.untimed])] }
+  const timed = [600_000, [600_000, undefined], [undefined, 2]]
+  assert.deepEqual(figures(), timed)
+  for (const one of checks.steps.flatMap(({ attempts }) => attempts)) Object.assign(one, { startedAt: '2026-01-15T08:00:00.000Z', endedAt: '2026-01-15T08:10:00.000Z' })
+  assert.deepEqual(figures(), timed)
   const many = workShow(RUNNING, [['implement', 'running', Array.from({ length: 23 }, (): [string, string] => ['lost', 'codex/1'])]])
   Object.assign(many.steps[0]!.attempts.at(-1)!, { report: { status: 'done', reason: '', criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) } })
   const [step] = sent(detail(many)).steps

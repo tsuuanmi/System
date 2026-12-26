@@ -76,7 +76,7 @@ const { port, socket, allow, names, approve, changelog, command, schedules } = o
 const editing = schedules ? createSchedules(hostHome()) : undefined
 // The row is told of each command, so that it can end one that this process did not live to end.
 const watch: Watch = (group, running) => void (process.connected && process.send!({ group, running }, () => {}))
-const approving = approve && approvals(approve, { watch })
+const approving = approve && approvals(approve, { watch, file: join(hostHome(), 'ui', 'approvals.json') })
 const telling = changelog === undefined ? undefined : changelogs({ repository: changelog, command: [process.execPath, CHANGELOG, changelog], ...(process.send ? { env: rowEnv() } : {}) }, { watch })
 /** Each command leads a group of its own, so neither a signal to this process nor its end reaches it. */
 const stopAll = () => Promise.all([approving?.stop(), telling?.stop()])
@@ -102,10 +102,15 @@ const fail = async (error: Error) => {
   await stopAll()
   process.exit(1)
 }
+/** Only a page that listens goes on with the approvals that it kept. */
+const listens = (address: string) => {
+  process.stdout.write(`ui: ${address}\n`)
+  approving?.start()
+}
 if (socket === undefined) {
   server.on('error', fail)
-  server.listen(port, '127.0.0.1', () => process.stdout.write(`ui: http://127.0.0.1:${(server.address() as AddressInfo).port}/\n`))
+  server.listen(port, '127.0.0.1', () => listens(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`))
 } else {
-  await listenOn(server, socket).then(() => process.stdout.write(`ui: unix:${socket}\n`), fail)
+  await listenOn(server, socket).then(() => listens(`unix:${socket}`), fail)
   server.on('error', fail)
 }

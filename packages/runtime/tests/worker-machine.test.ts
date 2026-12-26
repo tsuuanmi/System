@@ -481,6 +481,18 @@ test('a request that cannot be carried out is refused with its reason before any
   assert.match(other.ask(other.question(second, [request.base.commit], question.attempt)).refused, new RegExp(`the commit ${second.base.commit} was not sent`))
   assert.match(other.ask(other.question({ ...request, kept: second.base.commit }, [request.base.commit], question.attempt)).refused, new RegExp(`the commit ${second.base.commit} was not sent`))
 
+  // The directory of an earlier Attempt with this ID, of which nothing is kept here, stays also when the Host then ends and removes the new one.
+  const again = other.question(request, [request.base.commit])
+  const earlier = join(other.config.root, again.attempt)
+  const repository = join(other.kept, 'repositories', 'repo.git')
+  git(repository, 'worktree', 'add', '--quiet', '--detach', '--lock', join(earlier, 'work'), request.base.commit)
+  writeFileSync(join(earlier, 'work', 'half.txt'), 'unsaved\n')
+  const answer = other.ask(again)
+  await until(() => other.state(again.attempt) !== 'running', 'the end of a runner, if one began')
+  for (const [by, state] of [['stop', 'stopped'], ['remove', 'removed']] as const) assert.deepEqual(other.ask({ request: by, attempt: again.attempt }), { state })
+  assert.deepEqual([existsSync(join(earlier, 'work', 'half.txt')), git(repository, 'worktree', 'list').includes(earlier)], [true, true], `the start said ${JSON.stringify(answer)}`)
+  assert.equal(answer.refused, `${earlier} is there already: an earlier Attempt with this ID left it`)
+
   /** Refused by `hello` as unable, and by `start`. */
   const cannot = (config: object, reason: RegExp, env?: Record<string, string>) => {
     assert.match(other.hello({ config }, env).unable, reason)

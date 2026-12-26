@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
+import { localCalendar, type Calendar } from '@system/schedule/calendar'
 import { questionEntries } from '@system/api/questions'
 import { call, socketPath } from '@system/api/socket'
 import { parse } from 'yaml'
@@ -97,14 +98,14 @@ const listing = () => ({ ask: async (op: string) => answers[op]!() as never, clo
 /** A brief that the Host admits. */
 const admitted = (title: string) => `title: ${title}\ngoal: g\ndecides: d\nevidence: e\n`
 
-async function site(t: TestContext, settings = SETTINGS) {
+async function site(t: TestContext, settings = SETTINGS, elapses?: Calendar) {
   const at = home(settings)
-  const hooks: { step?: (name: string) => void } = {}
+  const hooks: { step?: (name: string) => void; now?: string } = {}
   const calendar = async (expression: string) => {
     if (expression.includes('wrong')) throw new Error('Failed to parse calendar specification')
     return 'Next elapse: Mon 2026-01-19 00:00:00 UTC\n'
   }
-  const schedules = createSchedules(at, { calendar, now: () => Date.parse('2026-01-15T08:00:00Z'), step: (name) => hooks.step?.(name) })
+  const schedules = createSchedules(at, { calendar: elapses ?? calendar, now: () => Date.parse(hooks.now ?? '2026-01-15T08:00:00Z'), step: (name) => hooks.step?.(name) })
   const dir = (schedule = 'weekly', project = 'shop') => join(at, 'projects', project, 'schedules', schedule)
   /** A Question file, or any other, in the directory of a Schedule. */
   const put = (name: string, text = admitted(name), schedule = 'weekly', project = 'shop') => {
@@ -444,6 +445,96 @@ test('the list gives the Questions in the order they are asked, what is none wit
   const host: string[] = []
   for await (const one of questionEntries(dir(), parse)) if (one.refusal === undefined) host.push(one.file)
   assert.deepEqual(got.questions.filter((one: any) => one.title).map((one: any) => one.file), host.filter((file) => file !== 'e.yml' && file !== 'j.yml'))
+})
+
+test('the view gives each Schedule in use its Questions from the one after the last asked, round to that one, with when each comes and how long a round takes', linux, async (t) => {
+  let calls = 0
+  /** Every even hour, in UTC. */
+  const even: Calendar = async (_, list) => {
+    calls++
+    const first = (Math.floor(Date.parse(list!.after) / 7_200_000) + 1) * 7_200_000
+    return Array.from({ length: list!.count }, (_, n) => `Next elapse: Thu ${new Date(first + n * 7_200_000).toISOString().slice(0, 19).replace('T', ' ')} UTC\n`).join('')
+  }
+  // Two Schedules of one cadence, with different numbers of Questions.
+  const { home, port, put, dir, hooks } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
+  const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
+  assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [], more: [] })
+  const hour = (n: number) => `2026-01-15T${n}:00:00.000Z`
+  for (const name of ['a.yml', 'b.yml', 'd.yml', 'retired/x.yml', 'retired/y.yml']) put(name)
+  put('c.yml', '[')
+  put('only.yml', admitted('only'), 'sorting')
+  mkdirSync(join(home, 'schedules'))
+  const state = (name: string, more: object) => writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 3, ...more }))
+  // Without a state it was never fired: from the first, at times that are not known.
+  const [weekly, sorting] = await turns()
+  assert.deepEqual({ ...weekly, refused: weekly.refused.map(({ file }: { file: string }) => file) }, { name: 'weekly', questions: [{ title: 'a.yml' }, { title: 'b.yml' }, { title: 'd.yml' }], refused: ['c.yml'], resting: 2, every: 6 * 3_600_000 })
+  assert.deepEqual(sorting, { name: 'sorting', questions: [{ title: 'only' }], refused: [], resting: 0, every: 2 * 3_600_000 })
+  const asked = calls
+  state('weekly', { lastQuestion: 'b.yml', at: 'weekly', nextAt: hour(10) })
+  state('sorting', { lastQuestion: 'only.yml', at: 'weekly', nextAt: hour(10) })
+  const [after, one] = await turns()
+  assert.deepEqual([after.nextAt, after.questions], [hour(10), [{ title: 'd.yml', at: hour(10) }, { title: 'a.yml', at: hour(12) }, { title: 'b.yml', at: hour(14) }]])
+  assert.deepEqual(one.questions, [{ title: 'only', at: hour(10) }], 'one Question comes again and again')
+  assert.equal(calls, asked, 'the calendar is not asked again before its first time has passed')
+  hooks.now = hour(10)
+  assert.deepEqual((await turns()).map((x: { every: number }) => x.every / 3_600_000), [6, 2])
+  assert.equal(calls, asked + 1, 'and once more for the cadence when it has')
+  delete hooks.now
+  // A stored time the calendar does not give tells that one alone; one that passed, or is of another cadence, tells none.
+  for (const [more, at] of [[{ nextAt: hour(11) }, [hour(11), undefined, undefined]], [{ nextAt: '2026-01-15T07:00:00.000Z' }, [undefined, undefined, undefined]], [{ nextAt: hour(10), at: 'daily' }, [undefined, undefined, undefined]]] as const) {
+    state('weekly', { lastQuestion: 'd.yml', at: 'weekly', ...more })
+    assert.deepEqual((await turns())[0].questions.map((x: { title: string; at?: string }) => [x.title, x.at]), ['a.yml', 'b.yml', 'd.yml'].map((title, n) => [title, at[n]]))
+  }
+  // One the page does not read and the Host asks has its turn too.
+  put('e-big.yml', `title: big\ngoal: ${'x'.repeat(1024 * 1024)}\n`)
+  assert.deepEqual((await turns())[0].questions[0], { file: 'e-big.yml', why: 'is over 1 MiB' })
+  // The Host asks one that it refuses again and again, so neither it nor any after it comes, and no round ends.
+  state('weekly', { lastQuestion: 'e-big.yml', at: 'weekly', nextAt: hour(10) })
+  put('b.yml', 'title: b\n')
+  const { questions, every } = (await turns())[0]
+  assert.deepEqual([questions, every], [[{ title: 'a.yml', at: hour(10) }, { title: 'b', why: 'the Host refuses it, and asks none after it: goal: missing; decides: missing; evidence: missing' }, { title: 'd.yml' }, { file: 'e-big.yml', why: 'is over 1 MiB' }], undefined])
+  // Of more files than are read only the first has a time, and the rest are counted.
+  put('b.yml')
+  for (let n = 0; n < 200; n++) put(`f${String(n).padStart(3, '0')}.yml`)
+  const many = (await turns())[0]
+  assert.deepEqual([many.questions.length + many.refused.length, many.more, many.every], [200, 5, undefined])
+  assert.deepEqual([many.questions[0], many.questions.filter((x: { at?: string }) => x.at).length], [{ title: 'f000.yml', at: hour(10) }, 1])
+  rmSync(dir(), { recursive: true })
+  symlinkSync(home, dir())
+  assert.deepEqual((await turns())[0], { name: 'weekly', failed: 'the directory weekly is a link to another place, or no directory' })
+})
+
+test('how often a Question comes back is the average of the cadence over whole weeks, whatever the hour of the reading, and is left out where the calendar does not tell it', linux, async (t) => {
+  let broken = false
+  const calendar: Calendar = async (at, list) => {
+    if (broken) throw new Error('no calendar')
+    return localCalendar(Date.now)(at, list)
+  }
+  const { home, port, put, hooks } = await site(t, SETTINGS, calendar)
+  /** The hours after which each Question comes back, of one Schedule with 2 Questions and one with 20. */
+  const hours = async (two: string, twenty = two) => {
+    writeFileSync(join(home, 'cordis.patch.yml'), SETTINGS.replace('at: weekly ', `at: '${two}' `).replace('workflow: sort, at: daily', `workflow: research, at: '${twenty}'`))
+    return (await ask(port, '/view.json', READER)).body.settings.turns.map(({ every }: { every?: number }) => every && Math.round(every / 3_600_000))
+  }
+  for (let n = 0; n < 20; n++) put(`q${n + 10}.yml`, undefined, n < 2 ? 'weekly' : 'sorting')
+  for (let n = 0; n < 2; n++) put(`r${n}.yml`, undefined, 'sorting')
+  // 5 times a week, and 14 times a day. A Thursday in the daytime, one in the night, and a Monday between two of the five.
+  for (const now of ['2026-01-15T10:30:00Z', '2026-01-15T23:30:00Z', '2026-01-19T09:30:00Z']) {
+    hooks.now = now
+    assert.deepEqual(await hours('Mon *-*-* 08..12:20:00', '*-*-* 09..22:00:00'), [67, 34], now)
+  }
+  // Less than weekly: over a year.
+  assert.deepEqual(await hours('*-*-01 08:00:00'), [1460, 14600])
+  // Too often for a whole week of times, and all its times on one day of the month.
+  assert.deepEqual(await hours('*-*-* *:*:00', '*-*-01 *:*:00'), [undefined, undefined])
+  // A calendar that failed is asked again after a minute, and not before.
+  broken = true
+  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
+  broken = false
+  hooks.now = '2026-01-19T09:30:59Z'
+  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
+  hooks.now = '2026-01-19T09:31:00Z'
+  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [4, 40])
 })
 
 test('a directory with very many files does not hold up the list', linux, async (t) => {

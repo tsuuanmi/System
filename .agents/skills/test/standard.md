@@ -39,7 +39,3 @@ Run real code through its public seam: real files in a temporary directory, a re
 - Run the script with controlled inputs in a temporary directory and assert its exit code, its output files and its side effects.
 - Test the dry run and the real run, the second run (idempotence: running it twice changes nothing more), and an interrupted run resumed.
 - A step whose side effect is unknown after a failure (a payment, a push, a message sent) is tested to stop and report, never to retry blindly.
-
-## Mutation check
-
-Before finishing, mutate the code in your head: a wrong argument or constant, the wrong branch, a missing side effect or state change, an empty return, no check for empty, unauthorized or malformed input, an off-by-one at a threshold. Each realistic mutation turns at least one test red; one that none catches is unprotected behaviour.

@@ -231,6 +231,9 @@ const start = ({ request: _, id: __, attempt, token, bundle, ...given }: Start) 
   if (kept.isStopped(attempt)) throw new Error(`Attempt ${attempt} was stopped`)
   const asked = { ...given, config: settled(given.config) }
   if (!there(kept.directory(attempt))) {
+    // Refused before anything is kept of this one: `stop` and `remove` settle what is kept, and would take the directory for its own.
+    const place = placeOf(attempt, asked)
+    if (there(place)) throw new Error(`${place} is there already: an earlier Attempt with this ID left it`)
     const { unable } = await able(asked.config)
     if (unable !== undefined) throw new Error(`no Attempt can run here: ${unable}`)
     await receiveCommits(asked, bundle)
@@ -243,6 +246,9 @@ const start = ({ request: _, id: __, attempt, token, bundle, ...given }: Start) 
 
 /** The commit an Attempt starts from, in the repository kept here. */
 const baseOf = ({ repository, worker: { base } }: Asked) => ({ base: base && { repository: repositoryPath(repository), ...base } })
+
+/** The directory of an Attempt with its worktree, as `runAttempt` names it. */
+const placeOf = (attempt: string, { config }: Asked) => join(resolved(config.root!), attempt)
 
 /** The runner of one Attempt. */
 async function run(attempt: string): Promise<void> {
@@ -369,7 +375,7 @@ const remove = (attempt: string) => kept.stopping(attempt, 'ended and removed', 
   const asked = kept.askedIn(dir)
   if (asked) {
     await settle(attempt, asked)
-    const place = join(resolved(asked.config.root!), attempt)
+    const place = placeOf(attempt, asked)
     if (there(place)) throw new Error(`files cannot be deleted there and stay in ${place}`)
     const repository = repositoryPath(asked.repository)
     if (asked.worker.base && existsSync(repository)) {

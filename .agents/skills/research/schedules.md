@@ -62,8 +62,8 @@ Try each new Question once by hand before admitting it to a Schedule
 decision, cite the named sources and expose what would change the project? The trial is one ordinary `research` Work
 and needs no approval; its answer goes with the proposal, and only on the operator's yes is the Schedule declared or
 the Question added. A sort may propose the next Questions. One skips the trial only when a program checked its fields,
-that it repeats no Question, that it names nothing private and that it comes from a `waiting` finding or a failed
-Work.
+that it repeats no Question, that it names nothing private and that it comes from a `waiting` finding, a failed
+Work or, in a [loop the operator approved](#turn-results-into-notes), a point that an answer missed.
 
 ## Keep the findings list
 
@@ -106,12 +106,20 @@ seen in; and, once decided, the Work and pull request.
    a `sort` on the same Account does not break this: each Task is its own chat.
 
 A Question rests after its first result with no new finding; a watch Topic's never
-rests. Ask it again when what it concerns changes or evidence contradicts a finding.
+rests. Ask it again when what it concerns changes or evidence contradicts a finding. Where the
+[loop below](#turn-results-into-notes) keeps the Questions, its rule holds instead: each rest ends on a written day.
 
 To rest it, move its file into `schedules/<name>/retired/`; to wake it, move it back,
 per the [Question discovery and empty-directory rules](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator):
 write a replacement before moving the last active file or, with none, take the
 Schedule out of the settings until a Question wakes.
+
+## Turn results into notes
+
+A program on a timer can turn a Topic's results into one short note for a person, rest Questions and add narrower ones
+within fixed limits. System ships none. Before you build or start one, read
+[Turn research results into short notes](../../../docs/operations/research-notes.md): what it may do by itself, what the
+operator is asked first, and how to turn it off. A note takes no place in the findings list and proves nothing.
 
 ## Choose and review the cadence
 

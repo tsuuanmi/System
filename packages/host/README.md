@@ -225,7 +225,8 @@ belong to a DSH installation and is never used. A Host writes `state.sqlite`, th
 attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/` and, for each Attempt that is on [another machine](../runtime/README.md#where-an-attempt-runs), a file under `elsewhere/`; on macOS
 also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. With the
 [`ui` row](../ui/README.md#the-row-of-the-host) on it makes the names file, `ui/names.json`, and the page it
-runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `schedules: true`,
+runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `approve`, the
+[approvals that wait](../ui/README.md#what-the-dialog-does) in `ui/approvals.json`, and, with `schedules: true`,
 [Schedules](../ui/README.md#change-the-schedules-on-the-page) in the settings file and `ui/schedules-aside.yml`, and
 [Question files](../ui/README.md#ask-and-rest-questions-on-the-page). The Host
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
@@ -234,7 +235,8 @@ project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project, but for the readers of a
 [`diff-review`](../work/README.md#diff-review). The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
-it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
+it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Nor does it read
+`learning/`, what the answers of research taught, which the dashboard shows ([its files](../ui/README.md#the-files-of-learning)). Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
 `projects/` the Host itself writes one file, the `TODO.yml` of a Project, and only when a
 Coordinator calls `todo.add` or `todo.change`: it writes a new file beside it,
 `TODO.yml.new`, and renames that into place with the same mode, so a write that is cut
