@@ -655,7 +655,7 @@ export const operations = {
       .strict(),
   }),
   'research.change': operation({
-    summary: 'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark replaces it.',
+    summary: 'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark, also the one research.record makes for handled, replaces it and its note.',
     read: false,
     params: z.object({
       works: z.array(id).min(1).describe('The Work IDs, as research.list gives them. On the command line, with commas between them.'),

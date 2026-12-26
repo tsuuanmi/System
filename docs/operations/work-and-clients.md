@@ -168,8 +168,10 @@ of the item needs no such key, except from [another machine](setup.md#submit-fro
 Work needs one. Any other Work without a `repository`, a research Work too, names as `project` the Project its
 answer is for, also when a session of another project submits it: the Work is listed under it, and no operation
 sets it later. Leave `project` out only when the Host does not serve that Project or its Memory may not go to outside
-websites; then add the ID of an item's Work to its [`works`](coordinator-notes.md#the-list-of-the-work). A full
-Host is no reason to do the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
+websites. A key moves only an item of the Work's own Project: for a Work of your item that names another Project, or
+none, give no key of that item and add the Work ID to its [`works`](coordinator-notes.md#the-list-of-the-work).
+A full Host is no reason to do the work by hand, a web search included: a submitted Work waits for its turn. Follow
+the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
 it back. The list of `work_list` comes [in pages](../../packages/api/README.md#lists-in-pages). A `work_submit`
@@ -263,10 +265,12 @@ To ask with a `research` or `investigate` Work, in order:
    that has it, once it was used or set aside, within two days;
    `research_list` with `handled: overdue` names those that wait longer. In `note`, give the link of what came of it,
    a page or a pull request, so that another session finds it with `research_list` or `research_show`, and what a person
-   corrected or added there that the stored result does not hold. A result whose conclusions went into a page is marked
-   `repository` when the page is a change to a repository; else record what the page took from it in the list of the
-   Topic (`research_record`), then mark it `findings`. Never call `research_clean` with `delete`
-   unless the operator asked for it.
+   corrected or added there that the stored result does not hold. A later mark, also one that `research_record` makes,
+   replaces the note: give again what still holds. A result whose conclusions went into a page is marked `repository`
+   when the page is a change to a repository; else enter what the page took from it in a Topic's
+   [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list), where that list is kept (for a
+   Work without a Topic, one you choose), then mark it `findings`. Never call `research_clean` with `delete` unless the
+   operator asked for it.
 
 Keep a question small enough for the check to open all it quotes: it reads a
 limited number of quotations and addresses of each text
