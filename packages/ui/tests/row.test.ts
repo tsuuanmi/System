@@ -239,24 +239,35 @@ test('a command that ends by itself or is not there leaves the page running, is 
   let later = 0
   t.mock.method(performance, 'now', () => real() + later)
   const { home, mount, serve, starts, target, pages, said, count } = site(t)
+  const { commands } = starting(t, {})
   mount({ allow: LOGIN, serve: serve('ends') })
   const trouble = /^ui: the address is not served.*status 1 .*foreground listener already exists for port; signed in as <login>, owner <email>$/m
   const longest = () => Math.max(...said().split('\n').map((line) => line.length))
   await until('the reason is said', () => trouble.test(said()))
-  /** Until the start `n` is recorded. A start can end before the stand-in recorded it: the row then waits for one more pause. */
+  const unrecorded = () => commands().length - starts().length
+  /**
+   * Until the stand-in has recorded `n` starts. A start can end before it is recorded: the next one then comes a pause later.
+   * Each pause is followed by one start, recorded or not.
+   */
   const again = async (n: number) => {
     for (let tries = 0; starts().length < n && tries < 5; tries++) {
+      const before = commands().length
       await pause()
-      await until('the command is tried again', () => starts().length >= n || due())
+      assert.equal(commands().length, before + 1, 'one pause, one more start')
+      await until('the start is recorded or has ended', () => starts().length >= n || due())
     }
     assert.equal(starts().length, n)
   }
   for (const n of [2, 3]) await again(n)
   // The end of the third is heard: the pause after it is set. A reason that stays is not said again, however long.
   later = 60 * 60_000
+  const earlier = unrecorded()
   await again(4)
+  // A start that ended unrecorded since then may have ended for a reason of its own, which is said.
+  const others = unrecorded() - earlier
   await pause()
-  assert.equal(count(/the address is not served/), 1)
+  assert.equal(count(trouble), 1)
+  assert.ok(count(/the address is not served/) <= 1 + others, said())
   assert.ok(longest() < 700, `a line of ${longest()} characters`)
   assert.doesNotMatch(said(), /@example\.com|the address is served/)
   assert.equal((await fetch(`${await target(0)}/`, { headers: { 'Tailscale-User-Login': LOGIN } })).status, 200)
