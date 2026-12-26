@@ -25,7 +25,7 @@ jobs:
       # A red shard does not end the others.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -36,13 +36,18 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # The files of `pnpm test`, each in one shard. The slowest are dealt first, in this order, and the others by their
-      # names: by names alone several of the slowest came into one shard, and the run took as long as that one.
+      # names: by names alone several of the slowest came into one shard, and the run took as long as that one. The order
+      # is the one for which the shards take about as long as each other. Node runs the files of a shard by name, three at a
+      # time, so a slow file with a late name, such as work/tests/work, goes with files that end early.
       - run: |
-          slow='host/tests/work gate/tests/gate schedule/tests/faults verification/tests/checks work/tests/work verification/tests/remote'
+          slow='work/tests/work host/tests/install verification/tests/remote runtime/tests/claude-code verification/tests/checks host/tests/work runtime/tests/worker-machine gate/tests/gate'
           files=$(printf '%s\n' packages/*/tests/*.test.ts | awk -v shard=${{ matrix.shard }} -v slow="$slow" '
             BEGIN { split(slow, names, " "); for (n in names) at["packages/" names[n] ".test.ts"] = n }
-            ($0 in at ? at[$0] : ++others) % 3 == shard % 3')
+            ($0 in at ? at[$0] : ++others) % 4 == shard % 4')
           node --test $files
+        env:
+          # As in `pnpm test`: the programs that the tests start compile each module once.
+          NODE_COMPILE_CACHE: ${{ github.workspace }}/node_modules/.cache/compile
 
   rest:
     runs-on: ubuntu-24.04
