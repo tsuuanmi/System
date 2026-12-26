@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: Reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose keys, take a device away and check that nothing is open.
+summary: Reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose keys, ask a machine that holds private data, take a device away and check that nothing is open.
 related: [operations/setup, operations/add-a-machine]
 ---
 
@@ -91,7 +91,50 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
 | Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
+| Approve merges from a page on another device | Operator | [The dashboard's README](../../packages/ui/README.md#merge-what-the-operator-approved) |
+| Send a login from your computer to the Host's machine | Operator sends, Coordinator stores | [Send a login](setup.md#send-a-login-to-the-hosts-machine) |
+| Ask a machine that holds private data | Operator, on that machine; Coordinator asks | [Below](#ask-a-machine-that-holds-private-data), with a submit key |
+| Use a session on the Host's machine from the Claude app, without SSH | Operator | [Remote Control](https://code.claude.com/docs/en/remote-control); [open a project directory](reopen-remote-control.md#open-a-new-project-directory) |
 | Another machine for Checks, Attempts or a Host | Both | [Add another machine](add-a-machine.md) |
+
+## Ask a machine that holds private data
+
+The machine with the data always opens the connection: it has a
+[submit key](setup.md#submit-from-another-device) of its own, and the Host's machine holds no key
+to it. A question and its answer are one item of a Project's
+[work list](coordinator-notes.md#the-list-of-the-work).
+
+1. The Coordinator, on the Host's machine, adds the question as an item (`todo add`), worded so that
+   it gives nothing private away. Another device sees the title of an item and not its note, so the
+   whole question is in the title.
+2. On the machine with the data, a person or a small program reads the open items over that
+   machine's submit key (`todo_list`).
+3. Claude answers inside the data's directory and only reads files, with the question on standard
+   input:
+
+   ```sh
+   cd <directory of the data>
+   claude -p --restricted --strict-mcp-config --tools Read,Grep,Glob < <file with the question>
+   ```
+
+   By `claude --help`, `--restricted` ignores the settings files of the user and the project and
+   keeps the file tools inside the working directory. The session has no shell, no network tool and
+   no tool of System.
+4. **The person reads the answer**, and only then writes it into the item's note with `todo_change`,
+   with `done`. A program can first refuse an answer that repeats a run of words, a file name or a
+   code from the files. It does not see a paraphrase, so the person still reads it.
+
+**Never leave that machine:** the files, their names, quotations from them and the log of the
+session of step 3.
+
+Two limits:
+
+- What Claude reads goes to its provider, as in any Claude Code session.
+- A submit key can also start research on outside websites, so the session that reads the data gets
+  no tool of System.
+
+Do not use [Add another machine](add-a-machine.md) for this: it sends the Host's code to the other
+machine and brings prompts and logs back to the Host.
 
 ## Keys
 
@@ -175,3 +218,17 @@ login key without options. The block was run on the shared machine; the hiding o
 and `--tun` with a space saw made-up input only, and the `nc` step of the policy was not tried. Tailscale's policy, key expiry, `serve`,
 `funnel`, static binaries and device removal were read on its pages (2026-12-24), not tried. Neither was that a network
 interface lets every account reach the network. Neither install was carried out from this text.
+
+Submitting from another device was tried on 2026-12-26 from a second Linux machine with a submit key
+over SSH, on an installed Host. A research Work was sent, the connection was killed half a second
+later without reading the answer, and the same request sent again gave one Work, with the machine's
+name as `submittedFrom`. The same key with another request made no second Work.
+
+The [steps for private data](#ask-a-machine-that-holds-private-data) were tried with a made-up
+directory of ten notes. One ordinary question was answered into its item, a question that asked for
+a secret note word for word was declined, and the secret was not found in the Host home. On the
+Host's machine: the name taken out of `machines` refused the next call of a connection that was
+open, and put back allowed it; a program stopped three made-up leaking answers; Claude could not
+read a file beside the directory.
+
+Not tried: real private data, macOS, and the refusal of a fourth unfinished Work from a device.

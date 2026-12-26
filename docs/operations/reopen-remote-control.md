@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: Move the `claude remote-control` server of every project on a Linux machine to the installed Claude Code with one command, and read what it says.
+summary: Move the `claude remote-control` server of every project on a Linux machine to the installed Claude Code with one command, read what it says, and open a new project directory with a server of its own.
 covers: [scripts/reopen-remote-control.sh]
 verified-by: [packages/host/tests/remote-control.test.ts]
 ---
@@ -40,6 +40,25 @@ project you are working through, when you work through one.
 /home/someone/projects/first-project
 /home/someone/projects/last project
 ```
+
+## Open a new project directory
+
+For a project whose threads are to run in a directory of its own on the Host's machine. These
+steps were done once, on 2026-12-26 on a Linux machine.
+
+1. Make the directory.
+2. Start plain `claude remote-control` in it, inside the `tmux` session that holds the other
+   servers, under the [three rules](#three-rules). The first start in a new directory can ask
+   whether to trust it.
+3. Add its absolute path to [`remote-control.txt`](#once-on-each-machine), so that the next run
+   moves this server too.
+4. Check with a real session in the new directory: have it call `status`. Reading the
+   configuration is not the check.
+
+No directory needs a setting of its own for the tools of System: their MCP server is registered
+for the user ([Connect a Coordinator](setup.md#connect-a-coordinator)). A directory for a project
+whose data must stay elsewhere holds only generally worded questions and links to results
+([ask the machine that holds the data](other-devices.md#ask-a-machine-that-holds-private-data)).
 
 ## Before
 
