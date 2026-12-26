@@ -746,12 +746,23 @@ test('an operation the Host lacks is told apart from a failure, over MCP and ove
   }
 })
 
-test('a pull request that a running Work repairs is known to be in work, though the Work is of no task and no list tells its change', async (t) => {
+test('a pull request that a running Work published or repairs is known to be in work, though the Work is of no task and no list tells its change, also where another operation never answers', async () => {
   const url = 'https://example.com/shop/pull/41'
-  const change = { ...workShow(ID(7), []), status: 'succeeded', publication: { attempts: [], number: 41, url } }
-  const stand = await host(t, { 'work.show': (({ work }: { work: string }) => (work === ID(7) ? change : { ...workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]]), repairs: ID(7) })) as never })
-  const view = await viewOf(await server(t, stand.home))
-  assert.deepEqual(view.pulls.map(({ url, busy }: any) => [url, busy]), [[url, true]])
+  const published = { publication: { attempts: [], number: 41, url } }
+  const running = (work: string) => workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]])
+  const change = { ...workShow(ID(7), []), status: 'succeeded', ...published }
+  const busy = async (show: (work: string) => object, hangs?: string) => {
+    const view = await read({
+      ask: async (name, params) => (name === hangs ? new Promise<never>(() => {}) : perform(standIn({ 'work.show': (({ work }: { work: string }) => show(work)) as never }), name, params as never)),
+      close: async () => {},
+    }, 1_500)
+    return [view.pulls.map(({ url, busy }) => [url, busy]), view.unknown]
+  }
+  const repairs = (work: string) => (work === ID(7) ? change : { ...running(work), repairs: ID(7) })
+  assert.deepEqual(await busy(repairs), [[[url, true]], []])
+  assert.deepEqual(await busy(repairs, 'research.list'), [[[url, true]], ['research.list: it did not answer within the time of a read']])
+  assert.deepEqual(await busy((work) => ({ ...running(work), ...published })), [[[url, true]], []])
+  assert.deepEqual(await busy(running), [[[url, undefined]], []])
 })
 
 test('an answer whose text does not end in the time of a read is given up, and its route to the Host is closed', async () => {

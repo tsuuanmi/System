@@ -2229,8 +2229,9 @@ test('the dialog knows each `missing:` line that the source of the gate can prin
   assert.deepEqual([...pushed.filter((node) => !literal(node)), ...calls(/^need$/).map((node) => node.arguments[0]!)].map((node) => node.getText().replace(/\([^]*/, '')), ['...failures', 'join.missing', '...await repairsOf', 'red', 'await open'])
   const given = [...pushed, ...all.filter(isPropertyAssignment).filter((node) => node.name.getText() === 'missing').map((node) => node.initializer), ...['checked', 'open', 'repairsOf'].flatMap((name) => nodes(declared(name)!))]
   const lines = given.filter(literal).flatMap(texts).filter((text) => text.includes(' '))
-  // The ways a check stands or ends are one line of the source each.
-  assert.ok(lines.length >= new Set(MISSING.map(([line]) => line.replace(/^(missing: the check `)\w+(` (?:is|ended) )\w+$/, '$1$2'))).size, lines.join('\n'))
+  // Each line the dialog is tried with is one of these: a 7 stands for what only a run knows.
+  const forms = lines.map((line) => new RegExp(`^missing: ${line.split('7').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`))
+  assert.deepEqual(MISSING.map(([line]) => line).filter((line) => !forms.some((form) => form.test(line))), [], lines.join('\n'))
   for (const line of lines) assert.doesNotMatch(text(unfolded(await shownOf('not-yet', [`missing: ${line}`]))), /missing:/, line)
 })
 
@@ -2283,6 +2284,7 @@ test('two lines are one decision only when nothing but the path differs, and one
     ['The lock file pnpm-lock.yaml moves left of packages/a from 1.0.0 to 2.0.0', 'The lock file pnpm-lock.yaml moves left of packages/b from 1.0.0 to 2.0.0', 'The lock file pnpm-lock.yaml moves left of the root package from 1.0.0 to 2.0.0'])
   assert.deepEqual(await items('ask: pnpm-workspace.yaml: the catalog adds or changes left', 'ask: pnpm-workspace.yaml: allowBuilds changes'),
     ['The workspace file pnpm-workspace.yaml: the catalog adds or changes left', 'The workspace file pnpm-workspace.yaml: allowBuilds changes'])
+  assert.deepEqual(await items(...Array(2).fill('ask: pnpm-workspace.yaml: allowBuilds changes'), ...Array(2).fill('ask: a new kind of question')), ['The workspace file pnpm-workspace.yaml: allowBuilds changes', 'ask: a new kind of question'])
   assert.deepEqual(await items('ask: pnpm-lock.yaml is added or removed', 'ask: pnpm-workspace.yaml is added or removed'),
     ['The lock file pnpm-lock.yaml is added or removed', 'The workspace file pnpm-workspace.yaml is added or removed'])
   assert.deepEqual(await items('ask: pnpm-lock.yaml cannot be read: not a lock file', 'ask: packages/a/package.json cannot be read: no JSON', 'ask: packages/b/package.json cannot be read: no JSON', 'ask: packages/c/package.json cannot be read: cut'),
@@ -3158,7 +3160,7 @@ test('a cadence is said in words where they are true of the expression, and else
     // Certain days of the month or of the week.
     '*-*-01,15 03:10:00': 'On day 1 and 15, at 03:10', '*-*-1..5,20 0/6:00': 'On day 1 to 5 and 20, every 6 hours', 'Mon *-*-* 08..12:20:00': 'Mondays, every hour from 08:20 to 12:20', 'mon,Thursday 10:00': 'Mondays and Thursdays, at 10:00',
     'Mon..Fri *:0/30': 'Mondays to Fridays, every 30 minutes', 'Sun': 'Sundays, at 00:00', 'weekly': 'Mondays, at 00:00', 'monthly': 'On day 1, at 00:00',
-    ...Object.fromEntries(['Mon *-*-01 08:00', '*-06-01 08:00', '*-*-32 08:00', '*-*-0 08:00', '*-*-~1 08:00', 'Mon 25:00', 'Fri..Mon 08:00', 'Moon 08:00', 'Mon 08:00 UTC', 'Mon 08,12:00'].map((at) => [at, `Expression ${at}`])),
+    ...Object.fromEntries(['Mon *-*-01 08:00', '*-06-01 08:00', '*-*-32 08:00', '*-*-0 08:00', '*-*-~1 08:00', 'Mon 25:00', 'Fri..Mon 08:00', 'Moon 08:00', 'Mon 08:00 UTC', 'Mon 08,12:00', 'Mon Tue', 'Mon weekly', '*-*-1 Mon 08:00', '*-*-1..40 08:00', '*-*-5..32 08:00'].map((at) => [at, `Expression ${at}`])),
   }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'sort', at, said }))
   const shown = text((await page(scheduled({ entries, aside: [] })))('#research'))
   for (const { name, said } of entries) assert.ok(shown.includes(`${name} ${said}. `), `${said}: ${shown}`)
@@ -4013,6 +4015,8 @@ test('a dialog opened again before the answer to a press says that it went throu
     at.press({ close: '1' })
     at.press(open)
     await at.settle()
+    const dim = new Map<string, boolean>()
+    at.found.set(/SENDS='([^']*)'/.exec(SCRIPT)![1]!, ['qrest', 'spause'].map((kind) => ({ dataset: { [kind]: '1' }, setAttribute: (_: string, on: boolean) => dim.set(kind, on) })))
     release()
     await at.settle()
     assert.equal(at.byId(where).textContent, `This went through: ${what.replace('a@example.com', 'hidden')}`)
@@ -4020,12 +4024,62 @@ test('a dialog opened again before the answer to a press says that it went throu
     if (!('qrest' in press)) continue
     // The list that was asked for before the answer may come after the one that was asked for then.
     assert.equal(lists.length, 2, 'the list is read again')
+    // The list that stands there does not hold the press yet, so its buttons wait for the next.
+    const stale = () => [dim.get('qrest'), dim.get('spause'), at.byId('qread').textContent]
+    assert.deepEqual(stale(), [true, false, 'Reading the Questions… Rest and Wake wait for it.'])
     lists[1]!(true)
     await at.settle()
+    assert.deepEqual([dim.get('qrest'), at.byId('qread').textContent], [false, ''])
     lists[0]!(false)
     await at.settle()
     assert.match(at.byId('qlist').innerHTML, /No Question yet/)
   }
+})
+
+test('what a press changes in a dialog opened again before its answer leaves the focus where the reader has it', async () => {
+  let release!: () => void
+  const post = () => new Promise<{ status: number; body: object }>((resolve) => (release = () => resolve({ status: 200, body: { name: 'often', before: 0 } })))
+  const again = async (open: Record<string, string>, press: Record<string, string>, held: object, prepare: (at: Awaited<ReturnType<typeof page>>, focused: string[]) => void) => {
+    let files = ['a.yml', 'b.yml', 'c.yml']
+    const at = await page(scheduled(), { schedule: post, questions: async () => ({ questions: files.map((file) => ({ file, title: file })), resting: [{ file: 'r.yml', title: 'r' }] }) })
+    at('#research')
+    at.press(open)
+    await at.settle()
+    at.byId('qtitle').value = 'What next?'
+    at.press(press)
+    at.press({ close: '1' })
+    at.press(open)
+    await at.settle()
+    const focused: string[] = []
+    prepare(at, focused)
+    at.focus({ closest: () => null, dataset: {}, ...held })
+    files = ['b.yml', 'c.yml']
+    release()
+    await at.settle()
+    return focused
+  }
+  const inList = (at: Awaited<ReturnType<typeof page>>, focused: string[]) => {
+    const list = at.byId('qlist')
+    Object.assign(list, {
+      querySelectorAll: (selector: string) => [...list.innerHTML.matchAll(new RegExp(`${selector.slice(1, -1)}="([^"]*)"`, 'g'))].map(([, file]) => ({ dataset: { [selector.slice(6, -1)]: file! }, focus: () => focused.push(file!) })),
+      querySelector: (selector: string) => ({ open: true, focus: () => focused.push(selector) }),
+    })
+  }
+  const rest = (held: object) => again({ sch: 'often' }, { qrest: 'a.yml' }, held, inList)
+  assert.deepEqual(await rest({ dataset: { qrest: 'b.yml' } }), ['b.yml'])
+  assert.deepEqual(await rest({ dataset: { qrest: 'a.yml' } }), ['b.yml'])
+  assert.deepEqual(await rest({ dataset: { qwake: 'r.yml' } }), ['r.yml'])
+  assert.deepEqual(await rest({ closest: (selector: string) => (selector === '#qlist summary' ? {} : null) }), ['summary'])
+  assert.deepEqual(await rest({ dataset: { spause: '1' } }), [])
+  // The form is drawn again without what was added, its fold as it was.
+  const folds: boolean[] = []
+  const form = await again({ ask: '' }, { qsend: '1' }, { id: 'qgoal' }, (at, focused) => {
+    Object.assign(at.byId('qform'), { querySelector: () => ({ get open() { return true }, set open(open: boolean) { folds.push(open) } }) })
+    const takes = (id: string) => ({ focus: () => { focused.push(id); at.focus({ id, closest: () => null, dataset: {} }) } })
+    at.dialog().querySelector = () => takes('dh')
+    Object.assign(at.byId('qgoal'), takes('qgoal'))
+  })
+  assert.deepEqual([form[0], form.at(-1), folds], ['dh', 'qgoal', [true]])
 })
 
 test('an outcome in the line holds no email while emails are hidden, is put away alone, and keeps a focus on its button when another comes', async () => {
@@ -4998,7 +5052,7 @@ test('a question is over when each pull request it names is, and leaves with the
     return { ...one, before, after }
   }
   for (const [approve, state] of [[{ presses: [merged] }, 'Merged'], [{ closed: [closed] }, 'Closed'], [{ closed: [{ ...closed, merged: true }] }, 'Merged']] as const) {
-    for (const words of ['Merge PR 41?', 'Merge example/shop#41?', `Merge ${PULL}?`, 'Close #41?', 'May PR 41 go in, with the new rule?']) {
+    for (const words of ['Merge PR 41?', 'Merge example/shop#41?', `Merge ${PULL}?`, `Merge ${PULL}?w=1 now?`, 'Merge #41, that is PR-41?', 'Close #41?', 'May PR 41 go in, with the new rule?']) {
       const { before, after } = await seen([words], approve, [365])
       assert.deepEqual([before, after], [['1 All quiet', [state]], ['1 All quiet', []]], words)
     }
@@ -5012,7 +5066,7 @@ test('a question is over when each pull request it names is, and leaves with the
   assert.match(both.at.byId('view').innerHTML, /^<h1>All quiet/)
   // One of which another number is not known to be over stays, and says what became of the first.
   for (const more of [{}, { cut: { omitted: 4 } }]) {
-    for (const words of ['Merge PR 41 and #370?', 'Merge example/shop#41 and #7?', 'Merge PR 41 and 365?', 'Merge PR 41 within 30 minutes?', 'Merge PR 41 and no.370?', 'Merge PR 41, after pull/370?', 'Merge PR 41 and GH-370?', 'Merge PR 41 and github.com/example/shop/pull/370?', 'Merge PR 41 and http://github.com/example/far/pull/370?']) {
+    for (const words of ['Merge PR 41 and #370?', 'Merge example/shop#41 and #7?', 'Merge PR 41 and 365?', 'Merge PR 41 within 30 minutes?', 'Merge PR 41 and no.370?', 'Merge PR 41, after pull/370?', 'Merge PR 41 and GH-370?', 'Merge PR 41 and github.com/example/shop/pull/370?', 'Merge PR 41 and http://github.com/example/far/pull/370?', 'Merge PR 41, that is PR-41/370?', 'Merge PR 41, that is PR41-370?', 'Merge PR 41, that is PR-41.370?', 'Merge PR 41, that is pull/41/370?']) {
       const { before, after } = await seen([words], { presses: [merged] }, [365], more)
       assert.deepEqual([before, after], [['1 1 thing for you', ['Merged']], ['1 1 thing for you', ['Merged']]], words)
     }

@@ -366,9 +366,9 @@ const two=v=>String(v).padStart(2,'0'),every=(c,w)=>c===1?'every '+w:`every ${c}
 // The days of an expression in words, and the time of day behind them; nothing where it names both a day of the week and one of the month,
 // or anything else.
 const DAYS=['mon','tue','wed','thu','fri','sat','sun'],DAY=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'],and=L=>L.length>1?L.slice(0,-1).join(', ')+' and '+L.at(-1):L[0];
-const days=at=>{const s=({weekly:'Mon',monthly:'*-*-01'})[at]??at,[,week,month,time='00:00']=/^(?:([a-z]+(?:(?:,|\.\.)[a-z]+)*)(?: \*-\*-\*)?|\*-\*-(\d\d?(?:(?:,|\.\.)\d\d?)*))(?: (\S+))?$/i.exec(s)||[];if(!week&&!month)return;
+const days=at=>{const s=({weekly:'Mon',monthly:'*-*-01'})[at]??at,[,week,month,time='00:00']=/^(?:([a-z]+(?:(?:,|\.\.)[a-z]+)*)(?: \*-\*-\*)?|\*-\*-(\d\d?(?:(?:,|\.\.)\d\d?)*))(?: ([\d*]\S*:\S+))?$/i.exec(s)||[];if(!week&&!month)return;
 const nth=week?x=>DAY.findIndex((d,i)=>[DAYS[i],d.toLowerCase()].includes(x.toLowerCase()))+1:Number,L=(week||month).split(',').map(x=>x.split('..').map(nth));
-if(!L.every(([a,b=32,...more])=>!more.length&&a>0&&a<b&&(b<32||a<32)))return;
+if(!L.every(([a,b,...more])=>!more.length&&a>0&&a<32&&(b===undefined||a<b&&b<32)))return;
 return {time,words:(week?'':'on day ')+and(L.sort(([a],[b])=>a-b).map(x=>x.map(d=>week?DAY[d-1]+'s':d).join(' to ')))}};
 // Else a range of hours, or a step of hours that begins again each day; any other expression stays as it is written.
 const cadence=at=>{const on=days(String(at??'').trim());if(on){const each=cadence(on.time);if(!each.startsWith('expression '))return on.words+', '+each.replace(/^daily /,'')}
@@ -546,7 +546,7 @@ if(p)try{S.project=decodeURIComponent(p);to='tasks'}catch{}if(to)history.replace
 const bring=()=>{const s=$(want);want=undefined;s?.scrollIntoView?.();s?.focus?.({preventScroll:true})};
 // A text of a row that its two lines do not hold loses its last words, so that it never ends inside one.
 const bars=()=>{for(const s of document.querySelectorAll('span[data-fit]'))while(s.scrollHeight>s.clientHeight+1&&/\s/.test(s.textContent))s.textContent=s.textContent.replace(/[\s,;:]+\S*$/,'')+'…';for(const i of document.querySelectorAll('i[data-w]'))i.style.width=i.dataset.w+'%';for(const i of document.querySelectorAll('b[data-c]'))i.style.left=i.dataset.c+'%'};
-const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){const k=x.parentElement.dataset.note;if(k)return `[data-note="${CSS.escape(k)}"]>summary`}for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','sback','fail','hide','close','unsay'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
+const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){const k=x.parentElement.dataset.note;if(k)return `[data-note="${CSS.escape(k)}"]>summary`}for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','sback','fail','hide','close','unsay','qsend'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
 const state0=()=>{const said=D?.error;return `<h1>${said?'System was not read':'Reading System'}</h1><p class="empty d">${said?`System could not be read: ${e(said)}. The round arrow asks again.`:'The first read can take a minute.'}</p>`};
 // While a letter is put together from several keys, as one with an accent can be, the page waits to be drawn: a new field would cut it off.
 // A field that lost the focus, as one that is gone has, may never say that it ended: what waits looks for that by itself.
@@ -823,18 +823,21 @@ twice=true;return load()};
 const qrows=(L,verb,word)=>box(L.map(x=>`<div class="li"><div>${x.title?e(x.title):`${e(x.file)}<br><span class="bad">${e(x.why)}</span>`}</div>${changes()&&(verb==='wake'||x.title)?`<button data-q${verb}="${e(x.file)}" aria-label="${word} ${e(x.title||x.file)}">${word}</button>`:''}</div>`).join(''));
 const qmore=c=>c?`<p class="d gap">${c} more not shown.</p>`:'';
 const qlist=(q,open)=>q.failed?`<p class="bad">The Questions are not shown: ${e(q.failed)}.</p>`:(q.questions.length?qrows(q.questions,'rest','Rest'):none('No Question yet.'))+qmore(q.more)+(q.resting.length?`<details${open?' open':''}><summary>${q.resting.length+(q.restingMore||0)} resting</summary>${qrows(q.resting,'wake','Wake')}${qmore(q.restingMore)}</details>`:'');
-// After a press the fold stays as it was, and the focus goes to the button that stands where the pressed one stood.
+// The fold stays as it was. After a press the focus goes to the button that stands where the pressed one stood; without one it stays
+// where the reader has it in the list: at the same Question, or at what stands where that one stood.
 let listing=0;
 const questions=async(verb,file)=>{const mine=turn,nth=++listing;let got;try{got=await within(LIMIT,async signal=>{const a=await fetch('questions.json?schedule='+encodeURIComponent(shownSch.name),{cache:'no-store',signal});if(!a.ok)throw Error('the dashboard answered '+a.status);return a.json()})}catch(x){got={failed:x instanceof TypeError?'the dashboard did not answer':x.message}}
 // Only the list that was asked for last is shown.
-if(!here(mine)||nth!==listing)return;const list=$('qlist'),buttons=()=>[...list.querySelectorAll?.(`[data-q${verb}]`)??[]],at=verb?buttons().findIndex(x=>x.dataset['q'+verb]===file):-1,open=list.querySelector?.('details')?.open;
-list.innerHTML=qlist(veil({q:got,accounts:R.accounts}).q,open);dims();$('qread').textContent=got.failed||till(clock())===shownSch.readAt?'':`Read at ${till(clock())}.`;if(!verb)return;
-const after=buttons(),next=after[Math.max(0,Math.min(at,after.length-1))];(next||$('dh')).focus?.({preventScroll:true})};
+if(!here(mine)||nth!==listing)return;const f=document.activeElement,held=f?.dataset??{},fold=!verb&&f?.closest?.('#qlist summary');
+if(!verb)[verb,file]='qrest' in held?['rest',held.qrest]:'qwake' in held?['wake',held.qwake]:[];const list=$('qlist'),buttons=()=>[...list.querySelectorAll?.(`[data-q${verb}]`)??[]],at=verb?buttons().findIndex(x=>x.dataset['q'+verb]===file):-1,open=list.querySelector?.('details')?.open;
+list.innerHTML=qlist(veil({q:got,accounts:R.accounts}).q,open);dims();$('qread').textContent=got.failed||till(clock())===shownSch.readAt?'':`Read at ${till(clock())}.`;if(fold)(list.querySelector('summary')||$('dh')).focus({preventScroll:true});if(!verb)return;
+const after=buttons(),next=after.find(x=>x.dataset['q'+verb]===file)||after[Math.max(0,Math.min(at,after.length-1))];(next||$('dh')).focus?.({preventScroll:true})};
 // Until the list is read again its buttons do nothing, and every other press works.
 const qmove=async(verb,file)=>{if(!free()||moving===turn)return;const mine=turn,name=shownSch.name,what=pressed.ariaLabel,k=`${verb} ${name} ${file}`,a=await once(k,()=>postSchedule({do:verb,name,file}));
 if(a.why)settled0(here(mine),{k,what,said:missed(a,TWICE)});if(a.unknown)load(true);else if(!a.why)load();
-if(!here(mine)){if(!a.why)through(what);if(shownSch.name===name&&$('dlg').open&&$('qlist'))questions();return}
-moving=mine;dims();$('qread').textContent='Reading the Questions… Rest and Wake wait for it.';await questions(verb,file);if(moving===mine){moving=undefined;dims()}};
+const own=here(mine);if(!own&&!a.why)through(what);if(!own&&!(shownSch.name===name&&$('dlg').open&&$('qlist')))return;
+// Also in a dialog of the Schedule that was opened meanwhile: the list there may be from before the press.
+const at=moving=turn;dims();$('qread').textContent='Reading the Questions… Rest and Wake wait for it.';await(own?questions(verb,file):questions());if(moving===at){moving=undefined;dims()}};
 // The form of a new Question. What need not be filled in starts with a text that is right as it stands.
 const BRIEF=[['title','The question, in one line'],['goal','What to look at',4],['decides','What the answer decides',2],['evidence','What counts as evidence',3,'Official documentation or published measurements count; a forum post alone does not.'],['context','What the reader has to know',3,'This brief is complete: you have no access to any file of the asker beyond the public pages named here.'],['constraints','Limits, one a line',5,'Cite only pages you opened during this run, each with its address and a word-for-word quotation.\nAt most 15 quotations, those that carry the decision.\nAt most 700 words.\nFor a commit, cite its own page with its full hash, never an address that names a branch.']];
 // The answer of the server names a key of the Task or of the entry; the page says the words of the form.
@@ -864,7 +867,7 @@ const same=JSON.stringify(draft)===typed;if(same)draft={};
 const when=`Schedule ${a.name} fires next ${a.at?'at '+till(a.at):till()}${a.before?`. ${n(a.before,'Question')} ${a.before===1?'stands':'stand'} before it in its turn.`:' and asks it then, unless its last Work still runs.'}${a.there?` Its directory already held ${n(a.there,'Question')}, which it asks too.`:''}`;
 S.said='';S.wrote={do:body.added?'restore':'change',name:a.name,refusal:before};
 if(here(mine))show(`<h2>Question added</h2><p class="wrap" role="status">${e(when)}</p>`);
-else{S.said=`Saved. ${when}`;if(same&&shownForm&&$('dlg').open)openForm($('qproject').value,shownForm);through(what)}draw();twice=true;return load()};
+else{S.said=`Saved. ${when}`;if(same&&shownForm&&$('dlg').open){const f=key(document.activeElement),fold=()=>$('qform').querySelector('details'),open=fold()?.open;openForm($('qproject').value,shownForm);if(open)fold().open=true;if(f)document.querySelector(f)?.focus({preventScroll:true})}through(what)}draw();twice=true;return load()};
 const openForm=(p,offered)=>{show(qform(p,offered));shownForm=offered};
 const CLOSE='<p class="end2"><button class="round" data-close="1" aria-label="Close">'+svg('close')+'</button></p>';
 const show=h=>{if(!$('dlg').open){opener=key(pressed)||followed||key(document.activeElement)||'h1';followed=undefined}shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();if(sending)tell(STILL);dims();t.focus()};

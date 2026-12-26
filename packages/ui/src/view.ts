@@ -43,7 +43,8 @@ const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\
 const OTHERWISE = /(?<![\p{L}\p{N}_])(?:PRs?|pulls?|GH|nos?)[-./]?(\p{N}+)/giu
 const ELSEWHERE = /https?:\/\/(?!(?:www\.)?github\.com\/)[^\s,;()<>"'\]]+/gi
 /** What holds digits that are no number of their own: an address, and a word or a name. */
-const NOT_NUMBERS = /https?:\/\/[^\s,;()<>"'\]]+|(?<![\p{L}\p{N}_])\p{N}*[\p{L}_][\p{L}\p{N}_]*(?:[./-][\p{L}\p{N}_]+)*/giu
+const ADDRESS = /https?:\/\/[^\s,;()<>"'\]]+/gi
+const NAME = /(?<![\p{L}\p{N}_])\p{N}*[\p{L}_][\p{L}\p{N}_]*(?:[./-][\p{L}\p{N}_]+)*/giu
 
 /** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
@@ -172,7 +173,10 @@ export function view(answers: Answers) {
       if (whole.has(only.toLowerCase())) for (const { ref, number } of refs) if (ref === `#${number}` && !foreign.has(number)) add(only, number, true)
     }
     const known = new Set([...found, ...gone].map(({ number }) => number))
-    return { found, gone, unsure: [...[...text.replace(ELSEWHERE, ' ').matchAll(OTHERWISE)].map((match) => match[1]!), ...text.replace(NOT_NUMBERS, ' ').match(/\p{N}+/gu) ?? []].some((number) => !known.has(Number(number))) }
+    const otherwise = [...text.replace(ELSEWHERE, ' ').matchAll(OTHERWISE)].map((match) => match[1]!)
+    // Without those first, so that a number written onto one, as in "PR-41/370", is not taken for a part of its name.
+    const alone = text.replace(ADDRESS, ' ').replace(OTHERWISE, ' ').replace(NAME, ' ').match(/\p{N}+/gu) ?? []
+    return { found, gone, unsure: [...otherwise, ...alone].some((number) => !known.has(Number(number))) }
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {

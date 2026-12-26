@@ -200,13 +200,18 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
   const listed = status.result.todo.items.filter((one) => one.list).map((one) => one.project)
   const listing = listsOf(answer, listed, spare())
   const paging = answer('work.list', { limit: 200 }).then((first) => back(answer, first, status.result.ended.since, spare()))
-  // Beside the pages, which may take all they have.
-  const showing = Promise.all(status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]))
+  // Beside the pages, which may take all they have. The change that a running Work repairs has the pull request: it is asked
+  // for as soon as that Work is told, and waits for no other answer.
+  const near = status.result.running.items.slice(0, SHOWN).map(({ id }) => id)
+  const changes = new Map<string, Promise<Answer<'work.show'>>>()
+  const showing = Promise.all(near.map(async (id): Promise<[string, Answer<'work.show'>]> => {
+    const one = await answer('work.show', { work: id })
+    const change = 'result' in one ? one.result.repairs : undefined
+    if (change !== undefined && !near.includes(change) && !changes.has(change)) changes.set(change, answer('work.show', { work: change }))
+    return [id, one]
+  }))
   const [host, workers, research, { works, short }, shown] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), paging, showing])
-  // The change that a running Work repairs has the pull request.
-  const known = new Set(shown.map(([id]) => id))
-  const repairs = new Set(shown.flatMap(([, one]) => ('result' in one && one.result.repairs !== undefined && !known.has(one.result.repairs) ? [one.result.repairs] : [])))
-  const repaired = await Promise.all([...repairs].map(async (work): Promise<[string, Answer<'work.show'>]> => [work, await answer('work.show', { work })]))
+  const repaired = await Promise.all([...changes].map(async ([id, one]): Promise<[string, Answer<'work.show'>]> => [id, await one]))
   const lists = await listing
   const names = namesFile === undefined ? undefined : await readNames(namesFile)
   return view({ status, host, workers, research, works, shown, repaired, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })

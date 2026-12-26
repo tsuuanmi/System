@@ -470,7 +470,7 @@ a new title in the file of one of them helps.
 
 A refused press says why, in the middle of the dialog, or [in the line at the end of the window](#a-press-until-its-answer) when the dialog was closed; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed stays in the page, also when another Project is chosen and after the button "Close" or Escape, until its Question is added or the page
-is loaded again. A form that is open when its Question is added, as after another Project was chosen meanwhile, is then empty again, unless something else was typed in it. [Without an answer](#a-press-until-its-answer) the page adds that pressing again, with nothing changed, adds nothing twice.
+is loaded again. A form that is open when its Question is added, as after another Project was chosen meanwhile, is then empty again, with the focus and the fold as they were, unless something else was typed in it. [Without an answer](#a-press-until-its-answer) the page adds that pressing again, with nothing changed, adds nothing twice.
 
 The Question is a new file, with mode 0600 or that of a neighbour, written under a name that does not end in `.yml`
 and then given its own, so that a Firing reads it whole or not at all. The name is the title in lower-case letters,
@@ -496,7 +496,7 @@ with why, and the resting ones folded away; at most 200 of each, with the number
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
 not count. Otherwise pause the Schedule. A Question whose title another one of the Project has neither rests nor wakes, and is
 refused in the same words as a new one; its own file is no other. A file that is a link is moved by hand. After a rest or wake the list is
-read again, for at most 30 seconds, also in a dialog of the Schedule that was opened again before the answer. Until then "Rest" and "Wake" are dim and do nothing, which the dialog says below the list; what came of the press stays, and every
+read again, for at most 30 seconds, also in a dialog of the Schedule that was opened again before the answer, where the focus stays at the Question that has it. Until then "Rest" and "Wake" are dim and do nothing, which the dialog says below the list; what came of the press stays, and every
 other button works. The resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
