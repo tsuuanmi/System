@@ -405,6 +405,10 @@ test('a config is refused without a value of it: no port without serve, and a se
   assert.equal(rowConfig({ port: 8787, allow: LOGIN, serve })!.port, 8787)
   const first = process.getuid!() === 0 ? 1 : process.platform === 'linux' ? Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) : 1024
   for (const [config, why] of [
+    [LOGIN, 'it is no list of settings'],
+    [{ port: 8787, allow: LOGIN, host: 'example.com' }, 'it has no setting host'],
+    [{ port: 65536, allow: LOGIN }, 'port is a whole number from 1 to 65535'],
+    [{ port: 8787, allow: LOGIN, names: ['names.json'] }, 'names is a path'],
     [{ port: 8787, allow: `${LOGIN} b` }, 'allow is one login, with no space in it'],
     [{ allow: LOGIN }, 'give both port and allow, or neither'],
     [{ serve }, 'serve needs allow'],
@@ -684,7 +688,9 @@ test('approve is two settings, a repository and a full path, with allow, and is 
 })
 
 test('the page is given the time zone of the Host, and with schedules is started to edit them, with its PATH too; that needs a login and serve', { timeout: 300_000 }, async (t) => {
-  for (const [config, why] of [[{ schedules: true }, /schedules needs allow/], [{ port: 8787, allow: LOGIN, schedules: 'yes' }, /schedules is true or false/], [{ port: 8787, allow: LOGIN, schedules: true }, /schedules needs serve/]] as const) assert.throws(() => rowConfig(config), why)
+  for (const [config, why] of [[{ schedules: true }, 'schedules needs allow'], [{ port: 8787, allow: LOGIN, schedules: 'yes' }, 'schedules is true or false'], [{ port: 8787, allow: LOGIN, schedules: true }, 'schedules needs serve, with which the address goes when the page goes']] as const) {
+    assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
+  }
   assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
 
   const zone = process.env.TZ
