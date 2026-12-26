@@ -102,14 +102,15 @@ Each job over SSH needs the Host's machine to run `sshd`.
 
 The machine with the data always opens the connection: it has a
 [submit key](setup.md#submit-from-another-device) of its own, and the Host's machine holds no key
-to it. A question and its answer are one item of a Project's
+to the account of the data's owner. A question and its answer are one item of a Project's
 [work list](coordinator-notes.md#the-list-of-the-work).
 
 Where the Host's machine can log in to another account of the machine with the data (as after
 [Add another machine](add-a-machine.md#2-make-the-account)), its owner first closes their home to
 other accounts with `chmod 700 ~`. To check, `ls <owner's home>` from that account must say
-`Permission denied`. On a Mac a `+` after the mode in `ls -ld ~` marks an access list, which
-`ls -led ~` shows; the entry `group:everyone deny delete` opens nothing.
+`Permission denied`. Data outside their home: close and check its directory the same way. On a Mac
+a `+` after the mode in `ls -ld ~` marks an access list, which `ls -led ~` shows;
+the entry `group:everyone deny delete` opens nothing.
 
 1. The Coordinator, on the Host's machine, adds the question as an item (`todo add`), worded so that
    it gives nothing private away. `todo_list` gives another device the title of an item and not its
