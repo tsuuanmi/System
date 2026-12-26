@@ -120,8 +120,8 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
           ...(spec.email === undefined ? {} : { ask: (signal: AbortSignal) => ask(account, provider.email!, deps.fetch ?? fetch, read, signal) }),
         },
         ...(account.standby === undefined ? {} : { standby: account.standby }),
-        // The `ssh` of a turn on another machine carries the mark of the Attempt.
-        settle: spec.settle ?? (account.machine ? attempt => settleAttempt(attempt) : async () => true),
+        // The `ssh` of a turn on another machine carries the mark of the Attempt. The Account may have named that machine only then.
+        settle: spec.settle ?? (attempt => settleAttempt(attempt)),
         secrets: () => accountSecrets(read),
         async run(request): Promise<WorkerResult> {
           if (request.produces !== 'text' || request.base !== undefined)

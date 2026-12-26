@@ -239,7 +239,7 @@ export class ChatGPTStream {
 const LIMIT = /usage[\s_-]?(?:limit|cap|quota|exceeded)|rate[\s_-]?limit|too[\s_-]many|quota|limit[\s_-](?:reached|exceeded)|exceeded [^.]{0,80}limit|(?:reached|hit) (?:your|our) (?:\w+ ){0,3}limit/
 
 /** A sentence at the start of the error or of a value of its JSON, or the code, that says the account or its organization itself is blocked: not a case ("when your account is disabled"), a feature or an account elsewhere. */
-const BLOCKED = /(?:^(?:(?:unauthorized|forbidden|too many requests)[.:] )?|": ?")(?:your|this|the) (?:(?:chatgpt|openai) )?(?:account|organization) (?:has been|is|was) (?:deactivated|disabled|suspended|banned)\b(?! (?:from|in|on|for(?! (?:violat|abus)))\b)|(?:^|\. |": ?")(?:account|organization)_(?:deactivated|disabled|suspended|banned)\b(?!"? ?[:=])/
+const BLOCKED = /(?:^(?:(?:unauthorized|forbidden|too many requests)[.:] )?|": ?")(?:your|this|the) (?:(?:chatgpt|openai) )?(?:account|organization) (?:has been|is|was) (?:(?:temporarily|permanently|currently) )?(?:deactivated|disabled|suspended|banned)\b(?! (?:from|in|on|for(?! (?:violat|abus)))\b)|(?:^|\. |": ?")(?:account|organization)_(?:deactivated|disabled|suspended|banned)\b(?!"? ?[:=])/
 
 /** What a stream or body error says of the Account, if anything: a block, a usage limit or a sign-in fault. */
 export function accountError(message: string): WebsiteError | undefined {
