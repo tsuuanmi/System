@@ -34,7 +34,7 @@ one and link to it from the other.
 Describe System as it is now: no history of the change, no plan stated as a
 feature. Use the glossary's words. Prefer changing a sentence to adding one, and delete
 what the change made untrue. Never edit a generated block by hand:
-`python3 scripts/docs.py sync` writes it. The report holds:
+`python3 scripts/docs.py sync` writes it. The report holds, in a Work in the evidence of the criteria:
 
 - for each new or changed sentence about what the program does, the file and line of the code, or the test, that shows it;
 - for each command a reader pastes, that you ran it, or that it was not run;

@@ -28,7 +28,7 @@ Start from a clean tree and green tests, so a later red is yours.
 
 ## 2. List the cases, pick a slice and its seam
 
-Before the first test, write a table of the cases, and keep it up to date while you work. The finished table is part of your report.
+Before the first test, write a table of the cases, and keep it up to date while you work. The finished table is part of your report: each row stands in the evidence of the requirement it proves, or of the nearest one.
 
 | Rule or step | Case | Test that holds it | What turned it red: the missing code, or a break of the code |
 |---|---|---|---|
@@ -49,7 +49,7 @@ The test sits at a **seam**: the public boundary where the behaviour is observab
 1. Before the body, name the production change that would make the test fail. The expected value never comes from the code under test, and only what is outside the system is faked ([the standard](standard.md)). A bug fix starts with a test that reproduces the bug.
 2. Run only that test, filtered by name when the runner allows.
 3. **Red** means an assertion fails with the message you predicted, because the behaviour is missing. An import, syntax or type error, a missing fixture or a timeout is not red: fix it and run again. A test that passes at once tests existing behaviour: break that code once to see it red, or change it.
-4. Fill in the row: the test's name and what turned it red, with the line it failed with. The evidence of a criterion in your report names its rows. From here on the test is not weakened to reach green.
+4. Fill in the row: the test's name and what turned it red, with the line it failed with. From here on the test is not weakened to reach green.
 
 ## 4. Green
 

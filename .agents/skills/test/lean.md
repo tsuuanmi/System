@@ -29,8 +29,9 @@ Done when each row names exactly one test, or the reason why it has none. One te
 
 - **Right:** seen red as the skill says. For code that came first, break the
   behaviour (a mutation) and see the test go red.
-- **Enough:** break the code of each row once (a wrong constant or branch, a missing side effect,
-  an off-by-one). A mutation no test catches is a missing assertion: add it to that row's test.
+- **Enough:** break the code of each row once (a wrong constant or branch, an empty return, a missing
+  side effect, no check for empty, malformed or unauthorized input, an off-by-one). A mutation no test
+  catches is a missing assertion: add it to that row's test.
 - **Then stop.** Two tests that go red for the same mutations are one test: keep
   the one at the wider seam and delete the other.
 

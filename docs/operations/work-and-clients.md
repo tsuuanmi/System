@@ -511,7 +511,7 @@ acceptance.
    Ask for no review and no repair while it runs. **Ask for a [`review`](#ask-for-a-review) Work** for what that leaves, unless
    [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for none: a second review of a large change, and a
    head that a `repairs` Work, a person or a join with the base made. Each is named in the pull request's one comment on its reviews. Read its [whole text](#ask-for-a-review), of which the comment shows only the important findings. That a new test
-   can fail is shown by its writer, in the evidence of each criterion. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
+   can fail is shown by its writer, in the rows of the table of cases that stand in the evidence of each criterion. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
    with the base before the merge. Whether a later push needs a new review is in that step too. Once as many reviews, by as many Accounts, as the merge needs have
    read the change
    whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
