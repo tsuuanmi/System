@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
-import type { Socket } from 'node:net'
+import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -946,16 +947,66 @@ test('approvals go on when the page is stopped and started again: one that ran, 
   assert.equal((await third.ended('merge')).merge!.merged, true)
   // A page whose address is taken goes on with none: the file would say that a merge had begun.
   const waiting = JSON.stringify([{ ...entry, url: URL_41 }])
+  await third.stop()
   writeFileSync(kept, waiting)
+  // The ended page left its socket there.
+  rmSync(path, { force: true })
+  const taken = createServer().listen(path)
+  t.after(() => taken.close())
+  await once(taken, 'listening')
   await assert.rejects(start(), /ui ended with 1/)
   assert.equal(readFileSync(kept, 'utf8'), waiting)
-  await third.stop()
 })
 
-test('a merge that is refused for what was not shown after the page was started again shows it, though no read is there', { timeout: 300_000 }, async (t) => {
+test('of two pages on one Host home only the first carries out approvals, the second says why it offers none and leaves the file alone; when the first was killed the second carries out once what still waits', { timeout: 300_000 }, async (t) => {
+  const stand = standIn()
+  const file = join(stand.dir, 'approve.json')
+  writeFileSync(file, JSON.stringify(stand.setup))
+  const kept = () => (JSON.parse(readFileSync(join(stand.dir, 'ui', 'approvals.json'), 'utf8')) as { number: number }[]).map(({ number }) => number)
+  const start = async (name: string) => {
+    const path = join(stand.dir, name)
+    const { child, exited } = await ui(t, ['--socket', path, '--allow', LOGIN, '--approve', file], stand.dir)
+    const offered = async () => (await over(path, '/view.json', READER)).body.approve as { repository: string; presses: object[]; trouble?: string }
+    return { ...await client(path), child, exited, offered }
+  }
+  stand.says({ ...Object.fromEntries([41, 42].map((number) => [`read ${number}`, readAnswer('merge', number)])), merge: { out: line({ ok: false, merged: false, later: true, reason: 'dev is red' }) } })
+  const first = await start('first.sock')
+  for (const number of [41, 42]) {
+    await first.read(number)
+    await first.press({ do: 'merge', number, head: HEAD, shown: shownAs('merge') })
+    await until(async () => (await first.state(number)).merge!.reason === 'dev is red')
+  }
+  // From here on whatever is sent merges.
+  stand.says({ read: readAnswer('merge'), 'merge 41': mergedOf(41), 'merge 42': mergedOf(42) })
+  const sent = stand.asked().length
+  const second = await start('second.sock')
+  const { repository, presses, trouble } = await second.offered()
+  assert.deepEqual([repository, presses], ['', []])
+  assert.match(trouble!, /^Another dashboard page of this Host home carries out the approvals, so this one offers none until that one has ended\.$/)
+  for (const press of [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') }]) {
+    const { status: code, body } = await second.press(press)
+    assert.equal(code, 409)
+    assert.match(body.refused, /^another dashboard page of this Host home/)
+  }
+  assert.deepEqual(kept(), [41, 42])
+  assert.equal((await first.press({ do: 'take-back', number: 41, head: HEAD })).body.merge.reason, 'the approval was taken back')
+  assert.deepEqual([kept(), stand.asked().length], [[42], sent])
+
+  first.child.kill('SIGKILL')
+  await first.exited
+  assert.equal((await second.ended('merge', 42)).merge!.merged, true)
+  assert.deepEqual(stand.asked().slice(sent).map(({ do: verb, number }) => [verb, number]), [['merge', 42]])
+  const after = await second.offered()
+  assert.deepEqual([after.repository, after.trouble, kept()], ['example/shop', undefined, []])
+  assert.deepEqual(readdirSync(join(stand.dir, 'ui')).sort(), ['approvals.json', 'approvals.lock'])
+})
+
+test('a merge that is refused for what was not shown after the page was started again shows it, though no read is there, and an approval of another repository stays in the file', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const file = join(stand.dir, 'approvals.json')
-  writeFileSync(file, JSON.stringify([{ number: 41, head: HEAD, url: URL_41, answer: 'merge', reasons: ['met: all'], at: '2026-01-15T10:00:00.000Z' }]))
+  const entry = { number: 41, head: HEAD, url: URL_41, answer: 'merge', reasons: ['met: all'], at: '2026-01-15T10:00:00.000Z' }
+  const elsewhere = { ...entry, url: 'https://github.com/example/other/pull/41' }
+  writeFileSync(file, JSON.stringify([elsewhere, entry]))
   stand.says({ merge: { out: line({ ok: false, number: 41, head: HEAD, merged: false, unshown: true, reason: 'not shown', answer: 'not-yet', reasons: ['missing: a review', 'ask: two'] }), status: 1 } })
   const approve = approvals(stand.setup, { file })
   t.after(() => approve.stop())
@@ -963,6 +1014,8 @@ test('a merge that is refused for what was not shown after the page was started 
   await until(() => approve.state(41).merge?.ended)
   const { merge, read } = approve.state(41)
   assert.deepEqual([merge!.unshown, merge!.reasons, read], [true, ['missing: a review', 'ask: two'], undefined])
+  // That of another repository stays for a page of that one.
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [elsewhere])
 })
 
 test('of an approval whose merge was cut off by the end of the page, one taken back before a try has read what became of it is told as not known; one that only waited, as not sent', { timeout: 300_000 }, async (t) => {
@@ -1022,11 +1075,63 @@ test('approvals that cannot be written are said and merged all the same, until a
   await press(42)
   assert.equal(approve.told().trouble, undefined)
   assert.ok(statSync(file).size > 1024 * 1024)
-  const other = approvals(stand.setup, { file })
+  const copy = join(stand.dir, 'approvals.json')
+  copyFileSync(file, copy)
+  const other = approvals(stand.setup, { file: copy })
+  t.after(() => other.stop())
   assert.deepEqual([other.told().trouble, other.told().presses.map(({ number }) => number)], [undefined, [41, 42]])
   writeFileSync(gate, '')
   await until(() => approve.state(42).merge!.merged)
   assert.equal(approve.state(41).merge!.merged, true)
+})
+
+test('a page that could not reach the file goes on with its own approvals, writes nothing while another page has the file, and joins the two when that one has ended', { timeout: 300_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const stand = standIn()
+  const folder = join(stand.dir, 'ui')
+  const file = join(folder, 'approvals.json')
+  const held = () => (JSON.parse(readFileSync(file, 'utf8')) as { number: number }[]).map(({ number }) => number)
+  stand.says({ ...Object.fromEntries([41, 42, 43].map((number) => [`read ${number}`, readAnswer('merge', number)])), merge: { out: line({ ok: false, merged: false, later: true }) } })
+  const press = async (page: ReturnType<typeof approvals>, number: number) => {
+    page.read(number)
+    await until(() => page.state(number).read)
+    page.merge(number, HEAD, shownAs('merge'))
+    await until(() => page.state(number).merge!.waits === 'again')
+  }
+  // No file can be a lock where a directory stands.
+  mkdirSync(join(folder, 'approvals.lock'), { recursive: true })
+  const cut = approvals(stand.setup, { file })
+  t.after(() => cut.stop())
+  assert.match(cut.told().trouble!, /could not be written: their lock cannot be taken \(/)
+  for (const number of [41, 43]) await press(cut, number)
+  rmdirSync(join(folder, 'approvals.lock'))
+  const holder = approvals(stand.setup, { file })
+  t.after(() => holder.stop())
+  for (const number of [41, 42]) await press(holder, number)
+  t.mock.timers.tick(60_000)
+  assert.deepEqual([held(), cut.repository], [[41, 42], ''])
+  assert.match(cut.told().trouble!, /The approvals that wait could not be written: another dashboard page/)
+  await until(() => [41, 42].every((number) => holder.state(number).merge!.waits === 'again') && [41, 43].every((number) => cut.state(number).merge!.waits === 'again'))
+  assert.equal((cut.takeBack(41, HEAD) as State).merge!.merged, false)
+  await holder.stop()
+  t.mock.timers.tick(60_000)
+  // The one that both had was taken back here.
+  assert.deepEqual([held().sort(), cut.told().trouble, cut.state(41).merge!.merged], [[42, 43], undefined, false])
+
+  // A page that was stopped while it waited for the file does not take it.
+  const late = approvals(stand.setup, { file })
+  await late.stop()
+  await cut.stop()
+  t.mock.timers.tick(60_000)
+  const last = approvals(stand.setup, { file })
+  t.after(() => last.stop())
+  assert.equal(last.repository, 'example/shop')
+  // The end of a merge that answered as the page stopped is in the file before the lock is free.
+  stand.says({ merge: { ...mergedOf(42), hang: true }, 'merge 43': { out: line({ ok: false, merged: false, later: true }) } })
+  last.start()
+  await until(() => stand.pids().length === 2)
+  await last.stop()
+  assert.equal(held().includes(42), false)
 })
 
 test('an approval that ended or was taken back while the file cannot be written is said to be tried again by a new start, until the page has written the file, each minute or at its stop', { timeout: 300_000 }, async (t) => {
