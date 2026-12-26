@@ -1864,6 +1864,7 @@ uses in this repository and the one plugin to install.
 | --- | --- |
 | `ERR_PNPM_UNSUPPORTED_ENGINE` on install | The shell's Node is older than the floor. Select Node 24 and run the install again. |
 | `ERR_PNPM_IGNORED_BUILDS` after adding a dependency | The new dependency has an install script. Decide it in `allowBuilds` in `pnpm-workspace.yaml`; the default answer is `false`. |
+| `ERR_PNPM_NO_MATURE_MATCHING_VERSION` when adding or updating a dependency, or `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` on install | A version asked for, or in the lockfile, was published less than a day ago (`minimumReleaseAge` in `pnpm-workspace.yaml`). Take an older one or wait. If it cannot wait, such as a security repair, name the exact version (`name@1.2.3`), one for each the error lists, in `minimumReleaseAgeExclude` in the same file, and remove it when that version is a day old. |
 | `pnpm host check` exits 1 | A row is `not mounted`. The boot names it and its reason on stderr; the report names it on stdout. |
 | `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. |
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |

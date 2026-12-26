@@ -6,6 +6,11 @@ allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': false
   koffi: false
   node-pty: false
+# pnpm refuses a version published less than a day (1,440 minutes) ago. That is pnpm's default, written here because
+# only a written value is strict: the built-in one takes a too-new version when the asked range has no older one.
+# An exception, such as for a security repair: name the one exact version (`name@1.2.3`) in
+# `minimumReleaseAgeExclude`, and remove it when that version is a day old.
+minimumReleaseAge: 1440
 # The one place a version of the stack is chosen; a package.json says `catalog:`.
 catalog:
   '@deepseek-ai/cordis': ~4.2.1
