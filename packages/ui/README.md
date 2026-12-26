@@ -341,16 +341,17 @@ sent. A press without an answer ends after 30 seconds, and the buttons work agai
 Without an answer (none came in that time, a status of 500 or more, or one that cannot be read) the page says that it is
 not known whether the press was done, never "Not done" or "Not saved", and reads System again. It sends nothing again by itself. A
 refusal is said as "Not done" with its reason. The dialog of a pull request says "Sending…" in place of its buttons, with the same time
-limit, and then [asks for the state](#what-the-dialog-does). A refusal is said there at once, and the buttons are back when the state was read.
+limit, and then [asks for the state](#what-the-dialog-does). A refusal is said there at once, and the buttons are back only when the state was read.
 
 **Where the outcome is told, and until when.** A refusal, or that the outcome is not known, stands in the dialog of the press while that is open.
-When that dialog was closed before the answer, also when it was opened again or another one is open, a line above
-every page tells it, with what was pressed, such as "Pause often. Not done: …" or "Label of Codex 1. Not saved: …"; a dialog that is open and
-is of an Account or a Schedule with those buttons, or the form of a Question, tells it as well. Other dialogs cover that line until they are closed. The outcome of a press on a row is told in the same line.
+When that dialog was closed before the answer, also when it was opened again or another one is open, and for a press on a row, the outcome
+stands in a line at the end of the window, on every page and above the bar of a phone, however far the page is scrolled. It begins with what
+was pressed: "Pause", "Change" or "Delete" with the title of the Schedule, "Rest" or "Wake" with that of the Question, "Ask a question: " with the
+one typed, "Label of Codex 1". Several stand one under another, the newest first; they take at most a third of the window and scroll in it.
 
-It stays there until it was shown: while a dialog without a line for it covers the page, or nobody sees the window, neither "Close", Escape
-nor any other press takes it away. After that, one of a Schedule or a Question goes with the next press of a button, and Escape is none; one
-of a label goes with the next view of System that is newer than the one it was shown over, or with the next save on the same Account.
+An outcome stays there until its button, "Put away" to a screen reader, is pressed, or the same press on the same thing goes
+through; nothing else takes it away. The page keeps it, so loading the page again ends it. A dialog covers the line until it is closed: one with a
+place for the outcome of a press says that the line holds it.
 
 ## Change the Schedules on the page
 
@@ -424,7 +425,7 @@ or the Host says a new reason for refusing the settings. Nothing the Host says s
 or `reports`, so for a change a second read of System after it, with no such reason, ends the line.
 A view that is given while System is still being read says nothing of the write. When the Host
 refused the settings, Research shows the Host's reason. A press that was not done, or of which that is not known, is
-[told until it was shown](#a-press-until-its-answer). On a touch screen or a narrow window the buttons and fields of the dialog are at
+[told until it is put away](#a-press-until-its-answer) where its dialog was closed. On a touch screen or a narrow window the buttons and fields of the dialog are at
 least 44 px high.
 
 ## Ask and rest Questions on the page
@@ -464,7 +465,7 @@ file over 1 MiB, a link out of `schedules/`, or a directory there that it may no
 `schedules/` itself cannot be listed, the press is refused with its name. Where two Questions have one title already,
 a new title in the file of one of them helps.
 
-A refused press says why, in the middle of the dialog, or [where every outcome is told](#a-press-until-its-answer) when the dialog was closed; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
+A refused press says why, in the middle of the dialog, or [in the line at the end of the window](#a-press-until-its-answer) when the dialog was closed; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed stays in the page, also when another Project is chosen and after the button "Close" or Escape, until its Question is added or the page
 is loaded again. [Without an answer](#a-press-until-its-answer) the page adds that pressing again, with nothing changed, adds nothing twice.
 
