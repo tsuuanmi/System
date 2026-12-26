@@ -19,6 +19,7 @@ import type { Changelogs } from './changelog-read.ts'
 import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
+import { readLearning } from './learning.ts'
 import { read, readAnswer, readWorks, type Session } from './read.ts'
 import { createQuestions } from './questions.ts'
 import { Refused, type Schedules } from './schedules.ts'
@@ -253,7 +254,7 @@ export function createUi(options: Options): Server {
       const params = new URLSearchParams(query)
       const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
-      const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
+      const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), turns: await questions!.turns(), ...(schedules ? { token } : {}) }, learning: readLearning(options.schedules.home) } : labelled
       // A page that holds this very view is told only what is beside it.
       const tag = answer.at && createHash('sha256').update(JSON.stringify(scheduled)).digest('base64url').slice(0, 16)
       return json([200, { ...(tag && params.get('have') === tag ? {} : scheduled), tag, error, reading, ...(approve ? { approve: { repository: approve.repository, token, ...approve.told() } } : {}) }])

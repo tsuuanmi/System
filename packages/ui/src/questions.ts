@@ -28,18 +28,23 @@ type Read = { title: string; task: Record<string, unknown> } | { why: string; un
 export type Listed = { file: string } & ({ title: string } | { why: string })
 /** What one press made, so that a refusal can take it away again. */
 interface Made { directories: string[]; file?: { path: string; ino: number } }
+/**
+ * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
+ * time where that can be told; how many more there are; the files that are none; and how long a round takes, in milliseconds.
+ */
+export type Turn = { name: string } & ({ failed: string } | { nextAt?: string; questions: (({ title: string } | { file: string; why: string }) & { at?: string })[]; more?: number; refused: Listed[]; resting: number; every?: number })
 export interface Listing { questions: Listed[]; resting: Listed[]; more?: number; restingMore?: number }
 
-const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+export const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The names that end in `.yml`, in the order the Host asks them; none without a directory. */
-const ymls = (directory: string | undefined) => (directory === undefined ? [] : readdirSync(directory).filter((file) => file.endsWith('.yml')).sort())
+export const ymls = (directory: string | undefined) => (directory === undefined ? [] : readdirSync(directory).filter((file) => file.endsWith('.yml')).sort())
 
 /**
  * A directory below one that is checked, made when `create` is given. It is no link: only the directory of a Schedule
  * may be one, to a place below `within`.
  */
-function below(parent: string, part: string, create: boolean, within?: string, made?: string[]): string | undefined {
+export function below(parent: string, part: string, create: boolean, within?: string, made?: string[]): string | undefined {
   const path = join(parent, part)
   const what = `the directory ${part}`
   let found = lstatSync(path, { throwIfNoEntry: false })
@@ -71,7 +76,7 @@ function readable(parent: string, part: string, within?: string): string | undef
 }
 
 /** Whether a map of the document holds a key twice, which the Host refuses. */
-function keyTwice(document: ReturnType<typeof parsed>['document']): boolean {
+export function keyTwice(document: ReturnType<typeof parsed>['document']): boolean {
   let twice = false
   visit(document, {
     Map(_, map) {
@@ -277,17 +282,66 @@ export function createQuestions(schedules: Schedules) {
     }
   }
 
+  /** What the state file of a Schedule says; nothing where there is none or it cannot be read. */
+  function stateOf(name: string): Record<string, unknown> {
+    try {
+      const state: unknown = JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? '{}')
+      return isMap(state) ? state : {}
+    } catch {
+      return {}
+    }
+  }
+
+  /** The times each cadence was last asked for. They hold until the first of them has passed. */
+  const elapses = new Map<unknown, { count: number; until: number; times: string[] }>()
+  /** The next `count` times of `at`; none where the calendar does not tell, which is asked again after a minute. */
+  async function timesOf(at: unknown, count: number): Promise<string[]> {
+    const known = elapses.get(at)
+    if (known?.count === count && schedules.now() < known.until) return known.times
+    const times = await schedules.times(at, count).catch((): string[] => [])
+    elapses.set(at, { count, until: times.length ? Date.parse(times[0]!) : schedules.now() + 60_000, times })
+    return times
+  }
+
+  async function turn(entry: Record<string, unknown>): Promise<Turn> {
+    const name = entry.name as string
+    try {
+      const { within, directory } = folder(entry, false)
+      const state = stateOf(name)
+      const last = typeof state.lastQuestion === 'string' ? state.lastQuestion : ''
+      const files = ymls(directory)
+      const order = [...files.filter((file) => file > last), ...files.filter((file) => file <= last)]
+      const asked: ({ title: string } | { file: string; why: string })[] = []
+      const none: Listed[] = []
+      for (const file of order.slice(0, MOST_LISTED)) {
+        const one = await question(within, join(directory!, file), entry.round !== undefined)
+        if ('title' in one) asked.push({ title: shown(one.title)! })
+        else (one.unread ? asked : none).push({ file, why: one.why })
+      }
+      const more = Math.max(0, order.length - MOST_LISTED)
+      // With more files than are read, how many of them have a turn is not known.
+      const times = asked.length && !more ? await timesOf(entry.at, asked.length + 1) : []
+      const round = times.length > asked.length ? Date.parse(times[asked.length]!) - Date.parse(times[0]!) : undefined
+      const nextAt = state.at === entry.at && typeof state.nextAt === 'string' && !Number.isNaN(Date.parse(state.nextAt)) ? state.nextAt : undefined
+      const ahead = nextAt !== undefined && Date.parse(nextAt) > schedules.now()
+      // The times after the stored one follow it only where the calendar gives that one too.
+      const follow = ahead && times[0] !== undefined && Date.parse(times[0]) === Date.parse(nextAt)
+      const questions = asked.map((one, n) => {
+        const at = n === 0 ? (ahead ? nextAt : undefined) : follow ? times[n] : undefined
+        return at === undefined ? one : { ...one, at }
+      })
+      return { name, ...(nextAt === undefined ? {} : { nextAt }), questions, ...(more ? { more } : {}), refused: none, resting: ymls(directory && readable(directory, 'retired')).length, ...(round === undefined ? {} : { every: round }) }
+    } catch (error) {
+      return { name, failed: error instanceof Refused ? error.message : `the Questions could not be read (${codeOf(error)})` }
+    }
+  }
+
   /**
    * How many other Questions the directory holds, and how many of them the Host asks before `file`: it asks the first name
    * after the one it asked last, and again from the first.
    */
   async function standing(name: string, within: string, directory: string, file: string, round: boolean): Promise<{ before: number; there: number }> {
-    let last: unknown
-    try {
-      last = (JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? '{}') as { lastQuestion?: unknown }).lastQuestion
-    } catch {
-      // Counted from the first.
-    }
+    const last = stateOf(name).lastQuestion
     const after = typeof last === 'string' ? last : ''
     let before = 0
     let there = 0
@@ -362,6 +416,17 @@ export function createQuestions(schedules: Schedules) {
 
   return {
     list,
+
+    /** The turn of each Schedule of the settings; none where these cannot be read, which the view of the Schedules says. */
+    async turns(): Promise<Turn[]> {
+      let entries: Record<string, unknown>[] = []
+      try {
+        entries = schedules.entries()
+      } catch {
+        // Said with the entries.
+      }
+      return Promise.all(entries.filter((entry) => typeof entry?.name === 'string').map(turn))
+    },
 
     move: (name: unknown, file: unknown, to: 'rest' | 'wake'): Promise<void> => inTurn(() => move(name, file, to)),
 

@@ -31,7 +31,7 @@ how to turn on the rest, move the page and take it away. On an iPhone, Share and
 | --- | --- |
 | [Home](#home) | What waits for you, and what quota is left |
 | [Tasks](#tasks) | The work list of each Project, and what was done for each task |
-| [Research](#research) | The answers of research, and the Schedules |
+| [Research](#research) | What was learned, the questions in use, and the answers of research |
 | [System](#system) | Whether System is well, what needs a look, open pull requests and failed Works |
 | [Changelog](#changelog) | What changed in System; opened from System, only with its setting |
 
@@ -184,21 +184,38 @@ again" asks for its steps also then.
 
 ### Research
 
+Its parts stand in this order. With several Projects a filter above them holds for all three.
+
+**Insight and Learning**, only with [`schedules`](#the-row-of-the-host): what the answers taught, from the
+[files of `learning`](#the-files-of-learning) of every Project. The newest `since` stands first: 5, and a button for the rest.
+Each has what was learned, the title of its Topic and the day. A press shows why, what to do, the source and the note of the
+Topic. The note is drawn as the text of an answer is, and also has tables of at most 3 columns, which fit a phone, and its
+footnotes as a numbered list at the end; a wider table stands as it is written. A file that cannot be used is named with why.
+
+**Questions**: one fold for each Schedule in use, by its own name, the one that asks next first. Its line has the cadence, the
+next time, the Project, how many Questions it asks, how many rest, about how often each comes back (the time of one whole
+round), and what troubles it. A cadence is said in words where they are true of the expression (`every 6 hours`, `daily at
+08:00`, `Mondays, every hour from 08:20 to 12:20`), in the time zone of the Host, and else stands as it is written behind
+"Expression". Unfolded, it has a button that opens [its dialog](#change-the-schedules-on-the-page), and its Questions as they
+come next: from the first file after the one asked last, and round. Each has:
+
+- when it was last asked: the newest answer read of its Project that has its title, or the last Work of the Schedule;
+- when it comes next, after the first with "about", since a Question that fails is asked again and moves the others.
+
+A time that cannot be told is left out: that of an older answer that was not read, and every next time while the stored one of
+the Schedule has passed, is of another cadence or is not one that the calendar of this machine gives. Files that the Host does
+not ask are named below. At most 200 files of a Schedule are read; with more, only the first next time is known. Paused and
+deleted Schedules are counted, each kind in a fold, where they can be taken up again or put back.
+
+Without `schedules` the page reads no file, so a Schedule has neither cadence nor Questions, and its Project is that of its
+last Work: "No project known" where that was not among those that [the read goes back to](#what-it-reads).
+
 **Answers**, newest first: 10, and a button for the rest of those read. Each has its title, its Project, how long ago it was
-asked, and a sign for "Failed" or "Found nothing". Those that still run are one line, which folds out. With several
-Projects there is a filter, which holds back no Schedule.
+asked, and a sign for "Failed" or "Found nothing". Those that still run are one line, which folds out.
 
 A press reads the whole text; until it is in, the conclusion of the list stands there. The text was written by a Worker and
 holds words of websites. So headings, lists, quotations, code and bold are drawn from their Markdown, HTML in it is letters,
 characters that turn the direction of writing are taken out, and the address of a link is always seen.
-
-**Schedules** stand below, one fold for each Project: how many, how many are paused, when the next one asks, and which are in
-trouble. A row has the title, the cadence and the next time, or what troubles it. Its title is that of its last Work: where
-that is not among those that [the read goes back to](#what-it-reads), it shows its name alone. The page reads the settings
-file only with [`schedules`](#the-row-of-the-host). Without that there is no cadence, and the Project is that of the last
-Work: a Schedule whose last Work was not read stands under "No project known". A cadence is said in words where they are true
-of the expression (`every 6 hours`, `daily at 08:00`, `Mondays, every hour from 08:20 to 12:20`), in the time zone of the
-Host, and else stands as it is written behind "Expression".
 
 ### System
 
@@ -319,7 +336,7 @@ a link. A save that was killed halfway can leave a `<file>.<hex>.tmp` beside it,
 With [`schedules`](#the-row-of-the-host), the dialog of a Schedule has:
 
 - **Pause:** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and keeps it, with "Take up
-  again" in the list.
+  again" in the fold of the paused ones.
 - **Change:** sets `at`, by a picked cadence or an expression, and `reports` (1 to 100) of a `research` Schedule. "Show the
   next times" checks it as the Host would read it on this machine; "Save" writes what was checked, unless `at` or `reports`
   was changed in the file meanwhile. A picked cadence keeps the minutes at which the Schedule runs today where it can.
@@ -738,6 +755,10 @@ where the last good view lists them, else the answer is 404, as for any path the
 `/questions.json`, there only with `schedules`, are those of a Schedule that the settings file has at that moment; for any
 other name, and for the three before while there is no good view, the answer is 200 with why in `failed`.
 
+With `schedules` each answer of `/view.json` also reads the settings file, the Question files and the state file of each
+Schedule in it, and the files of `learning`; the calendar of the machine is asked for a cadence again once its next time has
+passed.
+
 - **Time.** A read ends within 60 seconds, and a read that is over asks nothing more. The task lists and the further pages of
   `work.list` have a third of it. When `status` cannot be read, System was not read; another operation that fails or is late
   leaves its part empty and is named on System. An operation that the Host does not have is no failure. In the page a request
@@ -755,6 +776,24 @@ other name, and for the three before while there is no good view, the answer is 
   8 where it shows a pull request that it may approve. With `have=<tag>` it is told only what changed. An approval never
   rests on the view: it rests on [the command's own read](#what-the-dialog-does).
 - **A command** that does not end when its input is closed is killed, and the read ends only when it is gone.
+
+### The files of learning
+
+`<Host home>/projects/<project>/learning/<topic>.yml` holds what the answers on one Topic taught. A pass outside the Host
+writes it, whole and by a rename; the page writes none.
+
+| Field | Holds |
+| --- | --- |
+| `topic` | The name of the file without `.yml` |
+| `title` | The title of the Topic |
+| `updated` | When it was written, an ISO time |
+| `work` | The ID of the Work that wrote it |
+| `insights` | 0 to 3 of: `learned`, `why`, `do` (what to do, or `null`), `source` (an `https` address) and `since` (a day, `2026-01-14`) |
+| `note` | Markdown: headings, lists, quotations, bold, tables and footnotes, `[^1]` with a line `[^1]: <text or link>` |
+
+A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole and named on Research, with why and
+no word of it. A field that is not listed here is passed over. A directory `learning` that is a link is not followed. A Topic
+without insights shows nothing.
 
 ## Tell what each release brought
 

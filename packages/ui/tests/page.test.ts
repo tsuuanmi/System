@@ -222,9 +222,9 @@ const waiting = (html: string) => [...html.matchAll(/<button class="it(?: now)?"
   .map(([, kind, key, icon, lines]) => ({ [kind!]: plain(key!), icon: icon!, lines: [...lines!.matchAll(/<span (?:data-fit="" )?class="[td]">([\s\S]*?)<\/span>/g)].map(([, line]) => text(line!)) }))
 /** The dialogs of the questions of Home, in the order of their rows. */
 const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap(({ wait }) => (wait === undefined ? [] : [at.press({ wait: wait as string })]))
-/** The fold of the Schedules of one Project on Research: its line, and what it holds. */
-const planned = (html: string, project: string) => {
-  const fold = html.split(`<details data-note="schedules ${project}"`)[1]?.split('<details data-note="schedules ')[0]
+/** The fold of one Schedule on Research, or of the paused or deleted ones: its line, and what it holds. */
+const planned = (html: string, note: string) => {
+  const fold = html.split(`<details data-note="${note}"`)[1]?.split('</details>')[0]
   return fold === undefined ? undefined : { open: fold.startsWith(' open'), line: fold.split('</summary>')[0]!.replace(/^[^>]*>/, ''), rows: fold.slice(fold.indexOf('</summary>')) }
 }
 
@@ -457,7 +457,7 @@ test('a Project filter whose Project is gone at a refresh does not hide the task
   assert.match(text(at('#tasks')), /Cut the hedge/)
 })
 
-test('Research begins with the latest answers, each a title and a line with its Project and when, a sign where one failed or found nothing, and those that run as one line', async () => {
+test('Answers come last on Research, each a title and a line with its Project and when, a sign where one failed or found nothing, and those that run as one line', async () => {
   const research = researchList()
   const [first] = research.results
   const { evidence: _evidence, ...plainOne } = first!
@@ -465,7 +465,7 @@ test('Research begins with the latest answers, each a title and a line with its 
   research.results = [one(20, { status: 'running' }), one(21, { status: 'running', project: 'library' }), one(22, { title: 'Which `format`?' }), one(23, { status: 'failed', project: 'library' }), one(24, { points: { found: 0, asked: 2, missing: ['a', 'b'] } }), one(25, { evidence: 'not found' }), one(26, { points: { found: 1, asked: 2, missing: ['a'] } }), ...Array.from({ length: 7 }, (_, n) => one(30 + n))]
   const at = await page(made(undefined, { research: { result: research } }))
   const rows = () => [...at('#research').matchAll(/<button class="it an" id="answer-(w-\d+)" data-answer="\1">([\s\S]*?)<\/button>/g)].map(([, , row]) => text(row!))
-  assert.match(text(at('#research')), /^Research All projects shop library 2 still running Question 20 Question 21 Which format\? shop · 4 h ago /)
+  assert.match(text(at('#research')), /^Research All projects shop library Questions .* Answers 2 still running Question 20 Question 21 Which format\? shop · 4 h ago /)
   assert.deepEqual(rows().slice(0, 5), ['Which format? shop · 4 h ago', 'Question 23 library · 4 h ago Failed', 'Question 24 shop · 4 h ago Found nothing', 'Question 25 shop · 4 h ago Found nothing', 'Question 26 shop · 4 h ago'])
   // Its conclusion is in the dialog.
   assert.doesNotMatch(at('#research'), /Once, on the total/)
@@ -479,9 +479,9 @@ test('Research begins with the latest answers, each a title and a line with its 
   at.emit('change', { id: 'by', value: 'gone', dataset: {} })
   assert.equal(rows().length, 12)
   const none = await page(made(undefined, { research: { result: { results: [] } } }))
-  assert.match(text(none('#research')), /^Research No answer yet\. Schedules /)
+  assert.match(text(none('#research')), /^Research Questions .* Answers No answer yet\.$/)
   const failed = await page(made(undefined, { research: { failed: 'no' } }))
-  assert.match(text(failed('#research')), /^Research The answers are not known\. System says why\. Schedules /)
+  assert.match(text(failed('#research')), /^Research Questions .* Answers The answers are not known\. System says why\.$/)
 })
 
 test('a press on an answer reads it whole and shows it as text with its headings and lists, says while it reads, and why it could not', async () => {
@@ -571,46 +571,102 @@ test('a press on an answer reads it whole and shows it as text with its headings
   assert.doesNotMatch(at.dialog().innerHTML + shown(), /late/)
 })
 
-test('Schedules has one fold for each Project that has one, whose line has how many, the next time and which is in trouble, and which stays open over a read', async () => {
+test('Questions has one fold for each Schedule in use, by its own name, whose Questions stand as they come next, with when each was asked and comes, and which stays open over a read', async () => {
   const at = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'held', reason: '<b>no calendar</b>' }] } } }))
-  assert.equal(planned(at('#research'), 'library'), undefined)
-  assert.deepEqual([text(planned(at('#research'), '')?.line ?? '')], ['No project known 1 · next time not known Trouble: 1 · held'])
+  // Without the settings of the Host home its Questions are not known.
+  assert.deepEqual([text(planned(at('#research'), 'schedule held')!.line), text(planned(at('#research'), 'schedule held')!.rows)], ['held Next time not known No project known <b>no calendar</b>', 'Open the Schedule'])
   const none = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [] } } }))
-  assert.match(text(none('#research')), /Schedules No schedule yet\.$/)
+  assert.match(text(none('#research')), /Questions No schedule yet\. Answers /)
   const view = scheduled()
-  view.schedules = [{ name: 'five', nextAt: '2026-01-15T12:00:00.000Z', troubles: ['late'], last: 'running' }, { name: 'often', nextAt: '2026-01-15T09:05:00.000Z', troubles: ['late'], last: 'failed' }] as never
+  const HOUR = 3_600_000
+  view.schedules = [{ name: 'often', title: 'Beta', askedAt: '2026-01-15T06:00:00.000Z', nextAt: '2026-01-15T08:50:00.000Z', troubles: ['late'], last: 'running' }] as never
+  const result = (title: string, day: string, project = 'shop') => ({ ...view.results[0]!, title, project, at: `2026-01-${day}T09:00:00.000Z` })
+  view.results = [result('Alpha', '13'), result('Alpha', '11'), result('<i>Gamma', '14', 'library')]
+  Object.assign(view.settings, { turns: [
+    { name: 'often', nextAt: '2026-01-15T11:00:00.000Z', questions: [{ title: '<i>Gamma', at: '2026-01-15T11:00:00.000Z' }, { title: 'Alpha', at: '2026-01-15T13:00:00.000Z' }, { file: 'big.yml', why: 'is over 1 MiB' }, { title: 'Beta', at: '2026-01-16T13:00:00.000Z' }], refused: [{ file: 'c<i>.yml', why: 'is not a YAML map' }], resting: 2, every: 34 * HOUR },
+    { name: 'morning', questions: [{ title: 'Only', at: '2026-01-16T08:00:00.000Z' }], refused: [], resting: 0, every: 24 * HOUR },
+    { name: 'odd', failed: 'no <i>directory' },
+  ] })
   const both = await page(view)
-  const shop = () => planned(both('#research'), 'shop')!
-  assert.equal(text(shop().line), 'shop 2 · 1 paused · next 09:05 Trouble: 2 · often, five')
-  assert.equal(text(planned(both('#research'), 'library')!.line), 'library 2 · next time not known')
-  assert.equal(shop().open, false)
-  assert.match(text(shop().rows), /often late five Asking now · late /)
-  assert.match(text(both.press({ sch: 'often' })), / late The last question failed /)
-  assert.doesNotMatch(text(both.press({ sch: 'five' })), /question failed/)
-  both.emit('toggle', { dataset: { note: 'schedules shop' }, open: true })
+  const often = () => planned(both('#research'), 'schedule often')!
+  assert.equal(text(often().line), 'often Every 15 minutes. Next at 11:00 shop · 4 questions, 2 resting · each about every 34 h Asking now · late')
+  assert.equal(text(often().rows), 'Open the Schedule <i>Gamma next 11:00 Alpha asked 2 days ago · next about 13:00 big.yml is over 1 MiB Beta asked 3 h ago · next about Fri 13:00 c<i>.yml is not asked: is not a YAML map')
+  assert.doesNotMatch(both('#research'), /<i>/)
+  assert.match(text(both.press({ sch: 'often' })), /^Beta often\. .*Questions/)
+  // One the Host has not read yet gives no times.
+  assert.equal(text(planned(both('#research'), 'schedule morning')!.line), 'morning Daily at 08:00. Not read by the Host yet library · 1 question · each about every 24 h')
+  assert.equal(text(planned(both('#research'), 'schedule morning')!.rows), 'Open the Schedule Only')
+  assert.equal(text(planned(both('#research'), 'schedule odd')!.rows), 'Open the Schedule The questions are not shown: no <i>directory.')
+  // The paused and the deleted ones are counted, and can be taken up again there.
+  assert.equal(text(planned(both('#research'), 'paused')!.line), '1 paused')
+  assert.match(text(planned(both('#research'), 'deleted')!.rows), /^gone Deleted .* library Put back$/)
+  assert.equal(often().open, false)
+  both.emit('toggle', { dataset: { note: 'schedule often' }, open: true })
   both.press({ now: '1' })
   await both.settle()
-  assert.equal(shop().open, true)
-  // A next time that has passed is not one to come, in the line, the row and the dialog.
-  view.schedules = [{ name: 'often', nextAt: '2026-01-15T08:55:00.000Z', troubles: [] }, { name: 'five', nextAt: '2026-01-15T12:00:00.000Z', troubles: [] }] as never
-  both.press({ now: '1' })
-  await both.settle()
-  assert.equal(text(shop().line), 'shop 2 · 1 paused · next 12:00')
-  assert.match(text(shop().rows), /often Every 15 minutes\. Was due at 08:55 five Every 6 hours\. Next at 12:00 /)
-  assert.match(text(both.press({ sch: 'often' })), /Every 15 minutes\. Was due at 08:55 /)
-  // Where none is still to come, the line has the one that has been due longest.
-  view.schedules = [{ name: 'five', nextAt: '2026-01-15T08:58:00.000Z', troubles: [] }, { name: 'often', nextAt: '2026-01-15T08:55:00.000Z', troubles: [] }] as never
-  both.press({ now: '1' })
-  await both.settle()
-  assert.equal(text(shop().line), 'shop 2 · 1 paused · was due 08:55')
-  // Nor does one whose next time is not known take the place of one that was due.
-  view.schedules = [{ name: 'five', troubles: [] }, { name: 'often', nextAt: '2026-01-15T08:55:00.000Z', troubles: [] }] as never
-  both.press({ now: '1' })
-  await both.settle()
-  assert.equal(text(shop().line), 'shop 2 · 1 paused · was due 08:55')
-  // One that has only deleted ones can still put them back.
-  const deleted = await page(scheduled({ entries: [] }))
-  assert.equal(text(planned(deleted('#research'), 'library')!.line), 'library 1 deleted')
+  assert.equal(often().open, true)
+  both.emit('change', { id: 'by', value: 'library', dataset: {} })
+  assert.deepEqual([planned(both('#research'), 'schedule often'), planned(both('#research'), 'paused')], [undefined, undefined])
+  assert.ok(planned(both('#research'), 'schedule odd'))
+  // The next to ask stands first, and a next time that has passed is not one to come.
+  view.settings = scheduled().settings
+  view.schedules = [{ name: 'five', nextAt: '2026-01-15T12:00:00.000Z', troubles: [] }, { name: 'often', nextAt: '2026-01-15T08:55:00.000Z', troubles: [] }] as never
+  const passed = await page(view)
+  assert.match(text(passed('#research')), / Questions often Every 15 minutes\. Was due at 08:55 shop .* five Every 6 hours\. Next at 12:00 shop /)
+  assert.match(text(passed.press({ sch: 'often' })), /Every 15 minutes\. Was due at 08:55 /)
+})
+
+const LEARNED = (n: number, since: string, more: object = {}) => ({ learned: `Lesson ${n}`, why: `Reason ${n}`, do: null as string | null, source: `https://example.com/${n}`, since, ...more })
+const learning = (note = '') => ({
+  topics: [
+    { project: 'shop', topic: 'retries', title: 'Retries <i>', note, insights: [LEARNED(1, '2026-01-02'), LEARNED(2, '2026-01-14', { learned: 'Use <i> `twice`', do: 'Set <i> one' }), LEARNED(3, '2025-12-30')] },
+    { project: 'library', topic: 'tax', title: 'Tax', note: 'Other note', insights: [LEARNED(4, '2026-01-10'), LEARNED(5, '2026-01-12'), LEARNED(6, '2026-01-01')] },
+  ],
+  refused: [{ project: 'library', file: 'bad<i>.yml', why: 'is not a YAML map' }],
+})
+
+test('Research begins with what was learned, the newest first and 5 of them, and a press on one says why, what to do, its source and the note of its Topic', async () => {
+  const at = await page({ ...scheduled(), learning: learning('# Why it <b>matters') })
+  const rows = () => [...at('#research').matchAll(/<button class="it an" id="insight-[^"]*" data-insight="([^"]*)">([\s\S]*?)<\/button>/g)].map(([, key, row]) => [key, text(row!)])
+  assert.match(text(at('#research')), /^Research All projects shop library Insight and Learning Use <i> twice Retries <i> · 14 Jan Lesson 5 Tax · 12 Jan .* Show 1 more library\/bad<i>\.yml is left out: is not a YAML map Questions .* Answers /)
+  assert.deepEqual(rows().map(([, row]) => /\d/.exec(row!)![0]), ['1', '5', '4', '1', '6'])
+  at.press({ more: 'insights' })
+  assert.equal(rows().at(-1)![1], 'Lesson 3 Retries <i> · 30 Dec 2025')
+  const html = at.press({ insight: rows()[0]![0]! })
+  assert.equal(text(html), 'Use <i> twice Retries <i> · shop · 14 Jan Why: Reason 2 What to do: Set <i> one Source: https://example.com/2 Note Why it <b>matters')
+  assert.match(html, /<a href="https:\/\/example\.com\/2">https:\/\/example\.com\/2<\/a>/)
+  assert.doesNotMatch(at('#research') + html, /<i>|<b>matters/)
+  noSkip(`<h1>Research</h1>${html}`, 'insight')
+  // Nothing to do is not said, and the filter holds here too, also for the files left out.
+  assert.doesNotMatch(text(at.press({ insight: rows()[1]![0]! })), /What to do/)
+  at.emit('change', { id: 'by', value: 'shop', dataset: {} })
+  assert.deepEqual(rows().map(([key]) => key), ['shop/retries/1', 'shop/retries/0', 'shop/retries/2'])
+  assert.doesNotMatch(text(at('#research')), /left out/)
+  const none = await page({ ...scheduled(), learning: { topics: [], refused: [] } })
+  assert.match(text(none('#research')), / Insight and Learning Nothing was learned yet\. Questions /)
+  // A page that reads no file of the Host home does not say that there is none.
+  assert.doesNotMatch(text((await page(made()))('#research')), /Learning|learned/)
+})
+
+test('a note has its tables of at most 3 columns and its footnotes as a list of links at the end, and HTML or a javascript: address in them is text', async () => {
+  const drawn = async (note: string) => {
+    const at = await page({ ...scheduled(), learning: learning(note) })
+    at('#research')
+    return /<div id="note"[^>]*>([\s\S]*)<\/div>/.exec(at.press({ insight: 'shop/retries/1' }))![1]!.replace(/&#(38|40|41|34|39);/g, (_, code) => String.fromCharCode(code))
+  }
+  const link = (to: string) => `<a href="${to}">${to}</a>`
+  assert.equal(await drawn(['One[^1] and **two[^b]**, not[^gone] or `[^1]`; https://example.com/x[^1].', '[^1]: [The <i>manual](https://example.com/a)', '', '| Way | <img src=x> |', '|:---|---:|', '| a \\| b | [x](javascript:alert(1)) |', '| one |', 'After <u>', '', '[^b]: <script>a()</script> javascript:alert(2) https://example.com/b'].join('\n')), [
+    `<p>One<sup>1</sup> and <b>two<sup>2</sup></b>, not[^gone] or <code>[^1]</code>; ${link('https://example.com/x')}<sup>1</sup>.</p>`,
+    '<table><thead><tr><th>Way</th><th>&#60;img src=x&#62;</th></tr></thead><tbody><tr><td>a | b</td><td>[x](javascript:alert(1))</td></tr><tr><td>one</td><td></td></tr></tbody></table>',
+    '<p>After &#60;u&#62;</p>',
+    `<hr><ol><li>The &#60;i&#62;manual (${link('https://example.com/a')})</li><li>&#60;script&#62;a()&#60;/script&#62; javascript:alert(2) ${link('https://example.com/b')}</li></ol>`,
+  ].join(''))
+  // A wider table, and a line with a bar and no table under it, stay as they are written.
+  assert.equal(await drawn('| a | b | c | d |\n|---|---|---|---|\n| 1 | 2 | 3 | 4 |'), '<p>| a | b | c | d |<br>|---|---|---|---|<br>| 1 | 2 | 3 | 4 |</p>')
+  assert.equal(await drawn('a | b\nc | d'), '<p>a | b<br>c | d</p>')
+  // The columns share the width of a phone, and no word is wider than its own.
+  const style = /<style>([\s\S]*?)<\/style>/.exec(SOURCE)![1]!
+  assert.match(style, /\.whole table\{table-layout:fixed\}\.whole :is\(th,td\)\{white-space:normal\}/)
 })
 
 test('what could not be read is said to be not known, not to be none', async () => {
@@ -645,7 +701,7 @@ test('System says how many open pull requests are not shown, and Tasks how many 
   assert.match(health, /Open pull requests 3\+ At least 3 more open pull requests not shown\. The open pull requests of 2 more repositories are not shown\./)
   assert.match(text(cut('#tasks')), /The task lists of 4 more Projects are not shown\./)
   const older = await page(made(undefined, { research: { result: { ...researchList(), next: RUNNING } } }))
-  assert.match(text(older('#research')), /How do shops round tax\? .* Older answers of research are not read\. Schedules /)
+  assert.match(text(older('#research')), /How do shops round tax\? .* Older answers of research are not read\.$/)
   assert.doesNotMatch(text(cut('#research')), /Older answers/)
   const whole = await page(made((answer) => { answer.pullRequests.items[0].open.omitted = 3 }))
   assert.match(text(whole('#system')), /Open pull requests 4 PR 41 A receipt shows the tax CI passed, waits for its merge 3 more open pull requests not shown\./)
@@ -2003,7 +2059,7 @@ test('System lists a result that was not published and a Schedule that cannot ru
   assert.ok(looks(at('#system')).includes('1 result not published #failed'))
   assert.ok(looks(at('#system')).includes('1 Schedule in trouble #research'))
   const research = at('#research')
-  const row = (name: string) => research.split('<button class="acc sc"').find((part) => part.includes(`data-sch="${name}"`))!
+  const row = (name: string) => planned(research, `schedule ${name}`)!.line
   assert.match(row('held'), /<span class="bad">&#60;b&#62;no calendar&#60;\/b&#62;<\/span>/)
   assert.doesNotMatch(row('fine'), /class="bad"/)
   const none = await page(made((answer) => { answer.ended.schedules.notPublished = 0 }, { host: { result: { ...hostStatus(), schedules: [] } } }))
@@ -3365,9 +3421,9 @@ test('Research shows the cadence of each Schedule, the paused ones as such and t
   assert.ok(!html.includes('<b>:'), html)
   // The one the Host still reports after it was deleted stands among the deleted alone.
   assert.equal(html.match(/data-sch="gone"/), null)
-  assert.match(html, /<details data-note="deleted library"[^>]*>[\s\S]*Put back[\s\S]*<\/details><\/details>/)
+  assert.match(html, /<details data-note="deleted"[^>]*>[\s\S]*Put back[\s\S]*<\/details>/)
   // A Project of the settings, also of one the Host has not read yet.
-  assert.match(shown, /library .*morning Daily at 08:00.*Not read by the Host yet/)
+  assert.match(shown, /morning Daily at 08:00\. Not read by the Host yet library /)
   // An expression of the file is text in the dialog and in its field, and so is the name of an entry kept aside.
   assert.match(text(at.press({ sch: 'odd' })), /Mon \*-\*-\* <b>:00/)
   at.press({ sedit: '1' })
