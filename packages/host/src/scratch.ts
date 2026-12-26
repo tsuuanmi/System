@@ -66,8 +66,9 @@ export async function prepareScratch(installed: string, profile: string, account
       { id: 'credentials', config: { path: join(installed, '.credentials.yaml'), ...configOf('credentials') } },
       { id: 'work', config: { ...configOf('work'), workspaces: [{ path: repository, check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
       { id: 'schedule', config: { ...configOf('schedule'), schedules: [] } },
-      // The installed Host's page has the port.
+      // The installed Host's page and its MCP server have the ports of their addresses, and the devices are its own.
       { id: 'ui', disabled: true },
+      { id: 'mcp', disabled: true },
     ]
     for (const id of new Set([...RUNTIMES, ...listed.map((row) => row.id)])) {
       const kept = listed.find((row) => row.id === id)?.accounts.filter((account) => accounts.includes(account.ref)) ?? []

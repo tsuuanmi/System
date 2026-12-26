@@ -295,7 +295,8 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'writes', 'gaveNone', 'writersIn', 'chainOf', 'reportsOn', 'admitReview', 'changesOf', 'ownChange', 'changeBefore', 'writerFor', 'landed', 'withoutLogins', 'publishStep', 'admit']],
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
   [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
-  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
+  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'approveConfig', 'rowConfig']],
+  [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
   [RULE, 'packages/ui/package.json', ['exports']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
@@ -359,7 +360,7 @@ describe('what the change itself asks', () => {
       ['packages/work/src/record.ts', ['textName', 'oneProvider']],
       ['packages/verification/src/citations.ts', ['checkCitations']],
       ['packages/ui/src/server.ts', ['policyOf']],
-      ['packages/ui/src/row.ts', ['serveConfig']],
+      ['packages/ui/src/row.ts', ['makeNames']],
       ['packages/work/package.json', ['dependencies']],
       ['packages/git/package.json', ['version']],
       ['packages/website/src/providers/gemini/protocol.ts', ['DEFAULT_BL', 'summarize']],

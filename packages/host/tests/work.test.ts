@@ -836,7 +836,7 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
   // The page of the installed Host has its port.
   const scratched = await prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['claude-code/2'])
   scratched.remove()
-  assert.equal(scratched.patches.findLast((patch) => patch.id === 'ui')?.disabled, true)
+  assert.deepEqual(['ui', 'mcp'].map((id) => scratched.patches.findLast((patch) => patch.id === id)?.disabled), [true, true], 'what the installed Host runs beside it, a scratch Host does not')
 })
 
 /** That a prompt holds each sentence that sets the form of the opening, which both kinds of research ask for. */

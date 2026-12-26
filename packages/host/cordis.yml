@@ -78,3 +78,8 @@
 - id: ui
   name: '@system/ui/row'
   config: {}
+
+# The MCP tools for another device of the tailnet, a process beside the Host. Without `devices` it starts nothing.
+- id: mcp
+  name: '@system/mcp/row'
+  config: {}

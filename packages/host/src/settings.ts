@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row, of the `ui` row and of the Worker rows, and check that of the `machines` row, which is read at each call, of the `work` row, and of each of the first ones that waits for a restart; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row, of the `ui` and `mcp` rows and of the Worker rows, and check that of the `machines` row, which is read at each call, of the `work` row, and of each of the first ones that waits for a restart; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -9,7 +9,7 @@ import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '
 import { isAlias, isMap, isScalar, isSeq, LineCounter, parse, parseDocument } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
-import type { Dashboard } from '@system/ui/row'
+import type { Beside } from '@system/ui/beside'
 import type { Worker } from '@system/work'
 import { machinesConfig } from './machines.ts'
 
@@ -36,11 +36,14 @@ export function composition(profile: string, patches: Patches, warn?: (line: str
 
 /** A row whose plugin registers the Workers of its Accounts and exports `rowWorkers`, which refuses a config without registering any. */
 const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
-/** The dashboard's row exports `rowConfig`, which refuses a config that does not fit. */
-const isDashboardRow = (row: Row) => row.name === '@system/ui/row'
+/** The service of each row that runs a process beside the Host; the module of such a row exports `rowConfig`, which refuses a config that does not fit. */
+const BESIDE: Record<string, string> = { '@system/ui/row': 'dashboard', '@system/mcp/row': 'mcpAccess' }
+const isBesideRow = (row: Row) => Object.hasOwn(BESIDE, String(row.name))
+/** The row that other devices reach the Host by: a `disabled` on it ends their access without waiting for the restart. */
+const isAccessRow = (row: Row) => row.name === '@system/mcp/row'
 /** The `work` row exports `rowConfig` too. Its config waits for a restart. */
 const isWorkRow = (row: Row) => row.name === '@system/work'
-const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isDashboardRow(row) || isWorkerRow(row))
+const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isBesideRow(row) || isWorkerRow(row))
 /** What an error says, with every email left out: a refusal can repeat a key or a value of the file, and every client reads the reason. */
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[^\s"`/:,;<>()]+@[^\s"'`/:,;<>()]+/g, '<email>')
 
@@ -236,22 +239,25 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     const config = interpolate(ctx, row.config)
     if (row.name === '@system/host/machines') machinesConfig(config)
     else if (row.name === '@system/schedule') (await import(row.name) as typeof import('@system/schedule')).validateSchedules(config)
-    else if (isDashboardRow(row) || isWorkRow(row)) (await import(String(row.name)) as { rowConfig(config: unknown): unknown }).rowConfig(config)
+    else if (isBesideRow(row) || isWorkRow(row)) (await import(String(row.name)) as { rowConfig(config: unknown): unknown }).rowConfig(config)
     else if (isWorkerRow(row)) (await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, config)
+  }
+
+  /** Give a row that runs a process beside the Host its new config, and start what it keeps. */
+  async function reconcileBeside(row: Row, config: unknown) {
+    try {
+      await reconcileRow(row.id, config)
+    } finally {
+      // The row that is mounted again, with the new config or with the one put back, has started nothing.
+      ;(ctx.get(BESIDE[String(row.name)]!) as Beside | undefined)?.start()
+    }
   }
 
   async function apply(row: Row) {
     await check(row)
     // A call of a machine reads the file itself.
     if (row.id === 'machines') return
-    if (isDashboardRow(row)) {
-      try {
-        return await reconcileRow(row.id, row.config)
-      } finally {
-        // The row that is mounted again, with the new config or with the one put back, has started nothing.
-        ;(ctx.get('dashboard') as Dashboard | undefined)?.start()
-      }
-    }
+    if (isBesideRow(row)) return reconcileBeside(row, row.config)
     if (isWorkerRow(row)) return ctx.work.replaceWorkers(() => reconcileRow(row.id, row.config))
     await ctx.schedule.stop()
     try {
@@ -333,7 +339,12 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
         const pending = pendingRestart.includes(id)
         if (!pending && !unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
         try {
-          if (!loads(row)) continue
+          if (!loads(row)) {
+            // Without settings the row runs nothing. What a start did not load runs nothing as it is.
+            const before = initial.get(id)
+            if (before && isAccessRow(before) && loads(before)) await reconcileBeside(before, {})
+            continue
+          }
           if (!pending) await apply(row)
           // The restart would fail on it.
           else await check(row)

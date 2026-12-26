@@ -582,6 +582,9 @@ Without `port`, `allow` and `serve` the row starts nothing. A page needs `allow`
 refused with a reason that repeats no value: a Host does not boot with it, and a running Host keeps the page it has and says why
 in `host.status`. A change that fits is applied by the running Host. `host check` checks the config and starts nothing.
 
+How it keeps the page and the command of `serve` is [`src/beside.ts`](src/beside.ts), which the
+[`mcp` row](../mcp/README.md#over-http) uses too.
+
 **The page is a process of its own,** run by the Host's Node in a process group of its own, so it never holds the Host's thread
 and Ctrl-C at the Host reaches the Host alone. It reads the Host through its socket like every client.
 

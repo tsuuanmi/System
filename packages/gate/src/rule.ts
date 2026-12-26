@@ -93,7 +93,9 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // Who may press the merge button of the dashboard.
   [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
-  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
+  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'approveConfig', 'rowConfig']],
+  // What ends the address of the page with the Host.
+  [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
   // Which file is the code that the merge program merges with.
   [RULE, 'packages/ui/package.json', ['exports']],
   // What keeps a login that wrote the change from reviewing it.

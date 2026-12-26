@@ -24,6 +24,7 @@
     "@system/artifacts": "workspace:*",
     "@system/evolution": "workspace:*",
     "@system/git": "workspace:*",
+    "@system/mcp": "workspace:*",
     "@system/research": "workspace:*",
     "@system/runtime": "workspace:*",
     "@system/schedule": "workspace:*",

@@ -89,6 +89,7 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | --- | --- | --- |
 | Read the Host from a session | Operator makes the key, Coordinator allows it | [Read from another device](setup.md#read-from-another-device) |
 | Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
+| Read or submit without SSH, at an HTTPS address | Operator makes the token, Coordinator adds the entry | [Reach the tools over HTTPS](setup.md#reach-the-tools-over-https); [what it leaves open](#the-tools-at-an-https-address) |
 | A terminal on the Host's machine | Operator | An ordinary SSH login, with a key without a fixed command: it gives [everything System can do](#keys) |
 | Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
@@ -97,6 +98,32 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | Ask a machine that holds private data | Operator, on that machine; Coordinator asks | [Below](#ask-a-machine-that-holds-private-data), with a submit key |
 | Use a session on the Host's machine from the Claude app, without SSH | Operator | [Remote Control](https://code.claude.com/docs/en/remote-control); [open a project directory](reopen-remote-control.md#open-a-new-project-directory) |
 | Another machine for Checks, Attempts or a Host | Both | [Add another machine](add-a-machine.md) |
+
+## The tools at an HTTPS address
+
+The row `mcp` of the Host serves the tools of the read-only and the submit mode
+[over HTTP](../../packages/mcp/README.md#over-http), at an address of the tailnet, to a device that
+sends its token. [The steps](setup.md#reach-the-tools-over-https) set it up.
+
+**Who can reach it.** Every program on every device that the policy of the network allows to that
+port, the Host's machine included. Tailscale's login is not checked, since every such program would
+pass it: the token alone decides. The process itself listens on 127.0.0.1, which other accounts of
+the Host's machine can connect to; without the random path, which only the row and its command of
+`tailscale serve` are given, it answers them 403, so they cannot even try a token. On Linux they can
+read that path from the arguments of the command unless `/proc` hides other users' processes
+([as for the dashboard](../../packages/ui/README.md#the-path-of-the-row)); a token is still needed.
+There is no limit on how often one is tried: make each with `openssl rand -hex 32`, not by hand.
+Root on either machine can read what passes there.
+
+**What is left open:**
+
+- A token is sent with each request. So whoever answers on the port in the moment between the end of
+  the process and the end of the command of `serve` could read one, and so could whoever does in the
+  cases in which [that command stays](../../packages/ui/README.md#the-address-of-the-row).
+- A client keeps the token in a file of its user, or in that user's environment, and every program
+  of that user can read it.
+- The way back from each: [take the entry out](setup.md#reach-the-tools-over-https), and make a new
+  token.
 
 ## Ask a machine that holds private data
 
@@ -156,13 +183,14 @@ machine and brings prompts and logs back to the Host.
 
 ## Keys
 
-Make one SSH key for each purpose, on the device that uses it, and never copy it to another:
+Make one SSH key, or one token, for each purpose, on the device that uses it, and never copy it to another:
 
 | Purpose | On the Host's machine | Take it back |
 | --- | --- | --- |
 | Read | A line with `restrict`, an expiry date and the fixed command `system mcp --read-only` | [Revoke a key](setup.md#revoke-a-key) |
 | Submit | The same, with `system mcp --submit <machine>` | [Take back a key that submits](setup.md#take-back-a-key-that-submits) |
 | Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#approve-from-another-device) | [Revoke a key](setup.md#revoke-a-key) |
+| Tools over HTTPS, without SSH | An entry of the `mcp` row: a name, a mode, the SHA-256 of a token made on the device, and a last day | [Take it back](setup.md#reach-the-tools-over-https) |
 | Enter another machine | The key pair of [Add another machine](add-a-machine.md#1-make-the-key) | [Undo](add-a-machine.md#undo) |
 
 A key without a fixed command gives a shell as your user, and so everything System can do. An expiry
@@ -187,7 +215,7 @@ date, like removing the line, [does not end an open connection](setup.md#revoke-
 
 **Operator:** [remove the device](https://tailscale.com/docs/features/access-control/device-management/how-to/remove)
 from the network. Then take back each SSH key it held, as in [Keys](#keys): removing the device does not remove its
-line in `authorized_keys`. Run the check.
+line in `authorized_keys`, nor its entry of the [`mcp` row](setup.md#reach-the-tools-over-https). Run the check.
 
 ## The check
 
@@ -261,3 +289,8 @@ can log in to could list the owner's home (mode 750, group `staff`), and no long
 `chmod 700 ~`.
 
 Not tried: the refusal of a fourth unfinished Work from a device, and a development Work from one.
+
+The [tools at an HTTPS address](#the-tools-at-an-https-address) were tried by tests alone, with a
+stand-in for `tailscale`: a real Host and its row, requests on 127.0.0.1. No real `tailscale serve`
+ran, so that its join of the path with a request is known only from the dashboard's, no client of the
+three was registered, and no other device connected.
