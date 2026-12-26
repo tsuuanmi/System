@@ -258,7 +258,7 @@ const FILES: Record<string, string[]> = {
   [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
   [CHECK]: ['packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/elsewhere.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/src/ssh.ts', 'packages/work/src/workflows.ts', 'packages/work/workflows/development.yml'],
   [LOGINS]: [
-    'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts',
+    'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts',
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
     'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],

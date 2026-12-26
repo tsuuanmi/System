@@ -345,7 +345,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
             if (before && isAccessRow(before) && loads(before)) await reconcileBeside(before, {})
             continue
           }
-          if (!pending) await apply(row)
+          // What the row that gives access says beside its config can wait for the restart; an entry taken out of it cannot.
+          if (!pending || (isAccessRow(row) && initial.get(id)?.name === row.name && loads(initial.get(id)!))) await apply(row)
           // The restart would fail on it.
           else await check(row)
         } catch (error) {

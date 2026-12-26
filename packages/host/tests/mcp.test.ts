@@ -1,6 +1,6 @@
 /** The `mcp` row of a real Host, booted by the launcher in a home of its own: who its address answers as the settings change, and how it ends. */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,7 +36,7 @@ test('an entry or the row taken out is refused without a restart of the Host, th
   const entry = (name: keyof typeof TOKENS, mode: string) => ({ name, mode, token: `sha256:${sha(TOKENS[name])}`, until: '2999-12-31' })
   const phone = entry('phone', 'read-only')
   const laptop = entry('laptop', 'submit')
-  const row = { id: 'mcp', config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices: [phone, laptop] } as object, disabled: false }
+  const row = { id: 'mcp', config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices: [phone, laptop] } as object, disabled: false as boolean | undefined }
   let names = ['laptop']
   const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([row, { id: 'machines', config: { names } }]))
   const { DSH_HOME: _dsh, ...rest } = process.env
@@ -62,11 +62,6 @@ test('an entry or the row taken out is refused without a restart of the Host, th
   const status = () => call(socketPath(home), 'host.status', {})
 
   write()
-  const checked = spawnSync(process.execPath, [launcher, 'check'], { env, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
-  assert.equal(checked.status, 0, checked.stderr)
-  assert.doesNotMatch(checked.stderr, /^mcp: /m)
-  assert.deepEqual(starts(), [], '`host check` starts nothing')
-
   const host = await serve()
   /** Waits until the command of the start `n` runs, and gives a way to ask its address; its process too. */
   const address = async (n: number) => {
@@ -109,9 +104,19 @@ test('an entry or the row taken out is refused without a restart of the Host, th
   await assert.rejects(second.ask('phone', 'work_list'))
   assert.deepEqual((await status()).settings?.pendingRestart, ['mcp'])
   row.disabled = false
+  row.config = { ...row.config, devices: [phone, laptop] }
   write()
   const third = await address(2)
-  assert.equal((await third.ask('phone', 'work_list')).status, 200)
+  assert.equal((await third.ask('laptop', 'work_list')).status, 200)
+
+  // The same edit takes out an entry and changes what else the row says, which waits for a restart: the entry goes at once.
+  row.disabled = undefined
+  row.config = { ...row.config, devices: [phone] }
+  write()
+  const fourth = await address(3)
+  assert.equal((await fourth.ask('laptop', 'work_list')).status, 401)
+  assert.equal((await fourth.ask('phone', 'work_list')).status, 200)
+  assert.deepEqual((await status()).settings?.pendingRestart, ['mcp'])
 
   // A config that does not fit: the reason says no value of it, and the Host goes on with the config before.
   row.config = { ...row.config, devices: [{ ...phone, [`token:${phone.token}`]: null }] }
@@ -122,7 +127,7 @@ test('an entry or the row taken out is refused without a restart of the Host, th
   for (const { args } of starts()) assert.ok(!said.includes(new URL(args.at(-1)!).pathname.slice(1)), 'the path is in no line of the log')
   assert.equal((await status()).ready, true)
 
-  const running = await until('the server still runs', () => (third.pids.every(lives) ? third.pids : undefined))
+  const running = await until('the server still runs', () => (fourth.pids.every(lives) ? fourth.pids : undefined))
   host.kill('SIGKILL')
   await until('the server and its command end with a killed Host', () => running.every((pid) => !lives(pid)))
 })

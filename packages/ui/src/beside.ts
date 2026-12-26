@@ -22,7 +22,7 @@ export interface Beside {
 const GUARD = join(import.meta.dirname, '..', 'bin', 'guard.ts')
 /** How long after a process ended by itself it is started again. */
 const PAUSE_MS = 10_000
-/** A page that has not ended this long after SIGTERM is killed. */
+/** A process that has not ended this long after SIGTERM is killed. */
 const KILL_MS = 2_000
 /** A reason that changed is said at most once in this long: it can differ each time, by a time or an ID in it. */
 const QUIET_MS = 5 * 60_000
@@ -31,7 +31,7 @@ const STEADY_MS = 2_000
 /** How much of what a process says of its end is kept, and how much of it is said. */
 const MOST_KEPT = 2_000
 const MOST_SAID = 500
-/** The shortest part of the page's path that is kept from the log: a shorter one says nothing, and is in many words. */
+/** The shortest part of the process's path that is kept from the log: a shorter one says nothing, and is in many words. */
 const LEAST_PART = 4
 
 export const isPort = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 65535
@@ -143,7 +143,7 @@ function keep(say: (line: string) => void, trouble: string, told: Told, run: () 
 }
 
 /**
- * Runs `tailscale serve` in the foreground for the page on `port`, with `path` in its target, which the proxy puts before
+ * Runs `tailscale serve` in the foreground for the process on `port`, with `path` in its target, which the proxy puts before
  * the path of each request: its config is then of that command, and goes when the
  * command ends, however it ends. The command and its guard are a process group of their own, killed as one.
  */

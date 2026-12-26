@@ -77,6 +77,7 @@ Every later `tailscale` command takes that `--socket`. To reach another device o
 | --- | --- | --- |
 | The Host | [`host.sock` in the Host home](../../packages/host/README.md#use), no port | Who can open the Host home: keep it 0700. |
 | The dashboard | A port of 127.0.0.1 only, never beyond; or [a socket](../../packages/ui/README.md) | A port of 127.0.0.1 is open to every account of the machine unless the program itself refuses them ([its README](../../packages/ui/README.md)), and in userspace networking to your devices. |
+| [The tools over HTTP](#the-tools-at-an-https-address), where the `mcp` row lists a device | A port of 127.0.0.1 only, never beyond; a free one at each start | Every account of the machine can connect, and in userspace networking your devices; it answers only under the random path, to the token of a device. `tailscale serve` passes on to it what comes to its address. |
 
 Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`, which
 [serves the public internet](https://tailscale.com/docs/features/tailscale-funnel).

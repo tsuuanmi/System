@@ -1,5 +1,6 @@
 /** The `mcp` row on its own: what its address answers, to whom, and which settings it refuses. */
 import assert from 'node:assert/strict'
+import { ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import crypto from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -57,9 +58,21 @@ async function site(t: TestContext, devices: object[]) {
     else process.env.SYSTEM_HOME = before
     rmSync(home, { recursive: true, force: true })
   })
+  // The arguments of each process that is started.
+  const started: string[][] = []
+  const proto = ChildProcess.prototype as unknown as { spawn(this: ChildProcess, options: { args: string[] }): unknown }
+  const original = proto.spawn
+  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { args: string[] }) {
+    started.push(options.args)
+    return original.call(this, options)
+  })
   apply({ effect: (run) => (dispose = run()), provide: (_name, value) => (service = value) }, { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices })
+  assert.equal(started.length, 0, 'a mount starts nothing: `host check` mounts the row too')
   service.start()
   const target = await until('the command runs', () => (existsSync(record) && readFileSync(record, 'utf8').includes('\n') ? (JSON.parse(readFileSync(record, 'utf8').split('\n')[0]!) as { args: string[] }).args.at(-1) : undefined))
+  // Other users of the machine can read the arguments of the server: no hash is in them, nor the path.
+  const server = started.find((args) => args[1]!.endsWith(join('bin', 'http.ts')))!.join(' ')
+  assert.ok(!server.includes('sha256:') && !server.includes(new URL(target).pathname.slice(1)), 'the arguments of the server')
   return { home, reached, target, said: () => said, stop: () => dispose() }
 }
 
@@ -169,6 +182,7 @@ test('the row without devices starts nothing, and a config that does not fit is 
     [{ serve, devices: [laptop], port: 1 }, 'it has a setting that is not serve or devices'],
     [{ devices: [laptop] }, 'devices needs serve'],
     [{ serve: { https: 0 }, devices: [laptop] }, 'serve.https is a whole number from 1 to 65535'],
+    [{ serve: { ...serve, [`token:${laptop.token}`]: null }, devices: [] }, 'serve has a setting that is not https or command'],
     [{ serve, devices: laptop }, 'devices is a list'],
     [{ serve, devices: [TOKENS.laptop] }, 'devices[0] is a list of settings'],
     // A colon with no space after it makes the hash part of a key.

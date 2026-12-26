@@ -46,6 +46,8 @@ export function rowConfig(raw: unknown): Config | undefined {
   const config = raw ?? {}
   if (!isSettings(config)) throw refuse('it is no list of settings')
   if (Object.keys(config).some((key) => key !== 'serve' && key !== 'devices')) throw refuse('it has a setting that is not serve or devices')
+  // Said before `serveConfig` would name the key.
+  if (isSettings(config.serve) && Object.keys(config.serve).some((key) => key !== 'https' && key !== 'command')) throw refuse('serve has a setting that is not https or command')
   const serve = config.serve === undefined ? undefined : serveConfig(config.serve, refuse)
   const listed = config.devices ?? []
   if (!Array.isArray(listed)) throw refuse('devices is a list')
