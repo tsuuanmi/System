@@ -177,11 +177,20 @@ passage is reported as written. The HTML page text omits MathML `annotation` and
 
 Three things of the passage, and none of the page, are set aside in both forms:
 
-- `.`, `,`, `;`, `:` and `…` at its end, however many: `the Pro plan.` is found in `the Pro plan, which`. A place where the page goes on, spaces
-  aside, with `(`, `%`, `+`, `!` or `?` does not count then, as the closing mark would hide it: `99.` is not found in `99%`, nor `ends here.` in
-  `ends here (today)`, though `99` and `ends here` are. `<` and `&` stop it too, as a tag or an entity of the body as served can hide such a mark.
+- `.`, `,`, `;`, `:` and `…` at its end, however many: `the Pro plan.` is found in `the Pro plan, which`.
 - One pair of quotation marks around it, both `"` or both `'` once curly ones are read as straight, with the closing marks before and after the second one.
 - `<br>`, `<br/>` and `<br />` anywhere in it, each read as a line break. A passage that holds one is also searched as written, for a page that shows the tag.
+  Letters or digits that the break parts do not stand side by side on the page: `Room 3<br>5 beds` is not found in `Room 35 beds`.
+
+A place that does not have the marks set aside at the end does not count when the page goes on there with what they would hide:
+
+- more of the same word or number: `We can.` is not found in `We can't`, `C.` not in `C#`, `pro.` not in `pro-choice`, `10.` not in `10mg`. A sign directly
+  behind the words is part of them, but a dash (`—`) only behind a number. A number also goes on behind a space with `%` or `‰`, and on the same line with a unit
+  such as `°` or `€`, with `+`, or with a dash, `/`, `:` or a sign of calculation before another number: `5.` is not found in `5 - 10`, but `in 2020.` is in `in 2020: 5 towns`;
+- for a closing mark, `(`, `!` or `?`, also behind a space: `ends here.` is not found in `ends here (today)`;
+- in the body as served, a tag, an entity or a backslash, which can hide any of these.
+
+A passage written without such marks has none of these limits: `ends here` is found in `ends here (today)`.
 
 No other mark or sign is set aside: not `%`, `$`, `+`, `-`, `#`, `?`, `!` or a round bracket, no mark inside the passage, and at its beginning only
 the first half of such a pair, so the full stop of `.458` stays.

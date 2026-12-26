@@ -252,9 +252,9 @@ const dropped = /[\s`*|[\]\p{Cf}]+/gu
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
  * character of `flat`, and `parted`, in order, each digit of `flat` that a line break or a pipe parts from the digit before it.
- * `closed` is a passage that lost a closing mark at its end.
+ * `tail` is what was set aside at the end of a passage.
  */
-interface Normal { closed?: boolean; whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
+interface Normal { tail?: string; whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
 function normalize(text: string): Normal {
   const whole = text.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
   const flat = whole.replace(dropped, '')
@@ -280,14 +280,13 @@ function withoutEdgeMarks(passage: Normal): Normal {
   const { flat, whole } = passage
   let start = 0
   let end = flat.length
-  let closed = false
   // Not a pattern: one that ends in `$` takes quadratic time on a long run of marks.
-  const dropClosing = () => { while (end > start && '.,;:…'.includes(flat[end - 1]!)) { end--; closed = true } }
+  const dropClosing = () => { while (end > start && '.,;:…'.includes(flat[end - 1]!)) end-- }
   dropClosing()
   if (/["']/.test(flat[0]!) && flat[0] === flat[end - 1]) { start++; end--; dropClosing() }
   if (end - start === flat.length) return passage
   const { at } = passage.places()
-  return { ...normalize(end > start ? whole.slice(at[start], at[end - 1]! + 1) : ''), closed }
+  return { ...normalize(end > start ? whole.slice(at[start], at[end - 1]! + 1) : ''), tail: flat.slice(end) }
 }
 
 /** The forms a passage matches in: none when it holds only marks. One with `<br>` is also searched as written, as a page can show the tag. */
@@ -343,8 +342,6 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
       const [, right] = sides(at)
       const entity = /^&#?[a-z\d]+;?/i.exec(right)?.[0]
       if (entity) { after += read(entity); at += entity.length; continue }
-      // A number can go on behind its mark and a comment.
-      if (/^[.,]/.test(right)) { after += right[0]!; at++; continue }
       if (!right.startsWith('<!--')) break
       const end = whole.indexOf('-->', at + 4)
       search.left -= (end < 0 ? whole.length : end) - at
@@ -369,14 +366,42 @@ function isWithin([left, right]: Sides): boolean {
 
 /** What one check may search: 160 walks over a page of the largest size. A place looked at costs as much as 2,000 characters and the passage. */
 const searchLimit = 160 * pageSizeLimit
-/** Where the page goes on so, a closing mark in its place would hide it: `99.` is not `99%`. Behind a tag or an entity of a body as served anything can stand. */
-const hiddenMark = /[(%+!?<&]/
+/**
+ * Whether the page goes on, behind the end of a passage whose `tail` it does not have there, with what that would hide:
+ * more of the same word or number, or, for a closing mark, `(`, `!` or `?`. `after` is what stands there and `next` the same without what is dropped.
+ */
+function goesOn({ flat, tail }: Normal, after: string, next: string): boolean {
+  if (/[.,;:…]/.test(tail!) && /^(?:\(|[.,;:…"'\p{Pe}\p{Pf}]*[!?])/u.test(next)) return true
+  const right = after.replace(invisible, '').replace(/[`*]/g, '')
+  const gap = /^[\s|\u200b]*/.exec(right)![0]
+  const beside = right.slice(gap.length)
+  // Without a space: a letter or a digit, unless an element begins there, a sign, or a mark with a letter or a digit behind it.
+  if (!gap && /^[\p{L}\p{M}\p{N}]/u.test(beside) && !unspaced.test(flat.at(-1)! + beside[0]!)) return true
+  if (/^\u200b*$/.test(gap) && /^(?:[#%‰&@_/\\\-‐‑–\p{S}]|[.,;:…"'\p{Pe}\p{Pf}]+[\p{L}\p{N}])/u.test(beside)) return true
+  // Behind a number also after a space: a percent sign, and on the same line a unit, a range, a ratio or a sum.
+  return /[\p{Nd}%]$/u.test(flat) && (/^[%‰]/.test(next)
+    || !/[\n\t|]/.test(gap) && /^(?:[°+\p{Sc}]|[\p{Pd}\p{Sm}/]\p{Sc}?\p{Nd})/u.test(next)
+    || /\s/.test(gap) && /^:\p{Nd}/u.test(next))
+}
+/** In a body as served, what a tag, an entity or an escape there hides is not known. */
+const hidesNext = /^[.,;:…"'\p{Pe}\p{Pf}]*[<&\\]/u
+
+/** Whether a line break of the passage parts letters or digits that stand side by side in the text, where the passage begins at `from`. */
+function joinsLines({ whole, flat, places }: Normal, at: Uint32Array, from: number): boolean {
+  if (!whole.includes('\n')) return false
+  const own = places().at
+  for (let n = 1; n < flat.length; n++)
+    if (at[from + n] === at[from + n - 1]! + 1 && whole.slice(own[n - 1]! + 1, own[n]).includes('\n') && /^[\p{L}\p{M}\p{N}]{2}$/u.test(flat.slice(n - 1, n + 1))) return true
+  return false
+}
+
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
  * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known.
  */
-function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole)): boolean | undefined {
-  const { flat } = passage
+function says(text: Normal, passage: Normal, search: { left: number }, markupSides?: (at: number) => Sides): boolean | undefined {
+  const { flat, tail = '' } = passage
+  const sides = markupSides ?? sidesIn(text.whole)
   let from = -1
   // The passage parts the digits too, or it is not what the text says.
   const joinsParted = () => {
@@ -396,9 +421,15 @@ function says(text: Normal, passage: Normal, search: { left: number }, sides = s
     search.left -= next < 0 ? text.flat.length - from : next - from + 2_000 + flat.length
     if (next < 0) return false
     from = next
-    if (passage.closed && hiddenMark.test(text.flat[from + flat.length] ?? '')) continue
     const { at } = text.places()
-    if (!joinsParted() && !isWithin(sides(at[from]!)) && !isWithin(sides(at[from + flat.length - 1]! + 1))) return true
+    if (joinsParted() || joinsLines(passage, at, from) || isWithin(sides(at[from]!))) continue
+    // Where the page has the marks that were set aside, the passage ends behind them.
+    const asWritten = text.flat.startsWith(tail, from + flat.length)
+    const end = sides(at[from + flat.length + (asWritten ? tail.length : 0) - 1]! + 1)
+    if (isWithin(end)) continue
+    if (asWritten) return true
+    const follows = text.flat.slice(from + flat.length, from + flat.length + 50)
+    if (!(markupSides && hidesNext.test(follows)) && !goesOn(passage, end[1], follows)) return true
   }
   return undefined
 }

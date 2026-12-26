@@ -418,6 +418,16 @@ test('a passage is found only where the page says it, and a page that shows no t
     [html, '<p>It costs 4.<!-- a -->5 or 6,&shy;000 in all.</p>', ['It costs 4.5.', 'or 6,000.'], ['It costs 4.', 'or 6,']],
     // Nor may the page go on there with a mark or sign that the passage leaves out, unless another place says it.
     [html, '<p>It gave 99% to 50+ men. Is it safe? It works! It ends here <i>(today)</i>. Up 7&#37; now, 8% then 8 more.</p>', ['It gave 99%.', 'It gave 99', 'then 8.'], ['It gave 99.', 'to 50.', 'Is it safe.', 'It works.', '"It works."', 'It ends here.', 'Up 7.']],
+    // Nor with more of the same word or number, whether a closing mark or a quotation mark stands there in the passage.
+    [plain, "We can't ship it. It is in C# today. It starts at 5:30 sharp. The ratio was 3:1 then. We hired 5-10 people. The rate was 9‰ now. Take 1/2 daily. We are pro-choice. We took 10mg. Give B12 now. See example.com or a_b, x@y, AT&T, 20°C, 6–8 men and/or pre–war C++ code.",
+      ["We can't.", 'It is in C#.', 'at 5:30.', '3:1.', 'We hired 5-10.', '9‰.', 'Take 1/2.', 'pro-choice.', 'We took 10mg.', 'example.com,', 'See example.', 'It starts at 5:'],
+      ['We can.', '"We can"', "'We can.'", 'It is in C.', 'It starts at 5.', '"It starts at 5:"', 'The ratio was 3.', 'We hired 5.', '"We hired 5"', 'The rate was 9.', 'Take 1.', 'We are pro.', 'We took 10.', 'Give B.', 'See example,', 'or a.', 'x.', 'AT.', '20.', '6.', 'men and.', 'or pre.', 'war C.']],
+    [plain, 'It was 99 % then. We hired 5 - 10 people, or 6 – 8 men. The ratio was 3 : 1 now. Take 1 / 2 daily. It costs 7 € now. Rates of 4% - 6% held. Is it "safe"? Up 8 °C here, 50 + men, 4 × 6 there.',
+      ['It costs 7 €.', 'It was 99 %.'], ['It was 99.', 'We hired 5.', 'or 6.', 'The ratio was 3.', 'Take 1.', 'It costs 7.', 'Rates of 4%.', 'safe.', 'Up 8.', 'here, 50.', 'men, 4.']],
+    [html, '<p><b>We can</b>\'t, <b>5</b>:30, <b>7</b>% and <b>pro</b>-choice.</p><script>x = "It can&#39;t; at 6:<!-- a -->30; so \\u0028we stop, up 8 &#37;"</script>', [], ['We can.', '5.', '7.', 'and pro.', 'It can.', 'at 6.', '30; so.', 'stop, up 8.']],
+    // Another word, sign or line that only follows is no part of it.
+    [plain, 'We studied cats & dogs. The mat—all day. It began in 2020: 5 towns joined in 2021\n- 5 more in 2022\n$349 each for adults[1], 该药安全患者为45%. The list - 5 | Grew 3 | -5 | Read it here (today)', ['The list.', 'Grew 3.', '"Read it here"', 'We studied cats.', 'The mat.', 'It began in 2020.', 'joined in 2021.', '5 more in 2022.', 'each for adults.', '该药安全.', '患者为.'], []],
+    [html, '<p>It helped adults<sup>12</sup> and <b>men</b>We asked, too,<sup>3</sup> then.</p>', ['It helped adults.', 'and men.', 'We asked, too.'], []],
     // One pair of quotation marks around it is, with a closing mark in it or after it; half a pair is not.
     [plain, 'We reach 99.9% field-level accuracy. Starter is $500 a month in document credits: the "Pro" plan is .458 more',
       ['"99.9% field-level accuracy"', '“99.9% field-level accuracy”', "'99.9% field-level accuracy'", '‘99.9% field-level accuracy’', '"Starter is $500 a month in document credits."', '“Starter is $500 a month in document credits”.', '**"Starter is $500 a month in document credits,"**;', '"the "Pro" plan"', '".458 more"'],
@@ -427,6 +437,8 @@ test('a passage is found only where the page says it, and a page that shows no t
     // A line break tag in the passage stands for a line break.
     [html, '<table><tr><td>S$60 for issuance of LTVP<br class="a">S$30 for a Multiple Journey Visa</td><td>Room 3<br class="a">5 beds</td></tr></table><p>S$70 for a pass S$80 for two</p>',
       ['S$60 for issuance of LTVP<br> S$30 for a Multiple Journey Visa', 'LTVP<br/>S$30', '"LTVP<br />S$30 for a Multiple Journey Visa".', 'Room 3<br>5 beds', 'S$70 for a pass<br>S$80 for two.<br>'], ['LTVP<br>S$31', 'LTVP<hr>S$30', 'LTVP<br>for', 'Room 35 beds']],
+    // It parts words and numbers.
+    [plain, 'Room 35 beds, ineffective, end.Then', ['end.<br>Then'], ['Room 3<br>5 beds', 'in<br>effective']],
   ]
   // The path, the status, the body, and why the page proves nothing absent.
   const unread: [string, number, string, string | undefined][] = [
