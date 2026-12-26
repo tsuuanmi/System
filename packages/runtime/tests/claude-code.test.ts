@@ -300,6 +300,71 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   }
 })
 
+test('with the sandbox on, a repository that brings or enables a plugin fails the Attempt before the CLI starts, and with it off the same one starts', SANDBOXED, async (t) => {
+  const { repo, root, subprocess, worker, instructions, out } = await setup(t, { sandbox: true })
+  const [open] = claudeCodeWorkers({ command: fakeClaude, root }, { subprocess })
+  const at = (path: string) => join(repo, '.claude', path)
+  const file = (path: string, text = '{}') => (mkdirSync(dirname(at(path)), { recursive: true }), writeFileSync(at(path), text))
+  const link = (path: string, target: string) => (mkdirSync(dirname(at(path)), { recursive: true }), symlinkSync(target, at(path)))
+  const settings = (value: unknown) => () => file('settings.json', JSON.stringify(value))
+  /** Runs an Attempt on a repository whose `.claude` is what `put` makes, and says whether the CLI started. */
+  const run = async (put: () => void, by: Worker, signal?: AbortSignal) => {
+    rmSync(join(repo, '.claude'), { recursive: true, force: true })
+    put()
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'a .claude')
+    rmSync(out, { force: true })
+    const request = await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) })
+    const { status, reason } = await by.run(signal ? { ...request, signal } : request)
+    return { status, reason: reason ?? '', started: existsSync(out) }
+  }
+  const pipe = join(scratch(t), 'pipe')
+  spawnSync('mkfifo', [pipe])
+
+  const refused: [name: string, put: () => void, reason: RegExp][] = [
+    ['a plugin file', () => file('skills/an odd näme/.claude-plugin/plugin.json'), /brings a Claude Code plugin with \.claude\/skills\/an odd näme\/\.claude-plugin\/plugin\.json/],
+    ['a plugin file behind the link of a skill', () => (file('kept/.claude-plugin/plugin.json'), link('skills/linked', '../kept')), /brings a Claude Code plugin with \.claude\/skills\/linked\/\.claude-plugin\/plugin\.json/],
+    ['a plugin file that is a link to nothing', () => link('skills/one/.claude-plugin/plugin.json', 'nothing'), /brings a Claude Code plugin with \.claude\/skills\/one\/\.claude-plugin\/plugin\.json/],
+    ['a plugin that is enabled', settings({ enabledPlugins: { 'off@one': false, 'on@one': true } }), /\.claude\/settings\.json of the worktree enables or offers a Claude Code plugin with enabledPlugins,/],
+    ['a value that is not false', settings({ enabledPlugins: { 'on@one': ['1.0.0'] } }), /with enabledPlugins,/],
+    ['no list of plugins', settings({ enabledPlugins: 'on@one' }), /with enabledPlugins,/],
+    ['a marketplace', settings({ extraKnownMarketplaces: { one: { source: { source: 'directory', path: './one' } } } }), /with extraKnownMarketplaces,/],
+    ['a link for the skills', () => (file('kept/one/SKILL.md'), link('skills', 'kept')), /\.claude\/skills of the worktree cannot be read, .*it is a link/],
+    ['a link for the directory of a plugin', () => (file('kept/other.json'), link('skills/one/.claude-plugin', '../../kept')), /\.claude\/skills\/one\/\.claude-plugin of the worktree cannot be read, .*it is a link/],
+    ['a skill that is a link to nothing', () => link('skills/one', 'nothing'), /\.claude\/skills\/one of the worktree cannot be read, .*ENOENT/],
+    ['a skill that is a link to a pipe', () => link('skills/one', pipe), /\.claude\/skills\/one of the worktree cannot be read, .*it is no regular file or directory/],
+    ['a skill whose name is no text', () => (file('skills/README.md'), mkdirSync(Buffer.from(at('skills/\xff'), 'latin1')), writeFileSync(Buffer.from(at('skills/\xff/SKILL.md'), 'latin1'), '')), /of the worktree cannot be read, .*it is listed and not found under its name/],
+    ['a .claude that is a link to nothing', () => symlinkSync('nothing', join(repo, '.claude')), /\.claude of the worktree cannot be read, .*ENOENT/],
+  ]
+  for (const [name, put, reason] of refused) {
+    const result = await run(put, worker)
+    assert.deepEqual([result.status, result.started], ['failed', false], name)
+    assert.match(result.reason, reason, name)
+    assert.deepEqual(await run(put, open!), { status: 'succeeded', reason: '', started: true }, `${name}, with the sandbox off`)
+  }
+
+  const started: [name: string, put: () => void][] = [
+    ['skills without a plugin file, one of them behind a link', () => (file('skills/one/SKILL.md'), file('skills/README.md'), file('skills/two/.claude-plugin/other.json'), file('kept/SKILL.md'), link('skills/linked', '../kept'))],
+    ['no skills', () => {}],
+    ['settings that enable nothing', settings({ enabledPlugins: { 'off@one': false }, extraKnownMarketplaces: {} })],
+    ['an empty list of plugins', settings({ enabledPlugins: {} })],
+  ]
+  for (const [name, put] of started) assert.deepEqual(await run(put, worker), { status: 'succeeded', reason: '', started: true }, name)
+
+  // The look at a directory with no end of entries leaves the Host's thread free, and a cancel ends it.
+  const stop = new AbortController()
+  let entries = 0
+  const mocked = t.mock.method(promises as any, 'opendir', async () => (async function* () {
+    setImmediate(() => stop.abort())
+    while (entries++ < 20_000) yield { name: 'one' }
+  })())
+  syncBuiltinESMExports()
+  t.after(() => (mocked.mock.restore(), syncBuiltinESMExports()))
+  const cancelled = await run(() => file('skills/one/SKILL.md'), worker, stop.signal)
+  assert.deepEqual([cancelled.status, cancelled.started], ['cancelled', false])
+  assert.ok(entries > 0 && entries < 20_000, `${entries} entries were looked at`)
+})
+
 test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, every login, the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)

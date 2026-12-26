@@ -478,7 +478,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
 | The CLI's own tools | `--tools` names the ones a Worker is offered, in a change step and a text step alike: `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool, whose calls show as `Agent`. The CLI adds `StructuredOutput` for the report. No other tool is offered, one that a later CLI adds included: none that searches the web, asks the operator, schedules a run or publishes. This limits tools, not commands: what a command may reach is in the other rows. |
-| Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run: [Project settings](#project-settings). |
+| Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run. A repository that brings or enables a plugin is refused: [Project settings](#project-settings). |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ`, System's commit identity, and `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`, by which the Worker's own git [flushes what it stores to the disk](../git/README.md#what-is-flushed-to-the-disk). Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get `CLAUDE_CONFIG_DIR`, which only names the directory, and not the token: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets it before each command. The Read and Edit tools are refused the directory, and with the sandbox on so are commands. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
@@ -540,8 +540,21 @@ which win over it, take back what the CLI would run itself, outside the sandbox 
   own environment. `CLAUDE_CODE_OAUTH_TOKEN` always gets an empty one: commands can read the settings of the run.
 
 A file that is not JSON, has an `env` that is no object, is larger than 1 MiB or is no regular file, fails the Attempt before the CLI starts, because the CLI may still read something in it.
-These are the settings that were tried ([with the real CLI](#seen-with-the-real-cli)); another one that names a program was not.
-With the sandbox off all of it applies: a command has the operator's access anyway.
+
+**A repository that brings or enables a Claude Code plugin is refused**: with the sandbox on the Attempt fails before the CLI starts, and the
+reason says what was found and where. No setting turns this off. Refused are, as the worktree is when the turn starts:
+
+- anything at `.claude-plugin/plugin.json` in a directory of `.claude/skills` (`refusePlugins`), the directories directly in it and not those further down;
+- in `.claude/settings.json`, an `enabledPlugins` with a value other than `false`, and an `extraKnownMarketplaces` that is not empty;
+- a place on the way to a plugin file that cannot be read, is no regular file or directory, or is a link. Only `.claude` and the
+  entries of `.claude/skills` may be links: they are followed, and refused where they lead to nothing. A `.claude/skills` that is itself a link is refused, whatever it leads to.
+
+Any other skill without a plugin file reaches the Worker.
+
+Hooks, the `apiKeyHelper` and `env` were tried [with the real CLI](#seen-with-the-real-cli). Tried with the real command line too: the
+settings and arguments of the row also keep the helpers for AWS, Google Cloud and a proxy (by `env`) and the MCP servers of
+`.mcp.json`, of agents and of plugins (by `--strict-mcp-config`) from running. A key that is named nowhere here was not tried.
+With the sandbox off nothing is taken back or refused: a command has the operator's access anyway.
 
 ### Paths of your own: `denyRead`
 
@@ -1120,8 +1133,9 @@ Neither adapter's Worker is offered a skill of a plugin that
 [`.agents/README.md`](../../.agents/README.md) names; those reach a session of the
 operator. This is a known limit of both rows.
 
-Not verified: whether `codex exec` runs a program that the repository's own `.codex` directory names, such as a hook,
-outside its sandbox; the wording of a real usage-limit or sign-in message (tested on stand-in
+With `--ignore-user-config`, which the row passes, neither Codex 0.171.0 nor 0.180.0 ran a program that the repository's own `.codex` directory names.
+
+Not verified: the wording of a real usage-limit or sign-in message (tested on stand-in
 messages); and whether what the CLI keeps in an Account's directory changes a later
 Attempt on the same Account.
 
