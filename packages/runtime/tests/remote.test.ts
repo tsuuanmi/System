@@ -43,7 +43,7 @@ describe('an Account that names a machine', LINUX, () => {
 
   /** The other machine, a repository whose Attempts go there, and the Worker of the Account. */
   async function site(t: TestContext, over: { entry?: object; row?: object; clocks?: Deps['clocks'] } = {}) {
-    const host = `host-${++count}`
+    const host = `host-${++count}-${RUN}`
     const dir = scratch(t, 'system-elsewhere-', '/var/tmp')
     const [home, out, hostRoot] = ['home', 'out', 'host'].map((name) => join(dir, name)) as [string, string, string]
     for (const made of [home, out]) mkdirSync(made)
