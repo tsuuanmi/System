@@ -145,19 +145,38 @@ how many are left out. Items done over 7 days ago are only counted.
 - **Running Works** are a fold: each with its step, when it began, its Project and Workers, or the tag "Host" while a Check
   of a Work that was read one by one runs. An Attempt that is not confirmed
   stopped is not at work. A Work that was not read one by one may read "At the Check", which does not say that it runs.
+  A press on one opens [its steps](#the-steps-of-a-work).
 - **Published changes beside the tasks** are a fold of the `development` Works with a pull request that no task there names.
-  It says what it may leave out, such as changes that Schedules published.
+  It says what it may leave out, such as changes that Schedules published. A press on one opens its steps too.
 
 ### The dialog of a task
 
 The state with its reason, the pull requests, and the Works, newest first, 10 at a time. A repair and a review stand under
-the change they belong to. A Work folds out its ID, why it ended or what it waits for, its steps with each Attempt (Worker,
-model, duration, tokens, outcome, and the criteria of its report with their evidence), the Verdict of the newest Check, at the step of
-that Check, and what it published. The Works are read when the dialog opens and not again; its state and pull requests follow the page.
+the change they belong to. A Work folds out its ID, why it ended or what it waits for, [its steps](#the-steps-of-a-work)
+and what it published. The Works are read when the dialog opens and not again; its state and pull requests follow the page.
 
 Long texts are cut, and what is left out is counted: evidence at 1500 characters, 20 Attempts of a step, 50 criteria of a
 report. A Work whose result was published again after its end has no duration, since when it ended is then not known. "This task is not in the list" is said only of a
 list that was read whole.
+
+### The steps of a Work
+
+They look the same in the dialog of a task, of a failed Work, of a running Work and of a published change.
+
+- **All steps** is the total: how long they ran together and what they cost, such as `$3.20, 1 step without a cost`.
+- **A step** is one row: its name, and below it the model in short, the Account, the time and the cost of all its tries
+  together, and how many tries where there were several: `Opus 5.6 · Claude 3 · 6 min · $2.10`. A Check says whether it
+  passed and how long it ran, and a step of a program of the Host says "Host". One that runs says since when, and one that
+  failed why.
+- **Opened**, it has each Attempt: when it began, how long it ran and how it ended, the whole name of its model, the tokens
+  in, how many of these came from the cache, the tokens out, the cost, why it failed, and the criteria of its report with
+  their evidence.
+
+`claude-opus-5-6` is said as Opus 5.6; the name of a model in any other form stands as it was recorded. The time is what
+the Worker reported, else from the beginning to the end of the Attempt. A cost is what the CLI says the tokens would cost at
+API prices, not what is paid, and the dialog says so. What was not recorded is counted as lacking, never as 0: the time of a
+lost Attempt, and the cost of every Worker that reports none, such as Codex and the websites. With a Host that does not give the
+times of an Attempt, only the newest Check has one.
 
 ### Research
 
@@ -710,7 +729,7 @@ A label, a Schedule, a Question, and a read or a merge of a pull request are eac
 One read asks `status`, `host.status`, `worker.list`, `research.list`, `work.list` (200 Works a page, back to the start of
 the period of `status`, at most 30 pages), every page of `todo.list` for each Project with a list, and `work.show` of at most
 20 running Works and of those they repair. It never asks `account.list`, which shows emails. A dialog reads apart. A task
-`/item.json`, a failed Work `/failed.json` and an answer `/answer.json` (`research.show` and `artifact.read`) are read only
+`/item.json`, a failed or running Work or a published change `/failed.json`, and an answer `/answer.json` (`research.show` and `artifact.read`) are read only
 where the last good view lists them, else the answer is 404, as for any path the page does not have. The Questions
 `/questions.json`, there only with `schedules`, are those of a Schedule that the settings file has at that moment; for any
 other name, and for the three before while there is no good view, the answer is 200 with why in `failed`.

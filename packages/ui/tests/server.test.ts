@@ -686,7 +686,7 @@ const older = (works: [number, string][]) => (({ after }: { after?: string }) =>
 }) as never
 const PAGED: [number, string][] = [[31, '2026-01-15T08:00:00.000Z'], [32, '2026-01-15T07:00:00.000Z'], [33, '2026-01-13T07:00:00.000Z'], [34, '2026-01-12T07:00:00.000Z']]
 
-test('a read follows work.list until a page ends before the period, and only a listed failed Work can be asked for', async (t) => {
+test('a read follows work.list until a page ends before the period, and only a Work that failed, runs or is a published change, and is listed, can be asked for', async (t) => {
   const stand = await host(t, { 'work.list': older(PAGED) })
   const port = await server(t, stand.home)
   const view = await viewOf(port)
@@ -699,6 +699,11 @@ test('a read follows work.list until a page ends before the period, and only a l
   assert.deepEqual(stand.asked, [])
   const reply = JSON.parse((await ask2(`work=${ID(32)}`)).body)
   assert.deepEqual([reply.works.map((one: any) => [one.id, one.title, one.steps.length]), (stand.asked as [string, unknown][]).map(([name]) => name)], [[[ID(32), 'Work 32', 1]], ['work.show']])
+  // Also one that runs or is a published change, and of those that ended well no other.
+  const done = (n: number, workflow: string) => ({ id: ID(n), title: `Work ${n}`, workflow, status: 'succeeded', endedAt: '2026-01-15T08:00:00.000Z', pullRequest: `https://github.com/example/shop/pull/${n}` })
+  const tasks = await server(t, (await host(t, { status: () => status((answer) => { answer.ended.latest.items.push(done(41, 'development'), done(42, 'review')) }) })).home)
+  const { running } = await viewOf(tasks)
+  assert.deepEqual(await Promise.all([running[0].id, ID(41), ID(42)].map(async (id) => (await ask(tasks, `/failed.json?work=${id}`)).status)), [200, 200, 404])
   // Pages with no end, or a page with no Work, do not hold the read.
   let page = 0
   const endless = await host(t, { 'work.list': (() => ({ works: [{ id: ID(++page), status: 'succeeded', admittedAt: '2026-01-15T08:00:00.000Z' }], next: ID(page) })) as never })
