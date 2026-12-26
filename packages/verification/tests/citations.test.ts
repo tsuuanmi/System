@@ -79,6 +79,8 @@ Source: https://source.test/end!`), [
   for (const passage of ['```sh\n> - b', '````\n> - b\n> ```', '```not so\n> - b\n> ```'])
     assert.deepEqual(readQuotations(`> ${passage}`), [{ passages: [passage.replaceAll('\n> ', ' ')], plainPassages: [passage.replaceAll('\n> ', ' ').replace('- b', 'b')] }], passage)
   assert.deepEqual(readQuotations('> ```js title=x\n> a\n> ```\n> ```sh\n> b\n> ```')[0]!.codePassages, ['```js title=x a ``` b'])
+  // Code within a line opens no fence, and only outside one are links read as their words.
+  assert.deepEqual(readQuotations('> ```a``` is [the\n> call](https://example.org/a):\n> ```js\n> x[0](1)\n> ```\n> as [here](https://example.org/b)')[0]!.codePassages, ['```a``` is the call: x[0](1) as here'])
   assert.deepEqual(readQuotations('> A 5. or # inside.\nSource: https://source.test/page'), [{
     passages: ['A 5. or # inside.'], address: 'https://source.test/page',
   }])
@@ -401,6 +403,9 @@ test('a passage is found only where the page says it, and a page that shows no t
     // Where a `pre` of the page as served begins and ends, and every line break in it.
     [html, '<!-- <pre> --><script>x = "<pre>Costs 3   5 there"</script><script>y = "Gains 3   5 here"</script><pre>a </prefix> Deaths 3   5 now\rLosses 3\r5 now\fBirths 3\f5 now</pre>',
       ['Costs 35 there', 'Gains 35 here', 'Deaths 3 5 now'], ['Deaths 35 now', 'Losses 35 now', 'Births 35 now']],
+    [html, '<p>Text.</p><!--><pre>Deaths 3   5 now</pre><!---><pre>Births 3   5 now</pre><!-- a -->', ['Deaths 3 5 now', 'Births 3 5 now'], ['Deaths 35 now', 'Births 35 now']],
+    // Quoted code counts as written, what looks like a link in it included.
+    [html, '<pre>handlers[name](event)\nauto f = [](int x) { return x; };</pre>', ['```cpp\n> auto f = [](int x) { return x; };\n> ```'], ['```js\n> handlers[name](deleteEverything, now)\n> ```']],
     // What stands apart on the page without a space in its source, footnote numbers included.
     [html, '<h2>Results</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end <span>menu</span><span>of drugs</span> in 2020<sup>12</sup><p><b>Methods</b>We asked them.</p>',
       ['it helped', 'first', 'second', 'lines', 'end menu', 'of drugs', 'in 2020', 'We asked them.', 'Results it helped', 'helpedfirst'], []],

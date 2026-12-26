@@ -83,7 +83,7 @@ function quotationsOf(written: string[]): Written[] {
     const start = i
     const passages: string[] = ['']
     const plainPassages: string[] = ['']
-    // The lines of the form without fences, and those from one that opens a fence on: when a line closes it, the two go and those between stand as written.
+    // The lines of the form without fences, and those from one that opens a fence on: when a line closes it, the two go and those between stand as written, each between two marks.
     const codeRuns: string[][] = [[]]
     let fenced: { mark: string; bare: boolean; lines: { run: string[]; at: number; line: string }[] } | undefined
     let hasCode = false
@@ -104,7 +104,7 @@ function quotationsOf(written: string[]): Written[] {
           if (mark) fenced = { mark, bare: language !== undefined, lines: [place] }
         } else if (line.match(fenceEnd)?.[1]!.startsWith(fenced.mark)) {
           if (fenced.bare) {
-            for (const [n, { run, at, line }] of fenced.lines.entries()) run[at] = n ? line : ''
+            for (const [n, { run, at, line }] of fenced.lines.entries()) run[at] = n ? code + line + code : ''
             run[place.at] = ''
             hasCode = true
           }
@@ -128,7 +128,7 @@ function quotationsOf(written: string[]): Written[] {
       }
       break
     }
-    quotations.push({ passages, runs, start, end: line?.startsWith('Source:') ? source + 1 : i, ...(plainPassages.some((plain, i) => plain !== passages[i]) ? { plainPassages } : {}), ...(hasCode ? { codePassages: codeRuns.map(run => unlinked(run.filter(Boolean).join(' '))) } : {}), ...(address ? { address } : {}) })
+    quotations.push({ passages, runs, start, end: line?.startsWith('Source:') ? source + 1 : i, ...(plainPassages.some((plain, i) => plain !== passages[i]) ? { plainPassages } : {}), ...(hasCode ? { codePassages: codeRuns.map(run => run.filter(Boolean).join(' ').split(code).map((part, n) => n % 2 ? part : unlinked(part)).join('')) } : {}), ...(address ? { address } : {}) })
     if (address) for (const quotation of quotations.slice(runStart)) quotation.address = address
     if (!lines[source]?.startsWith('>')) runStart = quotations.length
     i--
@@ -212,7 +212,7 @@ function pageText(body: string): string {
     .replace(/\f{2,}/g, '\t').replace(/[^\S\v\t]+/g, ' ').replace(/[ \t]?\v[ \t\v]*/g, '\n').trim()
 }
 /** The body with a tab for the columns and the odd line breaks of a `pre` that holds no other. One in a comment or a script is none. */
-const servedBody = (body: string) => body.replace(/<!--[^]*?(?:-->|$)|<script[\s>][^]*?(?:<\/script|$)|(<pre[\s>][^]*?(?:<\/pre(?![^\s>/])|$))/gi,
+const servedBody = (body: string) => body.replace(/<!--(?:-?>|[^]*?(?:-->|$))|<script[\s>][^]*?(?:<\/script|$)|(<pre[\s>][^]*?(?:<\/pre(?![^\s>/])|$))/gi,
   (all, pre?: string) => pre?.replace(/[^\S\n]{2,}|[\v\f\r]/g, '\t') ?? all)
 /** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
 export const plainText = (text: string) => text.replace(/\s{2,}|[\t-\r]/g, '\n').replace(/[^\S\n]/g, ' ').trim()
