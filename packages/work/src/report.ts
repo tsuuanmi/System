@@ -49,7 +49,10 @@ function spentOn(attempts: ReturnType<typeof workerAttempts>) {
   return spent
 }
 
-/** Why a failed Work failed, taken from the structure of its record and not from the words of its reason. */
+/** How the reason of a step that no Worker could take begins. */
+export const NO_WORKER = 'no Worker is left for'
+
+/** Why a failed Work failed, taken from the structure of its record. Only for a repair that nobody was asked for do the Host's own words tell why. */
 export function failureClass(view: WorkView): Report['failures'][number]['class'] {
   const failed = view.steps.find((step) => step.state === 'failed')
   const last = failed?.attempts.at(-1)
@@ -64,8 +67,9 @@ export function failureClass(view: WorkView): Report['failures'][number]['class'
     const owner = before.findLast((step) => step.kind === 'worker')!
     const last = view.publication?.attempts.findLast((one) => one.step === owner.id)
     if (!last) return 'branch-not-made'
-    // A repair that nobody was asked for ended with its pull request, closed or moved.
-    if (last.outcome === 'failed' || (before.at(-1) === owner && !view.steps[next]!.attempts.length)) return 'other'
+    // A repair that nobody was asked for ended for want of a Worker, or with its pull request, closed or moved.
+    const repair = view.steps[next]!
+    if (last.outcome === 'failed' || (before.at(-1) === owner && !repair.attempts.length && !view.reason?.startsWith(`step ${repair.id} failed: ${NO_WORKER} `))) return 'other'
   }
   if (next !== -1) return 'no-worker'
   if (view.steps.every((step) => step.state === 'succeeded') && view.integration.state === 'pending') return 'branch-not-made'

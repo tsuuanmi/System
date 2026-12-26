@@ -154,7 +154,7 @@ export const laterEvent = z.discriminatedUnion('type', [
       prompt: id.optional(),
       usage: usage.optional(),
       model: z.string().optional(),
-      /** What the fixed line of a review counts as important. */
+      /** How many important findings a review has: by its fixed line, or by its short part where that names more. */
       findings: z.object({ important: z.number().int().nonnegative() }).strict().optional(),
     })
     .strict(),

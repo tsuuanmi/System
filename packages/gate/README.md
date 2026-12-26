@@ -51,7 +51,8 @@ newest `dev`, the [log of the job `check`](https://docs.github.com/en/rest/actio
 `dev` from `origin` into a temporary directory and reads the change from the merge base.
 **From the Host**: the `review` Works of the pull request that succeeded or still run, each
 with the head it reads, its Worker and its text, and the same of each review that a `development` Work named by a commit
-of the pull request [had by itself](../work/README.md#review-and-repairs-inside-a-work), also of one that failed for want of its fixed line. A comment on the pull request is not read.
+of the pull request [had by itself](../work/README.md#review-and-repairs-inside-a-work), also of one that failed for want of its fixed line. A running one whose record has no address of a pull request yet, as when
+the answer to its opening was lost, is taken for one of this pull request. A comment on the pull request is not read.
 
 A row of [`work.list`](../api/README.md#lists-in-pages) names the pull request a `review` Work
 was admitted to read. The command opens, with `work.show`, the `review` Works whose row names this
@@ -88,7 +89,7 @@ the commits name, as far as this Host holds them. It opens eight Works at a time
 - A `review` Work, or the review step of a `development` Work that a commit of the pull request names, read the head and its text ends with the fixed line that the
   [Workflow](../work/README.md#review) asks for, bare or in one pair of backticks, naming
   no important finding. No review of
-  the head names one. A fault older than the change is not in that number
+  the head names one, in that line or in the short part above it: the higher of the two numbers counts. A fault older than the change is not in that number
   ([what the reviewer counts](../work/README.md#review)); one that the line does count gives
   `not-yet` also when the Coordinator finds it older than the change, and the Coordinator
   decides there, by step 6.
@@ -245,7 +246,7 @@ at most 20 lines without a review the Coordinator's own reading.
   destructuring, as an `async function` or as a second name of one `const`, or that only a `todo:` or an
   `only:` names; an option behind an inline comment; a default value, as in `skip = true`; and options
   that a test takes from elsewhere. The reviewer's line or that reading covers these too.
-- Whether a review is right. It takes the numbers of the fixed line and reads no other text.
+- Whether a review is right. It takes the numbers of the fixed line and the important findings of the short part above it, and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.
 - The login behind a Worker, a known limit. It counts Accounts by the name of the Worker's
   row, so two rows signed in to one login count as two Accounts.

@@ -7,7 +7,7 @@ import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { git, GitError, resolve, snapshot, type GitOptions, type GitTree } from '@system/git'
-import { evidenceOf } from '@system/api/evidence'
+import { partsOf, shortPart } from '@system/api/evidence'
 import type { WorkView } from '@system/api'
 import type { Worker } from './ports.ts'
 import { oneProvider, type WorkState } from './record.ts'
@@ -87,9 +87,20 @@ export async function repairOutdated(repository: string, remote: string, { branc
   return tip && tip !== head ? branchMoved : undefined
 }
 
-/** The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is branched or pinned. */
-export async function reviewHead(repository: string, remote: string, branch: string, base: string): Promise<{ head: GitTree; mergeBase: string }> {
-  const head = await repairHead(repository, remote, branch)
+/** Fetch a commit by its ID, for a pull request whose branch may be gone. */
+const fetchCommit = (repository: string, remote: string, commit: string) => remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, commit])
+
+/**
+ * The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is
+ * branched or pinned. With `pull`, a merged pull request whose branch cannot be fetched has the head the git host names.
+ */
+export async function reviewHead(repository: string, remote: string, branch: string, base: string, pull?: { repository: string; number: number }): Promise<{ head: GitTree; mergeBase: string }> {
+  const head = await repairHead(repository, remote, branch).catch(async (error: unknown) => {
+    const pr = pull && await readPullRequest(pull.repository, pull.number)
+    if (pr?.state !== 'MERGED') throw error
+    await fetchCommit(repository, remote, pr.headRefOid)
+    return snapshot(repository, pr.headRefOid)
+  })
   const tip = await fetchBranch(repository, remote, base)
   let mergeBase: string
   try {
@@ -300,9 +311,6 @@ export async function postRound(repository: string, number: number, line: string
   }
 }
 
-/** The line above the short part of a review: from there to the last line it has one line for each finding, or `- none`. */
-const SHORT = 'Short findings:'
-
 /** What a review says in its short part and its last line. */
 export interface Findings {
   /** Each important finding of the short part, as written. */
@@ -313,18 +321,6 @@ export interface Findings {
   numbers?: { important: number; minor: number; weakened: number }
 }
 
-/** The short part at the end of these lines: its findings, and whether every line of it has its form. */
-function shortPart(lines: readonly string[]): { important: string[]; minor: number; whole: boolean } {
-  const at = lines.lastIndexOf(SHORT)
-  const part = at === -1 ? [] : lines.slice(at + 1).filter(line => line.trim())
-  const entries = part.map(line => /^- (important|minor): (.*\S)/.exec(line))
-  return {
-    important: entries.flatMap(entry => entry?.[1] === 'important' ? [entry[2]!] : []),
-    minor: entries.filter(entry => entry?.[1] === 'minor').length,
-    whole: part.length > 0 && (entries.every(Boolean) || (part.length === 1 && part[0]!.trimEnd() === '- none')),
-  }
-}
-
 /** The findings of a reading of the diff, which ends with its short part. */
 export function diffFindingsOf(text: string): Pick<Findings, 'important'> & { minor?: number } {
   const { important, minor, whole } = shortPart(text.trimEnd().split(/\r?\n/))
@@ -332,9 +328,7 @@ export function diffFindingsOf(text: string): Pick<Findings, 'important'> & { mi
 }
 
 export function findingsOf(text: string): Findings {
-  const lines = text.trimEnd().split(/\r?\n/)
-  const evidence = evidenceOf(text)
-  const { important, minor, whole } = shortPart(evidence ? lines.slice(0, -1) : lines)
+  const { line: evidence, short: { important, minor, whole } } = partsOf(text)
   const said = evidence?.important ?? NaN
   return {
     important,
@@ -881,7 +875,7 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
 /** Whether the pull request was merged with this commit in it: its head, which others may have added to, is fetched by its ID, because the branch may be gone. */
 async function mergedWith(repository: string, remote: string, pr: PullRequest, commit: string): Promise<boolean> {
   if (pr.state !== 'MERGED') return false
-  await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, pr.headRefOid])
+  await fetchCommit(repository, remote, pr.headRefOid)
   return git(repository, ['merge-base', '--is-ancestor', commit, pr.headRefOid]).then(() => true, () => false)
 }
 

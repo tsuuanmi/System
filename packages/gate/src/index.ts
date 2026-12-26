@@ -150,9 +150,11 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
   const found: Review[] = []
   // A commit can name a Work of another Host.
   const held = new Set(rows.map(({ id }) => id))
-  for (const { id, status, steps, candidate, publication } of await shown(worksIn(messages).filter(id => held.has(id)))) {
+  for (const { id, status, steps, candidate, publication, repairs } of await shown(worksIn(messages).filter(id => held.has(id)))) {
     const tries = (publication?.attempts ?? []).filter(({ step }) => step !== undefined)
-    if (!tries.length || publication!.url?.toLowerCase() !== url.toLowerCase()) continue
+    // Until its record has the address, a Work that still runs is taken for the one that opened the pull request; `repairsOf` tells of a repair Work.
+    const unaddressed = status === 'running' && publication?.url === undefined && repairs === undefined
+    if (!unaddressed && (!tries.length || publication!.url?.toLowerCase() !== url.toLowerCase())) continue
     // A Work that reviews its own change pins the step of version 8 of the Workflow `review` or of a later one.
     const review = { reviewed: id, version: TELLS }
     if (status === 'running') found.push({ ...review, work: `of Work ${id}`, head: '', running: true })

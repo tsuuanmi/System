@@ -78,6 +78,12 @@ const remoteHead = (view: WorkView) => resolve(github().remote, `refs/heads/${vi
 const requests = (id: string, step: string) => asked.filter(request => request.work === id && request.step === step)
 /** What somebody else does to the pull request of a Work: close or merge it, or push a commit on its branch. */
 const setPr = (id: string, state: 'CLOSED' | 'MERGED') => setGithub(s => { s.prs.find((one: any) => one.number === work.show(id)!.publication!.number).state = state })
+/** The pull request is merged, at the commit the Work pushed unless another is named, and its branch deleted. */
+const mergeAndDelete = async (id: string, head = work.show(id)!.candidate!.commit) => {
+  const { integration } = work.show(id)!
+  setGithub(s => { Object.assign(s.prs.find((one: any) => one.headRefName === integration.branch), { state: 'MERGED', headRefOid: head }) })
+  await git(github().remote, ['update-ref', '-d', `refs/heads/${integration.branch}`])
+}
 const pushOn = async (request: WorkerRequest) => {
   const human = await change(request.base!, 'human.txt')
   await git(repo, ['push', 'origin', `${human.commit}:refs/heads/system/${request.work}`])
@@ -100,6 +106,7 @@ test('a development Work ends with a clean review, is repaired by its writer, en
       return { status: 'succeeded', change: await change(request.base!, 'two.txt'), report }
     }],
   })
+  const contradicted = await send({ reviews: [verdictOf(1).replace('important=1', 'important=0')] })
   const disputed = await send({ reviews: [verdictOf(1)], repairs: [async request => ({ status: 'succeeded', change: request.base!, report: { ...report, reason: 'The finding is wrong.' } })] })
   const unreadable = await send({ reviews: [{ reason: 'out of time' }, 'No line.'] })
 
@@ -145,6 +152,11 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     const [review, fixed, reread] = [2, 3, 5].map(at => view.steps[at]!.attempts[0]!)
     assert.deepEqual([told(view).state, told(view).parts], ['Clean', [line('Review', review!, first, 1), line('Repair', fixed!, view.candidate!.commit), line('Review', reread!, view.candidate!.commit)]])
     assert.equal(await remoteHead(view), view.candidate!.commit)
+  })
+
+  await t.test('contradicted: a review that names an important finding above a last line that counts none is not clean, and the writer repairs it', async () => {
+    const view = await finished(contradicted)
+    assert.deepEqual([view.status, requests(contradicted, 'repair-1').length, view.candidate!.commit === requests(contradicted, 'review-1')[0]?.base!.commit], ['succeeded', 1, true], view.reason)
   })
 
   await t.test('limit: a third review with an important finding ends the Work failed, all kept, the review linked, and only then a Work that repairs it is admitted', async () => {
@@ -500,7 +512,7 @@ test('each branch of a Work waits out a fault of its repository, and nothing of 
   assert.equal(await resolve(repo, `refs/heads/system/${id}-repair-2`), view.candidate!.commit)
 })
 
-test('a repair that was pushed is not pushed again when only its comment failed, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
+test('a result that was pushed is not pushed again when only what follows failed, also when its pull request was merged and its branch deleted, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
   let shift = 0
   const now = Date.now
@@ -517,12 +529,13 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   const [merged, reset, closed] = ids as [string, string, string]
   await soon(() => ids.every(id => failedTries(id, 'repair-1') === 1), 90)
   for (const id of ids) assert.deepEqual([failedTries(id, 'repair-1'), await remoteHead(work.show(id)!)], [1, work.show(id)!.candidate!.commit], work.show(id)!.reason)
-  setPr(merged, 'MERGED')
+  await mergeAndDelete(merged)
   setPr(closed, 'CLOSED')
   const before = requests(reset, 'repair-1')[0]!.base!.commit
   await git(github().remote, ['update-ref', `refs/heads/system/${reset}`, before])
   setGithub(s => { delete s.mode })
-  shift = 61_000
+  // Past the time of every further try: one that is made is made at once.
+  shift = 10 * 60_000
   wakeLane()
   const views = await Promise.all(ids.map(finished))
   assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'failed', 'failed'], JSON.stringify(views.map(({ reason }) => reason)))
@@ -531,9 +544,38 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   assert.equal(await remoteHead(views[1]!), before, 'who took the commit off the branch meant to')
   assert.match(views[2]!.reason!, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/)
 
-  // Past the time of every further try: one that is made is made at once.
-  shift = 10 * 60_000
   const large = await finished(await send({ reviews: [verdictOf(1)], repairs: [async request => ({ status: 'succeeded', change: await change(request.base!, 'large.txt', 'x'.repeat(33 * 1024 * 1024)), report })] }))
   assert.deepEqual([large.status, failedTries(large.id, 'repair-1')], ['failed', 1])
   assert.match(large.reason!, /larger than the 32 MiB/)
+
+  // Merged with a commit that only the git host has, and its branch deleted.
+  shift = 0
+  const withMore = await send({ reviews: [verdictOf(1)], repairs: [async request => { setGithub(s => { s.mode = 'fail-render' }); return { status: 'succeeded', change: await change(request.base!, 'more.txt'), report } }] })
+  await soon(() => failedTries(withMore, 'repair-1') === 1, 90)
+  const { commit, tree } = work.show(withMore)!.candidate!
+  const more = (await git(github().remote, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit-tree', tree, '-p', commit, '-m', 'more'])).trim()
+  await mergeAndDelete(withMore, more)
+  setGithub(s => { delete s.mode })
+  shift = 10 * 60_000
+  wakeLane()
+  const outside = await finished(withMore)
+  assert.deepEqual([outside.status, failedTries(withMore, 'repair-1')], ['failed', 2])
+  assert.ok(outside.reason!.includes(`the pull request branch moved to ${more}`), outside.reason)
+
+  // The answer to the opening of each was lost. The branch goes before the next try: of a pull request that was merged, and of
+  // one that is open.
+  shift = 0
+  const first = async (request: WorkerRequest): Promise<WorkerResult> => { setGithub(s => { s.mode = 'lost-create' }); return { status: 'succeeded', change: await change(request.base!, 'first.txt'), report } }
+  const [taken, open] = [await send({ first }), await send({ first })]
+  await soon(() => [taken, open].every(id => failedTries(id, 'implement') === 1), 90)
+  await mergeAndDelete(taken)
+  await git(github().remote, ['update-ref', '-d', `refs/heads/system/${open}`])
+  setGithub(s => { delete s.mode })
+  shift = 10 * 60_000
+  wakeLane()
+  const [one, other] = [await finished(taken), await finished(open)]
+  assert.deepEqual([one.status, requests(taken, 'review').length], ['succeeded', 1], one.reason)
+  assert.match(one.reason!, /was merged when its review was published$/)
+  assert.equal(other.status, 'failed')
+  assert.match(other.reason!, /in 3 tries: .*couldn't find remote ref/)
 })

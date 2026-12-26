@@ -192,7 +192,7 @@ test('criteria are counted over the first Works, from the last report each gave'
   assert.deepEqual(report({ views, pullRequests: none }).criteria, { declared: 6, met: 4, worksWithoutReport: 1 })
 })
 
-test('a failed Work falls in the class its record shows, whatever its reason says', () => {
+test('a failed Work falls in the class its record shows, and by its reason only where a repair nobody was asked for ended with its pull request or for want of a Worker', () => {
   const failed = (id: string, over: Partial<WorkView>) => view(id, { status: 'failed', reason: `reason of ${id}`, integration: { state: 'pending' }, ...over })
   const unmet = { status: 'done' as const, reason: '', criteria: [{ id: 'a', status: 'unmet' as const, evidence: 'e' }] }
   const reads = (state: Step['state'], id = 'review'): Step => ({ ...worker({}, state), id, ...(state === 'pending' ? { attempts: [] } : {}) })
@@ -221,6 +221,7 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     inside('not-published', ['implement', 'failed']),
     inside('no-branch-again', ['review', 'opened'], repaired),
     inside('closed', ['review', 'opened'], [reads('succeeded'), { ...worker({}, 'pending'), id: 'repair-1', attempts: [] }]),
+    { ...inside('nobody', ['review', 'opened'], [reads('succeeded'), { ...worker({}, 'pending'), id: 'repair-1', attempts: [] }]), reason: 'step repair-1 failed: no Worker is left for develop.implement: a/1 (signed out); 1 important finding is open' },
     inside('writer-away', ['review', 'opened'], [reads('succeeded'), { ...worker({ unavailable: 'quota' }, 'pending'), id: 'repair-1' }]),
     view('fine'),
   ]
@@ -229,7 +230,7 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     { class: 'check-failed', works: ['check-fail'] },
     { class: 'check-no-verdict', works: ['check-none'] },
     { class: 'attempt-lost', works: ['lost', 'lost-check'] },
-    { class: 'no-worker', works: ['no-worker', 'review-waits', 'writer-away'] },
+    { class: 'no-worker', works: ['no-worker', 'review-waits', 'nobody', 'writer-away'] },
     { class: 'branch-not-made', works: ['branch', 'no-branch', 'no-branch-again'] },
     { class: 'other', works: ['not-captured'], reason: 'reason of not-captured' },
     { class: 'other', works: ['crash'], reason: 'reason of crash' },
