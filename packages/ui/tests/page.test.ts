@@ -136,7 +136,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     setInterval: (run: () => void, ms: number) => void intervals.push({ run, ms }), scrollTo: () => {},
     setTimeout: (run: () => void, ms: number) => (ms === 30_000 || ms === 90_000 ? limits.push(run) : (delays.push(ms), timers.push(run)), run),
     clearTimeout: (run?: () => void) => { for (const all of [timers, limits]) if (run && all.includes(run)) all.splice(all.indexOf(run), 1) },
-    matchMedia: (query: string) => ({ get matches() { return query === '(display-mode: standalone)' ? standalone : query === PHONE ? narrow : query === LIST && (narrow || width <= 1100) }, addEventListener: (_: string, listener: () => void) => void (turned = listener) }),
+    matchMedia: (query: string) => ({ get matches() { return query === '(display-mode: standalone)' ? standalone : query === LIST && (narrow || width <= 1100) }, addEventListener: (_: string, listener: () => void) => void (turned = listener) }),
   })
   runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : [NOW])) } }; NOW = '${AT}'`, context)
   runInContext(SCRIPT, context)
@@ -2297,6 +2297,8 @@ test('two lines are one decision only when nothing but the path differs, and one
     ['The lock file pnpm-lock.yaml cannot be read: not a lock file', 'A package file cannot be read: no JSON (2 files)', 'A package file cannot be read: cut (1 file)'])
   assert.deepEqual(await items(...['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'packages/a/logo.png'].map((path) => `ask: ${path} is binary, so what changed in it cannot be read`)),
     ['The lock file pnpm-lock.yaml is binary, so what changed in it cannot be read', 'The workspace file pnpm-workspace.yaml is binary, so what changed in it cannot be read', 'A binary file changed, so what changed in it cannot be read (1 file)'])
+  // A line of a review that is printed twice is one review.
+  assert.deepEqual(await items(...Array(2).fill(`ask: the review Work ${REVIEWED_BY} names 1 test(s) deleted, skipped, loosened or isolated`)), ['A review names 1 test deleted, skipped, loosened or isolated. Read more in the comment on PR #41'])
 })
 
 test('what the reviews name is said once, in the words of the lines of the gate, with where to read more, and what only an earlier review names where no review of this head does', async () => {
@@ -5096,7 +5098,7 @@ test('a question is over when each pull request it names is, and leaves with the
   // The same number of another repository is another pull request, and so is one of a list that was cut.
   for (const [words, more] of [
     ['Merge PR 41 of example/other?', {}], ['Merge https://github.com/example/other/pull/41?', {}], ['Merge PR 41?', { repositories: ['example/shop', 'example/other'] }], ['Merge PR 41 and PR 370?', { cut: { omitted: 4 } }],
-    ['Merge PR 41 and github.com/example/shop/pull/370?', { cut: { omitted: 4 } }], ['Merge PR 41 and github.com/example/far/pull/41?', {}], ['Merge PR 41 and http://github.com/example/far/pull/41?', {}], ['Merge PR 41 and http://github.com/example/far/pull/370?', {}],
+    ['Merge PR 41 and github.com/example/shop/pull/370?', { cut: { omitted: 4 } }], ['Merge PR 41 and github.com/example/far/pull/41?', {}], ['Merge PR 41 and http://github.com/example/far/pull/41?', {}], ['Merge PR 41 and http://github.com/example/far/pull/370?', {}], ['Merge PR 41 and https://www.github.com/example/far/pull/41?', {}],
     ['Merge PR 41 and github.com/example/far#370?', {}], ['Merge PR 41 and github.com/example/far/pulls/370?', {}],
     ['Merge PR 41 of github.com/example/far?', {}], ['Merge PR 41 of https://github.com/example/far?', {}], ['Merge PR 41, not https://example.com/?of=https://github.com/example/far/pull/370?', {}],
     ['Merge example/shop#41 and PR 7?', { repositories: ['example/shop', 'example/other'] }],
