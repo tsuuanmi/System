@@ -11,14 +11,20 @@ import { isSettings, provideBeside, serveConfig, type Context, type Kept, type S
 
 export const name = 'mcp'
 
-export interface Device {
-  /** For `submit`, the name of the machine that each request is made for. */
+/** What every entry holds that a token is judged by, in the config of the row and in the settings of `bin/gateway.ts`. */
+export interface Entry {
   name: string
-  mode: 'read-only' | 'submit'
   /** `sha256:` and the SHA-256 of the token in hex. System never holds the token. */
   token: string
-  /** The last day the entry holds, `YYYY-MM-DD` in the Host's time zone. */
+  /** The last day the entry holds, `YYYY-MM-DD` in the time zone of the process that judges it. */
   until: string
+}
+
+/** An entry of the row. For `submit`, its name is that of the machine that each request is made for. */
+export interface Device extends Entry {
+  mode: 'read-only' | 'submit'
+  /** For `submit`, the most Works of the device that may be unfinished at once; the Host says what holds without it. */
+  works?: number
 }
 
 export interface Config {
@@ -27,7 +33,18 @@ export interface Config {
 }
 
 const HTTP = join(import.meta.dirname, '..', 'bin', 'http.ts')
-const KEYS = ['name', 'mode', 'token', 'until']
+/** What an entry of the row holds beside what every entry holds. */
+const OWN: Own = {
+  mode: { rule: 'is read-only or submit', fits: (value) => value === 'read-only' || value === 'submit' },
+  works: { rule: 'is a whole number of at least 1', fits: (value) => value === undefined || (Number.isSafeInteger(value) && (value as number) >= 1) },
+}
+
+/** Today in the time zone of this process; the row gives its server that of the Host. */
+export function today(): string {
+  const now = new Date()
+  const two = (part: number) => String(part).padStart(2, '0')
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+}
 
 /** Whether `value` is a day of the calendar, written `YYYY-MM-DD`. */
 function isDay(value: unknown): value is string {
@@ -49,27 +66,37 @@ export function rowConfig(raw: unknown): Config | undefined {
   // Said before `serveConfig` would name the key.
   if (isSettings(config.serve) && Object.keys(config.serve).some((key) => key !== 'https' && key !== 'command')) throw refuse('serve has a setting that is not https or command')
   const serve = config.serve === undefined ? undefined : serveConfig(config.serve, refuse)
-  const listed = config.devices ?? []
-  if (!Array.isArray(listed)) throw refuse('devices is a list')
-  const devices = listed.map((entry, at) => deviceConfig(entry, (why) => refuse(`devices[${at}]${why}`)))
-  const twice = (key: 'name' | 'token') => new Set(devices.map((device) => device[key])).size < devices.length
-  if (twice('name')) throw refuse('two devices have one name')
-  if (twice('token')) throw refuse('two devices have one token')
+  const devices = devicesOf<Device>(config.devices ?? [], OWN, refuse)
   // Taking out the last entry ends the access: a refusal would leave the config before it running.
   if (devices.length === 0) return undefined
   if (serve === undefined) throw refuse('devices needs serve')
   return { serve, devices }
 }
 
-function deviceConfig(entry: unknown, refuse: (why: string) => Error): Device {
+/** What an entry holds beside what every entry holds, by the name of the setting, first what it may use. */
+export type Own = Record<string, { rule: string; fits(value: unknown): boolean }>
+
+/** The entries of `listed`, each with a name and a token of its own. The reason of a refusal repeats no value. */
+export function devicesOf<D extends Entry>(listed: unknown, own: Own, refuse: (why: string) => Error): D[] {
+  if (!Array.isArray(listed)) throw refuse('devices is a list')
+  const devices = listed.map((entry, at) => deviceConfig<D>(entry, own, (why) => refuse(`devices[${at}]${why}`)))
+  const twice = (key: 'name' | 'token') => new Set(devices.map((device) => device[key])).size < devices.length
+  if (twice('name')) throw refuse('two devices have one name')
+  if (twice('token')) throw refuse('two devices have one token')
+  return devices
+}
+
+function deviceConfig<D extends Entry>(entry: unknown, own: Own, refuse: (why: string) => Error): D {
   if (!isSettings(entry)) throw refuse(' is a list of settings')
-  if (Object.keys(entry).some((key) => !KEYS.includes(key))) throw refuse(' has a setting that is not name, mode, token or until')
-  const { name, mode, token, until } = entry
+  const [first, ...rest] = Object.keys(own)
+  const keys = ['name', first!, 'token', 'until', ...rest]
+  if (Object.keys(entry).some((key) => !keys.includes(key))) throw refuse(` has a setting that is not ${keys.slice(0, -1).join(', ')} or ${keys.at(-1)}`)
+  const { name, token, until } = entry
   if (!machineName.safeParse(name).success) throw refuse('.name is lower-case letters and digits with single hyphens between them, at most 40 characters')
-  if (mode !== 'read-only' && mode !== 'submit') throw refuse('.mode is read-only or submit')
+  for (const [key, { rule, fits }] of Object.entries(own)) if (!fits(entry[key])) throw refuse(`.${key} ${rule}`)
   if (typeof token !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(token)) throw refuse('.token is sha256: and 64 hex digits in lower case')
   if (!isDay(until)) throw refuse('.until is a day, as 2027-01-26')
-  return { name: name as string, mode, token, until }
+  return { ...entry } as unknown as D
 }
 
 /** The server of `config`, as `keepBeside` starts it. */

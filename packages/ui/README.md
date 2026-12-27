@@ -121,7 +121,7 @@ has the title and where the repair stands, and leads to the pull request, or wit
 | "draft #41", "open #41" | A pull request is open; "draft" where `status` lists it as one |
 | "merged", "done" | It is done, with a merged pull request or without one |
 | "being repaired" | It is in progress and no pull request is open |
-| "to do", "waiting", "stalled", "not known" | As on [Tasks](#tasks). ", #41 closed" follows where one was closed and none merged |
+| "to do", "waiting", "later", "stalled", "not known" | As on [Tasks](#tasks). ", #41 closed" follows where one was closed and none merged |
 
 **Quota.** One line for each Account that a command signs in, Claude Code or Codex; those that can work first. It is called
 by its label, else "Claude 2" for `claude-code/2`. A dot says that a Work runs on it. Then come the 5-hour and the weekly
@@ -159,6 +159,8 @@ how many are left out. Items done over 7 days ago are only counted.
 - **Find a task** looks for each word typed in title, ID and Project, without regard to case or accents. Filters for
   Project, status, Worker and due date hold for board and table and stay over a read. One whose value no task has any more
   is set back. "Nobody" leaves out a task whose Worker is only not known.
+- **Later** holds the tasks that are put off: those waiting or to do whose
+  [`when`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-`.
 - **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed, was cancelled or was not
   published while nothing runs, no pull request is open or of unknown state and nobody wrote `doing`.
 - **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request. A number in a reason

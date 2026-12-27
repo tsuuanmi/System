@@ -204,7 +204,7 @@ const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart
 const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
 // A scratch Host has no settings file, so it lists no machine.
-const machines = { handlers: operations, work: ctx.work, home, config: () => scratch ? undefined : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines') }
+const machines = { handlers: operations, work: ctx.work, home, config: () => scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp') }
 const served = await serve(path, async (name, params, signal, machine) => perform(machine === undefined ? operations : handlersFor(machine, name, machines), name, params, signal))
 if (command === 'serve') keepAwake()
 let stopping = false

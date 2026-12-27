@@ -289,6 +289,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let complete = false
   /** Workers whose Account an edit took out: a Work they wrote for may still be published, so their credentials stay guarded. */
   let retired: readonly Worker[] = []
+  /** Finds the login values of the listed and the retired Workers in a text. A guard made elsewhere could leave the retired out. */
+  const loginGuard = () => publicationGuard([...workers, ...retired])
   let checkRunner: Checker | undefined
   const stopping = new AbortController()
   /** Set by `holdMoves()`: the lane starts no move, a move that fails is not recorded, and an Attempt that fails is recorded cancelled. */
@@ -1584,7 +1586,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     [root, ...[...table.entries()].map(([, record]) => stateOf(record)).filter(other => other.admitted.repair?.work === root.view.id).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))]
   /** What another Worker is given of earlier Works, whole texts only: one that publication would refuse is left out, and a line names it instead. `shown` is given in place of the `text` that is looked at. */
   const withoutLogins = async (parts: readonly (Part & { shown?: string })[]): Promise<Part[]> => {
-    const guard = await publicationGuard([...workers, ...retired])
+    const guard = await loginGuard()
     return parts.map(({ name, text, shown = text }) => {
       try {
         guard(text, name)
@@ -1707,7 +1709,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * diff. It throws where a login value or the form of a secret is in it, in a file not shown or in the title.
    */
   const diffFor = async (chain: readonly WorkState[], head: string, mergeBase: string, { title, declared }: { title: string; declared: WorkflowFile }): Promise<string> => {
-    const guard = await publicationGuard([...workers, ...retired])
+    const guard = await loginGuard()
     const repository = chain[0]!.admitted.repository!
     refuseSecrets(title, 'the title', guard)
     if (repositoryPaths(title, [], repository) !== title) throw new Error('the title names a path of the machine')
@@ -2000,7 +2002,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   type Posted = Omit<Extract<WorkEvent, { type: 'published' }>, 'type' | 'at'>
   /** Bring the comment up to date with a review: of a review Work, or of a step of the Work whose change it read. */
   const postReview = async (work: WorkState, on: { repository: string; number: number }, step?: string, seen?: (pull: Seen) => void): Promise<Posted & { refused?: boolean }> => {
-    const guard = await publicationGuard([...workers, ...retired])
+    const guard = await loginGuard()
     // The whole text, though the comment shows little of it: the operator hears of a login value in it. The comment counts this review all the same.
     const texts = readsDiff(work.admitted) ? readingsOf(work).map(({ step }) => step) : [step]
     const refused = await Promise.all(texts.map(async step => fitFindings(work.view.id, (await reviewAsWritten(work, step)).text, guard))).then(() => undefined, (error: unknown) => error as Error)
@@ -2018,7 +2020,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
     const structured = JSON.parse(task.text) as Task
     const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-    const guard = await publicationGuard([...workers, ...retired])
+    const guard = await loginGuard()
     // The body holds a requirement in the form of a table cell, where a value may be written another way.
     for (const { requirement } of taskCriteria(structured, admitted.workflow.task ?? {})) guard(requirement, 'the Task')
     const into = admitted.repair ?? (step === undefined ? undefined : { repository: target, branch: view.integration.branch!, number: view.publication!.number! })
@@ -2161,7 +2163,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const target = view.publication?.repository ?? await destinationRepository(workspace.path, admitted.destination!)
         const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
         const { line, text: posted } = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
-        const result = await postRound(target, number, line, posted, await publicationGuard([...workers, ...retired]))
+        const result = await postRound(target, number, line, posted, await loginGuard())
         return { ...result, repository: target }
       })
     }
@@ -2176,7 +2178,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return attemptPublication(id, async () => {
         const known = { repository, number, ...(view.publication?.url === undefined ? {} : { url: view.publication.url }) }
         try {
-          return { ...known, ...await comment(work, { repository, number }, await publicationGuard([...workers, ...retired])), outcome: 'found' }
+          return { ...known, ...await comment(work, { repository, number }, await loginGuard()), outcome: 'found' }
         } catch (error) {
           return { ...known, outcome: 'failed', reason: message(error) }
         }

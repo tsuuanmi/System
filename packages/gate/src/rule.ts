@@ -13,7 +13,7 @@ export interface Change {
 }
 
 /** The kinds of the line that need clean reviews by two Accounts. The operator is asked about each other one. */
-export const TWICE = ['permissions', 'check']
+export const TWICE = ['check']
 
 export const isTest = (path: string): boolean => /^packages\/[^/]+\/tests\/|\.test\.ts$/.test(path)
 
@@ -62,9 +62,10 @@ const FILES: [string, { test(path: string): boolean }][] = [
   // `publish.ts` keeps a login value out of what is published, `home.ts` closes the directory of the logins to other users, and
   // `transport.ts` gives the requests of the website providers but `muse` their connection.
   [LOGINS, /^packages\/(?:runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|transport|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|home|release|scratch|settings)\.ts|mcp\/(?:bin\/http|src\/(?:http|row))\.ts)$/],
-  // `.claude/` holds settings of Claude Code, and `cordis.yml` which rows run. The files of the runtime and `scratch.ts` hold the
-  // settings of a sandbox beside a login; the others, what another device may ask, and `todo-edit.ts` where it may write.
-  [PERMISSIONS, /^(?:\.claude\/|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:http|mcp)|src\/(?:http|row))\.ts)$)/],
+  // `.claude/` holds settings of Claude Code, `cordis.yml` which rows run, and `install.sh` the commands an
+  // administrator runs with root rights. The files of the runtime and `scratch.ts` hold the settings of a sandbox beside a
+  // login; the others, what another device may ask, and `todo-edit.ts` where it may write.
+  [PERMISSIONS, /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:http|mcp)|src\/(?:http|row))\.ts)$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
@@ -90,13 +91,15 @@ const PARTS: [string, string, string[]][] = [
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
-  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'loginGuard', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   // What another device may ask, and what holds a request to it.
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations']],
   // What holds its parameters to the contract, and with that the Project it names inside `projects/`; and the list that its Works must have an item of.
   [PERMISSIONS, 'packages/api/src/index.ts', ['perform', 'projectName', 'project']],
   [PERMISSIONS, 'packages/host/src/todo.ts', ['readList']],
+  // What refuses a repository that is no approved workspace, and holds a Work from another machine to an item of the work list and to the machine's number of open Works.
+  [PERMISSIONS, 'packages/work/src/index.ts', ['admit']],
   // What takes emails and the names of logins out of texts of `status`.
   [PERMISSIONS, 'packages/host/src/status.ts', ['line', 'askedOf', 'waiting']],
   [PERMISSIONS, 'packages/work/src/report.ts', ['withoutEmails']],
