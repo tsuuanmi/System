@@ -51,7 +51,8 @@ test('a process that settles its own Attempt ends the others of it and goes on',
     import { spawn } from 'node:child_process'
     import { once } from 'node:events'
     import { settleAttempt } from ${JSON.stringify(new URL('../src/processes.ts', import.meta.url).href)}
-    const other = once(spawn('sleep', ['60']), 'exit')
+    // Not a sleep: macOS hides the environment of Apple's own programs, and with it the mark.
+    const other = once(spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)']), 'exit')
     console.log(await settleAttempt(${JSON.stringify(mark)}), (await other)[1])`
   const own = spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, SYSTEM_ATTEMPT: mark }, stdio: ['ignore', 'pipe', 'inherit'] })
   assert.equal(await text(own.stdout), 'true SIGTERM\n')

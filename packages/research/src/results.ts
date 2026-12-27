@@ -49,6 +49,8 @@ const RULE = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/
 /** The start of an item of a list. */
 const ITEM = /^(?:[-*+]|\d+[.)])\s+/
 const ITEMS = new RegExp(ITEM.source, 'm')
+/** Where a paragraph begins that is not part of the item above it: it is not indented, and no code fence. */
+const BELOW_ITEM = /\n\n(?=\S)(?!`{3,}[^`\n]*(?:\n|$)|~{3})/
 
 /** Stands before each line inside a code fence, so that nothing takes it for a heading, an item, a quotation or an empty line. */
 const CODE = '\0'
@@ -233,7 +235,7 @@ function sectionOf(lines: string[]): string[] | undefined {
 }
 
 /**
- * The findings of their section: each item of a list and each paragraph. Below a heading of its own the text before a
+ * The findings of their section: each item of a list, with what is indented under it, and each paragraph. Below a heading of its own the text before a
  * list is one, with the heading. A heading with nothing below it but quotations and `Source:` lines is one too; over a
  * list or a deeper heading it is one only when it is numbered, and over only what the Host left out it is none.
  */
@@ -245,8 +247,12 @@ function findingsOf(lines: string[]): string[] {
   }
   return parts.flatMap((part, i) => {
     const title = part.find(isHeading)
-    const own = (title === undefined ? part : part.slice(1)).filter((line) => !LEFT_OUT.test(line))
-    const [before, ...items] = joined(own).split(ITEMS)
+    const own = (title === undefined ? part : part.slice(1)).filter((line) => !LEFT_OUT.test(line)).map((line) => (line.trim() ? line : ''))
+    const [before, ...lists] = joined(own).split(ITEMS)
+    const items = lists.flatMap((item) => {
+      const end = item.search(BELOW_ITEM)
+      return end < 0 ? [item] : [item.slice(0, end), ...item.slice(end + 2).split(/\n\n/)]
+    })
     if (title === undefined) return [...before!.split(/\n\n/), ...items]
     const alone = prose(part.slice(1)).every((line) => !line.trim()) && level(parts[i + 1]?.[0] ?? '') <= level(title)
     const numbered = NUMBERED.test(title) && (items.length > 0 || !part.some((line) => LEFT_OUT.test(line)))
@@ -371,7 +377,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 11 : 10)
+const readerOf = (work: Work) => (isCounted(work) ? 13 : 12)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -409,6 +415,11 @@ async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fie
   return fields
 }
 
+/** More marks in a row than words have. To put them in order takes time that grows with the square of their number. */
+const MARKS = /(\p{M}{31,})/u
+/** A text as a search compares it: in lower case and one Unicode form, but for such a row of marks, which stays as written. */
+const searched = (text: string) => text.split(MARKS).map((part, i) => (i % 2 ? part : part.normalize('NFC'))).join('').toLowerCase()
+
 const newestFirst = ({ view: a }: Work, { view: b }: Work) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /** What became of a result: its mark, or that it has waited too long for one. */
@@ -436,7 +447,7 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, sto
   const last = after === undefined ? undefined : researchWork(works, after)
   const next = last === undefined ? 0 : asked.findIndex((work) => newestFirst(last, work) < 0)
   const start = next < 0 ? asked.length : next
-  const words = text?.toLowerCase()
+  const words = text === undefined ? undefined : searched(text)
   const fits: { work: Work; fields: Fields }[] = []
   // One more than the page tells whether another follows.
   for (let i = start; i < asked.length && fits.length <= limit; i += AT_ONCE) {
@@ -445,7 +456,7 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, sto
       if (words === undefined) return { work, fields, fits: true }
       try {
         const whole = fields.result === undefined ? '' : await textOf(artifacts, fields.result)
-        return { work, fields, fits: `${fields.title ?? ''}\n${whole}`.toLowerCase().includes(words) }
+        return { work, fields, fits: searched(`${fields.title ?? ''}\n${whole}`).includes(words) }
       } catch (error) {
         // It may hold the words: it is listed, and says so.
         const note = [...(fields.note === undefined ? [] : [fields.note]), `the final text could not be searched: ${said(error)}`].join('; ')
