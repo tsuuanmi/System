@@ -218,7 +218,8 @@ by the next Host that [serves](#routing); a recorded failure needs the command. 
 flight leaves such a failure, so `works.running` of `host.status` counts a Work
 whose publication try is in flight, whatever its status. One Work's concurrent
 calls share one try. Before pushing or creating, the Host lists all states of the head
-recorded at integration (the original Work's branch for a repair). It reuses one
+recorded at integration (the original Work's branch for a repair). Of the newest 1000 pull requests with that branch name,
+only those whose branch is in the repository it publishes to count, here and when a repair is admitted. It reuses one
 open pull request to the recorded base,
 reports closed or merged ones without replacing them, and stops on multiple matches
 or another base. A first publication whose pull request was merged with the Work's commit in its
