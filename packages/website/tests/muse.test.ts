@@ -275,12 +275,13 @@ turns('a read of the side chat that failed is made again after the next pause un
 const half = 'The limit, by https://example.org/limits, is'
 turns('only a completed reply is an answer: one with a failure word is none, and one with any other status is still being written', {
   'a report still being written': { asks: quoting, account: { settleSeconds: 10, waitSeconds: 60 }, says: { text: announcement, later: [...Array(4).fill({ writing: half, status: 'in_progress' }), `${half} 20.`] }, text: `${half} 20.` },
-  'a report that failed': { asks: quoting, account: { settleSeconds: 10, waitSeconds: 60 }, says: { text: announcement, later: [{ writing: half, status: 'failed' }] }, reason: /Muse had given no report, only: "Next I check the late\/duplicate/ },
+  'a report that failed': { asks: quoting, account: { settleSeconds: 10, waitSeconds: 60 }, says: { text: announcement, later: [{ writing: half, status: 'failed' }] }, reason: /Muse had given no report, only: "Next I check the late\/duplicate\/no-answer cases\."; the message was not sent again/ },
+  'a later reply never finished, after an announcement with an address': { account: { settleSeconds: 10, waitSeconds: 20 }, says: { text: 'Synthesizing the reports on https://example.org…', later: [{ writing: 'One idea, half' }] }, reason: /the reply was still being written after 20 s; the message was not sent again/ },
   'the first reply still being written, by the history': { account: { settleSeconds: 3, waitSeconds: 10 }, says: { text: half, status: 'in_progress' }, reason: /the reply was still being written after 9 s; the message was not sent again/ },
   'the first reply failed, by the history': { account: { settleSeconds: 10, waitSeconds: 60 }, says: { text: half, status: 'failed' }, reason: /after 10 s Muse had given no finished reply; the message was not sent again/ },
 })
 
-test('a private home that cannot be removed whole costs no answer, and keeps no login', async t => {
+test('a private home that cannot be removed whole costs no answer, and keeps no login', { timeout: 300_000 }, async t => {
   inProcess(t)
   const { worker, calls } = setup(t, 'ok', { locked: true })
   const result = await worker.run(request())
@@ -315,7 +316,8 @@ test('a short text without a quotation, an address or the two lines of a synthes
   assert.equal(asksReport(request({ ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] })), false)
 })
 
-test('a refused login, no reply, a failed command and a refused request end the Attempt after at most one send, each in its class, and the side chat is still deleted', async t => {
+test('a refused login, no reply, a failed command and a refused request end the Attempt after at most one send, each in its class, and the side chat is still deleted', { timeout: 300_000 }, async t => {
+  const limit = AbortSignal.timeout.bind(AbortSignal)
   inProcess(t)
   for (const [behave, expected] of [
     ['auth', { unavailable: 'signed-out', commands: ['session-start'] }],
@@ -331,8 +333,8 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
   ] as const) {
     const { worker, calls } = setup(t, behave, 'remove' in expected ? { remove: expected.remove } : {})
-    // The time limit ends a delete that is repeated without end.
-    const result = await worker.run(request({ signal: AbortSignal.timeout(60_000) }))
+    // The time limit, of the real clock, ends a delete that is repeated without end.
+    const result = await worker.run(request({ signal: limit(60_000) }))
     assert.deepEqual([result.status, result.unavailable], ['failed', 'unavailable' in expected ? expected.unavailable : undefined], behave)
     if ('reason' in expected) assert.match(result.reason!, expected.reason, behave)
     assert.deepEqual(calls().map(call => call.command), expected.commands, behave)
@@ -435,35 +437,44 @@ test('once cancelled, the delete of the side chat is given up within the 30 s a 
     ['hangs', 'ok', 'session-delete', 'succeeded'],
   ] as const) if (!t.signal.aborted) await t.test(`${remove} ${mode}`, async t => {
     const { worker, calls } = setup(t, mode, { remove })
-    const real = globalThis.setTimeout
-    const between = timers.setTimeout
-    let pausing = false
-    t.mock.method(timers, 'setTimeout', ((...given: Parameters<typeof between>) => { pausing = true; return between(...given) }) as typeof between)
-    syncBuiltinESMExports()
-    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
-    // A limit of seconds passes as soon as the delete runs, or the pause after a refused one, and counts as if it were waited out.
+    // The clock is the real one and what was `passed`: a pause between two tries passes at once, and so does the time to a
+    // limit while a delete hangs. A limit that comes in a pause ends it there.
+    const [real, clear, now] = [globalThis.setTimeout, globalThis.clearTimeout, performance.now.bind(performance)]
     let passed = 0
     let ended = false
-    t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => {
-      if (ms < 1_000) return real(done, ms)
-      const look = () => {
-        if (ended) return
-        if (remove === 'refused' ? !pausing : !calls().some(call => call.command === 'session-delete')) return void real(look, 20)
-        passed += ms
-        done()
+    const limits = new Map<unknown, { at: number; end: () => void }>()
+    const pass = (ms: number, signal?: AbortSignal) => {
+      const until = now() + passed + ms
+      for (const [timer, { at, end }] of [...limits].sort(([, a], [, b]) => a.at - b.at)) if (at <= until && !signal?.aborted) {
+        limits.delete(timer)
+        clear(timer as NodeJS.Timeout)
+        passed = Math.max(passed, at - now())
+        end()
       }
-      return real(look, 0)
+      if (!signal?.aborted) passed = Math.max(passed, until - now())
+    }
+    t.mock.method(performance, 'now', () => now() + passed)
+    t.mock.method(globalThis, 'setTimeout', ((end: () => void, ms: number) => {
+      const timer = real(end, ms)
+      if (ms >= 1_000) limits.set(timer, { at: now() + passed + ms, end })
+      return timer
     }) as unknown as typeof setTimeout)
+    t.mock.method(globalThis, 'clearTimeout', (timer: NodeJS.Timeout) => { limits.delete(timer); clear(timer) })
+    t.mock.method(timers, 'setTimeout', (async (ms: number, _value: unknown, { signal }: { signal?: AbortSignal } = {}) => { signal?.throwIfAborted(); pass(ms, signal); signal?.throwIfAborted() }) as unknown as typeof timers.setTimeout)
+    syncBuiltinESMExports()
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
     const controller = new AbortController()
     const running = worker.run(request({ signal: controller.signal })).finally(() => { ended = true })
     while (!ended && !calls().some(call => call.command === during)) await new Promise(resolve => real(resolve, 20))
     const cancelledAt = performance.now()
     controller.abort()
+    if (remove === 'hangs') for (const { at } of limits.values()) pass(at - performance.now())
     const result = await running
-    const took = Math.round((performance.now() - cancelledAt + passed) / 1000)
+    const took = Math.round((performance.now() - cancelledAt) / 1000)
     assert.ok(took < 30, `the cancel took ${took} s`)
     assert.deepEqual([result.status, result.text], [status, status === 'succeeded' ? 'One idea from Muse; cookie [redacted] stays out.' : undefined], result.reason)
     assert.match(result.log!, /side chat deleted: no/)
+    if (remove === 'refused') assert.ok(calls().filter(call => call.command === 'session-delete').length > 1, 'a refused delete is tried again before the limit of all tries')
   })
 })
 
