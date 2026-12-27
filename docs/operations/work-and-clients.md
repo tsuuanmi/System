@@ -15,7 +15,8 @@ ID, not a transcript or the previous operator's credentials.
 ## Can System take it?
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
-  as a cloud session, cannot call it, except one with [a key for another machine](setup.md#submit-from-another-device). If the tools are missing, try `system host status`. If a call says
+  as a cloud session, cannot call it, except one with [a token for its device](mcp-over-tailnet.md) or, for a Host's
+  machine without Tailscale, [an SSH key for it](setup.md#submit-from-another-device). If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
   ask again first.
 - **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
@@ -164,7 +165,7 @@ Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories
 Call `work_submit` with the `key` `<item id>/<n>`, the item of
 [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
-of the item needs no such key, except from [another machine](setup.md#submit-from-another-device), whose every
+of the item needs no such key, except from [another machine](mcp-over-tailnet.md#give-work-from-the-device), whose every
 Work needs one. Any other Work without a `repository`, a research Work too, names as `project` the Project its
 answer is for, also when a session of another project submits it: the Work is listed under it, and no operation
 sets it later. Leave `project` out only when the Host does not serve that Project or its Memory may not go to outside
@@ -259,7 +260,7 @@ second call changes nothing. So send it again after a late answer: a cancel wait
 moves, one that asks an Account its quota among them. `status` and `work.report` count a cancelled Work apart from the failed ones, and a
 Schedule does not ask its Question again.
 
-A session on [another machine](setup.md#submit-from-another-device) has no `work_cancel`: ask the operator, or a session on the Host's machine.
+A session on [another machine](mcp-over-tailnet.md#what-a-token-may-and-may-not-do) has no `work_cancel`: ask the operator, or a session on the Host's machine.
 
 ## Ask for research
 

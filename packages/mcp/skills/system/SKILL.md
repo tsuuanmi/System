@@ -1,6 +1,6 @@
 ---
 name: system
-description: Use on the machine of a System Host when the operator asks how System or a project is doing or what waits for them ("How is System doing?", "Có gì cần mình không?"). Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure, signing in an Account, using another device or machine with System and knowing when to ask the operator. Not for a Worker that the Host started.
+description: Use when the operator asks how System or a project is doing or what waits for them ("How is System doing?", "Có gì cần mình không?"). Use in a session of any repository on the machine of a System Host, or of a device that uses System from elsewhere, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure, signing in an Account, connecting a device that gives work, making a machine run Works and knowing when to ask the operator. Not for a Worker that the Host started.
 ---
 
 # Use System
@@ -16,6 +16,15 @@ Work. This skill holds what you need before you choose, and says where the rest 
 `~/.system/current/`, the installed release; a Host home other than `~/.system` has its own `current`. The
 documents are long: search the file for the heading and read that section. Each tool is also a command:
 `work_show` is `system work show --work <id>`.
+
+## On a device that is not the Host's machine
+
+The server's instructions may say so, or `~/.system/current` is not there. Such a session has the MCP tools, but neither
+the paths under `~/.system` nor the project's notes. Read each document named here in the checkout of System that this
+skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`. Begin with
+`docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
+How to read the paths of the skill `intent` there: `docs/operations/mcp-over-tailnet.md`, "Register the client". What
+this skill says of the notes is for a session on the Host's machine.
 
 ## First, the project's notes
 
@@ -127,7 +136,9 @@ which Work you submitted and what you proved.
 | Publish again | `docs/operations/work-and-clients.md`, "From a Work to `dev`" |
 | Record an answer of the operator | `docs/operations/work-and-clients.md`, "Record an operator's answer" |
 | Sign in an Account | `docs/operations/sign-in-an-account.md` |
-| Set up Tailscale, or let a phone or another computer read, submit or open the dashboard | `docs/operations/other-devices.md`; MCP tools at an HTTPS address: `docs/operations/mcp-over-tailnet.md` |
-| Another machine for Checks, Attempts or a Host | `docs/operations/add-a-machine.md` |
+| Connect a device that reads or gives work, renew it or take it back | `docs/operations/mcp-over-tailnet.md`, "What you need first" and the sections after it |
+| Use System from a device that is not the Host's machine | `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do" |
+| Set up Tailscale, or open the dashboard on a phone or another computer | `docs/operations/other-devices.md` |
+| Make a machine run Works (Checks, Attempts, website turns) or a Host | `docs/operations/add-a-machine.md` |
 | Install, update or go back | `docs/operations/setup.md`, "Install with one command" and "Update and go back" |
 | Back up and restore | `docs/operations/setup.md`, "Back up every day"; `docs/operations/recovery-and-releases.md`, "Back up and restore" |

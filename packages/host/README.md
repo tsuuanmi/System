@@ -367,12 +367,12 @@ the `schedule` row. The Workers of a Worker row are
 
 ### Other machines
 
-The `machines` row lists the machines whose sessions may submit Works through
-[`system mcp --submit <machine>`](../mcp/README.md#submit-mode)
-([steps](../../docs/operations/setup.md#submit-from-another-device)). A `submit` entry of the
-[`mcp` row](../mcp/README.md#over-http) is the second way in, and one entry is enough: until the end of its last day it
-allows its name what `names` allows. The Host sees the name and not the way it came, so an SSH key with the name of an
-entry is let in too. The fields of the `machines` row:
+Two rows say from which other machines sessions may submit Works. With a token, one `submit` entry of the
+[`mcp` row](../mcp/README.md#over-http) is enough ([steps](../../docs/operations/mcp-over-tailnet.md)): until the end of
+its last day it allows its name what `names` allows. The `machines` row lists the machines that use, for a Host's machine
+without Tailscale, an SSH key for [`system mcp --submit <machine>`](../mcp/README.md#submit-mode)
+([steps](../../docs/operations/setup.md#submit-from-another-device)). The Host sees the name and not the way it came, so an
+SSH key with the name of an entry is let in too. The fields of the `machines` row:
 
 | Field | Default | Meaning |
 | --- | --- | --- |

@@ -1333,7 +1333,16 @@ speaks of a D-Bus session and a keyring daemon. On a Host's machine without a
 desktop, version 1.6.3 has a login file,
 `~/.gemini/antigravity-cli/antigravity-oauth-token`: a secret like the others.
 
+### Reach the tools over HTTPS
+
+A session on another device reads this Host and submits to it at an HTTPS address inside your tailnet, with a token of
+its own: [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md). The next two
+sections are the way with an SSH key, and say when that is still needed.
+
 ### Read from another device
+
+**Choose the [token](mcp-over-tailnet.md).** The SSH key of this section is for a Host's machine without Tailscale, and
+for a [dashboard that runs on the device itself](../../packages/ui/README.md).
 
 A session on another machine of yours can read this Host over SSH, with a key
 that sshd ties to one command,
@@ -1440,6 +1449,9 @@ runs as root, and the `pkill` line.
 
 ### Submit from another device
 
+**Choose the [token](mcp-over-tailnet.md)**, whose guide sends you here for step 1 only. The SSH key of this
+section is for a Host's machine without Tailscale.
+
 A second kind of key lets a session on another device also submit Works and keep
 the work list, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
@@ -1531,11 +1543,6 @@ or in place of it. The steps there hold here, with these differences:
    without letting the old key in.
 
 [What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
-
-### Reach the tools over HTTPS
-
-A client on another device can also use the tools of System at an HTTPS address inside your tailnet, with a token
-in place of an SSH key: [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md).
 
 ## Open the dashboard
 
