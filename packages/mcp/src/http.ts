@@ -1,30 +1,29 @@
 /**
- * The MCP route over HTTP, streamable HTTP, for the devices of the `mcp` row. Each request is judged by itself: it has
- * to be under the path that only the row and its command of `tailscale serve` are given, and to carry the token of a
- * device. It is then answered by the server that the mode of that device has on stdio.
+ * MCP over HTTP, streamable HTTP, for the devices that settings name: those of the `mcp` row, and those of
+ * `bin/gateway.ts`. Each request is judged by itself: it has to be under the path, where there is one, and to carry the
+ * token of a device. It is then answered by the server made for that device.
  */
 import crypto from 'node:crypto'
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { createMcpHandler, type McpHttpHandler } from '@modelcontextprotocol/server'
-import type { Device } from './row.ts'
-import { createServer, type CallHost } from './index.ts'
+import { createMcpHandler, type McpHttpHandler, type McpServer } from '@modelcontextprotocol/server'
+import type { Entry } from './row.ts'
 
 /**
  * The device whose token `header`, an `Authorization` header, carries. Every entry is compared, in a time that does not
  * depend on the token, so how long it takes says nothing of which matched.
  */
-export function deviceOf(devices: Device[], header: string | undefined, today: string): Device | undefined {
+export function deviceOf<D extends Entry>(devices: D[], header: string | undefined, today: string): D | undefined {
   const token = /^Bearer +(\S+)$/i.exec(header ?? '')?.[1]
   if (token === undefined) return undefined
   const given = crypto.createHash('sha256').update(token).digest()
-  let found: Device | undefined
+  let found: D | undefined
   for (const device of devices) if (crypto.timingSafeEqual(given, Buffer.from(device.token.slice('sha256:'.length), 'hex'))) found = device
   return found && today <= found.until ? found : undefined
 }
 
-/** Today in the time zone of this process, which the row gives that of the Host. */
+/** Today in the time zone of this process; the row gives its process that of the Host. */
 function today(): string {
   const now = new Date()
   const two = (part: number) => String(part).padStart(2, '0')
@@ -44,15 +43,15 @@ function asFetch(request: IncomingMessage, response: ServerResponse): Request {
   return new Request('http://127.0.0.1/', { method: request.method!, headers, signal: gone.signal, ...(bodied ? { body: Readable.toWeb(request) as ReadableStream, duplex: 'half' } : {}) })
 }
 
-/** The HTTP server of `devices`, which answers only under `/<path>`. `callHost` gives how the Host is asked for one. */
-export function createHttp(path: string, devices: Device[], callHost: (device: Device) => CallHost): Server {
-  const handlers = new Map<Device, McpHttpHandler>(devices.map((device) => [device, createMcpHandler(() => createServer(callHost(device), device.mode))]))
+/** The HTTP server of `devices`, which answers only under `/<path>`, or everywhere without one. `serverOf` makes the MCP server that answers a device. */
+export function createHttp<D extends Entry>(path: string | undefined, devices: D[], serverOf: (device: D) => McpServer): Server {
+  const handlers = new Map<D, McpHttpHandler>(devices.map((device) => [device, createMcpHandler(() => serverOf(device))]))
   /** An answer with nothing in it, given before the body is read. */
   const refuse = (response: ServerResponse, status: number) =>
     void response.writeHead(status, { 'content-length': 0, connection: 'close', ...(status === 401 ? { 'www-authenticate': 'Bearer' } : {}) }).end()
   async function answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = request.url ?? ''
-    if (url !== `/${path}` && !url.startsWith(`/${path}/`)) return refuse(response, 403)
+    if (path !== undefined && url !== `/${path}` && !url.startsWith(`/${path}/`)) return refuse(response, 403)
     const device = deviceOf(devices, request.headers.authorization, today())
     if (!device) return refuse(response, 401)
     const answered = await handlers.get(device)!.fetch(asFetch(request, response))

@@ -1,4 +1,4 @@
-/** A minimal MCP client for tests: it starts the real server on stdio, as a client does, and speaks JSON-RPC to it. */
+/** A minimal MCP client for tests: it starts the real server on stdio, as a client does, or asks one over HTTP, and speaks JSON-RPC to it. */
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -42,7 +42,21 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
       waiting.set(id, (message) => (clearTimeout(timer), resolve(message)))
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
     })
-  const initialized = (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).result
+  const initialized = (await rpc('initialize', INITIALIZE)).result
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
   return { lines, initialized, rpc, call: async (name, args, timeoutMs) => (await rpc('tools/call', { name, arguments: args }, timeoutMs)).result, close }
 }
+
+/** One message to the address of a server over HTTP, as a client of the 2025 handshake sends it, and the answer to it. */
+export async function post(url: string, token: string | undefined, method: string, params?: unknown, signal?: AbortSignal) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) },
+    signal,
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  })
+  const text = await response.text()
+  const line = text.split('\n').find((line) => line.startsWith('data: '))?.slice(6) ?? text
+  return { status: response.status, text, message: response.ok ? JSON.parse(line) as { result?: any; error?: any } : undefined }
+}
+export const INITIALIZE = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } }

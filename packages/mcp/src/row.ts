@@ -11,14 +11,18 @@ import { isSettings, provideBeside, serveConfig, type Context, type Kept, type S
 
 export const name = 'mcp'
 
-export interface Device {
-  /** For `submit`, the name of the machine that each request is made for. */
+/** What every entry holds that a token is judged by, in the config of the row and in the settings of `bin/gateway.ts`. */
+export interface Entry {
   name: string
-  mode: 'read-only' | 'submit'
   /** `sha256:` and the SHA-256 of the token in hex. System never holds the token. */
   token: string
-  /** The last day the entry holds, `YYYY-MM-DD` in the Host's time zone. */
+  /** The last day the entry holds, `YYYY-MM-DD` in the time zone of the process that judges it. */
   until: string
+}
+
+/** An entry of the row. For `submit`, its name is that of the machine that each request is made for. */
+export interface Device extends Entry {
+  mode: 'read-only' | 'submit'
 }
 
 export interface Config {
@@ -27,7 +31,7 @@ export interface Config {
 }
 
 const HTTP = join(import.meta.dirname, '..', 'bin', 'http.ts')
-const KEYS = ['name', 'mode', 'token', 'until']
+const MODE = { key: 'mode', rule: 'is read-only or submit', fits: (value: unknown) => value === 'read-only' || value === 'submit' }
 
 /** Whether `value` is a day of the calendar, written `YYYY-MM-DD`. */
 function isDay(value: unknown): value is string {
@@ -49,27 +53,39 @@ export function rowConfig(raw: unknown): Config | undefined {
   // Said before `serveConfig` would name the key.
   if (isSettings(config.serve) && Object.keys(config.serve).some((key) => key !== 'https' && key !== 'command')) throw refuse('serve has a setting that is not https or command')
   const serve = config.serve === undefined ? undefined : serveConfig(config.serve, refuse)
-  const listed = config.devices ?? []
-  if (!Array.isArray(listed)) throw refuse('devices is a list')
-  const devices = listed.map((entry, at) => deviceConfig(entry, (why) => refuse(`devices[${at}]${why}`)))
-  const twice = (key: 'name' | 'token') => new Set(devices.map((device) => device[key])).size < devices.length
-  if (twice('name')) throw refuse('two devices have one name')
-  if (twice('token')) throw refuse('two devices have one token')
+  const devices = devicesOf<Device>(config.devices ?? [], MODE, refuse)
   // Taking out the last entry ends the access: a refusal would leave the config before it running.
   if (devices.length === 0) return undefined
   if (serve === undefined) throw refuse('devices needs serve')
   return { serve, devices }
 }
 
-function deviceConfig(entry: unknown, refuse: (why: string) => Error): Device {
+/** What an entry holds beside what every entry holds: what it may use, under `key`. */
+interface May {
+  key: string
+  rule: string
+  fits(value: unknown): boolean
+}
+
+/** The entries of `listed`, each with a name and a token of its own. The reason of a refusal repeats no value. */
+export function devicesOf<D extends Entry>(listed: unknown, may: May, refuse: (why: string) => Error): D[] {
+  if (!Array.isArray(listed)) throw refuse('devices is a list')
+  const devices = listed.map((entry, at) => deviceConfig<D>(entry, may, (why) => refuse(`devices[${at}]${why}`)))
+  const twice = (key: 'name' | 'token') => new Set(devices.map((device) => device[key])).size < devices.length
+  if (twice('name')) throw refuse('two devices have one name')
+  if (twice('token')) throw refuse('two devices have one token')
+  return devices
+}
+
+function deviceConfig<D extends Entry>(entry: unknown, may: May, refuse: (why: string) => Error): D {
   if (!isSettings(entry)) throw refuse(' is a list of settings')
-  if (Object.keys(entry).some((key) => !KEYS.includes(key))) throw refuse(' has a setting that is not name, mode, token or until')
-  const { name, mode, token, until } = entry
+  if (Object.keys(entry).some((key) => !['name', may.key, 'token', 'until'].includes(key))) throw refuse(` has a setting that is not name, ${may.key}, token or until`)
+  const { name, token, until } = entry
   if (!machineName.safeParse(name).success) throw refuse('.name is lower-case letters and digits with single hyphens between them, at most 40 characters')
-  if (mode !== 'read-only' && mode !== 'submit') throw refuse('.mode is read-only or submit')
+  if (!may.fits(entry[may.key])) throw refuse(`.${may.key} ${may.rule}`)
   if (typeof token !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(token)) throw refuse('.token is sha256: and 64 hex digits in lower case')
   if (!isDay(until)) throw refuse('.until is a day, as 2027-01-26')
-  return { name: name as string, mode, token, until }
+  return { name, [may.key]: entry[may.key], token, until } as unknown as D
 }
 
 /** The server of `config`, as `keepBeside` starts it. */
