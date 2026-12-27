@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { settingsOf } from '../src/gateway.ts'
-import { INITIALIZE, post } from './support/client.ts'
+import { INITIALIZE, post, type Form } from './support/client.ts'
 
 const PROGRAM = join(import.meta.dirname, '..', 'bin', 'gateway.ts')
 /** Lets SIGUSR2 stand for the time limit of ten minutes: no other time ends a question. */
@@ -88,8 +88,8 @@ async function site(t: TestContext, devices: object[] = [device('laptop')], env?
   const program = start(t, { listen: { address: '127.0.0.1', port: 0 }, model: `http://127.0.0.1:${(llama.address() as AddressInfo).port}`, devices }, env)
   const port = await until('the program listens', () => /^gateway: listens on port (\d+)$/m.exec(program.wrote.err)?.[1])
   const url = `http://127.0.0.1:${port}/mcp`
-  const ask = async (token: string | undefined = TOKENS.laptop, question: unknown = QUESTION, signal?: AbortSignal) => {
-    const { status, message } = await post(url, token, 'tools/call', { name: 'model_ask', arguments: question }, signal)
+  const ask = async (token: string | undefined = TOKENS.laptop, question: unknown = QUESTION, signal?: AbortSignal, form?: Form) => {
+    const { status, message } = await post(url, token, 'tools/call', { name: 'model_ask', arguments: question }, signal, form)
     return { status, result: message?.result }
   }
   const lines = () => program.wrote.out.split('\n').filter(Boolean).map((line) => JSON.parse(line))
@@ -202,22 +202,26 @@ test('a fault is busy, too_long or failed, in a text of its own that repeats not
 test('the request to the model server ends when the client goes away and at the time limit, and the next question is answered', { timeout: 120_000 }, async (t) => {
   const { child, model, ask, lines } = await site(t)
   const answers = model.answer
-  // Held before the answer begins, and in the middle of it.
-  for (const hold of [() => {}, (response: ServerResponse) => void response.writeHead(200).write('{')]) for (const end of ['gone', 'failed']) {
+  // In each form of a request, held before the answer begins, and in the middle of it.
+  for (const form of ['2025', '2026-07-28'] as const) for (const hold of [() => {}, (response: ServerResponse) => void response.writeHead(200).write('{')]) for (const end of ['gone', 'failed']) {
     model.answer = hold
     model.asked.length = 0
     const client = new AbortController()
-    const asked = ask(TOKENS.laptop, QUESTION, client.signal).catch(() => undefined)
+    const asked = ask(TOKENS.laptop, QUESTION, client.signal, form).catch(() => undefined)
     const { response } = await until('the question is asked', () => model.asked[0])
-    const closed = once(response, 'close')
+    let closed = false
+    response.once('close', () => (closed = true))
     if (end === 'gone') client.abort()
     else child.kill('SIGUSR2')
-    await closed
+    await until(`the request to the model server ends: ${form}, ${end}`, () => closed)
     const { result } = (await asked) ?? {}
     if (end === 'failed') assert.match(result.content[0].text, /^failed: /)
     model.answer = answers
     await until('the end is written', () => lines().at(-1)?.outcome === end)
-    assert.equal((await ask()).result.structuredContent?.text, 'invented-answer', end)
+    const next = (await ask(TOKENS.laptop, QUESTION, undefined, form)).result
+    assert.equal(next.structuredContent?.text, 'invented-answer', `${form}, ${end}`)
+    // The SDK names the server in an answer to the stateless form alone: the request was taken as what it is sent for.
+    assert.equal(next._meta?.['io.modelcontextprotocol/serverInfo']?.name, form === '2025' ? undefined : 'model')
     await until('the answer is written', () => lines().at(-1)?.outcome === 'answered')
   }
 })

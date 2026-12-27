@@ -198,5 +198,5 @@ changes the settings of a running Host under it.
 `tests/gateway.test.ts` runs `bin/gateway.ts` as its own process beside a stand-in for
 `llama-server` on loopback. No test runs the real `llama-server`.
 
-Only the 2025 `initialize` handshake is driven by the tests, not the newer
-stateless form.
+The tests drive the 2025 `initialize` handshake. The newer stateless form, 2026-07-28, is driven only over
+HTTP, by the test of `tests/gateway.test.ts` on a client that goes away and on the time limit.

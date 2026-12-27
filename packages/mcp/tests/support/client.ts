@@ -47,13 +47,27 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
   return { lines, initialized, rpc, call: async (name, args, timeoutMs) => (await rpc('tools/call', { name, arguments: args }, timeoutMs)).result, close }
 }
 
-/** One message to the address of a server over HTTP, as a client of the 2025 handshake sends it, and the answer to it. */
-export async function post(url: string, token: string | undefined, method: string, params?: unknown, signal?: AbortSignal) {
+/** What a client of the stateless protocol 2026-07-28 adds to each request: the headers, and the envelope in `params`. */
+function stateless(method: string, params: unknown) {
+  const version = '2026-07-28'
+  const given = (params ?? {}) as { name?: string }
+  return {
+    headers: { 'mcp-protocol-version': version, 'mcp-method': method, ...(given.name === undefined ? {} : { 'mcp-name': given.name }) },
+    params: { ...given, _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientInfo': INITIALIZE.clientInfo, 'io.modelcontextprotocol/clientCapabilities': {} } },
+  }
+}
+
+/** The form of a request: that of a client of the 2025 handshake, or of the stateless protocol 2026-07-28. */
+export type Form = '2025' | '2026-07-28'
+
+/** One message to the address of a server over HTTP, as a client of `form` sends it, and the answer to it. */
+export async function post(url: string, token: string | undefined, method: string, params?: unknown, signal?: AbortSignal, form: Form = '2025') {
+  const sent = form === '2025' ? { headers: {}, params } : stateless(method, params)
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) },
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...sent.headers, ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) },
     signal,
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: sent.params }),
   })
   const text = await response.text()
   const line = text.split('\n').find((line) => line.startsWith('data: '))?.slice(6) ?? text
