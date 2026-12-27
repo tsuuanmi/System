@@ -1152,7 +1152,7 @@ Attempt on the same Account.
 ## The Antigravity row
 
 `antigravity` registers one Worker, which takes the step `review.finding` and nothing else, through the unmodified
-Antigravity CLI (`agy`) on the operator's own login; without an `account` it registers none. The Profile does not name the
+Antigravity CLI (`agy`) on the operator's own login; without an Account in `accounts` it registers none. The Profile does not name the
 row: a Host has it only when [its own settings](../host/README.md) add it.
 
 ```yaml
@@ -1160,22 +1160,25 @@ row: a Host has it only when [its own settings](../host/README.md) add it.
     - id: antigravity
       name: '@system/runtime/antigravity'
       config:
-        account: { ref: antigravity/1, model: gemini-4-neon-high }
+        accounts:
+          - { ref: antigravity/1, model: gemini-4-neon-high }
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `command` | `agy` | The CLI. |
 | `timeoutMinutes` | `60` | As for [the `claude-code` row](#the-row). |
-| `root` | `/var/tmp/system-antigravity` | Where Attempt directories go: [a directory of your own](#the-root). One that lies in a path that the sandbox hides, such as `/tmp` or the home, fails each Attempt before anything is made, with a reason that names both. |
-| `account.ref` | required | `antigravity/<number>`. |
-| `account.model` | required | `--model`. It also says which quota counts, below. |
-| `account.standby` | `false` | `true`: it takes a review only when no regular Worker is left for it ([routing](../work/README.md#routing)). |
-| `account.quotaCeilingPercent` | that of the `work` row | From 1 to 100: the percent used from which it takes no step. |
+| `root` | `/var/tmp/system-antigravity` | Where Attempt directories go: [a directory of your own](#the-root). One that lies in a path that the sandbox hides, such as `/tmp` or the home, or in a git repository, fails each Attempt before anything is made, with a reason that names both. |
+| `accounts` | `[]` | At most one Account; two are refused. |
+| `accounts[].ref` | required | `antigravity/<number>`. |
+| `accounts[].model` | required | `--model`. It also says which quota counts, below. |
+| `accounts[].standby` | `false` | `true`: it takes a review only when no regular Worker is left for it ([routing](../work/README.md#routing)). |
+| `accounts[].quotaCeilingPercent` | that of the `work` row | From 1 to 100: the percent used from which it takes no step. |
 
-Any other field is refused. So there is no list of Accounts, and the capability, the sandbox and the use of paid credits are
-no settings: the [vendor's FAQ](https://antigravity.google/docs/faq/) allows another harness to run the unmodified CLI
-without a terminal, and forbids the use of its token in other software and the pooling of several Accounts. An `account` on
+Any other field is refused, so the capability, the sandbox and the use of paid credits are no settings. The
+[vendor's FAQ](https://antigravity.google/docs/faq/) allows another harness to run the unmodified CLI
+without a terminal, and forbids the use of its token in other software and the pooling of several Accounts: hence at most
+one. It is a list as in the other rows, by which a [scratch Host](../host/README.md) turns the row off when its Account was not asked for. An Account on
 another system than Linux is refused, because the sandbox was tried only there.
 
 **Which model reviews.** To [routing](../work/README.md#routing), `antigravity` is a provider of its own, whatever model it runs. A Claude model
@@ -1190,6 +1193,13 @@ characters in it but `expiry` and `writer_id`.
 **The checkout** is a repository of its own in the Attempt's directory: the base commit, detached, with its history, no
 remote and nothing that names the repository it came from. A worktree would name it, and it can lie under `/home`, which is hidden.
 A change step fails with a reason and starts no process.
+
+**The CLI does not start in the checkout**, but in `away`, an empty directory beside it that lies in no git repository. The CLI
+loads the [hooks](https://antigravity.google/docs/cli/hooks/) and [MCP servers](https://antigravity.google/docs/mcp/)
+that `.agents/hooks.json` and `.agents/mcp_config.json` of its workspace name, and runs both outside its sandbox, whatever the
+settings deny: started in the checkout, it would run commands of the change under review with the operator's rights. The settings
+allow its reading tool the checkout. The CLI does not load the rule files of the checkout from there either, so the prompt names the
+checkout as the place to read and to run commands in, and says to read `AGENTS.md` in its root.
 
 **One run** is `agy --model <model> --settings <file> --sandbox --input-format stream-json --output-format stream-json
 --json-schema <file> --disable-slash-commands --no-server`, with the prompt as one JSON line on stdin and `workerEnv()`,
@@ -1222,6 +1232,8 @@ What the settings of a run close, for the CLI's tools and for commands:
 
 What stays open:
 
+- **The operator's own customizations of the CLI**: what `~/.gemini/config/hooks.json` and `~/.gemini/config/mcp_config.json`
+  name loads in a review too. Those hooks run and those MCP servers start, outside the sandbox; only the calls of an MCP server are refused.
 - **A web search** that the model asks of the service itself: no rule of the settings refuses it.
 - **A subagent** that the model starts in the same session.
 - **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
@@ -1232,8 +1244,10 @@ What stays open:
   command can [act outside the sandbox](#sockets-in-the-sandbox).
 
 Seen with `agy 1.6.4` on Linux, 2026-12-27, in runs by hand with these settings: a command had no network, saw no file
-of `/home` and nothing of `/tmp`, could not write the checkout and could write `TMPDIR`. The tests use a stand-in for the CLI. Not
-verified: an Attempt of this row with the real CLI, whether a command can connect to a Unix socket, what `agy usage` prints for a window with nothing left, and whether the
+of `/home` and nothing of `/tmp`, could not write the checkout and could write `TMPDIR`. Started in the checkout, the CLI ran three hooks and an MCP server that the commit
+named; started in an empty directory beside it, none, also not when commands went into the checkout, and its reading tool
+and commands read the checkout and its history. The tests use a stand-in for the CLI. Not
+verified: an Attempt of this row with the real CLI, whether the operator's own settings of the CLI, such as an allow rule, count beside those of the run, whether a command can connect to a Unix socket, what `agy usage` prints for a window with nothing left, and whether the
 CLI reads a path with a character such as `*` or `)` in a rule as that path.
 
 ## An Attempt on another machine

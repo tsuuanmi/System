@@ -65,7 +65,7 @@ const antigravity = {
   plan: agyPlan,
   config: async (t: TestContext, answer: Answer) => {
     agyHome(t, { gemini: [1, answer === 'quota' ? 0 : 1] })
-    return { command: fakeAgy, root: scratch(t, undefined, '/var/tmp'), account: { ref: 'antigravity/1', model: 'gemini-4-neon-high' } }
+    return { command: fakeAgy, root: scratch(t, undefined, '/var/tmp'), accounts: [{ ref: 'antigravity/1', model: 'gemini-4-neon-high' }] }
   },
 }
 

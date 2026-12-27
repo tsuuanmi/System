@@ -4,7 +4,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git, type GitTree } from '@system/git'
@@ -25,23 +25,27 @@ const configSchema = z
     timeoutMinutes: rowFields.timeoutMinutes,
     /** Where Attempt directories go. Not under `/tmp`, which the sandbox hides. */
     root: absolute.default('/var/tmp/system-antigravity'),
-    /** The operator's own login of the CLI. One and no list: the vendor forbids the pooling of Accounts. Absent: no Worker. */
-    account: z
-      .object({
-        ref: z.string().regex(/^antigravity\/[1-9][0-9]*$/, 'an Account is named antigravity/<number>'),
-        model: z.string().min(1),
-        /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
-        quotaCeilingPercent: z.number().min(1).max(100).optional(),
-        /** It takes a review only when no regular Worker is left for it. */
-        standby: z.boolean().default(false),
-      })
-      .strict()
-      .optional(),
+    /** The operator's own login of the CLI, in a list as in the other rows, by which a scratch Host finds it. None: no Worker. */
+    accounts: z
+      .array(
+        z
+          .object({
+            ref: z.string().regex(/^antigravity\/[1-9][0-9]*$/, 'an Account is named antigravity/<number>'),
+            model: z.string().min(1),
+            /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
+            quotaCeilingPercent: z.number().min(1).max(100).optional(),
+            /** It takes a review only when no regular Worker is left for it. */
+            standby: z.boolean().default(false),
+          })
+          .strict(),
+      )
+      .max(1, 'the row takes at most one Account, because the vendor forbids the pooling of several')
+      .default([]),
   })
   .strict()
 export type AntigravityConfig = z.input<typeof configSchema>
 type Settled = z.output<typeof configSchema>
-type Account = NonNullable<Settled['account']>
+type Account = Settled['accounts'][number]
 
 export interface Deps extends Machine {
   subprocess: SubprocessRuntime
@@ -65,21 +69,24 @@ function hiddenPaths(): string[] {
 }
 
 /** The settings of one run. Deny wins over allow, and what is neither is refused, which ends the turn. */
-const settingsOf = (temporary: string) => ({
+const settingsOf = (checkout: string, temporary: string) => ({
   agentMode: '',
   enableTerminalSandbox: true,
   toolPermission: 'proceed-in-sandbox',
   // Not the credits that are paid for beyond the quota.
   useG1Credits: false,
   permissions: {
-    allow: [`write_file(${temporary})`],
+    // The checkout is named, because the CLI does not start in it.
+    allow: [`read_file(${checkout})`, `write_file(${temporary})`],
     ask: [],
     deny: ['execute_url(*)', 'download_url(*)', 'read_url(*)', 'mcp(*)', ...hiddenPaths().map((path) => `read_file(${path})`)],
   },
 })
 
-/** What the model is told of `settingsOf`: a refused action costs the whole review, and the prompt that all Workers share invites some. */
-const limitsOf = (temporary: string) => [
+/** What the model is told of where it starts, and of `settingsOf`: a refused action costs the whole review, and the prompt that all Workers share invites some. */
+const limitsOf = (checkout: string, temporary: string) => [
+  `You were started in an empty directory and not in the working directory named above. Read and run commands in ${checkout}, and begin each command with \`cd ${checkout}\`. Its rule files were not loaded: first read \`AGENTS.md\` in its root, where there is one.`,
+  '',
   'The settings of this run are narrower than what is said above. An action that they refuse ends your turn at once, and the text is lost, so do not try one:',
   `- Write only in ${temporary} (\`TMPDIR\`), and change nothing in the checkout. To try a change, copy what it needs there.`,
   '- Open no URL and call no MCP server, also where the Task names an address. Commands have no network, and the checkout has no remote: what you need of the repository is in the checkout and its history.',
@@ -93,7 +100,7 @@ export function antigravityWorkers(input: unknown, deps: Deps): Worker[] {
   const parsed = configSchema.safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the antigravity row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
-  const { account } = config
+  const [account] = config.accounts
   if (account === undefined) return []
   if ((deps.platform ?? process.platform) !== 'linux') throw new Error('the antigravity row needs Linux: that its sandbox holds is known only there')
   return [{
@@ -120,7 +127,10 @@ function refused({ root }: Settled, { produces }: WorkerRequest): string | undef
   if (produces !== 'text') return 'the antigravity Worker takes text steps only and makes no change'
   const real = resolved(root)
   const hidden = hiddenPaths().find((path) => within(real, path))
-  return hidden === undefined ? undefined : `the root of the antigravity row, ${real}, lies in ${hidden}, which its sandbox hides, so the CLI could not read its checkout: set root elsewhere, for example in /var/tmp`
+  if (hidden !== undefined) return `the root of the antigravity row, ${real}, lies in ${hidden}, which its sandbox hides, so the CLI could not read its checkout: set root elsewhere, for example in /var/tmp`
+  let top = real
+  while (top !== '/' && !existsSync(join(top, '.git'))) top = dirname(top)
+  return existsSync(join(top, '.git')) ? `the root of the antigravity row, ${real}, lies in the git repository ${top}, whose hooks and MCP servers the CLI could run: set root elsewhere, for example in /var/tmp` : undefined
 }
 
 /**
@@ -168,23 +178,26 @@ async function quotaOf(config: Settled, deps: Deps, { model }: Account, env: Rec
 /** One turn, and after one that failed the question whether the quota is used up: the words with which the CLI says so are not known. */
 async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal, limit }: TurnContext, account: Account): Promise<TurnOutcome> {
   const temporary = join(dir, 'tmp')
-  const text = `${prompt(request, worktree, limit)}\n\n${limitsOf(temporary)}`
+  const text = `${prompt(request, worktree, limit)}\n\n${limitsOf(worktree, temporary)}`
   const bytes = Buffer.byteLength(text)
   if (bytes > PROMPT_BYTES) return { failure: `the prompt is too long for Antigravity: it has ${bytes} bytes, and at most ${PROMPT_BYTES} are sent, because the CLI cuts a longer one`, unavailable: 'too-long', prompt: text }
   if (!existsSync(loginFile())) return { failure: `the Account ${account.ref} is signed out: run agy login --no-browser`, unavailable: 'signed-out', prompt: text }
   const mark = { [ATTEMPT_ENV]: request.attempt }
   if (request.base) await cloneInto(worktree, request.base, mark, signal)
   mkdirSync(temporary, { mode: 0o700 })
+  // The CLI runs the hooks and starts the MCP servers that `.agents` of the directory it starts in names, outside its sandbox: never the checkout.
+  const away = join(dir, 'away')
+  mkdirSync(away, { mode: 0o700 })
   const settingsFile = join(dir, 'settings.json')
   const schemaFile = join(dir, 'result-schema.json')
-  writeFileSync(settingsFile, JSON.stringify(settingsOf(temporary)), { mode: 0o600 })
+  writeFileSync(settingsFile, JSON.stringify(settingsOf(worktree, temporary)), { mode: 0o600 })
   writeFileSync(schemaFile, finalResultSchema(request, { counts: false }), { mode: 0o600 })
   const env = { ...cliEnv(), ...mark }
   // Not the time of day, which can be set back.
   const started = performance.now()
   const handle = spawn(deps.subprocess, {
     argv: [config.command, '--model', account.model, '--settings', settingsFile, '--sandbox', '--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', schemaFile, '--disable-slash-commands', '--no-server'],
-    cwd: worktree,
+    cwd: away,
     env: { ...env, TMPDIR: temporary },
     stdin: `${JSON.stringify({ event: 'user', message: { content: text } })}\n`,
     signal,
