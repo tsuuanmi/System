@@ -569,6 +569,7 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.equal(run.output.split('[y/N]').length, 2, 'one question')
   assert.deepEqual(m.called().match(/^sudo .*$/gm), [
     `sudo install -o root -g wheel -m 0644 ${m.home}/system-host.plist ${m.copy}`,
+    `sudo /bin/chmod -N ${m.copy}`,
     `sudo plutil -p ${m.copy}`,
     `sudo plutil -extract UserName raw -expect string ${m.copy}`,
     `sudo mv ${m.copy} ${m.daemon}`,
@@ -759,6 +760,18 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
   const list = readFileSync(file, 'utf8')
   const administrator = (input: string) => spawnSync('/bin/bash', ['-c', line], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', input, encoding: 'utf8', timeout: 60_000 })
   const user = `<string>${userInfo().username}</string>`
+  // A step before the question fails: an access list that stays on the copy, or a list that is not shown.
+  for (const step of ['/bin/chmod', 'plutil -p']) {
+    writeFileSync(`${m.job}.fail`, step)
+    const stopped = administrator('y\n')
+    assert.notEqual(stopped.status, 0, step)
+    assert.ok(stopped.stderr.includes(`sudo: it failed: ${step}`), stopped.stderr)
+    assert.doesNotMatch(stopped.stdout + stopped.stderr, /Type y/, step)
+    assert.equal(existsSync(m.daemon), false, step)
+    assert.equal(existsSync(m.job), false, step)
+  }
+  rmSync(`${m.job}.fail`)
+
   for (const [text, input, said] of [
     [list.replace(`<key>UserName</key>\n  ${user}`, ''), 'y\n', /names no ordinary account/],
     [list.replace(user, '<string>root</string>'), 'y\n', /names no ordinary account/],
@@ -768,7 +781,8 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
     [list.replace(user, `<integer>${userInfo().uid}</integer>`), 'y\n', /names no ordinary account/],
     // What would clear the screen of whoever looks.
     [list.replace(user, `${user}<!-- \x1b[2J -->`), 'n\n', /<!-- \^\[\[2J -->/],
-    [list, 'n\n', /Type y: the answer was not y: nothing was loaded/],
+    // The question names the account that was checked, which a line drawn by a key of the list cannot.
+    [list, 'n\n', new RegExp(`which runs as ${userInfo().username}\\? Type y: the answer was not y: nothing was loaded`)],
     [list, '', /Type y: /],
   ] as const) {
     writeFileSync(file, text)
@@ -778,6 +792,15 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
     assert.equal(existsSync(m.daemon), false, 'no list stays where the next start of the Mac loads it')
     assert.equal(existsSync(m.job), false, 'nothing is loaded')
   }
+
+  // The second question gets no answer, and `read` leaves the y of the first, as bash 3.2 does after TMOUT.
+  writeFileSync(file, list)
+  const silent = `reads=0\nread() { if [[ $* == '-r answer' ]]; then reads=$((reads + 1)); [[ $reads != 2 ]] || return 1; fi; builtin read "$@"; }\n`
+  const unanswered = await onTerminal(m, 'y', m.text.replace('{ main "$@"; }', `${silent}{ main "$@"; }`))
+  assert.equal(unanswered.status, 1, unanswered.output)
+  assert.match(unanswered.output, /the answer was not y: nothing was loaded/)
+  assert.equal(existsSync(m.daemon), false)
+  assert.equal(existsSync(m.job), false)
 
   // Another Host's list came there during the look.
   writeFileSync(file, list)

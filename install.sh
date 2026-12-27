@@ -322,14 +322,18 @@ Do not run these if the Host was moved to another machine: two Hosts would then 
 # The commands that put the property list in its place and load it. An administrator may run them from another account
 # and directory, and long after this run looked for another Host: they replace no list that is there by then.
 # The account of the Host can change the list in its home at any time, so what is shown, checked and loaded is a copy
-# that only root can write. It gets to its place after the y: launchd loads what is there at the next start of the Mac.
+# that only root can write. install carries the access list of the home's file along, so chmod -N takes its entries away.
+# The copy gets to its place after the y: launchd loads what is there at the next start of the Mac.
+# pipefail, or cat hides that nothing was shown. answer is emptied, as a read that gets nothing may leave an earlier y.
+# The question names the account that was checked: a key of the list can draw a UserName line of its own.
 # launchd runs a list without a UserName as root, and only a string is a name. id takes a name or a number; for one of no account it prints nothing, and the 0 refuses it.
 # ROOT_LINE is all of them for a person to paste: a shell runs the second of two lines also when the first refused.
 root_commands() {
   local command free="if [ -e $DAEMON ]; then echo '$DAEMON is there already: it was not replaced' >&2; false; else"
   ROOT_COMMANDS=("$free sudo install -o root -g wheel -m 0644 $(printf %q "$HOME_DIR/system-host.plist") $ROOT_COPY; fi"
-    "sudo plutil -p $ROOT_COPY | cat -v"
-    "if [ \"0\$(id -u -- \"\$(sudo plutil -extract UserName raw -expect string $ROOT_COPY)\" 2>/dev/null)\" -gt 0 ]; then printf 'Load exactly this list? Type y: '; read -r answer; [ \"\$answer\" = y ] || [ \"\$answer\" = Y ] || { echo 'the answer was not y: nothing was loaded' >&2; false; }; else echo 'its UserName names no ordinary account, so it would run as root or not at all: it was not loaded' >&2; false; fi"
+    "sudo /bin/chmod -N $ROOT_COPY"
+    "(set -o pipefail; sudo plutil -p $ROOT_COPY | cat -v)"
+    "{ account=\$(sudo plutil -extract UserName raw -expect string $ROOT_COPY); if [ \"0\$(id -u -- \"\$account\" 2>/dev/null)\" -gt 0 ]; then printf 'Load exactly this list, which runs as %s? Type y: ' \"\$account\"; answer=; read -r answer; [ \"\$answer\" = y ] || [ \"\$answer\" = Y ] || { echo 'the answer was not y: nothing was loaded' >&2; false; }; else echo 'its UserName names no ordinary account, so it would run as root or not at all: it was not loaded' >&2; false; fi; }"
     "$free sudo mv $ROOT_COPY $DAEMON; fi"
     "sudo launchctl bootstrap system $DAEMON")
   ROOT_LINE=${ROOT_COMMANDS[0]}
@@ -386,7 +390,7 @@ $MOVED"
   [[ $status != 0 ]] || return 0
   # The first command would refuse the list that an earlier run of them has put there.
   ! cmp -s "$HOME_DIR/system-host.plist" "$DAEMON" || die "the property list is in its place, and launchd did not load it, so the Host is not started. An administrator can run this from any account and directory; then run this command again:
-  ${ROOT_COMMANDS[4]}"
+  ${ROOT_COMMANDS[5]}"
   die "the Host is installed and not started. An administrator can run these from any account and directory; then run this command again:
   $ROOT_LINE"
 }

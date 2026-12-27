@@ -1095,14 +1095,16 @@ A Host on macOS is a trial, not supported: [what has been tried](add-a-machine.m
 There launchd keeps it, by the job `system-host`, which
 [the host package](../../packages/host/README.md#under-launchd-on-macos) describes with the steps to install it by hand.
 
-[`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
-Host home and asks to run the `sudo` commands that load it. They copy it to `/var/root`, where only root can change it,
-show that copy and, after a `y`, move it to `/Library/LaunchDaemons`, unless a list is there by then, and load it. They
-refuse a list whose `UserName` is missing, is root or is neither name nor number of an account, since launchd would run it as root or not at all. Without a terminal, after any answer but `y`, or when `sudo`
-fails, as for an account that may not use it, the script stops and names them in one line, which loads nothing
-when a list was there; when only the load failed, it names the load alone. An
-administrator then runs them from any account and directory and [judges what they show](#what-to-look-for-in-a-property-list). Run `install.sh` again afterwards: it waits
-for the Host and prints what is left.
+[`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the Host home and asks to
+run the `sudo` commands that load it. They copy it to `/var/root`, which is closed to other accounts, take away the
+copy's access list entries, which could let another account write it, show that copy and, after a `y`, move it to
+`/Library/LaunchDaemons`, unless a list is there by then, and load it. They refuse a list whose `UserName` is missing,
+is root or is neither name nor number of an account, since launchd would run it as root or not at all. Without a
+terminal, after any answer but `y`, or when `sudo` fails, as for an account that may not use it, the script stops and
+names them in one line, which loads nothing when a list was there; when only the load failed, it names the load alone.
+An administrator then runs them from any account and directory and [judges what they
+show](#what-to-look-for-in-a-property-list). Run `install.sh` again afterwards: it waits for the Host and prints what is
+left.
 
 The interactive zsh of macOS takes the `#` that begins a line of a pasted block for a command and prints
 `command not found: #`; the lines after it run, and `setopt interactive_comments` first avoids it (seen on macOS 27).
@@ -1118,11 +1120,14 @@ The interactive zsh of macOS takes the `#` that begins a line of a pasted block 
 
 ##### What to look for in a property list
 
-The Host home belongs to the account the Host runs as, so that account, and what its Workers run, can change a list there at
-any time. Judge the copy that the commands show before their question, not the file, and type `y` only when:
+The Host home belongs to the account the Host runs as, so that account, and what its Workers run, can change a list
+there at any time. Judge the copy that the commands show before their question, not the file. The question names the
+account that the commands read as `UserName`: go by that name, as a key with line breaks can show a `UserName` line of
+its own. Type `y` only when:
 
-- `UserName` is the name of the account the Host runs as. The commands refuse root, a missing name and one that is no string, but not another person's
-  account, nor the number of an account written as a string, with which launchd did not run the job (macOS 15 and 26).
+- The name in the question is that of the account the Host runs as. The commands refuse root, a missing name and one
+  that is no string, but not another person's account, nor the number of an account written as a string, with which
+  launchd did not run the job (macOS 15 and 26).
 - `ProgramArguments` starts programs of that Host: for `system-host` a Node and `current/packages/host/bin/host.ts` in the
   Host home, for `system-backup` `bin/system` there with `backup`.
 - `StandardOutPath` and `StandardErrorPath` are in `logs/` of the Host home.
@@ -1154,7 +1159,7 @@ install and check it. This changes nothing for the Host, and prints the full pat
 
 Then, with no Work running, an administrator runs the second block from any account and directory, with that path in its
 line `list=`, between the quotes. A user who may use `sudo` runs both. The block copies the list to where only root can change
-it, shows that copy and asks: [what to look for](#what-to-look-for-in-a-property-list). After a `y` it stops the Host, puts the
+it, takes away the copy's access list entries, shows that copy and asks: [what to look for](#what-to-look-for-in-a-property-list). After a `y` it stops the Host, puts the
 copy in the place of the list that is there and loads it. Any other answer, a list that is not whole, as on a full disk, and
 one that names no ordinary account stop nothing and replace nothing. The Host has 30 seconds to
 end, so the block waits up to a minute for that:
@@ -1165,11 +1170,13 @@ end, so the block waits up to a minute for that:
   list='<the path that the first block printed>'
   copy=/var/root/system-host.plist
   sudo install -o root -g wheel -m 0644 "$list" "$copy"
+  sudo /bin/chmod -N "$copy"
   sudo tail -n 1 "$copy" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
-  sudo plutil -p "$copy" | cat -v
+  (set -o pipefail; sudo plutil -p "$copy" | cat -v)
   user=$(sudo plutil -extract UserName raw -expect string "$copy") || user=
   [ "0$(id -u -- "$user" 2>/dev/null)" -gt 0 ] || { echo 'its UserName names no ordinary account; nothing was changed' >&2; exit 1; }
-  printf 'Load exactly this list? Type y: '
+  printf 'Load exactly this list, which runs as %s? Type y: ' "$user"
+  answer=
   read -r answer || :
   [ "$answer" = y ] || [ "$answer" = Y ] || { echo 'the answer was not y; nothing was changed' >&2; exit 1; }
   if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
@@ -2023,10 +2030,10 @@ For your `--to` or `--keep`, add each word as a `<string>` line of its own after
 In such a word write `&amp;`, `&lt;` and `&gt;` for `&`, `<` and `>`, and put a `\` before each `$`, backquote and `\`: the
 block is XML, and the shell expands what is in it.
 
-An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between the quotes.
-The block copies the list to where only root can change it, shows that copy and asks: [what to look
-for](#what-to-look-for-in-a-property-list). Only after a `y` does it put the copy in its place and load it. It replaces no list that is
-there, also not one that came during the look:
+An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between
+the quotes. The block copies the list to where only root can change it, takes away the copy's access list entries, shows
+that copy and asks: [what to look for](#what-to-look-for-in-a-property-list). Only after a `y` does it put the copy in
+its place and load it. It replaces no list that is there, also not one that came during the look:
 
 ```sh
 (
@@ -2035,11 +2042,13 @@ there, also not one that came during the look:
   [ ! -e /Library/LaunchDaemons/system-backup.plist ] || { echo 'a system-backup.plist is there already: it was not replaced' >&2; exit 1; }
   copy=/var/root/system-backup.plist
   sudo install -o root -g wheel -m 0644 "$list" "$copy"
+  sudo /bin/chmod -N "$copy"
   sudo tail -n 1 "$copy" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
-  sudo plutil -p "$copy" | cat -v
+  (set -o pipefail; sudo plutil -p "$copy" | cat -v)
   user=$(sudo plutil -extract UserName raw -expect string "$copy") || user=
   [ "0$(id -u -- "$user" 2>/dev/null)" -gt 0 ] || { echo 'its UserName names no ordinary account; nothing was changed' >&2; exit 1; }
-  printf 'Load exactly this list? Type y: '
+  printf 'Load exactly this list, which runs as %s? Type y: ' "$user"
+  answer=
   read -r answer || :
   [ "$answer" = y ] || [ "$answer" = Y ] || { echo 'the answer was not y; nothing was changed' >&2; exit 1; }
   [ ! -e /Library/LaunchDaemons/system-backup.plist ] || { echo 'a system-backup.plist came there meanwhile: it was not replaced' >&2; exit 1; }
