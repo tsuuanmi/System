@@ -202,11 +202,19 @@ test('fields that another reader kept are read again, each form by its own reade
 
 const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }
 
-test('findings written at the same time each get their own number, and a refused write holds up none', async (t) => {
-  const { research } = await row(t, [], [], {})
+test('findings written at the same time each get their own number, two under one new ID do not replace each other, and a refused write holds up none', async (t) => {
+  const [one, two] = ['w-0000000000000001', 'w-0000000000000002'] as const
+  const { research, tables } = await row(t, [work(one), work(two)], [], {})
   const write = (...findings: Record<string, unknown>[]) => research.record({ project: 'garden', entries: { findings } })
   const [first, refused, second] = await Promise.allSettled([write(finding, finding), write({ ...finding, state: 'gone' }), write(finding, finding)])
   assert.deepEqual([first, refused.status, second].map((one) => (typeof one === 'string' ? one : one.status === 'fulfilled' && one.value.findings)), [['soil/F1', 'soil/F2'], 'rejected', ['soil/F3', 'soil/F4']])
+  const { topic: _topic, ...whole } = { ...finding, id: 'soil/F5' }
+  const send = (said: string, from: string) => research.record({ project: 'garden', entries: { findings: [{ ...whole, finding: said, seen: [from] }], handled: [from] } })
+  const both = await Promise.allSettled([send('No age.', one), send('No owner.', two)])
+  assert.deepEqual(both.map(({ status }) => status), ['fulfilled', 'rejected'])
+  assert.match(String((both[1] as PromiseRejectedResult).reason), /soil\/F5 leaves out w-0000000000000001,/)
+  assert.deepEqual(research.findings({ project: 'garden', limit: 50 }).findings.slice(4), [{ ...whole, seen: [one] }])
+  assert.deepEqual([(tables.handled.get(one) as { to: string }).to, tables.handled.get(two)], ['findings', undefined])
 })
 
 test('findings and the marks of the results they came from are written together: a write that broke off is finished by the next one, by a mark or by the next start', async (t) => {
