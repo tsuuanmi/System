@@ -611,11 +611,13 @@ export const accountDirectory = (given: string) => (isAbsolute(given) ? given : 
 const known = new Set<string>()
 /** The same directories as the rows name them, for the tools of a CLI: a link on the way is not followed. */
 const written = new Set<string>()
+/** The login of the Antigravity CLI, in the operator's home. */
+export const ANTIGRAVITY_LOGIN = '.gemini/antigravity-cli/antigravity-oauth-token'
 /**
- * Every login a sandboxed command is denied, by both rows and on every platform: the directories of each Account that a row of
- * this process has listed, of both CLIs, and the operator's own of the two CLIs, of SSH and of the GitHub command line.
+ * Every login a sandboxed command is denied, by each row and on every platform: the directories of each Account that a row of
+ * this process has listed, and the operator's own of the three CLIs, of SSH and of the GitHub command line.
  */
-export const loginPaths = (): string[] => [...known, ...['.claude/.credentials.json', '.codex/auth.json', '.ssh', '.config/gh'].map((path) => join(homedir(), path))]
+export const loginPaths = (): string[] => [...known, ...['.claude/.credentials.json', '.codex/auth.json', ANTIGRAVITY_LOGIN, '.ssh', '.config/gh'].map((path) => join(homedir(), path))]
 
 /** The logins of `loginPaths`, and the directories of the Accounts also as their rows name them. A link that leads there by another name is not listed. */
 export const loginNames = (): string[] => [...loginPaths(), ...written]

@@ -1,4 +1,4 @@
-/** The Claude Code and Codex Workers under the cases every Worker passes, on the stand-in CLIs. */
+/** The Claude Code, Codex and Antigravity Workers under the cases every Worker passes, on the stand-in CLIs. */
 import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -6,10 +6,11 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
+import { antigravityWorkers } from '../src/antigravity.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers } from '../src/codex.ts'
 import { gitMounts } from '../src/index.ts'
-import { bootTree, fakeClaude, fakeCodex, flushing, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot, WORK } from './support/index.ts'
+import { agyHome, bootTree, fakeAgy, fakeClaude, fakeCodex, flushing, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot, WORK } from './support/index.ts'
 
 const hangingCodex = join(here, 'fixtures', 'hanging-codex.mjs')
 
@@ -50,9 +51,27 @@ const rows = {
   },
 }
 
-for (const [row, { workers, plan, config }] of Object.entries(rows)) {
+const agyPlan: Plan = (answer, _step, pids) => ({
+  succeeds: { text: 'A proposal.' },
+  hangs: { mode: 'hang', pids },
+  fails: { mode: 'exit3' },
+  quota: { mode: 'error', message: 'the service said no' },
+  absent: {},
+})[answer]
+
+/** Apart from `rows`: it takes text steps only, needs Linux, and the Profile does not name it. */
+const antigravity = {
+  workers: antigravityWorkers,
+  plan: agyPlan,
+  config: async (t: TestContext, answer: Answer) => {
+    agyHome(t, { gemini: [1, answer === 'quota' ? 0 : 1] })
+    return { command: fakeAgy, root: scratch(t, undefined, '/var/tmp'), account: { ref: 'antigravity/1', model: 'gemini-4-neon-high' } }
+  },
+}
+
+for (const [row, { workers, plan, config }] of Object.entries({ ...rows, ...(process.platform === 'linux' ? { antigravity } : {}) })) {
   workerContract(row, {
-    produces: ['change', 'text'],
+    produces: row === 'antigravity' ? ['text'] : ['change', 'text'],
     async make(t, answer, step): Promise<Subject> {
       const repo = makeRepo(t)
       const pids = join(scratch(t), 'pids')
