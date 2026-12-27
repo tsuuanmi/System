@@ -239,7 +239,9 @@ Protection off) with the real launchd. An install without a terminal stopped wit
 when run from another directory with another `HOME`; the next run found the Host serving, downloaded nothing, and one more kept
 its process. `system update` moved the Host and back. With the job unloaded, and with its property list removed, a run started
 nothing. On 15.8.3 also a `y` at the terminal ended with a serving Host, and an install in a second home was refused. The tests
-of the script passed on both, and on a Mac with macOS 27.0.1 and System Integrity Protection on.
+of the script passed on both, and on a Mac with macOS 27.0.1 and System Integrity Protection on. These runs used `install.sh`
+without its checks of the macOS version and of a property list that is not whole, and without the check that its command
+replaces no list: those have run on Linux only, with stand-ins.
 
 With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
 at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.

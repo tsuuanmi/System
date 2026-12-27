@@ -234,7 +234,7 @@ refuse_cut_list() {
   [[ -z $1 ]] || first="  sudo launchctl bootout system/system-host
 "
   die "$DAEMON is not whole: it has no $PLIST_END, so launchd cannot load it. Nothing was changed.${1:+
-Its job is still loaded. The first command stops its Host, which cancels the running Attempts.}
+The job of this install is still loaded. The first command stops its Host, which cancels the running Attempts.}
 Free space on the disk, remove the file with this, and run this command again:
 $first  sudo rm $DAEMON"
 }
@@ -242,24 +242,22 @@ $first  sudo rm $DAEMON"
 # The same as find_unit on macOS: the property list, or a job that launchd was given from another file or whose file is
 # gone. A list that is not whole ends the script here: whose it is, only a loaded job can say.
 find_job() {
-  local job path=''
+  local job path='' cut=''
   UNIT=''
   job=$(launchctl print system/system-host 2>/dev/null </dev/null) || job=''
   [[ -z $job ]] || path=$(LC_ALL=C sed -n '/^[[:space:]]*path = /{s///p;q;}' <<<"$job")
-  if [[ -n $job ]] && { [[ -n $path && $path != "$DAEMON" ]] || [[ ! -e $DAEMON ]]; }; then
-    UNIT="the launchd job system/system-host (loaded from ${path:-a file it does not name})"
-    UNIT_TEXT=$job
-  elif [[ -e $DAEMON || -L $DAEMON ]]; then
+  if [[ -e $DAEMON || -L $DAEMON ]]; then
     UNIT=$DAEMON
     # One that cannot be read or has the binary form is not known to be cut.
-    if UNIT_TEXT=$(cat "$DAEMON" 2>/dev/null) && [[ $UNIT_TEXT != bplist* && $UNIT_TEXT != *"$PLIST_END"* ]]; then
-      if [[ -n $job ]]; then
-        UNIT="the launchd job system/system-host (loaded from $DAEMON)"
-        UNIT_TEXT=$job
-        refuse_another_host
-      fi
-      refuse_cut_list "$job"
-    fi
+    if UNIT_TEXT=$(cat "$DAEMON" 2>/dev/null) && [[ $UNIT_TEXT != bplist* && $UNIT_TEXT != *"$PLIST_END"* ]]; then cut=1; fi
+  fi
+  if [[ -n $job ]] && { [[ -n $cut || ! -e $DAEMON ]] || [[ -n $path && $path != "$DAEMON" ]]; }; then
+    UNIT="the launchd job system/system-host (loaded from ${path:-a file it does not name})"
+    UNIT_TEXT=$job
+  fi
+  if [[ -n $cut ]]; then
+    [[ -z $job ]] || refuse_another_host
+    refuse_cut_list "$job"
   fi
 }
 
@@ -319,9 +317,9 @@ Do not run these if the Host was moved to another machine: two Hosts would then 
 }
 
 # The commands that put the property list in its place and load it. An administrator may run them from another account
-# and directory.
+# and directory, and long after this run looked for another Host: the first replaces no list that is there by then.
 root_commands() {
-  ROOT_COMMANDS=("sudo install -o root -g wheel -m 0644 $(printf %q "$HOME_DIR/system-host.plist") $DAEMON"
+  ROOT_COMMANDS=("if [ -e $DAEMON ]; then echo '$DAEMON is there already: it was not replaced' >&2; false; else sudo install -o root -g wheel -m 0644 $(printf %q "$HOME_DIR/system-host.plist") $DAEMON; fi"
     "sudo launchctl bootstrap system $DAEMON")
 }
 

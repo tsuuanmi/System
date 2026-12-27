@@ -66,6 +66,8 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     standIn('launchctl', `${launchd} launchctl "$@"`)
     standIn('sudo', `${launchd} sudo "$@"`)
     for (const name of absent) standIn(name, 'exit 127')
+    // The link of a Mac, which leads on to a directory of another name.
+    standIn('readlink', `case "$*" in /etc/localtime) echo /var/db/timezone/zoneinfo/Asia/Tokyo ;; '-f /etc/localtime') echo /usr/share/zoneinfo.default/Asia/Tokyo ;; *) PATH=/usr/bin:/bin exec readlink "$@" ;; esac`)
   }
   // Knows no unit of its own: `cat` finds none unless a test says otherwise.
   const systemctl = (cases = '') => standIn('systemctl', `case "$*" in ${cases} --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user cat system-host') exit 1 ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
@@ -119,7 +121,7 @@ function install(m: Machine, args: string[] = [], text = m.text): Promise<{ stat
 }
 
 /** The commands for root that a run without a terminal printed. */
-const rootCommands = (stderr: string) => stderr.split('\n').filter((line) => line.startsWith('  sudo ')).map((line) => line.slice(2))
+const rootCommands = (stderr: string) => stderr.split('\n').filter((line) => /^  (if .*)?sudo /.test(line)).map((line) => line.slice(2))
 
 /** The script run to its end. A Mac without a terminal stops at the commands for root: they are run as printed, and then the script again. */
 async function finish(m: Machine, args: string[] = [], text = m.text) {
@@ -563,7 +565,7 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.equal(current(m), `releases/${m.first}`)
   assert.deepEqual(readdirSync(join(m.home, 'node')), [`v${NODE_VERSION}`])
   assert.equal(readlinkSync(link(m)), launcher(m))
-  assert.match(run.output, /The Host is serving[^]*#add-an-account/)
+  assert.match(run.output, /The Host is serving[^]*#add-an-account[^]*in the time zone of this machine: Asia\/Tokyo, \S+ UTC[+-]\d{4}\r?\n/)
   assert.doesNotMatch(run.output, /log out/)
 
   // The person changed the list. Nothing is fetched for a complete install.
@@ -592,12 +594,16 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
     assert.ok(own.stderr.includes(`the launchd job system/system-host (loaded from ${from}) is there; it is left as it is`), own.stderr)
     assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
   }
-  // A loaded job whose list is not whole would be gone at the next start of the Mac.
+  // A loaded job whose list is not whole would be gone at the next start of the Mac, also one that launchd was given from another file.
   writeFileSync(m.daemon, list.slice(0, list.indexOf('</plist>')))
-  const cut = await install(m)
-  assert.equal(cut.status, 1, cut.stderr)
-  assert.ok(cut.stderr.includes(`${m.daemon} is not whole`), cut.stderr)
-  assert.deepEqual(rootCommands(cut.stderr), ['sudo launchctl bootout system/system-host', `sudo rm ${m.daemon}`])
+  for (const text of [loaded, loaded.replace(`path = ${m.daemon}`, 'path = /srv/elsewhere.plist')]) {
+    writeFileSync(m.job, text)
+    const cut = await install(m)
+    assert.equal(cut.status, 1, cut.stderr)
+    assert.ok(cut.stderr.includes(`${m.daemon} is not whole`), cut.stderr)
+    assert.deepEqual(rootCommands(cut.stderr), ['sudo launchctl bootout system/system-host', `sudo rm ${m.daemon}`])
+  }
+  writeFileSync(m.job, loaded)
   writeFileSync(m.daemon, list)
 
   // Its Host ended and launchd is about to start it again. The script's wait is cut to 2 seconds.
@@ -627,7 +633,15 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.doesNotMatch(m.called(), /^curl.*\n[^]*^curl/m)
   assert.doesNotMatch(m.called(), absentCalled)
   const named = removed.stderr.split('\n').filter((line) => line.startsWith('  ')).join('\n')
-  const pasted = spawnSync('/bin/bash', ['-c', named], { env: m.env, encoding: 'utf8', timeout: 60_000 })
+  const paste = () => spawnSync('/bin/bash', ['-c', named], { env: m.env, encoding: 'utf8', timeout: 60_000 })
+  // Another Host's list came there in the meantime.
+  writeFileSync(m.daemon, 'of another Host')
+  const late = paste()
+  assert.equal(late.status, 1, late.stderr)
+  assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')
+  assert.equal(existsSync(m.job), false, 'nothing is loaded')
+  rmSync(m.daemon)
+  const pasted = paste()
   assert.equal(pasted.status, 0, pasted.stderr)
   assert.ok(alive(Number(readFileSync(join(m.home, 'host.pid'), 'utf8'))))
 })
@@ -669,6 +683,23 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.equal(m.called().match(/^sudo/gm)?.length, 1, 'nothing runs after the command that failed')
   assert.equal(existsSync(m.daemon), false)
   writeFileSync(join(m.bin, 'sudo'), sudo)
+
+  // Another account's Host got its list there after this run looked: neither a y nor the printed command replaces it.
+  const theirs = join(m.dir, 'theirs.plist')
+  writeFileSync(theirs, 'of another Host')
+  writeFileSync(launcher(m), whole.replace('\n', `\n[ "$1" != unit ] || cp '${theirs}' '${m.daemon}'\n`))
+  const asking = m.called().length
+  const late = await onTerminal(m, 'y')
+  assert.equal(late.status, 1, late.output)
+  const [place] = rootCommands(late.output.replaceAll('\r', ''))
+  assert.equal(place, commands[0])
+  const printed = spawnSync('/bin/bash', ['-c', place!], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', encoding: 'utf8', timeout: 60_000 })
+  assert.notEqual(printed.status, 0)
+  for (const said of [late.output, printed.stderr]) assert.ok(said.includes(`${m.daemon} is there already: it was not replaced`), said)
+  assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')
+  assert.doesNotMatch(m.called().slice(asking), loads)
+  rmSync(m.daemon)
+  writeFileSync(launcher(m), whole)
 
   // The copy was cut off, as on a full disk: at its start, before it names the Host, and before its end.
   const text = readFileSync(join(m.home, 'system-host.plist'), 'utf8')

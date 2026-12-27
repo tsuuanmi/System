@@ -1085,7 +1085,7 @@ There launchd keeps it, by the job `system-host`, which
 
 [`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
 Host home and asks once to run the two `sudo` commands that copy it to
-`/Library/LaunchDaemons` and load it. Without a terminal, after any answer but `y`, or when `sudo`
+`/Library/LaunchDaemons`, unless a list is there by then, and load it. Without a terminal, after any answer but `y`, or when `sudo`
 fails, as for an account that may not use it, the script stops and names them. An
 administrator then runs them from any account and directory, after a look at the file: its
 `UserName` is the account the Host runs as. Run `install.sh` again afterwards: it waits
@@ -1097,8 +1097,36 @@ for the Host and prints what is left.
 | See why it does not answer | `launchctl print system/system-host` fails when the job is not loaded. The Host's output is in `logs/` of the Host home. |
 | Stop | `sudo launchctl bootout system/system-host`. The next start of the Mac loads the job again while its property list is there. |
 | Start | `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist` |
-| Change the property list, as after a change of `PATH` | With no Work running: stop, then write and load it with the [steps by hand](../../packages/host/README.md#under-launchd-on-macos). A new Node goes into the launcher first, [as on Linux](#write-the-unit-again). |
+| Change the property list, as after a change of `PATH` | [Write it again](#write-the-property-list-again). A new Node goes into the launcher first, [as on Linux](#write-the-unit-again). |
 | Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The install in the Host home is the same as on Linux. |
+
+##### Write the property list again
+
+With no Work running, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24. The block
+writes the list of the install, stops the Host, puts the list in the place of the one that is there and loads it. A list that
+is not whole, as on a full disk, stops nothing and replaces nothing:
+
+```sh
+(
+  set -e
+  home=${SYSTEM_HOME:-$HOME/.system}
+  list=$home/system-host.plist
+  "$home/bin/system" unit > "$list"
+  tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list was not written whole; nothing was changed' >&2; exit 1; }
+  if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
+  tries=0    # the Host has 30 seconds to end
+  while launchctl print system/system-host >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -le 60 ] || { echo 'the job is still loaded; the property list was not replaced' >&2; exit 1; }
+    sleep 1
+  done
+  sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-host.plist
+  sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
+  rm "$list"
+)
+```
+
+This block was tried on Linux only, with stand-ins for `launchctl` and `sudo`.
 
 ### Connect a Coordinator
 
