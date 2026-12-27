@@ -41,9 +41,9 @@ You still need SSH for:
 | A [policy of the network](other-devices.md#the-policy-of-the-network-and-key-expiry) that lets the device reach the port | Tailscale's admin console | Operator |
 | Claude Code, Codex CLI or Antigravity CLI, signed in | Device | Operator |
 
-For a device that submits, also do steps 1 and 4 of [Submit from another device](setup.md#submit-from-another-device)
-before you add its entry: hide private files from the Workers, and name the device under `machines`. Use the same name
-for its entry below. The operator decides; the Coordinator sets it up.
+For a device that submits, first do step 1 of [Submit from another device](setup.md#submit-from-another-device): hide
+private files from the Workers. The operator decides; the Coordinator sets it up. The entry below is then all that the
+device needs: its name is written nowhere else.
 
 ## Turn it on at the Host
 
@@ -81,7 +81,9 @@ The row serves nothing until it has a device. The next section adds one.
    ```
 
    `mode` is `read-only` or `submit`. `until` is the last day the entry holds, in the Host's time zone: choose one
-   month ahead. Each further device is a further line under `devices`, with a name and a token of its own.
+   month ahead. Each further device is a further line under `devices`, with a name and a token of its own. `works: <n>`
+   in the entry of a device that submits is the most Works it may have unfinished at once; without it
+   [the limit of the Host](../../packages/host/README.md#other-machines) holds, 3 unless the settings say otherwise.
    [The settings](../../packages/mcp/README.md#over-http) say what each may hold.
 
 3. **On the Host's machine, Coordinator.** A serving Host applies the change without a restart. The Host's log says
@@ -237,8 +239,8 @@ For a new token:
    rm ~/.system-token
    ```
 
-3. **On the Host's machine, Coordinator.** `system host status` must have no `settings.reason`. To end a device that
-   submits for good, also remove its name from `machines`; that refuses its next call too.
+3. **On the Host's machine, Coordinator.** `system host status` must have no `settings.reason`. An SSH key of the device
+   is [taken back by itself](setup.md#take-back-a-key-that-submits).
 
 ## When something fails
 
@@ -248,12 +250,13 @@ For a new token:
 | `tailscale serve status` on the Host's machine says `No serve config` | It says so also while the row serves, since the row's command runs in the foreground | `tailscale serve status --json` shows the address, under `Foreground`. [The check](other-devices.md#the-check) says who may see its output. |
 | `curl` prints `000` on the Host's machine itself | With `tailscaled` in userspace networking, programs of that machine do not reach the tailnet address | Clients there use the ordinary [`system mcp`](setup.md#connect-a-coordinator). |
 | `401` | No token, a wrong one, or an entry past its last day or taken out. A frequent cause: the SHA-256 was taken of the token with a newline, by `echo` instead of `printf %s` | **Device:** check `T`, or take the SHA-256 again. **Coordinator:** check the entry and `until`. |
-| The client has no `work_submit` | The entry is `read-only` | **Coordinator:** if the operator wants it, set `mode: submit` and name the device under `machines`, after step 1 of [Submit from another device](setup.md#submit-from-another-device). |
-| `the settings of this Host do not list the machine <name>` | The name is not under `machines` | **Coordinator:** add it, if the operator allows the device to submit. |
+| The client has no `work_submit` | The entry is `read-only` | **Coordinator:** if the operator wants it, set `mode: submit`, after step 1 of [Submit from another device](setup.md#submit-from-another-device). |
+| `the settings of this Host do not list the machine <name>` | The entry was changed a moment ago: taken out, made `read-only` or given another name. Or the `machines` row has `disabled: true`, which refuses every device that submits | **Coordinator:** check the entry, and take a `disabled: true` off the `machines` row, if the operator allows the device to submit. |
+| `the settings of this Host cannot be read` | The file, the `mcp` row or the `machines` row does not fit, and until it does no device can submit | **Coordinator:** read `settings.reason` of `system host status` and mend it. |
 | `a Work from another machine needs the key <item>/<n>` | The Work has no `key` | Give the key of an item of the work list. `todo_add` adds an item. |
 | `the Project <name> has no TODO.yml` | The Project has no work list | **Coordinator:** make it on the Host's machine ([the list](coordinator-notes.md#the-list-of-the-work)). |
-| `the machine <name> has 3 Works that have not ended, and may have 3` | The limit of unfinished Works | Wait for one, or **Coordinator:** raise `works` of the `machines` row if the operator agrees. |
-| An entry was changed and nothing follows | The settings do not fit, so the Host goes on with the entries it had | **Coordinator:** read `settings.reason` of `system host status` and mend the entry. |
+| `the machine <name> has 3 Works that have not ended, and may have 3` | The limit of unfinished Works | Wait for one, or **Coordinator:** set a higher `works` in the device's entry if the operator agrees. A name that the `machines` row lists too has the smaller limit of the two. |
+| An entry was changed and nothing follows | The settings do not fit, so the server goes on with the entries it had, and the Host refuses each device that submits | **Coordinator:** read `settings.reason` of `system host status` and mend the entry. |
 | Claude Code on a Mac, reached over SSH, says `Not logged in` | The Keychain is locked | Unlock it with `security unlock-keychain`, as in [step 3 here](other-devices.md#ask-a-machine-that-holds-private-data), then try again. |
 | A session of `claude -p`, `codex exec` or `agy -p` stops at a question whether a tool may be used | Nobody can answer it | Allow the tools it needs, as in [Try it](#try-it). |
 
@@ -300,5 +303,8 @@ On 2026-12-26, with a scratch Host on a Linux machine with `tailscaled` in users
 - A session of Claude Code on a Mac, in its owner's account and run from a script, registered the HTTPS address,
   listed the Works, submitted one that ended well and removed the registration.
 - The limit of unfinished Works was tried over HTTP on the Host's machine only: the fourth was refused.
+
+In these trials the `machines` row listed each device that submitted, too. A device that only its entry names was tried
+with a stand-in for `tailscale`, by the tests of the Host.
 
 Not tried: a session of Codex CLI or Antigravity CLI on a Mac, use over days, and the row on an installed Host.
