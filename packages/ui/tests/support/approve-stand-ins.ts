@@ -1,7 +1,7 @@
 /**
  * Puts the stand-in `gh` and a stand-in gate into a directory. A call starts a shell and not a Node program: the process of
  * the test answers it, from the state file beside the checkout that the call runs in. Only what a process has to show (it
- * hangs, it is ended by a signal, it says very much) is left to the Node program, which then takes the place of the shell.
+ * hangs, takes its time, is ended by a signal, leaves a process or says very much) is left to the Node program, which then takes the place of the shell.
  */
 import { writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
@@ -25,7 +25,7 @@ export async function standIns(bin: string): Promise<() => void> {
       try {
         const file = join(cwd!, '..', 'gh.json')
         const { gate } = readState(file)
-        const found = name === 'gh' ? answered(file, args, () => input!, prompts) : gate.hang || gate.floods ? 'program' : judged(cwd!, args)
+        const found = name === 'gh' ? answered(file, args, () => input!, prompts) : gate.hang || gate.floods || gate.delay || gate.leaves || gate.escapes ? 'program' : judged(cwd!, args)
         socket.end(typeof found === 'string' ? 'program\0' : `${found.status}\0${found.err}\0${found.out}\0`)
       } catch (error) {
         // A fault of a call, such as one from another directory, ends that call, as it would end the program.

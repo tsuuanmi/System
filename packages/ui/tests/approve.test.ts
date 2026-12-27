@@ -140,11 +140,14 @@ function site(t: { after(fn: () => void): unknown }, change: (state: State) => v
     })
     return { child, done }
   }
-  /** The answer to a request. `seconds` are the limits of steps that are not those of the command. */
-  const run = async (input: object = MERGE, seconds: Partial<typeof SECONDS> = {}): Promise<Told> => {
+  /**
+   * The answer to a request, with `limit` for every step as `--limit` gives it. What the command itself makes of its arguments,
+   * its clock and the time of a press is shown by `start` alone.
+   */
+  const run = async (input: object = MERGE, limit?: number): Promise<Told> => {
     const request = requestOf(JSON.stringify(input))
     const asked = new Date(request.do === 'merge' && request.pressed || Date.now())
-    const out = JSON.stringify(await perform({ checkout, gate: join(BIN, 'gate'), seconds: step => ({ ...SECONDS, ...seconds })[step] }, request, asked, { step: '' }))
+    const out = JSON.stringify(await perform({ checkout, gate: join(BIN, 'gate'), seconds: step => limit ?? SECONDS[step] }, request, asked, { step: '' }))
     return { reply: JSON.parse(out), out }
   }
   const calls = () => lines(`${file}.calls`).map(line => JSON.parse(line) as string[])
@@ -365,7 +368,7 @@ describe('merge', LINUX, () => {
 
   test('merged by someone else before anything was sent is told as merged, with the branch or head when it is another, and nothing is sent', async t => {
     const [plain, moved] = [/merged already; nothing was sent/, new RegExp(`at the head ${OTHER}, not ${HEAD}`)]
-    const cases: [string, (state: State) => void, boolean, RegExp][] = [
+    const cases: [string, (state: State) => void, boolean, RegExp, number?][] = [
       ['already', state => { state.pull.state = 'MERGED' }, true, plain],
       ...[HEAD, OTHER].map((headRefOid): [string, (state: State) => void, boolean, RegExp] => [`already into another branch, ${headRefOid}`, state => { Object.assign(state.pull, { state: 'MERGED', baseRefName: 'release', headRefOid }) }, false, /merged already, into release, not dev/]),
       ...['not-yet', 'ask', 'merge'].flatMap((answer): [string, (state: State) => void, boolean, RegExp][] => [
@@ -374,11 +377,11 @@ describe('merge', LINUX, () => {
       ]),
       ['while red runs of `check` are read', state => { state.onChecks = { state: 'MERGED' }; state.checks = [ended(1, 'failure')] }, true, plain],
       ['while the gate fails', state => { state.gate.fails = 'no Host answers'; state.onGate = { state: 'MERGED' } }, true, plain],
-      ['while the gate hits its limit', state => { state.gate.hang = true; state.onGate = { state: 'MERGED' } }, true, plain],
+      ['while the gate hits its limit', state => { state.gate.hang = true; state.onGate = { state: 'MERGED' } }, true, plain, 8],
     ]
-    await rows(cases, async ([, change, ok, reason]) => {
+    await rows(cases, async ([, change, ok, reason, limit]) => {
       const here = site(t, change)
-      const { reply, out } = await here.run(MERGE, { gate: 8 })
+      const { reply, out } = await here.run(MERGE, limit)
       assert.deepEqual([reply.ok, reply.merged], [ok, true], out)
       assert.match(reply.reason, reason)
       assert.deepEqual(here.writes(), [])
@@ -493,8 +496,8 @@ describe('merge', LINUX, () => {
     const spent = `import { Server } from 'node:net'
       Server.prototype.listen = function () { process.nextTick(() => this.emit('error', Object.assign(new Error('listen EMFILE'), { code: 'EMFILE' }))); return this }`
     const here = site(t)
-    const { reply } = unsent(here, await here.start(MERGE, { more: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(spent)}` } }).done, /^listen EMFILE$/)
-    assert.equal(reply.later, true)
+    const { status, reply } = unsent(here, await here.start(MERGE, { more: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(spent)}` } }).done, /^listen EMFILE$/)
+    assert.deepEqual([status, reply.later], [1, true])
     const more = { NODE_OPTIONS: '--import=data:text/javascript,Object.defineProperty(process,%22platform%22,{value:%22darwin%22})' }
     const got = unsent(here, await here.start(MERGE, { more }).done, /merging needs Linux; this is darwin/)
     assert.deepEqual([got.status, got.reply.later], [1, undefined], got.out)
@@ -773,12 +776,16 @@ describe('a lock that is not free', LINUX, () => {
     assert.equal(got.reply.merged, true, got.out + got.err)
     assert.ok(here.state().comments[0]!.includes(`, at ${pressed.slice(0, 19).replace('T', ' ')} UTC,`), here.state().comments[0])
     // A clock that runs up to a minute ahead: the comment has that time too, so that another try knows it, and is written then.
-    const ahead = site(t)
-    const soon = Date.now() + 4_000
-    const taken = await ahead.run({ ...MERGE, pressed: new Date(soon).toISOString() })
-    assert.equal(taken.reply.merged, true, taken.out)
-    assert.ok(Date.now() >= soon)
-    assert.ok(ahead.state().comments[0]!.includes(`, at ${new Date(soon).toISOString().slice(0, 19).replace('T', ' ')} UTC,`), ahead.state().comments[0])
+    // The command shows that it takes that time as it is; its function, which starts at once also on a busy machine, that it waits.
+    await rows([['the command'], ['its function']], async ([name]) => {
+      const ahead = site(t)
+      const soon = Date.now() + 4_000
+      const press = { ...MERGE, pressed: new Date(soon).toISOString() }
+      const taken = await (name === 'the command' ? ahead.start(press).done : ahead.run(press))
+      assert.equal(taken.reply.merged, true, taken.out)
+      assert.ok(Date.now() >= soon, 'it ended before the time of the press')
+      assert.ok(ahead.state().comments[0]!.includes(`, at ${new Date(soon).toISOString().slice(0, 19).replace('T', ' ')} UTC,`), ahead.state().comments[0])
+    })
   })
 
   test('the approval is on the pull request when the command is killed during the merge call: another try of the press writes no second one, another press does, and what cannot be read before anything is sent is tried again', async t => {
@@ -842,10 +849,11 @@ describe('a lock that is not free', LINUX, () => {
     await rows(cases, async ([, change, merged, reason, input]) => {
       const here = site(t, change)
       await holdLock(t, here)
-      const { reply, out } = await here.run(input, { lock: 1 })
-      assert.deepEqual([reply.ok, reply.merged, reply.later], [merged === true, merged, merged === 'unknown' && !input ? true : undefined], out)
+      const { status, reply, out } = await here.start(input ?? MERGE, { limit: 8 }).done
+      assert.deepEqual([status, reply.merged, reply.later], [merged === true ? 0 : 1, merged, merged === 'unknown' && !input ? true : undefined], out)
       assert.match(reply.reason, reason)
       assert.doesNotMatch(reply.reason, /still running/)
+      if (merged !== true) assert.match(reply.reason, /not free after 8 s, and nothing was sent/)
       assert.deepEqual([here.writes(), here.gates()], [[], []])
     })
   })
@@ -1021,10 +1029,10 @@ describe('what never answers', LINUX, () => {
   test('a gate that fails or hits its limit, with a state that cannot be read after it, is answered unknown', async t => {
     await rows([
       ['fails', { fails: 'no Host answers' }, /the gate gave no answer/],
-      ['hits its limit', { hang: true }, /the gate did not answer within 8 s/],
-    ] as const, async ([, gate, reason]) => {
+      ['hits its limit', { hang: true }, /the gate did not answer within 8 s/, limit],
+    ] as const, async ([, gate, reason, seconds]) => {
       const here = site(t, state => { Object.assign(state.gate, gate); state.onGate = { state: 'MERGED' }; state.fail = 'view-after-merge' })
-      const { reply, out } = await here.run(MERGE, { gate: limit })
+      const { reply, out } = await here.run(MERGE, seconds)
       assert.deepEqual([reply.ok, reply.merged], [false, 'unknown'], out)
       assert.match(reply.reason, reason)
       assert.match(reply.reason, /cannot be read: .*could not reach github.com/)
