@@ -18,7 +18,7 @@ import { after, afterEach, before, beforeEach, test, type TestContext } from 'no
 import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree, git } from '@system/git'
-import type { Check, Checker, CheckRequest } from '@system/work'
+import type { Check, Checker, CheckRequest, CheckResult } from '@system/work'
 import { apply, checkRunner, type ChecksConfig } from '../src/checks.ts'
 import { toolchainRoots } from '../src/contain.ts'
 import { settleScratch } from '../src/scratch.ts'
@@ -133,6 +133,13 @@ async function assertCleaned(repository: string, when: string, others: string[] 
   assert.deepEqual(scratches(), others, when)
   assert.equal((await worktrees(repository)).length, 1, when)
 }
+/** Waits until `reached`, or until `run` has ended: then what it ended with is for the caller to see, and nothing waits for ever. */
+async function untilOr(run: Promise<unknown>, reached: () => boolean): Promise<void> {
+  let over = false
+  const end = () => void (over = true)
+  run.then(end, end)
+  while (!over && !reached()) await delay(20)
+}
 /** Waits for the end of each before the first failure is thrown. */
 async function allEnded(runs: Promise<void>[]): Promise<void> {
   for (const end of await Promise.allSettled(runs)) if (end.status === 'rejected') throw end.reason
@@ -180,15 +187,17 @@ test("a Check runs on every file of the exact commit, not on the repository's wo
 })
 
 test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
-  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // Longer than a timer of Node lasts: the settings refuse it, and a stored Work may have it.
   const long = await plain().run(request(trees[0]!, check('sleep 0.5', 2_200_000)))
   assert.deepEqual([long.timedOut, long.exitCode], [false, 0])
+  await assertCleaned(repository, 'after the long limit')
+  const runs: Promise<CheckResult>[] = []
   // With the sandbox, and without it as the row leaves it; and the macOS script.
   await sideBySide(t, RUNS, async ({ platform, sandbox }, ask, number) => {
     if (platform === 'darwin') {
       // The others have used the PATH once their commands run, and these last for the kill delay.
-      for (let other = 1; other < number; other++) while (!running(nap(other))) await delay(20, undefined, { signal: t.signal })
+      for (const [i, run] of runs.entries()) await untilOr(run, () => running(nap(i + 1)) > 0)
       asOnMac(t)
     }
     const row = `${platform}, sandbox ${sandbox}`
@@ -197,7 +206,9 @@ test('a command that outlives its limit times out, with the limit and the kill d
     // that the limit ended the command and the kill delay the background one.
     // Contained, the row has the delay that the runner itself sets; without the sandbox another one. On Linux it is long:
     // `timeout` says 124 only when its command is gone before the delay is over, however slow the machine is.
-    const result = await runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: platform === 'linux' ? 11_000 : 1_000 }), backstopMs: 240_000 }).run(ask(check(`ps -o args= -p $PPID; ${nap(number)} & ${nap(number)}`, 1)))
+    const run = runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: platform === 'linux' ? 11_000 : 1_000 }), backstopMs: 240_000 }).run(ask(check(`ps -o args= -p $PPID; ${nap(number)} & ${nap(number)}`, 1)))
+    runs.push(run)
+    const result = await run
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124], row)
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
     if (platform === 'linux') assert.match(result.stdout, sandbox ? /^timeout -s INT -k 10 1 / : /^timeout -s INT -k 11 1 /)
@@ -281,10 +292,11 @@ test('a Check keeps its result whatever the `chmod` at its end does: a file that
     reported.length = 0
     // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
     const command = check(`rm .git && mkdir held && touch held/file && /bin/chmod 555 held; echo said; exit ${status}`)
-    const { exitCode, stdout } = await plain().run(request(trees[0]!, command, undefined, attempt))
+    const { exitCode, stdout } = await plain().run(request(trees[0]!, command, undefined, attempt)).finally(() => {
+      if (existsSync(scratch)) execFileSync('/bin/chmod', ['-R', 'u+rwX', scratch])
+      rmSync(scratch, { recursive: true, force: true })
+    })
     const said = reported.join('')
-    if (existsSync(scratch)) execFileSync('/bin/chmod', ['-R', 'u+rwX', scratch])
-    rmSync(scratch, { recursive: true, force: true })
     assert.deepEqual([exitCode, stdout], [status, 'said\n'], 'a file that cannot be deleted')
     assert.ok(said.startsWith(`verification: removing ${scratch}: EACCES`) && said.includes(join(scratch, 'work', 'held')), said)
     assert.equal((await worktrees(repository)).length, 1, 'the registration of the checkout is gone')
@@ -715,7 +727,7 @@ test('macOS: an abort ends a Check that ignores the interrupt before its group i
     t.after(() => void endedAll(sleeps))
     const controller = new AbortController()
     const pending = mac.runner.run(ask(check(command(sleeps), limit), controller.signal))
-    while (!reached(sleeps, mac)) await delay(20, undefined, { signal: t.signal })
+    await untilOr(pending, () => reached(sleeps, mac))
     controller.abort()
     await assert.rejects(pending, { name: 'AbortError' }, name)
     assert.equal(spawnPgrep(sleeps), '', name)
@@ -1183,9 +1195,15 @@ test('the block of the setup guide ends a Check at its limit or by hand, and lea
     const block = start({ run: `mkdir -p kept/in && chmod 555 kept\n${commands[0]} >/dev/null 2>&1 &\ntouch ${begun}; ${last(commands[1])}`, remote: '', base: '', ...(limit ? { limit } : {}) })
     const stderr = text(block.stderr)
     const exit = once(block, 'exit')
-    const bound = setTimeout(() => process.kill(-block.pid!, 'SIGKILL'), 60_000)
+    // It bounds the output too, which something that outlives the block may hold.
+    const bound = setTimeout(() => {
+      if (block.exitCode === null && block.signalCode === null) process.kill(-block.pid!, 'SIGKILL')
+      block.stderr.destroy(new Error(`${how}: the block or its output did not end within a minute`))
+    }, 60_000)
+    t.after(() => clearTimeout(bound))
+    stderr.catch(() => {})
     if (signal) {
-      while (!existsSync(begun) && block.exitCode === null) await delay(20)
+      await untilOr(exit, () => existsSync(begun))
       const sent = Date.now()
       process.kill(-block.pid!, signal)
       await exit
@@ -1193,8 +1211,6 @@ test('the block of the setup guide ends a Check at its limit or by hand, and lea
       assert.doesNotMatch(await stderr, /passed/, how)
     }
     const [ended] = await exit
-    clearTimeout(bound)
-    // What the block started may still hold its stderr then.
     assert.notEqual(ended, null, `${how}: the block ended within a minute`)
     assert.equal(ended, status, `${how}: ${await stderr}`)
     if (limit === '1') {
