@@ -1385,8 +1385,8 @@ real path. Every other one runs on the Host's machine: a step without a reposito
    An entry that no Account names is allowed. A name listed twice, an Account that names no entry, an entry without repositories and `machines` on macOS are refused with the field.
 5. Submit a Work for a listed repository and read the first line of the log of its Attempt.
 
-**To go back**, take `machine` out of each Account that names the entry and, in the same edit, the entry out of `machines`. With the entry alone
-taken out the edit is refused, and a Host that starts with that file does not serve. An Attempt that is still there is settled by its file all the same. Then delete
+**To go back**, take `machine` out of each Account that names the entry and, in the same edit, the entry out of `machines`, or the whole key
+`machines` with the last one. With the entry alone taken out, or `machines:` left empty, the edit is refused, and a Host that starts with that file does not serve. An Attempt that is still there is settled by its file all the same. Then delete
 `~/.system-workers` there.
 
 **When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work.

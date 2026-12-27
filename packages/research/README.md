@@ -93,8 +93,8 @@ findings:
 ```
 
 The example changes a finding that is kept; without `changed` it would keep the day of the change before. A new one has `topic`
-in place of `id`, and all of `finding`, `state`, `reason`, `passage`, `change`, `done`, `admits`, `seen` (a list of Work IDs)
-and `changed` (a date).
+in place of `id`, or an ID not used yet and no `topic`, and all of `finding`, `state`, `reason`, `passage`, `change`, `done`,
+`admits`, `seen` (a list of Work IDs) and `changed` (a date).
 
 ## Settings
 

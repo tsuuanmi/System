@@ -60,8 +60,9 @@ Question rests and wakes [by a move of its file](../../.agents/skills/research/s
 
 The Project must be an approved workspace of this Host. `round`, `tier` and `reports` are
 optional; a Round needs the Project's pull request destination, and `reports` is [how many reports](work-and-clients.md#ask-for-research)
-each research asks for. Give `tier` only where the Accounts for the Workflow's steps map it under
-[`models`](../../packages/runtime/README.md#accounts): otherwise each Firing is refused, and for `research` the reason can say
+each research asks for. Give `tier` only where the Accounts for the Workflow's steps map it under `models`
+([coding agents](../../packages/runtime/README.md#accounts), [websites](../../packages/website/README.md#the-rows), which map `standard` by
+default): otherwise each Firing is refused, and for `research` the reason can say
 that the Host has 0 Accounts with the capability, without naming the tier.
 An edited number holds from the next Firing; a retry keeps the number of its first try.
 [The fields and their limits](../../packages/schedule/README.md#settings-and-questions) are in the package's
