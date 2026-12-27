@@ -101,7 +101,10 @@ export interface WorkerResult {
 }
 
 /** What the Runtime is told of an Attempt that ended with its Host, as its `WorkerRequest` said it. */
-export type EndedAttempt = Pick<WorkerRequest, 'work' | 'step' | 'produces' | 'base'>
+export type EndedAttempt = Pick<WorkerRequest, 'work' | 'step' | 'produces' | 'base'> & {
+  /** `run` answered in this Host, and said what it kept: a reason of `settle` then only says what that answer could not. */
+  answered?: true
+}
 
 /** What an ended Attempt left. A text step leaves nothing. */
 export interface Left {

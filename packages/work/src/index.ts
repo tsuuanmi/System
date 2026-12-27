@@ -1215,7 +1215,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const worker = workers.find(worker => worker.ref === attempt.worker)
       const ask = definition.kind === 'check'
         ? checkRunner?.settle && (() => checkRunner!.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository))
-        : worker?.settle && (() => worker.settle!(attempt.id, { work: work.view.id, step: step.id, ...(text ? { produces: 'text' as const } : {}), ...(base === undefined ? {} : { base }) }))
+        : worker?.settle && (() => worker.settle!(attempt.id, { work: work.view.id, step: step.id, ...(text ? { produces: 'text' as const } : {}), ...(base === undefined ? {} : { base }), ...(ending.has(attempt.id) ? { answered: true as const } : {}) }))
       if (!ask) continue
       settling.add(attempt.id)
       void Promise.resolve().then<boolean | Left>(ask).then(answer => {
@@ -1226,10 +1226,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (confirmed && !stopping.signal.aborted) outcomes.push(async () => {
           const { change, reason } = answer === true ? {} as Left : fitLeft(answer)
           const end = ending.get(attempt.id)
-          // What the Worker gave stands. A change it could not give then comes with the reason of this answer.
-          const late = end && !text && end.change === undefined && change !== undefined ? { change, reason: [end.reason, reason].filter(Boolean).join('; ') } : {}
+          const left = { ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) }
+          // A change that the Worker gave stands. Without one, this answer says what was kept, or why nothing was.
+          const late = end?.change === undefined ? { ...left, ...(end?.reason && reason ? { reason: `${end.reason}; ${reason}` } : {}) } : {}
           if (end) await recordEnd(work.view.id, end, { ...end, ...late, at: now() })
-          else await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
+          else await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...left })
           ending.delete(attempt.id)
           settling.delete(attempt.id)
         })

@@ -1759,6 +1759,7 @@ test('an Attempt is given the files of its own worktree, never those kept for an
   await runAttempt({ root, request: done.request, turn: async () => ({}) })
   for (const { request, earlier } of [idle, done]) {
     assert.deepEqual(await worker.settle!(request.attempt, request), { reason: 'nothing was kept: its directory was gone' })
+    assert.deepEqual(await worker.settle!(request.attempt, { ...request, answered: true }), {}, 'its answer said what was kept')
     assert.deepEqual([kept(request.attempt), kept(request.attempt, 'earlier')], ['', earlier], 'one that changed nothing keeps nothing, and the earlier change is not deleted')
   }
 

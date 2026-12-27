@@ -1,9 +1,9 @@
 /** A client ends a Work that is no longer wanted: what stops, what the record says and what no longer begins. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkView } from '@system/api'
+import type { GitTree, WorkView } from '@system/api'
 import { fold, type WorkRecord } from '../src/record.ts'
-import type { WorkerRequest, WorkerResult } from '../src/index.ts'
+import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '../src/index.ts'
 import { behave, branch, change, ctx, eventsOf, failWrites, finished, gitHost, github, listPage, passing, read, refused, registerCheck, registerWorker, report, seen, setGithub, soon, start, stranger, submit, taskObject, unregister, until, work } from './support/work-host.ts'
 
 const REASON = 'a client cancelled the Work'
@@ -78,7 +78,7 @@ test('a running Work is asked to stop once its request is recorded, whatever its
     await until(() => seen.worker.some(request => request.work === id))
     const said = await work.cancel(id)
     assert.deepEqual(said, { id, status: 'running', waiting: `Attempt ${id}.implement.1 to stop: the Work is being cancelled` }, name)
-    assert.ok(await soon(() => atStop.has(id), 10), 'the Worker is asked to stop')
+    assert.ok(await soon(() => atStop.has(id)), 'the Worker is asked to stop')
     assert.deepEqual(atStop.get(id), ['admitted', 'dispatched', 'cancel-requested'], 'the request is recorded before the stop')
     await work.cancel(id)
     assert.deepEqual(eventsOf(id), ['admitted', 'dispatched', 'cancel-requested'], 'a second cancel adds nothing')
@@ -102,7 +102,7 @@ test('a running Work is asked to stop once its request is recorded, whatever its
     const { work: id } = await submit()
     await until(() => seen.check.length === 1)
     await work.cancel(id)
-    assert.ok(await soon(() => work.show(id)!.status !== 'running', 10), 'the Check is asked to stop')
+    assert.ok(await soon(() => work.show(id)!.status !== 'running'), `the Check ${name} and is asked to stop: ${JSON.stringify(record(id).events)}`)
     const view = await finished(id)
     await settled()
     assert.deepEqual([view.status, attempts(view), view.check?.verdict, await branch(id)], ['cancelled', [['succeeded'], [status]], verdict, undefined], `the Check ${name}`)
@@ -173,15 +173,18 @@ test('a Host that was killed between the request and the end of a Work ends it c
 })
 
 test('a cancelled Attempt that may still run holds its Work, its Slot and its Account until its Worker says that nothing is left, also over a stop of the Host', { timeout: 120_000 }, async t => {
+  const baseline = await finished((await submit()).work)
   await ctx.fiber.dispose()
   await start(1, [], false, undefined, 'another/1', ['other'])
   t.after(async () => { await ctx.fiber.dispose(); await start() })
-  let left: boolean | { change: Awaited<ReturnType<typeof change>>; reason: string } = false
+  let left: boolean | Left = false
+  let gives: WorkerResult['change']
   let asked = 0
+  let told: unknown
   const register = () => work.registerWorker({
     ref: 'far/1', runtime: 'fake', capabilities: ['develop.implement'],
-    run: async request => { seen.worker.push(request); await aborted(request); return { status: 'cancelled', reason: 'it did not answer', log: 'its output' } },
-    settle: async () => { asked++; return left },
+    run: async request => { seen.worker.push(request); await aborted(request); return { status: 'cancelled', reason: 'it did not answer', log: 'its output', ...(gives && { change: gives }) } },
+    settle: async (_, ended) => { asked++; told = ended; return left },
   })
   register()
   const begun = async () => {
@@ -189,18 +192,40 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
     await until(() => seen.worker.some(request => request.work === id))
     return id
   }
+  // What the Worker gave stands, and what only `settle` can say is added.
+  const base = baseline.base!
+  const [own, other] = [await change(base, 'own.txt'), await change(base, 'other.txt')]
+  const reason = 'it did not answer; the Work was being cancelled'
+  for (const [name, mine, answer, expected] of [
+    ['only a reason', undefined, { reason: 'its change is too large' }, [`${reason}; its change is too large`, undefined]],
+    ['another change', own, { change: other, reason: 'it was found' }, [reason, own.commit]],
+    ['nothing', undefined, true, [reason, undefined]],
+  ] as [string, GitTree | undefined, true | Left, unknown[]][]) {
+    gives = mine
+    left = answer
+    const id = await begun()
+    await work.cancel(id)
+    const [attempt] = (await finished(id)).steps[0]!.attempts
+    assert.deepEqual([attempt!.reason, attempt!.change?.commit], expected, name)
+    assert.deepEqual(told, { work: id, step: 'implement', base: record(id).events[0].base, answered: true })
+  }
+  gives = undefined
+  left = false
+  asked = 0
+
   const id = await begun()
   const { work: next } = await submit()
   await work.cancel(id)
-  assert.ok(await soon(() => asked >= 2, 10), 'the Worker is asked until it says so')
+  assert.ok(await soon(() => asked >= 2), 'the Worker is asked until it says so')
   assert.deepEqual([eventsOf(id), work.capacity().unconfirmed], [['admitted', 'dispatched', 'cancel-requested'], [`${id}.implement.1`]])
   const unstopped = `Attempt ${id}.implement.1 of a cancelled Work is not confirmed stopped`
   assert.deepEqual([work.show(id)!.waiting, work.show(next)!.waiting], [unstopped, `a slot: 1 of 1 taken; ${unstopped}`])
   failWrites(t, { observed: 1 })
-  left = { change: await change(record(id).events[0].base!, 'half.txt'), reason: 'it ran far away' }
+  const half = await change(base, 'half.txt')
+  left = { change: half, reason: 'it ran far away' }
   const view = await finished(id)
   const [attempt] = view.steps[0]!.attempts
-  assert.deepEqual([view.status, attempt!.status, attempt!.reason, attempt!.change?.commit], ['cancelled', 'cancelled', 'it did not answer; the Work was being cancelled; it ran far away', left.change.commit])
+  assert.deepEqual([view.status, attempt!.status, attempt!.reason, attempt!.change?.commit], ['cancelled', 'cancelled', 'it did not answer; the Work was being cancelled; it ran far away', half.commit])
   assert.equal(await read(attempt!.log), 'its output')
   assert.deepEqual(eventsOf(id), ['admitted', 'dispatched', 'cancel-requested', 'observed', 'terminal'])
 
@@ -209,13 +234,14 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
   left = false
   asked = 0
   await work.cancel(next)
-  assert.ok(await soon(() => asked >= 1, 10))
+  assert.ok(await soon(() => asked >= 1))
   await ctx.fiber.dispose()
   left = true
   await start(1, [], false, undefined, 'another/1', ['other'])
   assert.deepEqual(eventsOf(next), ['admitted', 'dispatched', 'cancel-requested'], 'no end that nobody proved')
   register()
   assert.deepEqual([(await finished(next)).status, attempts(work.show(next)!)], ['cancelled', [['lost'], []]])
+  assert.equal((told as EndedAttempt).answered, undefined, 'the next Host has no answer of the Worker')
 })
 
 /** A review with as many important findings. */

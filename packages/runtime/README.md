@@ -1492,7 +1492,8 @@ meanwhile: a capture reads what the Worker changed, which takes seconds even in 
 repository on a busy machine, and more is a hang. The removal's 30 seconds include its wait for
 [a turn](../git/README.md#calls-that-read-every-registration). After the capture, also one that
 succeeded, the processes are ended again: where one cannot be, the answer is false and the files stay. Nothing
-else here makes the answer false. A change that could not be kept is a `reason`, `nothing was kept: <why>`:
+else here makes the answer false. A change that could not be kept is a `reason`, `nothing was kept: <why>`, but not when
+`settle` is asked after the Attempt [had answered a cancel](../work/README.md#cancelling) (`answered`): that answer said why:
 
 - the capture failed or took longer than its limit;
 - the directory was gone;

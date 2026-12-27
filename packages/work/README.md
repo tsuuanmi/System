@@ -632,8 +632,8 @@ cancelled, and a success or a pass is recorded as it is and begins nothing. An A
 A Worker can answer while its Attempt may still run, as on
 [another machine that is silent](../runtime/README.md#where-an-attempt-runs). So the end that a Worker gives after a cancel is recorded only
 once its `settle` says that nothing is left, asked as for [an Attempt of an earlier Host](#slots-ownership-and-restart). Until then the Attempt is
-`unconfirmed`, keeps its Slot and its Account, and `waiting` says `Attempt <ID> of a cancelled Work is not confirmed stopped`. A change that only
-`settle` could give is recorded with that end. When the Host stops before, nothing is recorded, and the next Host settles the Attempt as `lost`. A Worker
+`unconfirmed`, keeps its Slot and its Account, and `waiting` says `Attempt <ID> of a cancelled Work is not confirmed stopped`. Where the
+Worker gave no change, one that `settle` gives is recorded with that end, and so is its reason, such as why a change stayed on the other machine; a change that the Worker gave stands. When the Host stops before, nothing is recorded, and the next Host settles the Attempt as `lost`. A Worker
 without `settle` is taken at its word. So are a Check and [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability),
 whose run on a silent machine can outlast the Work.
 
