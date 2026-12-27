@@ -328,7 +328,7 @@ const QUOTA_TIMEOUT_MS = 20_000
 const windowName = (minutes: unknown) => (minutes === 300 ? 'five_hour' : minutes === 10080 ? 'seven_day' : `${minutes}_minutes`)
 
 /** The `primary` and `secondary` windows of an `account/rateLimits/read` answer; a window without a share from 0 to 100 is left out. */
-function readWindows(result: unknown): Quota['windows'] {
+export function readWindows(result: unknown): Quota['windows'] {
   const windows: Quota['windows'] = {}
   const limits = (result as { rateLimits?: Record<string, any> } | null)?.rateLimits
   for (const key of ['primary', 'secondary']) {
@@ -358,7 +358,7 @@ function resetName(credit: Record<string, unknown>): string {
  * The `rateLimitResetCredits` of an `account/rateLimits/read` answer: undefined without a count. A credit is named when it
  * is `available` and has not expired at `now`, the soonest to expire first; one whose `expiresAt` cannot be read is left out.
  */
-function readResets(result: unknown, now: number): Quota['resets'] {
+export function readResets(result: unknown, now: number): Quota['resets'] {
   const summary = (result as { rateLimitResetCredits?: Record<string, unknown> } | null)?.rateLimitResetCredits
   const count = summary?.availableCount
   if (!isCount(count)) return undefined
