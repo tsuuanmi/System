@@ -131,6 +131,29 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
   })
+  await t.test('does not read a commit again that the destination holds behind a tip whose fetch by another Work is halfway', async t => {
+    const held = await change(await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!), 'halfway.txt', credential)
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/halfway`])
+    const between = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'between'])).trim()
+    const tip = (await git(remote, ['commit-tree', held.tree, '-p', between, '-m', 'tip'])).trim()
+    await git(remote, ['update-ref', 'refs/heads/halfway', tip])
+    // Its object and the commit it names are two lines of what the destination lists, and only the first can be fetched.
+    await git(remote, ['tag', '-a', '-m', 'note', 'halfway-note', held.commit])
+    // The tip is in place, and the commit behind it is not yet.
+    await git(repo, ['hash-object', '-w', '-t', 'commit', '--stdin'], {}, { input: await git(remote, ['cat-file', 'commit', tip]) })
+    assert.deepEqual([await resolve(repo, tip), await resolve(repo, between)], [tip, undefined])
+    const before = github().prs
+    t.after(async () => {
+      // The tests after this one count the pull requests.
+      setGithub(s => { s.prs = before })
+      await git(remote, ['update-ref', '-d', 'refs/heads/halfway'])
+      await git(remote, ['update-ref', '-d', 'refs/tags/halfway-note'])
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const published = await publication((await work.submit({ workflow: 'development', repository: repo, ref: held.commit, task: taskObject('Start behind a tip that is halfway.') })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
+  })
   await t.test('refuses a credential in a commit that one of the push addresses lacks, though the fetch address holds it', async t => {
     const lacking = join(scratch, 'lacking.git')
     await git(repo, ['init', '--bare', lacking])

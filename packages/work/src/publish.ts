@@ -749,20 +749,25 @@ export async function publicationGuard(workers: readonly Worker[]): Promise<(tex
 
 /**
  * The commits among the tips of the branches and tags that the push URL has now. A tip this repository lacks is
- * fetched, without moving or removing a ref, so the commits behind it are known to be held. The user's prune settings
- * are turned off: with them a fetch deletes each tag that only the local repository has.
+ * fetched, without moving or removing a ref, so the commits behind it are known to be held. All are when a commit behind
+ * one is lacking: a fetch of another Work that is halfway can have put a tip in place before them, and git takes what it
+ * cannot reach from there for not held. The user's prune settings are turned off: with them a fetch deletes each tag that
+ * only the local repository has.
  */
 async function heldCommits(repository: string, url: string): Promise<string[]> {
   const tips = (await remoteGit(repository, ['ls-remote', '--heads', '--tags', '--', url])).split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])
   const types = async () => (await git(repository, ['cat-file', '--batch-check=%(objecttype)'], asPushed, { input: tips.map(([oid]) => `${oid}\n`).join('') })).split('\n')
   let found = await types()
-  const lacking = tips.filter(([, ref], index) => found[index]!.endsWith(' missing') && !ref.endsWith('^{}')).map(([, ref]) => `${ref}\n`)
+  const commits = () => tips.filter((_, index) => found[index] === 'commit').map(([oid]) => oid)
+  // Only commits are walked, and none behind a local ref: git moves a ref once all behind it is there.
+  const whole = await git(repository, ['rev-list', '--quiet', '--stdin', '--not', '--all'], asPushed, { input: commits().map(oid => `${oid}\n`).join('') }).then(() => true, () => false)
+  const lacking = tips.filter(([, ref], index) => (!whole || found[index]!.endsWith(' missing')) && !ref.endsWith('^{}')).map(([, ref]) => `${ref}\n`)
   if (lacking.length) {
     await remoteGit(repository, ['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') })
     found = await types()
     if (found.some(type => type.endsWith(' missing'))) throw new Error('a tip of the destination is missing')
   }
-  return tips.filter((_, index) => found[index] === 'commit').map(([oid]) => oid)
+  return commits()
 }
 
 /** The most the look before a push reads of one answer of git. Taking twice as much apart, in very short lines, holds the Host for 20 seconds and needs more than 3 GB of memory. */
