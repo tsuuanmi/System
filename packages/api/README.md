@@ -170,8 +170,11 @@ An absent `outcome` or `points` says only that its line could not be read; the W
 stays in the `conclusion`, where that reaches it. Each of the two lines must have exactly the form above, with an empty
 line or the end of the text after it. `points` is absent too when:
 
-- a heading with spaces before its `#`, or made by a line of `=` or `-` under its text, stands anywhere above it;
-- another line before that heading begins with `Evidence:`, whatever marks stand around the word;
+- a heading with one to three spaces before its `#`, or one made by a line of `=` or `-`, stands anywhere above it. Such a
+  line holds only `=` or only `-`, a single one is enough, after at most three spaces, and stands outside a code fence right
+  below a line that is not empty, whatever that one is: an item of a list too;
+- another line below the title begins with `Evidence:`, whatever marks stand around the word, and stands above the line that
+  makes the next heading after the support, in any form: a `#` with or without those spaces, or a line of `=` or `-`;
 - `found` and the names do not add up to `asked`, which is from 1 to 999;
 - a mark in the names can be emphasis or half a code span. `src/**`, `**/*.ts` and `waiting_age` are given; `**cost**` is
   not, and neither is `**/etc/**` or `**/*.ts; src/**`, which can be read both ways.
