@@ -1708,8 +1708,8 @@ and the exit statuses; what to do when an update fails is [below](#when-somethin
 machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines) or of the
 [`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts).
 After each update, and after going back, move each to the release the Host now runs;
-until then its Checks and Attempts go on with the old code, or on the Host's machine when the two
-no longer understand each other. Move the `machine` of a
+until then its Checks and Attempts go on with the old code. When the two no longer understand each other,
+the Host tries the next machine that may have them, and after the last one its own. Move the `machine` of a
 [website Account](../../packages/website/README.md#turns-on-another-machine) too; its turns then fail, and do not run
 on the Host. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
 
@@ -1769,7 +1769,7 @@ starting, but one whose `todoFields` in `packages/api/src/index.ts` does not nam
 `todo.list` give it as `unknown`, and `todo.add`, `todo.change` and a Work from another machine for that Project are refused.
 Before going back to one, stop the program that writes the field and take the `found` lines out.
 
-Three settings close it without an unknown key:
+Four settings close it without an unknown key:
 
 - **`disabled: true` on the `schedule` row**, for a release without commit `bad4929`: it
   passes the boot trial and then stops at its start. Before going back, take that
@@ -1777,6 +1777,10 @@ Three settings close it without an unknown key:
   comment: that also fires nothing.
 - **`sandbox: true` together with `machines` on the `checks` row**, for a release
   without commit `e2edf62`: it refuses the row, so the boot trial fails. Take out one of the two.
+- **A list in `accounts[].machine` of the `claude-code` row**, for a release whose `workerMachineSchema` in
+  `packages/runtime/src/remote.ts` does not name `attempts`: it refuses the row, so the boot trial fails. Write one
+  name in place of the list, or take `machine` out. Take `attempts` out of each entry of `machines` too: that release
+  does not know the key.
 - **`reports: 1` on a Schedule**, for a release whose `packages/work/workflows/research.yml` has a
   `version` below 13: it refuses the `schedule` row, so the boot trial fails. Take `reports` out;
   a release with version 8 to 12 also takes 2 or more, and one below 8 knows no `reports` and refuses any number.
