@@ -519,8 +519,10 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     try {
       await gh('gh pr ready --undo', ['pr', 'ready', ...of, '--undo'])
     } catch (error) {
-      // The reply may be lost after the change was made.
+      // The reply may be lost after the change was made, and someone else may have merged since the last look.
       const after = await view().catch(() => undefined)
+      const done = after && already(after)
+      if (done) return { ...done, reason: `${done.reason}; ${reply.reason}` }
       if (!after?.isDraft) return { ...reply, reason: `${reply.reason}; it is still ready: ${(error as Error).message}` }
     }
     return reply

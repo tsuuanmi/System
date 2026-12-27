@@ -309,6 +309,15 @@ describe('merge', LINUX, () => {
     }
   })
 
+  test('merged by someone else as the undo is sent is told as merged, with the first failure', async t => {
+    const here = site(t, state => { state.onMerge = { headRefOid: OTHER }; state.fail = 'undo'; state.onFail = { state: 'MERGED' } })
+    const { reply } = await here.run()
+    assert.equal(reply.merged, true, reply.reason)
+    assert.match(reply.reason, new RegExp(`^it was merged already, at the head ${OTHER}, not ${HEAD}; .*; gh pr merge failed: Head branch was modified`))
+    assert.doesNotMatch(reply.reason, /still ready/)
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge', 'undo'])
+  })
+
   test('an approval tried again after its merge was refused marks the draft ready again and merges it', async t => {
     const press = { ...MERGE, pressed: new Date().toISOString() }
     const here = site(t, state => { state.fail = 'merge'; state.error = 'GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)' })
@@ -657,10 +666,13 @@ describe('merge', LINUX, () => {
     assert.equal(here.gates().length, 1)
   })
 
-  test('a lost reply of `ready` is read from GitHub, and it goes on', async t => {
+  test('a lost reply of `ready` is read from GitHub, and it goes on; when the merge is then refused, it is a draft again', async t => {
     const here = site(t, state => { state.lost = 'ready' })
     assert.equal((await here.run()).reply.merged, true)
     assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
+    const refusing = site(t, state => { state.lost = 'ready'; state.onMerge = { headRefOid: OTHER } })
+    assert.equal((await refusing.run()).reply.merged, false)
+    assert.deepEqual([refusing.writes(), refusing.state().pull.isDraft], [['ready', 'comment', 'merge', 'undo'], true])
   })
 
   test('a `ready` that fails merges nothing', async t => {
