@@ -23,6 +23,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
 | bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Every Attempt and Check runs in a [process namespace](../../packages/runtime/README.md#the-process-namespace) it makes, so a Host does not start without it; the sandbox uses it too. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
+| GitHub CLI | a signed-in `gh` on `PATH` | Only for a workspace with [`pullRequest`](#add-a-project). |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
@@ -64,14 +65,14 @@ with one entry for each row the
 
 ## Run a Work
 
-1. **Approve a workspace.** Create `~/.system/cordis.patch.yml`. The whole file for one workspace is:
+1. **Approve a workspace.** Make the Host home where it is not there yet, `mkdir -p -m 700 ~/.system`,
+   and in it `cordis.patch.yml`. The whole file for one workspace is:
 
    ```yaml
    - id: work
      config:
        workspaces:
          - path: /home/me/workspaces/System
-           pullRequest: { remote: origin, base: dev }
            check:
              name: check
              run: corepack pnpm install --frozen-lockfile && node --run check
@@ -80,10 +81,12 @@ with one entry for each row the
 
    [Add a Project](#add-a-project) says what you approve and what each field means.
    Try the file with `pnpm host check`, then run the Check once by hand (step 5 there).
-   With `pullRequest`, a `development` Work is refused unless an Account offers `review.finding`,
-   which this file gives to none ([how, and to how many](#ask-for-a-brainstorm)).
+   Leave `pullRequest` out for the first Work. With it, a `development` Work is refused unless an Account offers
+   `review.finding`, which this file gives to none, and fails after its pull request was opened when only the Account
+   that wrote the change does ([how to give it, and to how many](#ask-for-a-brainstorm)).
 
-2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
+2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. It serves once it prints a line that
+   begins `{"listening":`; go on in a second terminal. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
    [Install the Host](#install-the-host).
 
@@ -555,8 +558,9 @@ first; a Codex Account stays as it is. A Claude Code row without Accounts is `si
 
 ## Add an Account
 
-A Worker runs on the operator's own Claude Code login until the Profile lists
-Accounts. Each Account is another login, and a step moves on to the next one when
+Claude Code Workers run on the operator's own login until the `claude-code` row lists
+an Account; from then on that login is no longer used. From a checkout, write
+`pnpm --silent system` for `system` in this section. Each Account is another login, and a step moves on to the next one when
 an Account is out of quota. When every Account is over its ceiling or resting, the Work waits
 for the first one that is [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back);
 `system work show --work <id>` says which and until when.
@@ -594,6 +598,9 @@ taken out of `cordis.patch.yml`, with its number kept.
            models: { economy: haiku, standard: sonnet, frontier: opus }
    ```
 
+   A further Account is one more entry under the same `accounts:`. A second `- id: claude-code`
+   replaces the `config` of the first, and with it the Accounts listed there.
+
 4. **Look.** The running Host applies the edit within a few seconds, without a
    restart and without interrupting an Attempt; a change or a removal of an Account
    applies the same way. An Attempt that ran on an Account when its Host was killed is settled only while the settings
@@ -603,7 +610,7 @@ taken out of `cordis.patch.yml`, with its number kept.
    When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the
    `claude-code` row puts its Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
+   asked (whether its login works shows only then, at the latest at its first step), `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
    because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a
    `development` Work gets `frontier` where an Account offers it, and any other Work runs the `standard` model
@@ -802,7 +809,8 @@ typed on a command line or pasted into a chat.
 
 3. **Delete the file**, `rm ~/muse2-login.txt`, once the Account is seen to work:
    `system account list` says that it is signed in, `muse-cli` accepts it, or an
-   Attempt of it succeeds.
+   Attempt of it succeeds. The list has website Accounts only, so for a Claude Code
+   token wait for the Attempt.
 
 ## Give a Project its Memory
 
@@ -1611,6 +1619,9 @@ A release from before the `ui` row runs no page. For its entry, which can stay, 
 [a proxy of your own](#open-the-dashboard) for the page, turn the address off
 (`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
+When the Host home is not `~/.system`, set `SYSTEM_HOME` to it in this shell first, here and before the
+[block of a restore](recovery-and-releases.md#back-up-and-restore): `system` knows its home, the other lines do not.
+
 ```sh
 # The directory of the backup is beside the Host home, where a restore looks:
 home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
@@ -1622,6 +1633,9 @@ system backup --to "$home-backups/before-update" && system update
 # Back to <commit>, an earlier release, without a backup:
 #   system update --to <commit>
 ```
+
+Where the unit `system-host` runs the Host, the update worked when `system host status` is `ready` and its `root`
+ends in the `release` that the update printed.
 
 Submit nothing between the backup and the update, and see that no Schedule is due and that
 [no run of a finding](#carry-findings-through-as-runs) submits a Work by itself:
@@ -1656,10 +1670,14 @@ system update --to <commit>
 systemctl --user start system-host
 ```
 
+With the Host stopped, the update says `no Host answers` and prints `"restarted":false`: both are expected. After the
+start, look at `system host status` as above.
+
 `<commit>` is the release before, still under `~/.system/releases`: the one
-[noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host). Without a note, and with more than
+[noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host), or the `release` in the `backup.json`
+of the newest backup made just before the update that names another release than `current` does. Without either, and with more than
 two releases there, nothing names it for certain: the store does not hold it, and `ls -lt ~/.system/releases` shows
-about when each was installed, not which one served. Try the newest that `current` does not name, then the next.
+about when each was installed, not which one served; the newest can be ones whose update failed. Try the newest that `current` does not name, then the next.
 
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
