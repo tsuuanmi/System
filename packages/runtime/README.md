@@ -224,18 +224,26 @@ Attempt never looks at them again. The system can be sooner than you: the defaul
 clear at a restart or by age. Nothing bounds how much such directories hold: each Attempt whose capture fails leaves its own.
 The next Attempt of the step has another ID, so another directory, and starts without these files.
 
+**After a cancel of the Work during that capture** they stay too. The Host then
+[asks `settle`](../work/README.md#cancelling), which tries the capture once more, for at most 30 seconds. When that fails too, the directory
+and the registration stay as the reason says, as long as the file `turn` still [marks the worktree whole](#settlement-after-a-restart). When it
+succeeds, the Attempt is recorded with the change it gave, if any, and the files are removed, though its reason still names the directory.
+
 Not kept are:
 
 - the files of an Attempt that was cancelled before its turn was over (after a stop of the Host during the capture at the
   end of a turn they stay when that capture fails before the Host's stop limit, and the Attempt is recorded as cancelled), of a text step, and of a turn that failed in a way of which [nothing is captured](#the-attempt);
 - a worktree that the Worker deleted, or put a link in the place of. The reason is then `could not capture the change: <why>`;
-- those of an Attempt on the Host's machine that no Host recorded, as when the Host was killed right after the capture failed or its stop limit came first: the next Host
+- those of an Attempt on the Host's machine that no Host recorded, as when the Host was killed right after the capture failed or its stop limit came first,
+  or when the Host stopped after a cancel before `settle` had answered: the next Host
   [settles it](#settlement-after-a-restart), which tries the capture again and then removes the files, also when it fails again.
 
 On [another machine](#where-an-attempt-runs) the files stay there, and the reason says `its files stay on the machine <name> in <path>`,
 also where the result is [too large for an answer](#the-requests).
 They stay also when the Host was gone by then: the next one takes the result that was written there.
 A `hello` there removes them 7 days after the limit of the Attempt.
+A cancel gives the runner there 30 seconds to end. When the capture takes longer, the program there settles the Attempt as one of a killed Host:
+it tries the capture again and removes the files, also when it fails again, and the reason then says `nothing was kept: <why>`.
 
 ### When a directory cannot be removed
 
@@ -338,7 +346,7 @@ the separate `work.checks` limit ([controller](../work/README.md#slots-ownership
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CLAUDE_CONFIG_DIR`); a quota read can run beside them when the Account is not full. |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
 | `sessionDays` | none | How many days the CLI keeps the files of its sessions in `configDir`, passed as its setting `cleanupPeriodDays`. Without it System names no such setting, and a run of 2.1.354 removed none; settings in the repository itself are read as well. With it the CLI (measured with 2.1.354) removes older ones for good some six seconds into a run: transcripts, debug logs, file history, shell snapshots, to-do lists and its own backups. It leaves settings, plugins and memory. Not for a `configDir` that a person also works in. The operator's own login never gets it. |
-| `machine` | none | The name of the entry in `machines` [where its Attempts run](#where-an-attempt-runs). |
+| `machine` | none | The name of the entry in `machines` [where its Attempts run](#where-an-attempt-runs), or a list of names in the order they are tried. |
 
 The token is the one `claude setup-token` prints for that login. It goes in
 `.credentials.yaml` in the Host home, which the `credentials` row of the Profile
@@ -1342,16 +1350,24 @@ the sibling of the one for [Checks on other machines](../verification/README.md#
 
 ### Where an Attempt runs
 
-An Attempt of an Account with `machine` goes there when its step has a repository that `repositories` of the entry lists, by the
-real path. Every other one runs on the Host's machine: a step without a repository, one of another repository, and the
-[quota reading](#quota-readings). Once the machine may have begun an Attempt, it runs nowhere else. The first line of its log says where it ran:
+The operator says which machines may have a login and a repository: the Account names the machines in `machine`, and `repositories` of a machine's entry lists the
+repositories, compared by the real path. For each Attempt, System chooses among the machines that both allow: the first in the order of the Account that has a
+free place and takes the Attempt. No other machine is sent the token or the repository, but for an address that changes between two calls (below). After the last one comes the Host's own machine, which needs no name. It also runs a
+step without a repository, one whose repository no machine of the Account lists, and the [quota reading](#quota-readings). Once a machine may have begun an Attempt,
+it runs nowhere else. The first line of its log says where it ran:
 
 | What happened | Where it runs | First line of the log |
 | --- | --- | --- |
-| The machine took it | There | `[this Attempt ran on the machine <name>]` |
-| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt (also because [a directory with its ID](#the-requests) is there), the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
-| The repository is not listed, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
+| A machine took it | There | `[this Attempt ran on the machine <name>]`; after others were passed over `[this Attempt ran on the machine <name>, because the machine <other> did not take it: <why>]`, with a `;` between two of them |
+| Each machine that may have it was passed over: its places are taken, it could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt (also because [a directory with its ID](#the-requests) is there), the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
+| The Attempt was cancelled before it ran anywhere, while it had no file `elsewhere/<Attempt ID>.json` (below) | Nowhere: no further machine is asked | None: the log is empty |
+| No machine of the Account lists the repository, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
+- **Places.** `attempts` of an entry says how many Attempts this Host has there at once, those of all Accounts together. A full machine is passed over without a call. An Attempt takes its place
+  when the machine is chosen, before the `hello`, and gives it back when the machine is passed over or the file of the next point is removed. So a place stays taken over a restart of the Host, until
+  that machine has said that the Attempt ended. A file counts for an entry with the same `name` or the same `ssh`; one that cannot be read counts for every entry.
+  When both change at once while an Attempt runs there, its file no longer counts for the entry: until it ends, the machine can get as many Attempts as `attempts` says beside it. Its end is still asked at the `ssh` in the file.
+  Without `attempts` there is no limit but [that of the Accounts](#accounts), so a machine named after such a one gets only what that one does not take.
 - **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
   removed once the end is proven. While it is there, only that machine says that the Attempt ended.
 - **Which machine answers.** An address can come to lead to another machine, by a changed `ssh` as by a name in the operator's ssh configuration that leads elsewhere. So
@@ -1407,12 +1423,14 @@ real path. Every other one runs on the Host's machine: a step without a reposito
            checkout: /home/system/System               # the checkout of System there
            node: /home/system/node/bin/node            # its Node
            repositories: [/home/me/workspaces/System]  # on the Host's machine; at least one
+           attempts: 2                                 # optional: its places
            command: /home/system/.local/bin/claude     # from here on optional, and of that machine
            root: /home/system/.sw
            allowWrite: [/home/system/store]
            commandHome: /home/system/worker
    ```
 
+   For several machines, give each an entry and the Account a list: `machine: [builder, second]`.
    `command`, `root`, `denyRead`, `allowWrite`, `allowedDomains`, `allowLocalSockets`, `allowNestedNamespaces` and `commandHome` mean what they do [on the row](#the-row). One
    that is left out has its default there, never the value of the row. `command` is looked up on the `PATH` of a command over SSH, which can be shorter than that of a login.
    An entry that no Account names is allowed. A name listed twice, an Account that names no entry, an entry without repositories and `machines` on macOS are refused with the field.
@@ -1422,7 +1440,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 `machines` with the last one. With the entry alone taken out, or `machines:` left empty, the edit is refused, and a Host that starts with that file does not serve. An Attempt that is still there is settled by its file all the same. Then delete
 `~/.system-workers` there.
 
-**When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work.
+**When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work. Its place there stays taken.
 The same holds while its program answers any request about the Attempt, `fetch` too, in a wrong shape or ends with an error: nothing tells that from another machine, so the Host asks on. Put the checkout there right first. Once you know that nothing runs there any more, or
 never will be read: stop the Host, delete `elsewhere/<Attempt ID>.json` in the Host home, and start the Host. It settles the Attempt as lost with nothing kept, and the step begins
 again, or a [cancelled Work](../work/README.md#cancelling) ends. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
@@ -1487,7 +1505,8 @@ Limits:
 - When the ref of a change could not be written and its runner ended before the result was kept, nothing names the commit:
   its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
 - A [backup](../host/README.md#backup) does not hold `elsewhere/`. A Host restored from one settles an Attempt that ran on another machine as one of its own, and the step can begin again while the first still runs there ([before the first start](../../docs/operations/recovery-and-releases.md#back-up-and-restore)).
-- Each Attempt asks the machine first, so one that is off costs it the 10 s that `ssh` tries to connect, and one that hangs a minute.
+- Each Attempt asks the machines of its Account one after the other, so each one that is off costs it the 10 s that `ssh` tries to connect, and each one that hangs a minute.
+- Places count the Attempts of this Host. Neither [its Checks there](../verification/README.md#checks-on-other-machines), which have places of their own, nor what else runs on the machine is counted.
 - A change comes as objects of git alone. An Attempt there that adds the filter `lfs` itself can end `succeeded` with pointers whose files stay on that machine.
 - The `observedAt` of a [quota reading](#quota-readings) made there is by that machine's clock, so its clock has to be right.
 - A `start` has a minute, and on top of it the time to send its bundle at 256 kB a second. Where the link needs longer than both, it never arrives whole, and the Attempt asks [without an end](#set-up-a-machine-for-attempts).
@@ -1529,7 +1548,7 @@ looks through the root:
    alone, and a settlement after the removal began says that nothing was kept. A text step keeps nothing, and an unchanged worktree gives no
    change: no ref is written for it, so one whose removal had begun reads as one of which nothing was kept.
 2. **Remove.** The Attempt's directory with the worktree, then its registration in the repository.
-   This happens also when nothing could be kept. Nothing is removed through a link: git is
+   This happens also when nothing could be kept, except for [files that stay after a cancel](#files-that-could-not-be-captured). Nothing is removed through a link: git is
    asked to remove the worktree only when it is known that neither it nor the Attempt's directory
    is a link, and a link goes as a link. A Claude Code Worker removes the Attempt's
    [temporary directory](#temporary-directories) first, whether `sandbox` is on now or not, and also

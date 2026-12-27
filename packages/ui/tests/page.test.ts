@@ -1293,9 +1293,9 @@ test('the sort control of a phone sorts the table as the headings do', async () 
 const filtered = () => made((answer) => {
   answer.todo.items = [{ project: 'shop', list: listed([
     item('Cut', { state: 'in progress', because: `${RUNNING} runs` }),
-    item('Bake', { state: 'in progress', when: 'later', because: `${SECOND} runs` }),
+    item('Bake', { state: 'in progress', when: 'after-stable', because: `${SECOND} runs` }),
     item('Ask', { state: 'waiting', because: 'a word' }),
-    item('Dig', { when: 'later' }),
+    item('Dig', { when: 'after-stable' }),
   ]) }, { project: 'library', list: listed([item('Sort')]) }]
 }, { shown: RUNS })
 
@@ -1304,9 +1304,9 @@ test('the filters for status, Worker and due work alone and together on the tabl
   const at = await page(shown)
   const set = (id: string, value: string) => at.emit('change', { id, value })
   const options = (id: string) => [...new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(at('#tasks'))![1]!.matchAll(/<option[^>]*>([^<]*)/g)].map(([, name]) => name)
-  assert.deepEqual(options('status'), ['All statuses', 'Waiting', 'In progress', 'To do'])
+  assert.deepEqual(options('status'), ['All statuses', 'Waiting', 'In progress', 'To do', 'Later'])
   assert.deepEqual(options('worker'), ['All Workers', 'claude-code/1', 'codex/1', 'Nobody'])
-  assert.deepEqual(options('when'), ['Any time', 'Now', 'Later'])
+  assert.deepEqual(options('when'), ['Any time', 'Now', 'After stable'])
   for (const mode of ['board', 'table']) {
     at.press({ mode })
     const see = (count: number, ...names: string[]) => {
@@ -1316,12 +1316,14 @@ test('the filters for status, Worker and due work alone and together on the tabl
     see(5, 'Ask', 'Bake', 'Cut', 'Dig', 'Sort')
     set('status', 'progress')
     see(2, 'Bake', 'Cut')
+    set('status', 'later')
+    see(1, 'Dig')
     set('status', '')
     set('worker', 'codex/1')
     see(1, 'Cut')
     set('worker', '-')
     see(3, 'Ask', 'Dig', 'Sort')
-    set('when', 'later')
+    set('when', 'after-stable')
     see(1, 'Dig')
     set('status', 'progress')
     see(0)
@@ -1442,7 +1444,7 @@ test('Clear filters is there only while a filter is on, and after a press the fo
   const at = await page(filtered())
   const bar = (hash: string) => [/data-clear/.test(at(hash)), /\d+(?: of \d+)? tasks?(?: shown)?/.exec(text(at(hash)))![0]]
   assert.deepEqual(bar('#tasks'), [false, '5 tasks'])
-  for (const [id, value, count] of [['status', 'progress', 2], ['worker', '-', 3], ['when', 'later', 2], ['project', 'library', 1]] as const) {
+  for (const [id, value, count] of [['status', 'progress', 2], ['worker', '-', 3], ['when', 'after-stable', 2], ['project', 'library', 1]] as const) {
     at.emit('change', { id, value })
     assert.deepEqual(bar('#tasks'), [true, `${count} of 5 tasks shown`], id)
     at('#tasks')
@@ -1475,9 +1477,9 @@ const shownWork = (n: number, steps: Parameters<typeof workShow>[1], change: (wo
 const states = (html: string) => html.split('<section class="col').slice(1).map((part) => [text(/<h2 class="ch">([\s\S]*?)<\/h2>/.exec(part)![1]!), titles(part).length])
 
 test('the board shows the first 30 tasks of a state in its column, a phone or a window without room for the columns the first 10 in one list that begins with what is in progress; the table shows every one', async () => {
-  const many = [...Array.from({ length: 298 }, (_, n) => item(`t${n}`)), item('Ask', { state: 'waiting' }), item('Bake', { state: 'in progress' }), item('Lost', { state: 'unknown' })]
+  const many = [...Array.from({ length: 298 }, (_, n) => item(`t${n}`)), item('Ask', { state: 'waiting' }), item('Off', { when: 'after-stable' }), item('Bake', { state: 'in progress' }), item('Lost', { state: 'unknown' })]
   const at = await page(lists(many, {}, (answer) => { answer.todo.items[0].list.doneEarlier = 9 }))
-  assert.deepEqual(states(at('#tasks')), [['Waiting 1', 1], ['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 30], ['Done 0', 0], ['Not known 1', 1]])
+  assert.deepEqual(states(at('#tasks')), [['Waiting 1', 1], ['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 30], ['Later 1', 1], ['Done 0', 0], ['Not known 1', 1]])
   assert.match(at('#tasks'), /<div class="board">/)
   assert.match(at('#tasks'), /<button data-mode="board" aria-pressed="true">Board</)
   assert.match(at('#tasks'), /<button data-more="todo">Show 268 more<\/button>/)
@@ -1489,7 +1491,7 @@ test('the board shows the first 30 tasks of a state in its column, a phone or a 
   // A window that becomes narrow, or a phone that is turned, is drawn for what it is now.
   at.turn(true)
   const list = at.byId('view').innerHTML
-  assert.deepEqual(states(list), [['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 10], ['Waiting 1', 1], ['Done 0', 0], ['Not known 1', 1]])
+  assert.deepEqual(states(list), [['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 10], ['Waiting 1', 1], ['Later 1', 1], ['Done 0', 0], ['Not known 1', 1]])
   assert.match(list, /<div class="board list">/)
   assert.match(list, /<button data-mode="board" aria-pressed="true">List</)
   assert.match(list, /<button data-more="todo">Show 288 more<\/button>/)
@@ -1503,7 +1505,7 @@ test('the board shows the first 30 tasks of a state in its column, a phone or a 
   assert.deepEqual(focused, ['t10'])
   assert.deepEqual(states(at('#tasks'))[2], ['To do 298', 298])
   at.press({ mode: 'table' })
-  assert.equal(titles(at('#tasks')).length, 301)
+  assert.equal(titles(at('#tasks')).length, 302)
   // The table keeps its order on a phone.
   assert.equal(titles(at('#tasks'))[0], 'Ask')
   const done = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: { ...listed([item('a')]), doneEarlier: 4 } }] }))
@@ -4760,6 +4762,10 @@ test('with todo.list failed, a published change is not said to stand beside the 
   for (const because of ['done on 2026-01-15, says the list', '#1, #2, #3 and 1 more are merged, the last on 2026-01-15', 'done on 2026-01-15, says the list; #1, #2…']) assert.match(await fold(because), may, because)
   assert.match(await fold('#9 is merged', change(4), (answer) => { answer.todo.items[0].list.omitted = 2 }), may)
   assert.match(await fold('#9 is merged', change(4, { project: undefined }), (answer) => { answer.todo.omitted = 1 }), may)
+  // A task put off that nothing is linked to is not one of them; one that waits does not tell.
+  const off = (state: string) => fold('', change(4), (answer) => { answer.todo.items[0].list.items = [item('a', { state, when: 'after-stable', because: 'x' })] })
+  assert.match(await off('to do'), /^1 published change beside the tasks Change 4 /)
+  assert.match(await off('waiting'), may)
   // Whole numbers without that of the Work say that it is not of this task, and a Work of another Project is not.
   for (const [because, one] of [['#9 is merged, the last on 2026-01-15', change(4)], ['done on 2026-01-15, says the list', change(4, { project: 'garden' })]] as const) assert.match(await fold(because, one), /^1 published change beside the tasks Change 4 /, because)
 })
@@ -5022,7 +5028,7 @@ test('Home says what System found in itself today and where each repair stands, 
 
   // Where each stands.
   const stands: [object, string, string?][] = [
-    [{}, 'to do'], [{ state: 'in progress', because: `${ref(9)} runs`, ...ran('running') }, 'being repaired'], [{ state: 'waiting', because: 'Which?' }, 'waiting'],
+    [{}, 'to do'], [{ state: 'in progress', because: `${ref(9)} runs`, ...ran('running') }, 'being repaired'], [{ state: 'waiting', because: 'Which?' }, 'waiting'], [{ when: 'after-stable' }, 'later'],
     [{ state: 'in progress', because: `${ref(9)} succeeded without a pull request; nothing further is linked`, ...ran('succeeded') }, 'stalled'],
     [{ state: 'unknown', because: 'gh', pulls: [{ repository: 'example/shop', number: 50, unknown: 'gh' }] }, 'not known'],
     [pr(33, 'closed'), 'to do, #33 closed', to(33)],

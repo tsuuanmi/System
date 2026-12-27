@@ -65,6 +65,11 @@ function clock(t: TestContext) {
   return {
     tick: (ms: number) => t.mock.timers.tick(ms),
     due: () => pauses() > ticked,
+    /** From now on `performance.now` tells `ms` more. */
+    later(ms: number) {
+      const real = performance.now.bind(performance)
+      t.mock.method(performance, 'now', () => real() + ms)
+    },
     async pause(more = 1) {
       await until('the pause is set', () => pauses() >= ticked + more)
       ticked = pauses()
@@ -78,19 +83,30 @@ const read = async () => {
   for (let turn = 0; turn < 2; turn++) await new Promise(setImmediate)
 }
 
+/** Gives a variable of this process another value until the test ends. */
+function setEnv(t: TestContext, key: string, value: string) {
+  const before = process.env[key]
+  process.env[key] = value
+  t.after(() => {
+    if (before === undefined) delete process.env[key]
+    else process.env[key] = before
+  })
+}
+
 /**
- * Sees each process that is started. `page` gives another script to run in place of the page, and `line` is called in
- * place of each listener of what a page writes, with the process and the listener.
+ * Sees each process that is started. `page` gives another script to run in place of the page, `env` another environment
+ * to a page, and `line` is called in place of each listener of what a page writes, with the process and the listener.
  */
-function starting(t: TestContext, { page, line }: { page?: string; line?: (child: ChildProcess, pass: () => void) => void }) {
-  type Spawn = (this: ChildProcess, options: { args: string[] }) => unknown
+function starting(t: TestContext, { page, env, line }: { page?: string; env?: (pairs: string[]) => string[]; line?: (child: ChildProcess, pass: () => void) => void } = {}) {
+  type Spawn = (this: ChildProcess, options: { args: string[]; envPairs: string[] }) => unknown
   const proto = ChildProcess.prototype as unknown as { spawn: Spawn }
   const original = proto.spawn
-  const seen: { args: string[]; child: ChildProcess }[] = []
-  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { args: string[] }) {
+  const seen: { args: string[]; envPairs: string[]; child: ChildProcess }[] = []
+  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { args: string[]; envPairs: string[] }) {
     const isPage = options.args[1]!.endsWith(join('bin', 'ui.ts'))
-    seen.push({ args: options.args, child: this })
+    seen.push({ args: options.args, envPairs: options.envPairs, child: this })
     if (isPage && page) options.args = [options.args[0]!, page, ...options.args.slice(2)]
+    if (isPage && env) options.envPairs = env(options.envPairs)
     const result = original.call(this, options)
     if (isPage && line) {
       const stdout = this.stdout as unknown as { on(event: string, listener: (chunk: unknown) => void): unknown }
@@ -118,6 +134,8 @@ function site(t: TestContext) {
   const pages = () => [...said.matchAll(/^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\/, process (\d+)$/gm)].map(([, port, pid]) => ({ port: Number(port), pid: Number(pid) }))
   t.after(async () => {
     await Promise.all(disposals.map((dispose) => dispose()))
+    // A row that is disposed does not wait for its command, which until its end can still be said to serve: to the next test.
+    await until('each process has ended', () => !process.getActiveResourcesInfo().includes('ProcessWrap'), 10_000).catch(() => {})
     write.mock.restore()
     // A test that failed leaves no stand-in behind.
     for (const { pid } of starts()) if (lives(pid)) process.kill(pid, 'SIGKILL')
@@ -234,12 +252,9 @@ test('the command starts when the page listens, and ends when the page ends, how
 })
 
 test('a command that ends by itself or is not there leaves the page running, is tried again after the pause and is told once, with no login', { timeout: 300_000 }, async (t) => {
-  const { pause, due } = clock(t)
-  const real = performance.now.bind(performance)
-  let later = 0
-  t.mock.method(performance, 'now', () => real() + later)
+  const { pause, due, later } = clock(t)
   const { home, mount, serve, starts, target, pages, said, count } = site(t)
-  const { commands } = starting(t, {})
+  const { commands } = starting(t)
   mount({ allow: LOGIN, serve: serve('ends') })
   const trouble = /^ui: the address is not served.*status 1 .*foreground listener already exists for port; signed in as <login>, owner <email>$/m
   const longest = () => Math.max(...said().split('\n').map((line) => line.length))
@@ -260,7 +275,7 @@ test('a command that ends by itself or is not there leaves the page running, is 
   }
   for (const n of [2, 3]) await again(n)
   // The end of the third is heard: the pause after it is set. A reason that stays is not said again, however long.
-  later = 60 * 60_000
+  later(60 * 60_000)
   const earlier = unrecorded()
   await again(4)
   // A start that ended unrecorded since then may have ended for a reason of its own, which is said.
@@ -397,10 +412,7 @@ test('the first line of a page is read up to its end, and a page whose line is n
 })
 
 test('a reason that changes each time, such as one with an ID, is said once in five minutes', { timeout: 300_000 }, async (t) => {
-  const { pause } = clock(t)
-  const real = performance.now.bind(performance)
-  let later = 0
-  t.mock.method(performance, 'now', () => real() + later)
+  const { pause, later } = clock(t)
   const { mount, serve, starts, count } = site(t)
   mount({ allow: LOGIN, serve: serve('ids') })
   // Four digits of the ID can be of the path too, and are then not said.
@@ -413,18 +425,23 @@ test('a reason that changes each time, such as one with an ID, is said once in f
   await pause()
   await until('the command is tried again', () => starts().length === 4)
   assert.equal(count(told), 1)
-  later = 5 * 60_000
+  later(5 * 60_000)
   await pause()
   await until('the changed reason is said after five minutes', () => count(told) === 2)
 })
 
-test('a config is refused without a value of it: no port without serve, and a serve that does not fit', () => {
+test('a config is refused without a value of it: no port without serve, and a serve, approve or schedules that does not fit', () => {
   const serve = { https: 8443 }
   const fits = rowConfig({ allow: LOGIN, serve })!
   assert.deepEqual([fits.port, fits.serve], [undefined, { https: 8443, command: ['tailscale'] }])
   assert.equal(rowConfig({ port: 8787, allow: LOGIN, serve })!.port, 8787)
   // The Changelog only reads, so it needs no serve.
   assert.deepEqual([rowConfig({ port: 8787, allow: LOGIN, changelog: 'example/shop' })!.changelog, 'changelog' in fits], ['example/shop', false])
+  const approve = { repository: 'example/shop', checkout: '/srv/shop checkout' }
+  const served = { port: 8787, allow: LOGIN, serve }
+  assert.deepEqual(rowConfig({ ...served, approve })!.approve, approve)
+  assert.equal(rowConfig(served)!.approve, undefined)
+  assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
   const first = process.getuid!() === 0 ? 1 : process.platform === 'linux' ? Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) : 1024
   for (const [config, why] of [
     [LOGIN, 'it is no list of settings'],
@@ -445,6 +462,21 @@ test('a config is refused without a value of it: no port without serve, and a se
     ...[true, '', 'shop', 'example/..', 'https://github.com/example/shop', '--approve=/x'].map((changelog) => [{ port: 8787, allow: LOGIN, changelog }, 'changelog is a text of the form owner/name'] as const),
     [{ changelog: 'example/shop' }, 'changelog needs allow'],
     [{ allow: LOGIN, port: 8787, names: '~/names.json' }, 'names is a path, and ~ is not your home in it'],
+    [{ approve }, 'approve needs allow'],
+    [{ port: 8787, allow: LOGIN, approve }, 'approve needs serve, with which the address goes when the page goes'],
+    [{ allow: LOGIN, approve }, 'approve needs serve, with which the address goes when the page goes'],
+    [{ ...served, approve: true }, 'approve is a list of settings'],
+    [{ ...served, approve: null }, 'approve is a list of settings'],
+    [{ ...served, approve: { checkout: approve.checkout } }, 'approve.repository is a text of the form owner/name'],
+    [{ ...served, approve: { ...approve, repository: 'https://github.com/example/shop' } }, 'approve.repository is a text of the form owner/name'],
+    [{ ...served, approve: { repository: approve.repository } }, 'approve.checkout is a full path'],
+    [{ ...served, approve: { ...approve, checkout: 'srv/shop' } }, 'approve.checkout is a full path'],
+    [{ ...served, approve: { ...approve, checkout: '~/shop' } }, 'approve.checkout is a full path'],
+    [{ ...served, approve: { ...approve, checkout: '/srv/\0' } }, 'approve.checkout is a full path'],
+    [{ ...served, approve: { ...approve, command: ['ssh'] } }, 'approve has no setting command'],
+    [{ schedules: true }, 'schedules needs allow'],
+    [{ port: 8787, allow: LOGIN, schedules: 'yes' }, 'schedules is true or false'],
+    [{ port: 8787, allow: LOGIN, schedules: true }, 'schedules needs serve, with which the address goes when the page goes'],
     ...(first > 1 ? [[{ allow: LOGIN, port: first - 1 }, 'port is one that only root can take'] as const] : []),
   ] as const) {
     assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
@@ -460,17 +492,13 @@ const PAGE = { 'Tailscale-User-Login': LOGIN, Origin: 'https://machine.example.t
  * the Node of a page with the button.
  */
 function standingIn(t: TestContext, options?: string) {
-  type Spawn = (this: ChildProcess, options: { envPairs?: string[] }) => unknown
-  const proto = ChildProcess.prototype as unknown as { spawn: Spawn }
-  const original = proto.spawn
   const given: string[] = []
-  t.mock.method(proto, 'spawn', function (this: ChildProcess, spawned: { envPairs?: string[] }) {
-    spawned.envPairs = spawned.envPairs?.flatMap((pair) => {
+  starting(t, {
+    env: (pairs) => pairs.flatMap((pair) => {
       if (!pair.startsWith('SYSTEM_UI_APPROVE=')) return [pair]
       given.push(pair.slice(pair.indexOf('=') + 1))
       return [pair.replace(JSON.stringify(APPROVE), JSON.stringify(COMMAND)), ...(options ? [`NODE_OPTIONS=${options}`] : [])]
-    })
-    return original.call(this, spawned)
+    }),
   })
   return given
 }
@@ -502,58 +530,18 @@ function says(home: string, merge: object = {}) {
   return { checkout, approve: { repository: 'example/shop', checkout }, asked: () => lines('.log').map((line) => JSON.parse(line) as object), envs: () => lines('.env').map((line) => JSON.parse(line) as Record<string, string>), pids: () => lines('.pids').map(Number) }
 }
 
-test('a row with approve runs a page whose read and merge reach approve.ts with the checkout, HOME, PATH and SYSTEM_HOME alone; one without it has no button, and one with changelog gives its command the same three', linux, async (t) => {
-  const { home, mount, serve, pages, target } = site(t)
-  const given = standingIn(t)
-  process.env.INVENTED_TOKEN = 'invented'
-  t.after(() => void delete process.env.INVENTED_TOKEN)
-  const command = says(home)
-  const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
-  const page = await approver(await target(0))
-  assert.equal(page.approve?.repository, 'example/shop')
-  assert.deepEqual(given.map((one) => JSON.parse(one)), [{ repository: 'example/shop', command: [process.execPath, APPROVE, command.checkout] }])
-  await page.press({ do: 'read', number: 41 })
-  await page.ended('read', (now) => now.read)
-  await page.press({ do: 'merge', number: 41, head: HEAD, shown: (await page.ended('read', (now) => now.read)).shown })
-  await page.ended('merge', (now) => now.merge?.merged)
-  const { pressed } = command.asked()[1] as { pressed?: string }
-  assert.ok(pressed)
-  assert.deepEqual(command.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD, answer: 'merge', reasons: [], pressed }])
-  for (const env of command.envs()) assert.deepEqual(env, { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home })
-  await dispose()
-
-  mount({ port: await freePort(), allow: LOGIN })
-  const second = await until('the page runs', () => pages()[1])
-  assert.doesNotMatch(readFileSync(`/proc/${second.pid}/environ`, 'utf8'), /(^|\0)(HOME|PATH|SYSTEM_UI_APPROVE)=/)
-  const bare = await approver(`http://127.0.0.1:${second.port}`)
-  assert.equal(bare.approve, undefined)
-  assert.equal((await bare.press({ do: 'read', number: 41 })).status, 405)
-  assert.equal(command.asked().length, 2)
-
-  // With `changelog` and without `approve`, a `gh` that writes down what it was given.
-  const bin = join(home, 'bin')
-  const seen = join(home, 'gh.env')
-  mkdirSync(bin)
-  writeFileSync(join(bin, 'gh'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.writeFileSync('${seen}.part', JSON.stringify(process.env))\nfs.renameSync('${seen}.part', '${seen}')\n`, { mode: 0o755 })
-  const before = process.env.PATH
-  process.env.PATH = `${bin}:${before}`
-  t.after(() => void (process.env.PATH = before))
-  mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), changelog: 'example/shop' })
-  assert.equal((await fetch(`${await target(1)}/changelog.json`, { headers: PAGE })).status, 200)
-  await until('gh runs', () => existsSync(seen))
-  // Neither the login nor the path of the page, nor what the Host has beside them. The last is of the command itself.
-  assert.deepEqual(JSON.parse(readFileSync(seen, 'utf8')), { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home, GH_PROMPT_DISABLED: '1' })
-})
-
-test('with serve the port answers a request only under the path of the target that the command was given', linux, async (t) => {
+test('a row with approve and serve runs a page that answers only under the path of its target, and whose read and merge reach approve.ts with the checkout, HOME, PATH and SYSTEM_HOME alone', linux, async (t) => {
   const { home, mount, serve, pages, target, said } = site(t)
-  standingIn(t)
+  const given = standingIn(t)
+  setEnv(t, 'INVENTED_TOKEN', 'invented')
   const command = says(home)
   mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
   const under = await target(0)
   const bare = `http://127.0.0.1:${pages()[0]!.port}`
   const secret = new URL(under).pathname.slice(1)
   const page = await approver(under)
+  assert.equal(page.approve?.repository, 'example/shop')
+  assert.deepEqual(given.map((one) => JSON.parse(one)), [{ repository: 'example/shop', command: [process.execPath, APPROVE, command.checkout] }])
 
   const press = { method: 'POST', headers: PAGE, body: JSON.stringify({ token: page.approve!.token, do: 'read', number: 41 }) }
   const refused: [string, RequestInit][] = [
@@ -568,29 +556,21 @@ test('with serve the port answers a request only under the path of the target th
     const answer = await fetch(url, init)
     assert.deepEqual([answer.status, await answer.text()], [403, 'Not allowed.\n'], url)
   }
-  assert.deepEqual(command.asked(), [])
-
+  assert.deepEqual(command.asked(), [], 'a request that was refused asks nothing')
   for (const path of ['/', '/view.json']) {
     const answer = await fetch(`${under}${path}`, { headers: PAGE })
     assert.equal(answer.status, 200, path)
     assert.ok(!(await answer.text()).includes(secret), `${path} does not tell the path`)
   }
+
   await page.press({ do: 'read', number: 41 })
-  await page.ended('read', (now) => now.read)
-  assert.deepEqual(command.asked(), [{ do: 'read', number: 41 }])
-  assert.ok(!said().includes(secret))
-})
-
-test('what the command of serve prints of its target reaches the log without the path, also the end of a path alone', { timeout: 300_000 }, async (t) => {
-  const { mount, serve, target, said } = site(t)
-  mount({ allow: LOGIN, serve: serve('stay') })
-  const stays = new URL(await target(0)).pathname.slice(1)
-  await until('the address is said to be served', () => /^ui: the address is served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>$/m.test(said()))
-
-  mount({ allow: LOGIN, serve: serve('cut') })
-  const cut = new URL(await target(1)).pathname.slice(1)
-  await until('the reason is said', () => /^ui: the address is not served.*bye$/m.test(said()))
-  for (const secret of [stays, cut]) assert.ok(!said().includes(secret.slice(-16)), said())
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown: (await page.ended('read', (now) => now.read)).shown })
+  await page.ended('merge', (now) => now.merge?.merged)
+  const { pressed } = command.asked()[1] as { pressed?: string }
+  assert.ok(pressed)
+  assert.deepEqual(command.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD, answer: 'merge', reasons: [], pressed }])
+  for (const env of command.envs()) assert.deepEqual(env, { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home }, 'what approve.ts is given')
+  assert.ok(!said().includes(secret), 'the log does not tell the path')
 })
 
 test('a target that the command of serve prints in pieces or only in part reaches the log without any part of the path', { timeout: 300_000 }, async (t) => {
@@ -658,14 +638,19 @@ test('approve.ts run by the row tells a PATH without gh as the reason of the rea
   symlinkSync(git, join(bin, 'git'))
   execFileSync(git, ['init', '-q', checkout])
   execFileSync(git, ['-C', checkout, 'remote', 'add', 'origin', 'https://github.com/example/shop.git'])
-  const before = process.env.PATH
-  process.env.PATH = bin
-  t.after(() => void (process.env.PATH = before))
+  setEnv(t, 'PATH', bin)
   mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: { repository: 'example/shop', checkout } })
   const page = await approver(await target(0))
   await page.press({ do: 'read', number: 41 })
   assert.match((await page.ended('read', (now) => now.read)).failed!, /^gh pr view could not start: .*gh ENOENT/)
 })
+
+/** The command of a merge that hangs, with nothing left of the case before: the page would go on with its approval. */
+function hangs(home: string, how: object) {
+  const command = says(home, { hang: true, ...how })
+  for (const left of [`${command.checkout}.pids`, join(home, 'ui', 'approvals.json')]) rmSync(left, { force: true })
+  return command
+}
 
 /** Reads and merges on the page at `at`, whose command hangs; the IDs of the command and of its process. */
 async function hanging(t: TestContext, at: string, command: ReturnType<typeof says>) {
@@ -701,10 +686,7 @@ test('no process of a merge is left, however the page ends or the process that s
   ] as const
   for (const [n, one] of cases.entries()) {
     const what = JSON.stringify(one)
-    const command = says(home, { hang: true, ...one.how })
-    rmSync(`${command.checkout}.pids`, { force: true })
-    // The page would go on with the approval of the case before.
-    rmSync(join(home, 'ui', 'approvals.json'), { force: true })
+    const command = hangs(home, one.how)
     signalled.length = 0
     listed = undefined
     const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
@@ -732,9 +714,7 @@ test('no process of a merge is left, however the page ends or the process that s
   }
 
   // The process that started the page is killed, as a Host is: the page ends the command by itself.
-  const command = says(home, { hang: true, deaf: true })
-  rmSync(`${command.checkout}.pids`, { force: true })
-  rmSync(join(home, 'ui', 'approvals.json'), { force: true })
+  const command = hangs(home, { deaf: true })
   const env = { SYSTEM_HOME: home, SYSTEM_UI_APPROVE: JSON.stringify({ repository: 'example/shop', command: [process.execPath, COMMAND, command.checkout] }) }
   const starter = spawn(process.execPath, ['--input-type=module', '-e', `
     import { spawn } from 'node:child_process'
@@ -751,56 +731,43 @@ test('no process of a merge is left, however the page ends or the process that s
   await until('nothing is left after the process that started the page', () => ![Number(pid), ...pids].some(lives), 5_000)
 })
 
-test('approve is two settings, a repository and a full path, with allow, and is refused without a value of it', () => {
-  const approve = { repository: 'example/shop', checkout: '/srv/shop checkout' }
-  const fits = { port: 8787, allow: LOGIN, serve: { https: 8443 } }
-  assert.deepEqual(rowConfig({ ...fits, approve })!.approve, approve)
-  assert.equal(rowConfig(fits)!.approve, undefined)
-  for (const [config, why] of [
-    [{ approve }, 'approve needs allow'],
-    [{ port: 8787, allow: LOGIN, approve }, 'approve needs serve, with which the address goes when the page goes'],
-    [{ allow: LOGIN, approve }, 'approve needs serve, with which the address goes when the page goes'],
-    [{ ...fits, approve: true }, 'approve is a list of settings'],
-    [{ ...fits, approve: null }, 'approve is a list of settings'],
-    [{ ...fits, approve: { checkout: approve.checkout } }, 'approve.repository is a text of the form owner/name'],
-    [{ ...fits, approve: { ...approve, repository: 'https://github.com/example/shop' } }, 'approve.repository is a text of the form owner/name'],
-    [{ ...fits, approve: { repository: approve.repository } }, 'approve.checkout is a full path'],
-    [{ ...fits, approve: { ...approve, checkout: 'srv/shop' } }, 'approve.checkout is a full path'],
-    [{ ...fits, approve: { ...approve, checkout: '~/shop' } }, 'approve.checkout is a full path'],
-    [{ ...fits, approve: { ...approve, checkout: '/srv/\0' } }, 'approve.checkout is a full path'],
-    [{ ...fits, approve: { ...approve, command: ['ssh'] } }, 'approve has no setting command'],
-  ] as const) {
-    assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
+test('the page is given the time zone of the Host, with schedules its PATH too and with changelog its HOME and PATH, which the command of the changelog gets with SYSTEM_HOME alone; without approve it has no button', { timeout: 300_000 }, async (t) => {
+  setEnv(t, 'TZ', 'Asia/Ho_Chi_Minh')
+  setEnv(t, 'INVENTED_TOKEN', 'invented')
+  const { home, mount, pages, serve, target } = site(t)
+  const seen = starting(t)
+  // A `gh` that writes down what it was given.
+  const bin = join(home, 'bin')
+  const gh = join(home, 'gh.env')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.writeFileSync('${gh}.part', JSON.stringify(process.env))\nfs.renameSync('${gh}.part', '${gh}')\n`, { mode: 0o755 })
+  setEnv(t, 'PATH', `${bin}:${process.env.PATH}`)
+  const at: string[] = []
+  for (const [n, [config, keys]] of ([
+    [{ serve: serve('stay'), schedules: true }, ['PATH', 'TZ']],
+    [{ serve: serve('stay'), changelog: 'example/shop' }, ['HOME', 'PATH', 'TZ']],
+    // The address alone gives the page no more than one without it has.
+    [{ serve: serve('stay') }, ['TZ']],
+    [{}, ['TZ']],
+  ] as const).entries()) {
+    mount({ port: await freePort(), allow: LOGIN, ...config })
+    const { port } = await until('the page runs', () => pages()[n])
+    const what = Object.keys(config).join()
+    const { args, envPairs } = seen.pages()[n]!
+    assert.equal(args.includes('--schedules'), 'schedules' in config, what)
+    assert.equal(args[args.indexOf('--changelog') + 1], 'changelog' in config ? config.changelog : args[0], what)
+    assert.deepEqual(envPairs.map((pair) => pair.split('=')[0]!).filter((key) => ['HOME', 'PATH', 'TZ', 'INVENTED_TOKEN', 'SYSTEM_UI_APPROVE'].includes(key)).sort(), keys, what)
+    at.push('serve' in config ? await target(n) : `http://127.0.0.1:${port}`)
   }
-})
 
-test('the page is given the time zone of the Host, with schedules is started to edit them, with its PATH too, and with changelog to tell it, with its HOME and PATH; schedules needs a login and serve', { timeout: 300_000 }, async (t) => {
-  for (const [config, why] of [[{ schedules: true }, 'schedules needs allow'], [{ port: 8787, allow: LOGIN, schedules: 'yes' }, 'schedules is true or false'], [{ port: 8787, allow: LOGIN, schedules: true }, 'schedules needs serve, with which the address goes when the page goes']] as const) {
-    assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
-  }
-  assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
+  const bare = await approver(at.at(-1)!)
+  assert.equal(bare.approve, undefined, 'no button')
+  assert.equal((await bare.press({ do: 'read', number: 41 })).status, 405, 'no press')
 
-  const zone = process.env.TZ
-  process.env.TZ = 'Asia/Ho_Chi_Minh'
-  t.after(() => {
-    if (zone === undefined) delete process.env.TZ
-    else process.env.TZ = zone
-  })
-  const started: { args: string[]; envPairs: string[] }[] = []
-  const proto = ChildProcess.prototype as unknown as { spawn(this: ChildProcess, options: (typeof started)[number]): unknown }
-  const original = proto.spawn
-  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: (typeof started)[number]) {
-    started.push(options)
-    return original.call(this, options)
-  })
-  const { mount, pages, serve } = site(t)
-  for (const [n, [schedules, changelog, keys]] of ([[true, undefined, ['PATH', 'TZ']], [false, undefined, ['TZ']], [false, 'example/shop', ['HOME', 'PATH', 'TZ']]] as const).entries()) {
-    const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), schedules, ...(changelog ? { changelog } : {}) })
-    await until('the page runs', () => pages()[n])
-    const { args, envPairs } = started.findLast((one) => one.args[1] === UI)!
-    assert.equal(args.includes('--schedules'), schedules)
-    assert.deepEqual(envPairs.map((pair) => pair.split('=')[0]).sort().filter((key) => ['HOME', 'PATH', 'TZ'].includes(key!)), keys)
-    assert.equal(args[args.indexOf('--changelog') + 1], changelog ?? args[0])
-    await dispose()
-  }
+  // Elsewhere the system adds a variable of its own to each process.
+  if (process.platform !== 'linux') return
+  assert.equal((await fetch(`${at[1]}/changelog.json`, { headers: PAGE })).status, 200)
+  await until('gh runs', () => existsSync(gh))
+  // Neither the login nor the path of the page, nor what the Host has beside them. The last is of the command itself.
+  assert.deepEqual(JSON.parse(readFileSync(gh, 'utf8')), { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home, GH_PROMPT_DISABLED: '1' })
 })

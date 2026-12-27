@@ -49,8 +49,9 @@ To restore one:
    workspaces at the paths the settings name. Stop it:
    `systemctl --user stop system-host`. Stop the backup timer too
    (`systemctl --user stop system-backup.timer`), so that the backups you choose
-   from are not pruned meanwhile. For a restore into another home, stop the Host of the
-   old one too: [only one may serve the store](#move-the-host-to-another-machine).
+   from are not pruned meanwhile; on a Mac stop its [job](setup.md#on-macos) with
+   `sudo launchctl bootout system/system-backup`, which fails when none is loaded. For a
+   restore into another home, stop the Host of the old one too: [only one may serve the store](#move-the-host-to-another-machine).
 2. **Move aside and copy.** Never leave an old `state.sqlite-wal` or
    `state.sqlite-shm` beside a restored store. Run this whole block: it sets the
    old files aside in a directory of its own, named by the time, then copies one
@@ -112,7 +113,8 @@ To restore one:
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
    again. `ready` does not show a missing login: `system worker list` says `signed-out` for its Account
-   only once the Host has asked it, as for a step. Then start the timer again. A Schedule whose `reason` there names a key already
+   only once the Host has asked it, as for a step. Then start the timer again (on a Mac that has its list,
+   `sudo launchctl bootstrap system /Library/LaunchDaemons/system-backup.plist`). A Schedule whose `reason` there names a key already
    admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
    Any other Schedule counts on from the backup, so its next Firings get the Work IDs of those made after the backup. The
    [`reports` command](../../packages/reports/README.md#what-it-writes) and a [Round](work-and-clients.md#follow-research-on-a-round)
@@ -148,7 +150,9 @@ Schedules.
    (`systemctl --user disable --now system-host system-backup.timer`). On a Mac
    stop the Host for good with `sudo launchctl bootout system/system-host`, then
    `sudo rm /Library/LaunchDaemons/system-host.plist`: while that list is there, the
-   next start of the Mac [loads the job again](setup.md#the-host-on-macos). Then take
+   next start of the Mac [loads the job again](setup.md#the-host-on-macos). Stop the
+   [backup job](setup.md#on-macos) there with `sudo launchctl bootout system/system-backup`,
+   then `sudo rm /Library/LaunchDaemons/system-backup.plist`. Then take
    the last backup with `system backup` and bring it to `~/.system-backups/` on
    the new machine.
 6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
@@ -179,7 +183,8 @@ one, replace `schedules: []` with the commented list as in step 10, run
 `systemctl --user enable --now` on `system-host`, `system-backup.timer` and each
 other timer you disabled, then check the status as there. On a Mac
 [write the property list again](setup.md#write-the-property-list-again) in place of
-that command for `system-host`. Once the new Host
+that command for `system-host`, and [write and load the backup job's list](setup.md#on-macos)
+in place of it for `system-backup.timer`. Once the new Host
 has carried Works, the old store does not know them: going back would lose or
 repeat them.
 
