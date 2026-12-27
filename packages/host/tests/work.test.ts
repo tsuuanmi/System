@@ -280,7 +280,7 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop\.implement: claude-code\/1 \(over .*\), claude-code\/2 \(out of quota\)$/)
 })
 
-/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here. */
+/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second shares the one place there, and runs here while it is taken. */
 function builder(t: TestContext) {
   const { dir, home, repo } = site(t, [], 3)
   const [there, out, root] = ['there', 'out', 'there-root'].map((name) => join(dir, name)) as [string, string, string]
@@ -290,8 +290,8 @@ function builder(t: TestContext) {
   writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n  TOKEN_ONE: ${tokens[0]}\n  TOKEN_TWO: ${tokens[1]}\n`, { mode: 0o600 })
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   Object.assign(settings[1].config, {
-    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder', models: { economy: 'haiku' } }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }],
-    machines: [{ name: 'builder', ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
+    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder', models: { economy: 'haiku' } }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', machine: ['builder'] }],
+    machines: [{ name: 'builder', attempts: 1, ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
   })
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   const reach = (faults: object = {}) => writeFileSync(join(home, 'bin', 'builder.json'), JSON.stringify({ home: there, faults }))
@@ -302,7 +302,7 @@ function builder(t: TestContext) {
   return { home, repo, there, root, pids, tokens, reach, asked }
 }
 
-test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its files are kept, and a later Work is carried there; a cancelled Work ends only once a machine that did not answer says that nothing is left; after a stop of the Host or the end of the runner another Worker goes on from the files', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its place there stays taken, its files are kept, and a later Work is carried there; a cancelled Work ends only once a machine that did not answer says that nothing is left; after a stop of the Host or the end of the runner another Worker goes on from the files', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
   const { home, repo, there, root, pids, tokens, reach, asked } = builder(t)
   /** A Work whose first Attempt hangs on the other machine. */
   const submit = async (words: string, more: object = {}) => {
@@ -316,20 +316,22 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
     const view = await finished(home, work)
     assert.equal(view.status, 'succeeded', view.reason)
     const { attempts } = view.steps[0]!
-    assert.deepEqual(attempts.map(({ worker }) => worker), ['claude-code/1', 'claude-code/2'], 'the Account here goes on after the one there')
+    assert.deepEqual(attempts.map(({ worker }) => worker), ['claude-code/1', 'claude-code/2'], 'the other Account goes on')
     const [cut, last] = attempts
     assert.equal(git(repo, 'show', `${cut!.change?.commit}:half.txt`), 'interrupted edit', cut!.reason)
     assert.equal(last!.startedFrom, cut!.change!.commit)
     assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []], 'nothing of the cut Attempt is left')
     return cut!
   }
+  const ranWhere = async (view: { steps: { attempts: { log?: string }[] }[] }) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.log! })).text.split('\n')[0]
   const first = await serve(t, home)
   const stopped = await submit('Go on after a stop.')
   first.kill('SIGTERM')
   await exited(first)
   const second = await serve(t, home)
   // A loaded machine can answer after the Host has gone: then the next one took the files.
-  assert.match((await handedOver(stopped)).status, /^(cancelled|lost)$/, 'a stop is no failure of the Attempt')
+  const interrupted = await handedOver(stopped)
+  assert.match(interrupted.status, /^(cancelled|lost)$/, 'a stop is no failure of the Attempt')
 
   const work = await submit('Outlive the Host.')
   const before = asked('stop')
@@ -341,6 +343,8 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   assert.deepEqual((await call(socketPath(home), 'host.status', {})).unconfirmed, [`${work}.implement.1`], 'the Attempt is unconfirmed until its machine answers')
   assert.equal((await call(socketPath(home), 'work.show', { work })).steps[0]!.attempts.length, 1, 'a second Attempt began')
   assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
+  const beside = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Run beside it.', adds) })).work)
+  assert.equal(await ranWhere(beside), "[this Attempt ran on the Host's machine, because the machine builder did not take it: all its places (1) are taken]")
   reach()
   const settled = await finished(home, work)
   assert.equal(settled.status, 'succeeded', settled.reason)
@@ -351,7 +355,7 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   assert.equal(attempts[1]!.startedFrom, attempts[0]!.change!.commit, 'the second goes on from the files of the first')
   assert.deepEqual(matching(pids), [], 'the lost Attempt was ended there')
 
-  // The Account here worked last, so this begins there, and the other Account is free to take it over.
+  // The other Account worked last, so this begins with the first, and the other is free to take it over.
   const unwanted = await submit('No longer wanted.')
   reach({ stop: 'down', status: 'down' })
   await call(socketPath(home), 'work.cancel', { work: unwanted })
@@ -370,21 +374,21 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   assert.equal(git(repo, 'show', `${dropped!.change?.commit}:half.txt`), 'interrupted edit', dropped!.reason)
   assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []], 'nothing of a cancelled Attempt is left')
 
-  // Only the Account of that machine has the tier. Without it the Account that waited longest is next.
+  // Only the first Account has the tier. Without it the Account that waited longest is next.
   const later = (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Be carried there.', adds), tier: 'economy' })).work
   const view = await finished(home, later)
   assert.equal(view.status, 'succeeded', view.reason)
-  const [attempt] = view.steps[0]!.attempts
-  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: attempt!.log! })).text.split('\n')[0], '[this Attempt ran on the machine builder]')
+  assert.equal(await ranWhere(view), '[this Attempt ran on the machine builder]')
   assert.deepEqual([view.steps[0]!.attempts.length, view.check?.verdict, view.check?.subject, view.candidate!.parent], [1, 'pass', view.candidate!.commit, view.base!.commit], 'a later Work is carried there and passes its Check here')
   assert.deepEqual([view.integration, branchOf(repo, later)], [{ state: 'done', branch: `system/${later}` }, view.candidate!.commit], 'and is integrated here')
   const kept = join(there, '.system-workers')
   assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [], 'nothing of an ended Attempt is left there or here')
   const [stored] = readdirSync(join(kept, 'repositories'))
-  assert.equal(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)'), `refs/workers/${view.base!.commit}`)
+  const begunFrom = [view.base!, interrupted.change!, attempts[0]!.change!].map(({ commit }) => `refs/workers/${commit}`)
+  assert.deepEqual(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)').split('\n'), begunFrom.sort(), 'the store there has the commit that each Attempt began from')
 
   // The Account that worked last is asked last, so the other one works before this. A runner that ended lets its Account rest.
-  assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Work here.', adds) })).work)).steps[0]!.attempts[0]!.worker, 'claude-code/2')
+  assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Let the other Account work.', adds) })).work)).steps[0]!.attempts[0]!.worker, 'claude-code/2')
   const ended = await submit('Go on after the end of the runner.')
   process.kill(Number(readFileSync(join(there, '.system-workers', 'attempts', `${ended}.implement.1`, 'runner'), 'utf8')), 'SIGKILL')
   const { status, reason } = await handedOver(ended)

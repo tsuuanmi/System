@@ -9,9 +9,13 @@ related: [operations/setup, operations/recovery-and-releases]
 
 The result is an account `system` on the other machine, without administrator
 rights, that the Host's user enters over SSH with one key and a pinned host key.
-What the machine then does is a [separate step](#what-comes-next). The other
-direction, a session elsewhere that reads this Host, is
-[Read from another device](setup.md#read-from-another-device).
+What the machine then does is a [separate step](#what-comes-next).
+
+The account and its key are for the Host's machine: to install, update and recover what
+runs there and, as built today, to run Checks, Attempts and website turns there over SSH.
+A session on that machine that reads this Host or submits to it uses a
+[token at the MCP address](mcp-over-tailnet.md) and no SSH key; a machine that does only
+that needs nothing of this guide ([the two roles](other-devices.md#the-two-roles)).
 
 The operator runs what is marked **Operator**, at the other machine or in their own
 login there: it needs `sudo`. The Coordinator does the rest on the Host's machine, as
@@ -235,20 +239,26 @@ Mac's owner had typed their password over SSH. The app of Tailscale does
 [not run before a login](https://tailscale.com/kb/1065/macos-variants).
 
 On 2026-12-27 [`install.sh`](setup.md#the-host-on-macos) ran on GitHub's macOS 15.8.3 and 26.7.3 (Apple silicon, System
-Integrity Protection off) with the real launchd. An install without a terminal stopped with the two `sudo` commands, which
+Integrity Protection off) with the real launchd, zsh and `sudo`, from the blocks of the guide. An install without a terminal
+stopped with the two `sudo` commands in one line, which
 loaded the job when run from another directory with another `HOME`; the next run found the Host serving, downloaded nothing,
 and one more kept its process. `system update` moved the Host and back. With the job unloaded, and with its property list
 removed, a run started nothing. A `y` at the terminal ended with a serving Host, and an install in a second home was refused.
 The tests of the script passed on both, and on a Mac with macOS 27.0.1 and System Integrity Protection on. A second run of
-the printed commands replaced no list, a property list that is not whole was named, and the block that [writes the list
-again](setup.md#write-the-property-list-again) ended with a serving Host. That the script refuses an older macOS was tried on
-Linux only, with stand-ins.
+the printed commands replaced no list, and a property list that is not whole was named. Of the two blocks that [write the list
+again](setup.md#write-the-property-list-again), the second ran from `/` with another `HOME`: a list cut short stopped nothing,
+and the whole one ended with a serving Host. That the script refuses an older macOS was tried on Linux only, with stand-ins.
+
+On the same two releases, of the [daily backup](setup.md#on-macos): both blocks; a backup started by `kickstart`, and one that
+launchd started at the time of the list, set three minutes ahead; after one that failed, `last exit code = 1` and the reason in
+the log; a second run of the second block, which replaced nothing; and the removal. Its first block also ran in the interactive
+zsh and in bash 3.2 of macOS 27.0.1.
 
 With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
 at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.
 
-Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, and
-an x86_64 Mac.
+Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, an
+x86_64 Mac, a time of the backup that the Mac slept through, and a `--to` on another disk.
 
 Of [Undo](#undo), `deluser` ran on Linux and left the home behind, and `sysadminctl` made and deleted the account on macOS 15. Its other
 steps, and turning Remote Login off, were not tried.

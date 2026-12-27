@@ -896,6 +896,8 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.deepEqual(await ask(), {})
   plan(home, { mode: 'exit' })
   assert.deepEqual(await ask(), {})
+  plan(home, { mode: 'deaf' })
+  assert.deepEqual(await ask(), {}, 'a question that cannot be written fails the reading and nothing else')
   plan(home, { mode: 'hang' })
   const stop = new AbortController()
   rmSync(join(home, 'app-server-seen.json'))

@@ -415,7 +415,7 @@ exec '${realGit}' "$@"
   assert.ok(marks.every(mark => mark === 'marked-git'), marks.join(', '))
 })
 
-test('pin keeps a commit reachable under refs/system, and a branch is created once at one commit', async (t) => {
+test('pin keeps a commit reachable under refs/system, waits for another process that holds the lock of its ref until it is aborted, and a branch is created once at one commit', async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   writeFileSync(join(work, 'new.txt'), 'new\n')
@@ -424,6 +424,13 @@ test('pin keeps a commit reachable under refs/system, and a branch is created on
   await pin(repo, commit)
   assert.equal((await git(repo, ['rev-parse', `refs/system/artifacts/${commit}`])).trim(), commit)
 
+  // As another git holds it, for longer than the 100 ms that git waits by itself.
+  const lock = join(repo, '.git', 'refs', 'system', 'artifacts', `${commit}.lock`)
+  writeFileSync(lock, '')
+  await assert.rejects(pin(repo, commit, {}, AbortSignal.timeout(500)), (error) => error instanceof GitError && error.exitCode === 'ABORT_ERR')
+  setTimeout(() => rmSync(lock), 500)
+  await pin(repo, commit)
+
   await createBranch(repo, 'system/w1', commit)
   await createBranch(repo, 'system/w1', commit)
   assert.equal((await git(repo, ['rev-parse', 'refs/heads/system/w1'])).trim(), commit)
@@ -431,11 +438,13 @@ test('pin keeps a commit reachable under refs/system, and a branch is created on
   assert.equal((await git(repo, ['rev-parse', 'refs/heads/system/w1'])).trim(), commit)
 })
 
-test('a call whose output passes maxBytes fails and says so, also where it has a time limit', async (t) => {
+test('a call whose output passes maxBytes fails and says so, also where it has a time limit, and one that ends before it has read its input fails alone', async (t) => {
   const { repo } = await repository(t)
   const read = (maxBytes: number) => git(repo, ['cat-file', 'blob', 'HEAD:tracked.txt'], {}, { maxBytes, timeoutMs: 60_000 })
   assert.equal(await read(4), 'one\n')
   await assert.rejects(read(3), (error) => error instanceof GitError && error.tooLarge && /git cat-file .*it wrote more than 3 bytes$/.test(error.message))
+  // More input than a pipe holds, for a git that reads none: the failed write must reach nobody but the call.
+  await assert.rejects(git(repo, ['rev-parse', '--verify', '--quiet', 'nothing'], {}, { input: 'x'.repeat(20 * 1024 * 1024) }), (error) => error instanceof GitError && error.exitCode === 1)
 })
 
 test('an empty directory argument is refused instead of running in the caller\'s checkout', async () => {
