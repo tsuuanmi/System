@@ -69,6 +69,8 @@ export type Week = NonNullable<Result<'work.report'>['weeks']>[number]
 
 /** The reset time a provider announces moves by seconds between readings: two this near name one week. */
 const SAME_WEEK_MS = 3600_000
+/** The most an announced reset is taken to have moved when a reading is dated once its week could have begun. */
+const MOVED_MS = 60_000
 /** A last reading older than this at the reset does not tell what was used by then. */
 const TELLING_MS = 6 * 3600_000
 /** The length of the window `seven_day`. */
@@ -92,15 +94,16 @@ interface Announced { resetsAt: string; percentUsed: number; observedAt: string 
 /**
  * When a reading was taken, as far as it can be told. A provider that gives no time dates it at the latest at the time it
  * was taken, which can be hours early. A reading dated before the week it names could begin was taken once that week ran,
- * and before its Attempt or question ended. One dated in the first hour of that week counts from its date, but can be of
- * as late as `latest`: the announced reset moves, so the week may not have run yet at that date.
+ * and before its Attempt or question ended. One dated in the first minute of that week counts from its date, but can be
+ * of as late as `latest`: the announced reset moves by seconds, so the week may not have run yet at that date.
  */
 function takenAt({ observedAt, attempt }: Reading, reset: number, endOf: WeeksInput['endOf']): { taken: number; latest: number } {
   const dated = Date.parse(observedAt)
   const begins = reset - WEEK_MS
   const end = attempt === undefined ? dated + ASKING_MS : Date.parse(endOf(attempt) ?? '')
-  // The announced reset moves, so the week surely runs only this long after its beginning.
-  const running = begins + SAME_WEEK_MS
+  // The announced reset moves, so the week surely runs only this long after its beginning. Much less is allowed for a date
+  // that already fits the week: a reset that came early by more than that is still an early one.
+  const running = begins + (dated < begins ? SAME_WEEK_MS : MOVED_MS)
   const latest = Math.max(dated, Number.isNaN(end) ? running : Math.min(running, end))
   return { taken: dated >= begins ? dated : latest, latest }
 }
@@ -121,7 +124,7 @@ function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: An
     const week = weeks.at(-1)
     if (week && Math.abs(reset - Date.parse(week.last.resetsAt)) <= SAME_WEEK_MS) {
       // The use of a week only grows, so of two readings that count from the same time the more used is the later.
-      if (taken > week.taken || (taken === week.taken && last.percentUsed >= week.last.percentUsed)) Object.assign(week, { last, taken })
+      if (taken > week.taken || last.percentUsed >= week.last.percentUsed) Object.assign(week, { last, taken })
       named.push(reset)
       continue
     }

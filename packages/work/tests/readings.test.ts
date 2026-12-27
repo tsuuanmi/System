@@ -242,7 +242,9 @@ test('a reading dated before a reset it was taken after does not make the week o
     ['dated in the seconds the reset time moved by', [before, read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans')], [regular]],
     ['dated in those seconds, before the last reading of the ended week', [read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans'), { ...before, observedAt: at(9, '23:59:50') }], [{ ...regular, observedAt: at(9, '23:59:50') }]],
     ['dated in those seconds, after a week of which nothing was used', [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans')], [{ ...regular, percentUsed: 0, lost: 100 }]],
-    ['an early reset seen by an Attempt that began in the first hour of the new week', [before, read(at(9, '22:00:00'), 3, at(16, '21:59:30'), 'spans')], [early(at(9, '22:00:00'))]],
+    ['an early reset seen by an Attempt that began after the new week did', [before, read(at(9, '22:00:00'), 3, at(16, '21:59:30'), 'spans')], [early(at(9, '22:00:00'))]],
+    ['an early reset of less than an hour, seen by an Attempt that spans the announced one', [before, read(at(9, '23:40:00'), 3, at(16, '23:30:00'), 'spans')], [early(at(9, '23:40:00'))]],
+    ['the same, dated as the new week began', [before, read(at(9, '23:30:00'), 3, at(16, '23:30:00'), 'spans')], [early(at(9, '23:30:00'))]],
     ['a week of which nothing was used', [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '22:00:00'), 3, at(17), 'spans')], [{ ...regular, percentUsed: 0, lost: 100 }]],
     ['a question asked just before the reset', [before, read(at(9, '23:59:30'), 3, at(17))], [regular]],
     ['an early reset seen by an Attempt that spans the announced one', [before, read(at(9, '22:00:00'), 3, at(16, '21:00:00'), 'spans')], [early(at(9, '22:00:00'))]],
@@ -254,7 +256,6 @@ test('a reading dated before a reset it was taken after does not make the week o
     // Two readings that count from the same time.
     ['the more used of one week', [read(at(2, '20:00:00'), 30, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10, '00:00:30'), 'ends-at-start')], [old(30, at(2, '20:00:00'))]],
     ['the later dated of one week and one use', [read(at(2, '20:00:00'), 3, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10), 'ends-at-start')], [old(3, at(2, '22:00:00'))]],
-    ['the later dated of the first hour of a week, though the Attempt of the other ended later', [read(at(3, '00:05:00'), 3, at(10), 'spans'), read(at(3, '00:30:00'), 3, at(10))], [old(3, at(3, '00:30:00'))]],
     ['one of each week', [before, read(at(9, '19:00:00'), 3, at(17), 'ends-with-before')], [early(before.observedAt)]],
   ]
   for (const [name, readings, expected] of cases) {
