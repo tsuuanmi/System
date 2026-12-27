@@ -351,21 +351,8 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   assert.equal(attempts[1]!.startedFrom, attempts[0]!.change!.commit, 'the second goes on from the files of the first')
   assert.deepEqual(matching(pids), [], 'the lost Attempt was ended there')
 
-  // Only the Account of that machine has the tier. Without it the Account that waited longest is next.
-  const onlyThere = { tier: 'economy' } as const
-  const later = (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Be carried there.', adds), ...onlyThere })).work
-  const view = await finished(home, later)
-  assert.equal(view.status, 'succeeded', view.reason)
-  const [attempt] = view.steps[0]!.attempts
-  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: attempt!.log! })).text.split('\n')[0], '[this Attempt ran on the machine builder]')
-  assert.deepEqual([view.steps[0]!.attempts.length, view.check?.verdict, view.check?.subject, view.candidate!.parent], [1, 'pass', view.candidate!.commit, view.base!.commit], 'a later Work is carried there and passes its Check here')
-  assert.deepEqual([view.integration, branchOf(repo, later)], [{ state: 'done', branch: `system/${later}` }, view.candidate!.commit], 'and is integrated here')
-  const kept = join(there, '.system-workers')
-  assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [], 'nothing of an ended Attempt is left there or here')
-  const [stored] = readdirSync(join(kept, 'repositories'))
-  assert.equal(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)'), `refs/workers/${view.base!.commit}`)
-
-  const unwanted = await submit('No longer wanted.', onlyThere)
+  // The Account here worked last, so this begins there, and the other Account is free to take it over.
+  const unwanted = await submit('No longer wanted.')
   reach({ stop: 'down', status: 'down' })
   await call(socketPath(home), 'work.cancel', { work: unwanted })
   // The row gives an answer after 25 s without its machine.
@@ -379,9 +366,22 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   reach()
   const cancelled = await finished(home, unwanted)
   const [dropped, ...more] = cancelled.steps[0]!.attempts
-  assert.deepEqual([cancelled.status, dropped!.status, more.length], ['cancelled', 'cancelled', 0], 'once the machine answers')
+  assert.deepEqual([cancelled.status, dropped!.worker, dropped!.status, more.length], ['cancelled', 'claude-code/1', 'cancelled', 0], 'once the machine answers, and no other Account goes on')
   assert.equal(git(repo, 'show', `${dropped!.change?.commit}:half.txt`), 'interrupted edit', dropped!.reason)
   assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []], 'nothing of a cancelled Attempt is left')
+
+  // Only the Account of that machine has the tier. Without it the Account that waited longest is next.
+  const later = (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Be carried there.', adds), tier: 'economy' })).work
+  const view = await finished(home, later)
+  assert.equal(view.status, 'succeeded', view.reason)
+  const [attempt] = view.steps[0]!.attempts
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: attempt!.log! })).text.split('\n')[0], '[this Attempt ran on the machine builder]')
+  assert.deepEqual([view.steps[0]!.attempts.length, view.check?.verdict, view.check?.subject, view.candidate!.parent], [1, 'pass', view.candidate!.commit, view.base!.commit], 'a later Work is carried there and passes its Check here')
+  assert.deepEqual([view.integration, branchOf(repo, later)], [{ state: 'done', branch: `system/${later}` }, view.candidate!.commit], 'and is integrated here')
+  const kept = join(there, '.system-workers')
+  assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [], 'nothing of an ended Attempt is left there or here')
+  const [stored] = readdirSync(join(kept, 'repositories'))
+  assert.equal(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)'), `refs/workers/${view.base!.commit}`)
 
   // The Account that worked last is asked last, so the other one works before this. A runner that ended lets its Account rest.
   assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Work here.', adds) })).work)).steps[0]!.attempts[0]!.worker, 'claude-code/2')
@@ -660,7 +660,7 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
 })`
   const stuck = await serve(t, home, ['serve'], undefined, ['--import', `data:text/javascript,${encodeURIComponent(hangs)}`])
   stuck.kill('SIGTERM')
-  assert.equal(await Promise.race([exited(stuck), new Promise((done) => setTimeout(done, 120_000, 'the Host did not exit').unref())]), 1)
+  assert.equal(await Promise.race([exited(stuck), new Promise((done) => setTimeout(done, 120_000, 'the Host did not exit').unref())]), 1, 'a stop that cannot finish ends at its limit')
 
   const [hold, began] = [join(dir, 'hold'), join(dir, 'began')]
   checkWith(home, `if [ -e '${hold}' ]; then : > '${began}'; while [ -e '${hold}' ]; do sleep 0.1; done; fi; node --test`)
@@ -690,7 +690,7 @@ exec '${realGit}' "$@"
   first.kill('SIGTERM')
   process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
   const { work: late } = await answered
-  assert.equal(await exited(first), 0)
+  assert.equal(await exited(first), 0, 'a stop while a Work waits for git is in order')
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
   const next = await serve(t, home)
   for (const id of [work, late]) {
@@ -713,7 +713,7 @@ exec '${realGit}' "$@"
   await status
   assert.deepEqual(answers.map(answer => answer.id), [2], 'the caller waits')
   next.kill('SIGTERM')
-  assert.equal(await exited(next), 0)
+  assert.equal(await exited(next), 0, 'a waiting caller and a running Check do not hold the stop')
   await closed
   // The stop answers the waiting caller. One it does not answer holds the stop until its grace for requests in flight is over, and then its connection is closed.
   // That an answered one does not hold it either is proven where the grace is: packages/api/tests/api.test.ts.
@@ -1153,7 +1153,7 @@ ${claim}`)
   const stoppedFaults = await hanging('stopped-faults')
   const stopped = await hanging('stopped')
   second.kill('SIGTERM')
-  assert.equal(await exited(second), 0)
+  assert.equal(await exited(second), 0, 'the Host stops in order')
   await serve(t, home)
   const shown = await system(home, 'work', 'show', '--work', done.id)
   assert.equal(shown.status, 0, shown.stderr)
@@ -1224,10 +1224,10 @@ test('the Host publishes from Task and evidence once the Check passed, exposes C
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: instructions })
   await exited(child)
   assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
-  assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0)
+  assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0, 'the Host stopped before the opening')
   setGithub(home, s => { delete s.mode })
   const unpublished = [storedRecord(home, receipt.work), github(home)]
-  assert.equal((await host(home, 'check')).status, 0)
+  await bootsWithoutServing(home)
   assert.deepEqual([storedRecord(home, receipt.work), github(home)], unpublished, 'a boot that does not serve publishes nothing')
   // Change the Profile too: this Work must still use the destination pinned at admission.
   const profile = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
@@ -1240,7 +1240,7 @@ test('the Host publishes from Task and evidence once the Check passed, exposes C
   assert.equal(view.publication?.attempts[0]?.commit, view.candidate?.commit, 'the candidate is what was published')
   assert.deepEqual(view.publication?.destination, { remote: 'origin', base: 'dev' }, 'the destination pinned at admission')
   const state = github(home), pr = state.prs[0]
-  assert.equal(state.prs.length, 1)
+  assert.equal(state.prs.length, 1, 'one pull request')
   assert.deepEqual([pr.title, pr.isDraft, pr.baseRefName, pr.headRefName], [instructions.title, true, 'dev', `system/${view.id}`], 'the pull request')
   assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], view.candidate?.commit, 'the branch is at the candidate')
   assert.ok(state.calls[0].statuses.some(([id, status]: string[]) => id === view.id && status === 'running'), 'the Work goes on after its pull request')
@@ -1254,8 +1254,8 @@ test('the Host publishes from Task and evidence once the Check passed, exposes C
   const cli = await system(home, 'work', 'publish', '--work', view.id)
   assert.equal(cli.status, 0, cli.stderr)
   const client = await connect(t, home)
-  assert.equal((await client.call('work_publish', { work: view.id })).isError, undefined)
-  assert.equal(github(home).prs.length, 1)
+  assert.equal((await client.call('work_publish', { work: view.id })).isError, undefined, 'MCP publishes')
+  assert.equal(github(home).prs.length, 1, 'publishing again opens no second pull request')
 
   const branches = git(repo, 'branch', '--list')
   writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: view.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds.\n\nShort findings:\n- important: $CWD/sum.mjs:3: @someone See /home/someone/notes\nMerge evidence: important=1; tests-weakened=0; always-asked=none' })}` }))
@@ -1277,14 +1277,14 @@ test('the Host publishes from Task and evidence once the Check passed, exposes C
   assert.equal(existsSync(join(repo, 'discard.txt')), false, 'what the reader wrote is dropped')
 
   const repair = await call(socketPath(home), 'work.submit', { repository: repo, task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: view.id } })
-  assert.equal(repair.base?.commit, view.candidate!.commit)
+  assert.equal(repair.base?.commit, view.candidate!.commit, 'a repair starts at the head')
   const repaired = await publication(home, repair.work)
   assert.equal(repaired.status, 'succeeded', repaired.reason)
   assert.equal(repaired.publication?.attempts[0]?.outcome, 'found', 'a repair uses the existing pull request')
   assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], repaired.candidate?.commit, 'the branch is at the repair')
-  assert.equal(repaired.candidate?.parent, view.candidate!.commit)
-  assert.equal(github(home).prs.length, 1)
-  assert.equal(github(home).prs[0].comments.length, 1)
+  assert.equal(repaired.candidate?.parent, view.candidate!.commit, 'the repair is one commit on the head')
+  assert.equal(github(home).prs.length, 1, 'a repair opens no second pull request')
+  assert.equal(github(home).prs[0].comments.length, 1, 'the repair stands in the one comment')
   const comment: string = github(home).prs[0].comments[0].body
   assert.ok(comment.startsWith('System Host: the reviews and repairs of this pull request\n\n**Not reviewed:**') && comment.includes(`\n- Repair \`${repair.work}\`, head \`${repaired.candidate!.commit.slice(0, 12)}\`\n`), comment)
 })
@@ -2635,7 +2635,8 @@ test('a cancelled Work leaves no process of a CLI that ignores the first signal,
     return last
   }
   // Two callers wait five seconds apart, so the transition cannot meet both at the end of their twenty seconds.
-  const callers = [follow(), client.call('work_wait', { work: receipt.work, limit: 5 }).then(follow)]
+  const later = client.call('work_wait', { work: receipt.work, limit: 5 }).then(wait)
+  const callers = [follow(), later.then((first) => (first.answer.status === 'running' ? follow() : first))]
   const started = performance.now()
   const whole = client.call('work_wait', { work: receipt.work }).then((answer) => ({ answer, waited: performance.now() - started }))
 
@@ -2658,7 +2659,8 @@ test('a cancelled Work leaves no process of a CLI that ignores the first signal,
   const [attempt, ...more] = gone.steps[0]!.attempts
   assert.deepEqual([attempt!.status, more.length, gone.steps[1]!.attempts.length], ['cancelled', 0, 0], 'one cancelled Attempt and no Check')
   assert.equal(git(repo, 'show', `${attempt!.change!.commit}:half.txt`), 'interrupted edit', 'the changed files are kept')
-  assert.deepEqual([existsSync(cwd), git(repo, 'worktree', 'list').includes(cwd), branchOf(repo, work)], [false, false, ''], 'the worktree is gone and no branch is made')
+  const worktrees = git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ') && !line.includes(`/${receipt.work}.`))
+  assert.deepEqual([existsSync(cwd), worktrees, branchOf(repo, work)], [false, [`worktree ${repo}`], ''], 'no worktree but that of the running Work is left, and no branch is made')
 
   const refused = await system(home, 'work', 'cancel', '--work', work)
   assert.deepEqual([refused.status, refused.stderr], [1, `refused: Work ${work} has already ended: cancelled\n`], 'a second cancel is refused')
@@ -2677,7 +2679,7 @@ test('a cancelled Work leaves no process of a CLI that ignores the first signal,
   assert.equal(huge.status, 1, huge.stderr)
   assert.match(huge.stderr, bound)
   const hugeCall = await client.call('work_wait', { work: receipt.work, limit: 1e306 })
-  assert.equal(hugeCall.isError, true)
+  assert.equal(hugeCall.isError, true, 'MCP refuses the limit')
   assert.match(JSON.stringify(hugeCall), bound)
   const endless = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '1e400')
   assert.equal(endless.status, 2, endless.stderr)
@@ -2685,8 +2687,14 @@ test('a cancelled Work leaves no process of a CLI that ignores the first signal,
   const limited = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '0.1')
   assert.equal(limited.status, 5, limited.stderr)
   assert.deepEqual(JSON.parse(limited.stdout), { id: receipt.work, status: 'running' }, 'the limit of the command line')
-  // The command line has waited for more than one Host call by now.
-  assert.equal(child.exitCode, null)
+  const failed = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Fail sum.', subtracts) })
+  const failure = await system(home, 'work', 'wait', '--work', failed.work)
+  assert.equal(failure.status, 4, failure.stderr)
+  const view = await call(socketPath(home), 'work.show', { work: failed.work })
+  assert.deepEqual(JSON.parse(failure.stdout), { id: failed.work, status: 'failed', reason: view.reason }, 'a failed Work gives its reason')
+  // One Host call is over after twenty seconds. This one began five seconds after that of the command line, or more.
+  assert.deepEqual(await later, { answer: { id: receipt.work, status: 'running' }, whole: true }, 'a call that nothing wakes takes its twenty seconds')
+  assert.equal(child.exitCode, null, 'the command line calls again when a call is over')
   assert.equal(stdout, '', 'intermediate responses stay off stdout')
   writeFileSync(until, '')
   const woken = await Promise.all(callers)
@@ -2694,15 +2702,11 @@ test('a cancelled Work leaves no process of a CLI that ignores the first signal,
   assert.deepEqual(woken.map(({ answer }) => answer), [outcome, outcome], 'both callers get the outcome')
   assert.ok(woken.some(({ whole }) => !whole), 'the terminal transition wakes a waiting call')
   assert.equal(await exited(child), 0, stderr)
-  assert.deepEqual(JSON.parse(stdout), outcome)
+  assert.deepEqual(JSON.parse(stdout), outcome, 'the command line prints the outcome alone')
+  assert.deepEqual([matching(join(dir, 'attempts')), git(repo, 'worktree', 'list').split('\n').length], [[], 1], 'no process and no worktree of any of the Works is left')
   assert.deepEqual(await wait(), { answer: outcome, whole: false }, 'an ended Work answers at once')
-  const failed = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Fail sum.', subtracts) })
-  const failure = await system(home, 'work', 'wait', '--work', failed.work)
-  assert.equal(failure.status, 4, failure.stderr)
-  const view = await call(socketPath(home), 'work.show', { work: failed.work })
-  assert.deepEqual(JSON.parse(failure.stdout), { id: failed.work, status: 'failed', reason: view.reason }, 'a failed Work gives its reason')
-  assert.equal((await system(home, 'work', 'wait', '--work', 'unknown')).status, 1)
-  assert.equal((await system(join(dir, 'absent'), 'work', 'wait', '--work', receipt.work)).status, 3)
+  assert.equal((await system(home, 'work', 'wait', '--work', 'unknown')).status, 1, 'a Work this Host does not hold')
+  assert.equal((await system(join(dir, 'absent'), 'work', 'wait', '--work', receipt.work)).status, 3, 'no Host answers in that home')
 })
 
 })
