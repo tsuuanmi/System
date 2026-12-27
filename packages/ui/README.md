@@ -241,7 +241,7 @@ Without `schedules` the page reads no file, so a Schedule has neither cadence no
 last Work: "No project known" where that was not among those that [the read goes back to](#what-it-reads).
 
 **Answers**, newest first: 10, and a button for the rest of those read. Each has its title, its Project, how long ago it was
-asked, and a sign for "Failed" or "Found nothing". Those that still run are one line, which folds out.
+asked, and a sign for "Failed", "Cancelled" or "Found nothing". Those that still run are one line, which folds out.
 
 A press reads the whole text; until it is in, the conclusion of the list stands there. The text was written by a Worker and
 holds words of websites. So headings, lists, quotations, code and bold are drawn from their Markdown, HTML in it is letters,
