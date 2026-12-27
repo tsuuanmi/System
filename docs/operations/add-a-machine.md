@@ -9,9 +9,13 @@ related: [operations/setup, operations/recovery-and-releases]
 
 The result is an account `system` on the other machine, without administrator
 rights, that the Host's user enters over SSH with one key and a pinned host key.
-What the machine then does is a [separate step](#what-comes-next). The other
-direction, a session elsewhere that reads this Host, is
-[Read from another device](setup.md#read-from-another-device).
+What the machine then does is a [separate step](#what-comes-next).
+
+The account and its key are for the Host's machine: to install, update and recover what
+runs there and, as built today, to run Checks, Attempts and website turns there over SSH.
+A session on that machine that reads this Host or submits to it uses a
+[token at the MCP address](mcp-over-tailnet.md) and no SSH key; a machine that does only
+that needs nothing of this guide ([the two roles](other-devices.md#the-two-roles)).
 
 The operator runs what is marked **Operator**, at the other machine or in their own
 login there: it needs `sudo`. The Coordinator does the rest on the Host's machine, as
