@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -274,7 +274,9 @@ test('serve beside a running check ends with a status after which the unit start
 
 test('SIGHUP, as when its terminal is closed, stops a scratch Host and removes its home and its Attempts', { timeout: 300_000 }, async (t) => {
   const home = scratch(t)
-  const tmp = scratch(t)
+  // Six characters and no more: the scratch Host's socket is under it, and a Mac's temporary directory is already long.
+  const tmp = mkdtempSync(tmpdir() + sep)
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
   overrides(home, JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }]))
   const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
   const made = await trial.line() as { home: string; attempts: string }
