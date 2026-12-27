@@ -15,7 +15,7 @@ import { serve, socketPath } from '@system/api/socket'
 import type { Beside } from '@system/ui/beside'
 import { deviceOf } from '../src/http.ts'
 import { apply, rowConfig } from '../src/row.ts'
-import { connect } from './support/client.ts'
+import { connect, INITIALIZE, post } from './support/client.ts'
 
 const STAND_IN = join(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
 const sha = (token: string) => `sha256:${createHash('sha256').update(token).digest('hex')}`
@@ -76,19 +76,6 @@ async function site(t: TestContext, devices: object[]) {
   return { home, reached, target, said: () => said, stop: () => dispose() }
 }
 
-/** One message to the address, as a client of the 2025 handshake sends it, and the answer to it. */
-async function post(url: string, token: string | undefined, method: string, params?: unknown) {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-  })
-  const text = await response.text()
-  const line = text.split('\n').find((line) => line.startsWith('data: '))?.slice(6) ?? text
-  return { status: response.status, text, message: response.ok ? JSON.parse(line) as { result?: any; error?: any } : undefined }
-}
-const INITIALIZE = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } }
-
 test('a device with its token gets the tools, instructions and answers of its mode on stdio, and its Host is asked in the same way', { timeout: 300_000 }, async (t) => {
   const { home, reached, target, said } = await site(t, [device('phone', 'read-only'), device('laptop', 'submit')])
   const task = { title: 'A thing', goal: 'Do it', acceptance: [{ id: 'one', requirement: 'done' }] }
@@ -111,9 +98,9 @@ test('a device with its token gets the tools, instructions and answers of its mo
 })
 
 test('a request without a good token or outside the path is refused before its body is read, reaches the Host with nothing and learns no name', { timeout: 300_000 }, async (t) => {
-  // A zone whose day is not that of UTC now, so that a day taken in another zone than the Host's shows.
+  // A zone whose day is not that of UTC now, so that a day taken in another zone than the Host's shows. It does not end while the test runs.
   const zone = process.env.TZ
-  const TZ = new Date().getUTCHours() >= 12 ? 'Pacific/Kiritimati' : 'Etc/GMT+12'
+  const TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Etc/GMT+12'
   process.env.TZ = TZ
   t.after(() => void (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)))
   const { reached, target, said } = await site(t, [device('phone', 'read-only', day(TZ)), device('old', 'submit', day(TZ, -1))])

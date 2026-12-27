@@ -1938,6 +1938,8 @@ cat > .gitignore <<'EOF'
 /host.sock
 /state.sqlite*
 /schedules/
+/system-trial-*/
+/system-muse-*/
 __pycache__/
 EOF
 for f in .gitignore cordis.patch.yml reports.yml projects; do
@@ -1952,7 +1954,9 @@ git commit -m "Track Host settings and Project files"
 
 Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
 Project. When the dashboard keeps paused or deleted Schedules, stage `ui/schedules-aside.yml`
-too. The ignored top-level `schedules/` holds runtime state. A value from
+too. The ignored top-level `schedules/` holds runtime state. The ignored `system-trial-*/` (the boot trial of an
+update) and `system-muse-*/` (a turn of the Muse website) can hold a copy of a login: in a repository whose
+`.gitignore` lacks these two lines, add them. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.
 

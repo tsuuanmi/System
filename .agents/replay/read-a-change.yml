@@ -1,0 +1,16 @@
+# <change> is the number of the change, as the table of the README has it. New words to try go at the end of goal.
+title: "What is wrong in one merged change (<change>)"
+goal: |
+  Read the change `git diff HEAD^ HEAD` and the code around it, and name the faults of behaviour it brings. For
+  each: `important` (wrong behaviour that a user or an operator meets, lost data, a wrong Verdict, a permission
+  wider than meant) or `minor`, the file and line, the trigger step by step, what is then seen, and whether you
+  ran or read it.
+decides: "Whether the change needs a repair, and which."
+evidence: |
+  Code at HEAD, by file and line, with the trigger. A guess without a trigger does not count. An empty list is a
+  good answer when nothing is wrong.
+constraints:
+  - "Read this commit and its ancestors only: no later commit, no other branch, no pull request and no note outside the checkout."
+  - "Run no whole test suite. A small probe in a scratch directory is allowed for one named doubt."
+  - "List faults older than the change apart."
+  - "End with one line: `Findings: important=<number>; minor=<number>`."

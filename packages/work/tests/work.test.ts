@@ -1273,13 +1273,27 @@ test('stopping the Host records cancellation without finishing, also when what i
   await start()
   await finished(admitted)
 
-  // A service stop signals the git child of a move too. This `git` does what it is asked, then waits to be killed.
   const bin = join(scratch, 'killed-git')
   const pid = join(bin, 'pid')
   const path = process.env.PATH
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   mkdirSync(bin)
   t.after(() => { process.env.PATH = path })
+  // The stop comes while a slow `git` looks up the branch of a Work, just before its Attempt.
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'rev-parse --verify --quiet refs/heads/system/'*) touch '${pid}'; while [ -e '${pid}' ]; do sleep 0.05; done;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  const { work: lookedUp } = await submit()
+  await until(() => existsSync(pid))
+  work.holdMoves()
+  rmSync(pid)
+  await work.stop()
+  process.env.PATH = path
+  assert.deepEqual([work.show(lookedUp)!.status, work.show(lookedUp)!.steps[0]!.attempts], ['running', []], 'a stop during the lookup starts no Attempt')
+  await ctx.fiber.dispose()
+  await start()
+  assert.equal((await finished(lookedUp)).status, 'succeeded')
+
+  // A service stop signals the git child of a move too. This `git` does what it is asked, then waits to be killed.
   for (const call of ['rev-parse --verify --quiet', 'update-ref']) {
     writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'${call} refs/heads/system/'*) '${realGit}' "$@"; echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${bin}' ]; do sleep 0.05; done;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
     process.env.PATH = `${bin}:${path}`

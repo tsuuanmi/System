@@ -19,16 +19,22 @@ const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => 
 const sent = (value: unknown) => JSON.parse(JSON.stringify(value))
 const made = (change?: Partial<Answers>, statusChange?: (answer: any) => void) => sent(view(answers(change, statusChange)))
 
-test('a task stands in the column of its state, and one in progress that has nothing further linked is stalled', () => {
-  const rows = [['waiting', 'one more month?'], ['to do', 'nothing is linked'], ['done', '#12 is merged'], ['unknown', 'the pull requests were not read'], ['in progress', `${RUNNING} runs`], ['in progress', `${FAILED} succeeded without a pull request; nothing further is linked`], ['to do', 'nothing further is linked']]
+test('a task stands in the column of its state, one in progress that has nothing further linked is stalled, and one that waits or is to do is put off by a when that begins with after-', () => {
+  const rows = [['waiting', 'one more month?'], ['to do', 'nothing is linked'], ['done', '#12 is merged'], ['unknown', 'the pull requests were not read'], ['in progress', `${RUNNING} runs`], ['in progress', `${FAILED} succeeded without a pull request; nothing further is linked`], ['to do', 'nothing further is linked'],
+    ['waiting', 'one more month?', 'after-stable'], ['to do', 'nothing is linked', 'after-stable'], ['done', '#12 is merged', 'after-stable'], ['unknown', 'the pull requests were not read', 'after-stable'], ['in progress', `${RUNNING} runs`, 'after-stable'], ['in progress', `${FAILED} succeeded without a pull request; nothing further is linked`, 'after-stable'],
+    ['waiting', 'one more month?', 'before-01-01'], ['to do', 'nothing is linked', 'the-day-after-stable'], ['to do', 'nothing is linked', 'afterwards']]
   const { tasks, tasksLeft, tasksUnknown, projects } = made({}, (answer) => {
     answer.todo.items = [
-      { project: 'shop', list: { items: rows.map(([state, because], n) => ({ id: `t${n}`, title: `Task ${n}`, when: 'now', state, because })), omitted: 4, omittedNotDone: 4, doneEarlier: 0 } },
+      { project: 'shop', list: { items: rows.map(([state, because, when = 'now'], n) => ({ id: `t${n}`, title: `Task ${n}`, when, state, because })), omitted: 4, omittedNotDone: 4, doneEarlier: 0 } },
       { project: 'garden', unknown: 'TODO.yml is not YAML' },
       { project: 'kitchen', none: true },
     ]
   })
-  assert.deepEqual(tasks.map((task: any) => task.column), ['waiting', 'todo', 'done', 'unknown', 'progress', 'stalled', 'todo'])
+  assert.deepEqual(tasks.map((task: any) => task.column), [
+    'waiting', 'todo', 'done', 'unknown', 'progress', 'stalled', 'todo',
+    'later', 'later', 'done', 'unknown', 'progress', 'stalled',
+    'waiting', 'todo', 'todo',
+  ])
   assert.deepEqual(tasksLeft, { shop: 4 })
   assert.deepEqual(tasksUnknown, { garden: 'TODO.yml is not YAML' })
   assert.deepEqual(projects, ['shop', 'garden', 'kitchen', 'library'])

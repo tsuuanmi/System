@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
 import { addWorktree, inTurn } from '@system/git'
 import type { Worker } from '@system/work'
-import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
+import { prompt, removeDirectory, runAttempt, settleIn, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { saysBlocked, vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
@@ -1509,7 +1509,7 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   left()
 })
 
-test('the files of an Attempt whose change cannot be captured stay where its reason says, and the next Attempt of the step works beside them', BOUND, async (t) => {
+test('the files of an Attempt whose change cannot be captured stay where its reason says, also after a cancel meanwhile, and the next Attempt of the step works beside them', BOUND, async (t) => {
   const repo = makeRepo(t)
   const root = scratch(t)
   const attempt = async (number: number, act: (at: { dir: string; worktree: string }) => void) => {
@@ -1539,8 +1539,43 @@ test('the files of an Attempt whose change cannot be captured stay where its rea
   assert.ok(existsSync(join(outside, 'work.txt')))
   assert.deepEqual([readdirSync(root).sort(), worktrees(repo)], [[place(1), place(2)].map((path) => basename(path)), 3], 'only the files that were not captured are left')
 
+  // A cancel that comes while the filter of the capture runs: the Host then asks `settle`, which tries the capture again.
+  const filtering = join(scratch(t), 'filtering')
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'work.txt filter=held\n')
+  git(repo, 'config', 'filter.held.required', 'true')
+  const cancelled = async (number: number) => {
+    rmSync(filtering, { force: true })
+    git(repo, 'config', 'filter.held.clean', `touch '${filtering}'; until test -e '${filtering}.go'; do sleep 0.05; done; exit 1`)
+    const controller = new AbortController()
+    const request = await makeRequest(repo, { attempt: `${WORK}.implement.${number}`, signal: controller.signal })
+    const running = runAttempt({ root, request, turn: async ({ worktree }) => (writeFileSync(join(worktree, 'work.txt'), `work of ${number}\n`), { completed: true }) })
+    while (!existsSync(filtering)) await delay(20, undefined, { signal: t.signal })
+    controller.abort()
+    writeFileSync(`${filtering}.go`, '')
+    const { reason } = await running
+    rmSync(`${filtering}.go`)
+    assert.ok(reason!.startsWith(`could not capture the change, its files stay in ${join(place(number), 'work')}: `), reason)
+    return { ...request, answered: true as const }
+  }
+  const staying = await cancelled(6)
+  git(repo, 'config', 'filter.held.clean', 'exit 1')
+  assert.deepEqual(await settleIn(root, staying.attempt, staying), {}, 'its answer said where the files are')
+  assert.ok(existsSync(join(place(6), 'work', 'work.txt')), 'the files stay when the second capture fails too')
+  assert.equal(readFileSync(join(place(6), 'work', 'work.txt'), 'utf8'), 'work of 6\n')
+  assert.equal(worktrees(repo), 4, 'and the registration of their worktree')
+  const saved = await cancelled(7)
+  git(repo, 'config', 'filter.held.clean', 'cat')
+  const second = await settleIn(root, saved.attempt, saved)
+  assert.equal(git(repo, 'show', `${second && second.change!.commit}:work.txt`), 'work of 7\n')
+  assert.deepEqual([existsSync(place(7)), worktrees(repo)], [false, 4], 'a second capture that succeeds leaves nothing')
+  // One whose removal had begun, as after a cancel before the end of its turn, is no longer whole.
+  const removing = await cancelled(8)
+  rmSync(join(place(8), 'turn'))
+  assert.deepEqual(await settleIn(root, removing.attempt, removing), {})
+  assert.deepEqual([existsSync(place(8)), worktrees(repo)], [false, 4], 'a removal that had begun is finished')
+
   // What the README gives a person who has taken the files out.
-  for (const number of [1, 2]) {
+  for (const number of [1, 2, 6]) {
     rmSync(place(number), { recursive: true })
     git(repo, 'worktree', 'remove', '--force', '--force', join(place(number), 'work'))
   }
@@ -1572,7 +1607,8 @@ test('what a git filter left in the background is ended before `run` or `settle`
   /** One turn, which ends as `outcome` says, or is cancelled. */
   const turn = (stuck: boolean, outcome: 'cancel' | Awaited<ReturnType<Parameters<typeof runAttempt>[0]['turn']>>, { timeoutMs, ...over }: { produces?: 'text'; timeoutMs?: number } = {}) => left(stuck, async (attempt) => {
     const controller = new AbortController()
-    return runAttempt({ root, request: await makeRequest(repo, { attempt, signal: controller.signal, ...over }), ...(timeoutMs === undefined ? {} : { timeoutMs }), turn: async ({ worktree, signal }) => {
+    // The filter first starts Node, which can take a loaded machine longer than the 3 seconds of a cancelled Attempt.
+    return runAttempt({ root, stoppedLimitMs: 120_000, request: await makeRequest(repo, { attempt, signal: controller.signal, ...over }), ...(timeoutMs === undefined ? {} : { timeoutMs }), turn: async ({ worktree, signal }) => {
       writeFileSync(join(worktree, 'half.txt'), 'an edit\n')
       if (timeoutMs !== undefined && !signal.aborted) await once(signal, 'abort')
       if (outcome !== 'cancel') return outcome
