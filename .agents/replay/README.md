@@ -1,12 +1,13 @@
 # The replay set
 
-Recorded Tasks, each with the commit it started from, that a Coordinator runs again as a [Replay](../../GLOSSARY.md): a Work that is never published and is counted apart, by label, in `system work report`. A replay serves three uses:
+Recorded Tasks, each with the commit it started from, that a Coordinator runs again as a [Replay](../../GLOSSARY.md): a Work that is never published and is counted apart, by label, in `system work report`. A replay serves four uses:
 
 - **Rehearse a release**: a Host booted from the commit to release, on a home of its own, carries an entry. Its settings must approve a checkout of this repository: the `host scratch` of [the rehearsal](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine) approves only the repository it made and refuses an entry.
 - **Compare** when a Worker's instructions or model change: the same entries under two labels, side by side in `replays`.
 - **[Matched tasks](#measure-the-benefit)** for checkpoint 3 of the Plan.
+- **[Try a review question](#try-a-review-question)** before the words given to a reviewer change.
 
-Each file is one Task, as it was submitted. A replay starts from the base commit in the table, not from `HEAD`.
+Each file but [`read-a-change`](read-a-change.yml) is one Task, as it was submitted. A replay starts from the base commit in the table, not from `HEAD`.
 
 Difficulty is easy, middling or hard, as the Coordinator who adds the entry judges it. The next column says whether the first Work needed a repair: yes, no or not known.
 
@@ -44,6 +45,33 @@ The same entry with the same label is the same Work; a new label runs it again. 
 ## Add an entry
 
 Any recorded `development` Task whose base is a commit of `dev` can join the set, by a pull request: the Task file as it was submitted, and a row of the table. A defect that escaped its review is one reason to add it. A Task that started from the branch of a pull request cannot be replayed once that branch is squashed.
+
+## Try a review question
+
+[`read-a-change`](read-a-change.yml) has a Worker look for faults in one old change, at the commit that merged it. Each fault below was missed by the reviews of its change and is repaired in `dev`; of a control no fault is known.
+
+| Change | Commit | The missed fault | Repaired by |
+| --- | --- | --- | --- |
+| #420 | `9a3fda7bf87f7cae19abd263eb55cc43f147e2fc` | An approval marks a draft ready and its merge then fails: the pull request stays ready, so the merge program can merge a later head that nobody approved. | #597 `d6fe084a264d860929055dfa770cec10671006bb` |
+| #464 | `185f5e1645644a651247e089c353506e2eced18d` | An Attempt on another machine changes a file that Git LFS keeps: only the pointer comes back to the Host, the content stays on that machine, and the Attempt still succeeds. | #524 `91728f1180f231b1a8f6bece13c1a62b9ca12d69` |
+| #566 | `f4131e8984cdf591ea6cc694b4c540de60692c30` | Two dashboard pages run on one Host home: an approval taken back on the first is still held by the second, which can carry out the merge. | #575 `6e2de9787f91695f41507ef5723d2416d0885cdd` |
+| #577 | `5c2829b34bc27660f5992f98587ca40ad0b85ec9` | A quoted code block with an empty line in it passes the citation check as two passages: one of them cited alone is written with a single fence line, and the next check does not find it. | #589 `de4ff9b6b074e118e45180a1792dfedd450b991a` |
+| #581 | `184c8f0bcfc5605629db8e21aad239c31d03474e` | Control | |
+| #582 | `2cc470758e98e936501537557bfee0af203f59ce` | Control | |
+
+Submit one change, here #566, from a checkout that has the file:
+
+```sh
+sed 's/<change>/566/' .agents/replay/read-a-change.yml | system work submit --workflow investigate --repository <repository> --ref f4131e8984cdf591ea6cc694b4c540de60692c30 --replay <label> --task -
+```
+
+1. **Two arms.** Submit every change twice, each arm under its own label: the Task as it is, and a copy of the file with the new words at the end of `goal`. Nothing else differs, the model of the Worker included.
+2. **The bar first.** Before any result is read, write down how many of the missed faults the new words must find, how many more than the Task without them, and how many false findings they may bring.
+3. **Found** is a missed fault when a finding, `important` or `minor`, names the wrong behaviour of the table with a trigger that leads to it. Another fault in the same lines is not it.
+4. **A false finding** is one that a report on a control calls `important` and whose trigger, followed in the code of that commit, does not lead to what it says. One that proves true is no false finding, and the change is a control no longer.
+5. **One run of each arm is a hint**, since the same Task can find a fault once and miss it the next time. Take new words only when they reach the bar again in a second round, under new labels.
+
+A change joins the table once its missed fault is repaired in `dev`.
 
 ## Measure the benefit
 
