@@ -33,7 +33,7 @@ async function setup(t: TestContext, config: CodexConfig = {}) {
   t.after(() => void (process.env.HOME = HOME))
   process.env.HOME = scratch(t)
   const { subprocess: real } = await bootTree(t, 'subprocess.yml')
-  const subprocess = inTest(real)
+  const subprocess = inTest(t, real)
   const accounts = [{ ref: 'codex/1', home, models: { economy: 'small', standard: 'mid' } }]
   const out = join(scratch(t), 'seen.json')
   const runOn = (service: typeof real) => {
@@ -412,7 +412,7 @@ test('a repair goes on in a fork of the session of the earlier Attempt, also aft
   assert.deepEqual([two.forked, two.used], [['fork', session(one.result.log!), '-'], alone], 'a second repair goes on from the session of the first')
   assert.equal(readFileSync(file!, 'utf8'), bytes, 'the earlier session is as it was')
   // A repair inside its Work goes the same way: the session has the Task, so it is told one line and the reviews.
-  const say = `Close the findings.\nFAKE ${JSON.stringify({ out })}`
+  const say = `Close the findings.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}`
   await go(subprocess, { attempt: `${WORK}/a-11`, continues: { attempt: first, commit: 'c0ffee', say }, instructions: 'The whole Task.' })
   const told = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[]; prompt: string }
   assert.deepEqual(told.argv.slice(told.argv.indexOf('fork')), ['fork', written, '-'])
@@ -604,7 +604,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
 test('the permission profile names a denied path inside another only where a writable path between them opens it again, and a denyRead it cannot hide fails the Attempt before the CLI starts', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
   const hostHome = scratch(t, undefined, '/var/tmp')
-  const subprocess = inTest((await bootTree(t, 'subprocess.yml', hostHome)).subprocess)
+  const subprocess = inTest(t, (await bootTree(t, 'subprocess.yml', hostHome)).subprocess)
   quietHostHomes(t)
   // The same home by another name: the CLI cannot start a command with a denied symlink.
   const alias = (process.env.SYSTEM_HOME = join(scratch(t, undefined, '/var/tmp'), 'alias'))
@@ -735,7 +735,7 @@ test('a program that lies in a path the sandbox hides is refused when the row st
 
 test('a refused config of either row makes no directory and hides nothing more, and the one accepted before is accepted again; a login of the claude-code row is refused where it would hide the program of a codex row that serves', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
-  const subprocess = inTest((await bootTree(t, 'subprocess.yml')).subprocess)
+  const subprocess = inTest(t, (await bootTree(t, 'subprocess.yml')).subprocess)
   quietHostHomes(t)
   const own = scratch(t, undefined, '/var/tmp')
   const at = (name: string) => join(own, name)
@@ -813,16 +813,16 @@ test('quota reads the two windows of the Account, named by their length, and its
   assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
   assert.equal(alive(seen.pid), false, 'the process is gone')
 
-  const ask = () => told.quota!(new AbortController().signal)
+  const ask = (from = told) => from.quota!(new AbortController().signal)
   plan(home, { result: { rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } } })
   assert.deepEqual((await ask()).quota!.windows, { '60_minutes': { percentUsed: 40 } })
   plan(home, { result: { rateLimits: {}, rateLimitResetCredits: { availableCount: 1, credits: null } } })
   assert.deepEqual(await ask(), {}, 'resets without a window')
 
   const now = Math.floor(Date.now() / 1000)
-  const read = async (rateLimitResetCredits?: unknown) => {
+  const read = async (rateLimitResetCredits?: unknown, from = told) => {
     plan(home, { result: { rateLimits: limits, rateLimitResetCredits } })
-    const { quota } = await ask()
+    const { quota } = await ask(from)
     assert.deepEqual(quota!.windows, reading.quota!.windows, 'no answer about the resets costs the two windows')
     return quota!.resets
   }
@@ -850,8 +850,8 @@ test('quota reads the two windows of the Account, named by their length, and its
   for (const credits of ['nonsense', {}, 7]) assert.deepEqual(await read({ availableCount: 1, credits }), { available: 1, known: [] })
   // A credit whose end cannot be read is not named, and the count does not lose it as an expired one.
   assert.deepEqual(await read({ availableCount: 3, credits: [null, 7, {}, credit({ expiresAt: 'soon' }), credit({ expiresAt: 1e300 }), credit({ title: 5, resetType: '  ', expiresAt: undefined })] }), { available: 3, known: [{ name: 'reset' }] })
-  // A long title is cut to one short line, between characters; of very many credits the 20 that expire first are named.
-  const long = await read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] })
+  // A long title, which the pipe of the real process gives in pieces, is cut to one short line, between characters; of very many credits the 20 that expire first are named.
+  const long = await read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] }, worker)
   assert.equal(long!.known[0]!.name, `${'🎁'.repeat(79)}…`)
   const many = await read({ availableCount: 30, credits: Array.from({ length: 30 }, (_, at) => credit({ expiresAt: now + 3600 * (30 - at) })) })
   assert.deepEqual([many!.available, many!.known.length, many!.known[0]!.until, many!.known[19]!.until], [30, 20, iso(now + 3600), iso(now + 20 * 3600)])

@@ -223,10 +223,13 @@ const { appServerAnswers, exec } = await import(fakeCodex) as { appServerAnswers
 /**
  * `real` for each command but those of `codex`, which the stand-in answers in the test's own process, without the namespace: with
  * the arguments, the environment and the directory that its process would have. For a test of what the Worker asks and makes of the
- * answer; the end of a process, its signals and its limits need the real one.
+ * answer; the end of a process, its signals, its limits and an answer that its pipe gives in pieces need the real one. What is refused
+ * here fails the test, also where the Worker makes a result of the error.
  */
-export const inTest = (real: SubprocessRuntime) => ({
-  spawn(spec: Parameters<SubprocessRuntime['spawn']>[0]) {
+export function inTest(t: TestContext, real: SubprocessRuntime): SubprocessRuntime {
+  const refused: unknown[] = []
+  t.after(() => assert.deepEqual(refused, [], 'the stand-in refused a call'))
+  const answer = (spec: Parameters<SubprocessRuntime['spawn']>[0]) => {
     const at = spec.argv.findIndex((arg, index) => arg === 'exec' && spec.argv[index + 1] === '--json')
     if (at === -1 && spec.argv.at(-1) !== 'app-server') return real.spawn(spec)
     assert.equal(spec.signal?.aborted, false, 'a stopped Attempt starts no CLI')
@@ -240,12 +243,23 @@ export const inTest = (real: SubprocessRuntime) => ({
       const write = (line: string) => answers(JSON.parse(line)).forEach((message) => stdout.write(`${JSON.stringify(message)}\n`))
       return { done, stdin: { on() {}, write }, stdout, terminate: () => (stdout.end(), end({ exitCode: 0, signal: null })) }
     }
+    const prompt = (spec.stdio!.stdin as { data: string }).data
+    assert.doesNotMatch(prompt, /^FAKE .*"(?:stays"|flood":[1-9])/m, 'a CLI that stays or fills its pipe needs the real process')
     const said = { stdout: '', stderr: '' }
-    const exitCode = exec({ argv: spec.argv.slice(at), env, cwd: spec.cwd!, prompt: (spec.stdio!.stdin as { data: string }).data, stdout: (text) => void (said.stdout += text), stderr: (text) => void (said.stderr += text) })
+    const exitCode = exec({ argv: spec.argv.slice(at), env, cwd: spec.cwd!, prompt, stdout: (text) => void (said.stdout += text), stderr: (text) => void (said.stderr += text) })
     const collected = (text: string) => ({ readFrom: () => ({ text, lossy: false }) })
     return { done: Promise.resolve({ exitCode, signal: null }), waitForExit: async () => true, terminate() {}, collected: { stdout: collected(said.stdout), stderr: collected(said.stderr) } }
-  },
-}) as unknown as SubprocessRuntime
+  }
+  const spawn: typeof answer = (spec) => {
+    try {
+      return answer(spec)
+    } catch (error) {
+      refused.push(error)
+      throw error
+    }
+  }
+  return { spawn } as unknown as SubprocessRuntime
+}
 
 /** Instructions that make the stand-in do `plan`. */
 export const told = (plan: object) => ({ instructions: `Change the README.\nFAKE ${JSON.stringify(plan)}` })
