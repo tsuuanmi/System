@@ -27,5 +27,4 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      # Every test file but that of install.sh, which refuses macOS.
-      - run: node --test $(git ls-files 'packages/*/tests/*.test.ts' ':!packages/host/tests/install.test.ts')
+      - run: node --test $(git ls-files 'packages/*/tests/*.test.ts')

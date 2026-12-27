@@ -168,6 +168,15 @@ test('research.show gives each field of a result, and each passage with its sour
   const section = (text: string) => readResult(`Yes.\n\n## Findings\n\n${text}`, false).findings
   assert.deepEqual(section('Do A, as the page says:\n\n> Words.\n\nSource: https://example.org/\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).\n\nDo B.'), ['Do A, as the page says:', 'Do B.'], 'a claim that leads into its quotation is no introduction')
   assert.deepEqual(section('- Do A.\n\nLeft out: a quotation no citation check found.\n\n- Do B.'), ['Do A.', 'Do B.'])
+  for (const [text, findings, why] of [
+    ['1. Do A.\n2. Do B.\n\nAlso remove C.', ['Do A.', 'Do B.', 'Also remove C.'], 'a paragraph below a list is one of its own'],
+    ['- Do A.\n\nDo B.\n\nDo C.', ['Do A.', 'Do B.', 'Do C.'], 'and so is each one after it'],
+    ['1. Do A.\n\n> Words.\n>\n> More words.\n\nSource: https://example.org/\n\n2. Do B.\n> Words.\nSource: https://example.org/', ['Do A.', 'Do B.'], 'a quotation and its source below an item are none'],
+    ['- Do A.\n\n> Words.\n\nSource: https://example.org/\n \t\nDo B.\n\n- Do C.', ['Do A.', 'Do B.', 'Do C.'], 'below them, below a line of spaces and between two lists too'],
+    ['- Do A,\nand do it now.\n\n  It is cheap.\n\n\tIt is safe.\n\nDo B.\n\n  It is short.', ['Do A, and do it now. It is cheap. It is safe.', 'Do B.', 'It is short.'], 'what is indented under an item stays with it'],
+    ['### Do A\n\nIt is cheap.\n\n- Do B.\n\nDo C.', ['Do A It is cheap.', 'Do B.', 'Do C.'], 'also below a heading'],
+    ['- Do A:\n\n~~~\na\n\nb\n~~~\n\nDo B.\n\n- Do C.\n\n```a``` is a word.', ['Do A: ~~~ a b ~~~', 'Do B.', 'Do C.', '```a``` is a word.'], 'a code fence below an item stays with it'],
+  ] as const) assert.deepEqual(section(text), findings, why)
   assert.deepEqual(section('Do A.\n\nDo B.\n\n### Large\n\n1. Do C.\n2. Do D.\n\n### Do E\n\nIt is cheap.'), ['Do A.', 'Do B.', 'Do C.', 'Do D.', 'Do E It is cheap.'], 'a heading over a list is no finding')
   assert.deepEqual(section('Do A.\n\nRaise it, as the page\nsays:\n\n> Words.\n\nTwo smaller\nones:\n- Do B:\n  now.\n- Do C.'), ['Do A.', 'Raise it, as the page says:', 'Do B: now.', 'Do C.'], 'only what leads into the list goes')
   assert.deepEqual(section('It suggests:\n\nDo A.\n\nSay it, as the page has it:\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).'), ['It suggests:', 'Do A.', 'Say it, as the page has it:'], 'a colon before a paragraph introduces nothing that is listed')
@@ -313,6 +322,16 @@ test('research.list gives the research Works alone, newest first, by every filte
   assert.deepEqual(await ids({ since: '2026-12-01T10:02:00Z', until: '2026-12-01T10:05:00Z' }), [['w-4', 'w-2'], undefined])
   assert.deepEqual(await ids({ text: 'WORDS nobody' }), [['w-5', 'w-2'], undefined], 'the final text is searched')
   assert.deepEqual(await ids({ text: 'title of w-4' }), [['w-4'], undefined], 'and the title')
+  texts.set('forms', `Tiếng Việt ${'한글'.normalize('NFD')}, ${'Đất'.normalize('NFD')}.`)
+  const forms = work('w-7', 7, { result: 'forms' })
+  const holds = async (text: string) => (await listResearch([forms], artifacts, keeping(), operations['research.list'].params.parse({ text }))).results.length
+  for (const form of ['NFC', 'NFD']) for (const word of ['tiếng việt', '한글', 'ĐẤT']) assert.equal(await holds(word.normalize(form)), 1, `${word} in the form ${form}, whatever the form of the text`)
+  assert.equal(await holds('tieng viet'), 0, 'a letter without its marks is another')
+  texts.set('forms', `${'\u0301\u0323'.repeat(60_000)} ${'Đất'.normalize('NFD')}`)
+  const before = process.cpuUsage()
+  assert.equal(await holds('đất'), 1)
+  const { user, system } = process.cpuUsage(before)
+  assert.ok(user + system < 1_000_000, `a text of many marks in a row took ${user + system} microseconds`)
   assert.deepEqual(await ids({ status: 'succeeded', limit: 2 }), [['w-5', 'w-2'], 'w-2'])
   assert.deepEqual(await ids({ status: 'succeeded', limit: 2, after: 'w-2' }), [['w-1'], undefined])
   assert.deepEqual(await ids({ status: 'succeeded', after: 'w-4' }), [['w-2', 'w-1'], undefined], 'the pages go on after a result that no longer fits')

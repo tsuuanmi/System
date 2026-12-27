@@ -78,14 +78,14 @@ if (edited) {
 }
 if (!['test/project', ...(state.repositories ?? [])].includes(repository)) fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
-const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
+const select = value => Object.fromEntries(flag('--json').split(',').filter(key => key !== state.withheld).map(key => [key, value[key]]))
 // What `view` and `list` give of a pull request.
 const shown = pr => {
   // Asked of git only when wanted: a list can hold many.
-  const current = flag('--json').includes('headRefOid') ? head(pr.headRefName) : undefined
+  const current = flag('--json').includes('headRefOid') && !pr.isCrossRepository ? head(pr.headRefName) : undefined
   const changed = flag('--json').includes('files') && pr.files === undefined ? spawnSync('git', ['--git-dir', state.remote, 'diff', '--name-only', `${pr.baseRefName}...${pr.headRefName}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(path => ({ path })) : pr.files
   // As the real one: at most 100 files of each, and how many there are.
-  return select({ statusCheckRollup: [], ...pr, ...(pr.comments ? { comments: pr.comments.map(comment => ({ viewerDidAuthor: true, ...comment })) } : {}), files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: state.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid), closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
+  return select({ statusCheckRollup: [], isCrossRepository: false, ...pr, ...(pr.comments ? { comments: pr.comments.map(comment => ({ viewerDidAuthor: true, ...comment })) } : {}), files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: state.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid), closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
 }
 const command = args[1]
 // The git host takes a body of at most 65536 characters.
@@ -117,7 +117,7 @@ if (graphql) {
   if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }
   if (state.mode === 'fail-create') fail('opening failed')
   const branch = flag('--head'), base = flag('--base')
-  const existing = state.prs.find(pr => pr.headRefName === branch && pr.baseRefName === base && pr.state === 'OPEN')
+  const existing = state.prs.find(pr => !pr.isCrossRepository && pr.headRefName === branch && pr.baseRefName === base && pr.state === 'OPEN')
   if (existing) fail(`a pull request for branch "${branch}" into branch "${base}" already exists:\n${existing.url}`)
   const commit = head(branch)
   if (commit.status !== 0 || head(base).status !== 0 || commit.stdout === head(base).stdout) fail(`pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between ${base} and ${branch}, Head ref must be a branch (createPullRequest)`)

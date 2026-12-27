@@ -194,7 +194,7 @@ Each call asks the websites afresh, without a turn, and stores nothing:
 | Row | Where the email comes from |
 | --- | --- |
 | Gemini | The signed-in page. A page that names no email is a signed-out one. |
-| ChatGPT | The session call every turn starts with. |
+| ChatGPT | The session call every turn starts with. An access token that is a JWT past its `exp` is a signed-out one. |
 | DeepSeek | `GET /api/v0/users/current`. The website masks it (`ab****yz@example.org`); a masked email matches every whole one it fits, so a warning on it is a likely duplicate, not a certain one. |
 | Kimi, Muse | Not asked: the state is `unknown`, and only a declared `email` is compared. |
 
@@ -435,7 +435,8 @@ The answer is the last assistant message with a text that is not empty. The turn
 message and every assistant message after it are finished, whether the stream says so in the
 message or by a later patch. When the stream ends with `[DONE]`, only the answer counts: a message without
 text after it costs nothing, whatever its status, and an answer that names no
-status is finished too; one whose status is another than `finished_successfully` is not. A
+status is finished too. A message whose status is another than `finished_successfully` is
+not finished, also when its metadata says `is_complete`. A
 stream that ends otherwise fails, even with partial text. In a step that
 [asks for a report](#when-an-answer-is-no-answer), the answer is the last message with a quotation line, else the
 last that has not the form of no report, with its citation markers written as addresses; one that named a status

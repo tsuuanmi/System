@@ -504,8 +504,10 @@ export async function destinationRepository(repository: string, destination: { r
   return `${match[1]}/${match[2]!.replace(/\.git$/, '')}`
 }
 
+/** `gh` lists by the name of the branch alone, the newest 30 unless told: pull requests from other repositories are listed too, and do not count. */
 export async function findPullRequest(repository: string, branch: string, base: string): Promise<PullRequest | undefined> {
-  const prs = z.array(prSchema).parse(JSON.parse(await gh(['list', '--repo', repository, '--head', branch, '--state', 'all', '--json', fields])))
+  const listed = z.array(prSchema.extend({ isCrossRepository: z.boolean() })).parse(JSON.parse(await gh(['list', '--repo', repository, '--head', branch, '--state', 'all', '--limit', '1000', '--json', `${fields},isCrossRepository`])))
+  const prs = listed.filter(pr => !pr.isCrossRepository)
   if (prs.length > 1) throw new Error(`more than one pull request has head ${branch}; publishing stopped`)
   const pr = prs[0]
   if (pr && pr.headRefName !== branch) throw new Error(`the git host returned another head for ${branch}`)

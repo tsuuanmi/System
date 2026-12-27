@@ -87,6 +87,10 @@ export function partOf(question: string, work: string, title: string, day: strin
   return { work, text: `<!-- system:result ${question} ${work} -->\n${body}${close === undefined ? '' : `${close}\n`}<!-- /system:result ${work} -->` }
 }
 
+/** The day that one Question's part gives, or nothing where a person took the line away. */
+export const dayIn = ({ work, text }: { work: string; text: string }): string | undefined =>
+  new RegExp(`^(\\d{4}-\\d{2}-\\d{2}), Work \`${work}\`$`, 'm').exec(text)?.[1]
+
 /** The file with the command's part replaced, or added at the end where it has none. Every other character stays. */
 export function place(file: string | undefined, heading: string, parts: Held['parts'], works?: Set<string>): string {
   const own = [

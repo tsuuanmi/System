@@ -6,9 +6,11 @@
 // While the file `not-ready` is in the home, `serve` answers that it is not ready. While the file `silent` in the home holds a number above 0,
 // `serve` leaves that many asks unanswered for longer than a client waits, and counts them down. With `FAKE_HOST_SRC`
 // naming the real `src/` of this package, as the test of `install.sh` sets it, `update` and `unit` are the real ones, run
-// from this code; while the home holds the file `no-unit`, `unit` fails.
+// from this code; while the home holds the file `no-unit`, `unit` fails. On macOS, or with `FAKE_MACOS` set, `unit` prints
+// the property list.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const root = realpathSync(resolve(import.meta.dirname, '..', '..', '..'))
@@ -66,8 +68,9 @@ if (command === 'check') {
   console.log(JSON.stringify(await update({ home: realpathSync(home), root, to })))
 } else if (command === 'unit' && process.env.FAKE_HOST_SRC) {
   if (existsSync(join(home, 'no-unit'))) process.exit(1)
-  const { unitText } = await import(join(process.env.FAKE_HOST_SRC, 'unit.ts'))
-  process.stdout.write(unitText({ node: process.execPath, launcher: join(home, 'current', 'packages', 'host', 'bin', 'host.ts'), path: process.env.PATH ?? '', home }))
+  const { plistText, unitText } = await import(join(process.env.FAKE_HOST_SRC, 'unit.ts'))
+  const input = { node: process.execPath, launcher: join(realpathSync(home), 'current', 'packages', 'host', 'bin', 'host.ts'), path: process.env.PATH ?? '', home }
+  process.stdout.write(process.platform === 'darwin' || process.env.FAKE_MACOS ? plistText({ ...input, user: userInfo().username, logs: join(home, 'logs') }) : unitText(input))
 } else {
   console.log(JSON.stringify({ bin: 'host', args: process.argv.slice(2), root, home }))
 }
