@@ -139,7 +139,7 @@ async function finish(m: Machine, args: string[] = [], text = m.text) {
 
 /** Python: bash reads the script of the second argument, on a terminal of its own where the first is typed at the first question, and a y at the look of a Mac. */
 const TERMINAL = `
-import os, pty, sys
+import os, pty, re, sys
 answer, script = sys.argv[1:]
 pid, terminal = pty.fork()
 if pid == 0:
@@ -161,8 +161,8 @@ while True:
             seen = None
         continue
     looked += chunk
-    # The printed commands hold these words too, before the first answer.
-    if b'Type y: ' in looked:
+    # A printed line holds the question's words too, with %s where the question names the account.
+    if re.search(rb'which runs as [^%]*\\? Type y: ', looked):
         os.write(terminal, b'y\\n')
         looked = b''
 status = os.waitpid(pid, 0)[1]
