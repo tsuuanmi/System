@@ -63,9 +63,10 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
   const listed: (() => void)[] = []
   // Its message cannot be read, so no reply can be built and the connection ends without one.
   const losing = (id: string) => { if (lost.has(id)) throw { get message(): string { throw new Error(`the Host is lost at ${id}`) } } }
+  let made = 0
   /** A Work the Host holds. */
   const work = (task: object, at: string, result?: string, more: Partial<WorkView> = {}): string => {
-    const id = `w-${String(works.size + 1).padStart(16, '0')}`
+    const id = `w-${String(++made).padStart(16, '0')}`
     artifacts.set(`task-${id}`, JSON.stringify(task))
     if (result !== undefined) artifacts.set(`result-${id}`, result)
     works.set(id, {
@@ -495,6 +496,26 @@ test('while the Task of a Work cannot be read nothing is asked for its Project, 
   await s.run()
   assert.ok((await page()).includes('Five litres.') && !(await page()).includes('Four litres.'), await page())
   assert.ok((await day('2026-12-12')).includes('Five litres.') && (await day('2026-12-11')).includes('Four litres.'))
+
+  // A Host restored from an older backup does not know the Work that is shown: the day in the part says which is the newer.
+  const forget = () => s.works.delete([...s.works.keys()].at(-1)!)
+  forget()
+  s.work(question('How much water?'), '2026-12-11T03:00:00.000Z', 'An old answer.')
+  await s.run()
+  assert.ok((await page()).includes('Five litres.') && !(await page()).includes('An old answer.'), await page())
+  assert.ok((await day('2026-12-11')).includes('An old answer.'))
+  // One of the same day, which is not known to be older, and one of a later day are shown.
+  for (const [at, text] of [['2026-12-12T00:30:00.000Z', 'Six litres.'], ['2026-12-13T01:00:00.000Z', 'Seven litres.']] as const) {
+    forget()
+    s.work(question('How much water?'), at, text)
+    await s.run()
+    assert.ok((await page()).includes(text), await page())
+  }
+  // A known one that was asked under another title is no newer answer of this Question.
+  s.ask('beans--water.yml', question('How much rain?'))
+  s.work(question('How much rain?'), '2026-12-10T01:00:00.000Z', 'A shower.')
+  await s.run()
+  assert.ok((await page()).includes('A shower.') && !(await page()).includes('Seven litres.'), await page())
 })
 
 test('a result that cannot be read is left out by name, the others of its Topic are written, a later run writes it, and a lost Host ends the run', async t => {
@@ -630,8 +651,10 @@ test('of two entries whose answers would go to one place the second is refused b
   assert.deepEqual((await gitAsync(s.remote, ['ls-tree', '--name-only', 'research/beans:notes/topics/beans'])).trim().split('\n'), ['known.md', 'own.md', 'own', 'reports'])
 })
 
-test('of two Questions of a Project with one title in two directories the second is refused by name, and two entries may name one directory', async t => {
-  const s = await site(t, [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }, { ...SETTINGS, schedule: 'monthly' }, { ...SETTINGS, project: 'kitchen' }])
+test('of two Questions of a Project with one title in two directories the second is refused by name, and two entries may name one directory unless they share only the page or the reports', async t => {
+  // GitHub takes `Example/Answers` for the same repository.
+  const s = await site(t, [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }, { ...SETTINGS, schedule: 'monthly', page: 'months.md' }, { ...SETTINGS, project: 'kitchen' },
+    { ...SETTINGS, repository: 'Example/Answers', page: 'other.md' }, { ...SETTINGS, reports: 'days' }, { ...SETTINGS, page: 'own.md', reports: 'own' }])
   await s.push('main', { 'README.md': 'Mine.\n' })
   s.ask('beans--water.yml', question('How much water?'))
   s.ask('peas--water.yml', { ...question('How much water?'), context: 'For peas.' }, 'garden/monthly')
@@ -640,10 +663,12 @@ test('of two Questions of a Project with one title in two directories the second
   s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
   const run = await s.run()
   assert.equal(run.status, 1)
-  assert.match(run.stderr, /^garden\/monthly peas--water\.yml: has the title of garden\/weekly beans--water\.yml, .*\n$/)
+  const [other, days, titled, ...more] = run.stderr.split('\n')
+  assert.deepEqual([other, days, more], ['reports.yml, entry 5: has the Questions and the reports of entry 1 and another page, so one of the two pages would never be written', 'reports.yml, entry 6: has the Questions and the page of entry 1 and other reports, so one of the two directories of reports would never be written', ['']])
+  assert.match(titled!, /^garden\/monthly peas--water\.yml: has the title of garden\/weekly beans--water\.yml, /)
   assert.deepEqual(s.submitted.map(one => one.project), ['kitchen'])
   assert.deepEqual(pulls(s).map(pr => pr.head), ['research/beans'])
-  for (const directory of ['topics', 'copy']) assert.ok((await gitAsync(s.remote, ['show', `research/beans:notes/${directory}/beans/known.md`])).includes('Two litres.'))
+  for (const page of ['topics/beans/known.md', 'copy/beans/known.md', 'topics/beans/own.md']) assert.ok((await gitAsync(s.remote, ['show', `research/beans:notes/${page}`])).includes('Two litres.'), page)
 })
 
 test('a resting Question takes no result that an active one or another resting one could have, and only a result that is not held is named', async t => {
@@ -944,17 +969,39 @@ test('nothing is written to a repository that is not known to be private, nor re
   assert.ok(!run.calls.some(call => /git\/trees\/|recursive/.test(call.path)))
 })
 
-test('a run that loses the race for the branch, or stops half way, leaves every commit, and the next run does the rest', async t => {
-  const s = await site(t)
-  await s.push('main', { 'README.md': 'Mine.\n' })
+test('a run that loses the race for the branch, or stops half way, leaves every commit, and the next run does the rest for the same base only', async t => {
+  const dev = { ...SETTINGS, base: 'dev' }
+  // GitHub takes `Example/Answers` for the same repository.
+  const s = await site(t, [{ ...SETTINGS, repository: 'Example/Answers' }, dev])
+  const settle = (...entries: object[]) => writeFileSync(join(s.home, 'reports.yml'), JSON.stringify(entries))
+  // Each base has a file that the other lacks.
+  await gitAsync(s.remote, ['update-ref', 'refs/heads/dev', await s.push('main', { 'README.md': 'Mine.\n' })])
+  await s.push('dev', { 'dev.md': 'Only here.\n' })
+  await s.push('main', { 'main.md': 'Only here.\n' })
   s.ask('beans--water.yml', question('How much water?'))
   s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
-  s.change(state => { state.before = { call: 'POST pulls', fail: true } })
-  assert.equal((await s.run()).status, 1)
+  // Only the entry names `main`: the default branch is another.
+  s.change(state => { state.before = { call: 'POST pulls', fail: true }; state.repositories[REPOSITORY].answer.default_branch = 'trunk' })
+  const stopped = await s.run()
+  const refusal = `${REPOSITORY}, Topic beans: the branch research/beans has no pull request and holds commits of main that dev lacks, so garden/weekly does not continue it for dev\n`
+  assert.deepEqual([stopped.status, stopped.stderr.replace(/^.*HTTP 502.*\n/, '')], [1, refusal])
   assert.equal(pulls(s).length, 0)
-  assert.equal((await s.run()).status, 0)
-  assert.equal(pulls(s).length, 1)
+  const started = await s.tip('research/beans')
   assert.equal((await gitAsync(s.remote, ['rev-list', '--count', 'main..research/beans'])).trim(), '1')
+  // Nor with no entry left that names the base it was started from, which is the default branch.
+  settle(dev)
+  s.change(state => { delete state.repositories[REPOSITORY].answer.default_branch })
+  const other = await s.run()
+  assert.deepEqual([other.status, other.stderr, other.writes, await s.tip('research/beans')], [1, refusal, [], started])
+  // A person's commit on top is no other base, nor is a base that is this branch itself, one that shares a start with it, one with no common start or one that is gone.
+  await s.push('research/beans', { 'notes/topics/beans/before.md': 'Mine.\n' })
+  await s.push('apart', { 'README.md': 'Another start.\n' })
+  mkdirSync(join(s.home, 'projects', 'garden', 'schedules', 'monthly'))
+  settle(SETTINGS, ...['dev', 'research/beans', 'apart', 'gone'].map(base => ({ ...SETTINGS, schedule: 'monthly', base })))
+  const continued = await s.run()
+  assert.deepEqual([continued.status, continued.stderr], [0, ''])
+  assert.deepEqual(pulls(s).map(pr => [pr.head, pr.base]), [['research/beans', 'main']])
+  assert.equal((await gitAsync(s.remote, ['rev-list', '--count', 'main..research/beans'])).trim(), '2')
 
   // A person pushes between the command's read of the branch and its write.
   const tip = (await s.tip('research/beans'))!

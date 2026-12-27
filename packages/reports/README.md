@@ -29,6 +29,10 @@ A name in a path holds letters, digits, `.`, `_` and `-`, and starts with no dot
 A `base` that is a [branch of the results](#what-it-writes) of a Topic is refused by name for that Topic, before anything
 is written for it, and is a base for any other Topic.
 
+Two entries with the same `project`, `schedule`, `repository` and `directory` differ in both `page` and
+`reports` or in neither. One that shares only one of the two with an earlier entry is refused by name, and
+the earlier one is carried: a result that either file holds counts as written, so the other file would stay without it.
+
 ## Questions
 
 The Questions are the `research` Tasks in
@@ -64,7 +68,7 @@ carry many Topics. The command does not need the Schedule to exist.
   a directory names that give a Topic come first. A file that cannot be read holds no title and
   holds back no other Question. So while the first of two files with one title is broken, or its
   directory cannot be listed, the second is asked and carried: this is accepted.
-  Two entries may name one directory, to carry its results to two places. A link to a directory
+  Two entries may name one directory, to carry its results to [two places](#settings). A link to a directory
   counts as another directory, so its files have the titles of the first. A replay is no result.
 - **Whose title is gone.** A result that a run finished under a title that no file of the entries of its
   Project has any more, as after a correction of the title or the removal of the file, is not written. It
@@ -130,7 +134,9 @@ file, writes the other results of the Topic, and does not list the Work as writt
 run writes it once it can be read. Until then the day's report shows the newest result of that
 day that can be read, and the page the newest of all. A Topic with nothing else to write gets no
 commit and no pull request. A shown result stays only against an older one, also while its Task
-cannot be read.
+cannot be read. When the Host does not know its Work, as after a restore from an older backup, the day in
+the part decides: a result of an earlier day does not replace it, and one of the
+same day or a later one does. A part whose line with the day was taken away is replaced by any.
 A Host that is not connected or does not answer is no fault of one result: the run ends there
 with one line that says so.
 
@@ -176,7 +182,14 @@ and so on. Each has one pull request:
 | --- | --- |
 | A pull request of the series is open | One more commit on its branch, on top of what a person pushed. With several open, the newest one |
 | Every pull request of the series was merged or closed | Their branches are finished: the command never moves them, whether they are kept, pushed to or deleted. The next branch of the series starts at the present tip of `base` with one commit, and a pull request is opened. It also brings the results that `base` lacks, such as those of a pull request closed without a merge |
-| The next branch of the series exists and had no pull request | It is a run that stopped half way, or a person's work: the commit goes on top, and a pull request is opened |
+| The next branch of the series exists and had no pull request | It is a run that stopped half way, or a person's work: the commit goes on top, and a pull request is opened, unless the branch holds commits of another base |
+
+A branch that had no pull request is not continued when it holds commits of another base that `base` lacks, as
+one can that an entry with another `base` left half way: the run names the branch and both bases, and writes nothing for the
+Topic from that entry. It is continued when `base` has all that it shares with the other base. The other bases are
+the default branch and those of the entries for the same repository that are not refused, so commits of any other
+branch are not noticed. The entry with the other `base` continues the branch. Without such an entry it stays
+until `base` has those commits or a person deletes it.
 
 With no pull request of the series open, nothing is written or opened unless there is a
 result that neither `base` nor any closed pull request of the series holds. With one open, a

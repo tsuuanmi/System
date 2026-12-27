@@ -85,6 +85,16 @@ export class Repository {
     return found === undefined ? undefined : z.object({ object: made }).parse(found).object.sha
   }
 
+  async defaultBranch(): Promise<string> {
+    return z.object({ default_branch: z.string() }).parse(await this.#call('GET', '')).default_branch
+  }
+
+  /** The newest commit that both hold, or nothing when they have no start in common. */
+  async shared(one: string, other: string): Promise<string | undefined> {
+    const found = await this.#find(`compare/${one}...${other}?per_page=1`)
+    return found === undefined ? undefined : z.object({ merge_base_commit: made }).parse(found).merge_base_commit.sha
+  }
+
   /** Every item of a list that `path`, which ends in a query, gives 100 at a time. `items` takes those of one answer. */
   async pages<T>(path: string, items: (answer: unknown) => T[]): Promise<T[]> {
     const found: T[] = []

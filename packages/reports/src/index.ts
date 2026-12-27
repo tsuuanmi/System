@@ -10,7 +10,7 @@ import { ApiError, everyWork, type Input, type OperationName, type Result } from
 import { questionEntries, type QuestionEntry } from '@system/api/questions'
 import { call, hostHome, socketPath } from '@system/api/socket'
 import { Repository, type PullRequest } from './github.ts'
-import { named, partOf, place, read, type Held } from './page.ts'
+import { dayIn, named, partOf, place, read, type Held } from './page.ts'
 
 const home = hostHome()
 const askHost = <N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>> => call(socketPath(home), name, params)
@@ -214,6 +214,20 @@ export async function run(): Promise<number> {
    */
   const unsettled = new Map<string, string | undefined>()
 
+  /** Another base, of an entry or the default branch, whose commits a Topic's branch at `tip` holds and the entry's own base lacks. */
+  const foreign = async (entry: Entry, repository: Repository, branch: string, tip: string, base: string): Promise<string | undefined> => {
+    // GitHub takes the name of a repository in either case.
+    const named = entries.flatMap(({ entry: one }) => (one?.repository.toLowerCase() === entry.repository.toLowerCase() ? one.base : []))
+    for (const other of new Set([...named, await repository.defaultBranch()])) {
+      // The branch itself can be the base of another Topic.
+      if (other === entry.base || other === branch) continue
+      const at = await repository.tip(other)
+      const shared = at && await repository.shared(at, tip)
+      if (shared && await repository.shared(base, shared) !== shared) return other
+    }
+    return undefined
+  }
+
   /** Bring what the repository lacks of one Topic's answers onto the Topic's branch, and see that a pull request is open for it. */
   const carry = async (entry: Entry, repository: Repository, pulls: PullRequest[], topic: string, answers: Answer[]): Promise<void> => {
     // The series has no `.0` and no `.1`. A Topic has no character that a pattern reads as another.
@@ -313,15 +327,21 @@ export async function run(): Promise<number> {
       // What any closed pull request held is not new, merged or not, nor when a person spoilt its markers: that page is never written again.
       const fresh = await newest(some => unheld(some, base))
       if (!fresh.due.length) return
-      // A branch no pull request had is a run that stopped half way, or a person's work: it goes on.
+      // A branch no pull request had is a run that stopped half way, or a person's work: it goes on, unless it would bring the commits of another base along.
+      const other = tip && await foreign(entry, repository, branch, tip, base)
+      if (other) throw new Error(`the branch ${branch} has no pull request and holds commits of ${other} that ${entry.base} lacks, so ${entry.project}/${entry.schedule} does not continue it for ${entry.base}`)
       from = tip ?? base
     }
 
     /** Show an answer, unless it or a newer one is shown already. False when its result cannot be read. */
     const put = async (parts: Held['parts'], answer: Answer): Promise<boolean> => {
-      const shown = parts.get(answer.question)?.work ?? ''
-      const at = past.unsure.get(shown)?.at ?? past.works.find(one => one.id === shown && one.task.title === answer.title)?.at
+      const part = parts.get(answer.question)
+      const shown = part?.work ?? ''
+      const known = past.works.find(one => one.id === shown)
+      const at = past.unsure.get(shown)?.at ?? (known?.task.title === answer.title ? known.at : undefined)
       if (shown === answer.work || (at !== undefined && Date.parse(at) > Date.parse(answer.at))) return true
+      // A Host restored from an older backup does not know the Work, and the part gives its day.
+      if (part && !known && (dayIn(part) ?? '') > answer.day) return true
       const text = await textOf(answer)
       if (text !== undefined) parts.set(answer.question, partOf(answer.question, answer.work, answer.title, answer.day, text))
       return text !== undefined
@@ -363,6 +383,13 @@ export async function run(): Promise<number> {
     for (const [index, value] of settings.entries()) {
       const { data, error } = entrySchema.safeParse(value)
       const what = `reports.yml, entry ${index + 1}`
+      // What is written is known by either file, so of two that share one the other would stay without its results.
+      const half = data && entries.find(({ entry }) => entry?.project === data.project && entry.schedule === data.schedule && samePlace(data, entry) && (entry.page !== data.page || entry.reports !== data.reports))
+      if (half) {
+        const [shared, lost] = half.entry!.page === data.page ? ['page', 'other reports, so one of the two directories of reports'] : ['reports', 'another page, so one of the two pages']
+        fail(what, `has the Questions and the ${shared} of ${half.what.replace('reports.yml, ', '')} and ${lost} would never be written`)
+        continue
+      }
       entries.push({ what, value, entry: data })
       if (error) fail(what, error)
     }
