@@ -956,15 +956,18 @@ test("an Account signs the CLI in with its own token and config directory, keeps
     limit.mock.restore()
     assert.equal(runs(pids), false, `the process that the CLI started is ended by the ${end}`)
   }
-  chmodSync(root, 0o775)
   rmSync(out)
-  const said: string[] = []
-  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
-  assert.deepEqual(await ask(one!, { rate }), {}, 'a root that others may write gives no reading')
-  write.mock.restore()
-  assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
-  assert.equal(said.length, 1)
-  assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: the attempt root ${root} `), said[0])
+  // A root that others may write, and one in which no directory can be made.
+  for (const [mode, why] of [[0o775, `the attempt root ${root} `], [0o500, 'EACCES: ']] as const) {
+    chmodSync(root, mode)
+    const said: string[] = []
+    const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+    assert.deepEqual(await ask(one!, { rate }), {}, 'such a root gives no reading')
+    write.mock.restore()
+    assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
+    assert.equal(said.length, 1, why)
+    assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: ${why}`), said[0])
+  }
   delete tokens.TOKEN_ONE
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })

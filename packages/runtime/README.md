@@ -576,8 +576,9 @@ through `root` as written, and by the place that the file or `.claude/rules` lea
 - A character of a path that a pattern may read otherwise, such as `*` or `[`, is written as `?`, which stands for any one character.
 - **A `root` inside the `.claude/rules` of a directory above is refused**: the CLI would read the worktree's Markdown files as rules of that
   directory. The Attempt fails before the CLI starts and the reason says to set `root` elsewhere; a quota reading gives nothing and says it on the Host's stderr.
-- Not tried with the real CLI: the `?`, the settings of a quota reading, which are on its command line, and a single file in
-  a `.claude/rules` above that is a link to a place outside it. The settings do not name where such a file leads.
+- Tried by hand with Claude Code 2.1.358: with `?` in place of `[` and `]` the files are left out, and a linked file or directory
+  inside a `.claude/rules` above is not read at all, with or without the patterns. The settings do not name where such a link leads.
+- Not tried with the real CLI: the `?` in place of any other character, and the settings of a quota reading, which are on its command line.
 
 ### Paths of your own: `denyRead`
 
