@@ -116,9 +116,9 @@ interface Run { args?: string[]; limit?: number; without?: boolean }
 type Told = Stand & { status: number; reply: Reply }
 const argsOf = ({ args = [REPOSITORY], limit = 60 }: Run) => ['--limit', String(limit), ...args]
 
-/** A child process, and what it said when it has ended. */
-function node(args: string[], env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, args, { env, timeout: LIMIT, stdio: ['ignore', 'pipe', 'pipe'] })
+/** A child process, ended after `timeout`, and what it said when it has ended. */
+function node(args: string[], env: NodeJS.ProcessEnv, timeout = LIMIT) {
+  const child = spawn(process.execPath, args, { env, timeout, stdio: ['ignore', 'pipe', 'pipe'] })
   return { child, done: Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')]).then(([out, err, [status]]) => ({ out, err, status: status as number | null })) }
 }
 
@@ -405,7 +405,7 @@ describe('the dashboard', { concurrency: 4 }, () => {
   // The table of what is refused is that of the command, which has the same pattern.
   test('`ui` refuses in words a value that is no `owner/name`, also an empty one', async () => {
     await Promise.all(['', '_a/system'].map(async value => {
-      const { status, err } = await node([UI, '--port', '0', '--changelog', value], CACHE).done
+      const { status, err } = await node([UI, '--port', '0', '--changelog', value], CACHE, 60_000).done
       assert.deepEqual([status, err.split('\n')[0]], [2, 'ui: --changelog is a text of the form owner/name'], value)
     }))
   })

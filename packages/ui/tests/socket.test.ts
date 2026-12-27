@@ -137,7 +137,7 @@ test('a page listens in a directory of the user that is closed to others, and no
   }
   for (const [path] of open) assert.equal(existsSync(path), false, path)
   assert.equal(readFileSync(join(dir, 'notes'), 'utf8'), 'keep')
-  assert.equal(lstatSync(join(dir, 'link')).isSymbolicLink(), true)
+  assert.equal(lstatSync(join(dir, 'link')).isSymbolicLink(), true, 'the link at the path')
 })
 
 test('the program refuses --socket with --port, without a path and without --allow', { timeout: 300_000 }, async (t) => {
@@ -158,7 +158,7 @@ test('--socket answers the allowed login alone, leaves a live page alone and rep
   const args = ['--socket', path, '--allow', LOGIN]
   const first = await command(t, home, args)
   assert.equal(first.line, `ui: unix:${path}`)
-  assert.equal(statSync(path).mode & 0o777, 0o600)
+  assert.equal(statSync(path).mode & 0o777, 0o600, 'the mode of the socket')
   // What `tailscale serve` sends for a tagged device or a visitor of Funnel: `Host: localhost` and no login.
   for (const url of ['/', '/view.json']) assert.equal((await over(path, url, { Host: 'localhost', 'X-Forwarded-Host': PAGE })).status, 403, url)
   // The name in `Host` is checked on a port alone: a socket has no address that a website's name could resolve to.
@@ -266,9 +266,9 @@ test('saving a label changes that one label, keeps all else and a later edit by 
   const before = statSync(page.names).ino
   assert.deepEqual(await page.save('claude-code/1', ' Day work '), { status: 200, label: 'Day work' })
   assert.deepEqual(JSON.parse(page.file()), { ...NAMES, 'claude-code/1': { ...NAMES['claude-code/1'], label: 'Day work' } })
-  assert.equal(statSync(page.names).mode & 0o777, 0o600)
+  assert.equal(statSync(page.names).mode & 0o777, 0o600, 'the mode of the file')
   // Another file took its place in one step: it was not written over, where a stop halfway would cut it.
-  assert.notEqual(statSync(page.names).ino, before)
+  assert.notEqual(statSync(page.names).ino, before, 'the same file was written over')
   // The page has it with no read of System.
   const { accounts, labels } = await page.view()
   assert.deepEqual(labels, { 'claude-code/1': 'Day work', 'codex/1': 'Spare' })
@@ -279,7 +279,7 @@ test('saving a label changes that one label, keeps all else and a later edit by 
   edited['codex/1'].email = 'hand@example.com'
   edited['gemini-website/2'] = { email: 'web@example.com' }
   writeFileSync(page.names, JSON.stringify(edited))
-  assert.equal((await page.save('gemini-website/2', 'Web')).status, 200)
+  assert.equal((await page.save('gemini-website/2', 'Web')).status, 200, 'a label after an edit by hand')
   // An empty label removes one.
   assert.deepEqual(await page.save('claude-code/1', ''), { status: 200 })
   const { label: _, ...rest } = edited['claude-code/1']
@@ -304,24 +304,24 @@ test('a names file that is not there or refused shows its names when it is writt
   rmSync(page.names)
 
   // An empty label of an Account without an entry makes nothing.
-  assert.equal((await save('')).status, 200)
-  assert.equal(existsSync(page.names), false)
-  assert.equal((await save('Spare')).status, 200)
+  assert.equal((await save('')).status, 200, 'an empty label')
+  assert.equal(existsSync(page.names), false, 'an empty label made the file')
+  assert.equal((await save('Spare')).status, 200, 'the first label')
   assert.deepEqual(JSON.parse(page.file()), { 'codex/1': { label: 'Spare' } })
-  assert.equal(statSync(page.names).mode & 0o777, 0o600)
-  assert.equal((await page.view()).namesFailed, undefined)
+  assert.equal(statSync(page.names).mode & 0o777, 0o600, 'the mode of the made file')
+  assert.equal((await page.view()).namesFailed, undefined, 'the made file')
 
   const target = join(page.dir, 'kept.json')
   writeFileSync(target, '{}')
   rmSync(page.names)
   symlinkSync(target, page.names)
-  assert.equal((await save('Again')).status, 200)
-  assert.equal(lstatSync(page.names).isSymbolicLink(), true)
+  assert.equal((await save('Again')).status, 200, 'a label through a link')
+  assert.equal(lstatSync(page.names).isSymbolicLink(), true, 'the link after a label')
   assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { 'codex/1': { label: 'Again' } })
 
   rmSync(target)
   assert.deepEqual(await save('Lost'), { status: 422, refused: 'the file cannot be written (ENOENT)' })
-  assert.equal(lstatSync(page.names).isSymbolicLink(), true)
+  assert.equal(lstatSync(page.names).isSymbolicLink(), true, 'the link that names nothing')
 })
 
 test('a label that breaks a rule of the file, a ref that is no Account and a refused file are refused with a reason', { timeout: 300_000 }, async (t) => {
