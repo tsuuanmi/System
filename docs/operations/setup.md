@@ -1097,10 +1097,14 @@ There launchd keeps it, by the job `system-host`, which
 [`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
 Host home and asks once to run the two `sudo` commands that copy it to
 `/Library/LaunchDaemons`, unless a list is there by then, and load it. Without a terminal, after any answer but `y`, or when `sudo`
-fails, as for an account that may not use it, the script stops and names them. An
+fails, as for an account that may not use it, the script stops and names them in one line, which loads nothing
+when a list was there; when only the load failed, it names the load alone. An
 administrator then runs them from any account and directory, after a look at the file: its
 `UserName` is the account the Host runs as. Run `install.sh` again afterwards: it waits
 for the Host and prints what is left.
+
+The interactive zsh of macOS takes the `#` that begins a line of a pasted block for a command and prints
+`command not found: #`; the lines after it run, and `setopt interactive_comments` first avoids it (seen on macOS 27).
 
 | To | Do |
 | --- | --- |
@@ -1109,14 +1113,13 @@ for the Host and prints what is left.
 | Stop | `sudo launchctl bootout system/system-host`. The next start of the Mac loads the job again while its property list is there. |
 | Start | `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist` |
 | Change the property list, as after a change of `PATH` | [Write it again](#write-the-property-list-again). A new Node goes into the launcher first, [as on Linux](#write-the-unit-again). |
-| Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The install in the Host home is the same as on Linux. |
+| Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The [daily backup](#on-macos) is a job of its own, removed there. The install in the Host home is the same as on Linux. |
 
 ##### Write the property list again
 
-With no Work running, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24. The block
-writes the list of the install, stops the Host, puts the list in the place of the one that is there and loads it. A list that
-is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to end, so the block waits up to a
-minute for that:
+Two blocks, because a dedicated account, as [Add another machine](add-a-machine.md#2-make-the-account) makes one, has no `sudo`.
+First, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24, write the list of the
+install and check it. This changes nothing for the Host, and prints the full path of the list:
 
 ```sh
 (
@@ -1125,6 +1128,21 @@ minute for that:
   list=$home/system-host.plist
   "$home/bin/system" unit > "$list"
   tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list was not written whole; nothing was changed' >&2; exit 1; }
+  echo "$list"
+)
+```
+
+Then, with no Work running, an administrator runs the second block from any account and directory, with that path in its
+line `list=`, between the quotes, after a look at the file (`sudo cat <path>`): its `UserName` is the account the
+Host runs as. A user who may use `sudo` runs both. The block stops the Host, puts the list in the place of the one that is
+there and loads it. A list that is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to
+end, so the block waits up to a minute for that:
+
+```sh
+(
+  set -e
+  list='<the path that the first block printed>'
+  sudo tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
   if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
   tries=0
   while launchctl print system/system-host >/dev/null 2>&1; do
@@ -1134,11 +1152,12 @@ minute for that:
   done
   sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-host.plist
   sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
-  rm "$list"
+  sudo rm "$list"
 )
 ```
 
-[Tried](add-a-machine.md#what-has-been-tried) with bash on macOS, with the real launchd.
+As one block, run by a user with `sudo`, these steps were [tried](add-a-machine.md#what-has-been-tried) with bash on macOS, with
+the real launchd. The two blocks were not yet run on a Mac.
 
 ### Connect a Coordinator
 
@@ -1858,7 +1877,7 @@ Give each Host a directory of its own there. Where two machines back up into one
 other is making, whatever the paths of their homes; a backup names its home by the path alone, so with homes of one path
 each also prunes the other's backups.
 
-A systemd user timer runs it every day. Write
+On Linux a systemd user timer runs it every day; [on macOS](#on-macos) launchd does. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
 on the `ExecStart` line when you want others than the defaults, and with the full path of
 your Host home there when it is not `~/.system`, since a unit does not see your shell's `SYSTEM_HOME`:
@@ -1900,6 +1919,78 @@ systemctl --user list-timers system-backup.timer
 `loginctl enable-linger`, as for the [Host's unit](#install-the-host), lets it
 run without a login. A failed backup leaves the unit `failed`
 (`systemctl --user status system-backup`) and every older copy in place.
+
+### On macOS
+
+The LaunchDaemon `system-backup` runs the backup every day at midnight, without a login. launchd runs a time that the Mac slept through after
+it wakes, and does not make up one missed while the Mac was off. As the user the Host is for, write its property list and check it. This block
+prints the full path of the list:
+
+```sh
+(
+  set -e
+  home=${SYSTEM_HOME:-$HOME/.system}
+  list=$home/system-backup.plist
+  xml=$(printf '%s\n' "$home" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+  mkdir -p -m 700 "$home/logs"
+  cat > "$list" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>system-backup</string>
+  <key>UserName</key>
+  <string>$(id -un)</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$xml/bin/system</string>
+    <string>backup</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>0</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>$xml/logs/backup.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>$xml/logs/backup.err.log</string>
+</dict>
+</plist>
+EOF
+  plutil -lint "$list"
+  echo "$list"
+)
+```
+
+For your `--to` or `--keep`, add each word as a `<string>` line of its own after `backup` before you paste the block, with a full path.
+
+An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between the quotes,
+after a look at the file (`sudo cat <path>`): its `UserName` is the account the Host runs as. The block replaces no list that is there:
+
+```sh
+(
+  set -e
+  list='<the path that the block printed>'
+  [ ! -e /Library/LaunchDaemons/system-backup.plist ] || { echo 'a system-backup.plist is there already: it was not replaced' >&2; exit 1; }
+  sudo tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
+  sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-backup.plist
+  sudo launchctl bootstrap system /Library/LaunchDaemons/system-backup.plist
+  sudo rm "$list"
+)
+```
+
+| To | Do |
+| --- | --- |
+| Run one backup now | `sudo launchctl kickstart system/system-backup`. It returns before the backup ends. |
+| See whether the last one failed | `launchctl print system/system-backup`: `last exit code` is 0 after a backup that was made, and another number after one that failed, which leaves every older copy in place. `logs/backup.err.log` in the Host home has the reason. |
+| See whether it is still running | The same command: `state = running` |
+| Read its line of JSON | As the user the Host is for: `tail -n 1 ~/.system/logs/backup.out.log` |
+| Remove it, also before you write a changed list | `sudo launchctl bootout system/system-backup`, then `sudo rm /Library/LaunchDaemons/system-backup.plist`. The copies stay. |
+
+Not yet run on a Mac.
 
 ## Keep the Host home under version control
 
