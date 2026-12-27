@@ -23,8 +23,7 @@ function carryOut(): never {
   const input = args.includes('--input') ? JSON.parse(readFileSync(0, 'utf8')) : undefined
   state.calls.push({ method, path: args[3], ...(input ? { input } : {}) })
   const [, owner, name, rest = ''] = /^\/repos\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(address.pathname) ?? []
-  // GitHub takes the name of a repository in either case.
-  const repository = state.repositories[`${owner}/${name}`.toLowerCase()]
+  const repository = state.repositories[`${owner}/${name}`]
   if (!repository) refuse(404, 'Not Found')
   const remote: string = repository.remote
   const call = `${method} ${rest.split('/heads/')[0]}`
@@ -42,7 +41,7 @@ function carryOut(): never {
   const blob = (sha: string) => ({ sha, encoding: 'base64', content: execFileSync('git', ['--git-dir', remote, 'cat-file', 'blob', sha], { maxBuffer: 64 * 1024 * 1024 }).toString('base64').replace(/.{60}/g, '$&\n') })
 
   if (method === 'GET') {
-    if (!rest) answer({ full_name: `${owner}/${name}`, default_branch: 'main', ...repository.answer })
+    if (!rest) answer({ full_name: `${owner}/${name}`, ...repository.answer })
     if (rest === 'pulls') {
       const size = Number(address.searchParams.get('per_page') ?? 30)
       const page = Number(address.searchParams.get('page') ?? 1)
@@ -57,19 +56,6 @@ function carryOut(): never {
     }
     found = /^git\/commits\/([0-9a-f]{40})$/.exec(rest)
     if (found) answer(type(found[1]!) === 'commit' ? { sha: found[1], tree: { sha: resolve(`${found[1]}^{tree}`) } } : refuse(404, 'Not Found'))
-    found = /^compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(rest)
-    if (found) {
-      const [, base, head] = found as unknown as [string, string, string]
-      if (type(base) !== 'commit' || type(head) !== 'commit') refuse(404, 'Not Found')
-      let shared = ''
-      try { shared = git(remote, ['merge-base', base, head]).trim() } catch { refuse(404, `No common ancestor between ${base} and ${head}.`) }
-      // The first page lists the files that differ, with their text.
-      answer({ merge_base_commit: { sha: shared }, ...(Number(address.searchParams.get('page') ?? 1) === 1 ? { files: [{ patch: git(remote, ['diff', shared, head]) }] } : {}) })
-    }
-    if (rest === 'commits') {
-      const listed = git(remote, ['log', '-z', `--max-count=${address.searchParams.get('per_page')}`, '--format=%H%n%P%n%B', address.searchParams.get('sha')!])
-      answer(listed.split('\0').filter(Boolean).map(one => { const [sha, parents, ...message] = one.split('\n'); return { sha, parents: parents!.split(' ').filter(Boolean).map(sha => ({ sha })), commit: { message: message.join('\n').trimEnd() } } }))
-    }
     found = /^git\/blobs\/([0-9a-f]{40})$/.exec(rest)
     if (found) answer(type(found[1]!) === 'blob' ? blob(found[1]!) : refuse(404, 'Not Found'))
     found = /^contents\/(.+)$/.exec(rest)

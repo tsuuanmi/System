@@ -974,75 +974,17 @@ test('nothing is written to a repository that is not known to be private, nor re
   assert.ok(!run.calls.some(call => /git\/trees\/|recursive/.test(call.path)))
 })
 
-test('a run that loses the race for the branch, or stops half way, leaves every commit, and the next run does the rest for the same base only', async t => {
-  const dev = { ...SETTINGS, base: 'dev' }
-  // GitHub takes `Example/Answers` for the same repository.
-  const s = await site(t, [{ ...SETTINGS, repository: 'Example/Answers' }, dev])
-  const settle = (...entries: object[]) => writeFileSync(join(s.home, 'reports.yml'), JSON.stringify(entries))
-  // Each base has a file that the other lacks.
-  await gitAsync(s.remote, ['update-ref', 'refs/heads/dev', await s.push('main', { 'README.md': 'Mine.\n' })])
-  await s.push('dev', { 'dev.md': 'Only here.\n' })
-  const point = (branch: string, commit: string) => gitAsync(s.remote, ['update-ref', `refs/heads/${branch}`, commit])
-  const empty = async (parent: string, message: string, merged: string[] = []) => (await gitAsync(s.remote, ['commit-tree', `${parent}^{tree}`, ...[parent, ...merged].flatMap(one => ['-p', one]), '-m', message])).trim()
-  /** More commits than one answer lists. */
-  const many = async (parent: string) => (await gitAsync(s.remote, ['fast-import', '--quiet', '--force'], `${Array.from({ length: 101 }, (_, number) => `commit refs/by-hand\nmark :${number + 1}\ncommitter Test <test@example.com> ${Math.floor(Date.now() / 1000)} +0000\ndata 7\nBy hand\n${number ? '' : `from ${parent}\n`}`).join('')}get-mark :101\n`)).trim()
-  // The base has a long history, and results merged into it that another base had first.
-  const root = (await s.tip('main'))!
-  await point('main', await empty(await many(root), 'A merge', [await empty(root, 'Research results: beans\n\nBase: old')]))
-  await s.push('main', { 'main.md': 'Only here.\n' })
+test('a run that loses the race for the branch, or stops half way, leaves every commit, and the next run does the rest', async t => {
+  const s = await site(t)
+  await s.push('main', { 'README.md': 'Mine.\n' })
   s.ask('beans--water.yml', question('How much water?'))
   s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
-  // Only the entry names `main`: the default branch is another.
-  s.change(state => { state.before = { call: 'POST pulls', fail: true }; state.repositories[REPOSITORY].answer.default_branch = 'trunk' })
-  const stopped = await s.run()
-  const refusal = `${REPOSITORY}, Topic beans: the branch research/beans has no pull request and holds commits of main that dev lacks, so garden/weekly does not continue it for dev\n`
-  assert.deepEqual([stopped.status, stopped.stderr.replace(/^.*HTTP 502.*\n/, '')], [1, refusal])
+  s.change(state => { state.before = { call: 'POST pulls', fail: true } })
+  assert.equal((await s.run()).status, 1)
   assert.equal(pulls(s).length, 0)
-  const started = await s.tip('research/beans')
+  assert.equal((await s.run()).status, 0)
+  assert.equal(pulls(s).length, 1)
   assert.equal((await gitAsync(s.remote, ['rev-list', '--count', 'main..research/beans'])).trim(), '1')
-  // Nor with no entry left that names the base it was started from, which is the default branch.
-  settle(dev)
-  s.change(state => { delete state.repositories[REPOSITORY].answer.default_branch })
-  const other = await s.run()
-  assert.deepEqual([other.status, other.stderr, other.writes, await s.tip('research/beans')], [1, refusal, [], started])
-  // Nor when nothing names that base any more: the commit does. It says so for a base that has all the commits too.
-  s.change(state => { state.repositories[REPOSITORY].answer.default_branch = 'trunk' })
-  const unnamed = (cause: string, base = 'dev') => `${REPOSITORY}, Topic beans: the branch research/beans has no pull request and ${cause}, so garden/weekly does not continue it for ${base}\n`
-  const refused = async (cause: string, base = 'dev') => {
-    settle({ ...SETTINGS, base })
-    const [before, run] = [await s.tip('research/beans'), await s.run()]
-    assert.deepEqual([run.status, run.stderr, run.writes, await s.tip('research/beans')], [1, unnamed(cause, base), [], before])
-  }
-  await refused('was started from main')
-  await point('ahead', (await s.tip('main'))!)
-  await refused('was started from main', 'ahead')
-  // The commit of a release that named no base is judged by what is below it, also under a second one.
-  const bare = await empty(await empty((await s.tip('main'))!, 'Research results: beans'), 'Research results: beans')
-  await point('research/beans', bare)
-  await refused('was not started from dev')
-  await point('research/beans', await many((await s.tip('dev'))!))
-  await refused('has more commits that dev lacks than can be looked at')
-  // Both go on for their own base, as a person's work does: here up to the pull request, which GitHub fails to open.
-  settle(SETTINGS)
-  for (const commit of [bare, await empty((await s.tip('main'))!, 'By hand')]) {
-    await point('research/beans', commit)
-    s.change(state => { state.before = { call: 'POST pulls', fail: true } })
-    const run = await s.run()
-    assert.match(run.stderr, /^example\/answers, Topic beans: POST .*HTTP 502.*\n$/)
-  }
-  await point('research/beans', started!)
-  // A person's commit on top is no other base, nor is a base that is this branch itself, one that shares a start with it, one with no common start or one that is gone.
-  await s.push('research/beans', { 'notes/topics/beans/before.md': 'Mine.\n' })
-  await s.push('apart', { 'README.md': 'Another start.\n' })
-  mkdirSync(join(s.home, 'projects', 'garden', 'schedules', 'monthly'))
-  settle(SETTINGS, ...['dev', 'research/beans', 'apart', 'gone'].map(base => ({ ...SETTINGS, schedule: 'monthly', base })))
-  const continued = await s.run()
-  assert.deepEqual([continued.status, continued.stderr], [0, ''])
-  assert.deepEqual(pulls(s).map(pr => [pr.head, pr.base]), [['research/beans', 'main']])
-  // GitHub adds the files of the whole repository that differ to the first page of a comparison.
-  const compared = continued.calls.filter(call => call.path.includes('/compare/'))
-  assert.ok(compared.length > 0 && compared.every(call => call.path.endsWith('&page=2')), JSON.stringify(compared))
-  assert.equal((await gitAsync(s.remote, ['rev-list', '--count', 'main..research/beans'])).trim(), '2')
 
   // A person pushes between the command's read of the branch and its write.
   const tip = (await s.tip('research/beans'))!

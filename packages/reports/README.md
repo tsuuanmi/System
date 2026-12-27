@@ -183,20 +183,7 @@ and so on. Each has one pull request:
 | --- | --- |
 | A pull request of the series is open | One more commit on its branch, on top of what a person pushed. With several open, the newest one |
 | Every pull request of the series was merged or closed | Their branches are finished: the command never moves them, whether they are kept, pushed to or deleted. The next branch of the series starts at the present tip of `base` with one commit, and a pull request is opened. It also brings the results that `base` lacks, such as those of a pull request closed without a merge |
-| The next branch of the series exists and had no pull request | It is a run that stopped half way, or a person's work: the commit goes on top, and a pull request is opened, unless the branch was started from another base |
-
-Each commit of the command names its `base` in a line `Base: <base>` of its message. For a branch that
-had no pull request the run looks from its tip down, among the commits that `base` lacks, for the first that names one. When
-that is another `base`, the entry is refused for that Topic: the run names the branch and the cause, and writes nothing
-for the Topic from that entry. It refuses in the same way a branch that
-
-- holds commits of another base that `base` lacks, where the other bases are the default branch and those of the
-  entries for the same repository that are not refused;
-- has a commit of the command without that line, as an earlier release wrote it, above a commit that is not the command's and that `base` lacks;
-- names no base in its newest 100 commits, while an older one is not in `base` either.
-
-What a person started from a branch that none of these rules knows is taken for their own work. An entry
-with the `base` the branch was started from continues it. Without one the branch stays until a person deletes it.
+| The next branch of the series exists and had no pull request | It is a run that stopped half way, or a person's work: the commit goes on top, and a pull request is opened. It is continued whatever base it was started from, so after a changed `base` a person deletes such a branch first |
 
 With no pull request of the series open, nothing is written or opened unless there is a
 result that neither `base` nor any closed pull request of the series holds. With one open, a

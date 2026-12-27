@@ -13,7 +13,6 @@ const pullRequest = z.object({
 })
 export type PullRequest = z.infer<typeof pullRequest>
 const contents = z.object({ type: z.literal('file'), sha, encoding: z.string(), content: z.string() })
-const history = z.array(z.object({ sha, commit: z.object({ message: z.string() }), parents: z.array(made) }))
 const blob = z.object({ encoding: z.literal('base64'), content: z.string() })
 
 export class Repository {
@@ -84,23 +83,6 @@ export class Repository {
   async tip(branch: string): Promise<string | undefined> {
     const found = await this.#find(`git/ref/heads/${branch}`)
     return found === undefined ? undefined : z.object({ object: made }).parse(found).object.sha
-  }
-
-  async defaultBranch(): Promise<string> {
-    return z.object({ default_branch: z.string() }).parse(await this.#call('GET', '')).default_branch
-  }
-
-  /** The newest commit that both hold, or nothing when they have no start in common. */
-  async shared(one: string, other: string): Promise<string | undefined> {
-    // The first page also lists the files that differ, with their text.
-    const found = await this.#find(`compare/${one}...${other}?per_page=1&page=2`)
-    return found === undefined ? undefined : z.object({ merge_base_commit: made }).parse(found).merge_base_commit.sha
-  }
-
-  /** The newest 100 commits that a commit holds, itself among them, each with its message and its parents. */
-  async history(commit: string): Promise<Map<string, { message: string; parents: string[] }>> {
-    const found = history.parse(await this.#call('GET', `commits?sha=${commit}&per_page=100`))
-    return new Map(found.map(({ sha, commit: { message }, parents }) => [sha, { message, parents: parents.map(one => one.sha) }]))
   }
 
   /** Every item of a list that `path`, which ends in a query, gives 100 at a time. `items` takes those of one answer. */
