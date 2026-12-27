@@ -13,7 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
 import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, keepInView, lastLine, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
-import { saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
+import { limitsQuestionFailure, saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
 export const name = 'codex'
@@ -414,8 +414,8 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
     send({ id: 1, method: 'account/rateLimits/read' })
     const reply = await answer(1)
     if (reply.error) {
-      const kind = vendorFailure(String(reply.error.message ?? ''), 'codex')
-      return kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
+      const kind = limitsQuestionFailure(String(reply.error.message ?? ''))
+      return kind === undefined ? {} : { unavailable: kind }
     }
     const windows = readWindows(reply.result)
     if (Object.keys(windows).length === 0) return {}

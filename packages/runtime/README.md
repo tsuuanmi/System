@@ -1010,7 +1010,8 @@ nothing in these fields changes the windows.
 Nothing else of the answer is kept, neither the account id nor the `credits` of
 `rateLimits`. No window is `{}`, whatever the resets say; a home
 without `auth.json` is `signed-out` and the CLI is not started; an error answer that
-reads as signed out or out of quota is that `unavailable`; anything else it cannot read
+reads as signed out or out of quota is that `unavailable`, where a rate or usage limit counts
+only when the error says it was met, not when it names what was asked; anything else it cannot read
 (CLI missing, crash, no answer in time) is `{}`. It never throws.
 
 ```yaml
