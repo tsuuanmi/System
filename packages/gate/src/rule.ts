@@ -94,8 +94,8 @@ const PARTS: [string, string, string[]][] = [
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   // What another device may ask, and what holds a request to it.
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations']],
-  // What keeps the Project it names inside `projects/`, and the list that its Works must have an item of.
-  [PERMISSIONS, 'packages/api/src/index.ts', ['projectName', 'project']],
+  // What holds its parameters to the contract, and with that the Project it names inside `projects/`; and the list that its Works must have an item of.
+  [PERMISSIONS, 'packages/api/src/index.ts', ['perform', 'projectName', 'project']],
   [PERMISSIONS, 'packages/host/src/todo.ts', ['readList']],
   // What takes emails and the names of logins out of texts of `status`.
   [PERMISSIONS, 'packages/host/src/status.ts', ['line', 'askedOf', 'waiting']],
