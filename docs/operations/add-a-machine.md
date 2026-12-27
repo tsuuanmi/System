@@ -194,7 +194,7 @@ repository. Then go on with the purpose the operator named, and nothing else.
 
 | Purpose | Next |
 | --- | --- |
-| Checks, on Linux | [Set up a machine](../../packages/verification/README.md#set-up-a-machine). Git and Node need no sudo: both can stand in the account's home, git built from source where the distribution's does not fit. A missing `bwrap` is the operator's to install. |
+| Checks, on Linux | [Set up a machine](../../packages/verification/README.md#set-up-a-machine). Git and Node need no sudo: both can stand in the account's home, git built from source where the distribution's does not fit. Link such a git into the directory of the real `node`, where a Check looks for it first. A missing `bwrap` is the operator's to install. |
 | Attempts of a Claude Code Account, on Linux | [Set up a machine for Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts), which also says how to go back and what to do when the machine never comes back. The Account's token goes there with each Attempt, and is kept in no file. |
 | Checks, or Attempts of a Claude Code Account, on a Mac | Not possible: the programs there refuse macOS. The turns of a website Account other than Muse [can run there](../../packages/website/README.md#turns-on-another-machine). |
 | A Host, on Linux | [Install with one command](setup.md#install-with-one-command) for a new one; its `sudo` commands are the operator's, since the account has none. To bring the store along, [move the Host](recovery-and-releases.md#move-the-host-to-another-machine). |
@@ -205,9 +205,9 @@ needs the operator's own word, for that one Account.
 
 ## Undo
 
-1. On the Host's machine, take this machine's entry out of System's settings, and only
-   this one ([Checks](../../packages/verification/README.md#set-up-a-machine): the end of
-   that section; [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts): first let those that run there end, because no other machine can end them for System). Stop a Host that runs there; on a Mac the operator also
+1. On the Host's machine, take this machine out of System's settings, and only
+   this one, as the words "to go back" below the steps say ([Checks](../../packages/verification/README.md#set-up-a-machine);
+   [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts): first let those that run there end, because no other machine can end them for System). Stop a Host that runs there; on a Mac the operator also
    [removes its property list](setup.md#the-host-on-macos), which names the account.
 2. **Operator:** remove the account, with its home and the key in it. On a Mac first turn
    Remote Login off, unless somebody else uses it. On Linux end what the account still

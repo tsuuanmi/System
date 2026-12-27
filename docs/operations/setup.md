@@ -38,15 +38,16 @@ Run from the repository root.
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # no dependency install script runs
-pnpm check                        # the Check: documentation check, typecheck, then every test
+pnpm check                        # the Check: documentation check, typecheck, then the tests
 SYSTEM_HOME=$(mktemp -d) pnpm host check    # boot the Host's Profile on a home of its own and print its readiness
 ```
 
 ## Expected result
 
-`pnpm check` ends with `fail 0` after some minutes
+`pnpm check` exits 0 after some minutes
 ([measured](recovery-and-releases.md#move-the-host-to-another-machine): 130 s on 8 threads,
-210 s on 4); its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
+210 s on 4), with `fail 0` in the summary of the tests and a last line that begins with
+`tests: every test:`; its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
 
 ```json
 {
@@ -1744,6 +1745,11 @@ writes the comment of the pull request again, the state of the head included; it
 
 A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
+
+**An item with `found`** in a [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) does not keep an older release from
+starting, but one whose `todoFields` in `packages/api/src/index.ts` does not name `found` refuses the whole list: `status` and
+`todo.list` give it as `unknown`, and `todo.add`, `todo.change` and a Work from another machine for that Project are refused.
+Before going back to one, stop the program that writes the field and take the `found` lines out.
 
 Three settings close it without an unknown key:
 
