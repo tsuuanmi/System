@@ -610,7 +610,7 @@ taken out of `cordis.patch.yml`, with its number kept.
    When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the
    `claude-code` row puts its Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked (whether its login works then shows only at its first step), `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
+   asked (whether its login works shows only then, at the latest at its first step), `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
    because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a
    `development` Work gets `frontier` where an Account offers it, and any other Work runs the `standard` model
@@ -1621,7 +1621,7 @@ start, look at `system host status` as above.
 
 `<commit>` is the release before, still under `~/.system/releases`: the one
 [noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host), or the `release` in the `backup.json`
-of the backup that `system backup` made just before the update. Without either, and with more than
+of the newest backup made just before the update that names another release than `current` does. Without either, and with more than
 two releases there, nothing names it for certain: the store does not hold it, and `ls -lt ~/.system/releases` shows
 about when each was installed, not which one served; the newest can be ones whose update failed. Try the newest that `current` does not name, then the next.
 

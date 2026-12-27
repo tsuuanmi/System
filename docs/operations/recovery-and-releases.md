@@ -58,7 +58,7 @@ To restore one:
    stops before copying. Put the backup's directory name for `<time>`, inside the
    quotes: when no backup is there, nothing is moved. The block looks in `<Host home>-backups/`
    alone, so first copy a backup made elsewhere with `--to`, or one of another home, whole into
-   that directory (`cp -a`). The backup stays whole:
+   that directory (`mkdir -p -m 700` it, then `cp -a`). The backup stays whole:
 
    ```sh
    (

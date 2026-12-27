@@ -564,7 +564,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
    `system work publish --work <id>` (MCP: `work_publish`). While a `development` Work still goes on, the Host
    tries again by itself, three times in all, and not again for a closed pull request, a moved branch, a login value or a change larger than it looks through; once the Work has ended, no timer retries it.
    Until then the command starts no try and still exits 0: wait for the time that `waiting` names. After the end it
-   tries, but starts no review of the change: [submit one](#ask-for-a-review).
+   tries: a review that the Work had is posted, but a change gets no review by itself: [submit one](#ask-for-a-review).
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
    It retries the comment for a review, a repair or a research round too, and never publishes a
@@ -577,7 +577,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
    naming the Work that owns the pull request, once that Work has ended: while it runs, the repair is refused. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
    and gets its line in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. `work wait` does not cover that push: before you
-   submit a review of the new head, wait until `publication.attempts` there has an entry whose `outcome` is not `failed`. The repair
+   submit a review of the new head, wait until `publication.attempts` there has an entry whose `outcome` is not `failed`; after a `failed` one, publish by hand (step 2). The repair
    [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, paused with its provider, gone from the settings, resting for longer than
