@@ -126,10 +126,49 @@ Claude Code and Antigravity CLI keep the token in a file of your user. While an 
 command of [Try it](#try-it) with the token, other users of the device can read its arguments, the token among them.
 Have each client ask before a tool that writes, as in [Connect a Coordinator](setup.md#connect-a-coordinator).
 
-The server tells the client how to use its tools. To have the skills `system` and `intent` too, make a checkout of
-System on the device and link them as in that section, with the path of the checkout in place of `~/.system/current`.
-The links do not follow the Host's updates there: check out the commit that the Host runs, at the end of `root` in the
-answer of `host_status` for an installed Host, and do so again after each update of the Host.
+**Optional: the skills `system` and `intent`.** The server already tells the client how to use its tools. The skills say
+more, such as how to write a Task. Skip this on a device that has them from a Host of its own. It needs `git`. Ask the
+client for `host_status`: for an installed Host, `root` ends in the commit that it runs. Check that commit out:
+
+```sh
+git clone https://github.com/tsuuanmi/System.git ~/system-skills
+git -C ~/system-skills checkout --detach <commit>
+```
+
+Then link the skills for each client you use, and start it again. Claude Code:
+
+```sh
+mkdir -p ~/.claude/skills
+ln -sfn ~/system-skills/packages/mcp/skills/system ~/.claude/skills/system
+ln -sfn ~/system-skills/packages/mcp/skills/intent ~/.claude/skills/intent
+```
+
+Codex CLI:
+
+```sh
+mkdir -p ~/.agents/skills
+ln -sfn ~/system-skills/packages/mcp/skills/system ~/.agents/skills/system
+ln -sfn ~/system-skills/packages/mcp/skills/intent ~/.agents/skills/intent
+```
+
+Antigravity CLI:
+
+```sh
+mkdir -p ~/.gemini/config/skills
+ln -sfn ~/system-skills/packages/mcp/skills/system ~/.gemini/config/skills/system
+ln -sfn ~/system-skills/packages/mcp/skills/intent ~/.gemini/config/skills/intent
+```
+
+On the device, read each path that either skill puts under `~/.system/current/` in `~/system-skills/` instead. The notes
+that they name are on the Host's machine only: read the work list with `todo_list`, and leave out each step that reads or
+writes another note.
+
+The checkout does not follow the Host. After each update of the Host, ask for `host_status` again and run:
+
+```sh
+git -C ~/system-skills fetch origin
+git -C ~/system-skills checkout --detach <commit>
+```
 
 ## Try it
 
@@ -166,13 +205,32 @@ For more tools: Claude Code takes a list with commas, Codex CLI one `-c` for eac
 
 ## Give work from the device
 
-**On the device, operator.** The device needs the mode `submit`. Tell your client what you want done. A small
-`research` question makes a good first Work: it changes no repository.
-[Private text](other-devices.md#ask-a-machine-that-holds-private-data) goes into no Work. The client then:
+**On the device, operator.** The device needs the mode `submit`. Tell your client what you want done.
+[Private text](other-devices.md#ask-a-machine-that-holds-private-data) goes into no Work.
+
+A small `research` question makes a good first Work: it changes no repository. It needs:
+
+- a Project of the Host that has a work list: in `status`, one whose `todo` does not say `none`. Where there is none, the
+  Coordinator [makes the list](coordinator-notes.md#the-list-of-the-work) on the Host's machine. The Project's Memory goes
+  to the Workers with the question, and so can reach outside websites: choose a Project where that is allowed;
+- a `key`, `<item>/<n>`, of an item of that list, which the client can add;
+- two Accounts of the Host that can do research, or one when you ask for one report.
+
+You can say this to the client as it stands:
+
+```text
+Use System. Show me which Projects have a work list and let me choose one. Then add an item to its list and submit one
+research Work for it, with the key of that item: which release line of Node.js has long-term support today, and until
+when does it get security fixes, by the pages of the Node.js project? Wait for the Work to end, then give me the answer
+with its sources.
+```
+
+For any Work, the client:
 
 1. calls `status`, which shows what runs and the work list of each Project;
 2. picks the item of the list the Work is for, or adds one with `todo_add`;
-3. calls `work_submit` once, with a `key` made of that item, as in [Submit once](work-and-clients.md#submit-once);
+3. calls `work_submit` once, with a `key` made of that item and, for a Work without a repository, its
+   `project`, as in [Submit once](work-and-clients.md#submit-once);
 4. follows the Work with `work_wait` and reads the result with `work_show`.
 
 A repository is a full path on the Host's machine, and the Worker sees no file of the device. Write the Task as in
@@ -249,6 +307,15 @@ For a new token:
    rm ~/.system-token
    ```
 
+   Where you linked the skills from `~/system-skills`, remove the links and the checkout:
+
+   ```sh
+   rm -f ~/.claude/skills/system ~/.claude/skills/intent
+   rm -f ~/.agents/skills/system ~/.agents/skills/intent
+   rm -f ~/.gemini/config/skills/system ~/.gemini/config/skills/intent
+   rm -rf ~/system-skills
+   ```
+
 3. **On the Host's machine, Coordinator.** `system host status` must have no `settings.reason`. Taking the entry out
    does not take back an SSH key of the device: while `names` of the `machines` row lists the key's name, the key still
    submits. Where the device has such a key, [take it back too](setup.md#take-back-a-key-that-submits).
@@ -321,5 +388,5 @@ the HTTPS address: an `investigate` and a `research` Work given by each ended we
 In all these trials the `machines` row listed each device that submitted, too. A device that only its entry names was tried
 with a stand-in for `tailscale`, by the tests of the Host.
 
-Not tried: a session of Codex CLI or Antigravity CLI on a Mac, a `development` Work from a device, use over days, and
-the skills linked from a checkout on a device.
+Not tried: a session of Codex CLI or Antigravity CLI on a Mac, a `development` Work from a device, use over days,
+a session with the skills linked on a device, and the example of a first Work in its words.

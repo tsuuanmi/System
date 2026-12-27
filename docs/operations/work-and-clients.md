@@ -15,7 +15,8 @@ ID, not a transcript or the previous operator's credentials.
 ## Can System take it?
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
-  as a cloud session, cannot call it, except one with [a token for its device](mcp-over-tailnet.md). If the tools are missing, try `system host status`. If a call says
+  as a cloud session, cannot call it, except one with [a token for its device](mcp-over-tailnet.md) or, for a Host's
+  machine without Tailscale, [an SSH key for it](setup.md#submit-from-another-device). If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
   ask again first.
 - **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a

@@ -22,8 +22,9 @@ documents are long: search the file for the heading and read that section. Each 
 The server's instructions may say so, or `~/.system/current` is not there. Such a session has the MCP tools, but neither
 the paths under `~/.system` nor the project's notes. Read each document named here in the checkout of System that this
 skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`. Begin with
-`docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do". What this
-skill says of the notes is for a session on the Host's machine.
+`docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
+How to read the paths of the skill `intent` there: `docs/operations/mcp-over-tailnet.md`, "Register the client". What
+this skill says of the notes is for a session on the Host's machine.
 
 ## First, the project's notes
 
@@ -135,7 +136,7 @@ which Work you submitted and what you proved.
 | Publish again | `docs/operations/work-and-clients.md`, "From a Work to `dev`" |
 | Record an answer of the operator | `docs/operations/work-and-clients.md`, "Record an operator's answer" |
 | Sign in an Account | `docs/operations/sign-in-an-account.md` |
-| Connect a device that reads or gives work, renew it or take it back | `docs/operations/mcp-over-tailnet.md`, from "What you need first" on |
+| Connect a device that reads or gives work, renew it or take it back | `docs/operations/mcp-over-tailnet.md`, "What you need first" and the sections after it |
 | Use System from a device that is not the Host's machine | `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do" |
 | Set up Tailscale, or open the dashboard on a phone or another computer | `docs/operations/other-devices.md` |
 | Make a machine run Works (Checks, Attempts, website turns) or a Host | `docs/operations/add-a-machine.md` |
