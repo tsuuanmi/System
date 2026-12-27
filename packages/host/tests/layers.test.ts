@@ -313,7 +313,9 @@ test('the tests of `pnpm check` are those that the documents can reach when only
   write('packages/a/tests/guide.test.ts', `import { readFileSync } from 'node:fs'
 import { getCompileCacheDir } from 'node:module'
 console.log('ran guide', getCompileCacheDir())
-if (readFileSync(new URL('../../../docs/guide.md', import.meta.url), 'utf8').includes('red')) process.exit(1)
+const guide = readFileSync(new URL('../../../docs/guide.md', import.meta.url), 'utf8')
+if (guide.includes('red')) process.exit(1)
+if (guide.includes('killed')) process.kill(process.ppid, 'SIGKILL')
 `)
   for (const name of ['one', 'two']) write(`packages/a/tests/${name}.test.ts`, `console.log('ran ${name}')\n`)
   for (const name of ['tests.ts', 'check-tests.ts']) {
@@ -352,6 +354,9 @@ if (readFileSync(new URL('../../../docs/guide.md', import.meta.url), 'utf8').inc
   const red = after(() => write('docs/guide.md', 'red\n'))
   assert.deepEqual([red.status, red.ran], [1, ['guide']], `a chosen test that fails: ${red.output}`)
   assert.match(red.said, /^tests: a choice, /)
+  const killed = after(() => write('docs/guide.md', 'killed\n'))
+  assert.equal(killed.status, 1, `a signal ends the run of the tests: ${killed.output}`)
+  assert.match(killed.said, /^tests: a choice, /)
 
   const every: [string, RegExp, () => void][] = [
     ['one other file differs', /: packages\/a\/src\/new\.ts differs/, () => { document(); write('packages/a/src/new.ts', '') }],

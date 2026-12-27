@@ -134,7 +134,8 @@ not loaded. Nothing is deleted.
 The order is: the `verifiers` row, then the three `sandbox` settings, then the full set of
 Checks.
 
-<a id="full-set-of-checks"></a>The full set of Checks is these five, all in the one command `pnpm check`:
+<a id="full-set-of-checks"></a>The full set of Checks is these five, all in the one command `pnpm check`,
+which runs [fewer of the tests for documents alone](#tests-of-documents):
 
 - the documentation check: `docs.py check` and `docs.py sync --check`;
 - the typecheck;

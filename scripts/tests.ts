@@ -16,9 +16,10 @@
  * `packages/host/tests/layers.test.ts` holds the choice to the documents that a test reads: it works out each path in
  * the sources that a test reaches, and names the test whose document is missing here. It cannot see a document read by
  * the listing of a directory, by a name from a loop, a destructured value, an object or the text of a file, by a function
- * that another file calls, by a path that a function returns, by a program that is neither TypeScript nor JavaScript, or
- * by a file that the choice does not reach. Three such cases that are known are held there by name; of the skills, which
- * the Host loads all, those count that a Workflow names.
+ * that another file calls or that is handed on as a value, as in `.map(read)`, by a path that a function returns, by a
+ * constant of another file in a file that itself holds no text `.md`, by a program that is neither TypeScript nor
+ * JavaScript, or by a file that the choice does not reach. Three such cases that are known are held there by name; of
+ * the skills, which the Host loads all, those count that a Workflow names.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'

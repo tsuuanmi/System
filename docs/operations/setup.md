@@ -44,9 +44,10 @@ SYSTEM_HOME=$(mktemp -d) pnpm host check    # boot the Host's Profile on a home 
 
 ## Expected result
 
-`pnpm check` ends with `fail 0` after some minutes
+`pnpm check` exits 0 after some minutes
 ([measured](recovery-and-releases.md#move-the-host-to-another-machine): 130 s on 8 threads,
-210 s on 4); its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
+210 s on 4), with `fail 0` in the summary of the tests and a last line that begins with
+`tests: every test:`; its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
 
 ```json
 {
