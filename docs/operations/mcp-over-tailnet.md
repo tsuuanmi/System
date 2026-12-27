@@ -127,8 +127,9 @@ command of [Try it](#try-it) with the token, other users of the device can read 
 Have each client ask before a tool that writes, as in [Connect a Coordinator](setup.md#connect-a-coordinator).
 
 **Optional: the skills `system` and `intent`.** The server already tells the client how to use its tools. The skills say
-more, such as how to write a Task. Skip this on a device that has them from a Host of its own. It needs `git`. Ask the
-client for `host_status`: for an installed Host, `root` ends in the commit that it runs. Check that commit out:
+more, such as how to write a Task. Skip this on a device that has them from a Host of its own, and where a skill with one
+of these names is there already: the commands do not keep it. It needs `git`. Ask the client for `host_status`: for an
+installed Host, `root` ends in the commit that it runs. Check that commit out:
 
 ```sh
 git clone https://github.com/tsuuanmi/System.git ~/system-skills
@@ -158,6 +159,9 @@ mkdir -p ~/.gemini/config/skills
 ln -sfn ~/system-skills/packages/mcp/skills/system ~/.gemini/config/skills/system
 ln -sfn ~/system-skills/packages/mcp/skills/intent ~/.gemini/config/skills/intent
 ```
+
+Check that each link reaches its skill, here for Claude Code: `ls ~/.claude/skills/{system,intent}/SKILL.md` names both
+files.
 
 On the device, read each path that either skill puts under `~/.system/current/` in `~/system-skills/` instead. The notes
 that they name are on the Host's machine only: read the work list with `todo_list`, and leave out each step that reads or
@@ -214,7 +218,8 @@ A small `research` question makes a good first Work: it changes no repository. I
   Coordinator [makes the list](coordinator-notes.md#the-list-of-the-work) on the Host's machine. The Project's Memory goes
   to the Workers with the question, and so can reach outside websites: choose a Project where that is allowed;
 - a `key`, `<item>/<n>`, of an item of that list, which the client can add;
-- two Accounts of the Host that can do research, or one when you ask for one report.
+- two Accounts of the Host that can do [research](work-and-clients.md#ask-for-research), or one when you ask for one
+  report. The Coordinator knows which Accounts can.
 
 You can say this to the client as it stands:
 
