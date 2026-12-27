@@ -83,6 +83,7 @@ const hooked = (s: Site, code: string): Site => ({ ...s, env: { ...s.env, NODE_O
 /**
  * The site with a quicker clock for two waits: a pause of 1 s passes in `pause` ms, and an ask limited to 3 s gives up after
  * 500 ms while the file `silent` says that the Host leaves it unanswered. Any other limit is as it is, so a Host has its time to answer.
+ * The pauses are also the time a Host that went away has to come back: an update whose Host returns takes them whole.
  */
 const quick = (s: Site, pause = 100) => hooked(s, `import { readFileSync } from 'node:fs'
 const real = setTimeout
@@ -233,7 +234,7 @@ test('an update waits for the running Works, then restarts the Host on the new r
 
   // One that the unit starts again meanwhile is waited for, and restarted on the new release as if it had never gone.
   const again = await startHost(s, true)
-  const afterwards = update(quick(s))
+  const afterwards = update(quick(s, 1000))
   await until('the update to wait', () => afterwards.stderr().includes('waiting for 1 running Work'))
   process.kill(again, 'SIGKILL')
   await Promise.race([afterwards.done, until('the update to miss the Host', () => afterwards.stderr().includes('stopped answering'))])
@@ -333,8 +334,8 @@ syncBuiltinESMExports()`
 test('a branch is the one of the origin, not the one the clone was made with; a commit, a tag and origin/<branch> are themselves, and an empty rev is refused; with the origin gone an update goes on to a full commit that source/ holds whole and says so, and to any other rev it switches to no release and gives the words of git', { timeout: 300_000 }, async (t) => {
   const s = site(t)
   const empty = await update(s, '--to', '').done
-  assert.equal(empty.status, 2, empty.stderr)
-  assert.match(empty.stderr, /^usage: /)
+  assert.equal(empty.status, 2, `an empty rev: ${empty.stderr}`)
+  assert.match(empty.stderr, /^usage: /, 'an empty rev is refused with the usage')
   assert.deepEqual(readdirSync(s.home), ['source'], 'nothing was changed')
 
   git(s.origin, 'tag', 'v1')
@@ -346,7 +347,7 @@ test('a branch is the one of the origin, not the one the clone was made with; a 
   const third = commit(s.origin)
   for (const [rev, target] of [['main', third], ['v1', s.first], ['dev', second], ['origin/dev', second], [third.slice(0, 12), third]] as const) {
     const run = await update(s, '--to', rev).done
-    assert.equal(run.status, 0, run.stderr)
+    assert.equal(run.status, 0, `${rev}: ${run.stderr}`)
     assert.equal(JSON.parse(run.stdout).release, target, rev)
   }
 
@@ -354,24 +355,24 @@ test('a branch is the one of the origin, not the one the clone was made with; a 
   const held = releases(s)
   for (const rev of ['main', s.first.slice(0, 12), 'f'.repeat(40)]) {
     const run = await update(s, '--to', rev).done
-    assert.equal(run.status, 1, run.stderr)
-    assert.match(run.stderr, /^host update: git fetch in [^]*does not appear to be a git repository[^]*; no release was switched to$/m, rev)
-    assert.doesNotMatch(run.stderr, /^ +at /m, 'no stack')
-    assert.equal(current(s.home), `releases/${third}`, rev)
-    assert.deepEqual(releases(s), held, rev)
+    assert.equal(run.status, 1, `${rev}: ${run.stderr}`)
+    assert.match(run.stderr, /^host update: git fetch in [^]*does not appear to be a git repository[^]*; no release was switched to$/m, `${rev}: ${run.stderr}`)
+    assert.doesNotMatch(run.stderr, /^ +at /m, `${rev}: no stack`)
+    assert.equal(current(s.home), `releases/${third}`, `${rev}: current is not switched`)
+    assert.deepEqual(releases(s), held, `${rev}: no release was added or removed`)
   }
   const back = await update(s, '--to', uninstalled).done
-  assert.equal(back.status, 0, back.stderr)
-  assert.equal(JSON.parse(back.stdout).release, uninstalled)
-  assert.match(back.stderr, new RegExp(`^host update: git fetch in [^]*does not appear to be a git repository[^]*; going on without it: .*source holds ${uninstalled}`, 'm'))
-  assert.equal(current(s.home), `releases/${uninstalled}`)
+  assert.equal(back.status, 0, `a full commit that source/ holds: ${back.stderr}`)
+  assert.equal(JSON.parse(back.stdout).release, uninstalled, 'the report names the full commit')
+  assert.match(back.stderr, new RegExp(`^host update: git fetch in [^]*does not appear to be a git repository[^]*; going on without it: .*source holds ${uninstalled}`, 'm'), `it says that it goes on without the origin: ${back.stderr}`)
+  assert.equal(current(s.home), `releases/${uninstalled}`, 'a full commit that source/ holds whole is switched to')
 
   const tree = git(join(s.home, 'source'), 'rev-parse', `${second}^{tree}`)
   rmSync(join(s.home, 'source', '.git', 'objects', tree.slice(0, 2), tree.slice(2)))
   const broken = await update(s, '--to', second).done
-  assert.equal(broken.status, 1, broken.stderr)
-  assert.match(broken.stderr, /^host update: git (worktree|reset) in [^]*; no release was switched to$/m)
-  assert.doesNotMatch(broken.stderr, /^ +at /m, 'no stack')
+  assert.equal(broken.status, 1, `a commit held in part: ${broken.stderr}`)
+  assert.match(broken.stderr, /^host update: git (worktree|reset) in [^]*; no release was switched to$/m, `a commit held in part: ${broken.stderr}`)
+  assert.doesNotMatch(broken.stderr, /^ +at /m, 'a commit held in part: no stack')
   assert.equal(current(s.home), `releases/${uninstalled}`, 'a commit that source/ holds in part is not switched to')
 })
 
@@ -401,15 +402,15 @@ test('a remote that accepts and stays silent ends the fetch and the clone at the
     launchdUpdate(s, { limits: { fetchMs: 3000, cloneMs: 600_000 } }),
     launchdUpdate({ ...s, home: fresh }, { root, limits: { fetchMs: 600_000, cloneMs: 3000 } }),
   ])
-  assert.equal(fetched.status, 1, fetched.stderr)
-  assert.match(fetched.stderr, /^host update: fetching [^\n]* 3 s[^]*git fetch in .* failed: it took longer than 3 s; no release was switched to$/m)
+  assert.equal(fetched.status, 1, `fetch: ${fetched.stderr}`)
+  assert.match(fetched.stderr, /^host update: fetching [^\n]* 3 s[^]*git fetch in .* failed: it took longer than 3 s; no release was switched to$/m, `fetch: ${fetched.stderr}`)
   assert.equal(ofFetch.connections, 1, 'the fetch asked its remote once')
   await until('the end of what the fetch started', () => ofFetch.open.size === 0, 5000)
-  assert.equal(cloned.status, 1, cloned.stderr)
-  assert.match(cloned.stderr, /^host update: cloning [^\n]* 3 s[^]*git clone in .* failed: it took longer than 3 s; nothing was changed$/m)
+  assert.equal(cloned.status, 1, `clone: ${cloned.stderr}`)
+  assert.match(cloned.stderr, /^host update: cloning [^\n]* 3 s[^]*git clone in .* failed: it took longer than 3 s; nothing was changed$/m, `clone: ${cloned.stderr}`)
   assert.equal(ofClone.connections, 1, 'the clone asked its remote once')
   await until('the end of what the clone started', () => ofClone.open.size === 0, 5000)
-  assert.deepEqual(readdirSync(fresh).filter((name) => !name.endsWith('.lock')), [])
+  assert.deepEqual(readdirSync(fresh).filter((name) => !name.endsWith('.lock')), [], 'a clone that was ended leaves no source/')
 })
 
 /** The directories of boot trials in `dir`, a Host home or a temporary directory. */
@@ -444,10 +445,10 @@ test('an update that is ended during its boot trial leaves no copy of the settin
     run.child.kill(signal)
     await run.done
     assert.equal(run.child.signalCode, signal, run.stderr())
-    assert.equal(alive(run.check), false, 'the trial has ended too')
-    assert.ok(alive(run.sleeper), 'what the trial left behind is not waited for')
+    assert.equal(alive(run.check), false, `${signal}: the trial has ended too`)
+    assert.ok(alive(run.sleeper), `${signal}: what the trial left behind is not waited for`)
     assert.deepEqual(trials(home), [], signal)
-    assert.equal(current(s.home), `releases/${s.first}`)
+    assert.equal(current(s.home), `releases/${s.first}`, `${signal}: current is not switched`)
   }
 
   const killed = await begun()
@@ -545,22 +546,22 @@ test('an update that fails before its switch changes nothing: a silent Host, an 
     const run = await update(quick(s)).done
     if (file) rmSync(join(s.home, file))
     assert.equal(run.status, 1, `${name}: ${run.stderr}`)
-    for (const words of said) assert.match(run.stderr, words, name)
+    for (const words of said) assert.match(run.stderr, words, `${name}: ${run.stderr}`)
     assert.doesNotMatch(run.stderr, /row-up|private-/, `${name}: only the row that is down is named, and nothing of the settings`)
-    assert.equal(current(s.home), `releases/${s.first}`, name)
+    assert.equal(current(s.home), `releases/${s.first}`, `${name}: current is not switched`)
     assert.deepEqual(releases(s), [...there].sort(), `${name}: no release was removed`)
     assert.deepEqual([trials(s.home), readdirSync(s.tmp)], [[], []], `${name}: no trial leaves its directory`)
     assert.equal(existsSync(log), name === 'no-bus', `${name}: was systemd asked`)
     assert.equal((await ask(s.home)).pid, before, `${name}: the Host was not restarted`)
   }
-  assert.doesNotMatch(readFileSync(log, 'utf8'), /restart/)
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /restart/, 'no-bus: systemd was asked for no restart')
 
   const broken = commit(s.origin, 'fail-serve')
   let began = Date.now()
   const failed = await update(s).done
   assert.ok(Date.now() - began < 60_000, 'a release that exits at start is given up on at once, not after the five minutes')
-  assert.equal(failed.status, 1, failed.stderr)
-  assert.match(failed.stderr, new RegExp(`${broken}.*${s.first}.*current names ${s.first}.*answers`))
+  assert.equal(failed.status, 1, `fail-serve: ${failed.stderr}`)
+  assert.match(failed.stderr, new RegExp(`${broken}.*${s.first}.*current names ${s.first}.*answers`), `fail-serve: ${failed.stderr}`)
   assert.equal(current(s.home), `releases/${s.first}`, 'back from a release that does not serve')
   assert.equal(await root(), join(s.home, 'releases', s.first), 'the Host answers from the previous release')
 
@@ -570,28 +571,28 @@ test('an update that fails before its switch changes nothing: a silent Host, an 
   began = Date.now()
   const elsewhere = await update(s).done
   assert.ok(Date.now() - began < 60_000, 'the wait for a Host from another root is cut short')
-  assert.equal(elsewhere.status, 1, elsewhere.stderr)
+  assert.equal(elsewhere.status, 1, `start-root: ${elsewhere.stderr}`)
   assert.equal(current(s.home), `releases/${s.first}`, 'back from a release the unit does not start')
-  assert.equal(await root(), join(s.home, 'releases', s.first))
+  assert.equal(await root(), join(s.home, 'releases', s.first), 'the Host answers from the release the unit starts')
   rmSync(join(s.home, 'start-root'))
 
   // The Host runs `second`; an update killed between its switch and its restart left current naming `first`.
   const good = await update(s).done
-  assert.deepEqual(JSON.parse(good.stdout), { release: second, previous: s.first, restarted: true }, good.stderr)
+  assert.deepEqual(JSON.parse(good.stdout), { release: second, previous: s.first, restarted: true }, `a release that serves: ${good.stderr}`)
   repoint(s, s.first)
   commit(s.origin, 'fail-serve')
   const back = await update(s).done
-  assert.equal(back.status, 1, back.stderr)
+  assert.equal(back.status, 1, `fail-serve while current names another release: ${back.stderr}`)
   assert.equal(current(s.home), `releases/${second}`, 'back to the release the Host ran, not the one current named')
-  assert.equal(await root(), join(s.home, 'releases', second))
+  assert.equal(await root(), join(s.home, 'releases', second), 'the Host answers from the release it ran before that update')
   assert.ok(releases(s).includes(second), 'the release the Host runs was not pruned')
 
   // The Host of the release already installed is not ready, and the restart fails.
   for (const file of ['not-ready', 'no-restart']) writeFileSync(join(s.home, file), '')
   const stays = await update(s, '--to', second).done
-  assert.equal(stays.status, 1, stays.stderr)
+  assert.equal(stays.status, 1, `no-restart: ${stays.stderr}`)
   assert.equal(current(s.home), `releases/${second}`, 'there is no other release to go back to')
-  assert.match(stays.stderr, new RegExp(`the Host did not come up on ${second}; current names ${second} and the Host answers, not ready, on it`))
+  assert.match(stays.stderr, new RegExp(`the Host did not come up on ${second}; current names ${second} and the Host answers, not ready, on it`), `no-restart: ${stays.stderr}`)
 })
 
 test('a release directory that is not what its commit holds is replaced, unless current names it', { timeout: 300_000 }, async (t) => {
@@ -611,23 +612,23 @@ test('a release directory that is not what its commit holds is replaced, unless 
   mkdirSync(dir(second), { recursive: true })
   writeFileSync(join(dir(second), 'half'), '')
   await installs(second, 'not a worktree at all')
-  assert.equal(existsSync(join(dir(second), 'half')), false)
+  assert.equal(existsSync(join(dir(second), 'half')), false, 'what was in the directory is gone')
 
   // A worktree at the commit with a tracked file changed; it is `previous`, so it is kept, and current names the other.
   await installs(third, 'no directory')
   writeFileSync(join(dir(second), 'version'), 'changed')
   await installs(second, 'a tracked file changed')
-  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal(current(s.home), `releases/${second}`, 'current names the release put right')
 
   // The release current names is never removed.
   writeFileSync(join(dir(second), 'version'), 'changed')
   const log = readFileSync(join(s.home, 'corepack.log'), 'utf8')
   const refused = await update(s, '--to', second).done
-  assert.equal(refused.status, 1, refused.stderr)
+  assert.equal(refused.status, 1, `the release current names was changed: ${refused.stderr}`)
   assert.ok(refused.stderr.includes(second), 'the reason names the release')
   assert.equal(readFileSync(join(s.home, 'corepack.log'), 'utf8'), log, 'nothing was installed')
-  assert.equal(readFileSync(join(dir(second), 'version'), 'utf8'), 'changed')
-  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal(readFileSync(join(dir(second), 'version'), 'utf8'), 'changed', 'the directory current names is left as it is')
+  assert.equal(current(s.home), `releases/${second}`, 'current still names it')
 
   rmSync(dir(third), { recursive: true })
   await installs(third, 'deleted by hand, its registration left in source/')
@@ -641,7 +642,7 @@ test('a release directory that is not what its commit holds is replaced, unless 
   git(s.home, 'clone', '--quiet', s.origin, clone)
   git(clone, 'worktree', 'add', '--quiet', '--detach', dir(third), third)
   await installs(third, 'an unchanged worktree at the commit, of another clone of the origin')
-  assert.equal(realpathSync(git(dir(third), 'rev-parse', '--path-format=absolute', '--git-common-dir')), realpathSync(join(s.home, 'source', '.git')))
+  assert.equal(realpathSync(git(dir(third), 'rev-parse', '--path-format=absolute', '--git-common-dir')), realpathSync(join(s.home, 'source', '.git')), 'the release is a worktree of source/')
 })
 
 test('a Host the unit does not run is not restarted, whether or not it reports its root and pid; one that is not ready, names no root or runs from a checkout has no release removed', { timeout: 300_000, skip: systemd }, async (t) => {
@@ -696,14 +697,15 @@ test('a Host the unit does not run is not restarted, whether or not it reports i
  * `update` as macOS runs it, on any system: the platform, the limits of the fetch and the clone, and a clock forty times as
  * fast, for its sleeps and for the time its asks take, are what it is given, so the five minutes it waits for a Host pass in
  * seconds. While `current` names a release that never comes up the clock is four hundred times as fast; one that answers with
- * an error must listen first. A release that can come up keeps the time to do so. The commands are the stand-ins on PATH.
+ * an error must listen first, which its own file `erred` says: the socket can be one that a killed Host left.
+ * A release that can come up keeps the time to do so. The commands are the stand-ins on PATH.
  */
 function launchdUpdate(s: Site, { root = resolve(import.meta.dirname, '..', '..', '..'), limits }: { root?: string; limits?: UpdateInput['limits'] } = {}): Promise<Run> {
   const script = `import { existsSync } from 'node:fs'
 import { update } from ${JSON.stringify(pathToFileURL(resolve(import.meta.dirname, '..', 'src', 'release.ts')).href)}
-const [home, root, socket, limits] = process.argv.slice(1)
+const [home, root, limits] = process.argv.slice(1)
 const holds = (marker) => existsSync(home + '/current/' + marker)
-const rate = () => holds('hang-serve') || holds('fail-serve') || (holds('error-serve') && existsSync(socket)) ? 400 : 40
+const rate = () => holds('hang-serve') || holds('fail-serve') || holds('erred') ? 400 : 40
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms / rate()))
 const now = performance.now.bind(performance)
 let [seen, clock] = [now(), 0]
@@ -714,13 +716,19 @@ performance.now = () => {
   return clock
 }
 try { console.log(JSON.stringify(await update({ home, root, platform: 'darwin', sleep, limits: JSON.parse(limits) }))) } catch (error) { console.error(error.message); process.exitCode = 1 }`
-  return node(s, '--input-type=module', '-e', script, s.home, root, socketPath(s.home), JSON.stringify(limits ?? null)).done
+  return node(s, '--input-type=module', '-e', script, s.home, root, JSON.stringify(limits ?? null)).done
 }
 
 /** Make the stand-in `launchctl` fail the prints these patterns name (`<switch>.<n>`), counted from here. */
 function silence(s: Site, patterns: string): void {
   writeFileSync(join(s.home, 'silent-prints'), patterns)
   rmSync(join(s.home, 'prints'), { force: true })
+}
+
+/** Whether a release with `error-serve` was asked, and so gave its error. */
+function wasAsked(s: Site, id: string): boolean {
+  const erred = join(s.home, 'releases', id, 'erred')
+  return existsSync(erred) && readFileSync(erred, 'utf8') !== ''
 }
 
 const launchctlCalls = (home: string) => [...new Set(readFileSync(join(home, 'launchctl.log'), 'utf8').trim().split('\n'))]
@@ -732,23 +740,24 @@ test('under launchd an update ends the Host for launchd to start the new release
   silence(s, '1.1')
   const run = await launchdUpdate(s)
   assert.equal(run.status, 0, run.stderr)
-  assert.deepEqual(JSON.parse(run.stdout), { release: second, previous: s.first, restarted: true })
+  assert.deepEqual(JSON.parse(run.stdout), { release: second, previous: s.first, restarted: true }, 'the report of a release that comes up')
   const status = await ask(s.home)
-  assert.equal(status.root, join(s.home, 'releases', second))
-  assert.notEqual(status.pid, before)
+  assert.equal(status.root, join(s.home, 'releases', second), 'the Host answers from the new release')
+  assert.notEqual(status.pid, before, 'the Host before was ended')
 
   silence(s, '2.1')
   for (const marker of ['hang-serve', 'fail-serve', 'error-serve']) {
     const down = commit(s.origin, marker)
     const failed = await launchdUpdate(s)
     assert.equal(failed.status, 1, `${marker}: ${failed.stderr}`)
-    assert.match(failed.stderr, new RegExp(`did not come up on ${down}; the update is back on ${second}, and current names ${second} and the Host answers on it`), marker)
+    assert.match(failed.stderr, new RegExp(`did not come up on ${down}; the update is back on ${second}, and current names ${second} and the Host answers on it`), `${marker}: ${failed.stderr}`)
     assert.equal(current(s.home), `releases/${second}`, marker)
     assert.equal((await ask(s.home)).root, join(s.home, 'releases', second), `${marker}: that release was ended, and the Host answers from the one before`)
+    if (marker === 'error-serve') assert.ok(wasAsked(s, down), `${marker}: the release was asked, and answered with the error`)
   }
 
   assert.deepEqual(launchctlCalls(s.home), ['print system/system-host'], 'nothing that needs root was asked')
-  assert.equal(existsSync(join(s.home, 'systemctl.log')), false)
+  assert.equal(existsSync(join(s.home, 'systemctl.log')), false, 'systemd was not asked')
 })
 
 test('an update that launchd gives no pid line says what launchctl said, and that the Host still answers on the release before; one that could not restart the Host going back names the release that answers, or says that none does', { timeout: 300_000 }, async (t) => {
@@ -759,59 +768,50 @@ test('an update that launchd gives no pid line says what launchctl said, and tha
   for (const [fault, text, said] of faults) {
     writeFileSync(join(s.home, fault), text)
     const run = await launchdUpdate(s)
-    assert.equal(run.status, 1, run.stderr)
-    assert.match(run.stderr, said)
-    assert.match(run.stderr, /nothing was changed/)
-    assert.doesNotMatch(run.stderr, /could not be asked/, 'launchctl may have answered')
-    assert.equal(current(s.home), `releases/${s.first}`)
-    assert.equal((await ask(s.home)).pid, hostPid, 'the Host was not ended')
+    assert.equal(run.status, 1, `${fault}: ${run.stderr}`)
+    assert.match(run.stderr, said, `${fault}: ${run.stderr}`)
+    assert.match(run.stderr, /nothing was changed/, `${fault}: ${run.stderr}`)
+    assert.doesNotMatch(run.stderr, /could not be asked/, `${fault}: launchctl may have answered`)
+    assert.equal(current(s.home), `releases/${s.first}`, `${fault}: current is not switched`)
+    assert.equal((await ask(s.home)).pid, hostPid, `${fault}: the Host was not ended`)
     rmSync(join(s.home, fault))
   }
 
-  // No answer from the switch on: neither restart was made, and the same Host still serves.
-  silence(s, '[12].*')
-  const run = await launchdUpdate(s)
-  assert.equal(run.status, 1, run.stderr)
-  assert.match(run.stderr, new RegExp(`could not be confirmed on ${target}; current names ${s.first} and the Host answers on it; .*launchctl said: Could not find service "system-host"`))
-  assert.equal(current(s.home), `releases/${s.first}`)
-  assert.equal((await ask(s.home)).pid, hostPid, 'the Host was not ended')
+  /** An update to `to` whose prints `patterns` fail: its restart is not confirmed, `current` names `names` again, and the Host `answers`. */
+  const unconfirmed = async (what: string, patterns: string, to: string, names: string, answers: string) => {
+    silence(s, patterns)
+    const run = await launchdUpdate(s)
+    assert.equal(run.status, 1, `${what}: ${run.stderr}`)
+    assert.match(run.stderr, new RegExp(`could not be confirmed on ${to}; current names ${names} and the Host ${answers}; .*launchctl said: Could not find service "system-host"`), `${what}: ${run.stderr}`)
+    assert.equal(current(s.home), `releases/${names}`, `${what}: the release current names`)
+  }
+  const release = (id: string) => join(s.home, 'releases', id)
 
-  // No answer only while current names the new release: the restart going back is made and confirmed.
-  silence(s, '1.*')
-  const recovered = await launchdUpdate(s)
-  assert.equal(recovered.status, 1, recovered.stderr)
-  assert.match(recovered.stderr, new RegExp(`could not be confirmed on ${target}; current names ${s.first} and the Host answers on it; .*launchctl said: Could not find service "system-host"`))
-  assert.equal(current(s.home), `releases/${s.first}`)
+  const neither = 'no answer from the switch on'
+  await unconfirmed(neither, '[12].*', target, s.first, 'answers on it')
+  assert.equal((await ask(s.home)).pid, hostPid, `${neither}: neither restart was made, and the same Host still serves`)
+
+  const goingBack = 'no answer only while current names the new release'
+  await unconfirmed(goingBack, '1.*', target, s.first, 'answers on it')
   const status = await ask(s.home)
-  assert.equal(status.root, join(s.home, 'releases', s.first))
-  assert.notEqual(status.pid, hostPid)
+  assert.equal(status.root, release(s.first), `${goingBack}: the Host answers from the release before`)
+  assert.notEqual(status.pid, hostPid, `${goingBack}: the restart going back is made`)
 
-  // Only the first print after the switch is answered: the Host was restarted on a good release, and stays there.
   const second = commit(s.origin)
-  silence(s, '1.[!1] 1.??* 2.*')
-  const serves = await launchdUpdate(s)
-  assert.equal(serves.status, 1, serves.stderr)
-  assert.match(serves.stderr, new RegExp(`could not be confirmed on ${second}; current names ${s.first} and the Host answers on ${join(s.home, 'releases', second)}; .*launchctl said: Could not find`))
-  assert.equal(current(s.home), `releases/${s.first}`)
-  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
+  const onlyFirst = '1.[!1] 1.??* 2.*'
+  const good = 'only the first print after the switch is answered, on a good release'
+  await unconfirmed(good, onlyFirst, second, s.first, `answers on ${release(second)}`)
+  assert.equal((await ask(s.home)).root, release(second), `${good}: the Host was restarted on it, and stays there`)
 
-  // The Host that stays on a release which answers with an error: the last ask does not replace the message.
   const erring = commit(s.origin, 'error-serve')
-  silence(s, '1.[!1] 1.??* 2.*')
-  const errs = await launchdUpdate(s)
-  assert.equal(errs.status, 1, errs.stderr)
-  assert.match(errs.stderr, new RegExp(`could not be confirmed on ${erring}; current names ${second} and the Host does not answer on it; `))
-  assert.equal(current(s.home), `releases/${second}`)
+  const errs = 'the same on a release that answers with an error'
+  await unconfirmed(errs, onlyFirst, erring, second, 'does not answer on it')
+  assert.ok(wasAsked(s, erring), `${errs}: the last ask got the error, which does not replace the message`)
 
   // The Host of the erring release is ended for one that answers, as an operator would.
   process.kill(pid(s.home), 'SIGKILL')
   await startHost(s, true)
-  const hung = commit(s.origin, 'hang-serve')
-  silence(s, '2.*')
-  const hangs = await launchdUpdate(s)
-  assert.equal(hangs.status, 1, hangs.stderr)
-  assert.match(hangs.stderr, new RegExp(`could not be confirmed on ${hung}; current names ${second} and the Host does not answer on it; .*launchctl said: Could not find`))
-  assert.equal(current(s.home), `releases/${second}`)
+  await unconfirmed('no answer going back from a release that never listens', '2.*', commit(s.origin, 'hang-serve'), second, 'does not answer on it')
 })
 
 test('the wait for a restarted Host asks again after an error or a reply it cannot read, takes one that is ready after 90 seconds, and its limit counts the time its asks take', async (t) => {

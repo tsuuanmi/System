@@ -2,14 +2,15 @@
 // `hang-serve` (it lives and never listens) in the release say. `check` also refuses settings that hold
 // `refused-setting`. With `hang-check`, `check` goes on until it is ended or a second after its parent is gone, writing its
 // pid and that of a `sleep` it leaves, which shares its output, to `check.pid` in the home and making the home again when it
-// is missing.
+// is missing. With `error-serve`, `serve` answers with an error; the file `erred` in the release is there once it listens
+// and has a line for each ask.
 // While the file `not-ready` is in the home, `serve` answers that it is not ready. While the file `silent` in the home holds a number above 0,
 // `serve` leaves that many asks unanswered for longer than a client waits, and counts them down. With `FAKE_HOST_SRC`
 // naming the real `src/` of this package, as the test of `install.sh` sets it, `update` and `unit` are the real ones, run
 // from this code; while the home holds the file `no-unit`, `unit` fails. On macOS, or with `FAKE_MACOS` set, `unit` prints
 // the property list.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -51,8 +52,12 @@ if (command === 'check') {
   }
   const { serve, socketPath } = await import(process.env.FAKE_SOCKET_MODULE!)
   const running = () => (existsSync(join(home, 'running')) ? Number(readFileSync(join(home, 'running'), 'utf8')) : 0)
+  const errs = existsSync(join(root, 'error-serve'))
   const served = await serve(socketPath(home), async () => {
-    if (existsSync(join(root, 'error-serve'))) throw new Error('fake serve: this release answers with an error')
+    if (errs) {
+      appendFileSync(join(root, 'erred'), 'asked\n')
+      throw new Error('fake serve: this release answers with an error')
+    }
     const silent = existsSync(join(home, 'silent')) ? Number(readFileSync(join(home, 'silent'), 'utf8')) : 0
     if (silent > 0) {
       writeFileSync(join(home, 'silent'), String(silent - 1))
@@ -60,6 +65,7 @@ if (command === 'check') {
     }
     return { ready: !existsSync(join(home, 'not-ready')), ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: running(), running: running() } }
   })
+  if (errs) appendFileSync(join(root, 'erred'), '')
   process.on('SIGTERM', () => void served.close().then(() => process.exit(0)))
   setInterval(() => {}, 1000)
 } else if (command === 'update' && process.env.FAKE_HOST_SRC) {
