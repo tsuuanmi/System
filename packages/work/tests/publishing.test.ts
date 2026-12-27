@@ -561,6 +561,38 @@ updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p =>
     if (!held) assert.match(last.reason!, /is merged; it will not be replaced/)
   })
 
+  // 30 is what gh lists when it is given no limit, newest first.
+  for (const state of ['OPEN', 'CLOSED']) await t.test(`pull requests of another repository with the branch of a Work, ${state.toLowerCase()}, are none of its own`, async () => {
+    const others = (id: string, count: number) => setGithub(s => {
+      for (let left = count; left > 0; left--) {
+        const number = s.prs.length + 1
+        s.prs.push({ number, url: `https://github.com/test/project/pull/${number}`, title: 'T', body: '', state, isDraft: false, isCrossRepository: true, baseRefName: 'dev', headRefName: `system/${id}`, headRefOid: 'a'.repeat(40), comments: [] })
+      }
+    })
+    behave.worker = async request => {
+      others(request.work, 1)
+      return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report }
+    }
+    const original = await publication((await work.submit({ workflow: 'development', repository: repo, task: taskObject(`Beside ${state}.`) } as any)).work)
+    const [first] = original.publication!.attempts
+    const own = github().prs.find((pr: any) => pr.headRefName === `system/${original.id}` && !pr.isCrossRepository)
+    assert.deepEqual([first!.outcome, first!.number], ['opened', own?.number], first!.reason)
+    others(original.id, 30)
+    const repaired = await repairOf(original.id)
+    const [repair] = repaired.publication!.attempts
+    assert.deepEqual([repair!.outcome, repair!.number, repair!.commit], ['found', own.number, repaired.candidate!.commit], repair!.reason)
+    assert.equal(await resolve(remote, `refs/heads/system/${original.id}`), repaired.candidate!.commit)
+  })
+
+  await t.test('an answer of gh that does not say whether a pull request is from another repository is refused', async () => {
+    const { id } = await published(taskObject('Not said.'))
+    setGithub(s => { s.withheld = 'isCrossRepository' })
+    const last = (await work.publish(id)).publication!.attempts.at(-1)!
+    setGithub(s => { delete s.withheld })
+    assert.equal(last.outcome, 'failed')
+    assert.match(last.reason!, /isCrossRepository/)
+  })
+
   await t.test('a body too long for the git host is cut, and is read whole for a login value', async () => {
     const goal = Array.from({ length: 7_000 }, (_, at) => `Line ${at} of the goal.`).join('\n')
     const credential = 'made-up-long-login-value-1234567890'

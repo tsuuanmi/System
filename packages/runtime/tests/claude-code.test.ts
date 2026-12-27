@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import fs, { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, matchesGlob } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
@@ -72,6 +72,15 @@ const runs = (text: string) => spawnSync('pgrep', ['-f', '--', text]).status ===
 const written = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').split(/\s+/).filter(Boolean).map(Number) : [])
 /** Those of them that are alive; a process that ended and was not yet reaped is not. */
 const alive = (file: string) => written(file).filter((pid) => /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()))
+/**
+ * A command that does nothing for 20 seconds, for a process that the Host must find by its mark. It is Node because macOS hides the
+ * environment of Apple's own programs, such as `sleep`. Where it stands for git or a filter, which run in no launchd job, one of
+ * Apple's is not found there: a known limit (README, "In place of the namespace on macOS"), which `unprovenOnMac` says in the run.
+ */
+const IDLE = `'${process.execPath}' -e 'setTimeout(() => {}, 20_000)'`
+const unprovenOnMac = (t: TestContext) => {
+  if (process.platform === 'darwin') t.diagnostic("not proven here: that a git or a filter which is Apple's own program is ended; the Host does not find it")
+}
 /** Lets the Host signal none of the processes written into `file`. The call it returns gives that back and ends them. */
 function unsignallable(t: TestContext, file: string): () => void {
   const kill = process.kill.bind(process)
@@ -89,7 +98,7 @@ function unsignallable(t: TestContext, file: string): () => void {
 }
 /** Starts a process of the Attempt that the Host may not signal, until the call it returns. */
 async function unsignalled(t: TestContext, attempt: string): Promise<() => void> {
-  const child = startProcess('cat', { env: { ...process.env, SYSTEM_ATTEMPT: attempt }, stdio: ['pipe', 'ignore', 'ignore'] })
+  const child = startProcess(process.execPath, ['-e', 'process.stdin.resume()'], { env: { ...process.env, SYSTEM_ATTEMPT: attempt }, stdio: ['pipe', 'ignore', 'ignore'] })
   t.after(() => child.kill('SIGKILL'))
   await once(child, 'spawn')
   const kill = process.kill.bind(process)
@@ -956,15 +965,18 @@ test("an Account signs the CLI in with its own token and config directory, keeps
     limit.mock.restore()
     assert.equal(runs(pids), false, `the process that the CLI started is ended by the ${end}`)
   }
-  chmodSync(root, 0o775)
   rmSync(out)
-  const said: string[] = []
-  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
-  assert.deepEqual(await ask(one!, { rate }), {}, 'a root that others may write gives no reading')
-  write.mock.restore()
-  assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
-  assert.equal(said.length, 1)
-  assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: the attempt root ${root} `), said[0])
+  // A root that others may write, and one in which no directory can be made.
+  for (const [mode, why] of [[0o775, `the attempt root ${root} `], [0o500, 'EACCES: ']] as const) {
+    chmodSync(root, mode)
+    const said: string[] = []
+    const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+    assert.deepEqual(await ask(one!, { rate }), {}, 'such a root gives no reading')
+    write.mock.restore()
+    assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
+    assert.equal(said.length, 1, why)
+    assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: ${why}`), said[0])
+  }
   delete tokens.TOKEN_ONE
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
@@ -1355,6 +1367,7 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
 })
 
 test('a cancelled Attempt is captured only once no process of it is left, and a capture that takes too long is given up, after a cancel and at the end of a turn', BOUND, async (t) => {
+  unprovenOnMac(t)
   const repo = makeRepo(t)
   const root = scratch(t)
   /** A turn that ends on the abort and leaves a process of the Attempt, which still writes when it is told to end. */
@@ -1363,7 +1376,15 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
     const request = await makeRequest(repo, { attempt, signal: controller.signal })
     return runAttempt({ root, request, ...(timeoutMs === undefined ? {} : { timeoutMs }), turn: async ({ worktree, dir, signal }) => {
       const ready = join(dir, 'ready')
-      const child = startProcess('sh', ['-c', `trap 'trap "" TERM; sleep 0.3; echo last > last.txt; exit' TERM; : > "$1"; while :; do sleep 0.05; done`, 'sh', ready], { cwd: worktree, env: { ...process.env, SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
+      const child = startProcess(process.execPath, ['-e', `
+        let told = false
+        process.on('SIGTERM', () => {
+          if (told) return
+          told = true
+          setTimeout(() => { fs.writeFileSync('last.txt', 'last\\n'); process.exit() }, 300)
+        })
+        fs.writeFileSync(process.argv[1], '')
+        setInterval(() => {}, 1000)`, ready], { cwd: worktree, env: { ...process.env, SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
       t.after(() => child.kill('SIGKILL'))
       while (!existsSync(ready)) await delay(20, undefined, { signal: t.signal })
       if (timeoutMs === undefined) controller.abort()
@@ -1403,7 +1424,7 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
 
   // Git asks this filter for the content of every file it captures.
   const pids = join(scratch(t), 'pids')
-  git(repo, 'config', 'filter.slow.clean', `sleep 20 & echo $$ $! >> '${pids}'; wait; cat`)
+  git(repo, 'config', 'filter.slow.clean', `${IDLE} & echo $$ $! >> '${pids}'; exec ${IDLE}`)
   writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.txt filter=slow\n')
   const slow = await stop(`${WORK}.implement.2`)
   assert.deepEqual([slow.status, slow.change, slow.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: it took longer than 3 s'])
@@ -1437,7 +1458,7 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
     [`${WORK}.implement.12`, true, true, MAY_RUN],
   ] as const) {
     rmSync(pids, { force: true })
-    onPath(t, 'git', (real) => `case "$*" in *update-ref*refs/system/${last}/*) ${wrote ? `'${real}' "$@";` : ''} ${stuck ? 'sleep 20 >/dev/null 2>&1 & echo $!' : 'echo $$'} >> '${pids}'; exec sleep 20;; esac\nexec '${real}' "$@"`)
+    onPath(t, 'git', (real) => `case "$*" in *update-ref*refs/system/${last}/*) ${wrote ? `'${real}' "$@";` : ''} ${stuck ? `${IDLE} >/dev/null 2>&1 & echo $!` : 'echo $$'} >> '${pids}'; exec ${IDLE};; esac\nexec '${real}' "$@"`)
     const release = stuck ? unsignallable(t, pids) : () => {}
     const late = await runAttempt({ root, request: await makeRequest(repo, { attempt }), turn: async ({ worktree }) => {
       if (last === 'attempts') writeFileSync(join(worktree, 'half.txt'), 'a finished edit\n')
@@ -1454,7 +1475,9 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   quick.mock.restore()
 
   // A filter that fails leaves what it started too, at the end of a turn as after a cancel.
-  git(repo, 'config', 'filter.slow.clean', `sleep 20 >/dev/null 2>&1 & echo $! >> '${pids}'; exit 1`)
+  // The filter fails only once that process is Node: until then it is a shell, whose environment macOS hides.
+  const left = `'${process.execPath}' -e 'fs.appendFileSync(process.argv[1], process.pid + " "); setTimeout(() => {}, 20_000)' '${pids}'`
+  git(repo, 'config', 'filter.slow.clean', `${left} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; exit 1`)
   git(repo, 'config', 'filter.slow.required', 'true')
   git(repo, 'config', 'filter.slow.smudge', 'cat')
   /** A turn whose file the filter refuses, cancelled or not. */
@@ -1480,9 +1503,12 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
 })
 
 test('what a git filter left in the background is ended before `run` or `settle` answers, and costs the result nothing unless it cannot be ended', BOUND, async (t) => {
+  unprovenOnMac(t)
   const { repo, root, worker } = await setup(t)
   const pids = join(scratch(t), 'pids')
-  const filter = (name: 'clean' | 'smudge', then: string) => git(repo, 'config', `filter.behind.${name}`, `sleep 60 >/dev/null 2>&1 & echo $! >> '${pids}'; ${then}`)
+  // The filter goes on only once what it leaves is Node: until then that is a shell, whose environment macOS hides.
+  const behind = `'${process.execPath}' -e 'fs.appendFileSync(process.argv[1], process.pid + " "); setTimeout(() => {}, 60_000)' '${pids}'`
+  const filter = (name: 'clean' | 'smudge', then: string) => git(repo, 'config', `filter.behind.${name}`, `${behind} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; ${then}`)
   t.after(() => alive(pids).forEach((pid) => process.kill(pid, 'SIGKILL')))
   git(repo, 'config', 'filter.behind.required', 'true')
   const filtered = (file: string) => writeFileSync(join(repo, '.git', 'info', 'attributes'), `${file} filter=behind\n`)
@@ -1556,6 +1582,7 @@ test('what a git filter left in the background is ended before `run` or `settle`
 })
 
 test('settling an Attempt of a killed Host keeps its change and removes what it left, and nothing it finds keeps the Attempt', BOUND, async (t) => {
+  unprovenOnMac(t)
   const { repo, root, worker } = await setup(t)
   /** What a sandboxed Attempt has beside its directory, with a directory that a command closed. */
   const temporary = (attempt: string) => {
@@ -1677,7 +1704,7 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   }) as typeof setTimeout)
   const hung = join(scratch(t), 'hung')
   t.after(() => alive(hung).forEach((pid) => process.kill(pid, 'SIGKILL')))
-  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) echo $$ > '${hung}'; exec sleep 600;; esac\nexec '${real}' "$@"`)
+  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) echo $$ > '${hung}'; exec '${process.execPath}' -e 'setTimeout(() => {}, 600_000)';; esac\nexec '${real}' "$@"`)
   const settling = settle(`${WORK}.implement.17`)
   while (written(hung).length < 1) await delay(20, undefined, { signal: t.signal })
   process.env.PATH = path
@@ -1694,7 +1721,7 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   // Here the limit comes after one second.
   const limits = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 30_000 ? 1_000 : ms, ...rest)) as typeof setTimeout)
   const pids = join(scratch(t), 'pids')
-  git(repo, 'config', 'filter.slow.clean', `sleep 20 & echo $$ $! >> '${pids}'; wait; cat`)
+  git(repo, 'config', 'filter.slow.clean', `${IDLE} & echo $$ $! >> '${pids}'; exec ${IDLE}`)
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'half.txt filter=slow\n')
   const slow = await settle(`${WORK}.implement.5`)
   assert.deepEqual([slow.change, slow.reason], [undefined, 'nothing was kept: it took longer than 30 s'])
@@ -2119,6 +2146,63 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'where to show "Credit balance is too low"?', text: 'An open question.' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: where to show "Credit balance is too low"?', undefined])
   assert.deepEqual(readdirSync(root), [])
+})
+
+test('the instruction files of every directory above the one the CLI starts in are left out by the settings of the run, and none inside it', BOUND, async (t) => {
+  const top = scratch(t)
+  // The root is in a `.claude`, under a name that a pattern would read otherwise, and is given through a link whose name is odd too.
+  const odd = join(top, '.claude', 'a*b?[1]{c,d}(e|f)!+(g)@"h"\\i $^')
+  mkdirSync(join(odd, 'root'), { recursive: true, mode: 0o700 })
+  const link = join(top, 'given [1]')
+  symlinkSync(odd, link)
+  // What a directory above holds can itself be a link.
+  mkdirSync(join(top, 'shared', 'rules'), { recursive: true })
+  writeFileSync(join(top, 'shared', 'notes.md'), 'x')
+  symlinkSync(join(top, 'shared', 'notes.md'), join(top, 'CLAUDE.md'))
+  symlinkSync(join(top, 'shared', 'rules'), join(top, '.claude', 'rules'))
+
+  const { repo, worker, subprocess, instructions, seen, out } = await setup(t, { root: join(link, 'root') })
+  const FILES = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', '.claude/CLAUDE.md', '.claude/rules/a.md', '.claude/rules/deep/b.md']
+  const above = (path: string): string[] => (path === '/' ? [] : [dirname(path), ...above(dirname(path))])
+  const holds = (patterns: string[], cwd: string, named: string) => {
+    const matched = (path: string) => patterns.some((pattern) => matchesGlob(path, pattern))
+    const outside = [...above(cwd), ...above(named)].flatMap((directory) => FILES.map((file) => join(directory, file)))
+    assert.deepEqual([...outside, join(top, 'shared', 'notes.md'), join(top, 'shared', 'rules', 'a.md')].filter((path) => !matched(path)), [], 'read from above')
+    assert.deepEqual([cwd, named].flatMap((directory) => ['', 'src', 'work'].flatMap((sub) => FILES.map((file) => join(directory, sub, file)))).filter(matched), [], 'left out of the worktree')
+  }
+  const change = await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) })
+  const review = await makeRequest(repo, { step: 'review', attempt: `${WORK}.review.1`, produces: 'text', instructions: instructions({ mode: 'text', text: 'A review.' }) })
+  const { base: _, ...bare } = { ...review, attempt: `${WORK}.synthesis.1` }
+  for (const request of [change, review, bare]) {
+    const result = await worker.run(request)
+    assert.equal(result.status, 'succeeded', result.reason)
+    const { cwd, settings } = seen()
+    assert.ok(cwd.startsWith(join(odd, 'root/')), cwd)
+    holds(settings.claudeMdExcludes ?? [], cwd, cwd.replace(odd, () => link))
+  }
+
+  // The run that reads the quota has no settings file: its directory is to be empty.
+  const configDir = scratch(t)
+  writeFileSync(join(configDir, 'fake-plan.json'), JSON.stringify({ out, mode: 'noop' }))
+  const quotaAt = (root: string) => claudeCodeWorkers({ command: fakeClaude, root, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => ({ value: 'token-one' }) } })[0]!.quota!(t.signal)
+  await quotaAt(join(link, 'root'))
+  const { argv, cwd, entries } = seen()
+  assert.deepEqual(entries, [])
+  holds(argv.includes('--settings') ? JSON.parse(argv[argv.indexOf('--settings') + 1]!).claudeMdExcludes : [], cwd, join(link, 'root', basename(cwd)))
+
+  // Every file of the worktree would be a rule of the directory above, so nothing could leave out the one and not the other.
+  rmSync(out)
+  const inRules = join(top, '.claude', 'rules', 'root', 'deeper')
+  const [refused] = claudeCodeWorkers({ command: fakeClaude, root: inRules }, { subprocess })
+  const { status, reason } = await refused!.run({ ...change, attempt: `${WORK}.implement.9` })
+  assert.equal(status, 'failed')
+  assert.ok(reason!.includes(`the attempt root ${inRules} is inside ${join(top, 'shared', 'rules')}, `) && reason!.endsWith('set root elsewhere'), reason)
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+  assert.deepEqual(await quotaAt(inRules), {})
+  write.mock.restore()
+  assert.match(said.join(''), /the quota of claude-code\/1 was not read: the attempt root .* set root elsewhere/)
+  assert.deepEqual([existsSync(out), readdirSync(inRules)], [false, []], 'the CLI did not start')
 })
 
 test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {

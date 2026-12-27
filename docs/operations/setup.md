@@ -23,6 +23,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
 | bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Every Attempt and Check runs in a [process namespace](../../packages/runtime/README.md#the-process-namespace) it makes, so a Host does not start without it; the sandbox uses it too. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
+| GitHub CLI | a signed-in `gh` on `PATH` | Only for a workspace with [`pullRequest`](#add-a-project). |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
@@ -64,14 +65,14 @@ with one entry for each row the
 
 ## Run a Work
 
-1. **Approve a workspace.** Create `~/.system/cordis.patch.yml`. The whole file for one workspace is:
+1. **Approve a workspace.** Make the Host home where it is not there yet, `mkdir -p -m 700 ~/.system`,
+   and in it `cordis.patch.yml`. The whole file for one workspace is:
 
    ```yaml
    - id: work
      config:
        workspaces:
          - path: /home/me/workspaces/System
-           pullRequest: { remote: origin, base: dev }
            check:
              name: check
              run: corepack pnpm install --frozen-lockfile && node --run check
@@ -80,10 +81,12 @@ with one entry for each row the
 
    [Add a Project](#add-a-project) says what you approve and what each field means.
    Try the file with `pnpm host check`, then run the Check once by hand (step 5 there).
-   With `pullRequest`, a `development` Work is refused unless an Account offers `review.finding`,
-   which this file gives to none ([how, and to how many](#ask-for-a-brainstorm)).
+   Leave `pullRequest` out for the first Work. With it, a `development` Work is refused unless an Account offers
+   `review.finding`, which this file gives to none, and fails after its pull request was opened when only the Account
+   that wrote the change does ([how to give it, and to how many](#ask-for-a-brainstorm)).
 
-2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
+2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. It serves once it prints a line that
+   begins `{"listening":`; go on in a second terminal. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
    [Install the Host](#install-the-host).
 
@@ -555,8 +558,9 @@ first; a Codex Account stays as it is. A Claude Code row without Accounts is `si
 
 ## Add an Account
 
-A Worker runs on the operator's own Claude Code login until the Profile lists
-Accounts. Each Account is another login, and a step moves on to the next one when
+Claude Code Workers run on the operator's own login until the `claude-code` row lists
+an Account; from then on that login is no longer used. From a checkout, write
+`pnpm --silent system` for `system` in this section. Each Account is another login, and a step moves on to the next one when
 an Account is out of quota. When every Account is over its ceiling or resting, the Work waits
 for the first one that is [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back);
 `system work show --work <id>` says which and until when.
@@ -594,13 +598,19 @@ taken out of `cordis.patch.yml`, with its number kept.
            models: { economy: haiku, standard: sonnet, frontier: opus }
    ```
 
+   A further Account is one more entry under the same `accounts:`. A second `- id: claude-code`
+   replaces the `config` of the first, and with it the Accounts listed there.
+
 4. **Look.** The running Host applies the edit within a few seconds, without a
    restart and without interrupting an Attempt; a change or a removal of an Account
-   applies the same way. When it does not show, `system host status` says why in
-   `settings.reason`. Removing the last Account of the `claude-code` row puts its
-   Worker back on your own login. `pnpm --silent system worker list` names each
+   applies the same way. An Attempt that ran on an Account when its Host was killed is settled only while the settings
+   list that Account: without it the Work stays `running` and keeps its Slot, and `unconfirmed` in `system host status`
+   names the Attempt. Put the Account back, and the Host settles the Attempt and frees the Slot. The same holds for one on
+   your own login once the `claude-code` row lists Accounts, unless one of them is `claude-code/1`: take them out until it is settled.
+   When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the
+   `claude-code` row puts its Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
+   asked (whether its login works shows only then, at the latest at its first step), `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
    because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a
    `development` Work gets `frontier` where an Account offers it, and any other Work runs the `standard` model
@@ -799,7 +809,8 @@ typed on a command line or pasted into a chat.
 
 3. **Delete the file**, `rm ~/muse2-login.txt`, once the Account is seen to work:
    `system account list` says that it is signed in, `muse-cli` accepts it, or an
-   Attempt of it succeeds.
+   Attempt of it succeeds. The list has website Accounts only, so for a Claude Code
+   token wait for the Attempt.
 
 ## Give a Project its Memory
 
@@ -967,29 +978,31 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 [`install.sh`](../../install.sh) carries out [Install the Host](#install-the-host)
 on a new machine, without a checkout: it installs the released code in the Host
-home, links `~/.local/bin/system`, writes and starts the unit `system-host`, and
-prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
+home, links `~/.local/bin/system`, writes and starts the unit `system-host` (on macOS
+the [launchd job](#the-host-on-macos) of that name), and prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
 installs that commit instead of the head of `main`; where an install is there,
 the script says that `--to` is ignored and names `system update --to`.
 
 | Topic | Behaviour |
 | --- | --- |
-| Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
+| Which machines | Linux on x86_64 or aarch64, with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. As a trial, not supported: a Mac with macOS 13.5 or later on arm64 or x86_64, with Apple's Command Line Tools (`xcode-select --install`, at its desktop), as an ordinary user, also over SSH. |
 | Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used, and may be missing or older: before a command of this guide that calls `node`, put the Host's own first, `export PATH=~/.system/node/v<version>/bin:$PATH`. The script prints that line where it is needed. |
-| sudo | Only to install a missing git or bubblewrap, to [allow bubblewrap its namespaces](#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and to enable linger where `loginctl` refuses it. It prints the commands and runs them after your `y`. On any other answer, and without a terminal, it stops, except for linger, without which it goes on. |
-| Linger | Without it, systemd stops the Host when you log out. While it is off, the script says so with the command that enables it. |
-| Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short is finished by the next, or the script says what it found and exits 1. Before you start a stopped Host with a command it prints, be sure that the Host was not moved to another machine: two Hosts would run on copies of one store. |
+| sudo | Only to install a missing git or bubblewrap, to [allow bubblewrap its namespaces](#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and to enable linger where `loginctl` refuses it. It prints the commands and runs them after your `y`. On any other answer, and without a terminal, it stops, except for linger, without which it goes on. On macOS only to [put the property list in its place and load it](#the-host-on-macos). |
+| Linger | Linux only. Without it, systemd stops the Host when you log out. While it is off, the script says so with the command that enables it. |
+| Running it again | It never updates or moves an install, replaces a unit file or property list or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short is finished by the next, or the script says what it found and exits 1. Before you start a stopped Host with a command it prints, be sure that the Host was not moved to another machine: two Hosts would run on copies of one store. |
 
 It ran on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included, after which, with linger
 on, the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of
-what the script does when it finds something unexpected (its tests use stand-ins).
+what the script does when it finds something unexpected (its tests use stand-ins). For macOS, see
+[what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
 checkout. `releases/<commit>` holds one release of the code, `current` names the
 release a start runs, and only an update moves it, so a checkout can be on any
-branch without changing what the Host runs. Linux with systemd only. To bring an
+branch without changing what the Host runs. The steps and the table are for Linux with
+systemd; a Mac has [its own](#the-host-on-macos). To bring an
 existing Host's store to this machine, follow
 [Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine).
 
@@ -1045,7 +1058,7 @@ What to know about the unit:
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker (a step of a program for the same one, a review or repair step inside a `development` Work for any), or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
-| Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
+| Remove | `systemctl --user disable --now system-host`, then delete the unit file ([on macOS](#the-host-on-macos)). The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
 
 #### Write the unit again
 
@@ -1074,6 +1087,58 @@ whole, as on a full disk, does not replace the one that works:
   systemctl --user restart system-host
 )
 ```
+
+#### The Host on macOS
+
+A Host on macOS is a trial, not supported: [what has been tried](add-a-machine.md#what-has-been-tried).
+There launchd keeps it, by the job `system-host`, which
+[the host package](../../packages/host/README.md#under-launchd-on-macos) describes with the steps to install it by hand.
+
+[`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
+Host home and asks once to run the two `sudo` commands that copy it to
+`/Library/LaunchDaemons`, unless a list is there by then, and load it. Without a terminal, after any answer but `y`, or when `sudo`
+fails, as for an account that may not use it, the script stops and names them. An
+administrator then runs them from any account and directory, after a look at the file: its
+`UserName` is the account the Host runs as. Run `install.sh` again afterwards: it waits
+for the Host and prints what is left.
+
+| To | Do |
+| --- | --- |
+| Update, or go back | `system update`, as [on Linux](#update-and-go-back). It needs no root. While the Host serves, the job must be loaded. |
+| See why it does not answer | `launchctl print system/system-host` fails when the job is not loaded. The Host's output is in `logs/` of the Host home. |
+| Stop | `sudo launchctl bootout system/system-host`. The next start of the Mac loads the job again while its property list is there. |
+| Start | `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist` |
+| Change the property list, as after a change of `PATH` | [Write it again](#write-the-property-list-again). A new Node goes into the launcher first, [as on Linux](#write-the-unit-again). |
+| Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The install in the Host home is the same as on Linux. |
+
+##### Write the property list again
+
+With no Work running, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24. The block
+writes the list of the install, stops the Host, puts the list in the place of the one that is there and loads it. A list that
+is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to end, so the block waits up to a
+minute for that:
+
+```sh
+(
+  set -e
+  home=${SYSTEM_HOME:-$HOME/.system}
+  list=$home/system-host.plist
+  "$home/bin/system" unit > "$list"
+  tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list was not written whole; nothing was changed' >&2; exit 1; }
+  if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
+  tries=0
+  while launchctl print system/system-host >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -le 60 ] || { echo 'the job is still loaded; the property list was not replaced' >&2; exit 1; }
+    sleep 1
+  done
+  sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-host.plist
+  sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
+  rm "$list"
+)
+```
+
+[Tried](add-a-machine.md#what-has-been-tried) with bash on macOS, with the real launchd.
 
 ### Connect a Coordinator
 
@@ -1440,7 +1505,8 @@ or in place of it. The steps there hold here, with these differences:
 2. **See it refused:** a call from the device answers that the settings do not list the
    machine.
 3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
-   without letting the old key in.
+   without letting the old key in. Where the [`mcp` row](mcp-over-tailnet.md#take-a-device-back) has a `submit`
+   entry of that name, take the entry out too before the name is used again.
 
 [What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
 
@@ -1553,6 +1619,9 @@ A release from before the `ui` row runs no page. For its entry, which can stay, 
 [a proxy of your own](#open-the-dashboard) for the page, turn the address off
 (`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
+When the Host home is not `~/.system`, set `SYSTEM_HOME` to it in this shell first, here and before the
+[block of a restore](recovery-and-releases.md#back-up-and-restore): `system` knows its home, the other lines do not.
+
 ```sh
 # The directory of the backup is beside the Host home, where a restore looks:
 home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
@@ -1564,6 +1633,9 @@ system backup --to "$home-backups/before-update" && system update
 # Back to <commit>, an earlier release, without a backup:
 #   system update --to <commit>
 ```
+
+Where the unit `system-host` runs the Host, the update worked when `system host status` is `ready` and its `root`
+ends in the `release` that the update printed.
 
 Submit nothing between the backup and the update, and see that no Schedule is due and that
 [no run of a finding](#carry-findings-through-as-runs) submits a Work by itself:
@@ -1598,10 +1670,14 @@ system update --to <commit>
 systemctl --user start system-host
 ```
 
+With the Host stopped, the update says `no Host answers` and prints `"restarted":false`: both are expected. After the
+start, look at `system host status` as above.
+
 `<commit>` is the release before, still under `~/.system/releases`: the one
-[noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host). Without a note, and with more than
+[noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host), or the `release` in the `backup.json`
+of the newest backup made just before the update that names another release than `current` does. Without either, and with more than
 two releases there, nothing names it for certain: the store does not hold it, and `ls -lt ~/.system/releases` shows
-about when each was installed, not which one served. Try the newest that `current` does not name, then the next.
+about when each was installed, not which one served; the newest can be ones whose update failed. Try the newest that `current` does not name, then the next.
 
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
@@ -1640,11 +1716,14 @@ A store with a
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution` and `ui`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution`, `ui` and `mcp`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
+A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-a-device) still in the settings, but serves
+no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
+only the Host's log does.
 
 **A cancelled Work** closes it for a release whose `packages/work/src/record.ts` does not name `cancel-requested`:
 once a client has [cancelled a Work](work-and-clients.md#cancel-a-work), also one that has not ended yet, that release cannot read its
@@ -1654,7 +1733,9 @@ record, and its `work` row does not start.
 release does not ask the machine, and begins the step again while the first still runs. Go back once
 `elsewhere/` in the Host home is empty.
 
-Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow.
+Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow:
+it runs an unfinished one without the diff. One that succeeded it can take for a review, in what a repair is given and when it
+writes the comment of the pull request again, the state of the head included; its gate does not count it.
 
 A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
@@ -1773,6 +1854,9 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
 places. A copy on the same disk does not survive the loss of that disk: add
 `--to <directory>` on another one, a directory of yours in which nobody else may write
 ([what is refused](../../packages/host/README.md#backup)). It holds no login.
+Give each Host a directory of its own there. Where two machines back up into one directory, each can remove a copy the
+other is making, whatever the paths of their homes; a backup names its home by the path alone, so with homes of one path
+each also prunes the other's backups.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
@@ -1875,7 +1959,8 @@ uses in this repository and the one plugin to install.
 | `ERR_PNPM_IGNORED_BUILDS` after adding a dependency | The new dependency has an install script. Decide it in `allowBuilds` in `pnpm-workspace.yaml`; the default answer is `false`. |
 | `ERR_PNPM_NO_MATURE_MATCHING_VERSION` when adding or updating a dependency, or `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` on install | A version asked for, or in the lockfile, was published less than a day ago (`minimumReleaseAge` in `pnpm-workspace.yaml`). Take an older one or wait. If it cannot wait, such as a security repair, name the exact version (`name@1.2.3`), one for each the error lists, in `minimumReleaseAgeExclude` in the same file, and remove it when that version is a day old. |
 | `pnpm host check` exits 1 | A row is `not mounted`. The boot names it and its reason on stderr; the report names it on stdout. |
-| `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. |
+| `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. `pnpm host check` also exits 3 beside another check. |
+| `pnpm host serve` exits 1 with "a Host check is already running" | A `host check` holds the home until its boot has ended. Start the Host again then; the unit `system-host` does so by itself. |
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
@@ -1887,6 +1972,7 @@ uses in this repository and the one plugin to install.
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system update` exits 1 with "listens and does not answer" | A Host serves the home and left three asks in a row unanswered. Nothing was switched. Run the update again once the Host answers or is stopped. |
+| `system update` exits 1 with "no Host has answered" | The Host went away while the update waited for its Works, and did not come back within five minutes. Nothing was switched. Start the Host and run the update again; when it is to stay stopped, run the update again as it is, and it only switches. |
 | `system update` exits 3 | Another update of this home is running. |
 | `system update` says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing. A Host that runs from the install is restarted by whoever started it; one from a checkout moves to the install when you stop it, [write the unit](#install-the-host) and restart the unit. |
 | `system` ends with "Cannot find module" and a path under `current`, or the shell finds no `bin/system` | `current` or the launcher was removed, or there is no install yet. Run the first update from a checkout: `pnpm --silent host update`. |

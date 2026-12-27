@@ -5,7 +5,7 @@ import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
 import { MIMEType } from 'node:util'
 import { Worker } from 'node:worker_threads'
-import { compile, convert } from 'html-to-text'
+import { compile, convert, type FormatCallback } from 'html-to-text'
 import { pdfText } from './pdf-text.ts'
 
 interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
@@ -138,8 +138,9 @@ export function isPublicAddress(address: string): boolean {
 /**
  * `partial` says why the text can lack words that the page shows, so that it proves only what it holds. `movedTo` is the
  * address a redirect led to, without its query, which can hold a token. `strings` are those of a JSON page that parses.
+ * `outside` holds the texts of an HTML page that stand outside its page text. `border` parts them, and a title within `text`.
  */
-export type Page = { body: string; text: string; strings?: string; partial?: string; movedTo?: string } | { reason: string }
+export type Page = { body: string; text: string; outside?: string; strings?: string; partial?: string; movedTo?: string } | { reason: string }
 export type ResolveAddress = (hostname: string) => Promise<string>
 export async function publicAddress(hostname: string): Promise<string> {
   const host = hostname.replace(/^\[|\]$/g, '')
@@ -164,43 +165,142 @@ const pageSizeLimit = 8 * 1024 * 1024
 const pageTimeLimit = 20_000
 const blockTags = ('address article aside blockquote body br button caption center dd details dialog div dl dt fieldset figcaption figure footer ' +
   'form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol optgroup option p pre section select summary table tbody td textarea ' +
-  'tfoot th thead title tr ul').split(' ')
-const between = (selector: string) => ({ selector, format: 'inlineSurround', options: { prefix: '\u200b', suffix: '\u200b' } })
+  'tfoot th thead tr ul').split(' ')
+/**
+ * Stands on a line of its own between two texts of a page. It is half of a surrogate pair: no text read from UTF-8 holds
+ * one, so no passage is found across it.
+ */
+const border = '\ud800'
+/** What is read of a node of the HTML parser. */
+interface HtmlNode { type: string; name?: string; data?: string; attribs?: Record<string, string>; children?: HtmlNode[]; next: HtmlNode | null; parent: HtmlNode | null }
+/** `text` is the page text and `outside` the titles before the body and the descriptions; the rest tells whether the page shows its text itself. */
+interface HtmlText {
+  text: string
+  outside: string
+  /** The address the first `meta` refresh names, '' for none, and that of the first `base` element. */
+  refresh?: string
+  base?: string
+  /** Whether a script runs that can make the text, and the first characters of the page outside `noscript`, `template` and titles. */
+  script: boolean
+  bare: string
+}
+/** The time of a refresh and the address behind it, as HTML reads them. */
+const refreshContent = /^\s*[\d.]+(?:(?=[\s;,])\s*[;,]?\s*(?:url\s*=\s*)?([^]*))?$/i
+/** Reads the nodes in the order of the page, without recursion, as they can nest deeper than the stack. `titles` are those to part from the text around them. */
+function survey(first: HtmlNode | null) {
+  let body: HtmlNode | undefined
+  let titles: HtmlNode[] = []
+  const outside: string[] = []
+  const found: Pick<HtmlText, 'refresh' | 'base' | 'script' | 'bare'> = { script: false, bare: '' }
+  // How many of these are around the node: a title in the first is no title of the page, and what is in the second does nothing.
+  const around = { svg: 0, template: 0, noscript: 0 }
+  const counted = (name?: string): name is keyof typeof around => name !== undefined && Object.hasOwn(around, name)
+  const titleText = (title: HtmlNode) => title.children?.map(({ data }) => data ?? '').join('') ?? ''
+  const enter = (node: HtmlNode): boolean => {
+    const { type, name, attribs = {} } = node
+    if (type === 'text') {
+      const words = found.bare.length > 300 || around.template || around.noscript ? '' : node.data!.replace(/[\s\p{Cf}]+/gu, ' ').trim()
+      if (words) found.bare += `${found.bare && ' '}${words.slice(0, 301)}`
+      return false
+    }
+    if (type === 'script') {
+      if (!around.svg && !around.template && !around.noscript && /^$|javascript|^module$/i.test(attribs.type?.trim() ?? '')) found.script = true
+      return false
+    }
+    if (type !== 'tag') return false
+    if (counted(name)) around[name]++
+    if (name === 'body' && !body) {
+      body = node
+      outside.push(...titles.map(titleText))
+      titles = []
+    }
+    if (around.svg || around.template) return true
+    if (name === 'title') { titles.push(node); return false }
+    if (name === 'base') found.base ??= attribs.href
+    if (name === 'meta') {
+      if (attribs.name?.trim().toLowerCase() === 'description') outside.push(attribs.content ?? '')
+      const refresh = attribs['http-equiv']?.toLowerCase() === 'refresh' ? refreshContent.exec(attribs.content ?? '') : null
+      if (refresh) found.refresh ??= (refresh[1] ?? '').replace(/^(["'])([^]*?)(?:\1[^]*|$)/, '$2').trim()
+    }
+    return true
+  }
+  for (let node = first; node;) {
+    if (enter(node) && node.children?.length) { node = node.children[0]!; continue }
+    for (;;) {
+      if (counted(node.name)) around[node.name]--
+      if (node.next) { node = node.next; break }
+      node = node.parent
+      if (!node) break
+    }
+  }
+  return { ...found, body, titles: new Set(titles), outside: outside.map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(`\n${border}\n`) }
+}
+
 /**
  * The words of an HTML page. A line break stands where a block or a table cell ends. A zero-width space stands where
  * another element begins or ends with no space there: a passage can begin and end at it.
  * The parser gets a vertical tab for a line break: its own line breaks take too much memory. In a `pre` it gets one for
  * each line break of the text, two form feeds for a tab and one for any other space. Two side by side part columns: a tab here.
  * A `pre` within one takes its builder: with one for each, a text would walk through those of all the `pre` around it.
+ * The first element, whatever it is, starts the walk, so that it can begin at the `body` and go on behind an early end of
+ * it. A page without one gets one: not every page, as a second copy of a long one takes too much memory.
  */
-function pageText(body: string): string {
-  return convert(body, {
+function pageText(body: string): HtmlText {
+  const element = '<i></i>'
+  let read: ReturnType<typeof survey> | undefined
+  const page: FormatCallback = (elem, walk, builder) => {
+    const first = (elem.parent as unknown as HtmlNode).children![0]!
+    read = survey(first)
+    const nodes: HtmlNode[] = []
+    for (let node: HtmlNode | null = read.body ?? first; node;) {
+      nodes.push(node)
+      while (node && !node.next) node = node.parent
+      node = node && node.next
+    }
+    walk(nodes as typeof elem.children, builder)
+  }
+  const text = convert(body, {
     wordwrap: false,
+    baseElements: { selectors: ['*'] },
     // Without the zero-width space, which is the mark here.
     whitespaceCharacters: ' \t\r\n\f',
-    selectors: [between('*'), ...blockTags.map(selector => ({ selector, format: 'apart' })), ...['a', 'img', 'wbr'].map(between),
-      { selector: 'annotation', format: 'skip' }, { selector: 'annotation-xml', format: 'skip' }],
-    formatters: { apart: (elem, walk, builder) => {
+    selectors: [...blockTags.map(selector => ({ selector, format: 'apart' })), ...['*', 'a', 'img', 'wbr'].map(selector => ({ selector, format: 'between' })),
+      { selector: 'title', format: 'title' }, ...['annotation', 'annotation-xml'].map(selector => ({ selector, format: 'none' }))],
+    formatters: { none: (elem, walk, builder) => { if (!read) page(elem, walk, builder, {}) }, between: (elem, walk, builder) => {
+      if (!read) return page(elem, walk, builder, {})
+      builder.addLiteral('\u200b')
+      walk(elem.children, builder)
+      builder.addLiteral('\u200b')
+    }, title: (elem, walk, builder) => {
+      if (!read) return page(elem, walk, builder, {})
+      const mark = read.titles.has(elem as HtmlNode) ? `\v${border}\v` : '\v'
+      builder.addLiteral(mark)
+      walk(elem.children, builder)
+      builder.addLiteral(mark)
+    }, apart: (elem, walk, builder) => {
+      if (!read) return page(elem, walk, builder, {})
       builder.addLiteral('\v')
       walk(elem.children, elem.name !== 'pre' || Object.hasOwn(builder, 'addInline') ? builder : Object.assign(Object.create(builder) as typeof builder, {
         addInline: (text: string) => builder.addLiteral(text.replace(/[\n-\r]/g, '\v').replace(/\t/g, '\f\f').replace(/[^\S\v\f]/g, '\f')),
       }))
+      // What is read is let go, or the nodes of a long page and its text do not fit into the heap of the thread together.
+      elem.children.length = 0
       // The next block brings its own: a page can have millions of them.
       if (!blockTags.includes((elem as { next?: { name?: string } | null }).next?.name ?? '')) builder.addLiteral('\v')
     } },
-    limits: { maxInputLength: pageSizeLimit },
+    limits: { maxInputLength: element.length + pageSizeLimit, maxBaseElements: 1 },
   }).replace(/\u200b+/g, '\u200b').replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
     .replace(/\f{2,}/g, '\t').replace(/[^\S\v\t]+/g, ' ').replace(/[ \t]?\v[ \t\v]*/g, '\n').trim()
+  if (!read) return pageText(element + body)
+  const { refresh, base, script, bare, outside } = read
+  return { text, outside, refresh, base, script, bare }
 }
 /** The body with a tab for the columns and the odd line breaks of a `pre` that holds no other. One in a comment or a script is none. */
 const servedBody = (body: string) => body.replace(/<!--(?:-?>|[^]*?(?:-->|$))|<script[\s>][^]*?(?:<\/script|$)|(<pre[\s>][^]*?(?:<\/pre(?![^\s>/])|$))/gi,
   (all, pre?: string) => pre?.replace(/[^\S\n]{2,}|[\v\f\r]/g, '\t') ?? all)
 /** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
 export const plainText = (text: string) => text.replace(/\s{2,}|[\t-\r]/g, '\n').replace(/[^\S\n]/g, ' ').trim()
-/**
- * The strings of a JSON page, names included, decoded, and '' when it does not parse. Between two stands half of a
- * surrogate pair: no text read from UTF-8 holds one, so no passage is found across two strings.
- */
+/** The strings of a JSON page, names included, decoded, and '' when it does not parse. */
 function jsonStrings(body: string): string {
   try { JSON.parse(body) } catch { return '' }
   // Read from the page, not from the parsed value, which can be nested millions of levels deep.
@@ -211,10 +311,17 @@ function jsonStrings(body: string): string {
     strings.push(JSON.parse(body.slice(start, end + 1)))
     start = body.indexOf('"', end + 1)
   }
-  return strings.join('\n\ud800')
+  return strings.join(`\n${border}`)
 }
+const xmlEntities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+/** A page of an XML type with its entities decoded, once: those that XML itself knows. */
+const xmlText = (body: string) => plainText(body.replace(/&(?:(amp|lt|gt|quot|apos)|#(?:x([\da-f]{1,8})|(\d{1,8})));/gi, (all, name?: string, hex?: string, decimal?: string) => {
+  if (name) return xmlEntities[name] ?? all
+  const code = hex ? parseInt(hex, 16) : Number(decimal)
+  return code > 0x10ffff ? all : String.fromCodePoint(code)
+}))
 /** What reads a page, here or in the thread. */
-export const readers = { pageText, jsonStrings }
+export const readers = { pageText, jsonStrings, xmlText }
 /** The parser never pauses. A page up to this length holds the Host for up to half a second on a loaded machine. */
 const shortPage = 64 * 1024
 /** Room for the hungriest pages of 8 MiB tried: a heap that runs out can end the Host ([measured](../README.md#citation-workers)). */
@@ -223,16 +330,16 @@ const threadHeapMb = 1024
  * What the reader makes of the page; for a longer page in a thread that ends with the Attempt or after 20 seconds of its
  * own, as the HTML parser takes time that is quadratic in the nesting. Undefined when the page needs more time, stack or memory than it has.
  */
-async function readBounded(reader: keyof typeof readers, body: string, attempt: AbortSignal): Promise<string | undefined> {
+async function readBounded<R extends keyof typeof readers>(reader: R, body: string, attempt: AbortSignal): Promise<ReturnType<(typeof readers)[R]> | undefined> {
   let thread: Worker | undefined
   try {
-    if (body.length <= shortPage) return readers[reader](body)
+    if (body.length <= shortPage) return readers[reader](body) as ReturnType<(typeof readers)[R]>
     const signal = AbortSignal.any([attempt, AbortSignal.timeout(pageTimeLimit)])
     thread = new Worker(new URL('./page-text.ts', import.meta.url), { workerData: { reader, body }, resourceLimits: { stackSizeMb: 4, maxOldGenerationSizeMb: threadHeapMb } })
     // An error after the signal has no other listener, and would end the Host.
     thread.on('error', () => {})
-    const [text] = await once(thread, 'message', { signal })
-    return text
+    const [read] = await once(thread, 'message', { signal })
+    return read
   } catch (error) {
     if ((error as Error).name === 'AbortError' || error instanceof RangeError || (error as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY') return undefined
     throw error
@@ -521,11 +628,28 @@ function nearestPassages(text: string, passages: { plain: string; written: strin
 /** What a page of at most 300 characters says when a script has to make its text. */
 const needsJavaScript = /\b(?:enable|activate|allow|turn on|requires?|needs?) (?:JavaScript|JS)\b|\b(?:JavaScript|JS) (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
 
+/** All that a page shows that has still to load its text. No text fits it in two ways, which could take exponential time. */
+const loadingNotice = new RegExp(`^(?:(?:${[
+  'loading(?: (?:the )?(?:page|content|app|application))?', 'please wait(?: while (?:the page is )?loading)?', 'wird geladen', 'bitte warten',
+  'chargement(?: en cours)?', 'veuillez patienter', 'cargando', 'caricamento(?: in corso)?', 'carregando', 'загрузка', '加载中', '載入中', '読み込み中',
+].join('|')})[\\s.…,!]*)+$`, 'i')
+
+/** Whether the first `meta` refresh of the page names an address other than the page's own that a browser would open. */
+function leadsOn({ refresh, base }: HtmlText, own: URL): boolean {
+  if (!refresh) return false
+  const target = URL.parse(refresh, URL.parse(base ?? '', own) ?? own)
+  const bare = ({ href }: URL) => href.split('#')[0]
+  return target !== null && /^https?:$/.test(target.protocol) && bare(target) !== bare(own)
+}
+
+/** A page text without the marks of its reader. */
+const unmarked = (text: string) => text.replace(/\u200b|\ud800\n|\n?\ud800$/g, '')
+
 /** Whether all that an HTML page shows is its title, which it does without a `body` tag, beside a script. */
 function onlyTitle(body: string, words: string): boolean {
   if (!/<script[\s>]/i.test(body)) return false
   const title = /<title(?:\s[^<>]*)?>[^<]*<\/title/i.exec(body.slice(0, 64 * 1024))?.[0]
-  return title !== undefined && pageText(`${title}>`).replace(/\s+/g, ' ') === words
+  return title !== undefined && unmarked(pageText(`${title}>`).text).replace(/\s+/g, ' ') === words
 }
 
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress, attemptId?: string): Promise<Page> {
@@ -581,13 +705,14 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           return 'text' in read ? { body: '', text: read.text, partial: 'words not in the text of the PDF', ...moved } : read
         }
         const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
-        const text = type === 'text/html' ? await readBounded('pageText', body, attempt) : plainText(body)
+        const read = type === 'text/html' ? await readBounded('pageText', body, attempt) : undefined
+        const text = type === 'text/html' ? read?.text : /^text\/(?:[\w.+-]+\+)?xml$/.test(type) ? await readBounded('xmlText', body, attempt) : plainText(body)
         const strings = json ? await readBounded('jsonStrings', body, attempt) : ''
         attempt.throwIfAborted()
         if (text === undefined) return { reason: 'page too complex' }
-        const shown = text.replaceAll('\u200b', '')
+        const shown = unmarked(text)
         // The length is tested first: a pattern never runs on a long string.
-        const words = type === 'text/html' && shown.length <= 300 ? shown.replace(/\s+/g, ' ') : undefined
+        const words = read && shown.length <= 300 ? shown.replace(/\s+/g, ' ') : undefined
         if (words !== undefined && (
           /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:|(?:Just a moment(?:\.\.\.|…)\s*)+$)/i.test(words) || body.includes('_cf_chl_opt') ||
           (!words && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, '')))
@@ -595,9 +720,11 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
         const partial = response.statusCode === 202 ? 'HTTP 202'
           : strings === undefined ? 'page too complex'
           : !shown || words !== undefined && onlyTitle(body, words) ? 'no page text'
-            : words !== undefined && needsJavaScript.test(words) ? 'needs JavaScript'
+            : words !== undefined && (needsJavaScript.test(words) || read!.script && !read!.bare) ? 'needs JavaScript'
+              : words !== undefined && leadsOn(read!, url) ? 'leads on to another page'
+              : words !== undefined && read!.script && loadingNotice.test(read!.bare) ? 'still loading'
               : redirects && url.pathname === '/' && pathname !== '/' ? `redirected to the home page ${place}` : undefined
-        return { body: servedBody(body), text, ...(strings ? { strings } : {}), ...(partial === undefined ? {} : { partial }), ...moved }
+        return { body: servedBody(body), text, ...(read?.outside ? { outside: read.outside } : {}), ...(strings ? { strings } : {}), ...(partial === undefined ? {} : { partial }), ...moved }
       } finally { await agent.destroy() }
     }
   } catch (error) {
@@ -617,7 +744,8 @@ export async function checkCitations(input: { step: string; text: string }, sign
   let searches = 40
   const search = { left: searchLimit }
   const compare = (address: string, page: Exclude<Page, { reason: string }>) => {
-    const text = normalize(page.text)
+    const all = page.outside ? `${page.text}\n${border}\n${page.outside}` : page.text
+    const text = normalize(all)
     const body = normalize(page.body)
     const bodySides = sidesInMarkup(body.whole, search)
     // The page text writes two spaces of a plain text as a line break, the body a line break that HTML shows as a space.
@@ -649,7 +777,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
         if (strings === decoded && !bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
       })
     }
-    if (searched.length) nearestPassages(page.text.normalize('NFC'), searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'), written: quotation.passages[i]!.normalize('NFC') })))
+    if (searched.length) nearestPassages(all.replaceAll(`${border}\n`, '').normalize('NFC'), searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'), written: quotation.passages[i]!.normalize('NFC') })))
       .forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
     return { absent, partial: page.partial, movedTo: page.movedTo }
   }

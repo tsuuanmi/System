@@ -143,7 +143,7 @@ function findLogins(path: string, found: Logins, visited = new Set<string>()): v
   if (stat?.isFile()) found.files.set(identity(stat), stat.birthtimeNs)
   if (!stat?.isDirectory() || visited.has(identity(stat))) return
   visited.add(identity(stat))
-  for (const entry of readdirSync(path)) findLogins(join(path, entry), found, visited)
+  for (const entry of reach(() => readdirSync(path)) ?? []) findLogins(join(path, entry), found, visited)
 }
 
 interface Copy {

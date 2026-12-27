@@ -3,11 +3,14 @@
  * a row that stops mounting, or a Sandbox row that is no longer disabled, turns them red.
  */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { defaultPlatform } from '../src/lock.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -63,7 +66,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
     assert.deepEqual(JSON.parse(run.stdout), expected, `${boot} boot`)
   }
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
-  const lockFiles = defaultPlatform === 'darwin' ? ['host.lock'] : []
+  const lockFiles = defaultPlatform === 'darwin' ? ['host-check.lock', 'host.lock'] : []
   assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), lockFiles, 'a boot writes nothing but the store')
 })
 
@@ -217,6 +220,82 @@ test('unit prints on macOS a launchd property list whose strings are read back a
   const root = spawnSync(process.execPath, ['--import', asMac(0), launcher, 'unit'], { env: { ...process.env, SYSTEM_HOME: home }, encoding: 'utf8', timeout: 120_000 })
   assert.deepEqual([root.status, root.stdout], [2, ''], root.stderr)
   assert.match(root.stderr, /as root.*run it as the user the Host is for/)
+})
+
+/** Starts a command that goes on until it is ended; `exited` has its status and the signal it died of. */
+function start(t: TestContext, args: string[], homes: Record<string, string>) {
+  const child = spawn(process.execPath, [launcher, ...args], { env: { ...process.env, ...homes }, stdio: ['ignore', 'pipe', 'inherit'], timeout: 120_000, killSignal: 'SIGKILL' })
+  t.after(() => child.kill('SIGKILL'))
+  const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
+  /** Its first line, which `serve` and `scratch` print once they listen. */
+  const line = async () => {
+    const [text] = await Promise.race([once(createInterface({ input: child.stdout }), 'line'), exited.then((ended) => assert.fail(`it ended before it listened: ${ended}`))]) as [string]
+    return JSON.parse(text)
+  }
+  return { child, exited, line }
+}
+
+test('serve beside a running check ends with a status after which the unit starts it again, and says that a check holds the home; beside a serving Host it exits 3', { timeout: 300_000 }, async (t) => {
+  const home = scratch(t)
+  // A check that holds the home stands still where it reads its settings, a pipe that nothing is written to.
+  const settings = join(home, 'cordis.patch.yml')
+  assert.equal(spawnSync('mkfifo', [settings]).status, 0)
+  const check = start(t, ['check'], { SYSTEM_HOME: home })
+  let pipe: number | undefined
+  while (pipe === undefined) {
+    assert.equal(check.child.exitCode ?? check.child.signalCode, null, 'the check ended before it read its settings')
+    // Refused until something reads the pipe.
+    try { pipe = openSync(settings, constants.O_WRONLY | constants.O_NONBLOCK) } catch { await sleep(50) }
+  }
+  t.after(() => closeSync(pipe))
+  const beside = host(['serve'], { SYSTEM_HOME: home })
+  const another = host(['check'], { SYSTEM_HOME: home })
+  // Not one of `RestartPreventExitStatus=2 3`.
+  assert.deepEqual([beside.status, beside.stdout], [1, ''], beside.stderr)
+  assert.match(beside.stderr, /^host: a Host check is already running on [^\n]*\n$/)
+  assert.deepEqual([another.status, another.stdout], [3, ''], another.stderr)
+  check.child.kill('SIGKILL')
+  await check.exited
+  rmSync(settings)
+
+  const serving = start(t, ['serve'], { SYSTEM_HOME: home })
+  await serving.line()
+  const second = host(['serve'], { SYSTEM_HOME: home })
+  assert.equal(second.status, 3, second.stderr)
+  assert.match(second.stderr, /a Host is already running on /)
+  serving.child.kill('SIGTERM')
+  assert.deepEqual(await serving.exited, [0, null])
+})
+
+test('SIGHUP, as when its terminal is closed, stops a scratch Host and removes its home and its Attempts', { timeout: 300_000 }, async (t) => {
+  const home = scratch(t)
+  const tmp = scratch(t)
+  overrides(home, JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }]))
+  const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
+  const made = await trial.line() as { home: string; attempts: string }
+  mkdirSync(join(made.attempts, 'attempt', 'work'), { recursive: true })
+  assert.ok(existsSync(made.home))
+  trial.child.kill('SIGHUP')
+  assert.deepEqual(await trial.exited, [0, null])
+  assert.deepEqual([existsSync(made.home), existsSync(made.attempts), readdirSync(tmp)], [false, false, []])
+})
+
+test('a backup goes on when a directory of logins is gone before it is listed', (t) => {
+  const home = scratch(t)
+  assert.equal(host(['check'], { SYSTEM_HOME: home }).status, 0)
+  const gone = join(home, 'accounts', 'codex', '1')
+  mkdirSync(gone, { recursive: true })
+  const removes = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { readdirSync, rmdirSync } = fs
+fs.readdirSync = (path, ...rest) => {
+  if (String(path).endsWith('/accounts/codex/1')) rmdirSync(path)
+  return readdirSync(path, ...rest)
+}
+syncBuiltinESMExports()`
+  const run = host(['backup', '--to', scratch(t)], { SYSTEM_HOME: home, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(removes)}` })
+  assert.equal(run.status, 0, run.stderr)
+  assert.equal(existsSync(gone), false, 'it went while the backup ran')
 })
 
 function overrides(home: string, text: string): string {

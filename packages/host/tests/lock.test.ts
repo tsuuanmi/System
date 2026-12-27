@@ -8,11 +8,12 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
-import { acquireLock, LockHeld } from '../src/lock.ts'
+import { acquireLock, acquireToServe, LockHeld } from '../src/lock.ts'
 
 // Each lock, its file on macOS and the start of its socket name on Linux.
 const names = [
   ['Host', 'host.lock', 'system-host'],
+  ['Host check', 'host-check.lock', 'system-host-check'],
   ['Host update', 'host-update.lock', 'system-host-update'],
   ['Host backup', 'host-backup.lock', 'system-host-backup'],
 ] as const
@@ -64,7 +65,7 @@ test('the flock lock refuses a second process, and its holder\'s death by SIGKIL
   }
 })
 
-test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other', { timeout: 300_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
+test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other; a start looks again for a check that has just ended', { timeout: 300_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
   const home = temporaryHome(t)
   // The names are what Hosts of earlier releases bind, so they never change.
   for (const [name, , socket] of names) {
@@ -86,5 +87,13 @@ test('on Linux each lock is the abstract socket an older Host binds, and each re
     const ours = await acquireLock(home, name)
     t.after(() => ours.release())
     await assert.rejects(bind().then((server) => server.close()), { code: 'EADDRINUSE' })
+    await ours.release()
   }
+
+  // A check that ends between the two looks of a start is not taken for a serving Host. The first look is over when the call returns.
+  const check = await acquireLock(home, 'Host')
+  const start = acquireToServe(home)
+  await check.release()
+  await (await start).release()
+  await (await acquireLock(home, 'Host check')).release()
 })
