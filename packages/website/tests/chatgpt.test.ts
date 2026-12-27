@@ -359,15 +359,17 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
       { message: 'You have reached your usage limit.' }, { code: 'usage_limit_reached' }, { type: 'rate_limit_exceeded', message: 'Slow down' }, { error: { message: 'Usage limit reached' } }, { detail: { code: 'usage_limit_reached' } },
       // An account stopped for a limit alone is over its limit, not blocked.
       'Your account has been temporarily disabled due to too many requests. Try again later.', 'Your account was temporarily suspended because you exceeded the rate limit',
-      'This organization is disabled because of the usage limit.', 'Your account is suspended because you sent too many requests. Please try again in 5 minutes.',
-      'Your account is suspended because you made too many requests.', 'Your account is suspended because you reached our usage limit.',
-      { message: 'Your account was suspended due to too many requests. Try again later.', code: 'rate_limit_exceeded' },
+      'This organization is disabled because of the usage limit.', 'The OpenAI account is suspended because you sent too many requests. Please try again in 5 minutes.',
+      'Too many requests: your ChatGPT account is currently suspended because you made too many requests. Try again in a few hours.', 'Your account is suspended because you reached our usage limit.',
+      ...['rate_limit_exceeded', 'usage_limit_reached', 'too_many_requests'].map(code => ({ message: 'Your account was suspended due to too many requests. Try again later.', code })),
     ].map(error => [reported(error), 'quota'] as const),
     ...['context_length_exceeded', { code: 'context_length_exceeded', message: 'Failed' }, { message: 'Your message is too long.' }].map(error => [reported(error), 'too-long'] as const),
     [reported({ code: 'token_expired' }), 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"This content may violate our usage policies."}') }, undefined],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"usage_limit_reached"}}') }, 'quota'],
-    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"message":"Your account was suspended due to too many requests.","code":"rate_limit_exceeded"}}') }, 'quota'],
+    ...['{"detail":{"message":"Your account was suspended due to too many requests.","code":"rate_limit_exceeded"}}',
+      '{"error":{"message":"Your account was suspended due to too many requests.","type":"too_many_requests"},"detail":"Your account was suspended due to too many requests."}',
+    ].map(body => [{ turn: (res: ServerResponse) => res.writeHead(400).end(body) }, 'quota'] as const),
     [{ turn: (res: ServerResponse) => res.writeHead(403).end('{"detail":"Your account was suspended due to too many requests."}') }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],
     [{ turn: (res: ServerResponse) => res.writeHead(502).end('<html>cf-error</html>') }, 'overloaded'],
@@ -388,17 +390,18 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
   const sentence = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(403).end('{"detail":"Your account has been suspended."}') })).worker.run(request())
   assert.deepEqual([sentence.unavailable, sentence.blocked], ['signed-out', true])
   // A limit beside another reason, or beside words for a lasting end, leaves the block.
-  for (const code of ['policy_violation', 'abuse_detected', 'account_suspended']) {
-    const body = JSON.stringify({ detail: { message: 'Your account was suspended due to too many requests.', code } })
+  for (const fields of [{ code: 'policy_violation' }, { code: 'fraud_detected' }, { code: 'account_suspended' }, { reason: 'Fraudulent payment' }, { status: 'permanently banned' }, { code: '永久封禁' }]) {
+    const body = JSON.stringify({ detail: 'Your account was suspended due to too many requests.', ...fields })
     const result = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(400).end(body) })).worker.run(request())
-    assert.deepEqual([result.unavailable, result.blocked], ['signed-out', true], code)
+    assert.deepEqual([result.unavailable, result.blocked], ['signed-out', true], body)
   }
   for (const [error, blocked] of [
     ...['Your account was suspended due to too many requests that violate our rules.', 'Your account was suspended due to too many requests. This violates our terms.',
       'Your account was suspended for violating our policies with too many requests.', 'Your account was suspended because you exceeded the rate limit and shared your login.',
-      'Your account was suspended due to too many requests. Contact support to appeal.', 'Your account was suspended due to too many chargebacks.', 'Your account was suspended because you evaded the rate limit.',
+      'Your account was suspended due to too many requests. Contact support to appeal.', 'Your account was suspended due to too many requests. Try again after you verify your identity with support',
+      'Your account was suspended due to too many requests. Try again never because it is permanently banned', 'Your account was suspended due to too many chargebacks.', 'Your account was suspended because you evaded the rate limit.',
       'Your account has been permanently disabled due to too many requests.', 'Your account has been banned due to too many requests.', 'Your account has been deactivated due to too many requests.',
-      'Your account has been suspended. Your key was disabled due to too many requests.', { message: 'Your account was suspended due to too many requests.', code: 'account_suspended' },
+      { message: 'Your account was suspended due to too many requests.', code: 'account_suspended' },
     ].map(error => [error, true] as const),
     ['Your account has been deactivated.', true], ['Too many requests: this organization was suspended', true], [{ code: 'account_deactivated' }, true],
     ['this model is deactivated', undefined], ['unauthorized: if your account was suspended, contact support', undefined],

@@ -241,14 +241,19 @@ const LIMIT = /usage[\s_-]?(?:limit|cap|quota|exceeded)|rate[\s_-]?limit|too[\s_
 /** A sentence at the start of the error or of a value of its JSON, or the code, that says the account or its organization itself is blocked: not a case ("when your account is disabled"), a feature or an account elsewhere. */
 const BLOCKED = /(?:^(?:(?:unauthorized|forbidden|too many requests)[.:] )?|": ?")(?:your|this|the) (?:(?:chatgpt|openai) )?(?:account|organization) (?:has been|is|was) (?:(?:temporarily|permanently|currently) )?(?:deactivated|disabled|suspended|banned)\b(?! (?:from|in|on|for(?! (?:violat|abus)))\b)|(?:^|\. |": ?")(?:account|organization)_(?:deactivated|disabled|suspended|banned)\b(?!"? ?[:=])/
 
-/** Words that stop an account for a limit alone. What follows them may be a request to try again, the code of the limit or the end of the JSON string: any other words can name another reason, so the block stands. */
-const STOPPED_FOR_LIMIT = /(?<!permanently )(?:disabled|suspended) (?:due to|because of|because you (?:sent|made|exceeded|reached)) (?:(?:the|our) )?(?:too many requests|(?:rate|usage) limit)(?:\.+ (?:(?:please )?try again[\w ]{0,60}|rate_limit\w{0,20})){0,3}\.?(?="|$)/g
+/** A sentence that says the account is stopped for a limit. */
+const STOPPED_FOR_LIMIT = /(?:your|this|the) (?:(?:chatgpt|openai) )?(?:account|organization) (?:has been|is|was) (?:(?:temporarily|currently) )?(?:disabled|suspended) (?:due to|because of|because you (?:sent|made|exceeded|reached)) (?:(?:the|our) )?(?:too many requests|(?:rate|usage) limit)/g
+
+/** What may stand beside that sentence and names no other reason: a limit, its code, a request to try again and the names of the JSON fields. */
+const BESIDE_LIMIT = /too many requests|(?:please )?try again (?:later|in (?:\d+|a few) (?:minutes|hours))|rate_limit_exceeded|usage_limit_reached|too_many_requests|"(?:error|detail|message|code|type)" ?:/g
+
+/** Whether the whole error says only that the account is stopped for a limit. Any other word can name another reason. */
+const onlyLimited = (lower: string): boolean => !/[^\s{}",:.]/.test(lower.replace(STOPPED_FOR_LIMIT, '').replace(BESIDE_LIMIT, ''))
 
 /** What a stream or body error says of the Account, if anything: a block, a usage limit or a sign-in fault. */
 export function accountError(message: string): WebsiteError | undefined {
   const lower = message.toLowerCase()
-  const said = /violat|abus/.test(lower) ? lower : lower.replace(STOPPED_FOR_LIMIT, '')
-  if (BLOCKED.test(said) && !/<[!/a-z]/.test(lower)) return blockedAccount()
+  if (BLOCKED.test(lower) && !onlyLimited(lower) && !/<[!/a-z]/.test(lower)) return blockedAccount()
   if (LIMIT.test(lower)) return outOfQuota()
   if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return signedOut()
   return undefined
