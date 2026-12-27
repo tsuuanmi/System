@@ -427,6 +427,11 @@ test('a passage has in the result the state that the citation check gave it, wha
     const { citations } = readResult(text, false)
     assert.deepEqual([citations.length, citations.at(-1)], [count, { quote: 'It helps adults.', source, state: 'found' }], text)
   }
+  // A code fence inside a quotation is numbered as its lines are, an empty one in it included.
+  const inside = await checkCitations({ step: 'report', text: `> \`\`\`sh\n> It helps\n>\n> adults.\n> \`\`\`\nSource: ${source}\n\n> It helps children.\nSource: ${source}` }, new AbortController().signal, async () => '127.0.0.1')
+  assert.deepEqual(readResult(inside.text, false).citations, [
+    { quote: '```sh\nIt helps', source, state: 'found' }, { quote: 'adults.\n```', source, state: 'found' }, { quote: 'It helps children.', source, state: 'not found' },
+  ])
   // Fences in fences: a mark longer than 20 counts as 20 in both, so that not each one is a walk over the text.
   const marks = Array.from({ length: 1_400 }, (_, i) => '`'.repeat(i + 3))
   const nested = await checkCitations({ step: 'report', text: [...marks.toReversed(), '> a', ...marks].join('\n') }, new AbortController().signal)
