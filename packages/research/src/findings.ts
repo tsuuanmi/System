@@ -52,6 +52,14 @@ function merged<T extends { id: string }>(schema: z.ZodType<T>, what: string, kn
   throw new ApiError('refused', `${what} ${id} is ${known ? 'not valid with this change' : 'new and not whole'}: ${wrong}`)
 }
 
+/** Refuse a finding that loses a result: its writer did not read the one that is there, or means another matter. */
+function keepsSeen(there: Finding | undefined, { id, seen }: Finding): void {
+  if (!there) return
+  const sent = new Set(seen)
+  const lost = [...new Set(there.seen)].filter((work) => !sent.has(work))
+  if (lost.length > 0) throw new ApiError('refused', `the seen of finding ${id} leaves out ${lost.join(', ')}, which the finding with this ID has: read it again with research.findings: when yours is the same matter, send the whole seen with yours added; when it is another matter, take an ID that is not used`)
+}
+
 /** What a call of `research.record` writes and answers, every entry checked. `marked` tells of a result whether it is handled already. */
 export function planned(findings: Table<Finding>, insights: Table<Insight>, { project, entries }: Params<'research.record'>, marked: (work: string) => boolean): { write: Written; changed: Result<'research.record'> } {
   /** The last number used, by Topic; the one of insights under the empty name. */
@@ -82,10 +90,13 @@ export function planned(findings: Table<Finding>, insights: Table<Insight>, { pr
       const from = [...entry.seen, ...(entry.seen.some((work) => handled.includes(work)) ? [] : handled)].find(marked)
       if (from !== undefined) throw new ApiError('refused', `a new finding of ${String(topic)} comes from ${from}, a result that is already marked as handled, so it may be kept already: look with research.findings: when it is there, send its id with the whole seen, any new result added; when it is not, send it with an id of its own (<topic>/F<number>, not used yet)`)
     }
+    keepsSeen(newFindings.get(id), entry)
     newFindings.set(id, entry)
     use(topicOf(id), id)
     changed.findings.push(id)
   }
+  // Only what the call leaves is held against the table: a call that adds results in several entries can be sent again.
+  for (const [id, entry] of newFindings) keepsSeen(findings.get(key(project, id))?.entry, entry)
   for (const fields of entries.insights ?? []) {
     const id = fields.id === undefined || fields.id === null ? numbered(`I${next('')}`) : asked(String(fields.id))
     const entry = merged(researchInsight, 'insight', newInsights.get(id) ?? insights.get(key(project, id))?.entry, id, fields)

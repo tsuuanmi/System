@@ -60,7 +60,12 @@ or a program of its own does, and writes what came of it with `research.record`.
   the call's `handled` when `seen` names none of those. One marked result among them is enough, also beside a new
   one. The refusal names the result, and nothing of the call is written. When the finding is kept already, send its
   ID with the whole `seen`, the new result added. To keep one that is new all the same, send it with an ID not
-  used yet, or take the mark away first with `research.change`. Entries with an ID, insights, and a call without a new finding are written as ever.
+  used yet, or take the mark away first with `research.change`. This rule refuses no entry with an ID and no insight.
+- **No result lost.** A `seen` sent for a finding that is kept must hold every result the kept one has, in any order;
+  otherwise the call is refused, names the results left out, and nothing of it is written. Read the finding again with `research.findings`:
+  when yours is the same matter, send the whole `seen` with yours added; when it is another matter, take an ID that is
+  not used. So of two callers that each add a result to one `seen`, the second is told, and so is one who takes an ID that
+  another just used, unless its `seen` holds all that the kept finding has, as it does when that one has none. A change without `seen` leaves it as it is. A result cannot be taken out of `seen`.
 - **Writing.** An entry with a known ID changes only the fields it gives, and `null`
   takes an optional one away. One with a new ID must be whole, which is how a list kept
   elsewhere is brought in. Every entry of a call is checked before the first is written,

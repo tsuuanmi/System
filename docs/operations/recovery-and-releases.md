@@ -110,6 +110,10 @@ To restore one:
    Host listens, which can take a minute or longer, they answer `not connected`: ask
    again. Then start the timer again. A Schedule whose `reason` there names a key already
    admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
+   Any other Schedule counts on from the backup, so its next Firings get the Work IDs of those made after the backup. The
+   [`reports` command](../../packages/reports/README.md#what-it-writes) and a [Round](work-and-clients.md#follow-research-on-a-round)
+   take a result whose Work ID is already there (on a Round, with the same version of `research`) for delivered. Read
+   the new answer with `system research show --work <id>`.
 
 ## Move the Host to another machine
 
@@ -245,7 +249,10 @@ Steps, with `<...>` for what differs between machines:
    `muse-cli`, Node, git, bubblewrap and systemd, in the project's
    [`HANDOFF.md`](coordinator-notes.md), and there, before step 5 removes the records, the exact model
    of each Worker: `model` of its Attempt in `system work show`, which is absent when Codex chose its own
-   ([why](../requirements/stability.md#release-gates)). Then submit, and check what each must show:
+   ([why](../requirements/stability.md#release-gates)). Give each Work a `--key` that no other Host of the machine
+   was given: the same key, or without one the same Task that names no repository, makes the same Work ID on both, and a
+   Host that ends what is left of an Attempt ends the processes of your user that carry that Attempt's ID, also the other Host's.
+   Then submit, and check what each must show:
    - first, one Task that does not fit its Workflow: it is refused, each path named.
      It uses up none of `--works`, but after the last of them every Task is
      refused for the limit alone;
