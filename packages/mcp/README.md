@@ -81,15 +81,17 @@ on, add a device and take it back, and
 | `serve.https` | The port of the address, such as 8444. |
 | `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
 | `devices` | The entries, one for each device. |
-| `devices[].name` | Lower-case letters, digits and single hyphens, at most 40 characters. In `submit` mode the name of the [machine](../host/README.md#other-machines). |
+| `devices[].name` | Lower-case letters, digits and single hyphens, at most 40 characters. In `submit` mode the name of the [machine](../host/README.md#other-machines); the entry is enough, and the `machines` row need not list it. |
 | `devices[].mode` | `read-only` or `submit`. No mode serves every tool. |
 | `devices[].token` | `sha256:` and the SHA-256 of the token in hex. System never holds the token. |
 | `devices[].until` | The last day the entry holds, `YYYY-MM-DD` in the Host's time zone. |
+| `devices[].works` | Optional, for `submit` mode: the most unfinished Works of the device, a whole number of at least 1. [What holds without it](../host/README.md#other-machines). Take it out [before a way back](../../docs/operations/setup.md#update-and-go-back) to a release that does not know it. |
 
 Without `devices`, or with an empty list, the row starts nothing; with one it needs `serve`. Two
 entries with one name or one token are refused. A config that does not fit, or has a setting the row
 does not know, is refused with a reason that repeats no value: a Host does not boot with it, and a
-running Host keeps the server it has and says why in `host.status`. `host check` starts nothing.
+running Host keeps the server it has, [refuses each request made for a machine](../host/README.md#other-machines)
+and says why in `host.status`. `host check` starts nothing.
 
 **The server is a process of its own** on a free port of 127.0.0.1, started once the Host serves,
 and given its address, started again and ended as [the dashboard's page](../ui/README.md#the-row-of-the-host)

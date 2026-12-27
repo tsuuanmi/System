@@ -134,7 +134,8 @@ not loaded. Nothing is deleted.
 The order is: the `verifiers` row, then the three `sandbox` settings, then the full set of
 Checks.
 
-<a id="full-set-of-checks"></a>The full set of Checks is these five, all in the one command `pnpm check`:
+<a id="full-set-of-checks"></a>The full set of Checks is these five, all in the one command `pnpm check`,
+which runs [fewer of the tests for documents alone](#tests-of-documents):
 
 - the documentation check: `docs.py check` and `docs.py sync --check`;
 - the typecheck;
@@ -143,6 +144,12 @@ Checks.
   whose platform, user, file system or program is not there, such as the one of the installed `codex` in the same file;
 - the package-layer test;
 - the test that opens the store of the previous release.
+
+<a id="tests-of-documents"></a>When every file that differs from the common ancestor with `origin/dev` is a document (`*.md`), and there
+is at least one, `pnpm check` runs of the tests only the files that [`scripts/tests.ts`](../../scripts/tests.ts) names for
+them. For any other change, and when nothing differs, `origin/dev` is not there (as on another machine that runs Checks) or
+the choice fails or is empty, it runs every test. A renamed or deleted file counts by its old name, and a file not committed counts. A line that begins with `tests:`, before
+the output of the tests and again after it, says which of the two it was ([`scripts/check-tests.ts`](../../scripts/check-tests.ts)). CI runs every test on every pull request.
 
 A member joins the Check, and blocks a merge, as soon as it is ready; the full set counts as on
 only when all five are in the Check and the [condition](#full-checks-condition) holds.
