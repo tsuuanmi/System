@@ -78,6 +78,14 @@ const settingsOf = (temporary: string) => ({
   },
 })
 
+/** What the model is told of `settingsOf`: a refused action costs the whole review, and the prompt that all Workers share invites some. */
+const limitsOf = (temporary: string) => [
+  'The settings of this run are narrower than what is said above. An action that they refuse ends your turn at once, and the text is lost, so do not try one:',
+  `- Write only in ${temporary} (\`TMPDIR\`), and change nothing in the checkout. To try a change, copy what it needs there.`,
+  '- Open no URL and call no MCP server, also where the Task names an address. Commands have no network, and the checkout has no remote: what you need of the repository is in the checkout and its history.',
+  '- Read nothing in the home, in /tmp or in another directory of the operator.',
+].join('\n')
+
 const cliEnv = () => ({ ...workerEnv(), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' })
 
 /** The Worker of the row's Account, if it names one. `deps.subprocess` is the DSH service. */
@@ -159,13 +167,13 @@ async function quotaOf(config: Settled, deps: Deps, { model }: Account, env: Rec
 
 /** One turn, and after one that failed the question whether the quota is used up: the words with which the CLI says so are not known. */
 async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal, limit }: TurnContext, account: Account): Promise<TurnOutcome> {
-  const text = prompt(request, worktree, limit)
+  const temporary = join(dir, 'tmp')
+  const text = `${prompt(request, worktree, limit)}\n\n${limitsOf(temporary)}`
   const bytes = Buffer.byteLength(text)
   if (bytes > PROMPT_BYTES) return { failure: `the prompt is too long for Antigravity: it has ${bytes} bytes, and at most ${PROMPT_BYTES} are sent, because the CLI cuts a longer one`, unavailable: 'too-long', prompt: text }
   if (!existsSync(loginFile())) return { failure: `the Account ${account.ref} is signed out: run agy login --no-browser`, unavailable: 'signed-out', prompt: text }
   const mark = { [ATTEMPT_ENV]: request.attempt }
   if (request.base) await cloneInto(worktree, request.base, mark, signal)
-  const temporary = join(dir, 'tmp')
   mkdirSync(temporary, { mode: 0o700 })
   const settingsFile = join(dir, 'settings.json')
   const schemaFile = join(dir, 'result-schema.json')

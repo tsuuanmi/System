@@ -47,6 +47,8 @@ test('a review is asked on stdin in a clone of the base commit that does not kno
   assert.match(stdin, /^[^\n]+\n$/, 'one line')
   assert.deepEqual(JSON.parse(stdin), { event: 'user', message: { content: result.prompt } })
   for (const part of ['Review it.', `Your working directory is ${cwd}.`, `a git checkout of commit ${base.commit}`]) assert.ok(result.prompt!.includes(part), part)
+  const limits = result.prompt!.slice(result.prompt!.indexOf('The settings of this run'))
+  for (const part of ['ends your turn', 'the text is lost', `Write only in ${join(dir, 'tmp')} `, 'change nothing in the checkout', 'Open no URL', 'has no remote', 'Read nothing in the home, in /tmp']) assert.ok(limits.includes(part), part)
   assert.match(result.log!, /^\{"event":"init"[^]*"event":"result"/)
   assert.deepEqual([readdirSync(root), git(repo, 'worktree', 'list').trim().split('\n').length], [[], 1])
 
@@ -119,6 +121,10 @@ test('the sandbox is on without credits, hides the home, the Host homes, every l
     assert.ok(refused.reason!.includes(`${lies}, lies in ${hidden},`), refused.reason)
     assert.equal(existsSync(lies), false)
   }
+  // A refusal says the default root, and nothing is made in it.
+  process.env.SYSTEM_HOME = '/var/tmp'
+  const [worker] = antigravityWorkers({ command: fakeAgy, account }, { subprocess })
+  assert.match((await worker!.run(await makeRequest(repo, { produces: 'text' }))).reason!, /, \/var\/tmp\/system-antigravity, lies in \/var\/tmp,/)
 })
 
 test('an Attempt without an answer fails and says what happened', LINUX, async (t) => {

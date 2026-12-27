@@ -1200,11 +1200,16 @@ an action (the reason names it), reports another status than `SUCCESS`, ends wit
 than 0, or gives no object of the schema, and when the model says `blocked`. A prompt of more than 190,000 bytes is refused as
 `too-long` before a process starts: the CLI cuts a message of more than about 191,500 bytes and tells only the model.
 
+An action that the settings refuse ends the turn, and the review is lost. So the prompt of this row ends with what they
+refuse: a write outside `TMPDIR`, also in the checkout, a URL, an MCP server, and a read of the operator's directories.
+How often a model tries one all the same is not known.
+
 **Quota.** `quota` runs `agy usage --json`, which spends no turn, for at most 20 s, and gives `five_hour` and `seven_day` of the group of the configured
 model: `gemini-...` models are one group, all others the second. What it cannot read is `{}`. The words with which the service
 says that the quota is used up are not known, so after an Attempt that failed in the CLI, and was not stopped, the same question is asked:
-when a window has nothing left the Attempt is out of quota, whatever the CLI said. An overload is not told apart from
-another failure.
+when a window has nothing left the Attempt is out of quota, whatever the CLI said. An overload, and a login that is
+there but expired or revoked, are not told apart from another failure: after such an Attempt the Worker does not count as
+`signed-out`.
 
 What the settings of a run close, for the CLI's tools and for commands:
 
@@ -1222,10 +1227,13 @@ What stays open:
 - **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
 - **Reads of the system's own directories**, `/etc`, `/run` and `/var` among them: without `/etc` the CLI has no TLS roots. A
   repository or a secret under `/var` can be read, also what others leave readable in `/var/tmp`.
+- **The machine's sockets, perhaps**: `/run`, with those of Docker and of the operator's session, is not hidden, as it is
+  in the other two rows. Whether the CLI's sandbox lets a command connect to a Unix socket there or under `/var` was not tried. If it does, a
+  command can [act outside the sandbox](#sockets-in-the-sandbox).
 
 Seen with `agy 1.6.4` on Linux, 2026-12-27, in runs by hand with these settings: a command had no network, saw no file
 of `/home` and nothing of `/tmp`, could not write the checkout and could write `TMPDIR`. The tests use a stand-in for the CLI. Not
-verified: an Attempt of this row with the real CLI, what `agy usage` prints for a window with nothing left, and whether the
+verified: an Attempt of this row with the real CLI, whether a command can connect to a Unix socket, what `agy usage` prints for a window with nothing left, and whether the
 CLI reads a path with a character such as `*` or `)` in a rule as that path.
 
 ## An Attempt on another machine
