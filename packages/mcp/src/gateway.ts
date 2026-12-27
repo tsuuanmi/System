@@ -11,7 +11,7 @@ import { isPort, isSettings } from '@system/ui/beside'
 import { z } from 'zod'
 import { createHttp } from './http.ts'
 import { advertised } from './index.ts'
-import { devicesOf, type Entry } from './row.ts'
+import { devicesOf, type Entry, type Own } from './row.ts'
 
 const TOOL = 'model_ask'
 /** The most tokens that a question may ask for. */
@@ -33,7 +33,7 @@ export interface Settings {
   devices: Caller[]
 }
 
-const TOOLS = { key: 'tools', rule: `is a list of ${TOOL} and nothing else`, fits: (value: unknown) => Array.isArray(value) && value.length > 0 && value.every((tool) => tool === TOOL) }
+const OWN: Own = { tools: { rule: `is a list of ${TOOL} and nothing else`, fits: (value) => Array.isArray(value) && value.length > 0 && value.every((tool) => tool === TOOL) } }
 
 // A list compares addresses and not their texts, and an IPv4 address written as one of IPv6 with its own.
 const everybody = new BlockList()
@@ -64,7 +64,7 @@ export function settingsOf(raw: unknown): Settings {
   if (typeof address !== 'string' || isIP(address) === 0 || isIn(everybody, address)) throw refuse('listen.address is one IP address of this machine, not one that listens for everybody')
   if (port !== 0 && !isPort(port)) throw refuse('listen.port is a whole number from 0 to 65535')
   if (!isLocal(model)) throw refuse('model is the address of a server on loopback with nothing after its port, as http://127.0.0.1:8080')
-  return { listen: { address, port }, model, devices: devicesOf<Caller>(raw.devices, TOOLS, refuse) }
+  return { listen: { address, port }, model, devices: devicesOf<Caller>(raw.devices, OWN, refuse) }
 }
 
 const question = z.strictObject({

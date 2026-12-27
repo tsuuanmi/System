@@ -54,7 +54,7 @@ test('a settings file that is gone is told and takes nothing away for some ten s
 `
   writeFileSync(path, contents)
   const { applied, tick, until, status } = follow(t, path)
-  const machines = () => configNow(ctx, profile, path, 'machines')
+  const machines = () => configNow(ctx, profile, path, 'machines').machines
   for (let reads = 0; reads < 3; reads++) await tick()
   assert.deepEqual(status(), { pendingRestart: [] })
 
@@ -76,7 +76,7 @@ test('a settings file that is gone is told and takes nothing away for some ten s
   assert.deepEqual(applied, [])
   for (let reads = 0; reads < 6; reads++) await tick()
   await until('the file counts as removed', () => status().reason === undefined)
-  assert.deepEqual([applied, status(), machines()], [['schedule'], { pendingRestart: ['work'] }, undefined])
+  assert.deepEqual([applied, status(), machines()], [['schedule'], { pendingRestart: ['work'] }, {}])
 
   const none = follow(t, join(path, '..', 'never.yml'))
   for (let reads = 0; reads < 3; reads++) await none.tick()

@@ -1,10 +1,12 @@
 /**
  * The `machines` row: the other machines whose sessions may submit Works, by the names the operator gave them. The row
- * only refuses settings that do not fit. What a machine may do is decided here at each of its calls, from the settings
- * file as it is then, so a name taken out is refused at the next call, also over a connection that is open.
+ * only refuses settings that do not fit. What a machine may do is decided here at each of its calls, from this row and
+ * the `submit` entries of the `mcp` row in the settings file as it is then, so a name taken out of both is refused at the
+ * next call, also over a connection that is open.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { ApiError, machineName, machineOperations, type Handlers } from '@system/api'
+import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
@@ -45,20 +47,32 @@ export interface Answers {
   work: Pick<WorkService, 'submit'>
   /** The Host home. */
   home: string
-  /** The config of the row in the settings file as it is now; undefined when the row is disabled. It throws when it cannot be told. */
-  config(): unknown
+  /** The configs of the two rows in the settings file as it is now, each undefined when its row is disabled. It throws when they cannot be told. */
+  config(): { machines: unknown; mcp: unknown }
+}
+
+/**
+ * The most unfinished Works of a machine that the settings let submit, by its name on the `machines` row or by its entry
+ * of the `mcp` row; undefined for one they do not. A disabled `machines` row lets none.
+ */
+function limitOf(machine: string, { machines, mcp }: ReturnType<Answers['config']>): number | undefined {
+  const { names, works } = machinesConfig(machines)
+  const entry = rowConfig(mcp)?.devices.find(({ name, mode, until }) => name === machine && mode === 'submit' && today() <= until)
+  if (machines === undefined) return undefined
+  if (names.includes(machine)) return Math.min(works, entry?.works ?? works)
+  return entry && (entry.works ?? works)
 }
 
 /** The handlers that answer this one request of a machine, or the refusal of it. */
 export function handlersFor(machine: string, operation: string, { handlers, work, home, config }: Answers): Handlers {
-  let settings: Config
+  let works: number | undefined
   try {
-    settings = machinesConfig(config() ?? {})
+    works = limitOf(machine, config())
   } catch {
     // The fault is in `host.status`, for a client this Host answers.
     throw refused('the settings of this Host cannot be read, so it answers no other machine until the operator has mended them')
   }
-  if (!settings.names.includes(machine)) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
+  if (works === undefined) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
   if (!(machineOperations as readonly string[]).includes(operation)) throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
   const requireItem = (project: string, item: string) => {
     const list = readList(home, project)
@@ -70,7 +84,7 @@ export function handlersFor(machine: string, operation: string, { handlers, work
     ...handlers,
     'work.submit': (params) => {
       if (runsUncontained(params.workflow)) throw refused(`workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`)
-      return work.submit(params, { machine, works: settings.works, requireItem })
+      return work.submit(params, { machine, works, requireItem })
     },
   }
 }
