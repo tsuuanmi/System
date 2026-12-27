@@ -224,18 +224,26 @@ Attempt never looks at them again. The system can be sooner than you: the defaul
 clear at a restart or by age. Nothing bounds how much such directories hold: each Attempt whose capture fails leaves its own.
 The next Attempt of the step has another ID, so another directory, and starts without these files.
 
+**After a cancel of the Work during that capture** they stay too. The Host then
+[asks `settle`](../work/README.md#cancelling), which tries the capture once more, for at most 30 seconds. When that fails too, the directory
+and the registration stay as the reason says, as long as the file `turn` still [marks the worktree whole](#settlement-after-a-restart). When it
+succeeds, the Attempt is recorded with the change it gave, if any, and the files are removed, though its reason still names the directory.
+
 Not kept are:
 
 - the files of an Attempt that was cancelled before its turn was over (after a stop of the Host during the capture at the
   end of a turn they stay when that capture fails before the Host's stop limit, and the Attempt is recorded as cancelled), of a text step, and of a turn that failed in a way of which [nothing is captured](#the-attempt);
 - a worktree that the Worker deleted, or put a link in the place of. The reason is then `could not capture the change: <why>`;
-- those of an Attempt on the Host's machine that no Host recorded, as when the Host was killed right after the capture failed or its stop limit came first: the next Host
+- those of an Attempt on the Host's machine that no Host recorded, as when the Host was killed right after the capture failed or its stop limit came first,
+  or when the Host stopped after a cancel before `settle` had answered: the next Host
   [settles it](#settlement-after-a-restart), which tries the capture again and then removes the files, also when it fails again.
 
 On [another machine](#where-an-attempt-runs) the files stay there, and the reason says `its files stay on the machine <name> in <path>`,
 also where the result is [too large for an answer](#the-requests).
 They stay also when the Host was gone by then: the next one takes the result that was written there.
 A `hello` there removes them 7 days after the limit of the Attempt.
+A cancel gives the runner there 30 seconds to end. When the capture takes longer, the program there settles the Attempt as one of a killed Host:
+it tries the capture again and removes the files, also when it fails again, and the reason then says `nothing was kept: <why>`.
 
 ### When a directory cannot be removed
 
@@ -1527,7 +1535,7 @@ looks through the root:
    alone, and a settlement after the removal began says that nothing was kept. A text step keeps nothing, and an unchanged worktree gives no
    change: no ref is written for it, so one whose removal had begun reads as one of which nothing was kept.
 2. **Remove.** The Attempt's directory with the worktree, then its registration in the repository.
-   This happens also when nothing could be kept. Nothing is removed through a link: git is
+   This happens also when nothing could be kept, except for [files that stay after a cancel](#files-that-could-not-be-captured). Nothing is removed through a link: git is
    asked to remove the worktree only when it is known that neither it nor the Attempt's directory
    is a link, and a link goes as a link. A Claude Code Worker removes the Attempt's
    [temporary directory](#temporary-directories) first, whether `sandbox` is on now or not, and also
