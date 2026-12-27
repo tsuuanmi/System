@@ -1478,8 +1478,8 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
 
   // A filter that fails leaves what it started too, at the end of a turn as after a cancel.
   // The filter fails only once that process is Node: until then it is a shell, whose environment macOS hides.
-  const left = `'${process.execPath}' -e 'fs.appendFileSync(process.argv[1], process.pid + " "); setTimeout(() => {}, 20_000)' '${pids}'`
-  git(repo, 'config', 'filter.slow.clean', `${left} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; exit 1`)
+  const leaver = `'${process.execPath}' -e 'fs.appendFileSync(process.argv[1], process.pid + " "); setTimeout(() => {}, 20_000)' '${pids}'`
+  git(repo, 'config', 'filter.slow.clean', `${leaver} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; exit 1`)
   git(repo, 'config', 'filter.slow.required', 'true')
   git(repo, 'config', 'filter.slow.smudge', 'cat')
   /** A turn whose file the filter refuses, cancelled or not. */
