@@ -1,20 +1,27 @@
-/** The command that tells what each release brought, as a child process, with a stand-in `gh` alone on its `PATH`, and what the dashboard makes of it. */
+/**
+ * The command that tells what each release brought, with a stand-in `gh` alone on its `PATH`, and what the dashboard makes of it.
+ * `start` runs the program; `told` calls its function for many cases, one after the other, in one child process.
+ */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createInterface } from 'node:readline'
 import { text } from 'node:stream/consumers'
 import { describe, test, type TestContext } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { changelogs } from '../src/changelog-read.ts'
 import { createUi } from '../src/server.ts'
 
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'changelog.ts')
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
 const REPOSITORY = 'example/system'
+/** A bound for a run that hangs. */
+const LIMIT = 120_000
+const CACHE = process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}
 
 /** A pull request has the number of its commit. */
 const sha = (n: number) => n.toString(16).padStart(40, '0')
@@ -33,6 +40,8 @@ interface State {
   fail?: string
   /** Each read takes 5 s on the clock of a command that runs with `CLOCK`. */
   slow?: boolean
+  /** The read that says 33 MiB, and what one says in place of its rows. */
+  flood?: string
   says?: Record<string, string>
 }
 
@@ -43,78 +52,102 @@ const world = (newest: number, moves: number[], body: (n: number) => string | nu
   pulls: down(newest, 1).map(n => pull(n, body(n))),
 })
 
-/** The three reads the command makes and no other. A change arrives on `dev` after the first page of its commits. */
-const GH = `
-import { spawn } from 'node:child_process'
-import { appendFileSync, readFileSync } from 'node:fs'
-const file = process.env.GH_STATE
-const state = JSON.parse(readFileSync(file, 'utf8'))
-const args = process.argv.slice(2).join(' ')
-appendFileSync(file + '.calls', args + '\\n')
-const say = text => new Promise(done => process.stdout.write(text, done))
-const fail = async why => { await new Promise(done => process.stderr.write(why, done)); process.exit(1) }
-const page = (rows, at) => JSON.stringify(rows.slice((at - 1) * 100, at * 100))
-const api = 'api --method GET repos/${REPOSITORY}/'
-const [, commits] = args.match(/^(?:.*)commits\\?sha=dev&per_page=100&page=(\\d+)$/) ?? []
-const [, pulls] = args.match(/^(?:.*)pulls\\?state=closed&base=dev&sort=updated&direction=desc&per_page=100&page=(\\d+)$/) ?? []
-const step = args === api + 'activity?ref=refs/heads/main&per_page=100 --paginate --jq .[] | @json' ? 'activity' : args.startsWith(api) && commits ? 'commits' : args.startsWith(api) && pulls ? 'pulls' : await fail('unexpected gh ' + args)
-if (process.env.GH_PROMPT_DISABLED !== '1') await fail('gh would ask a question')
-const pass = () => state.slow && process.kill(process.ppid, 'SIGUSR2')
-if (state.hang === step) {
-  // It leaves a process of its own, which holds its pipes.
-  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'inherit' })
-  appendFileSync(file + '.pids', process.pid + '\\n' + child.pid + '\\n')
-  pass()
-  await new Promise(done => setTimeout(done, 600000))
-}
-pass()
-if (state.fail === step) await fail('gh: Not Found for someone in /home/someone/.config (HTTP 404)')
-if (state.says?.[step] !== undefined) await say(state.says[step] === 'flood' ? ' '.repeat(33 * 1024 * 1024) : state.says[step])
-else if (step === 'activity') await say(state.activity.map(one => JSON.stringify(one) + '\\n').join(''))
-else if (step === 'commits') await say(page(commits === '1' ? state.commits : [{ sha: 'f'.repeat(40) }, ...state.commits], Number(commits)))
-else await say(page(state.pulls, Number(pulls)))
-process.exit(0)
+/** The three reads the command makes and no other, answered from the files of `says`. It is a shell, which starts in a few milliseconds. */
+const gh = (dir: string) => `#!/bin/sh
+fail() { printf %s "$1" >&2; exit 1; }
+printf '%s\\n' "$*" >> '${dir}/calls'
+page=\${*##*&page=}
+api='api --method GET repos/${REPOSITORY}/'
+case "$*" in
+  "$api"'activity?ref=refs/heads/main&per_page=100 --paginate --jq .[] | @json') step=activity page=1 ;;
+  "$api"'commits?sha=dev&per_page=100&page='"$page") step=commits ;;
+  "$api"'pulls?state=closed&base=dev&sort=updated&direction=desc&per_page=100&page='"$page") step=pulls ;;
+  *) fail "unexpected gh $*" ;;
+esac
+case "$page" in ''|*[!0-9]*) fail "unexpected gh $*" ;; esac
+[ "$GH_PROMPT_DISABLED" = 1 ] || fail 'gh would ask a question'
+. '${dir}/how'
+if [ "$hang" = $step ]; then
+  # It leaves a process of its own, which holds its pipes.
+  /bin/sleep 600 &
+  printf '%s\\n' $$ $! >> '${dir}/pids'
+fi
+[ -z "$slow" ] || kill -USR2 $PPID
+[ "$hang" != $step ] || wait
+[ "$fail" != $step ] || fail 'gh: Not Found for someone in /home/someone/.config (HTTP 404)'
+[ "$flood" != $step ] || exec /usr/bin/head -c ${33 * 1024 * 1024} /dev/zero
+if [ -f '${dir}/'$step-$page ]; then exec /bin/cat '${dir}/'$step-$page; fi
+printf '[]'
 `
 
 /** Loaded into the command: its time stands still but for 5 s at each SIGUSR2, so that no load of the machine moves its limit. */
 const CLOCK = ['--import', `data:text/javascript,${encodeURIComponent("import { mock } from 'node:test'; mock.timers.enable({ apis: ['setTimeout', 'Date'] }); process.on('SIGUSR2', () => mock.timers.tick(5000))")}`]
 
-/** A directory with the stand-in and what it says, and the environment that finds it. */
-function standIn(t: TestContext, state: State, gh = true) {
+/** A directory with the stand-in and what it says, and the environment that finds it. A change arrives on `dev` after the first page of its commits. */
+function standIn(t: TestContext, state: State, { without = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-changelog-'))
-  const [bin, file] = [join(dir, 'bin'), join(dir, 'state.json')]
+  const bin = join(dir, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(dir, 'gh.mjs'), GH)
-  if (gh) writeFileSync(join(bin, 'gh'), `#!/bin/sh\nGH_STATE='${file}' exec '${process.execPath}' '${join(dir, 'gh.mjs')}' "$@"\n`)
-  if (gh) chmodSync(join(bin, 'gh'), 0o755)
-  const says = (next: State) => writeFileSync(file, JSON.stringify(next))
+  if (!without) writeFileSync(join(bin, 'gh'), gh(dir), { mode: 0o755 })
+  const says = ({ activity, commits, pulls, hang = '', fail = '', slow, flood = '', says = {} }: State) => {
+    const put = (name: string, content: string) => writeFileSync(join(dir, name), content)
+    const pages = (step: string, rows: object[], from: number) => {
+      for (let page = from; page === 1 || (page - 1) * 100 < rows.length; page++) put(`${step}-${page}`, says[step] ?? JSON.stringify(rows.slice((page - 1) * 100, page * 100)))
+    }
+    put('how', `hang=${hang} fail=${fail} slow=${slow ? 1 : ''} flood=${flood}\n`)
+    put('activity-1', activity.map(one => `${JSON.stringify(one)}\n`).join(''))
+    pages('commits', commits.slice(0, 100), 1)
+    pages('commits', [{ sha: 'f'.repeat(40) }, ...commits], 2)
+    pages('pulls', pulls, 1)
+  }
   says(state)
-  const lines = (name: string) => (existsSync(name) ? readFileSync(name, 'utf8').split('\n').slice(0, -1) : [])
-  const pids = () => lines(`${file}.pids`).map(Number)
+  const lines = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8').split('\n').slice(0, -1) : [])
+  const pids = () => lines('pids').map(Number)
   t.after(() => {
     for (const pid of pids()) try { process.kill(pid, 'SIGKILL') } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  return { dir, says, pids, calls: () => lines(`${file}.calls`), env: { HOME: dir, PATH: bin } }
+  return { dir, says, pids, calls: () => lines('calls'), env: { HOME: dir, PATH: bin, ...CACHE } }
 }
 
 type Stand = ReturnType<typeof standIn>
+type Reply = Record<string, any>
+interface Run { args?: string[]; limit?: number; without?: boolean }
+type Told = Stand & { status: number; reply: Reply }
+const argsOf = ({ args = [REPOSITORY], limit = 60 }: Run) => ['--limit', String(limit), ...args]
 
-function start(t: TestContext, state: State, { args = [REPOSITORY], limit = 60, gh = true } = {}) {
-  const { env, pids, calls } = standIn(t, state, gh)
-  const child = spawn(process.execPath, [...(state.slow ? CLOCK : []), ENTRY, '--limit', String(limit), ...args], { env, timeout: 120_000 })
-  let out = ''
-  let err = ''
-  child.stdout.on('data', chunk => { out += chunk })
-  child.stderr.on('data', chunk => { err += chunk })
-  const done = new Promise<{ status: number | null; reply: Record<string, any> }>((resolve, reject) => {
-    child.on('error', reject)
-    child.on('close', status => {
-      if (!/^[^\n]+\n$/.test(out)) return reject(new Error(`not one line: ${out}\n${err}`))
-      resolve({ status, reply: JSON.parse(out) })
-    })
-  })
-  return { child, done, pids, calls }
+/** A child process, and what it said when it has ended. */
+function node(args: string[], env: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, args, { env, timeout: LIMIT, stdio: ['ignore', 'pipe', 'pipe'] })
+  return { child, done: Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')]).then(([out, err, [status]]) => ({ out, err, status: status as number | null })) }
+}
+
+/** The program itself. */
+function start(t: TestContext, state: State, run: Run = {}) {
+  const stand = standIn(t, state, run)
+  const { child, done } = node([ENTRY, ...argsOf(run)], stand.env)
+  return { child, ...stand, done: done.then(({ out, err, status }) => {
+    assert.match(out, /^[^\n]+\n$/, `not one line: ${out}\n${err}`)
+    return { status, reply: JSON.parse(out) as Reply }
+  }) }
+}
+
+/** Calls the function of the program for each run, in the environment of that run, and writes its status under its line. */
+const MANY = `
+import { changelog } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '..', 'src', 'changelog.ts')).href)}
+process.setMaxListeners(0)
+for (const { env, args } of JSON.parse(process.argv[1])) {
+  Object.assign(process.env, env)
+  console.log(String(await changelog(args)))
+}`
+/** What the function of the program gives for each run, in their order. */
+async function told(t: TestContext, runs: ({ state: State } & Run)[], flags: string[] = []): Promise<Told[]> {
+  const stands = runs.map(run => standIn(t, run.state, run))
+  const input = JSON.stringify(runs.map((run, at) => ({ env: stands[at]!.env, args: argsOf(run) })))
+  const { out, err } = await node([...flags, '--input-type=module', '-e', MANY, input], stands[0]!.env).done
+  const lines = out.split('\n').slice(0, -1)
+  assert.equal(lines.length, 2 * runs.length, `not one line and a status for each run, of which the one at ${lines.length >> 1} is the first without: ${out.slice(-1000)}\n${err}`)
+  return stands.map((stand, at) => ({ ...stand, reply: JSON.parse(lines[2 * at]!) as Reply, status: Number(lines[2 * at + 1]) }))
 }
 
 /** What a part holds of these changes, where each even one has a line. */
@@ -142,27 +175,7 @@ describe('the changelog', { concurrency: 4 }, () => {
     assert.equal(status, 0)
   })
 
-  test('a repository with one release, or none, is told from the start of `main`', async t => {
-    const one = (await start(t, world(6, [2, 4], evenly)).done).reply
-    assert.deepEqual([one.next, one.releases, one.older], [part([6, 5]), [{ number: 1, commit: sha(4), time: time(1001), ...part([4, 3]) }], 0])
-    const none = (await start(t, world(3, [2], evenly)).done).reply
-    assert.deepEqual([none.next, none.releases, none.older], [part([3, 2, 1]), [], 0])
-  })
-
-  test('a pull request that was not read is counted', async t => {
-    const state = world(6, [2, 4], evenly)
-    // Closed without a merge, and more of them than the ten pages that are read.
-    const closed = Array.from({ length: 999 }, (_, at) => ({ ...pull(5000 + at), merged_at: null }))
-    // Such a commit is no merge, whatever it names.
-    closed[0]!.merge_commit_sha = sha(5)
-    state.pulls = [state.pulls[0]!, ...closed, ...state.pulls.slice(1)]
-    const run = start(t, state)
-    const { reply } = await run.done
-    assert.deepEqual([reply.next, reply.releases[0].lines, reply.unread], [part([6]), [], 3])
-    assert.equal(run.calls().filter(call => call.includes('/pulls?')).length, 10)
-  })
-
-  test('the first `Changelog:` line of a text counts, also in a list or in bold', async t => {
+  test('a repository with one release or none, pull requests that were not read, and the first `Changelog:` line of a text, also in a list or in bold', async t => {
     const long = 'é'.repeat(200)
     const texts: [string | null, string | undefined][] = [
       ['Changelog: One.\nChangelog: Two.', 'One.'],
@@ -182,17 +195,18 @@ describe('the changelog', { concurrency: 4 }, () => {
       ['', undefined],
       [null, undefined],
     ]
-    const { reply } = await start(t, world(texts.length, [1], n => texts[n - 1]![0])).done
-    assert.deepEqual(texts.map((_, at) => reply.next.lines.find((one: { number: number }) => one.number === at + 1)?.sentence), texts.map(([, sentence]) => sentence))
-  })
-
-  test('a value that is no `owner/name` or no limit that a timer can hold is refused, and nothing is asked', async t => {
-    const values: { args?: string[]; limit?: number }[] = [[], ['system'], ['example/..'], ['example/system/x'], ['example/system?x=1'], ['/home/someone'], [REPOSITORY, 'more']].map(args => ({ args }))
-    for (const value of [...values, { limit: 0 }, { limit: NaN }, { limit: Infinity }, { limit: 2 ** 31 / 1000 }]) {
-      const run = start(t, world(1, [1]), value)
-      const { status, reply } = await run.done
-      assert.deepEqual([status, reply, run.calls()], [1, { ok: false, reason: 'usage: changelog [--limit <seconds>] <owner/name>, such as example/shop' }, []])
-    }
+    const unread = world(6, [2, 4], evenly)
+    // Closed without a merge, and more of them than the ten pages that are read.
+    const closed = Array.from({ length: 999 }, (_, at) => ({ ...pull(5000 + at), merged_at: null }))
+    // Such a commit is no merge, whatever it names.
+    closed[0]!.merge_commit_sha = sha(5)
+    unread.pulls = [unread.pulls[0]!, ...closed, ...unread.pulls.slice(1)]
+    const [one, none, some, lines] = (await told(t, [world(6, [2, 4], evenly), world(3, [2], evenly), unread, world(texts.length, [1], n => texts[n - 1]![0])].map(state => ({ state })))) as [Told, Told, Told, Told]
+    assert.deepEqual([one.reply.next, one.reply.releases, one.reply.older], [part([6, 5]), [{ number: 1, commit: sha(4), time: time(1001), ...part([4, 3]) }], 0], 'one release')
+    assert.deepEqual([none.reply.next, none.reply.releases, none.reply.older], [part([3, 2, 1]), [], 0], 'no release')
+    assert.deepEqual([some.reply.next, some.reply.releases[0].lines, some.reply.unread], [part([6]), [], 3], 'not read')
+    assert.equal(some.calls().filter(call => call.includes('/pulls?')).length, 10, 'the pages of pull requests')
+    assert.deepEqual(texts.map(([body], at) => [body, lines.reply.next.lines.find((line: { number: number }) => line.number === at + 1)?.sentence]), texts)
   })
 })
 
@@ -220,27 +234,39 @@ describe('a failure is told', { concurrency: 4 }, () => {
     ['an answer of another form', { says: { pulls: JSON.stringify([{ ...pull(1), html_url: null }]) } }, 'the read of the pull requests gave no whole answer'],
     ['an answer that is no list', { says: { commits: '{"message":"someone"}' } }, 'the read of the commits of dev gave no whole answer'],
     ['moves of `main` that do not reach its start', { activity: good().activity.slice(0, -1) }, 'the read of the releases gave no whole answer'],
-    ['an answer without end', { says: { commits: 'flood' } }, 'the read of the commits of dev gave more than 32 MiB'],
+    ['an answer without end', { flood: 'commits' }, 'the read of the commits of dev gave more than 32 MiB'],
     ['a release that is not on `dev`', { commits: good().commits.filter(one => one.sha !== sha(4)) }, `the commit ${sha(4)} of main is not on dev`],
   ]
-  for (const [name, change, reason] of cases) test(name, async t => {
-    assert.deepEqual(await start(t, { ...good(), ...change }).done, { status: 1, reply: { ok: false, reason } })
+  const usage = 'usage: changelog [--limit <seconds>] <owner/name>, such as example/shop'
+  // Neither the name of a repository nor a limit that a timer can hold: nothing is asked.
+  const refused: Run[] = [
+    ...[[], [''], ['system'], ['example/..'], ['_a/system'], ['example/system/x'], ['example/system?x=1'], ['/home/someone'], ['https://github.com/example/system'], [REPOSITORY, 'more']].map(args => ({ args })),
+    ...[0, NaN, Infinity, 2 ** 31 / 1000].map(limit => ({ limit })),
+  ]
+
+  test('a value that is refused, before anything is asked, and a read that fails or is not whole', async t => {
+    const all = await told(t, [...refused.map(run => ({ state: good(), ...run })), ...cases.map(([, change]) => ({ state: { ...good(), ...change } }))])
+    assert.deepEqual(all.map(({ status, reply, calls }, at) => [at < refused.length ? `${argsOf(refused[at]!)}: ${calls().length} calls` : cases[at - refused.length]![0], status, reply]), [
+      ...refused.map(run => [`${argsOf(run)}: 0 calls`, 1, { ok: false, reason: usage }]),
+      ...cases.map(([name, , reason]) => [name, 1, { ok: false, reason }]),
+    ])
   })
 
-  test('no `gh`', async t => {
-    assert.deepEqual(await start(t, good(), { gh: false }).done, { status: 1, reply: { ok: false, reason: 'the read of the releases failed: gh could not start (ENOENT)' } })
+  test('no `gh`, told by the program', async t => {
+    assert.deepEqual(await start(t, good(), { without: true }).done, { status: 1, reply: { ok: false, reason: 'the read of the releases failed: gh could not start (ENOENT)' } })
   })
 
-  test('a `gh` that hangs is ended at the time limit, with what it started', async t => {
-    const run = start(t, { ...good(), hang: 'commits', slow: true }, { limit: 7 })
-    assert.deepEqual(await run.done, { status: 1, reply: { ok: false, reason: 'the read of the commits of dev did not end within the 7 s of the command' } })
-    assert.equal(run.pids().length, 2)
-    await until('a process is left', () => run.pids().every(ended))
-  })
-
-  test('several slow reads share one limit', async t => {
-    // The third has taken 5 s when the three have taken 15.
-    assert.deepEqual(await start(t, { ...good(), hang: 'pulls', slow: true }, { limit: 12 }).done, { status: 1, reply: { ok: false, reason: 'the read of the pull requests did not end within the 12 s of the command' } })
+  test('one time limit holds for all reads, and ends a `gh` that hangs with what it started', async t => {
+    const runs = await told(t, [
+      { state: { ...good(), hang: 'commits', slow: true }, limit: 7 },
+      // The third has taken 5 s when the three have taken 15.
+      { state: { ...good(), hang: 'pulls', slow: true }, limit: 12 },
+    ], CLOCK)
+    assert.deepEqual(runs.map(({ status, reply, pids }) => [status, reply.reason, pids().length]), [
+      [1, 'the read of the commits of dev did not end within the 7 s of the command', 2],
+      [1, 'the read of the pull requests did not end within the 12 s of the command', 2],
+    ])
+    await until('a process is left', () => runs.flatMap(run => run.pids()).every(ended))
   })
 
   test('a signal ends the command and what it started', async t => {
@@ -266,27 +292,36 @@ describe('the dashboard', { concurrency: 4 }, () => {
     }
     return { ask, ended }
   }
-  /** A server of this process, with no Host behind it and no login, so without a right to approve. */
-  async function served(t: TestContext, options: { command: [string, ...string[]]; env?: NodeJS.ProcessEnv }, now?: () => number) {
-    const changelog = changelogs({ repository: REPOSITORY, ...options }, now ? { now } : {})
-    const server = createUi({ open: () => { throw new Error('no Host') }, changelog })
+  /** The address of a server of this process, with no Host behind it. */
+  async function listening(t: TestContext, options: { allow?: string; changelog?: ReturnType<typeof changelogs> } = {}) {
+    const server = createUi({ open: () => { throw new Error('no Host') }, ...options })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
-    t.after(async () => { await changelog.stop(); server.close() })
-    return { ...client(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), stop: changelog.stop }
+    t.after(async () => { await options.changelog?.stop(); server.close() })
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  }
+  /** One without a login, so without a right to approve. */
+  async function served(t: TestContext, options: { command: [string, ...string[]]; env?: NodeJS.ProcessEnv }, now?: () => number) {
+    const changelog = changelogs({ repository: REPOSITORY, ...options }, now ? { now } : {})
+    return { ...client(await listening(t, { changelog })), stop: changelog.stop }
   }
 
   test('GitHub is read when the page asks for it, else once in five minutes, once for two at a time; the last good answer outlives a failure', async t => {
     const stand = standIn(t, world(6, [2, 4], evenly))
+    // The program reads, unless there is a line that it would say.
+    const says = join(stand.dir, 'says')
+    const command = `echo read >> "$HOME/reads"; [ ! -f "$HOME/says" ] || exec /bin/cat "$HOME/says"; exec "$0" "$@"`
     let clock = Date.UTC(2026, 0, 1)
-    const page = await served(t, { command: [process.execPath, ENTRY, REPOSITORY], env: stand.env }, () => clock)
-    const reads = () => stand.calls().filter(call => call.includes('/activity?')).length
+    const page = await served(t, { command: ['/bin/sh', '-c', command, process.execPath, ENTRY, REPOSITORY], env: stand.env }, () => clock)
+    const reads = () => readFileSync(join(stand.dir, 'reads'), 'utf8').length / 'read\n'.length
     // The first answer waits for nothing.
     const first = { repository: REPOSITORY, reading: true }
     assert.deepEqual(await Promise.all([page.ask(), page.ask('?read')]), [first, first])
     await page.ended()
     const good = { repository: REPOSITORY, at: '2026-01-01T00:00:00.000Z', next: part([6, 5]), releases: [{ number: 1, commit: sha(4), time: time(1001), ...part([4, 3]) }], older: 0, unread: 0 }
     assert.deepEqual([await page.ask(), reads()], [good, 1])
+    const { repository: _, at: __, ...answer } = good
+    writeFileSync(says, JSON.stringify({ ok: true, ...answer }))
     clock += 5 * 60_000 - 1
     assert.deepEqual([await page.ended(), reads()], [good, 1])
     clock += 1
@@ -294,12 +329,13 @@ describe('the dashboard', { concurrency: 4 }, () => {
     // A page that is opened, or Refresh, does not wait for the five minutes.
     assert.deepEqual([(await page.ended('?read')).at, reads()], ['2026-01-01T00:05:00.000Z', 3])
 
+    rmSync(says)
     stand.says({ ...world(6, [2, 4], evenly), fail: 'commits' })
     clock += 60_000
     assert.deepEqual(await page.ended('?read'), { ...good, at: '2026-01-01T00:05:00.000Z', failed: 'the read of the commits of dev failed: HTTP 404' })
     // A failure is not read again sooner either.
     assert.deepEqual([(await page.ended()).failed, reads()], ['the read of the commits of dev failed: HTTP 404', 4])
-    stand.says(world(6, [2, 4], evenly))
+    writeFileSync(says, JSON.stringify({ ok: true, ...answer }))
     assert.deepEqual(await page.ended('?read'), { ...good, at: '2026-01-01T00:06:00.000Z' })
     // How long ago the last read was is not known when the clock was set back.
     clock -= 60 * 60_000
@@ -317,20 +353,19 @@ describe('the dashboard', { concurrency: 4 }, () => {
         { next: { lines: [], inside: [{ number: 1, url: url(1) }] } }, { releases: [{ ...good.releases[0], commit: 'main' }] }, { releases: [{ ...good.releases[0], number: 'one' }] }].map((change): [string, boolean] => [JSON.stringify({ ...good, ...change }), false]),
     ]
     await Promise.all(cases.map(async ([answer, fits]) => {
-      const told = await (await served(t, { command: [process.execPath, '-e', 'process.stdout.write(process.argv[1])', answer] })).ended()
+      const told = await (await served(t, { command: ['/bin/sh', '-c', 'printf %s "$0"', answer] })).ended()
       assert.deepEqual([told.next !== undefined, /^the command's answer is not /.test(told.failed ?? '')], [fits, !fits], answer)
     }))
     // What a command that breaks down says of it can hold a path or a login.
-    const broken = await served(t, { command: [process.execPath, '-e', "process.stderr.write('someone in /home/someone'); process.exitCode = 1"] })
+    const broken = await served(t, { command: ['/bin/sh', '-c', 'echo someone in /home/someone >&2; exit 1'] })
     assert.equal((await broken.ended()).failed, 'the command ended without an answer (status 1)')
     // So can what the system says of one that cannot start.
     const absent = await served(t, { command: ['/home/someone/node'] })
     assert.equal((await absent.ended()).failed, 'the command could not start')
   })
 
-  test('a `gh` that hangs ends in a failure, or with the dashboard, and nothing is left', async t => {
-    const [slow, ...stopped] = [true, false, false].map(slow => standIn(t, { ...good(), hang: 'commits', slow })) as [Stand, Stand, Stand]
-    assert.deepEqual(await (await served(t, { command: [process.execPath, ...CLOCK, ENTRY, '--limit', '7', REPOSITORY], env: slow.env })).ended(), { repository: REPOSITORY, failed: 'the read of the commits of dev did not end within the 7 s of the command' })
+  test('a `gh` that hangs ends with the dashboard, and nothing is left', async t => {
+    const stopped = [1, 2].map(() => standIn(t, { ...good(), hang: 'commits' }))
     // The command `ui` itself, whose `gh` is the one on its `PATH`: ended by a signal, and as the page of a row whose Host is gone.
     await Promise.all(stopped.map(async (stand, n) => {
       const ui = spawn(process.execPath, [UI, '--port', '0', '--changelog', REPOSITORY], { env: { ...stand.env, SYSTEM_HOME: stand.dir }, stdio: ['ignore', 'pipe', 'inherit', ...(n ? ['ipc' as const] : [])] })
@@ -348,18 +383,15 @@ describe('the dashboard', { concurrency: 4 }, () => {
       } else ui.kill('SIGTERM')
       assert.deepEqual(await exited, n ? [0, null] : [null, 'SIGTERM'])
     }))
-    await until('a process is left', () => [slow, ...stopped].flatMap(stand => stand.pids()).every(ended))
+    await until('a process is left', () => stopped.flatMap(stand => stand.pids()).every(ended))
   })
 
-  test('without the allowed login the route answers as that of the Questions, and nothing is read', async t => {
+  test('without the allowed login the route answers as that of the Questions, and nothing is read; without a repository there is no Changelog', async t => {
     let started = 0
-    const changelog = changelogs({ repository: REPOSITORY, command: [process.execPath, '-e', ''] }, { watch: (_group, running) => { if (running) started++ } })
-    const server = createUi({ open: () => { throw new Error('no Host') }, allow: 'a@example.com', changelog })
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    t.after(async () => { await changelog.stop(); server.close() })
+    const changelog = changelogs({ repository: REPOSITORY, command: ['/bin/sh', '-c', ''] }, { watch: (_group, running) => { if (running) started++ } })
+    const at = await listening(t, { allow: 'a@example.com', changelog })
     const ask = async (path: string, headers: Record<string, string>) => {
-      const answer = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/${path}`, { headers })
+      const answer = await fetch(`${at}/${path}`, { headers })
       return [answer.status, await answer.text()]
     }
     for (const headers of [{}, { 'Tailscale-User-Login': 'b@example.com' }] as Record<string, string>[]) for (const query of ['', '?read']) {
@@ -367,19 +399,15 @@ describe('the dashboard', { concurrency: 4 }, () => {
       assert.deepEqual([refused, refused[0], started], [await ask('questions.json?schedule=weekly', headers), 403, 0])
     }
     assert.deepEqual([(await ask('changelog.json', { 'Tailscale-User-Login': 'a@example.com' }))[0], started], [200, 1])
+    assert.equal((await fetch(`${await listening(t)}/changelog.json`)).status, 404, 'without a repository')
   })
 
-  test('without a repository there is no Changelog, and a value that is no `owner/name` is refused in words', async t => {
-    const server = createUi({ open: () => { throw new Error('no Host') } })
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    t.after(() => void server.close())
-    assert.equal((await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/changelog.json`)).status, 404)
-    for (const value of ['', 'system', 'https://github.com/example/system', 'example/..', '_a/system']) {
-      const ui = spawn(process.execPath, [UI, '--port', '0', '--changelog', value], { env: {}, stdio: ['ignore', 'ignore', 'pipe'], timeout: 60_000 })
-      const [said, [status]] = await Promise.all([text(ui.stderr), once(ui, 'exit')])
-      assert.deepEqual([status, said.split('\n')[0]], [2, 'ui: --changelog is a text of the form owner/name'], value)
-    }
+  // The table of what is refused is that of the command, which has the same pattern.
+  test('`ui` refuses in words a value that is no `owner/name`, also an empty one', async () => {
+    await Promise.all(['', '_a/system'].map(async value => {
+      const { status, err } = await node([UI, '--port', '0', '--changelog', value], CACHE).done
+      assert.deepEqual([status, err.split('\n')[0]], [2, 'ui: --changelog is a text of the form owner/name'], value)
+    }))
   })
 })
 
