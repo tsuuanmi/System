@@ -56,24 +56,33 @@ function assertGone(temporary: string) {
 }
 /** Both limits are unknown, with this reason. */
 function assertUnknown(limits: object, why: RegExp) {
-  for (const [name, limit] of Object.entries(limits)) assert.match(limit.unknown ?? `${name} has a value: ${JSON.stringify(limit)}`, why)
+  for (const [name, limit] of Object.entries(limits)) {
+    assert.ok(!('value' in limit) && 'unknown' in limit, `${name} is not unknown: ${JSON.stringify(limit)}`)
+    assert.match(limit.unknown, why, name)
+  }
 }
 /** A file under packages, a text in it, and what a Host made wrong on purpose has instead. */
 type Change = [file: string, text: string, instead: string]
 /** Node options that run a text as a module before the program. */
 const preload = (code: string) => ['--import', `data:text/javascript,${encodeURIComponent(code)}`]
-/** In a Host: which start with these options it is, from 1. Each leaves a mark beside its home. */
-const thisStart = `await import('node:fs').then(fs => (fs.appendFileSync(process.env.SYSTEM_HOME + '/../starts', '.'), fs.statSync(process.env.SYSTEM_HOME + '/../starts').size))`
-/** Node options that make a Host's changes as it loads its source: a list for each start after a kill, the last one for the starts after it too. A text the source no longer has throws here, before a Host starts. */
-const wrong = (name: string, starts: Change[][]) => {
-  for (const [file, text] of starts.flat()) assert.ok(readFileSync(resolve(import.meta.dirname, '../..', file), 'utf8').includes(text), `the case "${name}" replaces a text that packages/${file} does not have: ${text}`)
+/** Node options that make the changes of a case as a Host loads its source. A text the source no longer has throws here, before a Host starts. */
+const wrong = (name: string, changes: Change[]) => changes.flatMap(([file, text, instead]) => {
+  assert.ok(readFileSync(resolve(import.meta.dirname, '../..', file), 'utf8').includes(text), `the case "${name}" replaces a text that packages/${file} does not have: ${text}`)
   return preload(`import { registerHooks } from 'node:module'
-const changes = ${JSON.stringify(starts)}.slice(0, ${thisStart}).at(-1)
 registerHooks({ load(url, context, next) {
   const loaded = next(url, context)
-  const made = changes.filter(([file]) => url.endsWith('/' + file))
-  return made.length === 0 ? loaded : { ...loaded, source: made.reduce((source, [, text, instead]) => source.replace(text, () => instead), String(loaded.source)) }
+  if (!url.endsWith(${JSON.stringify(`/${file}`)})) return loaded
+  return { ...loaded, source: String(loaded.source).replace(${JSON.stringify(text)}, () => ${JSON.stringify(instead)}) }
 } })`)
+})
+/** The exercise, stopped when a second scratch Host appears: the kills are over then, and the Hosts of the other two faults are sound ones, which another test sees. */
+async function onlyKills(under: string, options: Parameters<typeof exercise>[0]) {
+  const [stopper, seen] = [new AbortController(), new Set<string>()]
+  const look = setInterval(() => {
+    for (const name of readdirSync(under)) seen.add(name)
+    if (seen.size > 1) stopper.abort(new Error('only the kills'))
+  }, 25)
+  try { return await exercise({ under, signal: stopper.signal, ...options }) } finally { clearInterval(look) }
 }
 
 // Each test waits for Hosts of its own, so they run side by side.
@@ -98,26 +107,28 @@ describe('the faults command', { concurrency: 10 }, () => {
   /** A lost Attempt is not run again, so its Work fails and the Schedule retries it. */
   const failsLost: Change = ['work/src/record.ts', 'step.attempts.filter(stoppedByHost).length === 1', 'false']
   const leavesWorker: Change = ['work/src/processes.ts', 'if (!attempt) return false', 'return true']
-  const losesRunning: Change = ['work/src/index.ts', "const table = domain.table('work')", "const table = domain.table('work'); for (const [id, record] of [...table.entries()]) if (fold(record).view.status === 'running') await table.delete(id)"]
-  for (const { name, starts, endMs, value, source, recovery = /^SIGKILL .*longest of 3 kills/ } of [
-    // Each kill is followed by one fault, counted once. A lost Work whose admission was pending is admitted again.
-    { name: 'loses the running Works, but for a start that leaves the Worker of the killed Host running beside its replacement', value: 3,
-      source: /1 with no Work, .*2 admitted or carried out twice/, starts: [[losesRunning], [leavesWorker], [losesRunning]] },
-    { name: 'submits the pending admission again under the next number, then leaves the Worker of the killed Host running beside the retry of its Work, then beside its replacement',
-      value: 3, source: /0 with no Work, 0 whose Work did not end, 3 admitted or carried out twice, 0 struck by a kill with no succeeded Work/,
-      starts: [[['schedule/src/index.ts', 'if (state.at !== plan.at) delete state.nextAt', 'if (state.at !== plan.at) delete state.nextAt; if (state.pending) { state.pending.firing++; state.next++ }']], [leavesWorker, failsLost], [leavesWorker]] },
+  for (const { name, changes, endMs, whole, value, source, recovery = /^at least, because a fault was not measured \([^;]*: only the kills; [^;]*: only the kills\): SIGKILL .*longest of 3 kills/ } of [
+    // The one that goes on to the other faults: a count above 0 is no lower bound when every fault was measured.
+    { name: 'loses the running Works at its start', whole: true, value: 3, recovery: /^SIGKILL .*longest of 3 kills/, source: /^work\.list .*2 with no Work, .*1 admitted or carried out twice/,
+      changes: [['work/src/index.ts', "const table = domain.table('work')", "const table = domain.table('work'); for (const [id, record] of [...table.entries()]) if (fold(record).view.status === 'running') await table.delete(id)"]] },
+    { name: 'leaves the Worker of the killed Host running beside its replacement', value: 3, source: /0 with no Work, .*3 admitted or carried out twice/,
+      changes: [leavesWorker] },
+    { name: 'leaves the Worker of the killed Host running beside the retry of its Work', value: 3, source: /3 admitted or carried out twice, 0 struck by a kill with no succeeded Work/,
+      changes: [leavesWorker, failsLost] },
+    { name: 'submits the pending admission again under the next number', value: 1, source: /0 with no Work, .*1 admitted or carried out twice/,
+      changes: [['schedule/src/index.ts', 'if (state.at !== plan.at) delete state.nextAt', 'if (state.at !== plan.at) delete state.nextAt; if (state.pending) { state.pending.firing++; state.next++ }']] },
     // The Work of the first kill stays running, so the later kills and the other faults are not tried.
     { name: 'never ends the Work it was killed under', value: 1,
       source: /^at least, because a fault was not measured \(the Host kill: not seen within 5 s: the end of Work .* of 1 scratch Hosts .*1 whose Work did not end/,
       recovery: /^at least, because a fault was not measured \(the Host kill: not seen .*longest of 1 kills/,
-      starts: [[['work/src/index.ts', 'if (confirmed && !stopping.signal.aborted)', 'if (false)']]], endMs: 5_000 },
-  ] as { name: string; starts: Change[][]; endMs?: number; value: number; source: RegExp; recovery?: RegExp }[]) {
-    const next = wrong(name, starts)
+      changes: [['work/src/index.ts', 'if (confirmed && !stopping.signal.aborted)', 'if (false)']], endMs: 5_000 },
+  ] as { name: string; changes: Change[]; endMs?: number; whole?: boolean; value: number; source: RegExp; recovery?: RegExp }[]) {
+    const next = wrong(name, changes)
     test(`lost-or-twice counts a Host that ${name}`, { timeout: 600_000, skip: unsupported }, async t => {
       const { temporary } = site(t)
-      const limits = await exercise({ under: temporary, next, ...endMs && { endMs } })
+      const limits = await (whole ? exercise({ under: temporary, next }) : onlyKills(temporary, { next, ...endMs && { endMs } }))
       const count = limits['lost-or-twice']
-      assert.ok('value' in count, JSON.stringify(count))
+      assert.ok('value' in count, `none counted, ${value} expected: ${JSON.stringify(count)}`)
       assert.equal(count.value, value, count.source)
       assert.match(count.source, source)
       assert.ok('value' in limits.recovery && limits.recovery.value > 0, JSON.stringify(limits.recovery))
@@ -126,10 +137,13 @@ describe('the faults command', { concurrency: 10 }, () => {
     })
   }
 
-  test('a Host that ends by itself at its first start and is not ready at the next until the waiting ends gives recovery the seconds waited', { timeout: 300_000, skip: unsupported }, async t => {
+  for (const { name, code } of [
+    { name: 'is not ready', code: 'await new Promise(done => setTimeout(done, 6e5))' },
+    { name: 'ends by itself at every start', code: 'process.exit(1)' },
+  ]) test(`a Host that ${name} until the waiting ends gives recovery the seconds waited`, { timeout: 300_000, skip: unsupported }, async t => {
     const { temporary } = site(t)
     const from = performance.now()
-    const { recovery, 'lost-or-twice': count } = await exercise({ under: temporary, readyMs: 5_000, next: preload(`if (${thisStart} === 1) process.exit(1); await new Promise(done => setTimeout(done, 6e5))`) })
+    const { recovery, 'lost-or-twice': count } = await exercise({ under: temporary, readyMs: 5_000, next: preload(code) })
     assert.ok('value' in recovery, JSON.stringify(recovery))
     assert.ok(recovery.value >= 5 && recovery.value < (performance.now() - from) / 1000, `${recovery.value} seconds`)
     assert.match(recovery.source, /^a lower bound, the time waited: the Host was not ready when the waiting ended/)
