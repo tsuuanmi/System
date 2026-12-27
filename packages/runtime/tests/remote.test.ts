@@ -181,8 +181,8 @@ describe('an Account that names a machine', LINUX, () => {
     assert.match(signedOut.reason!, /NONE/)
     const faults: [string, object, string][] = [
       ['off', { hello: 'down' }, 'it could not be reached'],
-      ['another protocol', { hello: { patch: { protocol: 99 } } }, 'it speaks protocol 99, and this Host 4'],
-      ['the protocol of before', { hello: { patch: { protocol: 3 } } }, 'it speaks protocol 3, and this Host 4'],
+      ['another protocol', { hello: { patch: { protocol: 99 } } }, 'it speaks protocol 99, and this Host 5'],
+      ['the protocol of before', { hello: { patch: { protocol: 4 } } }, 'it speaks protocol 4, and this Host 5'],
       ['unable', { hello: { patch: { unable: 'no namespace' } } }, 'it cannot run an Attempt: no namespace'],
       ['a start refused', { start: { answer: '{"refused":"the disk is full"}' } }, 'it refused start: the disk is full'],
     ]
@@ -458,6 +458,17 @@ describe('an Account that names a machine', LINUX, () => {
       await until(() => !holding('cmdline', 'sleep').includes(pid), 'the end of git')
       for (const path of [hold, held]) rmSync(path)
     }
+  })
+
+  test('leaves the files of a change that could not be captured on the machine, names both in the reason, and removes nothing there', async (t) => {
+    const s = await site(t)
+    const request = await s.request({ mode: 'edit', says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] })
+    const result = await s.worker.run(request)
+    const files = join(s.root, request.attempt, 'work')
+    assert.deepEqual([result.status, result.change], ['failed', undefined])
+    assert.ok(result.reason!.startsWith(`could not capture the change, its files stay on the machine other in ${files}: `), result.reason)
+    assert.equal(readFileSync(join(files, 'new.txt'), 'utf8'), 'a new file\n')
+    assert.deepEqual([s.asked('remove'), existsSync(file(request.attempt))], [0, false])
   })
 
   test('refuses a change that is not the one commit on the base that the answer names, moves no ref for what its bundle names, asks a bounded number of times for a result that is refused, and leaves there what it did not take', async (t) => {

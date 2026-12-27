@@ -34,7 +34,8 @@ with `hook.<name>.command`), whatever its name; seen with git 2.55. **A git that
 mail commands, which System does not run, are not turned off. A push to a repository on this machine runs the hooks that the receiving
 repository has, as one on a server does.
 
-`commit.gpgSign`, `tag.gpgSign` and `push.gpgSign` are `false`. Filter drivers and credential helpers of the
+`commit.gpgSign`, `tag.gpgSign` and `push.gpgSign` are `false`. So is `core.safecrlf`, by which a repository has git refuse a file whose line
+ends would not come back as they are: a capture takes such a file with the line ends that git gives it. Filter drivers and credential helpers of the
 configuration do run ([what the Host starts](../runtime/README.md#the-process-namespace)).
 
 ## What is flushed to the disk

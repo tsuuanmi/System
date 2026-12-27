@@ -69,6 +69,16 @@ test('a capture is one commit on the base holding the working tree: edits, new f
   assert.equal(await git(work, ['status', '--porcelain', '--no-renames']), 'A  staged.log\n?? new.txt\n', "the Worker's own index is left as it was: the new file is still untracked")
 })
 
+test('a file whose line ends would not come back as they are is captured where the repository refuses such a file', async (t) => {
+  const { repo, base } = await repository(t)
+  await git(repo, ['config', 'core.autocrlf', 'input'])
+  await git(repo, ['config', 'core.safecrlf', 'true'])
+  const work = await worktree(t, repo, base)
+  writeFileSync(join(work, 'windows.txt'), 'one\r\ntwo\r\n')
+  const { commit, leftOut } = await captureTree(repo, work, base, 'system: capture')
+  assert.deepEqual([await git(repo, ['show', `${commit}:windows.txt`]), leftOut], ['one\ntwo\n', undefined])
+})
+
 test('a file taken out of the index without a commit is not in the capture when it is ignored, and stays when it is not', async (t) => {
   const { repo, base: first } = await repository(t)
   const odd = 'ü "n*".txt'
