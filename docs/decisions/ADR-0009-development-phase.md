@@ -2,7 +2,7 @@
 id: ADR-0009
 type: decision
 status: accepted
-date: 2026-12-25
+date: 2026-12-27
 summary: "Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval until it is needed, keep the sandbox of the Worker and of the Check a setting that is off by default and on for the Host that carries Works, and leave the dedicated DSH Sandbox row off."
 related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005, ADR-0008]
 ---
@@ -27,7 +27,8 @@ external Effects or sensitive Work are admitted.
 
 The [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase)
 uses one Check on the exact candidate: the documentation check, the typecheck, then
-every test (`check` in [`package.json`](../../package.json)). It blocks integration
+the tests (`check` in [`package.json`](../../package.json)), of which a change of documents alone runs
+[fewer](../architecture/component-boundaries.md#tests-of-documents). It blocks integration
 on failure. `docs.py impact` stays a CI job outside the Check: it reads the pull
 request's body and base, so its answer for one commit changes. After the `verifiers`
 row, expand the Profile in order: the sandbox, then the
@@ -111,3 +112,6 @@ matched Verifier-qualified outcomes once that evidence exists. The order in whic
 - 2026-12-25: the sandbox is a setting that the Host carrying Works has on, no longer a control
   that this phase does without, because that Host has run in it since its release 26; and by the
   operator's decision the release candidate of 2027-01-03 runs with it on.
+- 2026-12-27: the Check of a change of documents alone runs only the tests that those documents can
+  reach, because of 186 such Checks 14 failed, 13 of them only in tests that the change could not reach,
+  and none for what the documents say; CI still runs every test before a merge.
