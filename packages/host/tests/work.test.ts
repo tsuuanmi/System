@@ -280,7 +280,7 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop\.implement: claude-code\/1 \(over .*\), claude-code\/2 \(out of quota\)$/)
 })
 
-/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second shares the one place there, and runs here while it is taken. */
+/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here; after `share` a Host that starts has both on one place there. */
 function builder(t: TestContext) {
   const { dir, home, repo } = site(t, [], 3)
   const [there, out, root] = ['there', 'out', 'there-root'].map((name) => join(dir, name)) as [string, string, string]
@@ -290,24 +290,30 @@ function builder(t: TestContext) {
   writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n  TOKEN_ONE: ${tokens[0]}\n  TOKEN_TWO: ${tokens[1]}\n`, { mode: 0o600 })
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   Object.assign(settings[1].config, {
-    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder', models: { economy: 'haiku' } }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', machine: ['builder'] }],
-    machines: [{ name: 'builder', attempts: 1, ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
+    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder', models: { economy: 'haiku' } }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }],
+    machines: [{ name: 'builder', ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
   })
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  write()
+  const share = () => {
+    settings[1].config.accounts[1].machine = ['builder']
+    settings[1].config.machines[0].attempts = 1
+    write()
+  }
   const reach = (faults: object = {}) => writeFileSync(join(home, 'bin', 'builder.json'), JSON.stringify({ home: there, faults }))
   const asked = (name: string) => readFileSync(join(home, 'bin', 'builder.log'), 'utf8').split(`"request":"${name}"`).length - 1
   const pids = join(out, 'pids')
   t.after(() => { for (const pid of matching(pids)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* It has ended. */ } })
   reach()
-  return { home, repo, there, root, pids, tokens, reach, asked }
+  return { home, repo, there, root, pids, tokens, reach, asked, share }
 }
 
 test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its place there stays taken, its files are kept, and a later Work is carried there; a cancelled Work ends only once a machine that did not answer says that nothing is left; after a stop of the Host or the end of the runner another Worker goes on from the files', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
-  const { home, repo, there, root, pids, tokens, reach, asked } = builder(t)
+  const { home, repo, there, root, pids, tokens, reach, asked, share } = builder(t)
   /** A Work whose first Attempt hangs on the other machine. */
-  const submit = async (words: string, more: object = {}) => {
+  const submit = async (words: string) => {
     rmSync(pids, { force: true })
-    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, hangTokens: [tokens[0]], pids }), ...more })
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, hangTokens: [tokens[0]], pids }) })
     await until(() => existsSync(pids), `the start of the CLI: ${words}`)
     return work
   }
@@ -330,13 +336,13 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   await exited(first)
   const second = await serve(t, home)
   // A loaded machine can answer after the Host has gone: then the next one took the files.
-  const interrupted = await handedOver(stopped)
-  assert.match(interrupted.status, /^(cancelled|lost)$/, 'a stop is no failure of the Attempt')
+  assert.match((await handedOver(stopped)).status, /^(cancelled|lost)$/, 'a stop is no failure of the Attempt')
 
   const work = await submit('Outlive the Host.')
   const before = asked('stop')
   second.kill('SIGKILL')
   await exited(second)
+  share()
   reach(Object.fromEntries(['hello', 'start', 'status', 'stop', 'fetch', 'remove'].map((name) => [name, 'down'])))
   await serve(t, home)
   await until(() => asked('stop') >= before + 3, 'the questions of the next Host')
@@ -384,7 +390,7 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   const kept = join(there, '.system-workers')
   assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [], 'nothing of an ended Attempt is left there or here')
   const [stored] = readdirSync(join(kept, 'repositories'))
-  const begunFrom = [view.base!, interrupted.change!, attempts[0]!.change!].map(({ commit }) => `refs/workers/${commit}`)
+  const begunFrom = [view.base!, attempts[0]!.change!].map(({ commit }) => `refs/workers/${commit}`)
   assert.deepEqual(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)').split('\n'), begunFrom.sort(), 'the store there has the commit that each Attempt began from')
 
   // The Account that worked last is asked last, so the other one works before this. A runner that ended lets its Account rest.
