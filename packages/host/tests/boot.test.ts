@@ -284,16 +284,22 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
     { insert: [
       { id: 'antigravity', name: '@system/runtime/antigravity', config: { root: '/var/lib/system-antigravity', accounts: [{ ref: 'antigravity/1', model: 'gemini-4-neon-high' }] } },
       { id: 'second', name: '@system/runtime/claude-code', config: { accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } },
+      { id: 'third', name: '@system/runtime/codex', config: { sandbox: true, accounts: [{ ref: 'codex/2' }] } },
+      { id: 'bare', name: '@system/runtime/claude-code' },
     ] },
   ]))
-  // The refusal names the first row that is refused: neither the row `codex` nor a website is.
-  for (const [row, ref] of [['antigravity', 'antigravity/1'], ['second', 'claude-code/2']]) {
-    await assert.rejects(prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['codex/1', 'gemini-website/1', ref!]), (error) => {
-      assert.ok(error instanceof ScratchRefused, String(error))
-      assert.equal(error.message, `the row ${row} of the Account ${ref} is not one of claude-code, codex, the rows whose Attempts a scratch Host can keep in its own directory and hide the installed Host home from`)
-      return true
-    }, ref)
-  }
+  const prepare = (...accounts: string[]) => prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), accounts)
+  await assert.rejects(prepare('codex/1', 'antigravity/1'), (error) => {
+    assert.ok(error instanceof ScratchRefused, String(error))
+    assert.equal(error.message, 'the row antigravity of the Account antigravity/1 runs @system/runtime/antigravity: a scratch Host can keep the Attempts in its own directory and hide the installed Host home from them only for @system/runtime/claude-code and @system/runtime/codex')
+    return true
+  })
+  // What a row runs decides, not its id; a website is taken as well.
+  const { attempts, patches, remove } = await prepare('gemini-website/1', 'claude-code/2', 'codex/2')
+  remove()
+  const given = (id: string) => patches.findLast((patch) => patch.id === id) as { disabled?: boolean; config?: { root?: string; denyRead?: string[] } }
+  for (const id of ['second', 'third']) assert.deepEqual([given(id).config?.root, given(id).config?.denyRead], [attempts, [home]], id)
+  assert.equal(given('bare')?.disabled, true, 'without Accounts it would run on the operator\'s own login')
   // Listed and not asked for, those rows are off and keep nothing from starting.
   const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
   const made = await trial.line() as { home: string; attempts: string }

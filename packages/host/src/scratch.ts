@@ -22,25 +22,28 @@ export interface Scratch {
   remove(): void
 }
 
-/** The Runtime rows that take a `root` in the temporary directory and a list of paths to hide. An Account of another one is refused. */
-const RUNTIMES = ['claude-code', 'codex']
+const CLAUDE_CODE = '@system/runtime/claude-code'
+const CODEX = '@system/runtime/codex'
+/** What the Runtime rows run that take a `root` in the temporary directory and a list of paths to hide. An Account of another Runtime row is refused. */
+const RUNTIMES = [CLAUDE_CODE, CODEX]
 
 /** Prepare a scratch Host from the settings of `installed`. Writes nothing there. */
 export async function prepareScratch(installed: string, profile: string, accounts: string[]): Promise<Scratch> {
   const settings = loadOptionalPatches('host', join(installed, 'cordis.patch.yml')) ?? []
   const rows = composition(profile, settings)
   const configOf = (id: string) => (rows.get(id)?.config ?? {}) as Record<string, unknown>
+  const moduleOf = (id: string) => String(rows.get(id)?.name)
   const listed = [...rows.values()].flatMap((row) => {
     const config = row.config as { accounts?: { ref: string }[] } | undefined
-    return row.disabled !== true && Array.isArray(config?.accounts) ? [{ id: row.id, name: String(row.name), accounts: config.accounts }] : []
+    return row.disabled !== true && Array.isArray(config?.accounts) ? [{ id: row.id, accounts: config.accounts }] : []
   })
   const refs = listed.flatMap((row) => row.accounts.map((account) => account.ref))
   const missing = accounts.filter((ref) => !refs.includes(ref))
   if (missing.length > 0) throw new ScratchRefused(`the settings list no Account ${missing.join(', ')}; they list ${refs.join(', ') || 'none'}`)
   for (const row of listed) {
     const ref = row.accounts.find((account) => accounts.includes(account.ref))?.ref
-    if (ref !== undefined && row.name.startsWith('@system/runtime/') && !RUNTIMES.includes(row.id)) {
-      throw new ScratchRefused(`the row ${row.id} of the Account ${ref} is not one of ${RUNTIMES.join(', ')}, the rows whose Attempts a scratch Host can keep in its own directory and hide the installed Host home from`)
+    if (ref !== undefined && moduleOf(row.id).startsWith('@system/runtime/') && !RUNTIMES.includes(moduleOf(row.id))) {
+      throw new ScratchRefused(`the row ${row.id} of the Account ${ref} runs ${moduleOf(row.id)}: a scratch Host can keep the Attempts in its own directory and hide the installed Host home from them only for ${RUNTIMES.join(' and ')}`)
     }
   }
 
@@ -76,14 +79,14 @@ export async function prepareScratch(installed: string, profile: string, account
       { id: 'ui', disabled: true },
       { id: 'mcp', disabled: true },
     ]
-    for (const id of new Set([...RUNTIMES, ...listed.map((row) => row.id)])) {
+    for (const id of new Set([...[...rows.keys()].filter((id) => RUNTIMES.includes(moduleOf(id))), ...listed.map((row) => row.id)])) {
       const kept = listed.find((row) => row.id === id)?.accounts.filter((account) => accounts.includes(account.ref)) ?? []
       // Disabled, not emptied: a Claude Code row without Accounts runs on the operator's own login.
       if (kept.length === 0) overrides.push({ id, disabled: true })
       else {
-        const config: Record<string, unknown> = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root } : {}) }
+        const config: Record<string, unknown> = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(moduleOf(id)) ? { root } : {}) }
         // The Runtime refuses its Workers the home it serves; the installed one needs saying. With its sandbox off the codex row hides nothing.
-        const hides = id === 'claude-code' || (id === 'codex' && config.sandbox === true)
+        const hides = moduleOf(id) === CLAUDE_CODE || (moduleOf(id) === CODEX && config.sandbox === true)
         overrides.push({ id, config: hides ? { ...config, denyRead: [...((config.denyRead as string[] | undefined) ?? []), installed] } : config })
       }
     }
