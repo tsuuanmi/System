@@ -27,6 +27,7 @@ const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,ti
   : is('api', '--method', 'GET', new RegExp(`^repos/${repository}/commits/[0-9]{40}/check-runs\\?check_name=check&filter=all&per_page=100$`)) ? 'before'
   : is('pr', 'view', number, '--repo', repository, '--json', 'comments', '--jq', `[.comments[] | select(.viewerDidAuthor and (.body | contains("${state.approved}"))) | .body]`) ? 'own'
   : is('pr', 'ready', number, '--repo', repository) ? 'ready'
+  : is('pr', 'ready', number, '--repo', repository, '--undo') ? 'undo'
   : is('pr', 'merge', number, '--repo', repository, '--squash', '--match-head-commit', /^[0-9a-f]{40}$/) ? 'merge'
   : is('pr', 'comment', number, '--repo', repository, '--body-file', '-') ? 'comment'
   : is('api', '--method', 'GET', new RegExp(`^repos/${repository}/issues/${number}/comments\\?per_page=100&since=[0-9TZ:.-]+$`)) ? 'comments'
@@ -74,7 +75,13 @@ if (step === 'comments') {
   answer(state.comments.flatMap((body: string, n: number) => ((state.commented?.[n] ?? Infinity) >= since ? [{ body }] : [])))
 }
 if (step === 'ready') {
+  // As `gh` does: it succeeds, changes nothing and says so.
+  if (!pull.isDraft) process.stderr.write(`! Pull request ${repository}#${number} is already "ready for review"\n`)
   updateState(file, now => { now.pull.isDraft = false; Object.assign(now.pull, now.onReady) })
+}
+if (step === 'undo') {
+  if (pull.state !== 'OPEN') fail(`Pull request ${repository}#${number} is closed`)
+  updateState(file, now => { now.pull.isDraft = true })
 }
 if (step === 'merge') {
   // What someone else did just before the call arrived.

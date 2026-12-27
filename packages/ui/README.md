@@ -542,8 +542,10 @@ It merges when all of this holds, and otherwise merges nothing:
   written.
 
 A draft is not merged where the request says with `ready: true` that it was none before. Else it marks a draft ready, writes the
-comment, and squash-merges with the head as a condition of the call (`--match-head-commit`), in this order. A merge that then
-fails leaves the pull request ready.
+comment, and squash-merges with the head as a condition of the call (`--match-head-commit`), in this order. When it
+marked the draft ready and then answers `merged: false`, it makes the pull request a draft again (`gh pr ready --undo`), since
+the approval was for one head and the [ready mark](../merge/README.md#the-ready-mark) holds for whatever is pushed later. One
+that was ready before, or that its own call found ready already, stays ready.
 
 **A comment without a merge** says that the operator approved the merge of the head it names, at the time of the press. It
 does not say that it was merged: that is what GitHub shows. It holds for that head alone; a review that ended after that time
@@ -551,6 +553,9 @@ was not there at the press. A request with the same `pressed` writes no second c
 
 #### After something goes wrong
 
+- **The draft it marked stays ready** where the merge may still go through (`merged` is `unknown`) and where the pull request
+  is closed: nothing is sent to undo the mark, and the `reason` says so. When the undo itself fails, the `reason` says after the
+  first failure that it is still ready. After a signal it stays ready too, and a later try takes it for one that was ready before.
 - **A step before the merge fails:** the command merges nothing, and reads the pull request once more to tell what is there.
   `merged` is `unknown` when that read fails too, or when another merge held the lock to the end of the wait and the pull
   request is still open: whoever holds the lock may still merge it.

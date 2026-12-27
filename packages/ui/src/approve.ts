@@ -35,6 +35,8 @@ const OUTDATED = new RegExp(`^missing: the run of \`${CHECK}\` tested the join w
 const AHEAD = 60_000
 /** What `gh` says when GitHub refused a merge. A failure that says none of this can have reached GitHub and still go through. */
 const REFUSED = /(Head|Base) branch was modified|is not mergeable|is still a draft|base branch policy prohibits/i
+/** What `gh pr ready` says, with success, of one that is no draft: it changed nothing. */
+const ALREADY = /is already "ready for review"/
 /** The seconds each step may take, when `--limit` names no other. */
 export const SECONDS = { input: 30, git: 30, gh: 60, gate: 600, lock: 900 }
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
@@ -251,11 +253,12 @@ export async function reader(setup: Setup, progress: Progress) {
   const repository = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(origin.out.trim())?.[1]
   if (!repository) throw new Error(`the remote origin of the checkout is not a repository on github.com${origin.status === 0 ? '' : `: ${said(origin)}`}`)
 
-  const gh = async (step: string, args: string[], input?: string): Promise<string> => {
+  const call = async (step: string, args: string[], input?: string): Promise<Ran> => {
     const ran = await start(step, 'gh', args, setup.seconds('gh'), input)
     if (ran.status !== 0) throw new Error(`${step} failed: ${said(ran)}`)
-    return ran.out
+    return ran
   }
+  const gh = async (...asked: Parameters<typeof call>): Promise<string> => (await call(...asked)).out
   const view = async (number: number): Promise<Pull> => JSON.parse(await gh('gh pr view', ['pr', 'view', String(number), '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit'])) as Pull
 
   const gate = async (number: number) => {
@@ -294,7 +297,7 @@ export async function reader(setup: Setup, progress: Progress) {
     }
     return found && found.conclusion !== 'success' ? `\`${CHECK}\` on ${BASE} ended ${found.conclusion}` : undefined
   }
-  return { repository, gh, view, gate, checks, red, failing }
+  return { repository, call, gh, view, gate, checks, red, failing }
 }
 
 /** What the gate's answer is for an approval, which passes over the line of an older `dev` and no other. */
@@ -349,17 +352,18 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
   const { head } = request
   const records = program?.records ?? 'the approval'
   let url: string | undefined
-  /** Whether the last look found no draft. */
-  let isReady = false
-  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...(isReady && (more.unshown || more.later) ? { ready: true as const } : {}), ...more })
+  /** What the last look found. */
+  let seen: Pull | undefined
+  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...(seen?.isDraft === false && (more.unshown || more.later) ? { ready: true as const } : {}), ...more })
   const look = async (): Promise<Pull> => {
-    const pull = await view()
-    url = pull.url
-    isReady = !pull.isDraft
-    return pull
+    seen = await view()
+    url = seen.url
+    return seen
   }
   /** Whether `gh pr ready` was sent, also when it failed. */
   let readied = false
+  /** Whether that call may have made the change: not when it found the pull request ready. */
+  let marked = false
   /** Whether `gh pr comment` was sent, also when it failed, and whether the comment is seen to be written. */
   let commentSent = false
   let recorded = false
@@ -475,11 +479,11 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     if (!program && request.pressed) recorded = await noted()
 
     if (now.isDraft) {
-      readied = true
+      readied = marked = true
       try {
-        await gh('gh pr ready', ['pr', 'ready', ...of])
+        marked = !ALREADY.test((await github.call('gh pr ready', ['pr', 'ready', ...of])).err)
       } catch (error) {
-        readied = !(error instanceof NotStarted)
+        readied = marked = !(error instanceof NotStarted)
         // The reply may be lost after the change was made. A read that fails leaves the first failure.
         const after = await view().catch(() => undefined)
         if (!after || after.isDraft) throw error
@@ -502,6 +506,24 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     if (uncommented) return { reply: await stopped(uncommented) }
     // The last look, right before the merge: the base has no condition in the call.
     return still()
+  }
+
+  /**
+   * The answer, once a draft that this run marked ready and did not merge is a draft again: the approval was for one head, and
+   * the mark would hold for any later one. Nothing is sent where the merge may still go through, nor to one that is closed.
+   */
+  const undone = async (reply: Reply): Promise<Reply> => {
+    if (!marked || reply.merged === true) return reply
+    if (reply.merged === 'unknown' || seen?.state !== 'OPEN') return { ...reply, reason: `${reply.reason}; \`gh pr ready\` was sent and is not undone` }
+    if (seen.isDraft) return reply
+    try {
+      await gh('gh pr ready --undo', ['pr', 'ready', ...of, '--undo'])
+    } catch (error) {
+      // The reply may be lost after the change was made.
+      const after = await view().catch(() => undefined)
+      if (!after?.isDraft) return { ...reply, reason: `${reply.reason}; it is still ready: ${(error as Error).message}` }
+    }
+    return reply
   }
 
   progress.step = 'waiting for the lock of the merges'
@@ -527,7 +549,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     const ends = wrong(pull)
     return no(`${busy}; ${ends === DRAFT ? `${ends}; ` : ''}it is open, and whoever holds the lock may still merge it`, { merged: 'unknown', ...(ends ? {} : again()) })
   }
-  try {
+  const carry = async (): Promise<Reply> => {
     let ready: Awaited<ReturnType<typeof prepare>>
     try {
       ready = await prepare()
@@ -548,7 +570,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     let after: Pull
     for (let reads = 1; ; reads++) {
       try {
-        after = await view()
+        after = await look()
         break
       } catch (error) {
         if (reads < READS) {
@@ -570,6 +592,9 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     const elsewhere = after.baseRefName !== BASE ? `it was merged into ${after.baseRefName}, not ${BASE}` : undefined
 
     return { ok: !elsewhere, number, head, url: last.url, merged: true, ...(elsewhere ? { reason: elsewhere, recorded: true as const } : {}) }
+  }
+  try {
+    return await undone(await carry())
   } finally {
     held?.close()
   }
