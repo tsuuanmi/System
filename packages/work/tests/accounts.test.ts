@@ -65,7 +65,7 @@ async function clocked(t: TestContext) {
   const minutes = async (count: number) => { t.mock.timers.tick(count * 60_000); await settled() }
   const seen = async (ref: string) => {
     const answer = await status({ home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work }, 24)
-    assert.doesNotMatch(JSON.stringify(answer), /@example|login of|system\.login/, 'no email, login or digest')
+    assert.doesNotMatch(JSON.stringify(answer), /@example|login of|[0-9a-f]{32}/, 'no email, login or digest')
     const { account: _, ...one } = answer.accounts.items.find(({ account }) => account === ref)!
     return { ...one, named: answer.operator.signedOut.items.find(({ account }) => account === ref)?.since }
   }
@@ -86,6 +86,10 @@ test('another login than the refused one ends the refusal in `status`, also afte
   const { restart, minutes, seen, step, account } = await clocked(t)
   let login = 'the first login of cli/1'
   const cli = account('cli/1', { secrets: async () => (login === '' ? [] : [login]), machine: 'studio' })
+  /** What the CLI stores as its login while it runs. */
+  let renewed: string | undefined
+  const { run } = cli
+  cli.run = (...given) => { login = renewed ?? login; return run(...given) }
   work.registerWorker(cli)
   work.rowsMounted()
   assert.deepEqual(await seen('cli/1'), { state: 'blind', used: {}, cannotAskQuota: true, machine: 'studio', named: undefined }, 'nothing is known of its sign-in')
@@ -122,17 +126,28 @@ test('another login than the refused one ends the refusal in `status`, also afte
   const worked = await step()
   const { signIn, lastSuccessAt, failures } = await seen('cli/1')
   assert.deepEqual([signIn, lastSuccessAt, failures], [{ state: 'signed-in', at: worked }, worked, undefined])
+  // The CLI renews its login in the Attempt that finds the Account blocked: the login held then is the refused one.
+  renewed = 'the fifth login of cli/1'
+  const shut = await step({ ...refusal, blocked: true })
+  renewed = undefined
+  await minutes(1)
+  const blocked = await seen('cli/1')
+  assert.deepEqual([blocked.signIn, blocked.named, blocked.state], [{ state: 'signed-out', at: shut }, shut, 'signed-out'])
+  login = 'the sixth login of cli/1'
+  await minutes(1)
+  assert.deepEqual([(await seen('cli/1')).signIn?.state, (await seen('cli/1')).named], ['replaced', undefined])
 })
 
 test('the Host asks each website once after its start and once for each login that was replaced, waits for none of them, and keeps what it said', { timeout: 300_000 }, async (t) => {
-  const { minutes, settled, seen, step, account } = await clocked(t)
+  const { restart, minutes, settled, seen, step, account } = await clocked(t)
   let [login, asked] = ['the first login of site/1', 0]
   /** What the store of the credentials waits for before it gives the login that it read. */
   let slow: Promise<void> | undefined
   const endsAt = '2099-01-01T00:00:00.000Z'
   let answer: Promise<Said> = new Promise(() => {})
   const never = answer
-  work.registerWorker(account('site/1', { secrets: async () => { const read = login; await slow; return [read] }, account: { ask: () => { asked++; return answer } } }))
+  const site = account('site/1', { secrets: async () => { const read = login; await slow; return [read] }, account: { ask: () => { asked++; return answer } } })
+  work.registerWorker(site)
   let silent = 0
   let other = 'the first login of site/2'
   work.registerWorker(account('site/2', { capabilities: [], secrets: async () => [other], account: { ask: async () => { silent++; return {} } } }))
@@ -177,11 +192,15 @@ test('the Host asks each website once after its start and once for each login th
   await minutes(5)
   await work.accounts()
   assert.deepEqual([(await seen('site/1')).signIn, (await seen('site/1')).named], [{ state: 'signed-out', at: new Date().toISOString() }, since])
-  answer = Promise.resolve({ email: 'one@example.org' })
+  const soon = new Date(Date.now() + 30 * 60_000).toISOString()
+  answer = Promise.resolve({ email: 'one@example.org', endsAt: soon })
   login = 'the fourth login of site/1'
   await minutes(1)
   await settled()
-  assert.deepEqual([asked, (await seen('site/1')).signIn], [8, { state: 'signed-in', at: new Date().toISOString() }])
+  assert.deepEqual([asked, (await seen('site/1')).signIn], [8, { state: 'signed-in', at: new Date().toISOString(), endsAt: soon }])
+  await minutes(31)
+  assert.equal((await seen('site/1')).signIn!.endsAt, soon)
+  assert.deepEqual([{ state: 'signed-in', at: await step() }, asked], [(await seen('site/1')).signIn, 8], 'a login that works after that end has a later one')
 
   // While the Host reads the login, `account.list` is told that this same login is refused: what is newer stands.
   const { promise, resolve } = Promise.withResolvers<void>()
@@ -194,6 +213,23 @@ test('the Host asks each website once after its start and once for each login th
   resolve()
   await minutes(5)
   assert.deepEqual([asked, (await seen('site/1')).signIn!.state], [9, 'signed-out'])
+
+  // An Attempt is refused while the website is asked: the answer to the older question does not hide it.
+  const late = Promise.withResolvers<Said>()
+  answer = late.promise
+  const asking = work.accounts()
+  await settled()
+  const newer = await step(refusal)
+  late.resolve({ email: 'one@example.org' })
+  await asking
+  assert.deepEqual([asked, (await seen('site/1')).signIn], [10, { state: 'signed-out', at: newer }])
+
+  // A boot that does not serve sends no login to a website, whatever it finds in the records.
+  await restart(site)
+  await minutes(1)
+  login = 'the sixth login of site/1'
+  await minutes(1)
+  assert.equal(asked, 10)
 })
 
 test('an Account whose settings name another credential, or that an Attempt with the login before last is refused on, is told by the login it holds', { timeout: 300_000 }, async (t) => {

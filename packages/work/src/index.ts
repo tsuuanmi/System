@@ -77,7 +77,8 @@ export type Config = z.input<typeof configSchema>
 /**
  * What is known of the sign-in of an Account beside the ends of its Attempts, from its quota probes, its website and the login it holds.
  * `signedInAt` is when the login last worked, or with `replaced` when another login than the refused one was found. A probe or
- * the website refused it since then, first at `signedOutAt` and last at `refusedAt`. `endsAt` is when the login ends.
+ * the website refused it since then, first at `signedOutAt` and last at `refusedAt`. `endsAt` is when the login ends, by the
+ * last answer of the website, until the login works after it.
  */
 export interface SignIn { signedInAt?: string; replaced?: true; signedOutAt?: string; refusedAt?: string; endsAt?: string }
 
@@ -779,7 +780,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** An Attempt or a quota probe of a Worker succeeded. */
   const signedIn = (ref: string): void => {
     const [last, endsAt] = [heard.get(ref), signIns.get(ref)?.endsAt]
-    worked(ref, now(), endsAt === undefined ? {} : { endsAt })
+    // A login that works after that end was renewed, on this machine or another, and has a later one.
+    worked(ref, now(), endsAt === undefined || Date.parse(endsAt) <= Date.now() ? {} : { endsAt })
     // The login stays, so that another one is still seen.
     if (last) heard.set(ref, { ...last, refused: false })
   }
@@ -792,6 +794,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { ref } = worker
     if (said.signedOut) refused(ref, begun, Date.now(), true)
     else if (said.email !== undefined) {
+      // What was refused while the website was asked is newer than the question.
+      const last = heard.get(ref)
+      if (last?.refused && last.at > begun.at) return said
       worked(ref, now(), said.endsAt === undefined ? {} : { endsAt: said.endsAt })
       heard.set(ref, { login: begun.login, refused: false, at: begun.at })
     } else if (!heard.has(ref)) heard.set(ref, { login: begun.login, refused: false, at: begun.at })
@@ -800,7 +805,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let looking = false
   /** Finds the Accounts that hold another login than the one last heard of, and asks the website of each about it, once. */
   const lookAtLogins = async (): Promise<void> => {
-    if (looking) return
+    // A boot that does not serve asks no website.
+    if (looking || !complete) return
     looking = true
     try {
       for (const worker of workers) {
@@ -971,7 +977,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const learnedOf = 'blocked' in blocked ? { ...begun, login: loginDigest(worker).then((held) => held ?? begun.login, () => begun.login) } : begun
     if (registered(worker)) used.set(worker.ref, ++turn)
     if (registered(worker) && result.status === 'succeeded') signedIn(worker.ref)
-    if (registered(worker) && away === 'signed-out') refused(worker.ref, begun, Date.now(), false)
+    if (registered(worker) && away === 'signed-out') {
+      refused(worker.ref, begun, Date.now(), false)
+      // The next look takes the login that it finds for the refused one.
+      const last = heard.get(worker.ref)
+      if ('blocked' in blocked && last) heard.set(worker.ref, { ...last, login: null })
+    }
     if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }), ...blocked, reason: result.reason }, learnedOf, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
     if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref, begun)
     // Outside the `try` above: a store that fails is no failure of the Worker. Before the log and the prompt, so that they find the store working again.

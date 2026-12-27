@@ -420,11 +420,14 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   - `signed-out`: one of these three was refused as signed out.
   - `replaced`: the Host found another login than the refused one, and neither of the two came since.
     It looks every 10 seconds, at the values that the Worker shows as its secrets, by a digest in
-    memory. A login that a command renews by itself is another one too. Claude Code on the
-    operator's own login shows no values, so it is never `replaced`.
+    memory. A login that a command renews by itself is another one too, except in an Attempt that
+    finds the Account [blocked](../work/README.md#when-a-provider-blocks-an-account): there the login
+    held at the next look is the refused one.
+    Claude Code on the operator's own login shows no values, so it is never `replaced`.
 
   An Attempt that failed for another reason changes nothing of it, and neither does a website
-  that does not answer. Without any of the three signs `signIn` is left out. The Host asks each
+  that does not answer, or that names an email when an Attempt or a probe was refused after the
+  question began. Without any of the three signs `signIn` is left out. The Host asks each
   website that can say by itself, once after its start and once when it finds that the login was
   replaced; `account.list` asks again. An Account that is added later is first
   asked by `account.list`, or when a login of it was refused and replaced.
@@ -438,9 +441,10 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   Attempt or a probe succeeds, or the Host finds another login than the one it held at the first look.
 - <a id="ends-soon"></a>**`endsAt`** in `signIn` is the end date of the access token that the
   ChatGPT website gave with its last answer; no other website is known to tell one. It is absent
-  while the Account is signed out, for a token without a date that can be read, and until the
-  website was asked. `operator.endingSoon` names the Accounts whose `endsAt` is within two days
-  or has passed.
+  while the Account is signed out, for a token without a date that can be read, until the
+  website was asked, and once an Attempt or a probe succeeds after that date, which shows that the
+  login was renewed. A renewal on another machine is not seen before that. `operator.endingSoon`
+  names the Accounts whose `endsAt` is within two days or has passed.
 - **`restReason`** is the reason of the failure that began the rest of an Account, or, for a
   `paused` one, which Account of its provider was blocked and why. An Account that is `over` by a
   reading alone has none.

@@ -172,6 +172,8 @@ test('an Account tells whether its sign-in works by the newest that is known, ho
     attempted(16, 'w/6', HOUR, undefined), attempted(17, 'w/8', HOUR, 'HTTP 401', signedOut),
     // Cut in the middle of an email.
     attempted(19, 'w/4', HOUR, `${'x'.repeat(48)}@example.com `.repeat(6)), attempted(20, 'w/4', 2 * HOUR, 'y'.repeat(100_000)),
+    // The Account did not fail in the first, and nobody kept why it failed in the second.
+    attempted(21, 'w/7', HOUR, 'the Work was cancelled', { status: 'cancelled' }), attempted(23, 'w/8', 2 * HOUR, '', { reason: undefined }),
   ]
   const accounts: Record<string, Partial<Account>> = {
     'w/1': { signedInAt: at(4 * HOUR), endsAt: at(-49 * HOUR) },
@@ -200,7 +202,7 @@ test('an Account tells whether its sign-in works by the newest that is known, ho
     'w/5': { signIn: { state: 'signed-in', at: at(8 * HOUR) }, lastSuccessAt: at(8 * HOUR), restReason: '[email] is overloaded', machine: 'studio', failures: { items: ['five', 'four', 'three'].map((reason, k) => ({ reason, count: 1, lastAt: at((k + 1) * HOUR) })), omitted: 2 } },
     'w/6': { signIn: { state: 'signed-in', at: at(HOUR), endsAt: at(-47 * HOUR) }, lastSuccessAt: at(HOUR), quota: { observedAt: at(HOUR), resetsAt: { five_hour: at(-HOUR) } } },
     'w/7': { signIn: { state: 'signed-out', at: at(HOUR) }, signedOutSince: at(7 * HOUR) },
-    'w/8': { signIn: { state: 'signed-out', at: at(HOUR) }, signedOutSince: at(HOUR), failures: { items: [{ reason: out, count: 1, lastAt: at(HOUR) }], omitted: 0 } },
+    'w/8': { signIn: { state: 'signed-out', at: at(HOUR) }, signedOutSince: at(HOUR), failures: { items: [{ reason: out, count: 1, lastAt: at(HOUR) }, { reason: 'no reason was recorded', count: 1, lastAt: at(2 * HOUR) }], omitted: 0 } },
   })
   assert.deepEqual(answer.accounts.items.map(({ account }) => account), ['w/2', 'w/7', 'w/8', 'w/5', 'w/6', 'w/1', 'w/3', 'w/4'], 'signed out, then resting or soon to end, then those whose last Attempts failed')
   assert.deepEqual(answer.accounts.items.find(({ account }) => account === 'w/6')!.used, { five_hour: 20, seven_day: 30 })
@@ -221,6 +223,9 @@ test('45 Accounts with every field are cut to 30, each with its latest failures 
   const shown = answer.accounts.items.map(({ failures }) => failures!.items.length)
   assert.deepEqual([shown[0], shown.at(-1), shown.toSorted((a, b) => b - a)], [3, 0, shown], 'the first ones keep theirs')
   assert.ok(answer.todo.items[0]!.list!.items.length > 10, 'the Accounts leave room for the work')
+  const named = ({ operator }: typeof answer) => [operator.signedOut, operator.endingSoon!].map(({ items, omitted }) => [items.length, omitted])
+  const unrefused = await answerOf({ ...sources, work: { ...sources.work, facts: () => ({ works: [], accounts: all.map(({ account }) => account), projects: [] }) } })
+  assert.deepEqual([named(answer), named(unrefused)], [[[15, 30], [0, 0]], [[0, 0], [15, 30]]])
 })
 
 test('a publication that failed or goes on is not read as fine, failures that differ in numbers, in Artifact IDs or in the Workers left are one group, and no text shows an email', async (t) => {
