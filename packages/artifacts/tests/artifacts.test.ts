@@ -1,6 +1,6 @@
 /** The Artifact store on real DSH storage and attachments, booted in this process on a temporary home. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -109,7 +109,7 @@ test('a long Artifact is read in parts that never cut a character, each naming t
   assert.deepEqual(await artifacts.readText(stored.id, { offset: stored.bytes + 10 }), { id: stored.id, kind: 'worker-log', bytes: stored.bytes, offset: stored.bytes, text: '', more: false })
 })
 
-test('an unknown Artifact is absent, an empty one is stored, and both survive a restart of the store', async () => {
+test('an unknown Artifact is absent, an empty one is stored, and both survive a restart of the store; one whose file was changed is refused', async () => {
   assert.equal(artifacts.get(`sha256:${'0'.repeat(64)}`), undefined)
   assert.equal(await artifacts.readText(`sha256:${'0'.repeat(64)}`), undefined)
   const empty = await artifacts.putText({ kind: 'check-stderr', text: '' })
@@ -119,6 +119,14 @@ test('an unknown Artifact is absent, an empty one is stored, and both survive a 
   assert.equal((await artifacts.readText(empty.id))?.text, '')
   assert.equal((await artifacts.readText(kept.id))?.text, 'kept across a restart')
   assert.deepEqual(artifacts.get(kept.id), kept)
+  // Other text of the same size: only the address of the whole file tells, also when a part is asked for.
+  const hex = kept.content.slice(-64)
+  const folder = join(home, 'attachments', 'v1', 'files', hex.slice(0, 2), hex)
+  const [file, ...others] = readdirSync(folder)
+  assert.deepEqual(others, [])
+  chmodSync(join(folder, file!), 0o600)
+  writeFileSync(join(folder, file!), 'KEPT across a restart')
+  await assert.rejects(artifacts.readText(kept.id, { maxBytes: 4 }), { code: 'ATTACHMENT_CORRUPT' })
 })
 
 test('a removed Artifact keeps its record and says why it cannot be read, its bytes are gone unless another has them, and the same text put again is back', async () => {
