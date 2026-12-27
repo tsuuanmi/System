@@ -35,6 +35,7 @@ if (command === 'check') {
   if (existsSync(join(root, 'hang-check'))) {
     const parent = process.ppid
     const left = spawn('sleep', ['30'], { stdio: 'inherit' })
+    left.unref()
     for (let orphaned = 0; orphaned < 50; orphaned += process.ppid === parent ? 0 : 1) {
       mkdirSync(home, { recursive: true })
       writeFileSync(join(home, 'check.pid'), `${process.pid} ${left.pid}`)
