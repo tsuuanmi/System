@@ -122,8 +122,8 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
    [write the unit again](../../../docs/operations/setup.md#write-the-unit-again), which restarts the
    Host, and wait for `ready: true` once more.
 7. Move the checkout on each machine under `machines` of the `checks` and the `claude-code` row, and on each
-   [website Account's `machine`](../../../packages/website/README.md#turns-on-another-machine), to the release
-   that serves now ([command](../../../docs/operations/setup.md#update-and-go-back)).
+   [`machine` of a website or `local-model` Account](../../../packages/website/README.md#turns-on-another-machine),
+   to the release that serves now ([command](../../../docs/operations/setup.md#update-and-go-back)).
 8. Connect the `system` MCP server again in each open session (`/mcp` in Claude
    Code): until then the session keeps the process of the release before.
 9. Where you turned the `evolution` row off, turn it on and restart once more, at `works.running` 0.

@@ -2,7 +2,7 @@
 id: ADR-0006
 type: decision
 status: accepted
-date: 2026-12-25
+date: 2026-12-27
 summary: "Keep every kind of Worker (CLI, website, API) behind one contract, with System choosing the Account."
 related: [architecture/component-boundaries, operations/execution-and-portability, RES-0013, RES-0018]
 ---

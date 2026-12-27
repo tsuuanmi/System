@@ -1339,7 +1339,7 @@ one `ssh` call with one JSON object on stdin and one on stdout. The caller gives
 schema of each answer, the longest answer and the time of each call, so each caller has a protocol of its own;
 [Checks on other machines](../verification/README.md#checks-on-other-machines),
 [Attempts of Claude Code](../runtime/README.md#an-attempt-on-another-machine) and
-[website turns](../website/README.md#turns-on-another-machine) are the three.
+[website and `local-model` turns](../website/README.md#turns-on-another-machine) are the three.
 
 - **The entry of a machine.** `sshMachineSchema` has `name`, `ssh`, `checkout` and `node`, and a row extends it with its own fields.
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with

@@ -1669,7 +1669,7 @@ machine under `machines` of the [`checks` row](../../packages/verification/READM
 After each update, and after going back, move each to the release the Host now runs;
 until then its Checks and Attempts go on with the old code, or on the Host's machine when the two
 no longer understand each other. Move the `machine` of a
-[website Account](../../packages/website/README.md#turns-on-another-machine) too; its turns then fail, and do not run
+[website or `local-model` Account](../../packages/website/README.md#turns-on-another-machine) too; its turns then fail, and do not run
 on the Host. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
 
 ```sh
