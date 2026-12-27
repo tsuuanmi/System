@@ -322,6 +322,25 @@ test('the Account says which email its session belongs to, without a turn', { ti
   assert.deepEqual(visits, ['GET /api/auth/session'])
   const signedOut = await setup(t, { session: res => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } })
   assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  // The website goes on answering with a token past its end date, which every later call refuses.
+  const part = (text: string) => Buffer.from(text).toString('base64url')
+  const jwt = (payload: string) => [part('{"alg":"RS256"}'), part(payload), part('signature')].join('.')
+  const holding = (accessToken: string) => setup(t, { session: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ accessToken, user: { email: 'one@example.org' } })) } })
+  const now = Math.floor(Date.now() / 1000)
+  const expired = jwt(JSON.stringify({ exp: now - 60 }))
+  const ended = await holding(expired)
+  assert.deepEqual(await ended.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  const result = await ended.worker.run(request())
+  assert.deepEqual([result.status, result.unavailable], ['failed', 'signed-out'])
+  assert.deepEqual(ended.visits, ['GET /api/auth/session', 'GET /api/auth/session'], 'the turn asks for nothing after the session')
+  assert.ok(!JSON.stringify(result).includes(expired), 'the token is in no recorded field')
+  for (const [kind, token] of [
+    ['an end date ahead', jwt(JSON.stringify({ exp: now + 3600 }))],
+    ['no end date', jwt('{}')],
+    ['an end date that is no number', jwt('{"exp":"1"}')],
+    ['a payload that is no object', jwt('null')],
+    ['a payload that is no JSON', jwt('not json')],
+  ] as const) assert.deepEqual(await (await holding(token)).worker.account!.ask!(new AbortController().signal), { email: 'one@example.org' }, kind)
 })
 
 test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {

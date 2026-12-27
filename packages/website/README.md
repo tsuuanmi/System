@@ -194,7 +194,7 @@ Each call asks the websites afresh, without a turn, and stores nothing:
 | Row | Where the email comes from |
 | --- | --- |
 | Gemini | The signed-in page. A page that names no email is a signed-out one. |
-| ChatGPT | The session call every turn starts with. |
+| ChatGPT | The session call every turn starts with. An access token that is a JWT past its `exp` is a signed-out one. |
 | DeepSeek | `GET /api/v0/users/current`. The website masks it (`ab****yz@example.org`); a masked email matches every whole one it fits, so a warning on it is a likely duplicate, not a certain one. |
 | Kimi, Muse | Not asked: the state is `unknown`, and only a declared `email` is compared. |
 
