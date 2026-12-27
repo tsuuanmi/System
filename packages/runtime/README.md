@@ -481,7 +481,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory only the objects, the files of Git LFS and the worktree's own part: [below](#the-git-directory-of-the-repository); [less is guarded on macOS](#the-sandbox-on-macos). The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
-| The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
+| The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`; [those of the directories above it are left out](#instruction-files-above-the-worktree). |
 | The CLI's own tools | `--tools` names the ones a Worker is offered, in a change step and a text step alike: `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool, whose calls show as `Agent`. The CLI adds `StructuredOutput` for the report. No other tool is offered, one that a later CLI adds included: none that searches the web, asks the operator, schedules a run or publishes. This limits tools, not commands: what a command may reach is in the other rows. |
 | Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run. A repository that brings or enables a plugin is refused: [Project settings](#project-settings). |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
@@ -564,6 +564,20 @@ settings and arguments of the row also keep the helpers for AWS, Google Cloud an
 `.mcp.json`, of agents and of plugins (by `--strict-mcp-config`) from running. A key that is named nowhere here was not tried.
 Which version of the command line that second trial used, and on which day, was not recorded.
 With the sandbox off nothing is taken back or refused: a command has the operator's access anyway.
+
+### Instruction files above the worktree
+
+The CLI also looks for instruction files in the directories above the one it starts in. With the sandbox on or off, the settings of the run
+name those in `claudeMdExcludes` (`instructionsAbove` in `src/claude-code.ts`), for a change step, a text step and a
+[quota reading](#quota-readings), on the machine where the CLI runs. Named are `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/CLAUDE.md`
+and everything in `.claude/rules`, in each directory above the working directory up to `/`: by its real path, by the path
+through `root` as written, and by the place that the file or `.claude/rules` leads to when it is a link. No file inside the worktree is meant.
+
+- A character of a path that a pattern may read otherwise, such as `*` or `[`, is written as `?`, which stands for any one character.
+- **A `root` inside the `.claude/rules` of a directory above is refused**: the CLI would read the worktree's Markdown files as rules of that
+  directory. The Attempt fails before the CLI starts and the reason says to set `root` elsewhere; a quota reading gives nothing and says it on the Host's stderr.
+- Not tried with the real CLI: the `?`, the settings of a quota reading, which are on its command line, and a single file in
+  a `.claude/rules` above that is a link to a place outside it. The settings do not name where such a file leads.
 
 ### Paths of your own: `denyRead`
 

@@ -4,10 +4,10 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * sandbox, and returns what it changed as one commit.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, opendir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -120,6 +120,38 @@ export interface Deps extends Machine {
 
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
 const rules = (tool: 'Read' | 'Edit', path: string) => [`${tool}(/${path})`, `${tool}(/${path}/**)`]
+
+/** What a pattern of the CLI may read otherwise. */
+const PATTERN_CHARACTERS = /[\\*?[\]{}()!+@|"]/g
+
+/**
+ * The patterns of `claudeMdExcludes` that leave out the instruction files of every directory above `directory`, where the CLI
+ * starts. That is a real path under `root`, which is as the row gives it: the directories above both names count, and where a
+ * file or the rules of one lead. A character that a pattern may read otherwise is a `?`, which stands for any one character:
+ * whether the CLI takes an escape was not tried. It throws where `directory` is itself in the rules of a directory above.
+ */
+function instructionsAbove(directory: string, root: string): string[] {
+  const above = new Set<string>()
+  for (const path of [directory, join(root, relative(resolved(root), directory))]) {
+    for (let at = path; at !== dirname(at);) above.add(at = dirname(at))
+  }
+  const places = (name: string) => [...above].flatMap((parent) => {
+    const path = join(parent, name)
+    try {
+      return [path, realpathSync.native(path)]
+    } catch {
+      // It is not there, or leads to nothing.
+      return [path]
+    }
+  })
+  // Not all of `.claude`, which may hold the root.
+  const rules = places('.claude/rules')
+  const around = rules.find((path) => within(directory, path))
+  if (around !== undefined) throw new Error(`the attempt root ${root} is inside ${around}, where Claude Code reads every file as an instruction: set root elsewhere`)
+  const literal = (path: string) => path.replace(PATTERN_CHARACTERS, '?')
+  const files = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', '.claude/CLAUDE.md'].flatMap(places)
+  return [...new Set([...files.map(literal), ...rules.map((path) => `${literal(path)}/**`)])]
+}
 
 /** More than any settings file of a repository holds. */
 const SETTINGS_BYTES = 1024 * 1024
@@ -617,25 +649,25 @@ const QUOTA_TIMEOUT_MS = 60_000
 
 /**
  * Asks an Account how much quota is used: one small run of the CLI at the economy model, in an empty directory of its own.
- * It never throws; what it cannot read is `{}`. A root that is refused is said on the Host's stderr.
+ * It never throws; what it cannot read is `{}`. A root that is refused, or where no directory can be made, is said on the Host's stderr.
  */
 async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: Unavailable }> {
   let dir: string | undefined
   try {
     const signed = await signIn(deps, account)
     if ('signedOut' in signed) return { unavailable: 'signed-out' }
-    let root: string
+    let claudeMdExcludes: string[]
     try {
-      root = openRoot(config.root)
+      dir = mkdtempSync(join(openRoot(config.root), 'quota-'))
+      claudeMdExcludes = instructionsAbove(dir, config.root)
     } catch (error) {
       process.stderr.write(`claude-code: the quota of ${account.ref} was not read: ${(error as Error).message}\n`)
       return {}
     }
-    dir = mkdtempSync(join(root, 'quota-'))
     const model = account.models.economy ?? account.models.standard ?? config.model
     const started = Date.now()
     const handle = spawn(deps.subprocess, {
-      argv: [config.command, '-p', '--output-format', 'stream-json', '--verbose', ...(model ? ['--model', model] : []), '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--setting-sources', 'project', '--tools', ''],
+      argv: [config.command, '-p', '--output-format', 'stream-json', '--verbose', ...(model ? ['--model', model] : []), '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--setting-sources', 'project', '--settings', JSON.stringify({ claudeMdExcludes }), '--tools', ''],
       cwd: dir,
       env: { ...workerEnv(), ...signed.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
       stdin: QUOTA_PROMPT,
@@ -734,6 +766,7 @@ async function turnOf(
   if (config.sandbox) await refusePlugins(worktree, signal)
   const settings = {
     ...settingsFor(config, worktree, denied, refused, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
+    claudeMdExcludes: instructionsAbove(worktree, config.root),
     // The file is in view of the commands, so the token is not written there.
     ...(config.sandbox ? withoutPrograms(worktree, { ...env, CLAUDE_CODE_OAUTH_TOKEN: '' }) : {}),
   }

@@ -105,6 +105,7 @@ test('a step run through the program gives the result of the row itself, in its 
   assert.equal(there.result.status, 'succeeded', there.result.reason)
   const { settings } = JSON.parse(readFileSync(seen, 'utf8'))
   assert.equal(settings.sandbox.enabled, true)
+  for (const directory of [other.config.root, join(other.config.root, attempt)]) assert.ok(settings.claudeMdExcludes?.includes(join(directory, 'CLAUDE.md')), `the CLAUDE.md of ${directory} is read there`)
   for (const name of ['attempts', 'tmp', 'accounts']) assert.ok(settings.sandbox.filesystem.denyRead.includes(join(other.kept, name)), `a command can read ${name}`)
 
   const [worker] = claudeCodeWorkers({ ...other.config, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: join(other.out, 'account') }] }, { subprocess, credentials: { resolve: async () => ({ value: other.token }) } })

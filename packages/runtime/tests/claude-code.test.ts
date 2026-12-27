@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import fs, { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, matchesGlob } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
@@ -2118,6 +2118,63 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'where to show "Credit balance is too low"?', text: 'An open question.' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: where to show "Credit balance is too low"?', undefined])
   assert.deepEqual(readdirSync(root), [])
+})
+
+test('the instruction files of every directory above the one the CLI starts in are left out by the settings of the run, and none inside it', BOUND, async (t) => {
+  const top = scratch(t)
+  // The root is in a `.claude`, under a name that a pattern would read otherwise, and is given through a link whose name is odd too.
+  const odd = join(top, '.claude', 'a*b?[1]{c,d}(e|f)!+(g)@"h"\\i $^')
+  mkdirSync(join(odd, 'root'), { recursive: true, mode: 0o700 })
+  const link = join(top, 'given [1]')
+  symlinkSync(odd, link)
+  // What a directory above holds can itself be a link.
+  mkdirSync(join(top, 'shared', 'rules'), { recursive: true })
+  writeFileSync(join(top, 'shared', 'notes.md'), 'x')
+  symlinkSync(join(top, 'shared', 'notes.md'), join(top, 'CLAUDE.md'))
+  symlinkSync(join(top, 'shared', 'rules'), join(top, '.claude', 'rules'))
+
+  const { repo, worker, subprocess, instructions, seen, out } = await setup(t, { root: join(link, 'root') })
+  const FILES = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', '.claude/CLAUDE.md', '.claude/rules/a.md', '.claude/rules/deep/b.md']
+  const above = (path: string): string[] => (path === '/' ? [] : [dirname(path), ...above(dirname(path))])
+  const holds = (patterns: string[], cwd: string, named: string) => {
+    const matched = (path: string) => patterns.some((pattern) => matchesGlob(path, pattern))
+    const outside = [...above(cwd), ...above(named)].flatMap((directory) => FILES.map((file) => join(directory, file)))
+    assert.deepEqual([...outside, join(top, 'shared', 'notes.md'), join(top, 'shared', 'rules', 'a.md')].filter((path) => !matched(path)), [], 'read from above')
+    assert.deepEqual([cwd, named].flatMap((directory) => ['', 'src', 'work'].flatMap((sub) => FILES.map((file) => join(directory, sub, file)))).filter(matched), [], 'left out of the worktree')
+  }
+  const change = await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) })
+  const review = await makeRequest(repo, { step: 'review', attempt: `${WORK}.review.1`, produces: 'text', instructions: instructions({ mode: 'text', text: 'A review.' }) })
+  const { base: _, ...bare } = { ...review, attempt: `${WORK}.synthesis.1` }
+  for (const request of [change, review, bare]) {
+    const result = await worker.run(request)
+    assert.equal(result.status, 'succeeded', result.reason)
+    const { cwd, settings } = seen()
+    assert.ok(cwd.startsWith(join(odd, 'root/')), cwd)
+    holds(settings.claudeMdExcludes ?? [], cwd, cwd.replace(odd, () => link))
+  }
+
+  // The run that reads the quota has no settings file: its directory is to be empty.
+  const configDir = scratch(t)
+  writeFileSync(join(configDir, 'fake-plan.json'), JSON.stringify({ out, mode: 'noop' }))
+  const quotaAt = (root: string) => claudeCodeWorkers({ command: fakeClaude, root, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => ({ value: 'token-one' }) } })[0]!.quota!(t.signal)
+  await quotaAt(join(link, 'root'))
+  const { argv, cwd, entries } = seen()
+  assert.deepEqual(entries, [])
+  holds(argv.includes('--settings') ? JSON.parse(argv[argv.indexOf('--settings') + 1]!).claudeMdExcludes : [], cwd, join(link, 'root', basename(cwd)))
+
+  // Every file of the worktree would be a rule of the directory above, so nothing could leave out the one and not the other.
+  rmSync(out)
+  const inRules = join(top, '.claude', 'rules', 'root', 'deeper')
+  const [refused] = claudeCodeWorkers({ command: fakeClaude, root: inRules }, { subprocess })
+  const { status, reason } = await refused!.run({ ...change, attempt: `${WORK}.implement.9` })
+  assert.equal(status, 'failed')
+  assert.ok(reason!.includes(`the attempt root ${inRules} is inside ${join(top, 'shared', 'rules')}, `) && reason!.endsWith('set root elsewhere'), reason)
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+  assert.deepEqual(await quotaAt(inRules), {})
+  write.mock.restore()
+  assert.match(said.join(''), /the quota of claude-code\/1 was not read: the attempt root .* set root elsewhere/)
+  assert.deepEqual([existsSync(out), readdirSync(inRules)], [false, []], 'the CLI did not start')
 })
 
 test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {
