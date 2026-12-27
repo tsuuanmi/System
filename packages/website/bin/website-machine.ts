@@ -5,12 +5,14 @@
  * stdin, and no message of an error it did not expect is passed on, because such a message can quote it: one that nothing
  * catches ends the program without a word.
  */
+import { boundedLog } from '@system/work/log'
 import { spec as chatgpt } from '../src/providers/chatgpt/index.ts'
 import { spec as deepseek } from '../src/providers/deepseek/index.ts'
 import { spec as gemini } from '../src/providers/gemini/index.ts'
 import { spec as kimi } from '../src/providers/kimi/index.ts'
 import { faultOf, hello, PARTING_MS, requestSchema, type Answer } from '../src/remote.ts'
-import type { Kept, RowSpec } from '../src/row.ts'
+import { logHead, type Kept, type RowSpec } from '../src/row.ts'
+import { cookieSecrets, redact } from '../src/secrets.ts'
 
 /** Nothing tells the program that its connection has ended but a failed write, so it writes white space, which JSON allows, this often. */
 const BEAT_MS = 1_000
@@ -54,8 +56,19 @@ async function answer(text: string): Promise<Answer[keyof Answer] | { refused: s
   const kept: Kept = { model: '', conversation: '', text: '', raw: '', secrets: [] }
   try {
     await spec.turn({ ...login, attempt: '', mode, text: request.text, asksReport, cancel: lost.signal, endsAt: performance.now() + limitMs }, kept)
-    return { kept }
-  } catch (error) { return { kept, fault: faultOf(error) } }
+    return { kept: cut(kept) }
+  } catch (error) { return { kept: cut(kept), fault: faultOf(error) } }
+
+  /**
+   * `kept` with only the part of the raw stream that the Host stores in its log. The Host redacts whole values, so the
+   * stream is redacted here before the cut: a cut before it could leave a part of a login value or a token.
+   */
+  function cut(kept: Kept): Kept {
+    const clean = (value: string) => redact(value, cookieSecrets(credential, ...kept.secrets))
+    // The Host writes these lines before the stream, and they count for its bound.
+    const head = clean(logHead(spec!, mode, kept))
+    return { ...kept, raw: boundedLog(`${head}${clean(kept.raw)}`).slice(head.length) }
+  }
 }
 
 let text = ''
