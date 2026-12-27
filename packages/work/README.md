@@ -356,7 +356,9 @@ read are omitted, and values shorter than 20 characters are ignored. The Host lo
 - the whole text of a review, when it is published, and both forms of the comment, before every update.
 
 The destination holds what its branches and tags reach at the push URL when publication starts; a tip the repository
-lacks is fetched without moving or removing a ref. The push sends no tag and no commit of a submodule. Removed
+lacks is fetched without moving or removing a ref. Every tip is, when a commit behind one of them is lacking, as while another Work
+fetches into the same repository: what the push would send is then not read from half a history. When that fetch fails and no tip is
+lacking, publication goes on, and may read commits that the destination holds. The push sends no tag and no commit of a submodule. Removed
 lines alone do not refuse publication. It guesses at no other secret.
 
 A value is found only as its own characters in UTF-8, one after the other; a line break counts as a space. Any other form

@@ -178,12 +178,12 @@ The conditions are:
     most 200 lines came after that head, without the merges of `dev` that git makes alone.
     When two count, the review of the exact head is by either of them or another such
     Account, and may read only the repair.
-  - A change of permissions, the sandbox of a Worker included, of code that runs or
-    contains the Check, of a login file or part that the
-    [gate lists](../../../packages/gate/README.md#listed-files-and-parts), or of a script it
+  - A change of code that runs or contains the Check, of a file or part of logins
+    or permissions that the [gate lists](../../../packages/gate/README.md#listed-files-and-parts), or of a script it
     lists as run by neither CI nor `pnpm check` needs clean reviews of the exact head by two
     such Accounts, whatever its size. One pair serves all of these. For a login neither line
-    may name `credentials`, and a line of a `review` before version 8 does not count.
+    may name `credentials`, and a line of a `review` before version 8 does not count. For
+    permissions neither line may name `permissions`.
   - A test file with fewer tests or assertions, as when they moved to another file, needs
     one clean review of the exact head that names no test deleted, skipped, loosened or
     isolated, whatever the size. So does a new line that names a skip, todo, only or guard and
@@ -262,6 +262,8 @@ Always asked, whatever the size:
 
 - logins or credentials, when a review names them or they are in a file or part the gate
   does not list;
+- permissions, the sandbox of a Worker included, when a review names them or they are in a
+  file or part the gate does not list;
 - this rule wherever it is written, what keeps a reviewer independent, and who may press
   the merge button of the dashboard;
 - CI, every file of `scripts/` but those the gate lists as run by neither CI nor

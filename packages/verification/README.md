@@ -320,7 +320,7 @@ fails, the step fails with `no process namespace can be made`, the command does 
 | `SYSTEM_SINCE`, `SYSTEM_UNTIL` | The window, as the Task gives it | The same |
 | `SYSTEM_HOME` | The home of the serving Host | Unset |
 | `HOME` | The operator's | An empty directory, so a Host started without a home named makes its own there |
-| `PATH` | The Host's | The Host's, without directories in the home of the serving Host |
+| `PATH` | The Host's | The Host's, [without the serving Host's own commands](#what-faults-finds-on-its-path) |
 | `TMPDIR` | A directory removed after the run | The same |
 
 `GIT_NO_REPLACE_OBJECTS=1`, so that git in a command shows the pinned commit as it is, `LANG` and the Attempt's mark are
@@ -349,6 +349,21 @@ that is no measurement, that reason stands beside the source and changes no resu
 with exit status 0 in time, left processes that could not be ended, or its last line could not be used; the verdict then
 names it and the reason beside its summary line. The case holds only when every limit is met and neither command failed.
 The Work succeeds whatever the table says.
+
+#### What `faults` finds on its `PATH`
+
+The directories of the Host's `PATH` in their order, changed so that `system` and any other command in the home of the
+serving Host is not found through them:
+
+| A directory of the `PATH` that | `faults` gets |
+| --- | --- |
+| Is in that home, or is a link into it | Nothing of it |
+| Holds links into that home, as `~/.local/bin` does when `system` is [linked there](../../docs/operations/setup.md#install-the-host) | In its place a directory made for the run, with a link to each of its other entries. A program that looks for files beside the path it was called by, and does not follow the link, finds only those entries: a Python environment's `bin/python` does not find its `pyvenv.cfg` |
+| Cannot be listed, or is not there before the command starts | Nothing of it |
+| Is any other | The directory itself; a relative one is in the checkout |
+
+A copy of a command of that home, or a script that calls one, is not recognized and stays. So does a link that leads
+nowhere when the step starts.
 
 ### `checks` config
 

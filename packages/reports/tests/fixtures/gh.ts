@@ -1,13 +1,16 @@
-/** `gh api` for the REST calls the command makes, answered from a bare repository and a JSON state file, with GitHub's refusals. */
+/**
+ * `gh api` for the REST calls the command makes, answered from a bare repository and a JSON state file, with GitHub's refusals.
+ * One process answers every call of a test: the `gh` that `support/gh.ts` writes hands each over in a directory of its own.
+ */
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { constants, existsSync, openSync, closeSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
+import { Socket } from 'node:net'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { commitTree, git, tipOf, treeOn } from '../support/remote.ts'
 
-const file = process.env.FAKE_GH_STATE!
-const state = JSON.parse(readFileSync(file, 'utf8'))
-const save = () => writeFileSync(file, JSON.stringify(state))
-const args = process.argv.slice(2)
-/** Thrown to end the call. The process then ends by itself, once a long answer is written out. */
+const [file, calls] = process.argv.slice(2) as [string, string]
+/** Thrown to end the call. */
 class Reply {
   readonly body: unknown
   readonly error: string | undefined
@@ -16,11 +19,25 @@ class Reply {
 const answer = (body: unknown): never => { throw new Reply(body) }
 const refuse = (status: number, message: string): never => { throw new Reply({ message, status: String(status) }, `gh: ${message} (HTTP ${status})\n`) }
 
-if (args[0] !== 'api' || args[1] !== '--method') { process.stderr.write(`unsupported command ${args.join(' ')}\n`); process.exit(1) }
-function carryOut(): never {
+/** What a repository has under these names, by one git: a name it does not have is `undefined`. */
+function look(remote: string, ...names: string[]): ({ sha: string; type: string; content: Buffer } | undefined)[] {
+  let out = execFileSync('git', ['--git-dir', remote, 'cat-file', '--batch'], { input: names.map(name => `${name}\n`).join(''), maxBuffer: 64 * 1024 * 1024 })
+  return names.map(() => {
+    const head = out.subarray(0, out.indexOf(10)).toString()
+    out = out.subarray(out.indexOf(10) + 1)
+    const [, sha, type, size] = /^([0-9a-f]{40}) (\w+) (\d+)$/.exec(head) ?? []
+    if (!sha) return undefined
+    const content = out.subarray(0, Number(size))
+    out = out.subarray(content.length + 1)
+    return { sha, type: type!, content }
+  })
+}
+
+function carryOut(state: any, args: string[], body: string | undefined): never {
+  if (args[0] !== 'api' || args[1] !== '--method') throw new Reply('', `unsupported command ${args.join(' ')}\n`)
   const method = args[2]!
   const address = new URL(args[3]!, 'https://api.github.test/')
-  const input = args.includes('--input') ? JSON.parse(readFileSync(0, 'utf8')) : undefined
+  const input = body === undefined ? undefined : JSON.parse(body)
   state.calls.push({ method, path: args[3], ...(input ? { input } : {}) })
   const [, owner, name, rest = ''] = /^\/repos\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(address.pathname) ?? []
   const repository = state.repositories[`${owner}/${name}`]
@@ -35,10 +52,9 @@ function carryOut(): never {
     if (push) git(remote, ['update-ref', `refs/heads/${push.branch}`, push.commit])
     if (fail) refuse(502, 'Bad Gateway')
   }
-  const resolve = (object: string): string | undefined => { try { return git(remote, ['rev-parse', '--verify', '--quiet', object]).trim() } catch { return undefined } }
-  const type = (object: string): string => { try { return git(remote, ['cat-file', '-t', object]).trim() } catch { return '' } }
   const pull = (pr: any) => ({ number: pr.number, state: pr.state, merged_at: pr.merged_at, html_url: `https://github.com/${owner}/${name}/pull/${pr.number}`, title: pr.title, body: pr.body, head: { ref: pr.head, sha: pr.state === 'open' ? tipOf(remote, pr.head) : pr.sha, repo: { full_name: pr.fork ?? `${owner}/${name}` } }, base: { ref: pr.base, repo: { full_name: `${owner}/${name}` } } })
-  const blob = (sha: string) => ({ sha, encoding: 'base64', content: execFileSync('git', ['--git-dir', remote, 'cat-file', 'blob', sha], { maxBuffer: 64 * 1024 * 1024 }).toString('base64').replace(/.{60}/g, '$&\n') })
+  const type = (object: string): string | undefined => look(remote, object)[0]?.type
+  const blob = ({ sha, content }: { sha: string; content: Buffer }) => ({ sha, encoding: 'base64', content: content.toString('base64').replace(/.{60}/g, '$&\n') })
 
   if (method === 'GET') {
     if (!rest) answer({ full_name: `${owner}/${name}`, ...repository.answer })
@@ -55,18 +71,24 @@ function carryOut(): never {
       answer(sha ? { ref: `refs/heads/${found[1]}`, object: { type: 'commit', sha } } : refuse(404, 'Not Found'))
     }
     found = /^git\/commits\/([0-9a-f]{40})$/.exec(rest)
-    if (found) answer(type(found[1]!) === 'commit' ? { sha: found[1], tree: { sha: resolve(`${found[1]}^{tree}`) } } : refuse(404, 'Not Found'))
+    if (found) {
+      const [commit, tree] = look(remote, found[1]!, `${found[1]}^{tree}`)
+      answer(commit?.type === 'commit' ? { sha: found[1], tree: { sha: tree!.sha } } : refuse(404, 'Not Found'))
+    }
     found = /^git\/blobs\/([0-9a-f]{40})$/.exec(rest)
-    if (found) answer(type(found[1]!) === 'blob' ? blob(found[1]!) : refuse(404, 'Not Found'))
+    if (found) {
+      const [one] = look(remote, found[1]!)
+      answer(one?.type === 'blob' ? blob(one) : refuse(404, 'Not Found'))
+    }
     found = /^contents\/(.+)$/.exec(rest)
     if (found) {
       const ref = address.searchParams.get('ref')!
-      if (type(ref) !== 'commit') refuse(404, `No commit found for the ref ${ref}`)
-      const sha = resolve(`${ref}:${found[1]}`)
-      if (!sha) refuse(404, 'Not Found')
-      if (type(sha!) === 'tree') answer([])
+      const [commit, one] = look(remote, ref, `${ref}:${found[1]}`)
+      if (commit?.type !== 'commit') refuse(404, `No commit found for the ref ${ref}`)
+      if (!one) return refuse(404, 'Not Found')
+      if (one.type === 'tree') answer([])
       // A file above 1 MB comes without its content.
-      answer({ type: 'file', path: found[1], ...(Number(git(remote, ['cat-file', '-s', sha!])) > 1024 * 1024 ? { sha, encoding: 'none', content: '' } : blob(sha!)) })
+      answer({ type: 'file', path: found[1], ...(one.content.length > 1024 * 1024 ? { sha: one.sha, encoding: 'none', content: '' } : blob(one)) })
     }
   }
   if (call === 'POST git/trees') {
@@ -102,14 +124,25 @@ function carryOut(): never {
   return refuse(404, `unsupported call ${method} ${args[3]}`)
 }
 
-try {
-  carryOut()
-} catch (reply) {
-  if (!(reply instanceof Reply)) throw reply
-  save()
-  process.stdout.write(JSON.stringify(reply.body))
-  if (reply.error) {
-    process.stderr.write(reply.error)
-    process.exitCode = 1
+/** One call: its arguments and its input are files, and so is the answer. The status, which comes last, ends the wait of `gh`. */
+function serveCall(call: string): void {
+  const state = JSON.parse(readFileSync(file, 'utf8'))
+  const input = join(call, 'input')
+  let reply: Reply
+  try {
+    carryOut(state, readFileSync(join(call, 'args'), 'utf8').split('\n').slice(0, -1), existsSync(input) ? readFileSync(input, 'utf8') : undefined)
+  } catch (thrown) {
+    reply = thrown instanceof Reply ? thrown : new Reply('', `${(thrown as Error).stack}\n`)
   }
+  writeFileSync(file, JSON.stringify(state))
+  writeFileSync(join(call, 'out'), JSON.stringify(reply.body))
+  writeFileSync(join(call, 'err'), reply.error ?? '')
+  // Opened for both, the pipe of a `gh` that was killed blocks nobody.
+  const status = openSync(join(call, 'status'), 'r+')
+  writeSync(status, reply.error === undefined ? '0\n' : '1\n')
+  closeSync(status)
 }
+
+// The test, or its death, ends this process.
+process.on('disconnect', () => process.exit())
+createInterface({ input: new Socket({ fd: openSync(calls, constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false }) }).on('line', serveCall)
