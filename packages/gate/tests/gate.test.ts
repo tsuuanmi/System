@@ -270,7 +270,7 @@ const FILES: Record<string, string[]> = {
     'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/website/src/transport.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
   [PERMISSIONS]: [
-    '.claude/settings.json', 'packages/api/src/socket.ts', 'packages/host/cordis.yml', 'packages/host/src/machines.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/host/src/todo-edit.ts',
+    '.claude/settings.json', 'install.sh', 'packages/api/src/socket.ts', 'packages/host/cordis.yml', 'packages/host/src/machines.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/host/src/todo-edit.ts',
     'packages/mcp/bin/http.ts', 'packages/mcp/bin/mcp.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
     'packages/runtime/bin/worker-machine.ts', ...['antigravity', 'claude-code', 'codex', 'index', 'remote'].map(name => `packages/runtime/src/${name}.ts`),
   ],
@@ -825,7 +825,7 @@ describe('the command', () => {
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*Attempt w-00000000000000ab\.review\.1/, new RegExp(`met: a review of this head was needed, whatever the size: ${what}`))
   })
 
-  test('a small change of permissions or of the code that runs the Check, read from git or named by a review, needs clean reviews of the head by two Accounts', { timeout: LIMIT }, async t => {
+  test('a small change of permissions or of the code that runs the Check needs clean reviews of the head by two Accounts, also when a review names `check`, and is `ask` when one names `permissions`', { timeout: LIMIT }, async t => {
     const record = 'docs/decisions/ADR-0009-development-phase.md'
     const here = await site(t, {
       base: { [record]: source(record) },
@@ -843,13 +843,14 @@ describe('the command', () => {
     await answers(here, 'not-yet', lacks('codex/1'))
     here.review({ worker: 'codex/2' })
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000004; 1 lines/, new RegExp(`met: two Accounts read this head, and the operator is told after the merge: the change touches ${what}$`))
+    here.works.delete('w-0000000000000004')
+    here.review({ worker: 'codex/2', text: line(0, 0, 'permissions') })
+    await answers(here, 'ask', /ask: the review Work w-0000000000000004 names .*: permissions$/)
 
-    for (const kind of ['permissions', 'check']) {
-      const named = await site(t, { reviews: [{ worker: 'codex/1', text: line(0, 0, kind) }] })
-      await answers(named, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: the review Work w-0000000000000001 names ${kind}$`))
-      named.review({ worker: 'codex/2' })
-      await answers(named, 'merge', /met: /, /met: /, /met: /, /met: read /, new RegExp(`met: two Accounts .*names ${kind}$`))
-    }
+    const named = await site(t, { reviews: [{ worker: 'codex/1', text: line(0, 0, 'check') }] })
+    await answers(named, 'not-yet', /missing: reviews of this head by two Accounts .* codex\/1: the review Work w-0000000000000001 names check$/)
+    named.review({ worker: 'codex/2' })
+    await answers(named, 'merge', ...four, /met: two Accounts .*names check$/)
   })
 
   const backup = 'packages/host/src/backup.ts'
@@ -971,21 +972,21 @@ describe('the command', () => {
   test('what a review of an earlier head names is asked, or needs two reviews of the head, whatever the size', { timeout: LIMIT }, async t => {
     for (const count of [100, 201]) {
       const here = await site(t, { change: { 'packages/api/src/a.ts': lines(count) }, reviews: [] })
-      const earlier = here.review({ worker: 'codex/3', text: line(0, 2, 'credentials, merge-rule, ci, dependency') })
+      const earlier = here.review({ worker: 'codex/3', text: line(0, 2, 'credentials, permissions, merge-rule, ci, dependency') })
       const head = here.commit([here.head], { 'more.md': 'more\n' })
       git(here.remote, ['update-ref', 'refs/heads/topic', head])
       here.github.pull.head.sha = head
       here.save()
       here.review({ worker: 'codex/1', head })
       here.review({ worker: 'codex/2', head })
-      await answers(here, 'ask', new RegExp(`ask: the review Work ${earlier} \\(an earlier head\\) names 2 test`), new RegExp(`ask: the review Work ${earlier} \\(an earlier head\\) names .*: credentials, merge-rule, ci, dependency$`))
+      await answers(here, 'ask', new RegExp(`ask: the review Work ${earlier} \\(an earlier head\\) names 2 test`), new RegExp(`ask: the review Work ${earlier} \\(an earlier head\\) names .*: credentials, permissions, merge-rule, ci, dependency$`))
 
       here.works.clear()
-      const twice = here.review({ worker: 'codex/3', text: line(0, 0, 'permissions, check') })
+      const twice = here.review({ worker: 'codex/3', text: line(0, 0, 'check') })
       here.review({ worker: 'codex/1', head })
-      await answers(here, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: the review Work ${twice} \\(an earlier head\\) names permissions, check$`))
+      await answers(here, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: the review Work ${twice} \\(an earlier head\\) names check$`))
       here.review({ worker: 'codex/2', head })
-      await answers(here, 'merge', ...four, new RegExp(`met: two Accounts .*: the review Work ${twice} \\(an earlier head\\) names permissions, check$`))
+      await answers(here, 'merge', ...four, new RegExp(`met: two Accounts .*: the review Work ${twice} \\(an earlier head\\) names check$`))
       // What one that still runs will name is not known yet.
       const running = here.review({ worker: 'codex/4', status: 'running' })
       await answers(here, 'not-yet', new RegExp(`missing: the review Work ${running} of an earlier head is still running$`))
@@ -1027,9 +1028,9 @@ describe('the command', () => {
     await answers(here, 'not-yet', new RegExp(`missing: the repair Work ${repair} succeeded and has still to push its commit$`))
   })
 
-  test('in a line written for a Workflow before version 6 `permissions` and `check` can mean the merge rule and CI, so they are `ask`', { timeout: LIMIT }, async t => {
-    const here = await site(t, { reviews: [{ version: 5, text: line(0, 0, 'permissions, check') }] })
-    await answers(here, 'ask', /ask: .*w-0000000000000001 names .*: permissions, check$/)
+  test('in a line written for a Workflow before version 6 `check` can mean CI, so it is `ask`', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [{ version: 5, text: line(0, 0, 'check') }] })
+    await answers(here, 'ask', /ask: .*w-0000000000000001 names .*: check$/)
   })
 
   test('a review that a development Work had by itself counts for the commit it read, whether or not the comment names it, and the Work is waited for while it goes on', { timeout: LIMIT }, async t => {
@@ -1219,9 +1220,9 @@ describe('the command', () => {
   })
 
   test('what a review names, one without the fixed line beside it, and a base that is not dev are `ask`', { timeout: LIMIT }, async t => {
-    const here = await site(t, { reviews: [{ text: line(0, 1, 'credentials, merge-rule, ci, dependency') }, { text: 'No important finding.\n' }] })
+    const here = await site(t, { reviews: [{ text: line(0, 1, 'credentials, permissions, merge-rule, ci, dependency') }, { text: 'No important finding.\n' }] })
     here.github.pull.base.ref = 'main'
     here.save()
-    await answers(here, 'ask', /ask: .*into main/, /ask: .*w-0000000000000001 names 1 test/, /ask: .*w-0000000000000001 names .*credentials, merge-rule, ci, dependency$/, /ask: .*w-0000000000000002 does not end with the fixed line/)
+    await answers(here, 'ask', /ask: .*into main/, /ask: .*w-0000000000000001 names 1 test/, /ask: .*w-0000000000000001 names .*credentials, permissions, merge-rule, ci, dependency$/, /ask: .*w-0000000000000002 does not end with the fixed line/)
   })
 })
