@@ -883,9 +883,11 @@ test('an Account is judged by the windows that had not reset when the page read 
     account('codex/1', 'over', { five_hour: win(100, hours), seven_day: win(week) }, { until }),
   ] } as any } }))
   // Also read before the reset, and drawn at 09:00, after it.
-  for (const at of [await over(AT, early, '2026-01-15T11:00:00.000Z', 50), await over('2026-01-15T07:00:00.000Z', early, early, 50)]) for (const html of [at(), at.press({ acc: 'codex/1' })]) {
-    assert.doesNotMatch(text(html), /reserve|ceiling|until|back/)
-    assert.match(text(html), /out of quota/i)
+  for (const [read, at] of [['read after its end', await over(AT, early, '2026-01-15T11:00:00.000Z', 50)], ['read before the reset', await over('2026-01-15T07:00:00.000Z', early, early, 50)]] as const) {
+    for (const [where, html] of [['Home', at()], ['the dialog', at.press({ acc: 'codex/1' })]] as const) {
+      assert.doesNotMatch(text(html), /reserve|ceiling|until|back/, `${read}, ${where}`)
+      assert.match(text(html), /out of quota/i, `${read}, ${where}`)
+    }
   }
   // Read after the reset: the week alone tells.
   assert.match(text((await over(AT, '2026-01-16T00:00:00.000Z', early, 92)).press({ acc: 'codex/1' })), /Kept in reserve until 00:00, 16 Jan/)
@@ -4087,6 +4089,8 @@ test('without an answer the page says of no press that it was not done, also whe
   const unknown = (why: string, then: string) => `It is not known whether this was done: ${why}. ${then}`
   const twice = 'Pressing again, with nothing changed, adds nothing twice.'
   const look = 'System is read again: look at it before you press again.'
+  /** All that the page says under its dialogs, the newest first: only presses whose dialog was gone. */
+  const told: string[] = []
   at('#research')
   for (const [lost, why] of [[none, 'the dashboard did not answer'], [async () => ({ status: 502, body: {} }), 'the dashboard answered 502'], [async () => ({ status: 200, body: null as never }), 'the dashboard answered 200']] as [Answer, string][]) {
     answer = lost
@@ -4101,15 +4105,18 @@ test('without an answer the page says of no press that it was not done, also whe
       at.press(press)
       await at.settle()
       assert.deepEqual([at.byId(where).textContent, at.dialog().open, at.viewed().slice(before)], [unknown(why, then), true, ['view.json?refresh']], name)
+      assert.deepEqual(at.line(), told, `${name}: told in the dialog alone`)
       // With the dialog closed before the answer it is said in the page.
       at.press(press)
       at.dialog().close()
       await at.settle()
-      assert.equal(at.line()[0], `${what} ${unknown(why, then)}`, name)
+      told.unshift(`${what} ${unknown(why, then)}`)
+      assert.deepEqual(at.line(), told, `${name}: its dialog was closed`)
     }
     at.press({ sback: 'i1' })
     await at.settle()
-    assert.equal(at.line()[0], `Take up again resting ${unknown(why, look)}`)
+    told.unshift(`Take up again resting ${unknown(why, look)}`)
+    assert.deepEqual(at.line(), told, `Take up again: ${why}`)
   }
 })
 
