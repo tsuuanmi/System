@@ -254,7 +254,7 @@ export function view(answers: Answers) {
       project, id, title, when, because, found, doneAt,
       // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
       byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
-      column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
+      column: when.startsWith('after-') && (state === 'waiting' || state === 'to do') ? 'later' as const : state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
       workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? []))],
       unsure: unsure || undefined,
       pulls: pullsIn(because, own, own && foreign),
