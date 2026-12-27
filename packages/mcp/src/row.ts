@@ -19,6 +19,8 @@ export interface Device {
   token: string
   /** The last day the entry holds, `YYYY-MM-DD` in the Host's time zone. */
   until: string
+  /** For `submit`, the most Works of the device that may be unfinished at once; the Host says what holds without it. */
+  works?: number
 }
 
 export interface Config {
@@ -27,7 +29,14 @@ export interface Config {
 }
 
 const HTTP = join(import.meta.dirname, '..', 'bin', 'http.ts')
-const KEYS = ['name', 'mode', 'token', 'until']
+const KEYS = ['name', 'mode', 'token', 'until', 'works']
+
+/** Today in the time zone of this process, the Host, or the server, to which the row gives the zone of the Host. */
+export function today(): string {
+  const now = new Date()
+  const two = (part: number) => String(part).padStart(2, '0')
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+}
 
 /** Whether `value` is a day of the calendar, written `YYYY-MM-DD`. */
 function isDay(value: unknown): value is string {
@@ -63,13 +72,14 @@ export function rowConfig(raw: unknown): Config | undefined {
 
 function deviceConfig(entry: unknown, refuse: (why: string) => Error): Device {
   if (!isSettings(entry)) throw refuse(' is a list of settings')
-  if (Object.keys(entry).some((key) => !KEYS.includes(key))) throw refuse(' has a setting that is not name, mode, token or until')
-  const { name, mode, token, until } = entry
+  if (Object.keys(entry).some((key) => !KEYS.includes(key))) throw refuse(' has a setting that is not name, mode, token, until or works')
+  const { name, mode, token, until, works } = entry
   if (!machineName.safeParse(name).success) throw refuse('.name is lower-case letters and digits with single hyphens between them, at most 40 characters')
   if (mode !== 'read-only' && mode !== 'submit') throw refuse('.mode is read-only or submit')
   if (typeof token !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(token)) throw refuse('.token is sha256: and 64 hex digits in lower case')
   if (!isDay(until)) throw refuse('.until is a day, as 2027-01-26')
-  return { name: name as string, mode, token, until }
+  if (works !== undefined && !(Number.isSafeInteger(works) && (works as number) >= 1)) throw refuse('.works is a whole number of at least 1')
+  return { name: name as string, mode, token, until, ...(works === undefined ? {} : { works: works as number }) }
 }
 
 /** The server of `config`, as `keepBeside` starts it. */

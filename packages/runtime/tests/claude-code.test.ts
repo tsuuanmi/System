@@ -1607,7 +1607,8 @@ test('what a git filter left in the background is ended before `run` or `settle`
   /** One turn, which ends as `outcome` says, or is cancelled. */
   const turn = (stuck: boolean, outcome: 'cancel' | Awaited<ReturnType<Parameters<typeof runAttempt>[0]['turn']>>, { timeoutMs, ...over }: { produces?: 'text'; timeoutMs?: number } = {}) => left(stuck, async (attempt) => {
     const controller = new AbortController()
-    return runAttempt({ root, request: await makeRequest(repo, { attempt, signal: controller.signal, ...over }), ...(timeoutMs === undefined ? {} : { timeoutMs }), turn: async ({ worktree, signal }) => {
+    // The filter first starts Node, which can take a loaded machine longer than the 3 seconds of a cancelled Attempt.
+    return runAttempt({ root, stoppedLimitMs: 120_000, request: await makeRequest(repo, { attempt, signal: controller.signal, ...over }), ...(timeoutMs === undefined ? {} : { timeoutMs }), turn: async ({ worktree, signal }) => {
       writeFileSync(join(worktree, 'half.txt'), 'an edit\n')
       if (timeoutMs !== undefined && !signal.aborted) await once(signal, 'abort')
       if (outcome !== 'cancel') return outcome

@@ -8,7 +8,7 @@ import { createServer as createHttpServer, type IncomingMessage, type Server, ty
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createMcpHandler, type McpHttpHandler } from '@modelcontextprotocol/server'
-import type { Device } from './row.ts'
+import { today, type Device } from './row.ts'
 import { createServer, type CallHost } from './index.ts'
 
 /**
@@ -22,13 +22,6 @@ export function deviceOf(devices: Device[], header: string | undefined, today: s
   let found: Device | undefined
   for (const device of devices) if (crypto.timingSafeEqual(given, Buffer.from(device.token.slice('sha256:'.length), 'hex'))) found = device
   return found && today <= found.until ? found : undefined
-}
-
-/** Today in the time zone of this process, which the row gives that of the Host. */
-function today(): string {
-  const now = new Date()
-  const two = (part: number) => String(part).padStart(2, '0')
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
 }
 
 /**
