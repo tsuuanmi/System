@@ -258,11 +258,16 @@ const FILES: Record<string, string[]> = {
   [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
   [CHECK]: ['packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/elsewhere.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/src/ssh.ts', 'packages/work/src/workflows.ts', 'packages/work/workflows/development.yml'],
   [LOGINS]: [
-    'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts',
+    'packages/host/src/backup.ts', 'packages/host/src/home.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
+    'packages/runtime/bin/worker-machine.ts', ...['antigravity', 'claude-code', 'codex', 'index', 'machine-protocol', 'remote'].map(name => `packages/runtime/src/${name}.ts`),
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
-    'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
+    'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/website/src/transport.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
-  [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts'],
+  [PERMISSIONS]: [
+    '.claude/settings.json', 'packages/api/src/socket.ts', 'packages/host/cordis.yml', 'packages/host/src/machines.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/host/src/todo-edit.ts',
+    'packages/mcp/bin/http.ts', 'packages/mcp/bin/mcp.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
+    'packages/runtime/bin/worker-machine.ts', ...['antigravity', 'claude-code', 'codex', 'index', 'remote'].map(name => `packages/runtime/src/${name}.ts`),
+  ],
   [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/merge/README.md', 'packages/merge/bin/merge.ts', 'packages/merge/package.json', 'packages/merge/src/index.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
   // Some are listed above too, or in part below, and lead to that as well.
@@ -282,9 +287,23 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/package.json', ['exports']],
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf', 'evidenceFor', 'readingTask', 'publishStep']],
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'movesOf', 'toPublish', 'nextMove']],
+  [LOGINS, 'packages/host/bin/host.ts', ['closedHome', 'home']],
+  [LOGINS, 'packages/mcp/package.json', ['exports']],
+  [LOGINS, 'packages/runtime/package.json', ['exports']],
+  [LOGINS, 'packages/website/package.json', ['exports']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
+  [PERMISSIONS, 'packages/api/package.json', ['exports']],
+  [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations', 'projectName', 'project', 'perform']],
+  [PERMISSIONS, 'packages/host/bin/host.ts', ['machines', 'served']],
+  [PERMISSIONS, 'packages/host/package.json', ['exports']],
+  [PERMISSIONS, 'packages/host/src/status.ts', ['line', 'askedOf', 'waiting']],
+  [PERMISSIONS, 'packages/host/src/todo.ts', ['readList']],
+  [PERMISSIONS, 'packages/mcp/package.json', ['exports']],
+  [PERMISSIONS, 'packages/mcp/src/index.ts', ['MODES', 'createServer']],
+  [PERMISSIONS, 'packages/runtime/package.json', ['exports']],
+  [PERMISSIONS, 'packages/work/src/report.ts', ['withoutEmails']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
@@ -362,6 +381,9 @@ describe('what the change itself asks', () => {
       ['packages/ui/src/server.ts', ['policyOf']],
       ['packages/ui/src/row.ts', ['makeNames']],
       ['packages/work/package.json', ['dependencies']],
+      ['packages/api/src/index.ts', ['errorLine']],
+      ['packages/host/bin/host.ts', ['stop']],
+      ['packages/mcp/src/index.ts', ['submitInstructions', 'answered']],
       ['packages/git/package.json', ['version']],
       ['packages/website/src/providers/gemini/protocol.ts', ['DEFAULT_BL', 'summarize']],
       ['packages/website/src/providers/kimi/protocol.ts', ['answerText']],
@@ -808,7 +830,7 @@ describe('the command', () => {
     }
   })
 
-  const settings = 'packages/host/src/settings.ts'
+  const backup = 'packages/host/src/backup.ts'
   const works = 'packages/work/src/index.ts'
   const four = [/met: /, /met: /, /met: /, /met: read /] as const
   /** The commit of an Attempt of the Work `id`, on `parent`, as the head of the pull request. */
@@ -827,8 +849,8 @@ describe('the command', () => {
 
   test('a change of a login, a listed file or part of any size, is `merge` with clean reviews of the head by two Accounts, and `ask` when one names credentials', { timeout: LIMIT }, async t => {
     const sites: [Setup, string, boolean][] = [
-      [{ base: { [settings]: 'old\n' }, change: { [settings]: 'new\n' } }, 'packages/host/src/settings\\.ts', false],
-      [{ base: { [settings]: 'old\n' }, change: { [settings]: lines(300) } }, 'packages/host/src/settings\\.ts', true],
+      [{ base: { [backup]: 'old\n' }, change: { [backup]: 'new\n' } }, 'packages/host/src/backup\\.ts', false],
+      [{ base: { [backup]: 'old\n' }, change: { [backup]: lines(300) } }, 'packages/host/src/backup\\.ts', true],
       [{ base: { [works]: source(works) }, change: { [works]: edited(source(works), 'recordOf') } }, 'packages/work/src/index\\.ts \\(recordOf\\)', false],
     ]
     for (const [setup, what, large] of sites) {
@@ -846,9 +868,9 @@ describe('the command', () => {
   })
 
   test('for a login no review counts of an earlier head, of an Account that wrote a part or of a Workflow before version 8', { timeout: LIMIT }, async t => {
-    const here = await site(t, { base: { [settings]: 'old\n' }, change: { [settings]: 'new\n' }, reviews: [{ worker: 'codex/2' }] })
+    const here = await site(t, { base: { [backup]: 'old\n' }, change: { [backup]: 'new\n' }, reviews: [{ worker: 'codex/2' }] })
     const id = `w-${'e'.repeat(16)}`
-    const head = repaired(here, id, { [settings]: 'newer\n' })
+    const head = repaired(here, id, { [backup]: 'newer\n' })
     development(here, id, 'codex/3')
     here.review({ worker: 'codex/1', head })
     await answers(here, 'not-yet', /missing: reviews of this head by two Accounts are needed, and there is codex\/1: /)
@@ -870,7 +892,7 @@ describe('the command', () => {
     await answers(here, 'merge', ...four, /met: two Accounts .*scripts\/analysis-check\.py$/)
 
     const two = { reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }] }
-    const mixed = await site(t, { change: { [script]: 'new\n', [settings]: 'new\n', 'packages/host/cordis.yml': 'new\n' }, ...two })
+    const mixed = await site(t, { change: { [script]: 'new\n', [backup]: 'new\n', 'packages/host/cordis.yml': 'new\n' }, ...two })
     await answers(mixed, 'merge', ...four, /met: two Accounts (?=.*a script )(?=.*logins or credentials: )(?=.*permissions: )/)
     const others = await site(t, { change: { 'scripts/docs.py': 'new\n', 'scripts/new.sh': 'new\n', [script]: 'new\n' }, ...two })
     await answers(others, 'ask', /ask: .*CI or what `pnpm check` runs: scripts\/docs\.py; scripts\/new\.sh$/)

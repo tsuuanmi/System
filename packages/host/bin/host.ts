@@ -21,7 +21,7 @@ import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
 import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
-import { acquireLock, LockHeld } from '../src/lock.ts'
+import { acquireLock, acquireToServe, LockHeld } from '../src/lock.ts'
 import { handlersFor } from '../src/machines.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
 import { limitWorks, prepareScratch, ScratchRefused, type Scratch } from '../src/scratch.ts'
@@ -141,6 +141,8 @@ try {
 }
 
 let scratch: Scratch | undefined
+/** What stops a Host. SIGHUP, of a terminal that is closed, only a scratch Host: it would leave its home. */
+const STOPS: NodeJS.Signals[] = trial ? ['SIGTERM', 'SIGINT', 'SIGHUP'] : ['SIGTERM', 'SIGINT']
 const interrupted = () => process.exit(1)
 if (trial) {
   try {
@@ -150,8 +152,7 @@ if (trial) {
   }
   // Whatever ends this process, a failed boot included, takes the scratch home with it.
   process.on('exit', scratch.remove)
-  process.on('SIGTERM', interrupted)
-  process.on('SIGINT', interrupted)
+  for (const signal of STOPS) process.on(signal, interrupted)
   process.env.SYSTEM_HOME = scratch.home
 }
 
@@ -165,10 +166,13 @@ process.env.DSH_HOME = home
 process.env.NARB_DISABLE_NATIVE_CACHE = '1'
 
 // One Host per home: a second boot would open the same store and take a running Attempt for a lost one.
-const lock = await acquireLock(home, 'Host').catch((error: unknown) => {
+const taken = command === 'check' ? acquireLock(home, 'Host check').then(() => acquireLock(home, 'Host')) : acquireToServe(home)
+const lock = await taken.catch((error: unknown) => {
   if (!(error instanceof LockHeld)) throw error
-  process.stderr.write(`host: ${error.message}; ask it with: system host.status\n`)
-  process.exit(3)
+  const checked = error.lock === 'Host check'
+  process.stderr.write(`host: ${error.message}; ${checked ? 'it holds the home until its boot has ended, so try again then' : 'ask it with: system host.status'}\n`)
+  // The unit does not start a Host again after 3. A check soon ends, and then a Host can serve.
+  process.exit(checked && command !== 'check' ? 1 : 3)
 })
 
 // The operator's own settings: a list of patches over the Profile, in DSH's patch format. Absent is fine; unreadable stops the boot.
@@ -220,9 +224,9 @@ async function stop(): Promise<void> {
   await lock.release()
   process.exit(0)
 }
-process.on('SIGTERM', () => void stop())
-process.on('SIGINT', () => void stop())
-process.off('SIGTERM', interrupted)
-process.off('SIGINT', interrupted)
+for (const signal of STOPS) {
+  process.on(signal, () => void stop())
+  process.off(signal, interrupted)
+}
 // Only now, with the handlers in place: a program that waits for this line may end the Host at once.
 process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository, attempts: scratch.attempts } : {}) })}\n`)

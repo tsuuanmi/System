@@ -101,6 +101,18 @@ async function askHost(home: string, timeoutMs: number): Promise<Status | undefi
   throw new UpdateFailed(`a Host of ${home} listens and does not answer (${SILENT_ASKS} asks in a row); nothing was changed. Run the update again once it answers or is stopped`)
 }
 
+/** What a Host that answered before says once it answers again: its service starts one that failed after a pause. One that stays away, as when a person stopped it, fails the update. */
+async function askReturning(home: string, wait: Sleep): Promise<Status> {
+  const seconds = VERIFY_LIMIT_MS / 1000
+  for (let waited = 0; waited < seconds; waited++) {
+    const status = await askHost(home, 3000)
+    if (status) return status
+    if (waited === 0) say(`the Host stopped answering; waiting at most ${seconds} s for it to answer again`)
+    await wait(1000)
+  }
+  throw new UpdateFailed(`the Host of ${home} answered before, and no Host has answered for ${seconds} s; nothing was changed. Start it and run the update again; if it is to stay stopped, run the update again as it is: with no Host listening it only switches`)
+}
+
 type Sleep = (ms: number) => Promise<unknown>
 const sleep: Sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const say = (text: string) => process.stderr.write(`host update: ${text}\n`)
@@ -459,7 +471,7 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
       if (!announced) say(`waiting for ${status.works.running} running Work(s) to finish before the Host restarts`)
       announced = true
       await wait(1000)
-      status = await askHost(home, 3000)
+      status = await askReturning(home, wait)
     }
     if (status && !(await runsHost(service, status))) {
       notUnit(status)

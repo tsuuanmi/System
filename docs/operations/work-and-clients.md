@@ -346,7 +346,7 @@ A citation check reports each quotation as one of these:
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
 | `not opened`: any reason but these and those of the next three rows, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
 | `not opened`: `words not in the text of the PDF` | The PDF was read, and its text lacks a passage: the PDF shows it otherwise, as in a table, or does not hold it. | Open the PDF and look for the words before you use the claim. |
-| `not opened`: `HTTP 202`, `no page text`, `needs JavaScript`, `redirected to the home page …`, `search limit`, and `page too complex` for a JSON page | The page was read, but that cannot prove the words absent. | Open the page and look for the words before you use the claim. |
+| `not opened`: `HTTP 202`, `no page text`, `needs JavaScript`, `leads on to another page`, `still loading`, `redirected to the home page …`, `search limit`, and `page too complex` for a JSON page | The page was read, but that cannot prove the words absent. | Open the page and look for the words before you use the claim. |
 | `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
@@ -563,6 +563,8 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
 2. If publishing failed, fix the reported cause and run
    `system work publish --work <id>` (MCP: `work_publish`). While a `development` Work still goes on, the Host
    tries again by itself, three times in all, and not again for a closed pull request, a moved branch, a login value or a change larger than it looks through; once the Work has ended, no timer retries it.
+   Until then the command starts no try and still exits 0: wait for the time that `waiting` names. After the end it
+   tries: a review that the Work had is posted, but a change gets no review by itself: [submit one](#ask-for-a-review).
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
    It retries the comment for a review, a repair or a research round too, and never publishes a
@@ -574,7 +576,8 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
 4. To fix what the Work did not repair by itself (a second review, CI, a Work that ended `failed` with findings open), submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request, once that Work has ended: while it runs, the repair is refused. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and gets its line in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. It
+   and gets its line in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. `work wait` does not cover that push: before you
+   submit a review of the new head, wait until `publication.attempts` there has an entry whose `outcome` is not `failed`; after a `failed` one, publish by hand (step 2). The repair
    [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, paused with its provider, gone from the settings, resting for longer than
@@ -585,7 +588,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request
-   ready and squash-merges it, or, when the gate answers `merge` for it, leaves that to the
+   ready and squash-merges it, or, when the gate answers `merge` for it ([how to ask it](../../packages/gate/README.md#run-it)), leaves that to the
    [merge program](../../packages/merge/README.md). A yes does not lift the hold of a noted correction;
    the merge rule says when that hold ends. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.
@@ -641,9 +644,11 @@ change, and the new head after a `repairs` Work, a human commit or a join with `
    `system work submit --workflow review --task review.yml`. Give no repository or
    ref. The Host refuses a Work that is unknown, has no recorded pull request or
    whose pull request is not open, and pins the head it reads.
+   The same Task on the same head returns the first review: give a second one a `--key` of its own.
 3. **Read it.** `system work show --work <id>` gives the pull request, the comment's
    URL, the Worker and model that wrote the review, and its `result`:
-   `system artifact read --artifact <result>` opens the whole text. The
+   `system artifact read --artifact <result>` opens the text, a long one in parts: while `more` is
+   true, read on with `--offset <next>`. The
    [comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) says whether the
    newest head is clean, has one line for each review and repair, and shows the important findings on that head,
    as far as 2,500 characters hold them. Its state is that of the head it names: a push by somebody else changes it only when the

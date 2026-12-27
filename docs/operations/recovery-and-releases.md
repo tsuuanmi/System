@@ -49,13 +49,16 @@ To restore one:
    workspaces at the paths the settings name. Stop it:
    `systemctl --user stop system-host`. Stop the backup timer too
    (`systemctl --user stop system-backup.timer`), so that the backups you choose
-   from are not pruned meanwhile.
+   from are not pruned meanwhile. For a restore into another home, stop the Host of the
+   old one too: [only one may serve the store](#move-the-host-to-another-machine).
 2. **Move aside and copy.** Never leave an old `state.sqlite-wal` or
    `state.sqlite-shm` beside a restored store. Run this whole block: it sets the
    old files aside in a directory of its own, named by the time, then copies one
    backup into the home. If making the directory or moving any file fails, it
    stops before copying. Put the backup's directory name for `<time>`, inside the
-   quotes: when no backup is there, nothing is moved. The backup stays whole:
+   quotes: when no backup is there, nothing is moved. The block looks in `<Host home>-backups/`
+   alone, so first copy a backup made elsewhere with `--to`, or one of another home, whole into
+   that directory (`mkdir -p -m 700` it, then `cp -a`). The backup stays whole:
 
    ```sh
    (
@@ -108,7 +111,8 @@ To restore one:
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
-   again. Then start the timer again. A Schedule whose `reason` there names a key already
+   again. `ready` does not show a missing login: `system worker list` says `signed-out` for its Account
+   only once the Host has asked it, as for a step. Then start the timer again. A Schedule whose `reason` there names a key already
    admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
    Any other Schedule counts on from the backup, so its next Firings get the Work IDs of those made after the backup. The
    [`reports` command](../../packages/reports/README.md#what-it-writes) and a [Round](work-and-clients.md#follow-research-on-a-round)
@@ -141,7 +145,10 @@ Schedules.
 4. **Let the Works end:** wait for `works.running` 0 there, which counts
    publication tries in flight. `system work list` is not enough.
 5. **Stop the old Host and its backup timer**
-   (`systemctl --user disable --now system-host system-backup.timer`), then take
+   (`systemctl --user disable --now system-host system-backup.timer`). On a Mac
+   stop the Host for good with `sudo launchctl bootout system/system-host`, then
+   `sudo rm /Library/LaunchDaemons/system-host.plist`: while that list is there, the
+   next start of the Mac [loads the job again](setup.md#the-host-on-macos). Then take
    the last backup with `system backup` and bring it to `~/.system-backups/` on
    the new machine.
 6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
@@ -170,7 +177,9 @@ Schedules.
 To give the move up, stop and disable the new Host and its timers. On the old
 one, replace `schedules: []` with the commented list as in step 10, run
 `systemctl --user enable --now` on `system-host`, `system-backup.timer` and each
-other timer you disabled, then check the status as there. Once the new Host
+other timer you disabled, then check the status as there. On a Mac
+[write the property list again](setup.md#write-the-property-list-again) in place of
+that command for `system-host`. Once the new Host
 has carried Works, the old store does not know them: going back would lose or
 repeat them.
 
@@ -184,7 +193,7 @@ As of 2026-12-23:
   their branch having been made after it: hence step 4.
 - **Not tried:** moving a store in real use between machines, and signing in again on
   the new machine.
-- **Not tried: moving to a Mac.** A Host on macOS is not supported yet;
+- **Not tried: moving to a Mac.** A Host on macOS is a trial, not supported;
   [what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Release or rollback
@@ -277,7 +286,7 @@ Steps, with `<...>` for what differs between machines:
 
    Such a rehearsal without the websites, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
-5. **Afterwards.** Stop the scratch Host with Ctrl-C, or SIGTERM to the `pid` it
+5. **Afterwards.** Stop the scratch Host with Ctrl-C, by closing its terminal, or with SIGTERM to the `pid` it
    printed: it removes its home, its repository and the directory of its Attempts.
    One it cannot remove it names on stderr. After a SIGKILL, delete the directory
    that holds the `home` it printed, `system-scratch-*`, and the one it printed as
