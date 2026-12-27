@@ -717,6 +717,10 @@ A Check that uses more than the system directories, its checkout and the toolcha
 | A tool on `PATH` that reads files beside its `bin`, `lib`, `lib64` and `libexec` | Those, as absolute paths: `~/.local/share/git-core`, `pkg` and `src` of a Go installation, `pyvenv.cfg` of a Python environment. Not the whole directory where the tool keeps a login file in it, as `~/.cargo/credentials.toml` |
 | A service with a Unix socket | The socket's own path, as the Check connects to it. Whoever reaches the container daemon's socket controls the machine: opening it ends the containment |
 
+**Files of Git LFS.** A Check finds such a file as its pointer, unless its command fetches the content, and the Host's push
+runs [no `pre-push` hook](../git/README.md#hooks-and-signing), by which Git LFS uploads, so new content does not reach the
+remote. Do not give a `development` Work a change of files with the filter `lfs`.
+
 This repository's Check, `corepack pnpm install --frozen-lockfile && node --run check`, passes with this config on a
 machine whose `git` is installed in `~/.local`:
 
