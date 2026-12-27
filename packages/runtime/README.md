@@ -1246,9 +1246,14 @@ What stays open:
 Seen with `agy 1.6.4` on Linux, 2026-12-27, in runs by hand with these settings: a command had no network, saw no file
 of `/home` and nothing of `/tmp`, could not write the checkout and could write `TMPDIR`. Started in the checkout, the CLI ran three hooks and an MCP server that the commit
 named; started in an empty directory beside it, none, also not when commands went into the checkout, and its reading tool
-and commands read the checkout and its history. The tests use a stand-in for the CLI. Not
-verified: an Attempt of this row with the real CLI, whether the operator's own settings of the CLI, such as an allow rule, count beside those of the run, whether a command can connect to a Unix socket, what `agy usage` prints for a window with nothing left, and whether the
-CLI reads a path with a character such as `*` or `)` in a rule as that path.
+and commands read the checkout and its history. The CLI matches the deny rules against the place a link in the checkout
+leads to: with links of the reviewed commit to a file and to a directory in the home, `AGENTS.md` among them, its reading
+tool was refused by the CLI's permission check, not by the model. An Attempt of this row reviewed a commit and left no
+directory behind. The tests use a stand-in for the CLI, so try these measurements again when its version changes. Not
+verified: a link that a command makes in `TMPDIR`, a subagent with the checkout as its workspace, whether the operator's
+own settings of the CLI, such as an allow rule, count beside those of the run, whether a command can connect to a Unix
+socket, what `agy usage` prints for a window with nothing left, and whether the CLI reads a path with a character such as
+`*` or `)` in a rule as that path.
 
 ## An Attempt on another machine
 
