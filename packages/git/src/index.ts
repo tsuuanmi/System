@@ -25,8 +25,8 @@ const EVENTS = [
 /** With these git flushes the objects and refs that it writes to the disk (README, "What is flushed to the disk"). */
 export const FLUSHED = { 'core.fsync': 'committed', 'core.fsyncMethod': 'batch' }
 const FLUSH = Object.entries(FLUSHED).flatMap(([name, value]) => ['-c', `${name}=${value}`])
-/** Never run repository hooks or sign. */
-const SAFE = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
+/** Never run repository hooks or sign, nor refuse a file because its line ends would not come back as they are (`core.safecrlf`). */
+const SAFE = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', 'core.safecrlf=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
 export const IDENTITY = {
   GIT_AUTHOR_NAME: 'System',

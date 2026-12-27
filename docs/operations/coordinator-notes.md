@@ -146,6 +146,7 @@ it only when a Coordinator [asks for a change](#change-the-list).
 | `doing` | Optional: work by hand that the Host cannot see, and since when. Remove it when that ends. |
 | `more` | Optional: `true` when a merge does not finish the item. |
 | `done` | Optional: the date, such as `2026-12-23`, only where nothing else closes the item. |
+| `found` | Optional: the day, such as `2026-12-23`, on which System found the fault in itself. The program that adds such an item writes it; leave it out of what a person asked for. [Home of the dashboard](../../packages/ui/README.md#home) tells of these items. An [older release](setup.md#what-closes-the-way-back) refuses a list that holds it. |
 | `note` | Optional: free text, which `status` does not show. |
 
 Any other field, a missing one or an `id` used twice makes the list `unknown` in
