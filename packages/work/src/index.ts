@@ -395,9 +395,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .sort((a, b) => Number(scheduled(a)) - Number(scheduled(b)) || (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
 
   /**
-   * The newest reading of each Worker, by its ref, with the time it was `taken`, and `at`, the time from which the age of
-   * what is known counts: of the reading, the last question or the last `quota` failure, whichever is latest. In memory: a
-   * restart asks every Worker afresh.
+   * The newest reading of each Worker, by its ref, and `taken`, the time it was taken, or that of the newest one when a
+   * failure dropped it and none is left. `at` is the time from which the age of what is known counts: of the reading, the
+   * last question or the last `quota` failure, whichever is latest. In memory: a restart asks every Worker afresh.
    */
   const known = new Map<string, { reading?: Quota; taken: number; at: number }>()
   /** What the quota probes said of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
@@ -669,8 +669,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (found.unavailable === undefined) return
       found = { unavailable: found.unavailable }
     }
-    // Nor does an older reading replace a newer one, unless it alone names the return of the `quota` failure it came with.
-    if (before !== undefined && taken < last!.taken && !(found.unavailable === 'quota' && returns(found.quota) && !returns(before))) found = { ...found, quota: undefined }
+    // Nor does an older reading replace a newer one, or one that a failure dropped, unless it alone names the return of the `quota` failure it came with.
+    if (last !== undefined && taken < last.taken && !(found.unavailable === 'quota' && returns(found.quota) && !returns(before))) found = { ...found, quota: undefined }
     // The reading of a login that was refused says nothing of the one that comes after it.
     let reading = found.quota ?? (found.unavailable === 'signed-out' ? undefined : before)
     if (ofAccount(found.unavailable)) {
@@ -690,7 +690,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const fresh = answered || found.unavailable === 'quota' ? at : found.quota !== undefined ? taken : -Infinity
     // An Attempt that brings neither a reading nor a failure of the login or the quota leaves what is known as it is.
     if (fresh === -Infinity && found.unavailable !== 'signed-out') return
-    known.set(ref, { ...(reading === undefined ? {} : { reading }), taken: reading === before && last !== undefined ? last.taken : taken, at: Math.max(last?.at ?? -Infinity, fresh) })
+    known.set(ref, { ...(reading === undefined ? {} : { reading }), taken: found.quota === undefined || (before !== undefined && reading === before) ? last?.taken ?? -Infinity : taken, at: Math.max(last?.at ?? -Infinity, fresh) })
   }
   /** End the rest of each signed-out Account that holds another login than the refused one, and each block likewise. A login that cannot be read is no other. */
   const endRenewed = async (): Promise<void> => {

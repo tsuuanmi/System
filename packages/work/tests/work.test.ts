@@ -2928,7 +2928,7 @@ test('a block of one Account pauses its provider, over time and a restart, until
 })
 
 test('the newest reading of an Account routes, whichever Attempt ends last, and its age counts from when it was taken, the last question or the last quota failure', { timeout: 300_000 }, async (t) => {
-  const { minutes, reading, add, step, together } = await accounts(t)
+  const { minutes, reading, add, step, marked, together } = await accounts(t)
 
   // Attempts that bring no reading leave what is known as old as it is: an Account that is never idle is asked again too.
   let asked = 0
@@ -2950,7 +2950,7 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
 
   // Of two readings the one taken last routes, whichever Attempt ends last; the history has both.
   const weekly = (percentUsed: number, resetsIn: number) => ({ observedAt: reading(0).observedAt, windows: { seven_day: reading(percentUsed, resetsIn).windows.five_hour } })
-  remove = add('newest/1', { concurrency: 2 })
+  remove = add('newest/1', { concurrency: 3 })
   end = await together('newest/1', 2)
   const lower = weekly(30, 100)
   minutes(1)
@@ -2984,6 +2984,16 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   assert.deepEqual(await end(0, { status: 'succeeded', quota: reading(95, 300) }), ['over', 300])
   assert.deepEqual(await end(1, { unavailable: 'quota', quota: sooner }), ['over', 300])
   minutes(300)
+  // A newer one that names none is set aside for the return that is known, and is not what the next is compared with.
+  end = await together('newest/1', 3)
+  const first = reading(100, 200)
+  minutes(1)
+  const second = reading(100, 300)
+  minutes(1)
+  assert.deepEqual(await end(0, { unavailable: 'quota', quota: first }), ['over', 198])
+  assert.deepEqual(await end(1, { unavailable: 'quota', quota: reading(5) }), ['over', 198])
+  assert.deepEqual(await end(2, { unavailable: 'quota', quota: second }), ['over', 299])
+  minutes(299)
   // Nor does a reading taken after that date and before the failure end the return the service named.
   end = await together('newest/1', 2)
   const dated = reading(100, 200)
@@ -2994,6 +3004,26 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   assert.deepEqual(await end(1, { status: 'succeeded', quota: between }), ['over', 198])
   remove()
 
+  // A reading that a failure dropped still tells which ones are older: none of them becomes the known one, and a newer one does.
+  for (const [unavailable, failed] of [['quota', 'over'], ['signed-out', 'signed-out']] as const) {
+    remove = add('dropped/1', { concurrency: 4 })
+    end = await together('dropped/1', 4)
+    const older = reading(10, 300)
+    minutes(1)
+    // Full without a return: a quota failure drops it as it comes, a refused login what was known.
+    const dropped = reading(100)
+    minutes(1)
+    const newer = reading(20, 300)
+    minutes(1)
+    if (unavailable === 'signed-out') await end(0, { status: 'succeeded', quota: dropped })
+    assert.deepEqual(await end(1, { unavailable, ...(unavailable === 'quota' ? { quota: dropped } : {}) }), [failed, 10])
+    await end(2, { status: 'succeeded', quota: older })
+    minutes(10)
+    assert.deepEqual(marked('dropped/1'), ['blind'], `older than the one dropped: ${unavailable}`)
+    assert.deepEqual(await end(3, { status: 'succeeded', quota: newer }), ['headroom'], `newer than the one dropped: ${unavailable}`)
+    if (unavailable === 'quota') await end(0, { status: 'succeeded' })
+    remove()
+  }
   // An answer counts from when it was given, whatever time it names, so the next question is ten minutes later.
   const timed = (observedAt: string) => ({ quota: { ...reading(20, 300), observedAt } })
   const hours = (count: number) => new Date(Date.now() + count * 60 * 60_000).toISOString()
@@ -3040,6 +3070,12 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   answer = {}
   await step('silent/1')
   assert.deepEqual(await end(0, { status: 'succeeded', quota: since }), ['over', 291])
+  remove()
+  // Nor is it a reading itself: where none is known, one taken before the question is.
+  const unasked = reading(90, 300)
+  minutes(1)
+  remove = add('unread/1', { quota: async () => ({}) })
+  assert.deepEqual(await (await together('unread/1', 1))(0, { status: 'succeeded', quota: unasked }), ['over', 299])
   remove()
   // A quota failure counts from when it was seen, also with an old reading: the next question is thirty minutes after it.
   asked = 0

@@ -69,6 +69,8 @@ export type Week = NonNullable<Result<'work.report'>['weeks']>[number]
 
 /** The reset time a provider announces moves by seconds between readings: two this near name one week. */
 const SAME_WEEK_MS = 3600_000
+/** The most an announced reset is taken to have moved when a reading is dated once its week could have begun. */
+const MOVED_MS = 60_000
 /** A last reading older than this at the reset does not tell what was used by then. */
 const TELLING_MS = 6 * 3600_000
 /** The length of the window `seven_day`. */
@@ -92,16 +94,18 @@ interface Announced { resetsAt: string; percentUsed: number; observedAt: string 
 /**
  * When a reading was taken, as far as it can be told. A provider that gives no time dates it at the latest at the time it
  * was taken, which can be hours early. A reading dated before the week it names could begin was taken once that week ran,
- * and before its Attempt or question ended.
+ * and before its Attempt or question ended. One dated in the first minute of that week counts from its date, but can be
+ * of as late as `latest`: the announced reset moves by seconds, so the week may not have run yet at that date.
  */
-function takenAt({ observedAt, attempt }: Reading, reset: number, endOf: WeeksInput['endOf']): number {
+function takenAt({ observedAt, attempt }: Reading, reset: number, endOf: WeeksInput['endOf']): { taken: number; latest: number } {
   const dated = Date.parse(observedAt)
   const begins = reset - WEEK_MS
-  if (dated >= begins) return dated
   const end = attempt === undefined ? dated + ASKING_MS : Date.parse(endOf(attempt) ?? '')
-  // The announced reset moves, so the week surely runs only this long after its beginning.
-  const running = begins + SAME_WEEK_MS
-  return Number.isNaN(end) ? running : Math.max(dated, Math.min(running, end))
+  // The announced reset moves, so the week surely runs only this long after its beginning. Much less is allowed for a date
+  // that already fits the week: a reset that came early by more than that is still an early one.
+  const running = begins + (dated < begins ? SAME_WEEK_MS : MOVED_MS)
+  const latest = Math.max(dated, Number.isNaN(end) ? running : Math.min(running, end))
+  return { taken: dated >= begins ? dated : latest, latest }
 }
 
 /** The weeks of one Account in the order they ran, from its readings: a week still running has no `ended`. */
@@ -112,22 +116,28 @@ function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: An
     const reset = Date.parse(window?.resetsAt ?? '')
     // A reading that still names a reset already passed is of a service that lags behind: it says nothing of that week's end.
     if (!window?.resetsAt || !(Date.parse(observedAt) < reset)) return []
-    return [{ last: { resetsAt: window.resetsAt, percentUsed: window.percentUsed, observedAt }, reset, taken: takenAt(reading, reset, endOf) }]
+    return [{ last: { resetsAt: window.resetsAt, percentUsed: window.percentUsed, observedAt }, reset, ...takenAt(reading, reset, endOf) }]
   })
+  const named: number[] = []
   // Readings can count from the same time: the week that ends first ran first, and the date decides the rest.
-  for (const { last, reset, taken } of announced.sort((a, b) => a.taken - b.taken || a.reset - b.reset || Date.parse(a.last.observedAt) - Date.parse(b.last.observedAt))) {
+  for (const { last, reset, taken, latest } of announced.sort((a, b) => a.latest - b.latest || a.reset - b.reset || Date.parse(a.last.observedAt) - Date.parse(b.last.observedAt))) {
     const week = weeks.at(-1)
     if (week && Math.abs(reset - Date.parse(week.last.resetsAt)) <= SAME_WEEK_MS) {
       // The use of a week only grows, so of two readings that count from the same time the more used is the later.
       if (taken > week.taken || last.percentUsed >= week.last.percentUsed) Object.assign(week, { last, taken })
+      named.push(reset)
       continue
     }
+    const ahead = week !== undefined && latest < Date.parse(week.last.resetsAt)
+    // While the present week runs, a reset that it has replaced is of a service that lags behind, as one already passed is.
+    if (ahead && named.some((one) => Math.abs(reset - one) <= SAME_WEEK_MS)) continue
+    named.push(reset)
     // Nothing used and a later reset before the old one passed: a week that starts at its first use has not started.
-    if (week && week.last.percentUsed === 0 && reset > Date.parse(week.last.resetsAt) && taken < Date.parse(week.last.resetsAt)) {
+    if (ahead && week.last.percentUsed === 0 && reset > Date.parse(week.last.resetsAt)) {
       Object.assign(week, { last, taken })
       continue
     }
-    if (week && taken < Date.parse(week.last.resetsAt)) week.early = new Date(taken).toISOString()
+    if (ahead) week.early = new Date(taken).toISOString()
     weeks.push({ last, taken })
   }
   return weeks
