@@ -655,7 +655,9 @@ async function bootsWithoutServing(home: string): Promise<void> {
 }
 
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed; a stop answers a waiting caller and cuts a Check, which runs again at the next start that serves, while a boot that does not serve leaves its record as it is; a stop that cannot finish ends at its limit', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  // Two Accounts and two Slots, so that one Work's Worker runs while another Work waits for git.
+  const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 2)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: stand-in\n  TOKEN_2: another\n', { mode: 0o600 })
   // A signal sent in the very write of the line that says it listens stops it in order too.
   for (const signal of ['SIGTERM', 'SIGINT']) {
     const atOnce = `data:text/javascript,const write = process.stdout.write.bind(process.stdout); process.stdout.write = (chunk, ...rest) => { const done = write(chunk, ...rest); if (String(chunk).startsWith('{"listening"')) process.kill(process.pid, '${signal}'); return done }`
@@ -674,14 +676,15 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
 
   const [hold, began] = [join(dir, 'hold'), join(dir, 'began')]
   checkWith(home, `if [ -e '${hold}' ]; then : > '${began}'; while [ -e '${hold}' ]; do sleep 0.1; done; fi; node --test`)
-  // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
+  // Once a Worker runs, this `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
   const pid = join(dir, 'pid')
   const asked = join(dir, 'asked')
+  const [atWork, release] = [join(dir, 'at-work'), join(dir, 'release')]
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   mkdirSync(join(home, 'bin'))
   writeFileSync(join(home, 'bin', 'git'), `#!/bin/sh
 case "$*" in
-  *' refs/heads/system/'*) if [ ! -e '${pid}' ]; then echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${dir}' ]; do sleep 0.05; done; fi;;
+  *' refs/heads/system/'*) if [ -e '${atWork}' ] && [ ! -e '${pid}' ]; then echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${dir}' ]; do sleep 0.05; done; fi;;
   *' --show-toplevel') if [ -e '${pid}' ] && [ ! -e '${asked}' ]; then : > '${asked}'; while kill -0 "$(cat '${pid}')" 2>/dev/null; do sleep 0.05; done; sleep 1; fi;;
 esac
 exec '${realGit}' "$@"
@@ -692,18 +695,26 @@ exec '${realGit}' "$@"
     assert.equal(second.status, 3, `host ${command}: ${second.stderr}`)
     assert.match(second.stderr, /a Host is already running on /, 'the second start says why')
   }
+  const { work: ended } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum at length.', { ...adds, out: atWork, until: release }) })
+  await appears(atWork)
   const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
   await appears(pid)
   // The Host answers this call before it stops its Works, long after the git child of the lane is gone.
   const answered = call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum again.', adds) })
   await appears(asked)
+  const worker = matching(`${ended}.implement.1`)
+  assert.notDeepEqual(worker, [], 'the Worker runs')
   first.kill('SIGTERM')
+  for (const one of worker) try { process.kill(Number(one), 'SIGTERM') } catch { /* It ended with another. */ }
+  // The Host still waits for git, so it sees this end before it stops its Works.
+  await until(() => matching(`${ended}.implement.1`).length === 0, 'the Worker has ended')
   process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
   const { work: late } = await answered
   assert.equal(await exited(first), 0, 'a stop while a Work waits for git is in order')
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
+  writeFileSync(release, '')
   const next = await serve(t, home)
-  for (const id of [work, late]) {
+  for (const id of [ended, work, late]) {
     const view = await finished(home, id)
     assert.equal(view.status, 'succeeded', view.reason)
   }
