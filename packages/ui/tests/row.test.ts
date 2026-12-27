@@ -569,7 +569,7 @@ test('a row with approve and serve runs a page that answers only under the path 
   const { pressed } = command.asked()[1] as { pressed?: string }
   assert.ok(pressed)
   assert.deepEqual(command.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD, answer: 'merge', reasons: [], pressed }])
-  for (const env of command.envs()) assert.deepEqual(env, { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home })
+  for (const env of command.envs()) assert.deepEqual(env, { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home }, 'what approve.ts is given')
   assert.ok(!said().includes(secret), 'the log does not tell the path')
 })
 
@@ -746,6 +746,8 @@ test('the page is given the time zone of the Host, with schedules its PATH too a
   for (const [n, [config, keys]] of ([
     [{ serve: serve('stay'), schedules: true }, ['PATH', 'TZ']],
     [{ serve: serve('stay'), changelog: 'example/shop' }, ['HOME', 'PATH', 'TZ']],
+    // The address alone gives the page no more than one without it has.
+    [{ serve: serve('stay') }, ['TZ']],
     [{}, ['TZ']],
   ] as const).entries()) {
     mount({ port: await freePort(), allow: LOGIN, ...config })
@@ -758,9 +760,9 @@ test('the page is given the time zone of the Host, with schedules its PATH too a
     at.push('serve' in config ? await target(n) : `http://127.0.0.1:${port}`)
   }
 
-  const bare = await approver(at[2]!)
-  assert.equal(bare.approve, undefined)
-  assert.equal((await bare.press({ do: 'read', number: 41 })).status, 405)
+  const bare = await approver(at.at(-1)!)
+  assert.equal(bare.approve, undefined, 'no button')
+  assert.equal((await bare.press({ do: 'read', number: 41 })).status, 405, 'no press')
 
   // Elsewhere the system adds a variable of its own to each process.
   if (process.platform !== 'linux') return

@@ -135,12 +135,12 @@ test('a change is refused before a write where at is not valid or never elapses,
   }
   assert.ok(!asked.includes('--help'), 'an option is not given to the calendar')
   for (const [name, reports, why] of [['often', 0, /from 1 to 100/], ['often', 101, /from 1 to 100/], ['often', 2.5, /whole number/], ['often', '3', /whole number/], ['braces', 3, /only a research/]] as const) await assert.rejects(schedules.change(name, 'daily', reports), why, `${reports} reports of ${name}`)
-  await assert.rejects(schedules.change('none', 'daily'), /no Schedule of this name/)
+  await assert.rejects(schedules.change('none', 'daily'), /no Schedule of this name/, 'a change of none')
   for (const was of [{ at: '*:0/30', reports: 4 }, { at: '*:0/15' }]) await assert.rejects(schedules.change('often', 'hourly', 4, was), /changed in the settings since the page read what this dialog shows/, JSON.stringify(was))
-  assert.equal(text(), SETTINGS)
+  assert.equal(text(), SETTINGS, 'a refused change writes nothing')
   await schedules.change('often', 'hourly', 4, { at: '*:0/15', reports: 4 })
   await schedules.change('braces', 'hourly', undefined, { at: 'daily' })
-  assert.equal(text().match(/"hourly"/g)?.length, 2)
+  assert.equal(text().match(/"hourly"/g)?.length, 2, 'an entry that is as the dialog showed it is changed')
 })
 
 test('pausing or deleting an entry and putting it back gives the file it was, byte by byte', (t) => {
@@ -175,7 +175,7 @@ test('entries are put back into a list that was emptied or changed meanwhile, wi
   const emptied = site(t)
   for (const name of ['braces', 'daily-look', 'often']) emptied.schedules.setAside(name, 'deleted')
   assert.match(emptied.text(), /\n    schedules: \[\]\n- id: ui/, 'the last entry leaves an empty list')
-  assert.deepEqual(names(emptied.schedules), [[], ['braces deleted', 'daily-look deleted', 'often deleted']])
+  assert.deepEqual(names(emptied.schedules), [[], ['braces deleted', 'daily-look deleted', 'often deleted']], 'all entries are kept aside')
   for (const name of ['often', 'daily-look', 'braces']) emptied.schedules.restore(idOf(emptied.schedules, name))
   assert.equal(emptied.text(), SETTINGS, 'in any order')
 
@@ -190,10 +190,10 @@ test('entries are put back into a list that was emptied or changed meanwhile, wi
   own.schedules.setAside('a', 'paused')
   writeFileSync(own.file, own.text().replace('[]', '[]   # mine'))
   own.hooks.step = (name) => { if (name === 'aside') throw new Error('stopped') }
-  assert.throws(() => own.schedules.restore(idOf(own.schedules, 'a')))
+  assert.throws(() => own.schedules.restore(idOf(own.schedules, 'a')), /could not be written/, 'the stop is told')
   assert.match(own.text(), /\n {6}# mine\n {6}- name: a\n/, 'the comment of the empty list stays')
   // Stopped before the copy was dropped, and the comment now stands on the entry: it is still the same entry.
-  assert.deepEqual(names(own.schedules), [['a'], []])
+  assert.deepEqual(names(own.schedules), [['a'], []], 'the entry is not shown twice')
 
   // Nothing is written where a comment stands inside the brackets, or the name has an entry again.
   const inside = site(t, LIST + ENTRY('a'))
@@ -299,13 +299,13 @@ test('a file that could not be read again is not written, and one that is a link
   symlinkSync(join(home, 'gone', 'x'), aside)
   assert.throws(() => schedules.setAside('often', 'paused'), /link to nothing/, 'a file aside that is a link to nothing')
   assert.equal(lstatSync(aside).isSymbolicLink(), true, 'the link is not replaced')
-  assert.equal(text(), SETTINGS)
+  assert.equal(text(), SETTINGS, 'beside a link to nothing the settings stay')
   rmSync(aside)
 
   const one = { id: 'i', name: 'big', as: 'deleted', since: '2026-01-15T08:00:00.000Z', after: null, lead: '', trail: '', above: '', below: '', indent: 0, block: `- { name: big, at: ${'x'.repeat(1024 * 1024 - 300)} }\n` }
   writeFileSync(aside, JSON.stringify({ aside: [one] }))
   assert.throws(() => schedules.setAside('often', 'deleted'), /would be over 1 MiB/, 'a file aside that would be too large')
-  assert.equal(text(), SETTINGS)
+  assert.equal(text(), SETTINGS, 'beside a file aside that would be too large the settings stay')
   assert.equal(schedules.view().failed, undefined, 'what is there can still be read')
   rmSync(aside)
 
@@ -313,9 +313,9 @@ test('a file that could not be read again is not written, and one that is a link
   const without = text()
   writeFileSync(aside, '{"aside":[{"id":1}]}')
   assert.match(schedules.view().failed!, /not as the dashboard wrote it/, 'a file aside of somebody else')
-  assert.equal(text(), without)
+  assert.equal(text(), without, 'reading writes nothing')
   writeFileSync(aside, ' '.repeat(1024 * 1024 + 1))
-  assert.match(schedules.view().failed!, /over 1 MiB/)
+  assert.match(schedules.view().failed!, /over 1 MiB/, 'a file aside that is too large')
 
   writeFileSync(file, Buffer.concat([Buffer.from(without), Buffer.from([0x23, 0xff, 0x0a])]))
   assert.throws(() => schedules.setAside('braces', 'paused'), /not UTF-8/, 'settings that are no UTF-8')

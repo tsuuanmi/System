@@ -162,7 +162,7 @@ test('a brief or a new Schedule that the Host would refuse writes nothing and na
   // What a Schedule of this name left, when its entry was taken out of the settings by hand.
   mkdirSync(join(usual.home, 'schedules'))
   writeFileSync(join(usual.home, 'schedules', 'gone.json'), '{}')
-  assert.equal((await usual.press({ do: 'pause', name: 'sorting' })).status, 200)
+  assert.equal((await usual.press({ do: 'pause', name: 'sorting' })).status, 200, 'a Schedule is paused')
   await refuses(usual, [
     [chosen({ title: ' ' }), /title: empty/],
     [chosen({ title: 'two\nlines' }), /title: not one line/],
@@ -189,7 +189,7 @@ test('a brief or a new Schedule that the Host would refuse writes nothing and na
     [fresh({ goal: '' }), /goal: empty/],
   ])
   // A name without such a file is free, beside the others.
-  assert.equal((await usual.press(fresh())).status, 200)
+  assert.equal((await usual.press(fresh())).status, 200, 'a free name')
 
   // The page offers the Projects that the settings name a workspace for: here two, then one, then none, without a list or a row.
   for (const [settings, workspaces, cases] of [
@@ -316,7 +316,7 @@ test('a directory of another Schedule that the page may not open holds up no pre
       chmodSync(join(dir(), '..'), 0o700)
     }
   }
-  assert.deepEqual(tree(home), before)
+  assert.deepEqual(tree(home), before, 'a press that was refused so writes nothing')
 })
 
 test('where the files are numbered the new one gets the number after the highest, also past the width, and the number of a title is none', linux, async (t) => {
@@ -344,7 +344,7 @@ test('the answer counts the Questions that stand before the new one in the turn,
   assert.equal((await press(chosen({ title: 'n two' }))).body.before, 1, 'after the one asked last: m-one')
   // m-one, n-two and z stand after the last; a, the first of the next round, stands before it.
   put('a.yml')
-  assert.equal((await press(chosen({ title: 'c three' }))).body.before, 5)
+  assert.equal((await press(chosen({ title: 'c three' }))).body.before, 5, 'round from the first again')
   // The Host also asks a file the page does not read: one over 1 MiB, and a link out of the Schedules. No other entry.
   put('e-big.yml', `title: big\ngoal: ${'x'.repeat(1024 * 1024)}\n`)
   writeFileSync(join(home, 'out.yml'), 'title: out\n')
@@ -362,9 +362,9 @@ test('a new Schedule is written after its Question, at the end of the list, with
   const { dir, files, press, settingsText, hooks } = await site(t)
   let atSettings: string[] | undefined
   hooks.step = (name) => { if (name === 'settings') { atSettings = files('retries'); throw new Error('stopped') } }
-  assert.equal((await press(fresh())).status, 422)
-  assert.deepEqual(atSettings, ['which-retry-method-suits-us.yml'])
-  assert.equal(settingsText(), SETTINGS)
+  assert.equal((await press(fresh())).status, 422, 'stopped before the settings')
+  assert.deepEqual(atSettings, ['which-retry-method-suits-us.yml'], 'the Question is there before the Schedule')
+  assert.equal(settingsText(), SETTINGS, 'a stopped press leaves the settings')
   hooks.step = undefined
   const answer = await press(fresh())
   assert.deepEqual(answer.body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 0 })
@@ -617,7 +617,7 @@ test('a name from the page or the settings reaches no file outside the schedules
     assert.match((await list(name)).failed, /no Schedule of this name/)
     assert.equal((await press({ do: 'rest', name, file: 'a.yml' })).status, 422, name)
   }
-  assert.deepEqual(tree(home), before)
+  assert.deepEqual(tree(home), before, 'no name moved a file')
 
   // Each directory on the way, in turn, a link to one elsewhere.
   const elsewhere = mkdtempSync(join(tmpdir(), 'system-ui-q-out-'))
@@ -631,14 +631,14 @@ test('a name from the page or the settings reaches no file outside the schedules
     const got = await list('weekly')
     assert.match(got.failed ?? '', /is a link/, part.join('/'))
     for (const body of [{ do: 'rest', name: 'weekly', file: 'a.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }, chosen()]) assert.match((await press(body)).body.refused ?? '', /is a link/, `${part.join('/')} ${body.do}`)
-    assert.deepEqual(tree(kept), held)
+    assert.deepEqual(tree(kept), held, part.join('/'))
     rmSync(path)
     renameSync(kept, path)
   }
   // A link that stays below the schedules of the Project is followed.
   renameSync(dir(), dir('shared'))
   symlinkSync('shared', dir())
-  assert.equal((await list('weekly')).questions.length, 2)
+  assert.equal((await list('weekly')).questions.length, 2, 'a link within the schedules')
 
   // A name or a Project of the settings that would lead out.
   for (const [from, to] of [['name: weekly', 'name: "../../../out"'], ['name: weekly\n        project: shop', 'name: weekly\n        project: ".."']] as const) {
@@ -676,7 +676,7 @@ test('the server takes a Question, a rest and a wake only with the setting, the 
 
 test('a long brief is taken whole, without its carriage returns, and one over the limit of a request is not', linux, async (t) => {
   const { dir, files, press } = await site(t)
-  assert.equal((await press(chosen({ goal: 'one\r\ntwo\rthree'.padEnd(20_000, 'x'), context: 'é'.repeat(20_000) }))).status, 200)
+  assert.equal((await press(chosen({ goal: 'one\r\ntwo\rthree'.padEnd(20_000, 'x'), context: 'é'.repeat(20_000) }))).status, 200, 'a long brief')
   const { goal, context } = parse(readFileSync(join(dir(), files()[0]!), 'utf8'))
   assert.deepEqual([goal, context], ['one\ntwo\nthree'.padEnd(19_999, 'x'), 'é'.repeat(20_000)])
   assert.equal((await press(chosen({ goal: 'x'.repeat(600_000) }))).status, 400, 'over the limit')
