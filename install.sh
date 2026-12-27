@@ -323,7 +323,7 @@ Do not run these if the Host was moved to another machine: two Hosts would then 
 # and directory, and long after this run looked for another Host: they replace no list that is there by then.
 # The account of the Host can change the list in its home at any time, so what is shown, checked and loaded is a copy
 # that only root can write. It gets to its place after the y: launchd loads what is there at the next start of the Mac.
-# launchd runs a list without a UserName as root, and only a string is a name. For a name that is no account id prints nothing, and the 0 refuses it.
+# launchd runs a list without a UserName as root, and only a string is a name. id takes a name or a number; for one of no account it prints nothing, and the 0 refuses it.
 # ROOT_LINE is all of them for a person to paste: a shell runs the second of two lines also when the first refused.
 root_commands() {
   local command free="if [ -e $DAEMON ]; then echo '$DAEMON is there already: it was not replaced' >&2; false; else"

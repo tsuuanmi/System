@@ -257,8 +257,15 @@ zsh and in bash 3.2 of macOS 27.0.1.
 With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
 at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.
 
-In these runs the commands for root loaded a list without the copy in `/var/root`, the look and the question that
-[they have](setup.md#what-to-look-for-in-a-property-list): those are not tried on macOS in any of the three places.
+Those runs were of commands for root without the copy in `/var/root`, the look and the question that
+[they have](setup.md#what-to-look-for-in-a-property-list). With them, on 2026-12-27 on GitHub's macOS 15.8.3 and 26.7.3 with
+the real launchd, zsh and `sudo`: the printed line of `install.sh`, run from `/` with another `HOME`, placed and loaded nothing
+after an `n` and without an answer; a list without a `UserName` and one with root were refused; and a list changed in the Host
+home during the look was loaded as it had been shown, with no copy of it left in `/var/root`. At the terminal, a `y` to both
+questions ended with a serving Host. In the second blocks of [write the list again](setup.md#write-the-property-list-again) and
+of the [daily backup](setup.md#on-macos), a list cut short and an `n` stopped or placed nothing, and a `y` loaded. On macOS
+27.0.1 `plutil -extract UserName raw -expect string` refused a missing name and an integer. A `UserName` that is the number of
+an account, written as a string, passes the check, since `id` takes a number; launchd did not run such a job on 15.8.3 or 26.7.3.
 
 Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, an
 x86_64 Mac, a time of the backup that the Mac slept through, and a `--to` on another disk.

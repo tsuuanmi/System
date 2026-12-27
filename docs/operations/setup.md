@@ -1098,7 +1098,7 @@ There launchd keeps it, by the job `system-host`, which
 [`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
 Host home and asks to run the `sudo` commands that load it. They copy it to `/var/root`, where only root can change it,
 show that copy and, after a `y`, move it to `/Library/LaunchDaemons`, unless a list is there by then, and load it. They
-refuse a list whose `UserName` is missing, is root or names no account, since launchd would run it as root or not at all. Without a terminal, after any answer but `y`, or when `sudo`
+refuse a list whose `UserName` is missing, is root or is neither name nor number of an account, since launchd would run it as root or not at all. Without a terminal, after any answer but `y`, or when `sudo`
 fails, as for an account that may not use it, the script stops and names them in one line, which loads nothing
 when a list was there; when only the load failed, it names the load alone. An
 administrator then runs them from any account and directory and [judges what they show](#what-to-look-for-in-a-property-list). Run `install.sh` again afterwards: it waits
@@ -1121,7 +1121,8 @@ The interactive zsh of macOS takes the `#` that begins a line of a pasted block 
 The Host home belongs to the account the Host runs as, so that account, and what its Workers run, can change a list there at
 any time. Judge the copy that the commands show before their question, not the file, and type `y` only when:
 
-- `UserName` is the account the Host runs as. The commands refuse root, a missing name and one that is no string, but not another person's account.
+- `UserName` is the name of the account the Host runs as. The commands refuse root, a missing name and one that is no string, but not another person's
+  account, nor the number of an account written as a string, with which launchd did not run the job (macOS 15 and 26).
 - `ProgramArguments` starts programs of that Host: for `system-host` a Node and `current/packages/host/bin/host.ts` in the
   Host home, for `system-backup` `bin/system` there with `backup`.
 - `StandardOutPath` and `StandardErrorPath` are in `logs/` of the Host home.
@@ -2050,10 +2051,11 @@ there, also not one that came during the look:
 
 When the block failed, mend what the failed command named, such as a full disk, and go on by what is there:
 
-- **It says that a list is there**, or its `bootstrap` line failed. When `launchctl print system/system-backup` finds the job, that
-  list is loaded, and you are done if it is the one you want. To replace it, or when the job is not found, as with a list that is
-  not whole: unload the job if it was found (`sudo launchctl bootout system/system-backup`), remove the list
-  (`sudo rm /Library/LaunchDaemons/system-backup.plist`) and run the block again.
+- **It says that a list is there**, or its `bootstrap` line failed. A job that `launchctl print system/system-backup` finds is not
+  always from that list: one loaded from an earlier list since removed runs on until it is unloaded. You are done only when you
+  know that the job was loaded from the list that is there, and that list is the one you want. Otherwise, as after a failed
+  `bootstrap` or with a list that is not whole: unload the job if it is found (`sudo launchctl bootout system/system-backup`),
+  remove the list (`sudo rm /Library/LaunchDaemons/system-backup.plist`) and run the block again.
 - **It stopped before that**, as when `install` failed, the list was refused or you did not type `y`: nothing was put in place. Run
   the block again; it makes the copy in `/var/root` anew.
 
