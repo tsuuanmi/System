@@ -28,9 +28,9 @@ export interface Answers {
 type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
 
 /** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
-const UNSTOPPED = /Attempt (\S+) of an earlier Host is not confirmed stopped/
+const UNSTOPPED = /Attempt (\S+) of (?:an earlier Host|a cancelled Work) is not confirmed stopped/
 /** What a reason begins with when the last Work of its item stopped short of its result. */
-const STOPPED = /^(?:its last Work w-[0-9a-f]{16} failed|the result of its last Work w-[0-9a-f]{16} was not published)$/
+const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the result of its last Work w-[0-9a-f]{16} was not published)$/
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
@@ -199,7 +199,7 @@ export function view(answers: Answers) {
   const lists = new Map((answers.lists ?? []).flatMap(([project, answer]) => {
     const list = got(`todo.list ${project}`, answer)
     if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
-    return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0 }] as const] : []
+    return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0, foundEarlier: list.foundEarlier ?? 0 }] as const] : []
   }))
   const left = status.running.omitted > 0
 
@@ -232,8 +232,8 @@ export function view(answers: Answers) {
     const foreign = new Set(items.flatMap(({ because }) => because.match(/(?<![\w./#-])[\w.-]+\/[\w.-]+(?=#\d)/g) ?? []))
     return items.map((item) => {
     const { id, title, when, state, because } = item
-    // Only `todo.list` gives these; an item of `status` has neither.
-    const { works: made, pulls: own, byHand } = item as Partial<ListItem>
+    // Only `todo.list` gives these; an item of `status` has none.
+    const { works: made, pulls: own, byHand, found, doneAt } = item as Partial<ListItem>
     const named = because.match(/w-[0-9a-f]{16}/g) ?? []
     const busy = made ? made.filter((work) => work.status === 'running').map((work) => work.id) : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(because)))
     // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
@@ -251,7 +251,7 @@ export function view(answers: Answers) {
     const held = on?.every((urls) => urls !== undefined) ? on.flat() : busy.length ? (own?.map(prOf) ?? pullsIn(because)).map(({ url }) => url) : []
     for (const url of held) if (url !== undefined) inWork.add(url)
     return {
-      project, id, title, when, because,
+      project, id, title, when, because, found, doneAt,
       // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
       byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
       column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
@@ -335,6 +335,11 @@ export function view(answers: Answers) {
       const count = (lists.get(project) ?? list)?.doneEarlier
       return count ? [[project, count]] : []
     })),
+    /** Set when an item that is only counted, being done long ago, is one that System found by itself. */
+    foundEarlier: [...lists.values()].some((list) => list.foundEarlier > 0) || undefined,
+    /** Set when a list was left out or not read, which may hold such an item. A Host without `todo.list` refuses one that does. */
+    foundUnknown: status.todo.unknown !== undefined || status.todo.omitted > 0 || status.todo.items.some((one) => one.unknown !== undefined)
+      || (answers.lists ?? []).some(([project, answer]) => !lists.has(project) && !('missing' in answer)) || undefined,
     /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
     tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
     /** Where `work.list` has more than the page that was read, what to ask it for after. */
@@ -413,7 +418,7 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   for (const group of failures.items) for (const id of group.works.items) if (listed.has(id)) found.set(id, of(id, group.class === 'not-published' ? 'not-published' : 'failed', group.reason))
   const grouped = new Map(failures.items.flatMap((group) => group.works.items.map((id) => [id, group.reason] as const)))
   for (const item of latest.items) {
-    if (item.status === 'succeeded') continue
+    if (item.status === 'succeeded' || item.status === 'cancelled') continue
     const one = found.get(item.id) ?? of(item.id, item.status, grouped.get(item.id))
     // The title of `status` may be cut or otherwise changed: that of `work.list` comes first.
     found.set(item.id, { ...one, status: item.status, title: one.title ?? item.title, project: item.project ?? one.project, workflow: item.workflow, reason: item.reason ?? one.reason, endedAt: item.endedAt })
@@ -425,7 +430,7 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   /** When the newest Work of each key that succeeded, and was published, or that runs was admitted. */
   const newest = { succeeded: new Map<string, string>(), running: new Map<string, string>() }
   for (const work of listed.values()) {
-    if (work.status === 'failed' || found.has(work.id)) continue
+    if (work.status === 'failed' || work.status === 'cancelled' || found.has(work.id)) continue
     const key = keyOf(work)
     const how = going.has(work.id) ? 'running' : work.status
     if (work.admittedAt > (newest[how].get(key) ?? '')) newest[how].set(key, work.admittedAt)
@@ -860,7 +865,7 @@ function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'stat
   const names = ({ items, omitted }: { items: string[]; omitted: number }) => `${items.join(', ')}${omitted ? ` and ${omitted} more` : ''}`
   const earlier = unconfirmed.items.length + unconfirmed.omitted
   return [
-    ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt of an earlier Host is' : 'Attempts of an earlier Host are'} not confirmed stopped`] : []),
+    ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt is' : 'Attempts are'} not confirmed stopped`] : []),
     ...(notMounted.items.length ? [`not mounted: ${names(notMounted)}`] : []),
     ...Object.entries(sandbox).flatMap(([row, state]) => (state === 'off' ? [`the sandbox of ${row} is off`] : state === 'unknown' ? [`whether the sandbox of ${row} is on is not known`] : [])),
     ...(settings.pendingRestart.items.length ? [`settings wait for a restart: ${names(settings.pendingRestart)}`] : []),

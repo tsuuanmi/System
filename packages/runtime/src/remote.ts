@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { clip, hostHome, keepChange, resolved, setEarlierAside } from './index.ts'
+import { clip, FILES_STAY, filesStayAt, hostHome, keepChange, resolved, setEarlierAside } from './index.ts'
 import { ANOTHER_MACHINE, answers, CHANGE_BYTES, type Outcome, PROTOCOL, type Request, type Start, TEXT_BYTES } from './machine-protocol.ts'
 
 /** What the row says of paths and the sandbox, for that machine. Absent, the default of the row there: nothing is taken from the Host's machine. */
@@ -262,8 +262,12 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       return { ...said, status: said.status === 'cancelled' ? 'cancelled' : 'failed', reason: clip([why, said.reason].filter(Boolean).join('; ')) }
     }
     const { change: _, ...said } = outcome!.result
-    // A change that is too large for an answer is only there. One removal that fails is told on stderr; a later `hello` there removes what is left.
-    if (!tooLarge(said.reason)) await about(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
+    // The path is one there.
+    const from = change ? -1 : filesStayAt(said.reason ?? '', attempt)
+    const stays = from >= 0
+    if (stays) said.reason = `${said.reason!.slice(0, from)}${FILES_STAY.replace(/in $/, `on the machine ${at.name} in `)}${said.reason!.slice(from + FILES_STAY.length)}`
+    // A change that is too large for an answer, or that could not be captured, is only there. One removal that fails is told on stderr; a later `hello` there removes what is left.
+    if (!stays && !tooLarge(said.reason)) await about(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
     forget(attempt)
     return { ...said, ...(change && { change }) }
   }
@@ -305,8 +309,8 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       forget(attempt)
       return message(error)
     }
-    /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. */
-    const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: clip([reason, left.reason].filter(Boolean).join(': ')) })
+    /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. What the Attempt itself says is not cut: it can name files that stay. */
+    const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: [clip(reason), left.reason].filter(Boolean).join(': ') })
     try {
       try {
         await ask(at, start, signal, {
@@ -347,7 +351,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     }
   }
 
-  /** The end of an Attempt whose Host stops: what its machine gives in time. */
+  /** The end of an Attempt whose Host stops or whose Work is cancelled: what its machine gives in time. */
   async function parted(at: Kept, attempt: string, base: GitTree | undefined): Promise<WorkerResult> {
     const late = AbortSignal.timeout(clocks.partingMs)
     const ended = async (): Promise<WorkerResult> => {
@@ -355,7 +359,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       forget(attempt)
       return { status: 'cancelled', reason: `cancelled before anything was started on the machine ${at.name}` }
     }
-    return Promise.race([ended(), aborted(late)]).catch(() => ({ status: 'cancelled', reason: `cancelled; the machine ${at.name} did not say in time that the Attempt ended there, so the next Host asks it` }))
+    return Promise.race([ended(), aborted(late)]).catch(() => ({ status: 'cancelled', reason: `cancelled; the machine ${at.name} did not say in time that the Attempt ended there, so it is asked again` }))
   }
 
   /** The Attempts that a settlement could not end yet, with the time of the next question and the results refused. */
@@ -408,7 +412,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
         why.push(`${fileOf(attempt)}: ${message(error)}`)
       }
       const next = wait?.pauses ?? pauses(clocks.askMs, clocks.askMostMs)
-      if (!wait) process.stderr.write(`claude-code: Attempt ${attempt} of an earlier Host waits for its machine to say that it ended, and asks until it does: ${[...new Set(why)].join('; ')}\n`)
+      if (!wait) process.stderr.write(`claude-code: Attempt ${attempt} waits for its machine to say that it ended, and asks until it does: ${[...new Set(why)].join('; ')}\n`)
       waiting.set(attempt, { at: performance.now() + next.next().value, pauses: next, refused })
       return false
     },

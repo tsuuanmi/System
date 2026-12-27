@@ -90,10 +90,10 @@ async function endedOf(works: readonly Work[], since: number): Promise<Status['e
   const submitted = ended.filter(({ work }) => !scheduled(work))
   const counted = (list: typeof ended) => {
     const of = (one: (typeof ended)[number]['status']) => list.filter(({ status }) => status === one).length
-    return { succeeded: of('succeeded'), failed: of('failed'), notPublished: of('not-published') }
+    return { succeeded: of('succeeded'), failed: of('failed'), notPublished: of('not-published'), cancelled: of('cancelled') }
   }
   const groups = groupFailures(ended.flatMap(({ work: { view }, at, status, reason }) =>
-    status === 'succeeded' ? [] : [{ class: status === 'failed' ? failureClass(view) : status, reason: reason ?? 'no reason was recorded', id: view.id, at }]))
+    status === 'succeeded' || status === 'cancelled' ? [] : [{ class: status === 'failed' ? failureClass(view) : status, reason: reason ?? 'no reason was recorded', id: view.id, at }]))
   const latest = cut(submitted, MOST.latest)
   return {
     since: new Date(since).toISOString(),
@@ -382,6 +382,7 @@ export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'roo
 
   const stated = linked.map((one) => ({ ...one, stated: stateOf(one.item, one.linked, repository, host.lookup) }))
   const shown = stated.filter((one) => earlier || !isEarlier(one.stated, now))
+  const foundEarlier = stated.filter((one) => one.item.found !== undefined && !shown.includes(one)).length
   return {
     project,
     items: shown.map(({ item, linked: { works, pulls }, stated }) => ({
@@ -389,6 +390,8 @@ export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'roo
       // Whole, unlike in `status`: a client gives it back.
       id: item.id,
       ...(stated.byHand === undefined ? {} : { byHand: stated.byHand }),
+      ...(item.found === undefined ? {} : { found: item.found }),
+      ...(stated.doneAt === undefined ? {} : { doneAt: stated.doneAt }),
       works: works.toReversed().map((one) => {
         const { id, workflow, status, repairs, reviews } = one.view
         return { id, workflow: workflow.id, status: runs(one) ? 'running' as const : status, ...(repairs === undefined ? {} : { repairs }), ...(reviews === undefined ? {} : { reviews: reviews.work }) }
@@ -403,6 +406,7 @@ export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'roo
     })),
     ...(from + limit < read.items.length ? { next: page.at(-1)!.id } : {}),
     doneEarlier: stated.length - shown.length,
+    ...(foundEarlier === 0 ? {} : { foundEarlier }),
   }
 }
 

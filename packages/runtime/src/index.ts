@@ -169,6 +169,13 @@ export async function removeDirectory(path: string, attempt: string, source: str
 }
 
 const CANCELLED = 'cancelled; the Worker was stopped'
+/** What a reason says before the path of the worktree where no change could be captured from it and its files stay. */
+export const FILES_STAY = 'could not capture the change, its files stay in '
+/** Where in `reason` it begins to say that the files of `attempt` stay, or -1. The words of a Worker, which come before, can say so of others. */
+export function filesStayAt(reason: string, attempt: string): number {
+  const named = reason.lastIndexOf(`/${pathSafe(attempt)}/work: `)
+  return named < 0 ? -1 : reason.lastIndexOf(FILES_STAY, named)
+}
 /** What a result says where the processes of the Attempt could not all be ended. */
 const MAY_RUN = 'a process of the Attempt may still run'
 /**
@@ -340,7 +347,8 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
       return captureStopped(attempt, ended, place, signal)
     })
   } catch (error) {
-    if (!text) left = { reason: `nothing was kept: ${clip(message(error))}` }
+    // The files of an Attempt that answered went with its end, and its answer said why nothing was kept.
+    if (!text && !ended.answered) left = { reason: `nothing was kept: ${clip(message(error))}` }
   }
   // Any capture can leave what git started, such as a process of a filter.
   if (!(await settleAttempt(attempt))) return false
@@ -375,7 +383,8 @@ export function openRoot(root: string): string {
  * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
  * failed result without a change never says that nothing was changed. A cancelled one keeps it when that takes no longer than its limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
- * the Attempt directory that it made are removed whatever happens, after a try to end the processes that git left; one that cannot be removed costs the result nothing. Where
+ * the Attempt directory that it made are removed, after a try to end the processes that git left; one that cannot be removed costs the result nothing. They
+ * stay where the turn is over, not cancelled, and the capture of its change gave no commit: the reason then names the worktree, and a person removes them. Where
  * something has the name of the Attempt directory already, it fails and leaves that as it is.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
@@ -397,6 +406,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const stop = AbortSignal.any([request.signal, limiter.signal])
   let timer: NodeJS.Timeout | undefined
   let outcome: TurnOutcome = {}
+  /** Whether the files are the only place that has the change. */
+  let stays = false
   const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: CANCELLED })
   /** The result, once what a filter of git left is ended. Where that fails, the reason of one that has a reason says so. */
   const ended = async (result: WorkerResult): Promise<WorkerResult> =>
@@ -479,10 +490,20 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       const remains = !(await settleAttempt(request.attempt))
       // The call that ran out of time can have written its ref, the last one, before it was ended.
       if (captured && (await isKept(request.attempt, captured))) unkept = remains ? MAY_RUN : undefined
-      else unkept = `${captured ? 'the change was captured, but keeping it under its refs failed' : 'could not capture the change'}: ${message(error)}${remains && message(error) !== MAY_RUN ? `; ${MAY_RUN}` : ''}`
+      else {
+        // Looked for in a directory that a command can have closed. Through a link they are those of a place somewhere else.
+        stays = !captured && openOwn(dir, worktree) && existsSync(worktree)
+        // The path comes before the error, which can be long: a cut takes the end.
+        const what = captured ? 'the change was captured, but keeping it under its refs failed' : stays ? `${FILES_STAY}${worktree}` : 'could not capture the change'
+        unkept = `${what}: ${message(error)}${remains && message(error) !== MAY_RUN ? `; ${MAY_RUN}` : ''}`
+      }
     }
     const reasons = [failure, unkept, captured && notWhole(captured.leftOut).reason].filter((reason) => reason !== undefined)
-    if (!captured) return failed(reasons.join('; '))
+    if (!captured) {
+      const { report, ...result } = failed(reasons.join('; '))
+      // The Host writes its own reason over that of a report whose criteria are wrong, and only this one says where the files are.
+      return stays || report === undefined ? result : { ...result, report }
+    }
     // A commit that was made is given, also when its refs could not be written and a process may still run: git never rewrites
     // an object, a call that is left can only write this commit to its own refs, and the next Attempt has another worktree.
     const { leftOut, ...change } = captured
@@ -491,7 +512,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     return { ...failed(reasons.join('; ')), ...(leftOut !== undefined && change.commit === commit ? {} : { change }) }
   } finally {
     clearTimeout(timer)
-    await clear(place, request.attempt, request.base)
+    if (!stays) await clear(place, request.attempt, request.base)
   }
 }
 

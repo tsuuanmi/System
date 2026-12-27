@@ -506,11 +506,11 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   const text = await run(shut, { mode: 'text', text: 'an answer' }, { produces: 'text', base: undefined })
   assert.deepEqual([text.status, text.text, text.usage?.outputTokens, readdirSync(root)], ['succeeded', 'an answer', 50, []], text.reason)
 
-  // git finds no worktree in a directory it may not enter.
-  await run('chmod 0 .', { mode: 'noop' })
+  // git finds no worktree in a directory it may not enter. The CLI fails, so that nothing is captured: the files would stay.
+  await run('chmod 0 .', { mode: 'noop', exit: 2 })
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
   // Nor in one without its `.git` file, which leaves nothing closed.
-  await run('rm .git', { mode: 'noop' })
+  await run('rm .git', { mode: 'noop', exit: 2 })
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
   assert.deepEqual(said, [], 'nothing stayed')
 
@@ -1279,7 +1279,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   assert.deepEqual([brokeOff.status, brokeOff.unavailable, brokeOff.reason], ['failed', 'overloaded', `Claude Code is overloaded or down: ${connection}`], 'an error after it tells its own cause')
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
   assert.deepEqual([blockedNoChange.status, blockedNoChange.change?.commit], ['failed', base])
-  const captureRequest = await makeRequest(repo)
+  const captureRequest = await makeRequest(repo, { attempt: `${WORK}/a-3` })
   const captureFailed = await runAttempt({
     root,
     request: captureRequest,
@@ -1291,8 +1291,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   })
   assert.equal(captureFailed.status, 'failed')
   assert.equal(captureFailed.change, undefined)
-  assert.match(captureFailed.reason!, /^the Worker is blocked: needs a decision; could not capture the change:/)
-  const lostRequest = await makeRequest(repo)
+  assert.match(captureFailed.reason!, /^the Worker is blocked: needs a decision; could not capture the change, its files stay in /)
+  const lostRequest = await makeRequest(repo, { attempt: `${WORK}/a-2` })
   const lost = await runAttempt({
     root,
     request: lostRequest,
@@ -1302,7 +1302,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     },
   })
   assert.deepEqual([lost.status, lost.unavailable, lost.change], ['failed', 'quota', undefined], 'a failed capture still lets another Worker take the step')
-  assert.match(lost.reason!, /^out of quota; could not capture the change:/)
+  assert.match(lost.reason!, /^out of quota; could not capture the change, its files stay in /)
   const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
   assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step cannot return text in place of criteria')
   assert.match(extra.reason!, /invalid structured final result/)
@@ -1316,7 +1316,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
   // The shell of macOS words a missing command differently.
   assert.match(absent.reason!, process.platform === 'darwin' ? /exited with status 127: .*\/nonexistent\/claude: No such file or directory/ : /exited with status 127: .*\/nonexistent\/claude: not found/)
-  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
+  assert.deepEqual([readdirSync(root).sort(), worktrees(repo)], [[captureRequest.attempt, lostRequest.attempt].map((attempt) => attempt.replace('/', '_')).sort(), 3], 'nothing is left but the files of the two that could not be captured')
 })
 
 test('an Attempt goes on from the files cut-off ones left and is one commit on the base with every part, or starts from the base when they are gone', BOUND, async (t) => {
@@ -1392,6 +1392,10 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
       return {}
     } })
   }
+  /** The Attempts whose files stay, as no change of them could be captured, and what the reason of one says of it. */
+  const staying: string[] = []
+  const stays = (number: number) => (staying.push(`${WORK}.implement.${number}`), `its files stay in ${join(root, staying.at(-1)!, 'work')}`)
+  const left = (what?: string) => assert.deepEqual([readdirSync(root).sort(), worktrees(repo)], [[...staying].sort(), 1 + staying.length], what)
   const kept = await stop(`${WORK}.implement.1`)
   assert.ok(kept.change, `a change is kept: ${kept.reason}`)
   assert.equal(git(repo, 'show', `${kept.change.commit}:last.txt`), 'last\n')
@@ -1415,7 +1419,7 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
     return {}
   } })
   release()
-  assert.deepEqual([writing.status, writing.change, writing.reason], ['failed', undefined, 'attempt timed out after 0.001 s; could not capture the change: a process of the Attempt may still run'])
+  assert.deepEqual([writing.status, writing.change, writing.reason], ['failed', undefined, `attempt timed out after 0.001 s; could not capture the change, ${stays(10)}: a process of the Attempt may still run`])
 
   // The base as its change would say that the Attempt is known to have left nothing, and let its login review the Work.
   const controller = new AbortController()
@@ -1429,7 +1433,7 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   const slow = await stop(`${WORK}.implement.2`)
   assert.deepEqual([slow.status, slow.change, slow.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: it took longer than 3 s'])
   assert.deepEqual([written(pids).length, alive(pids)], [2, []], 'nothing that the filter started is left')
-  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+  left('a cancelled Attempt leaves nothing')
 
   // At the end of a turn the limit is 10 minutes, here 3 seconds. A stop of the Host while the capture runs does not shorten it.
   rmSync(pids)
@@ -1443,8 +1447,9 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   while (written(pids).length < 2) await delay(20, undefined, { signal: t.signal })
   stopped.abort()
   const hung = await hanging
-  assert.deepEqual([hung.status, hung.change, hung.reason], ['failed', undefined, 'could not capture the change: it took longer than 10 minutes'])
-  assert.deepEqual([written(pids).length, alive(pids), readdirSync(root), worktrees(repo)], [2, [], [], 1])
+  assert.deepEqual([hung.status, hung.change, hung.reason], ['failed', undefined, `could not capture the change, ${stays(7)}: it took longer than 10 minutes`])
+  assert.deepEqual([written(pids).length, alive(pids)], [2, []])
+  left()
 
   // The last call of git hangs, before or after it wrote its ref, with the commit made: the limit costs no commit, and no success where all is kept.
   git(repo, 'config', 'filter.slow.clean', 'cat')
@@ -1470,14 +1475,14 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
     assert.ok(late.change, 'the commit is given')
     if (last === 'attempts') assert.equal(git(repo, 'show', `${late.change.commit}:half.txt`), 'a finished edit\n')
     if (!stuck) assert.deepEqual([written(pids).length, alive(pids)], [1, []])
-    assert.deepEqual(readdirSync(root), [])
+    left('a change that was captured leaves no directory, also where its ref could not be written')
   }
   quick.mock.restore()
 
   // A filter that fails leaves what it started too, at the end of a turn as after a cancel.
   // The filter fails only once that process is Node: until then it is a shell, whose environment macOS hides.
-  const left = `'${process.execPath}' -e 'fs.appendFileSync(process.argv[1], process.pid + " "); setTimeout(() => {}, 20_000)' '${pids}'`
-  git(repo, 'config', 'filter.slow.clean', `${left} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; exit 1`)
+  const leaver = `'${process.execPath}' -e 'fs.appendFileSync(process.argv[1], process.pid + " "); setTimeout(() => {}, 20_000)' '${pids}'`
+  git(repo, 'config', 'filter.slow.clean', `${leaver} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; exit 1`)
   git(repo, 'config', 'filter.slow.required', 'true')
   git(repo, 'config', 'filter.slow.smudge', 'cat')
   /** A turn whose file the filter refuses, cancelled or not. */
@@ -1491,15 +1496,55 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
     } })
   }
   const failed = await refused(`${WORK}.implement.5`, false)
-  assert.match(failed.reason!, /^could not capture the change: (?!.*may still run)/s)
+  assert.match(failed.reason!, /^could not capture the change, its files stay in (?!.*may still run)/s)
+  stays(5)
   assert.deepEqual([written(pids).length, alive(pids)], [1, []])
-  for (const cancels of [false, true]) {
+  for (const [number, cancels] of [[6, false], [14, true]] as const) {
     const release = unsignallable(t, pids)
-    const stuck = await refused(`${WORK}.implement.6`, cancels)
-    assert.match(stuck.reason!, cancels ? /^cancelled; the Worker was stopped; nothing was kept: a process of the Attempt may still run$/ : /^could not capture the change: .*; a process of the Attempt may still run$/s)
+    const stuck = await refused(`${WORK}.implement.${number}`, cancels)
+    if (!cancels) stays(number)
+    assert.match(stuck.reason!, cancels ? /^cancelled; the Worker was stopped; nothing was kept: a process of the Attempt may still run$/ : /^could not capture the change, its files stay in .*; a process of the Attempt may still run$/s)
     release()
   }
-  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+  left()
+})
+
+test('the files of an Attempt whose change cannot be captured stay where its reason says, and the next Attempt of the step works beside them', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const root = scratch(t)
+  const attempt = async (number: number, act: (at: { dir: string; worktree: string }) => void) => {
+    const request = await makeRequest(repo, { attempt: `${WORK}.implement.${number}` })
+    return runAttempt({ root, request, turn: async (at) => (writeFileSync(join(at.worktree, 'work.txt'), `work of ${number}\n`), act(at), { completed: true }) })
+  }
+  const place = (number: number) => join(root, `${WORK}.implement.${number}`)
+  // The second closes its directory too, in which its files then cannot be looked for.
+  for (const [number, mode] of [[1, 0o700], [2, 0o000]] as const) {
+    const failed = await attempt(number, ({ dir, worktree }) => (git(worktree, 'symbolic-ref', 'HEAD', 'refs/heads/none'), chmodSync(dir, mode)))
+    const files = join(place(number), 'work')
+    assert.deepEqual([failed.status, failed.change], ['failed', undefined])
+    assert.ok(failed.reason!.startsWith(`could not capture the change, its files stay in ${files}: `), failed.reason)
+    assert.equal(readFileSync(join(files, 'work.txt'), 'utf8'), `work of ${number}\n`)
+  }
+
+  const next = await attempt(3, ({ worktree }) => assert.deepEqual([worktree, git(worktree, 'status', '--short')], [join(place(3), 'work'), '?? work.txt\n']))
+  assert.equal(next.status, 'succeeded', next.reason)
+  assert.equal(git(repo, 'show', `${next.change!.commit}:work.txt`), 'work of 3\n')
+  // Where the Worker deleted its worktree there are no files to name.
+  const gone = await attempt(4, ({ worktree }) => rmSync(worktree, { recursive: true }))
+  assert.match(gone.reason!, /^could not capture the change: /)
+  // Nor are those that a link leads to the Attempt's.
+  const outside = join(scratch(t), 'outside')
+  const linked = await attempt(5, ({ worktree }) => (renameSync(worktree, outside), symlinkSync(outside, worktree)))
+  assert.match(linked.reason!, /^could not capture the change: /)
+  assert.ok(existsSync(join(outside, 'work.txt')))
+  assert.deepEqual([readdirSync(root).sort(), worktrees(repo)], [[place(1), place(2)].map((path) => basename(path)), 3], 'only the files that were not captured are left')
+
+  // What the README gives a person who has taken the files out.
+  for (const number of [1, 2]) {
+    rmSync(place(number), { recursive: true })
+    git(repo, 'worktree', 'remove', '--force', '--force', join(place(number), 'work'))
+  }
+  assert.equal(worktrees(repo), 1)
 })
 
 test('what a git filter left in the background is ended before `run` or `settle` answers, and costs the result nothing unless it cannot be ended', BOUND, async (t) => {
@@ -1786,6 +1831,7 @@ test('an Attempt is given the files of its own worktree, never those kept for an
   await runAttempt({ root, request: done.request, turn: async () => ({}) })
   for (const { request, earlier } of [idle, done]) {
     assert.deepEqual(await worker.settle!(request.attempt, request), { reason: 'nothing was kept: its directory was gone' })
+    assert.deepEqual(await worker.settle!(request.attempt, { ...request, answered: true }), {}, 'its answer said what was kept')
     assert.deepEqual([kept(request.attempt), kept(request.attempt, 'earlier')], ['', earlier], 'one that changed nothing keeps nothing, and the earlier change is not deleted')
   }
 

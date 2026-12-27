@@ -343,6 +343,9 @@ test('a failed Firing is asked once more immediately with its pinned Task, inclu
   h.at('06', '09')
   await row.tick()
   assert.deepEqual([h.submitted[2]!.key, h.submitted[2]!.task.title], ['schedule/nightly/1', 'c'])
+  h.works.get('w-3')!.status = 'cancelled'
+  await row.tick()
+  assert.deepEqual([h.submitted.length, row.status()[0]!.trouble?.[0]?.work], [3, 'w-2'], 'a cancelled Question is not asked again and is no failure')
   const lookups = h.lookups.length
   h.works.get('w-3')!.status = 'failed'
   await row.tick()

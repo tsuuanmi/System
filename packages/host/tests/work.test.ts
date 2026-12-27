@@ -351,6 +351,26 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   for (const token of tokens) assert.equal(spawnSync('grep', ['-rlaF', '-e', token, there, root, repo, join(home, 'bin')], { encoding: 'utf8' }).stdout, '', 'a token is in a file')
 })
 
+test('a cancelled Work whose Attempt runs on a machine that does not answer ends only once that machine says that nothing is left there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, pids, tokens, reach, until } = builder(t)
+  await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('No longer wanted.', { ...adds, hangTokens: [tokens[0]], pids }) })
+  await until(() => existsSync(pids), 'the start of the CLI')
+  reach({ stop: 'down', status: 'down' })
+  await call(socketPath(home), 'work.cancel', { work })
+  // The row gives an answer after 25 s without its machine.
+  let view = await call(socketPath(home), 'work.show', { work })
+  for (const end = Date.now() + 60_000; view.status === 'running' && !/of a cancelled Work is not confirmed stopped/.test(view.waiting ?? '') && Date.now() < end; view = await call(socketPath(home), 'work.show', { work })) await new Promise((wake) => setTimeout(wake, 200))
+  assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
+  assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.status], ['running', 'running'])
+  reach()
+  view = await finished(home, work)
+  const [attempt, ...more] = view.steps[0]!.attempts
+  assert.deepEqual([view.status, attempt!.status, more.length], ['cancelled', 'cancelled', 0])
+  assert.equal(git(repo, 'show', `${attempt!.change?.commit}:half.txt`), 'interrupted edit', attempt!.reason)
+  assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []])
+})
+
 test('a stopped Host keeps the files of its Attempt on another machine, and when the runner there ends another Worker goes on from them', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
   const { home, repo, there, pids, tokens, until } = builder(t)
   const submit = async (words: string) => {
@@ -384,6 +404,37 @@ test('a stopped Host keeps the files of its Attempt on another machine, and when
   const { status, reason } = await handedOver(ended)
   assert.equal(status, 'failed')
   assert.match(reason!, /^its runner on the machine builder ended/)
+})
+
+test('a cancelled Work on a real Host leaves no process of a CLI that ignores the first signal, keeps its changed files and is told apart from a failure', { timeout: 300_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const pids = join(dir, 'pids')
+  await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('No longer wanted.', { mode: 'hang', pids, ignoresTerm: true, out: join(dir, 'seen.json') }) })
+  for (let waited = 0; !existsSync(pids) && waited < 120_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  const { cwd } = JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8'))
+  const processes = () => [join(dir, 'attempts'), pids].flatMap(matching)
+  assert.ok(existsSync(cwd) && processes().length > 1, 'the CLI and its child run')
+
+  const began = performance.now()
+  const cancelled = await system(home, 'work', 'cancel', '--work', work)
+  assert.deepEqual([cancelled.status, JSON.parse(cancelled.stdout).status], [0, 'running'], cancelled.stderr)
+  const waited = await system(home, 'work', 'wait', '--work', work)
+  assert.deepEqual([waited.status, JSON.parse(waited.stdout)], [6, { id: work, status: 'cancelled', reason: 'a client cancelled the Work' }], waited.stderr)
+  assert.deepEqual(processes(), [], 'no process is left')
+  assert.ok(performance.now() - began < 30_000, `it took ${performance.now() - began} ms`)
+
+  const view = await call(socketPath(home), 'work.show', { work })
+  const [attempt, ...more] = view.steps[0]!.attempts
+  assert.deepEqual([attempt!.status, more.length, view.steps[1]!.attempts.length], ['cancelled', 0, 0])
+  assert.equal(git(repo, 'show', `${attempt!.change!.commit}:half.txt`), 'interrupted edit', 'the changed files are kept')
+  assert.deepEqual([existsSync(cwd), git(repo, 'worktree', 'list').split('\n').length, branchOf(repo, work)], [false, 1, ''], 'the worktree is gone and no branch is made')
+
+  const refused = await system(home, 'work', 'cancel', '--work', work)
+  assert.deepEqual([refused.status, refused.stderr], [1, `refused: Work ${work} has already ended: cancelled\n`])
+  const { ended } = await call(socketPath(home), 'status', {})
+  assert.deepEqual([ended.submitted, ended.failures.items], [{ succeeded: 0, failed: 0, notPublished: 0, cancelled: 1 }, []])
+  assert.equal((await call(socketPath(home), 'work.list', {})).works[0]!.status, 'cancelled')
 })
 
 test('a Host killed under a running Attempt settles it, replaces its Account in the same Work and publishes once', { timeout: 300_000 }, async (t) => {
@@ -1181,7 +1232,7 @@ test('an engineering command that a kill or a stop of the Host cut off runs agai
   assert.equal(readFileSync(`${file('stopped-faults')}.runs`, 'utf8'), 'run\n', 'the command ran once')
 })
 
-test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
+test('invalid criterion reports fail, but for one whose files could not be captured and stay, and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
   const { home, repo } = site(t)
   await serve(t, home)
   for (const [report, expected, mode = 'write'] of [
@@ -1203,6 +1254,12 @@ test('invalid criterion reports fail and unmet criteria prevent a candidate thro
     assert.equal(branchOf(repo, view.id), '')
     if (report[0]?.status === 'unmet' || report[0]?.status === 'blocked') assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, report)
   }
+  // The place of the files is what a person needs, whatever else is wrong.
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, criteria: [], says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] }) })
+  const { reason } = (await finished(home, work)).steps[0]!.attempts[0]!
+  const [, files] = /^could not capture the change, its files stay in (\/.*\/work): /.exec(reason!) ?? []
+  assert.ok(files, reason)
+  assert.ok(existsSync(join(files, 'sum.mjs')))
 })
 
 
@@ -1348,7 +1405,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
     // The login the controller names is not shown: the Account is.
     { id: waiting, title: 'Wait for the Account.', workflow: 'development', project: 'repo', waiting: 'an Account: claude-code/1 runs 1 of 1 Attempts' },
   ])
-  assert.deepEqual([status.ended.submitted, status.ended.schedules], [{ succeeded: 1, failed: 2, notPublished: 0 }, { succeeded: 0, failed: 1, notPublished: 0 }])
+  assert.deepEqual([status.ended.submitted, status.ended.schedules], [{ succeeded: 1, failed: 2, notPublished: 0, cancelled: 0 }, { succeeded: 0, failed: 1, notPublished: 0, cancelled: 0 }])
   assert.deepEqual(status.ended.failures.items.map((group) => [group.class, group.count, group.works.items]), [['check-failed', 2, failed.toReversed()], ['criterion-not-met', 1, [scheduled]]])
   assert.equal(status.ended.failures.items[0]!.reason, 'the Check "tests" failed on <commit> (exit status 1); integration is blocked')
   assert.deepEqual(status.ended.latest.items.map(({ id, title, status, pullRequest }) => [id, title, status, pullRequest]), [
@@ -1419,6 +1476,15 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal((await viaMcp('todo_change', { id: 'three', waiting: 'Why?', before: 'one' })).item.state, 'waiting')
   assert.deepEqual(await listed(), ['three: waiting', 'one: to do', 'two: done'])
   await viaCommand('change', '--id', 'three', '--waiting', '', '--after', 'two')
+  // The day a program found it: given by both writes, in the file as it was given, and given back by the list until it is taken out.
+  const foundOf = async () => (await viaCommand('list')).items.map(({ id, found }: { id: string; found?: string }) => [id, found])
+  assert.equal((await viaMcp('todo_add', { id: 'fault', title: 'Fault', when: 'later', found: '2026-01-14' })).item.found, '2026-01-14')
+  assert.equal((await viaCommand('change', '--id', 'one', '--found', '2026-01-15')).item.found, '2026-01-15')
+  assert.deepEqual([...readFileSync(file, 'utf8').matchAll(/^    found: (.*)$/gm)].map(([, day]) => day).sort(), ['2026-01-14', '2026-01-15'])
+  assert.deepEqual(Object.fromEntries(await foundOf()), { one: '2026-01-15', two: undefined, three: undefined, fault: '2026-01-14' })
+  await viaCommand('change', '--id', 'one', '--found', '')
+  await viaCommand('change', '--id', 'fault', '--remove', 'true')
+  assert.deepEqual(Object.fromEntries(await foundOf()), { one: undefined, two: undefined, three: undefined })
   assert.deepEqual(await listed(), ['one: to do', 'three: to do', 'two: done'], 'what is done stands last')
   assert.equal((await viaMcp('todo_change', { id: 'two', remove: true })).removed, true)
   await viaCommand('change', '--id', 'one', '--remove', 'true')
@@ -1473,6 +1539,8 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
     ['todo.add', { ...item, before: 'three', after: 'three' }, 'invalid_params', /at after/],
     ['todo.add', { ...item, when: 'Not a slug' }, 'invalid_params', /at when/],
     ['todo.add', { ...item, state: 'done' }, 'invalid_params', /"state"/],
+    ['todo.add', { ...item, found: 'today' }, 'invalid_params', /at found/],
+    ['todo.change', { id: 'three', found: '2026-02-30' }, 'invalid_params', /at found/],
     ['todo.change', { id: 'nowhere', title: 'T' }, 'not_found', /^id: .*nowhere/],
     ['todo.change', { id: 'three', before: 'three' }, 'not_found', /^before: /],
     ['todo.change', { id: 'three', title: '' }, 'invalid_params', /at title/],

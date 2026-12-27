@@ -30,7 +30,7 @@ import { keptAttempts, list, message, receive, requestOf, serve, there } from '@
 import { inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
 import { bundle, TooLarge } from '@system/work/ssh'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { resolved, workerEnv } from '../src/index.ts'
+import { filesStayAt, resolved, workerEnv } from '../src/index.ts'
 import { ANOTHER_MACHINE, CHANGE_BYTES, PROTOCOL, requestSchema, TEXT_BYTES, type Outcome, type Request, type Start } from '../src/machine-protocol.ts'
 
 /** By its real path, as git names a repository. */
@@ -292,6 +292,9 @@ function bounded(text: string): string {
 /** What cannot be answered fails the Attempt. One that was cancelled stays that. */
 const failed = (result: Outcome['result'], reason: string): Outcome['result'] => ({ ...result, status: result.status === 'cancelled' ? 'cancelled' : 'failed', reason: [result.reason, reason].filter(Boolean).join('; ') })
 
+/** What a result too large for an answer keeps of where its files stay, in characters: more than the longest path and the start of why. */
+const STAY_CHARS = 5_000
+
 /** Keeps a result for `fetch`: within the bounds of an answer and without the token. */
 function finish(attempt: string, whole: WorkerResult, token?: string): void {
   // It can also be in the name of a file, or in the output as JSON has it.
@@ -302,8 +305,10 @@ function finish(attempt: string, whole: WorkerResult, token?: string): void {
   if (token !== undefined && result.reason !== undefined) result.reason = result.reason.split('…').map((part, at, parts) => (at < parts.length - 1 ? withoutStart(part, token) : part)).join('…')
   const size = Buffer.byteLength(JSON.stringify(result))
   if (size > TEXT_BYTES) {
-    const { status, usage, quota, model, unavailable, timedOut } = result
-    result = failed({ status, ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }), ...(timedOut && { timedOut }) }, `the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
+    const { status, reason = '', usage, quota, model, unavailable, timedOut } = result
+    // The Host has the files removed unless the reason says that they stay.
+    const from = filesStayAt(reason, attempt)
+    result = failed({ status, ...(from >= 0 && { reason: reason.slice(from, from + STAY_CHARS) }), ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }), ...(timedOut && { timedOut }) }, `the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
   }
   if (log !== undefined) result.log = bounded(log)
   if (prompt !== undefined) result.prompt = bounded(prompt)

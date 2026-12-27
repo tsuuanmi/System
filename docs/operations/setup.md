@@ -38,15 +38,16 @@ Run from the repository root.
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # no dependency install script runs
-pnpm check                        # the Check: documentation check, typecheck, then every test
+pnpm check                        # the Check: documentation check, typecheck, then the tests
 SYSTEM_HOME=$(mktemp -d) pnpm host check    # boot the Host's Profile on a home of its own and print its readiness
 ```
 
 ## Expected result
 
-`pnpm check` ends with `fail 0` after some minutes
+`pnpm check` exits 0 after some minutes
 ([measured](recovery-and-releases.md#move-the-host-to-another-machine): 130 s on 8 threads,
-210 s on 4); its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
+210 s on 4), with `fail 0` in the summary of the tests and a last line that begins with
+`tests: every test:`; its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
 
 ```json
 {
@@ -1377,8 +1378,8 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
    ```
 
-6. **Look.** The client lists no tool `work_submit`, `work_publish` or
-   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+6. **Look.** The client lists no tool `work_submit`, `work_cancel`,
+   `work_publish` or `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
    command and repeat step 2.
 
 Before you [go back](#update-and-go-back) to a release without the read-only
@@ -1424,7 +1425,7 @@ runs as root, and the `pkill` line.
 A second kind of key lets a session on another device also submit Works and keep
 the work list, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
-The device cannot publish a Work again, merge, release or change settings. With no question,
+The device cannot publish a Work again, cancel one, merge, release or change settings. With no question,
 though, a Work it submits publishes as any other does, a pull request with its Task in it or a
 comment on one, and the repository may be public. The name is
 in the command of the key, so the device cannot choose it, and the Host answers it
@@ -1725,6 +1726,10 @@ A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-
 no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
 only the Host's log does.
 
+**A cancelled Work** closes it for a release whose `packages/work/src/record.ts` does not name `cancel-requested`:
+once a client has [cancelled a Work](work-and-clients.md#cancel-a-work), also one that has not ended yet, that release cannot read its
+record, and its `work` row does not start.
+
 **An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
 release does not ask the machine, and begins the step again while the first still runs. Go back once
 `elsewhere/` in the Host home is empty.
@@ -1735,6 +1740,11 @@ writes the comment of the pull request again, the state of the head included; it
 
 A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
+
+**An item with `found`** in a [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) does not keep an older release from
+starting, but one whose `todoFields` in `packages/api/src/index.ts` does not name `found` refuses the whole list: `status` and
+`todo.list` give it as `unknown`, and `todo.add`, `todo.change` and a Work from another machine for that Project are refused.
+Before going back to one, stop the program that writes the field and take the `found` lines out.
 
 Three settings close it without an unknown key:
 

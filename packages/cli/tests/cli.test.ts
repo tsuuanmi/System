@@ -223,6 +223,8 @@ test('a wait asks again after a late answer, each time for what is left of its l
   assert.ok(answeredOnce.limits.length > 1, 'a late answer came after the one that is told')
   assert.deepEqual([answeredOnce.status, JSON.parse(answeredOnce.stdout || 'null')], [5, { id: 'work:1', status: 'running' }])
 
+  for (const [status, exit] of [['failed', 4], ['cancelled', 6]] as const) assert.equal((await waiting('3600', () => status)).status, exit, status)
+
   const stopped = await waiting('3600', (call) => (call === 1 ? 'running' : new ApiError('not_connected', 'no Host')))
   assert.deepEqual([stopped.status, stopped.limits.length], [3, 2])
 })

@@ -211,7 +211,7 @@ is outside the wait; a Work that [goes on through its review](#review-and-repair
    publishes while it runs, by the rules of that section.
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
-Host try. No timed retry runs for a Work that has ended. No publication starts before every row is mounted
+Host try, and refuses a Work that was [cancelled](#cancelling). No timed retry runs for a Work that has ended. No publication starts before every row is mounted
 (`rowsMounted()`), because a Worker still to register could not be asked for its login values: until then
 `work.publish` is refused. An interrupted try without an outcome is made again
 by the next Host that [serves](#routing); a recorded failure needs the command. A restart that stops a try in
@@ -308,7 +308,7 @@ that head is not the one the repair starts from, the Work ends as `failed` with 
 Check runs: submit a new repair if the pull request is still open. An answer that does not come does not stop the repair. A
 move that comes later, as from another repair that has still to push, is found by the push.
 
-**A place kept.** While a `review` has not ended, and from when a `development` Work that [reviews its change](#review-and-repairs-inside-a-work) has its pull request until its last repair succeeded, the login that changed its pull request last keeps its last place: only a
+**A place kept.** While a `review` has not ended, and from when a `development` Work that [reviews its change](#review-and-repairs-inside-a-work) has its pull request until its last repair succeeded, and neither is being [cancelled](#cancelling), the login that changed its pull request last keeps its last place: only a
 repair of a pull request which that login changed last takes it. Every other step sees the login as busy, and `waiting` says
 `<login> runs 2 of 3 Attempts, and keeps its last place for a repair of pull request #7`. It is one place for a login,
 however many reviews there are. A login with a limit of 1 keeps none, so every login has a place that any step may take, and
@@ -470,7 +470,7 @@ nothing of it.
 
 A Slot is room for one Worker's Attempt, taken at dispatch and held until its outcome is
 recorded; the `work` row [sets](#config) how many there are. `host.status` reports `slots` and the IDs of
-`unconfirmed` Attempts from an earlier Host.
+`unconfirmed` Attempts, those of an earlier Host and [of a cancelled Work](#cancelling).
 
 The controller's lane starts every move that can start now; a blocked Work waits and
 the lane goes on. Direct Works come before Works of Schedules, oldest first in each
@@ -617,6 +617,35 @@ The bound is one reopening per step, read from its recorded Attempts. A second
 reason (no Verdict for a Check), or in a [lane](#lanes) may only drop the lane. Other failures still end the Work (in a lane they may only drop it), but for an [`unavailable`](#routing) Worker and the
 time limit below. A stored terminal event stays terminal: where its reason is that of a first such Attempt, the step reads as
 failed, not as open.
+
+#### Cancelling
+
+`work.cancel` ends one Work. The request, `cancel-requested`, is an event of its own, written in the
+lane like every other; from it on the Work makes no move but its end: `movesOf` of `src/record.ts` looks at it before
+anything else, so a restart between the two changes nothing. When no Attempt of the Work runs, that is `terminal` with the status `cancelled`.
+A Work that has ended is refused and its record stays as it is, a second request adds no event, and a Host that is stopping
+refuses, since it writes no end.
+
+Each Attempt has a signal of its own beside that of the Host. The cancel gives it once the request is recorded, to the
+Attempts of that Work alone, and the Runtime or the Check runner does with it what it does
+[when the Host stops](#slots-ownership-and-restart): it keeps the change where it can and ends the processes. What is recorded follows
+the same rules: an Attempt that fails and a Check that does not pass are `cancelled`, with a reason that says the Work was being
+cancelled, and a success or a pass is recorded as it is and begins nothing. An Attempt that an earlier Host left is settled first, as after any restart.
+
+A Worker can answer while its Attempt may still run, as on
+[another machine that is silent](../runtime/README.md#where-an-attempt-runs). So the end that a Worker gives after a cancel is recorded only
+once its `settle` says that nothing is left, asked as for [an Attempt of an earlier Host](#slots-ownership-and-restart). Until then the Attempt is
+`unconfirmed`, keeps its Slot and its Account, and `waiting` says `Attempt <ID> of a cancelled Work is not confirmed stopped`. Where the
+Worker gave no change, one that `settle` gives is recorded with that end, and so is its reason, such as why a change stayed on the other machine; a change that the Worker gave stands. The Worker that is listed under the `ref` is asked, or, when its [Account was removed](#replacing-workers) meanwhile, the one that ran the Attempt. When the Host stops before, nothing is recorded, and the next Host settles the Attempt as `lost`. A Worker
+without `settle` is taken at its word. So are a Check and [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability),
+whose run on a silent machine can outlast the Work.
+
+A publication that has begun is not cut off, because the git host may have done it already: its outcome is recorded, and
+then the Work ends. A try that waits for its next time is not made. A Host that is killed can leave something that its record does not
+name: a branch it made, a commit it pushed, a pull request it opened or a comment it posted. For a Work that is being cancelled no later Host looks for
+it: the Work ends without naming it, and whoever cancelled looks for the [branch](#branch-names) in the repository and on the git host. `work.publish` refuses a
+cancelled Work. The candidate, the branch, the pull request and a kept change stay, and a
+review or repair that is a Work of its own goes on.
 
 #### An Attempt that reached the time limit
 

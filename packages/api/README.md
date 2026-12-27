@@ -18,6 +18,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest, sort and review refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: its status and what it waits for, its steps and Attempts with their reports and Artifacts, the candidate or the text `result`, the Check Verdict, the integration and the [publication](../../docs/operations/work-and-clients.md#from-a-work-to-dev). |
 | `work.wait` | No | A wait of at most 20 seconds for a Work to end; the command line repeats it up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
+| `work.cancel` | Yes | Ends a Work that is no longer wanted: at once when nothing of it runs, else once its Attempt or Check has stopped. See [cancelling](../../docs/operations/work-and-clients.md#cancel-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again: the draft pull request of a candidate that passed its Check, the comment on the reviews and repairs of a pull request for a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title`, `workflow`, `admittedAt` and, where it has one, its `project`, `repository`, pull request read (`reviews`) and `reason`. |
 | `research.list` | No | The results of `research` Works and of the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages), narrowed by Project, topic, status, time, words or mark. A `project` the Host [does not know](../research/README.md#findings-and-insights) is `not_found`, here and in the three below that take one. See [a research result](#a-research-result). |
@@ -89,7 +90,8 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
 | `not_answering` | No reply within 30 seconds, or sooner near the limit of a `work wait`. A write may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
 
-`research.change`, `research.clean` and `evolution.start` are as safe to send again as `todo.change`. Before another
+`work.cancel`, `research.change`, `research.clean` and `evolution.start` are as safe to send again as `todo.change`; a
+`work.cancel` that ended the Work is then `refused`, and the message says `cancelled`. Before another
 `research.record` with an entry that has no `id`, look with `research.findings` or `research.insights` whether the first was
 written: such an entry gets a new number each time, unless it is a finding from a result that the first marked, which is `refused`. After `internal`, follow the message.
 
@@ -103,6 +105,7 @@ written: such an entry gets a new number each time, unless it is a finding from 
 | 3 | Not connected. A Host that stops ends a waiting command this way. |
 | 4 | The Work being waited for failed. |
 | 5 | The limit of a wait passed while the Work still ran. |
+| 6 | The Work being waited for was cancelled. |
 
 ### A session on another machine
 
@@ -234,10 +237,12 @@ asked for: the Host's own words at the start of the reason tell whether none was
 `schedules` has one entry for each Schedule name in the admission keys `schedule/<name>/<firing>` and
 `schedule/<name>/<firing>/retry`; other keys and replays are left out.
 
-- `questionsEnded` counts the first Works admitted in the period that succeeded, or failed and have a retry that ended, also
+- `questionsEnded` counts the first Works admitted in the period that succeeded or were cancelled, or failed and have a retry that ended, also
   one admitted outside the period. A failed first Work without a retry has ended too once a first Work of a later Firing of
   the same Schedule exists, inside or outside the period.
 - Of those, `firstFailures` counts the failed first Works, and `unanswered` those whose retry failed or never existed.
+- `cancelled` counts the first Works admitted in the period that were cancelled, or whose retry was. A Question whose retry was
+  cancelled is in `firstFailures` and not in `unanswered`: somebody ended it.
 - `pendingQuestions` counts the other first Works: running, or failed with a running retry or none.
   `failedPendingQuestions` counts the failed ones among them, those with a refused retry, a changed Project or a removed
   Schedule included, until a later Firing shows that the Question ended.
@@ -358,7 +363,7 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 | --- | --- | --- |
 | `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), [`servingSince`](#since-when), `slots`, `unconfirmed` Attempts, rows `notMounted`, the `sandbox` of each mounted row `claude-code`, `codex` and `checks` (`on` or `off` as the row runs now, whatever the settings file says, and `unknown` where the row runs another plugin than System's), and the `settings` that wait for a restart or were refused. | 10 of each |
 | `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 30 |
-| `ended` | Counts of the Works that ended since `since`, `hours` before now (a parameter: default 24, at most 168), each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key is [`schedule/<name>/<firing>`](../work/README.md#slots-ownership-and-restart), with or without `/retry`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first, each with [`lastAt`](#since-when); `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
+| `ended` | Counts of the Works that ended since `since`, `hours` before now (a parameter: default 24, at most 168), each counted once as `succeeded`, `failed`, `cancelled` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key is [`schedule/<name>/<firing>`](../work/README.md#slots-ownership-and-restart), with or without `/retry`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first, each with [`lastAt`](#since-when); `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset), `signedOutSince` and `noReadingSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
@@ -375,7 +380,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   [states and what belongs to an item](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
   are in the notes' own guide.
 - The items `waiting` or `in progress` stand first, with the `unknown` ones that have
-  `waiting` set or, without `done`, have `doing` set or a last Work that failed or was
+  `waiting` set or, without `done`, have `doing` set or a last Work that failed, was cancelled or was
   [not published](#not-published), then those `to do`, then the other
   `unknown` ones, each in the order of the file, then the `done` ones, the last done
   first. So without the git host, items merged long ago, which are then `unknown`, stand
@@ -456,6 +461,10 @@ call `status` may call it.
   field of the list, and absent when it follows from Works and pull requests: also for
   `done` where all pull requests are merged anyway, and for `doing` beside something that
   alone makes the item `in progress`.
+- `found` is the day on which System found the fault in itself, as the
+  [list](../../docs/operations/coordinator-notes.md#the-list-of-the-work) has it; `status` does not give it.
+- `doneAt` is on a done item: the latest of its last merge, the day of `done` in the list and, with that day, when its last
+  Work failed, was cancelled or was not published. It is a time, or a day alone.
 - `works` are the Works that [belong to the item](../../docs/operations/coordinator-notes.md#the-list-of-the-work),
   newest first: `id`, `workflow`, `status`, and `repairs` (the first Work of the change)
   or `reviews` (the Work that is read). A Work whose result is still being published is
@@ -467,7 +476,7 @@ call `status` may call it.
 - Items done more than 7 days ago are left out unless `earlier` is `true`.
   `doneEarlier` counts those left out of this page, so a page can have fewer items
   than `limit`, or none, and still have `next`; the sum over the pages is the count of
-  the list.
+  the list. `foundEarlier` counts those of them that have `found`, and is absent for none.
 - A Project without the file answers `none: true`, one whose file cannot be used
   `unknown` with the path of what is wrong, both without `items`; a Project the Host
   does not know is `not_found`. An `after` that is no longer an item is `not_found`
@@ -486,7 +495,7 @@ those of the file. They submit, stop and publish no Work.
 | | `todo.add` | `todo.change` |
 | --- | --- | --- |
 | Required | `project`, `id`, `title`, `when` | `project`, `id` |
-| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `note` | the same, `title`, `when` and `done` |
+| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `found`, `note` | the same, `title`, `when` and `done` |
 | `before` or `after` another item's `id` | Its place. Without one, after the last item with the same `when`, else at the end. | Moves it. |
 | `remove: true` | | Deletes the item; it goes with no other field. |
 

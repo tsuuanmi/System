@@ -112,7 +112,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   const reached: string[] = []
   const c = await connect(t, await withHost(t, reached), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
-  assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
+  assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|work_cancel|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
   for (const phrase of ['says "not connected", ask again', 'what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'and not as repaired, which status cannot know', 'follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
@@ -122,7 +122,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     operationNames.filter((name) => operations[name].read && name !== 'account.list').map((name) => name.replace('.', '_')).sort(),
   )
 
-  for (const name of ['work_submit', 'work_publish', 'account_list']) {
+  for (const name of ['work_submit', 'work_publish', 'work_cancel', 'account_list']) {
     const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, name)
     assert.match(reply.error?.message ?? reply.result.content[0].text, /not found/, name)
