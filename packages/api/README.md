@@ -422,12 +422,13 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
     It looks every 10 seconds, at the values that the Worker shows as its secrets, by a digest in
     memory. A login that a command renews by itself is another one too, except in an Attempt that
     finds the Account [blocked](../work/README.md#when-a-provider-blocks-an-account): there the login
-    held at the next look is the refused one.
+    held right after the Attempt is the refused one, or the one it began with when none can be read then.
     Claude Code on the operator's own login shows no values, so it is never `replaced`.
 
   An Attempt that failed for another reason changes nothing of it, and neither does a website
-  that does not answer, or that names an email when an Attempt or a probe was refused after the
-  question began. Without any of the three signs `signIn` is left out. The Host asks each
+  that does not answer. An answer of a website or a probe also changes nothing when the opposite was seen
+  after its question began: a refusal, for one that says signed in; a login that worked or was replaced, for
+  one that says signed out. Without any of the three signs `signIn` is left out. The Host asks each
   website that can say by itself, once after its start and once when it finds that the login was
   replaced; `account.list` asks again. An Account that is added later is first
   asked by `account.list`, or when a login of it was refused and replaced.
@@ -438,11 +439,11 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
 - **After a restart** the ends of the Attempts are read from the records; what the probes, the
   websites and the logins showed is lost. An Account whose last Attempts were refused is then
   named, since the first of these refusals, until its website says that it is signed in, an
-  Attempt or a probe succeeds, or the Host finds another login than the one it held at the first look.
+  Attempt or a probe succeeds, or the Host finds another login than the one it held at the first look, or any login when it could read none then.
 - <a id="ends-soon"></a>**`endsAt`** in `signIn` is the end date of the access token that the
   ChatGPT website gave with its last answer; no other website is known to tell one. It is absent
   while the Account is signed out, for a token without a date that can be read, until the
-  website was asked, and once an Attempt or a probe succeeds after that date, which shows that the
+  website was asked, and once an Attempt or a probe that began after that date succeeds, which shows that the
   login was renewed. A renewal on another machine is not seen before that. `operator.endingSoon`
   names the Accounts whose `endsAt` is within two days or has passed.
 - **`restReason`** is the reason of the failure that began the rest of an Account, or, for a

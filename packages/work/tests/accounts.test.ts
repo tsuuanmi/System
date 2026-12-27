@@ -69,16 +69,18 @@ async function clocked(t: TestContext) {
     const { account: _, ...one } = answer.accounts.items.find(({ account }) => account === ref)!
     return { ...one, named: answer.operator.signedOut.items.find(({ account }) => account === ref)?.since }
   }
-  /** One Work that the only Account offering the step answers with `result`, a second after it began. */
-  const step = async (result?: Partial<WorkerResult>) => {
-    behave.worker = async (request) => { t.mock.timers.tick(1000); return result ? { status: 'failed', reason: 'as told', ...result } : succeed(request, '') }
+  /** One Work that the only Account offering the step answers with `result`, `lasts` milliseconds after it began. */
+  const step = async (result?: Partial<WorkerResult>, lasts = 1000) => {
+    behave.worker = async (request) => { t.mock.timers.tick(lasts); return result ? { status: 'failed', reason: 'as told', ...result } : succeed(request, '') }
     await finished((await submit()).work)
     return new Date().toISOString()
   }
-  const account = (ref: string, more: Partial<Worker>): Worker => ({ ref, runtime: 'fake', login: ref, capabilities: ['develop.implement'], run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })), ...more })
+  /** A test that fails while an Attempt is open still ends. */
+  const stopped = (signal: AbortSignal) => new Promise<WorkerResult>((done) => signal.addEventListener('abort', () => done({ status: 'cancelled' })))
+  const account = (ref: string, more: Partial<Worker>): Worker => ({ ref, runtime: 'fake', login: ref, capabilities: ['develop.implement'], run: (request) => Promise.race([behave.worker(request, ref), stopped(request.signal)]).then((result) => ({ ...result, report })), ...more })
   /** Takes each step that no other Account can, so that no Work waits for one that rests. */
   const spare = account('spare/1', { capabilities: [], standby: ['develop.implement'], run: (request) => succeed(request, '').then((result) => ({ ...result, report })) })
-  return { restart, settled, minutes, seen, step, account, spare }
+  return { restart, settled, minutes, seen, step, account, spare, succeed }
 }
 const refusal = { reason: 'HTTP 401', unavailable: 'signed-out' } as const
 
@@ -134,6 +136,28 @@ test('another login than the refused one ends the refusal in `status`, also afte
   const blocked = await seen('cli/1')
   assert.deepEqual([blocked.signIn, blocked.named, blocked.state], [{ state: 'signed-out', at: shut }, shut, 'signed-out'])
   login = 'the sixth login of cli/1'
+  await minutes(1)
+  assert.deepEqual([(await seen('cli/1')).signIn?.state, (await seen('cli/1')).named], ['replaced', undefined])
+  // The CLI removes its login in the Attempt that finds the Account blocked: the login held later is another one, also after a restart.
+  await minutes(21)
+  renewed = ''
+  const gone = await step({ ...refusal, blocked: true })
+  renewed = undefined
+  await minutes(5)
+  login = 'the sixth login of cli/1'
+  await minutes(1)
+  assert.equal((await seen('cli/1')).named, gone, 'the login that the Attempt began with is no other')
+  login = ''
+  await minutes(1)
+  login = 'the seventh login of cli/1'
+  await minutes(1)
+  assert.deepEqual([(await seen('cli/1')).signIn?.state, (await seen('cli/1')).named], ['replaced', undefined])
+  login = ''
+  await restart(cli)
+  work.rowsMounted()
+  await minutes(1)
+  assert.equal((await seen('cli/1')).signIn?.state, 'signed-out')
+  login = 'the eighth login of cli/1'
   await minutes(1)
   assert.deepEqual([(await seen('cli/1')).signIn?.state, (await seen('cli/1')).named], ['replaced', undefined])
 })
@@ -198,8 +222,7 @@ test('the Host asks each website once after its start and once for each login th
   await minutes(1)
   await settled()
   assert.deepEqual([asked, (await seen('site/1')).signIn], [8, { state: 'signed-in', at: new Date().toISOString(), endsAt: soon }])
-  await minutes(31)
-  assert.equal((await seen('site/1')).signIn!.endsAt, soon)
+  assert.deepEqual([{ state: 'signed-in', at: await step(undefined, 31 * 60_000), endsAt: soon }, Date.now() > Date.parse(soon)], [(await seen('site/1')).signIn, true], 'an Attempt that began before that end shows no later one')
   assert.deepEqual([{ state: 'signed-in', at: await step() }, asked], [(await seen('site/1')).signIn, 8], 'a login that works after that end has a later one')
 
   // While the Host reads the login, `account.list` is told that this same login is refused: what is newer stands.
@@ -214,36 +237,47 @@ test('the Host asks each website once after its start and once for each login th
   await minutes(5)
   assert.deepEqual([asked, (await seen('site/1')).signIn!.state], [9, 'signed-out'])
 
-  // An Attempt is refused while the website is asked: the answer to the older question does not hide it.
-  const late = Promise.withResolvers<Said>()
+  // An Attempt succeeds, and the next is refused, while the website is asked: the answer to the older question does not hide it.
+  let late = Promise.withResolvers<Said>()
   answer = late.promise
-  const asking = work.accounts()
+  let asking = work.accounts()
+  await settled()
+  const newest = await step()
+  await minutes(1)
+  late.resolve({ signedOut: true })
+  await asking
+  assert.deepEqual([asked, (await seen('site/1')).signIn], [10, { state: 'signed-in', at: newest }])
+  late = Promise.withResolvers<Said>()
+  answer = late.promise
+  asking = work.accounts()
   await settled()
   const newer = await step(refusal)
   late.resolve({ email: 'one@example.org' })
   await asking
-  assert.deepEqual([asked, (await seen('site/1')).signIn], [10, { state: 'signed-out', at: newer }])
+  assert.deepEqual([asked, (await seen('site/1')).signIn], [11, { state: 'signed-out', at: newer }])
 
   // A boot that does not serve sends no login to a website, whatever it finds in the records.
   await restart(site)
   await minutes(1)
   login = 'the sixth login of site/1'
   await minutes(1)
-  assert.equal(asked, 10)
+  assert.equal(asked, 11)
 })
 
 test('an Account whose settings name another credential, or that an Attempt with the login before last is refused on, is told by the login it holds', { timeout: 300_000 }, async (t) => {
-  const { minutes, settled, seen, step, account } = await clocked(t)
+  const { minutes, settled, seen, step, account, succeed } = await clocked(t)
   let login = 'the first login of moved/1'
-  const secrets = async () => [login]
+  /** What the store of the credentials waits for before it gives the login that it read. */
+  let slow: Promise<void> | undefined
+  const secrets = async () => { const read = login; await slow; return [read] }
   const remove = work.registerWorker(account('moved/1', { secrets, concurrency: 3 }))
   work.rowsMounted()
   // Two Attempts begin on the first login. One is refused before a third is refused on the second login, the other after it.
-  const ends: (() => void)[] = []
-  behave.worker = () => new Promise((done) => ends.push(() => done({ status: 'failed', ...refusal })))
+  const ends: ((how?: 'blocked' | 'works') => void)[] = []
+  behave.worker = (request) => new Promise((done) => ends.push((how) => done(how === 'works' ? succeed(request, '') : { status: 'failed', ...refusal, ...(how && { blocked: true }) })))
   const works: string[] = []
   const begin = async () => { works.push((await submit()).work); await until(() => ends.length === works.length); await minutes(0) }
-  const end = async (n: number) => { t.mock.timers.tick(1000); ends[n]!(); await finished(works[n]!); await settled(); return new Date().toISOString() }
+  const end = async (n: number, how?: 'blocked') => { t.mock.timers.tick(1000); ends[n]!(how); await finished(works[n]!); await settled(); return new Date().toISOString() }
   await begin()
   await begin()
   await end(0)
@@ -257,10 +291,94 @@ test('an Account whose settings name another credential, or that an Attempt with
   assert.deepEqual([(await seen('moved/1')).signIn, (await seen('moved/1')).named], [{ state: 'signed-out', at: last }, second])
 
   login = 'the third login of moved/1'
-  await work.replaceWorkers(async () => { remove(); work.registerWorker(account('moved/1', { secrets, login: 'another credential' })) })
+  await work.replaceWorkers(async () => { remove(); work.registerWorker(account('moved/1', { secrets, concurrency: 3, login: 'another credential' })) })
+  await minutes(1)
+  assert.equal((await seen('moved/1')).signIn!.state, 'replaced')
+
+  /** Two Attempts begin on one login; the first is blocked after the CLI renewed it, and the other ends while the Host reads the renewed one. */
+  const whileRead = async (how?: 'works') => {
+    await minutes(21)
+    const n = works.length
+    await begin()
+    await begin()
+    const { promise, resolve } = Promise.withResolvers<void>()
+    slow = promise
+    login += ', renewed'
+    for (const [at, as] of [[n, 'blocked'], [n + 1, how]] as const) {
+      t.mock.timers.tick(1000)
+      ends[at]!(as)
+      await settled()
+    }
+    const last = new Date().toISOString()
+    if (how === 'works') await until(async () => (await seen('moved/1')).signIn!.at === last)
+    slow = undefined
+    resolve()
+    for (const id of works.slice(n)) await finished(id)
+    return last
+  }
+  const beside = await whileRead()
+  await minutes(1)
+  assert.deepEqual((await seen('moved/1')).signIn, { state: 'signed-out', at: beside }, 'the renewed login is the refused one')
+  login = 'the fourth login of moved/1'
+  await minutes(1)
+  await whileRead('works')
+  login = 'the fifth login of moved/1'
+  await minutes(1)
+  assert.equal((await seen('moved/1')).signIn!.state, 'signed-in', 'it worked after the block')
+
+  // Two Attempts are blocked on one login, the second after the operator stored another: that one is not the refused one.
+  await minutes(21)
+  const n = works.length
+  await begin()
+  await begin()
+  await end(n, 'blocked')
+  login = 'the sixth login of moved/1'
+  await end(n + 1, 'blocked')
   await minutes(1)
   assert.equal((await seen('moved/1')).signIn!.state, 'replaced')
   await step()
+})
+
+test('a quota probe that was asked before an Attempt ended does not hide what the Attempt showed of the sign-in', { timeout: 300_000 }, async (t) => {
+  const { minutes, settled, seen, account, succeed } = await clocked(t)
+  type Probed = Awaited<ReturnType<NonNullable<Worker['quota']>>>
+  const quota = { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed: 1 } } }
+  let [probe, probes] = [Promise.resolve<Probed>({ quota }), 0]
+  for (const worker of [account('probed/1', { concurrency: 2, quota: () => { probes++; return probe } }), account('spare/1', { concurrency: 2, capabilities: [], standby: ['develop.implement'] })]) work.registerWorker(worker)
+  work.rowsMounted()
+  /** An Attempt ends, refused or with success, while the probe of the next step is out, which then says `said`. Every later Attempt stays open until `signIn` was read. */
+  const beside = async (refused: boolean, said: Probed) => {
+    probe = Promise.resolve({ quota })
+    const ends: ((refused: boolean) => void)[] = []
+    // Without a log and a prompt, which are stored before the end gets its time.
+    behave.worker = (request) => new Promise((done) => ends.push((refused) => done(refused ? { status: 'failed', ...refusal } : succeed(request, '').then(({ log: _, prompt: __, ...result }) => result))))
+    const first = (await submit()).work
+    await until(() => ends.length === 1)
+    await minutes(31)
+    const [late, before] = [Promise.withResolvers<Probed>(), probes]
+    probe = late.promise
+    const second = (await submit()).work
+    await until(() => probes === before + 1)
+    t.mock.timers.tick(1000)
+    const at = new Date().toISOString()
+    ends[0]!(refused)
+    // The record of a refusal waits for the probe, and the rest does not.
+    await until(async () => { const { state, signIn } = await seen('probed/1'); return refused ? state === 'signed-out' : signIn!.at === at })
+    await settled()
+    t.mock.timers.tick(1000)
+    late.resolve(said)
+    // The step of the second Work, and the refused one again, begin after what the probe said is known.
+    await until(() => ends.length === (refused ? 3 : 2))
+    const { signIn } = await seen('probed/1')
+    for (const end of ends.slice(1)) end(false)
+    for (const id of [first, second]) await finished(id)
+    return [signIn, at]
+  }
+  const [good, worked] = await beside(false, { unavailable: 'signed-out' })
+  assert.deepEqual(good, { state: 'signed-in', at: worked })
+  await minutes(61)
+  const [bad, refused] = await beside(true, { quota })
+  assert.deepEqual(bad, { state: 'signed-out', at: refused })
 })
 
 test('an Account that rests says why, by the failure that began the rest, also after a restart, and one that is paused by whose block', { timeout: 300_000 }, async (t) => {
