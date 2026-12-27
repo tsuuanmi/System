@@ -198,7 +198,7 @@ repository. Then go on with the purpose the operator named, and nothing else.
 | Attempts of a Claude Code Account, on Linux | [Set up a machine for Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts), which also says how to go back and what to do when the machine never comes back. The Account's token goes there with each Attempt, and is kept in no file. |
 | Checks, or Attempts of a Claude Code Account, on a Mac | Not possible: the programs there refuse macOS. The turns of a website Account other than Muse [can run there](../../packages/website/README.md#turns-on-another-machine). |
 | A Host, on Linux | [Install with one command](setup.md#install-with-one-command) for a new one; its `sudo` commands are the operator's, since the account has none. To bring the store along, [move the Host](recovery-and-releases.md#move-the-host-to-another-machine). |
-| A Host, on a Mac | Not supported. See [what has been tried](#what-has-been-tried); the job is described [here](../../packages/host/README.md#under-launchd-on-macos). |
+| A Host, on a Mac | A trial, not supported: see [what has been tried](#what-has-been-tried). [Install with one command](setup.md#install-with-one-command), run in the account, stops at two `sudo` commands, which the operator runs from their own account; run it again then ([how it is kept, stopped and removed](setup.md#the-host-on-macos)). |
 
 The login of a provider (its token or cookie) is not part of adding a machine. Each
 needs the operator's own word, for that one Account.
@@ -207,7 +207,8 @@ needs the operator's own word, for that one Account.
 
 1. On the Host's machine, take this machine's entry out of System's settings, and only
    this one ([Checks](../../packages/verification/README.md#set-up-a-machine): the end of
-   that section; [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts): first let those that run there end, because no other machine can end them for System). Stop a Host that runs there.
+   that section; [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts): first let those that run there end, because no other machine can end them for System). Stop a Host that runs there; on a Mac the operator also
+   [removes its property list](setup.md#the-host-on-macos), which names the account.
 2. **Operator:** remove the account, with its home and the key in it. On a Mac first turn
    Remote Login off, unless somebody else uses it. On Linux end what the account still
    runs, or `deluser` can refuse:
@@ -232,6 +233,22 @@ the offered host key, comparing it and the whole of step 5. A Host with a scratc
 [launchd job](../../packages/host/README.md#under-launchd-on-macos), and started again after a restart with FileVault on once the
 Mac's owner had typed their password over SSH. The app of Tailscale does
 [not run before a login](https://tailscale.com/kb/1065/macos-variants).
+
+On 2026-12-27 [`install.sh`](setup.md#the-host-on-macos) ran on GitHub's macOS 15.8.3 and 26.7.3 (Apple silicon, System
+Integrity Protection off) with the real launchd. An install without a terminal stopped with the two `sudo` commands, which
+loaded the job when run from another directory with another `HOME`; the next run found the Host serving, downloaded nothing,
+and one more kept its process. `system update` moved the Host and back. With the job unloaded, and with its property list
+removed, a run started nothing. A `y` at the terminal ended with a serving Host, and an install in a second home was refused.
+The tests of the script passed on both, and on a Mac with macOS 27.0.1 and System Integrity Protection on. A second run of
+the printed commands replaced no list, a property list that is not whole was named, and the block that [writes the list
+again](setup.md#write-the-property-list-again) ended with a serving Host. That the script refuses an older macOS was tried on
+Linux only, with stand-ins.
+
+With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
+at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.
+
+Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, and
+an x86_64 Mac.
 
 Of [Undo](#undo), `deluser` ran on Linux and left the home behind, and `sysadminctl` made and deleted the account on macOS 15. Its other
 steps, and turning Remote Login off, were not tried.
