@@ -1,0 +1,59 @@
+/** For the tests of the Claude Code Worker: runs answered in the test's own process, and repositories copied from one. */
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { TestContext } from 'node:test'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+// @ts-expect-error The stand-in is no TypeScript: it is a part of the program `fake-claude.mjs`.
+import { claude } from '../fixtures/claude-answers.mjs'
+import { fakeClaude, makeRepo, scratch } from './index.ts'
+
+type Spec = Parameters<SubprocessRuntime['spawn']>[0]
+
+/** The plan of a run that has none in its prompt. */
+const planFile = (directory?: string) => {
+  try { return readFileSync(`${directory}/fake-plan.json`, 'utf8') } catch { return '' }
+}
+
+/**
+ * The service, but that a start of `fake-claude.mjs` is a call in this process. The call gets the arguments, the directory and the
+ * prompt of the start, and as its environment exactly what the start names. Any other program is started, and so is a run that waits,
+ * hangs or stays, unless `stops` says that the abort alone is to end it. A test of the start itself (its namespace and mounts, its
+ * environment, its pipes, its end and what it leaves) takes the real service.
+ */
+export function answering(subprocess: SubprocessRuntime, { stops = false } = {}): SubprocessRuntime {
+  const spawn = (spec: Spec): ReturnType<SubprocessRuntime['spawn']> => {
+    const at = spec.argv.indexOf(fakeClaude)
+    const { stdin } = spec.stdio
+    if (at < 0 || typeof stdin !== 'object' || spec.signal?.aborted) return subprocess.spawn(spec)
+    if (!stops && /"mode":"hang"|"until":|"stays":/.test(stdin.data.includes('FAKE ') ? stdin.data : planFile(spec.env?.CLAUDE_CONFIG_DIR))) return subprocess.spawn(spec)
+    const printed = { stdout: '', stderr: '' }
+    const print = (name: keyof typeof printed) => (text: string) => void (printed[name] += text)
+    const read = (name: keyof typeof printed) => ({ readFrom: (from: number) => ({ text: printed[name].slice(from), nextOffset: printed[name].length, lossy: false }) })
+    const done = claude({
+      argv: spec.argv.slice(at + 1),
+      env: Object.fromEntries(Object.entries(spec.env ?? {}).filter(([, value]) => value !== undefined)),
+      cwd: spec.cwd,
+      input: async () => stdin.data,
+      out: print('stdout'),
+      err: print('stderr'),
+      ...(stops ? { stopped: once(spec.signal!, 'abort') } : {}),
+    }).then((status: number | undefined) => ({ exitCode: status ?? 0, signal: null }), (error: Error) => (print('stderr')(`${error.stack}\n`), { exitCode: 1, signal: null }))
+    return { stdin: undefined, stdout: undefined, stderr: undefined, control: undefined, collected: { stdout: read('stdout'), stderr: read('stderr') }, done, terminate() {}, waitForExit: async () => true }
+  }
+  return { spawn } as unknown as SubprocessRuntime
+}
+
+let first: string | undefined
+/** The repository of `makeRepo`, which git makes once for a file of tests: each test has a copy. */
+export function copiedRepo(t: TestContext): string {
+  if (first === undefined) {
+    const kept = mkdtempSync(join(tmpdir(), 'system-runtime-repo-'))
+    process.on('exit', () => rmSync(kept, { recursive: true, force: true }))
+    cpSync(makeRepo(t), first = join(kept, 'repo'), { recursive: true })
+  }
+  const repo = join(scratch(t), 'repo')
+  cpSync(first, repo, { recursive: true })
+  return repo
+}
