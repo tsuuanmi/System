@@ -478,7 +478,20 @@ describe('an Account that names a machine', LINUX, () => {
     const place = join(s.root, wordy.attempt, 'work')
     assert.ok(large.reason!.startsWith(`could not capture the change, its files stay on the machine other in ${place}: git add `), large.reason!.slice(0, 300))
     assert.match(large.reason!, /; the result has \d+ bytes besides its log, [^;]*$/)
+    assert.ok(large.reason!.length < 6_000, `${large.reason!.length} characters`)
     assert.equal(readFileSync(join(place, 'half.txt'), 'utf8'), 'half done\n')
+
+    // The start is refused at length though the Attempt began, and the stop arrives once its capture has failed.
+    const why = 'x'.repeat(600)
+    s.faults({ start: { patch: { refused: why } }, stop: 'down' })
+    const begun = await s.request({ mode: 'edit', says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] })
+    const running = s.worker.run(begun)
+    await until(() => existsSync(join(s.kept, 'attempts', begun.attempt, 'result.json')), 'the end of the Attempt there')
+    s.faults()
+    const refused = await running
+    assert.deepEqual([refused.status, refused.unavailable], ['failed', 'overloaded'])
+    assert.match(refused.reason!, /^the start on the machine other failed: it refused start: x+…: could not capture the change, /)
+    assert.ok(refused.reason!.includes(`its files stay on the machine other in ${join(s.root, begun.attempt, 'work')}: `), refused.reason)
   })
 
   test('takes the words of a Worker about files that stay for no more than words', async (t) => {

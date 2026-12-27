@@ -309,8 +309,8 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       forget(attempt)
       return message(error)
     }
-    /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. */
-    const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: clip([reason, left.reason].filter(Boolean).join(': ')) })
+    /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. What the Attempt itself says is not cut: it can name files that stay. */
+    const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: [clip(reason), left.reason].filter(Boolean).join(': ') })
     try {
       try {
         await ask(at, start, signal, {

@@ -122,7 +122,7 @@ CLI for a schema without `$schema`, for change and text steps. The schema of a c
 (`minItems`, `maxItems`: not given to Codex, for which nothing yet shows that they are taken), unless the IDs would
 make it longer than 100 KiB. The Runtime checks
 the final result's shape, fails a change with any criterion `unmet` or `blocked`, and returns
-the report even when the Worker ends blocked. The controller matches criterion
+the report even when the Worker ends blocked, but not when [its files stay](#files-that-could-not-be-captured). The controller matches criterion
 IDs against the pinned Task, fails a step whose report has a wrong, missing or repeated ID, whose change it keeps
 on the failed Attempt, and blocks a step with any criterion `unmet` or `blocked`; it checks presence and IDs, never the truth of
 evidence.
@@ -224,14 +224,15 @@ The next Attempt of the step has another ID, so another directory, and starts wi
 
 Not kept are:
 
-- the files of an Attempt that was cancelled before its turn was over (a stop of the Host during the capture at the end of a turn
-  keeps them, though the Attempt is then recorded as cancelled), of a text step, and of a turn that failed in a way of which [nothing is captured](#the-attempt);
+- the files of an Attempt that was cancelled before its turn was over (after a stop of the Host during the capture at the
+  end of a turn they stay when that capture fails before the Host's stop limit, and the Attempt is recorded as cancelled), of a text step, and of a turn that failed in a way of which [nothing is captured](#the-attempt);
 - a worktree that the Worker deleted, or put a link in the place of. The reason is then `could not capture the change: <why>`;
-- those of an Attempt that no Host recorded, as when the Host was killed right after the capture failed: the next Host
+- those of an Attempt on the Host's machine that no Host recorded, as when the Host was killed right after the capture failed or its stop limit came first: the next Host
   [settles it](#settlement-after-a-restart), which tries the capture again and then removes the files, also when it fails again.
 
 On [another machine](#where-an-attempt-runs) the files stay there, and the reason says `its files stay on the machine <name> in <path>`,
 also where the result is [too large for an answer](#the-requests).
+They stay also when the Host was gone by then: the next one takes the result that was written there.
 A `hello` there removes them 7 days after the limit of the Attempt.
 
 ### When a directory cannot be removed
