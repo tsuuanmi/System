@@ -239,6 +239,10 @@ test('a reading dated before a reset it was taken after does not make the week o
     ['a reset time that moved by seconds', [before, read(at(9, '22:00:00'), 3, at(16, '23:59:30'), 'spans')], [regular]],
     ['dated before the last reading of the ended week', [read(at(9, '19:00:00'), 3, at(17), 'spans'), before], [regular]],
     ['an Attempt whose end is not recorded', [read(at(9, '19:00:00'), 3, at(17), 'unknown'), before], [regular]],
+    ['dated in the seconds the reset time moved by', [before, read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans')], [regular]],
+    ['dated in those seconds, before the last reading of the ended week', [read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans'), { ...before, observedAt: at(9, '23:59:50') }], [{ ...regular, observedAt: at(9, '23:59:50') }]],
+    ['dated in those seconds, after a week of which nothing was used', [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans')], [{ ...regular, percentUsed: 0, lost: 100 }]],
+    ['an early reset seen by an Attempt that began in the first hour of the new week', [before, read(at(9, '22:00:00'), 3, at(16, '21:59:30'), 'spans')], [early(at(9, '22:00:00'))]],
     ['a week of which nothing was used', [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '22:00:00'), 3, at(17), 'spans')], [{ ...regular, percentUsed: 0, lost: 100 }]],
     ['a question asked just before the reset', [before, read(at(9, '23:59:30'), 3, at(17))], [regular]],
     ['an early reset seen by an Attempt that spans the announced one', [before, read(at(9, '22:00:00'), 3, at(16, '21:00:00'), 'spans')], [early(at(9, '22:00:00'))]],
@@ -250,11 +254,35 @@ test('a reading dated before a reset it was taken after does not make the week o
     // Two readings that count from the same time.
     ['the more used of one week', [read(at(2, '20:00:00'), 30, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10, '00:00:30'), 'ends-at-start')], [old(30, at(2, '20:00:00'))]],
     ['the later dated of one week and one use', [read(at(2, '20:00:00'), 3, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10), 'ends-at-start')], [old(3, at(2, '22:00:00'))]],
+    ['the later dated of the first hour of a week, though the Attempt of the other ended later', [read(at(3, '00:05:00'), 3, at(10), 'spans'), read(at(3, '00:30:00'), 3, at(10))], [old(3, at(3, '00:30:00'))]],
     ['one of each week', [before, read(at(9, '19:00:00'), 3, at(17), 'ends-with-before')], [early(before.observedAt)]],
   ]
   for (const [name, readings, expected] of cases) {
     for (const stored of [readings, readings.toReversed()]) {
       assert.deepEqual(weeksOf({ readings: stored, accounts: [], endOf: (attempt) => ends[attempt], from: -Infinity, to: Infinity, now: Date.parse(at(12)) }), expected, `${name}${stored === readings ? '' : ', stored the other way round'}`)
     }
+  }
+})
+
+test('a reading that names a reset already replaced opens no week again, and the present one is not reset early by it', () => {
+  const at = (day: number, time = '00:00:00') => `2027-01-${String(day).padStart(2, '0')}T${time}.000Z`
+  const read = (observedAt: string, percentUsed: number, resetsAt: string): Reading => ({ ref: 'a/1', observedAt, windows: { seven_day: { percentUsed, resetsAt } } })
+  const early = (observedAt: string, percentUsed: number, resetsAt: string, resetEarlyBy: string) => ({ account: 'a/1', resetsAt, percentUsed, observedAt, resetEarlyBy })
+  const lost = (observedAt: string, percentUsed: number, resetsAt: string) => ({ account: 'a/1', resetsAt, percentUsed, observedAt, lost: 100 - percentUsed })
+  const cases: [name: string, readings: Reading[], weeks: object[]][] = [
+    ['the resets of 8, 12, 8 and 12 January', [read(at(5, '12:00:00'), 50, at(8)), read(at(6), 5, at(12)), read(at(6, '12:00:00'), 55, at(8, '00:00:30')), read(at(7), 10, at(12)), read(at(11, '20:00:00'), 70, at(12))],
+      [early(at(5, '12:00:00'), 50, at(8), at(6)), lost(at(11, '20:00:00'), 70, at(12))]],
+    ['the first of three weeks', [read(at(5), 50, at(8)), read(at(5, '12:00:00'), 40, at(10)), read(at(6), 5, at(12)), read(at(6, '12:00:00'), 55, at(8)), read(at(11, '20:00:00'), 70, at(12))],
+      [early(at(5), 50, at(8), at(5, '12:00:00')), early(at(5, '12:00:00'), 40, at(10), at(6)), lost(at(11, '20:00:00'), 70, at(12))]],
+    ['the reset of a week that had not started', [read(at(4), 0, at(11)), read(at(5), 0, at(12)), read(at(5, '12:00:00'), 0, at(11)), read(at(11, '20:00:00'), 70, at(12))],
+      [lost(at(11, '20:00:00'), 70, at(12))]],
+    ['a reset that a week not started moved past in small steps', [...['00:00', '00:50', '01:40', '02:30', '03:20'].map((time) => read(at(4, `${time}:00`), 0, at(11, `${time}:00`))), read(at(5), 0, at(11, '01:40:00')), read(at(11, '01:00:00'), 70, at(11, '03:20:00'))],
+      [lost(at(11, '01:00:00'), 70, at(11, '03:20:00'))]],
+    // A reset brought forward to a time not named before is an early one, and once that time has passed the later week runs.
+    ['a reset brought forward', [read(at(5), 50, at(12)), read(at(6), 5, at(8)), read(at(7), 50, at(12)), read(at(7, '20:00:00'), 20, at(8)), read(at(11, '20:00:00'), 70, at(12))],
+      [early(at(5), 50, at(12), at(6)), lost(at(7, '20:00:00'), 20, at(8)), lost(at(11, '20:00:00'), 70, at(12))]],
+  ]
+  for (const [name, readings, expected] of cases) {
+    assert.deepEqual(weeksOf({ readings, accounts: [], endOf: () => undefined, from: -Infinity, to: Infinity, now: Date.parse(at(13)) }), expected, name)
   }
 })
