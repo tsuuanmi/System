@@ -1157,8 +1157,7 @@ end, so the block waits up to a minute for that:
 )
 ```
 
-As one block, run by a user with `sudo`, these steps were [tried](add-a-machine.md#what-has-been-tried) with bash on macOS, with
-the real launchd. The two blocks were not yet run on a Mac.
+The two blocks were [tried](add-a-machine.md#what-has-been-tried) on macOS, with the real launchd.
 
 ### Connect a Coordinator
 
@@ -1977,6 +1976,8 @@ EOF
 ```
 
 For your `--to` or `--keep`, add each word as a `<string>` line of its own after `backup` before you paste the block, with a full path.
+In such a word write `&amp;`, `&lt;` and `&gt;` for `&`, `<` and `>`, and put a `\` before each `$`, backquote and `\`: the
+block is XML, and the shell expands what is in it.
 
 An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between the quotes,
 after a look at the file (`sudo cat <path>`): its `UserName` is the account the Host runs as. The block replaces no list that is there:
@@ -1993,15 +1994,19 @@ after a look at the file (`sudo cat <path>`): its `UserName` is the account the 
 )
 ```
 
+When its `bootstrap` line failed, the list is in place, and the block refuses to run over it. Mend what `launchctl` named, remove
+that list with `sudo rm /Library/LaunchDaemons/system-backup.plist`, and run the block again: the copy at its `list=` is still
+there. Where `launchctl print system/system-backup` finds the job loaded, run `sudo launchctl bootout system/system-backup` first.
+
 | To | Do |
 | --- | --- |
 | Run one backup now | `sudo launchctl kickstart system/system-backup`. It returns before the backup ends. |
 | See whether the last one failed | `launchctl print system/system-backup`: `last exit code` is 0 after a backup that was made, and another number after one that failed, which leaves every older copy in place. `logs/backup.err.log` in the Host home has the reason. |
 | See whether it is still running | The same command: `state = running` |
-| Read its line of JSON | As the user the Host is for: `tail -n 1 ~/.system/logs/backup.out.log` |
+| Read its line of JSON | As the user the Host is for, with `SYSTEM_HOME` set as for the first block when the Host home is another: `tail -n 1 "${SYSTEM_HOME:-$HOME/.system}/logs/backup.out.log"` |
 | Remove it, also before you write a changed list | `sudo launchctl bootout system/system-backup`, then `sudo rm /Library/LaunchDaemons/system-backup.plist`. The copies stay. |
 
-Not yet run on a Mac.
+[What was tried on a Mac, and what was not](add-a-machine.md#what-has-been-tried).
 
 ## Keep the Host home under version control
 
