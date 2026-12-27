@@ -221,7 +221,7 @@ short hash of each `vm_id`, never the value. Equal hashes are one person: a new
 login must match none, a renewed one only its own number.
 
 ```sh
-node - ~/muse2-login.txt MUSE_WEBSITE_COOKIES_1 <<'EOF'
+node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_1 <<'EOF'
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
 const [file, ...names] = process.argv.slice(2)
 const home = process.env.SYSTEM_HOME || path.join(os.homedir(), '.system')
