@@ -556,7 +556,7 @@ was not there at the press. A request with the same `pressed` writes no second c
 
 - **The draft it marked stays ready** where the merge may still go through (`merged` is `unknown`) and where the pull request
   is closed: nothing is sent to undo the mark, and the `reason` says so. When the undo itself fails, the `reason` says after the
-  first failure that it is still ready; found merged by someone else then, it is told as merged, with that failure. After a
+  first failure that it is still ready; found merged by someone else then, it is told as merged. After a
   signal it stays ready too, and a later try takes it for one that was ready before.
 - **A step before the merge fails:** the command merges nothing, and reads the pull request once more to tell what is there.
   `merged` is `unknown` when that read fails too, or when another merge held the lock to the end of the wait and the pull
@@ -565,8 +565,8 @@ was not there at the press. A request with the same `pressed` writes no second c
 - **After the merge call** GitHub is read, up to three times. Found closed without a merge, `merged` is `false`. Found
   open, it is `false` only when `gh` says clearly that GitHub refused; any other end, a lost connection or a time limit among
   them, is `unknown`, as is a pull request that cannot be read: GitHub can still merge it. Nothing is sent twice.
-- **Merged already,** also by someone else meanwhile: told as merged, with what was still sent. Merged into another base than
-  `dev`, or at another head: `ok` false, `merged` true.
+- **Merged already,** also by someone else meanwhile: told as merged, with what was still sent, or after a failed undo with
+  the first failure instead. Merged into another base than `dev`, or at another head: `ok` false, `merged` true.
 - **Two merges** of one repository by this command on one machine never run at once. The second waits for the first,
   gives up after 15 minutes of waiting and then sends nothing. A merge by hand is not held back. The lock is an abstract
   Unix socket, so it needs Linux, and elsewhere the command does not merge; it holds within one network namespace;

@@ -371,11 +371,11 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
   let uncommented: string | undefined
   /** What to add where the head is another than the one the written comment names. */
   const earlier = (now: string): string => (recorded && now !== head ? `; ${records} was written for the earlier head ${head}` : '')
-  /** The answer for a pull request that is merged already, when nothing more is to be sent. */
-  const already = (pull: Pull): Reply | undefined => {
+  /** The answer for a pull request that is merged already, when nothing more is to be sent. `failure` is told in place of what was sent. */
+  const already = (pull: Pull, failure?: string): Reply | undefined => {
     if (pull.state !== 'MERGED') return undefined
     const steps = [...(readied ? ['`gh pr ready`'] : []), ...(commentSent ? ['the comment'] : [])]
-    const sent = steps.length ? `only ${steps.join(' and ')} ${steps.length > 1 ? 'were' : 'was'} sent` : 'nothing was sent'
+    const sent = failure ?? (steps.length ? `only ${steps.join(' and ')} ${steps.length > 1 ? 'were' : 'was'} sent` : 'nothing was sent')
     const elsewhere = pull.baseRefName === BASE ? '' : `, into ${pull.baseRefName}, not ${BASE}`
     if (pull.headRefOid !== head) return no(`it was merged already${elsewhere}, at the head ${pull.headRefOid}, not ${head}; ${sent}${earlier(pull.headRefOid)}`, { merged: true })
     if (elsewhere) return no(`it was merged already${elsewhere}; ${sent}`, { merged: true })
@@ -521,8 +521,8 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     } catch (error) {
       // The reply may be lost after the change was made, and someone else may have merged since the last look.
       const after = await view().catch(() => undefined)
-      const done = after && already(after)
-      if (done) return { ...done, reason: `${done.reason}; ${reply.reason}` }
+      const done = after && already(after, reply.reason)
+      if (done) return done
       if (!after?.isDraft) return { ...reply, reason: `${reply.reason}; it is still ready: ${(error as Error).message}` }
     }
     return reply

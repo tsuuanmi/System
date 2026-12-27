@@ -56,6 +56,8 @@ interface State {
   onComment?: Partial<State['pull']>
   /** What changes of the pull request as the call that `fail` names fails. */
   onFail?: Partial<State['pull']>
+  /** Whether the lock of the merges was held as the undo arrived. */
+  locked?: boolean
   /** `gh pr merge` succeeds and merges nothing, as into a merge queue. */
   queued?: boolean
   /** How many reads of the merged pull request fail before one answers. */
@@ -297,6 +299,8 @@ describe('merge', LINUX, () => {
     assert.match(got.reply.reason, new RegExp(`the approval was written for the earlier head ${HEAD}`))
     assert.deepEqual(here.writes(), ['ready', 'comment', 'merge', 'undo'])
     assert.deepEqual([here.state().pull.state, here.state().pull.isDraft], ['OPEN', true])
+    // Else the merge program could merge a later head before the undo.
+    assert.equal(here.state().locked, true, 'the lock of the merges is held during the undo')
   })
 
   test('when making it a draft again fails, the answer keeps the first failure and says that it is still ready, unless only the reply was lost', async t => {
@@ -313,7 +317,7 @@ describe('merge', LINUX, () => {
     const here = site(t, state => { state.onMerge = { headRefOid: OTHER }; state.fail = 'undo'; state.onFail = { state: 'MERGED' } })
     const { reply } = await here.run()
     assert.equal(reply.merged, true, reply.reason)
-    assert.match(reply.reason, new RegExp(`^it was merged already, at the head ${OTHER}, not ${HEAD}; .*; gh pr merge failed: Head branch was modified`))
+    assert.match(reply.reason, new RegExp(`^it was merged already, at the head ${OTHER}, not ${HEAD}; gh pr merge failed: Head branch was modified`))
     assert.doesNotMatch(reply.reason, /still ready/)
     assert.deepEqual(here.writes(), ['ready', 'comment', 'merge', 'undo'])
   })

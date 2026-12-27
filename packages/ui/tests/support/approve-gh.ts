@@ -3,6 +3,7 @@
  * should not pass is refused. `mode` says what goes wrong.
  */
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { readState, updateState } from '../../../work/tests/fixtures/ghstate.ts'
 
@@ -80,6 +81,9 @@ if (step === 'ready') {
   updateState(file, now => { now.pull.isDraft = false; Object.assign(now.pull, now.onReady) })
 }
 if (step === 'undo') {
+  // Whether the lock of the merges is held now: Linux lists an abstract socket with an `@` before its name.
+  const lock = `@system-approve:${createHash('sha256').update(state.repository.toLowerCase()).digest('hex')}`
+  updateState(file, now => { now.locked = readFileSync('/proc/net/unix', 'utf8').includes(lock) })
   if (pull.state !== 'OPEN') fail(`Pull request ${repository}#${number} is closed`)
   updateState(file, now => { now.pull.isDraft = true })
 }
