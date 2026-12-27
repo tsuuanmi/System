@@ -6,9 +6,9 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
@@ -27,7 +27,10 @@ process.env.HOME = mkdtempSync(join(tmpdir(), 'muse-runner-'))
 mkdirSync(join(process.env.HOME, '.config', 'muse-cli'), { recursive: true })
 writeFileSync(join(process.env.HOME, '.config', 'muse-cli', 'cookies.txt'), RUNNERS_LOGIN)
 const runnersHome = process.env.HOME
-after(() => rmSync(runnersHome, { recursive: true, force: true }))
+/** The Host home of these tests, with a name of its own for every run. */
+const hostHome = mkdtempSync(join(tmpdir(), 'muse-host-home-'))
+process.env.SYSTEM_HOME = hostHome
+after(() => { for (const home of [runnersHome, hostHome]) rmSync(home, { recursive: true, force: true }) })
 /** The end of an Attempt ends every process of the user that carries its ID, so it is of this run of the tests alone. */
 const ATTEMPT = `muse-${randomUUID()}/idea-a/1`
 const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
@@ -131,6 +134,7 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   // On macOS a command sees every process, and signals none but its own.
   if (process.platform !== 'darwin') assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
+  assert.equal(dirname(send.home), hostHome, 'the private home lies inside the Host home')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
 })
 
@@ -536,6 +540,10 @@ test('settle ends what carries the mark of an Attempt whose Host was killed, the
     return home
   }
   const home = await killed(attempt)
+  // Where an earlier release makes it.
+  const old = join(tmpdir(), basename(await killed(attempt)))
+  renameSync(homes.at(-1)!, old)
+  homes.push(old)
   const other = await killed(`${attempt}0`)
   const link = `${home.slice(0, -6)}linked`
   symlinkSync(other, link)
@@ -553,11 +561,11 @@ test('settle ends what carries the mark of an Attempt whose Host was killed, the
   const kill = t.mock.method(process, 'kill', () => { throw Object.assign(new Error('not permitted'), { code: 'EPERM' }) })
   assert.equal(await worker.settle!(attempt, ended), false, 'a process that cannot be ended is left')
   kill.mock.restore()
-  assert.equal(existsSync(home), true, 'and may still use the home')
+  assert.deepEqual([home, old].map(existsSync), [true, true], 'and may still use the home')
 
   assert.equal(await worker.settle!(attempt, ended), true)
   assert.deepEqual(processes({ request: { attempt } }), [], 'no marked process is left')
-  assert.equal(existsSync(home), false)
+  assert.deepEqual([home, old].map(existsSync), [false, false], 'in the Host home and in the temporary directory')
   assert.equal(lstatSync(link).isSymbolicLink(), true)
   assert.equal(existsSync(file), true)
   assert.equal(existsSync(join(other, '.config', 'muse-cli', 'cookies.txt')), true, 'the home of another Attempt, also behind a link')

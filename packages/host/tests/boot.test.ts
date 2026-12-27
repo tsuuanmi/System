@@ -29,8 +29,13 @@ function host(args: string[], homes: Record<string, string>) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-test('a Host boots the Profile: its rows are mounted, the Sandbox row is disabled, and a second boot does the same', (t) => {
-  const home = scratch(t)
+test('a Host boots the Profile: its rows are mounted, the Sandbox row is disabled, and a second boot does the same, in a home as deep as a boot trial', (t) => {
+  const dir = scratch(t)
+  // The longest home whose socket a Host can open has 90 bytes; the home of its trial is in it.
+  const home = join(dir, 'h'.repeat(Math.max(1, 90 - dir.length - 1)), 'system-trial-AbC123')
+  // What a turn of Muse has in the home while it runs is no part of it.
+  const turn = 'system-muse-0123-AbC123'
+  mkdirSync(join(home, turn), { recursive: true, mode: 0o700 })
   const expected = {
     ready: true,
     rows: [
@@ -67,7 +72,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
   }
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
   const lockFiles = defaultPlatform === 'darwin' ? ['host-check.lock', 'host.lock'] : []
-  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), lockFiles, 'a boot writes nothing but the store')
+  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), [...lockFiles, turn], 'a boot writes nothing but the store')
 })
 
 test('a Host home that is open to others is closed and said once, a private one gives no line, and one of another user is refused', (t) => {

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { setTimeout as delay } from 'node:timers/promises'
+import { hostHome } from '@system/api/socket'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { hasQuotation, isLong, isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
@@ -62,7 +63,9 @@ const row = websiteRow({
   async settle(attempt) {
     if (!(await settleAttempt(attempt))) return false
     let timer: NodeJS.Timeout | undefined
-    await Promise.race([removeHomes(attempt), new Promise<void>(resolve => { timer = setTimeout(resolve, REMOVE_MS) })])
+    // A Host of an older release made them in the temporary directory.
+    const removed = Promise.all([hostHome(), tmpdir()].map(directory => removeHomes(attempt, directory)))
+    await Promise.race([removed, new Promise<void>(resolve => { timer = setTimeout(resolve, REMOVE_MS) })])
     clearTimeout(timer)
     return true
   },
@@ -132,18 +135,21 @@ async function removeHome(home: string): Promise<void> {
   }
 }
 
-/** Removes the private homes a killed Host left of an Attempt: directories of this user, no link. It never rejects. */
-async function removeHomes(attempt: string): Promise<void> {
+/**
+ * Removes the private homes a killed Host left of an Attempt in `directory`: directories of this user, no link. It never
+ * rejects.
+ */
+async function removeHomes(attempt: string, directory: string): Promise<void> {
   const prefix = homePrefix(attempt)
   try {
-    for await (const { name } of await opendir(tmpdir(), { bufferSize: 1024 })) {
+    for await (const { name } of await opendir(directory, { bufferSize: 1024 })) {
       if (!name.startsWith(prefix)) continue
-      const home = join(tmpdir(), name)
+      const home = join(directory, name)
       const found = await lstat(home)
       if (found.isDirectory() && found.uid === process.getuid?.()) await removeHome(home)
     }
   } catch (error) {
-    process.stderr.write(`muse-website: the private homes of Attempt ${oneLine(attempt)} could not be looked for: ${oneLine(String(error))}\n`)
+    process.stderr.write(`muse-website: the private homes of Attempt ${oneLine(attempt)} could not be looked for in ${directory}: ${oneLine(String(error))}\n`)
   }
 }
 
@@ -167,8 +173,8 @@ const pushed = (event: Event) => {
 async function museTurn(o: { attempt: string; credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal; cancel: AbortSignal; endsAt: number }, kept: Kept): Promise<void> {
   const size = sentBytes(o.text)
   if (size > SEND_LIMIT) throw new WebsiteError(`the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`, 'too-long')
-  // The login lives only in a home of this turn, readable by the Host's user alone, and goes with it.
-  const home = await mkdtemp(join(tmpdir(), homePrefix(o.attempt)))
+  // The login lives only in a home of this turn, inside the Host home, readable by the Host's user alone, and goes with it.
+  const home = await mkdtemp(join(hostHome(), homePrefix(o.attempt)))
   try {
     await mkdir(join(home, '.config', 'muse-cli'), { recursive: true, mode: 0o700 })
     await writeFile(loginFile(home), `${o.credential}\n`, { mode: 0o600 })
