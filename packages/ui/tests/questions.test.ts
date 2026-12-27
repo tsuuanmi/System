@@ -2,8 +2,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -17,14 +15,8 @@ import { parse } from 'yaml'
 import { createQuestions } from '../src/questions.ts'
 import { hostSession } from '../src/read.ts'
 import { createSchedules } from '../src/schedules.ts'
-import { createUi, type Options } from '../src/server.ts'
-import { hostStatus, researchList, status, workerList, workList, workShow } from './support/answers.ts'
+import { answered, ask, linux, PAGE, READER, refusals, served, WRITER } from './support/press.ts'
 
-const LOGIN = 'a@example.com'
-const PAGE = 'machine.example.ts.net'
-const READER = { 'Tailscale-User-Login': LOGIN, Host: PAGE }
-const WRITER = { ...READER, 'X-Forwarded-Host': PAGE, Origin: `https://${PAGE}`, 'content-type': 'application/json' }
-const linux = { skip: process.platform !== 'linux' && 'a port writes on Linux alone' }
 
 const SETTINGS = `# Mine
 - id: work
@@ -58,25 +50,6 @@ function tree(directory: string): Record<string, string> {
   }))
 }
 
-const ask = (port: number, path: string, headers: OutgoingHttpHeaders, body?: string) => new Promise<{ status: number; body: any }>((done, failed) => {
-  httpRequest({ host: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST', headers, agent: false }, (answer) => {
-    let text = ''
-    answer.setEncoding('utf8').on('data', (chunk) => (text += chunk)).on('end', () => done({ status: answer.statusCode!, body: text.startsWith('{') ? JSON.parse(text) : text }))
-  }).on('error', failed).end(body)
-})
-
-/** A page over a port of its own, and its presses. */
-async function served(t: TestContext, options: Partial<Options>) {
-  const ui = createUi({ open: () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} }), allow: LOGIN, ...options })
-  await new Promise<void>((done) => ui.listen(0, '127.0.0.1', done))
-  t.after(() => void ui.close())
-  const port = (ui.address() as AddressInfo).port
-  const token: string = (await ask(port, '/view.json', READER)).body.settings?.token
-  const press = (body: object, headers: OutgoingHttpHeaders = WRITER) => ask(port, '/schedule', headers, JSON.stringify({ token, ...body }))
-  const list = async (schedule: string) => (await ask(port, `/questions.json?schedule=${encodeURIComponent(schedule)}`, READER)).body
-  return { port, token, press, list }
-}
-
 /**
  * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
  * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
@@ -90,10 +63,6 @@ function home(settings = SETTINGS) {
   writeFileSync(join(home, 'cordis.patch.yml'), settings)
   return home
 }
-
-/** A Host that lists the Project shop. */
-const answers: Record<string, () => unknown> = { status, 'host.status': hostStatus, 'worker.list': workerList, 'research.list': researchList, 'work.list': workList, 'work.show': () => workShow('w', []), 'todo.list': () => ({ project: 'shop', items: [], doneEarlier: 0 }) }
-const listing = () => ({ ask: async (op: string) => answers[op]!() as never, close: async () => {} })
 
 /** A brief that the Host admits. */
 const admitted = (title: string) => `title: ${title}\ngoal: g\ndecides: d\nevidence: e\n`
@@ -114,7 +83,9 @@ async function site(t: TestContext, settings = SETTINGS, elapses?: Calendar) {
   }
   const settingsText = () => readFileSync(join(at, 'cordis.patch.yml'), 'utf8')
   const files = (schedule = 'weekly') => readdirSync(dir(schedule)).sort()
-  return { home: at, hooks, dir, put, settingsText, files, ...await served(t, { schedules, open: listing }) }
+  const page = await served(t, { schedules, open: () => ({ ask: answered, close: async () => {} }) })
+  const list = async (schedule: string) => (await ask(page.port, `/questions.json?schedule=${encodeURIComponent(schedule)}`, READER)).body
+  return { home: at, hooks, dir, put, settingsText, files, list, ...page }
 }
 
 const chosen = (more: object = {}) => ({ do: 'ask', project: 'shop', schedule: 'weekly', ...BRIEF, ...more })
@@ -175,17 +146,24 @@ test('a Question added on the page, in a chosen Schedule and in a new one, is ad
   assert.deepEqual([titles.get(admitted.get('chosen')!), titles.get(admitted.get('brand-new')!)], ['In a chosen Schedule', 'In a new Schedule'], JSON.stringify((await call(socketPath(at), 'host.status', {})).schedules))
 })
 
-test('a brief or a new Schedule that the Host would refuse writes nothing and names the field', linux, async (t) => {
-  const { home, press } = await site(t)
+test('a brief or a new Schedule that the Host would refuse writes nothing and names the field, also where the settings name no workspace for its Project', linux, async (t) => {
+  type Case = readonly [body: object, why: RegExp]
+  const refuses = async ({ home, press }: Awaited<ReturnType<typeof site>>, cases: readonly Case[]) => {
+    const before = tree(home)
+    for (const [body, why] of cases) {
+      const what = `${why} ${JSON.stringify(body).slice(0, 200)}`
+      const answer = await press(body)
+      assert.equal(answer.status, 422, what)
+      assert.match(answer.body.refused, why, what)
+      assert.deepEqual(tree(home), before, what)
+    }
+  }
+  const usual = await site(t)
   // What a Schedule of this name left, when its entry was taken out of the settings by hand.
-  mkdirSync(join(home, 'schedules'))
-  writeFileSync(join(home, 'schedules', 'gone.json'), '{}')
-  const before = tree(home)
-  const paused = await press({ do: 'pause', name: 'sorting' })
-  assert.equal(paused.status, 200)
-  const after = tree(home)
-  assert.notDeepEqual(after, before)
-  for (const [body, why] of [
+  mkdirSync(join(usual.home, 'schedules'))
+  writeFileSync(join(usual.home, 'schedules', 'gone.json'), '{}')
+  assert.equal((await usual.press({ do: 'pause', name: 'sorting' })).status, 200)
+  await refuses(usual, [
     [chosen({ title: ' ' }), /title: empty/],
     [chosen({ title: 'two\nlines' }), /title: not one line/],
     [chosen({ goal: '' }), /goal: empty/],
@@ -209,23 +187,19 @@ test('a brief or a new Schedule that the Host would refuse writes nothing and na
     [fresh({ project: 'nowhere' }), /project: /],
     [fresh({ project: '..' }), /project: /],
     [fresh({ goal: '' }), /goal: empty/],
-  ] as const) {
-    const answer = await press(body)
-    assert.equal(answer.status, 422, JSON.stringify(body).slice(0, 200))
-    assert.match(answer.body.refused, why, JSON.stringify(body).slice(0, 200))
-    assert.deepEqual(tree(home), after, String(why))
-  }
+  ])
   // A name without such a file is free, beside the others.
-  assert.equal((await press(fresh())).status, 200)
-})
+  assert.equal((await usual.press(fresh())).status, 200)
 
-test('a Project that the settings name no workspace for gets no new Schedule, and a sort Schedule no research Question', linux, async (t) => {
-  const settings = SETTINGS.replace('      - { path: /srv/library }\n', '').replace('- { name: sorting, project: shop', '- { name: sorting, project: library')
-  const { home, press } = await site(t, settings)
-  const before = tree(home)
-  for (const [body, why] of [[fresh({ project: 'library' }), /project: library is not a workspace/], [chosen({ project: 'library', schedule: 'sorting' }), /only a research Schedule/]] as const) {
-    assert.match((await press(body)).body.refused, why)
-    assert.deepEqual(tree(home), before)
+  // The page offers the Projects that the settings name a workspace for: here two, then one, then none, without a list or a row.
+  for (const [settings, workspaces, cases] of [
+    [SETTINGS, ['shop', 'library'], []],
+    [SETTINGS.replace('      - { path: /srv/library }\n', '').replace('- { name: sorting, project: shop', '- { name: sorting, project: library'), ['shop'],
+      [[fresh({ project: 'library' }), /project: library is not a workspace/], [chosen({ project: 'library', schedule: 'sorting' }), /only a research Schedule/]]],
+    ...[SETTINGS.replace(/    workspaces:\n(      .*\n)+/, '    slots: 2\n'), SETTINGS.replace(/- id: work\n[\s\S]*?\n\n/, '')].map((none) => [none, [], [[fresh(), /project: shop is not a workspace/]]] as const),
+  ] as const) {
+    assert.deepEqual(createSchedules(home(settings)).view().workspaces, workspaces, settings)
+    await refuses(await site(t, settings), cases)
   }
 })
 
@@ -310,8 +284,8 @@ test('a title that another Question of the Project has, active or resting, is re
   assert.equal((await press(chosen({ title: 'New' , goal: 'Another.' }))).status, 422)
 })
 
-test('a directory of another Schedule that the page may not open holds up no press, and what it may open there counts', { skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory') }, async (t) => {
-  const { dir, put, press } = await site(t)
+test('a directory of another Schedule that the page may not open holds up no press, and what it may open there counts; a schedules/ that cannot be listed refuses each by name', { skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory') }, async (t) => {
+  const { home, dir, put, press } = await site(t)
   put('stays.yml')
   put('x.yml', admitted('held'), 'sorting')
   put('retired/x.yml', admitted('rests there'), 'sorting')
@@ -330,38 +304,37 @@ test('a directory of another Schedule that the page may not open holds up no pre
     }
   }
   assert.deepEqual(got, Object.fromEntries(Object.keys(got).map((press) => [press, undefined])))
-})
 
-test('a press is refused with the name of the directory where the schedules/ of the Project cannot be listed', { skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory') }, async (t) => {
-  const { home, dir, put, press } = await site(t)
-  for (const name of ['a.yml', 'b.yml', 'retired/r.yml']) put(name)
+  put('retired/r.yml')
   const before = tree(home)
-  const got: unknown[] = []
   // Closed, one whose names cannot be read, and one that gives its names and nothing in it.
   for (const mode of [0o000, 0o300, 0o400]) {
     chmodSync(join(dir(), '..'), mode)
     try {
-      for (const body of [chosen(), fresh(), { do: 'rest', name: 'weekly', file: 'a.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }]) got.push((await press(body)).body.refused)
+      for (const body of [chosen(), fresh(), { do: 'rest', name: 'weekly', file: 'stays.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }]) assert.equal((await press(body)).body.refused, 'the directory schedules of the Project shop cannot be listed (EACCES)', `${mode.toString(8)} ${JSON.stringify(body)}`)
     } finally {
       chmodSync(join(dir(), '..'), 0o700)
     }
   }
-  assert.deepEqual(got, Array(12).fill('the directory schedules of the Project shop cannot be listed (EACCES)'))
   assert.deepEqual(tree(home), before)
 })
 
-test('where the files are numbered the new one gets the number after the highest, also past the width', linux, async (t) => {
-  const { files, put, press } = await site(t)
-  put('02-b.yml')
-  put('retired/07-old.yml')
-  await press(chosen({ title: 'Next' }))
-  assert.ok(files().includes('08-next.yml'), files().join())
-  put('99-last.yml')
-  for (const title of ['Over', 'And on']) await press(chosen({ title }))
-  assert.deepEqual(files().filter((name) => name.endsWith('.yml')), ['02-b.yml', '08-next.yml', '99-last.yml', 'z100-over.yml', 'z101-and-on.yml'])
+test('where the files are numbered the new one gets the number after the highest, also past the width, and the number of a title is none', linux, async (t) => {
+  for (const [held, titles, expected] of [
+    [[], ['2026 plans', 'Beta', '7'], ['beta.yml', 'q-2026-plans.yml', 'q-7.yml']],
+    // Numbered on purpose, with one digit: the new file is after the highest, and sorts after it.
+    [['beta.yml', 'q-2026-plans.yml', 'q-7.yml', '1-a.yml'], ['After a'], ['1-a.yml', '2-after-a.yml', 'beta.yml', 'q-2026-plans.yml', 'q-7.yml']],
+    [['02-b.yml', 'retired/07-old.yml'], ['Next'], ['02-b.yml', '08-next.yml']],
+    [['02-b.yml', '08-next.yml', '99-last.yml', 'retired/07-old.yml'], ['Over', 'And on'], ['02-b.yml', '08-next.yml', '99-last.yml', 'z100-over.yml', 'z101-and-on.yml']],
+  ] as const) {
+    const { files, put, press } = await site(t)
+    for (const name of held) put(name)
+    for (const title of titles) await press(chosen({ title }))
+    assert.deepEqual(files().filter((name) => name.endsWith('.yml')), expected, `${titles} beside ${held}`)
+  }
 })
 
-test('the answer counts the Questions that stand before the new one in the turn', linux, async (t) => {
+test('the answer counts the Questions that stand before the new one in the turn, and for a new Schedule those that its directory held', linux, async (t) => {
   const { home, dir, put, press } = await site(t)
   for (const name of ['b.yml', 'd.yml', 'z.yml']) put(name)
   put('broken.yml', '[')
@@ -378,9 +351,14 @@ test('the answer counts the Questions that stand before the new one in the turn'
   symlinkSync(join(home, 'out.yml'), join(dir(), 'f-out.yml'))
   symlinkSync(home, join(dir(), 'g-directory.yml'))
   assert.equal((await press(chosen({ title: 'o four' }))).body.before, 4, 'e-big, f-out, m-one and n-two stand after d, the last asked')
+
+  put('a-older.yml', 'title: a\n', 'retries')
+  put('z-later.yml', 'title: z\n', 'retries')
+  put('broken.yml', '- no map\n', 'retries')
+  assert.deepEqual((await press(fresh())).body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 1, there: 2 }, 'a new Schedule')
 })
 
-test('a new Schedule is written after its Question, at the end of the list, with every other byte kept', linux, async (t) => {
+test('a new Schedule is written after its Question, at the end of the list, with every other byte kept, also into an empty list and a file of other line ends', linux, async (t) => {
   const { dir, files, press, settingsText, hooks } = await site(t)
   let atSettings: string[] | undefined
   hooks.step = (name) => { if (name === 'settings') { atSettings = files('retries'); throw new Error('stopped') } }
@@ -393,9 +371,7 @@ test('a new Schedule is written after its Question, at the end of the list, with
   assert.deepEqual(files('retries'), ['which-retry-method-suits-us.yml'], 'the Question of the stopped press is not written twice')
   assert.equal(settingsText(), SETTINGS.replace('# after the list\n', `      - name: retries\n        project: shop\n        workflow: research\n        at: "*-*-* 0/3:00:00"\n# after the list\n`))
   assert.deepEqual(parse(readFileSync(join(dir('retries'), files('retries')[0]!), 'utf8')), TASK)
-})
 
-test('a new Schedule goes into an empty list, and into a file of other line ends and none at its end', linux, async (t) => {
   const bare = '- id: work\n  config: { workspaces: [{ name: shop, path: /s }] }\n- id: schedule\n  config:\n    schedules: []'
   for (const [settings, expected] of [
     [bare, bare.replace(' []', '\n      - name: "true"\n        project: shop\n        workflow: research\n        at: daily')],
@@ -404,12 +380,12 @@ test('a new Schedule goes into an empty list, and into a file of other line ends
     const { press, settingsText } = await site(t, settings)
     const answer = await press(fresh({}, { name: 'true', at: 'daily' }))
     assert.equal(answer.status, 200, JSON.stringify(answer.body))
-    assert.equal(settingsText(), expected)
+    assert.equal(settingsText(), expected, settings)
   }
 })
 
-test('the list gives the Questions in the order they are asked, what is none with why, and the resting ones', linux, async (t) => {
-  const { home, dir, put, list } = await site(t)
+test('the list gives the Questions in the order they are asked, what is none with why, and the resting ones, at most 200 of them', linux, async (t) => {
+  const { home, dir, put, list } = await site(t, SETTINGS.replace('at: daily }', 'at: daily, round: 7 }'))
   assert.deepEqual(await list('weekly'), { questions: [], resting: [] })
   put('b.yml', 'title: <b>second</b>\n')
   put('B.yml', 'title: first\n')
@@ -445,6 +421,17 @@ test('the list gives the Questions in the order they are asked, what is none wit
   const host: string[] = []
   for await (const one of questionEntries(dir(), parse)) if (one.refusal === undefined) host.push(one.file)
   assert.deepEqual(got.questions.filter((one: any) => one.title).map((one: any) => one.file), host.filter((file) => file !== 'e.yml' && file !== 'j.yml'))
+
+  // The other Schedule has a round.
+  put('a.yml', 'title: a\nround: 3\n', 'sorting')
+  assert.deepEqual((await list('sorting')).questions, [{ file: 'a.yml', why: "holds round beside the Schedule's round" }])
+  rmSync(join(dir('sorting'), 'a.yml'))
+  for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
+  const { questions, more } = await list('sorting')
+  assert.deepEqual([questions.length, more, questions.at(-1).file], [200, 800, 'q0199.yml'], 'very many files do not hold up the list')
+  rmSync(dir('sorting'), { recursive: true })
+  symlinkSync('gone', dir('sorting'))
+  assert.match((await list('sorting')).failed, /is a link/, 'a directory that is a link to nothing')
 })
 
 test('the view gives each Schedule in use its Questions from the one after the last asked, round to that one, with when each comes and how long a round takes', linux, async (t) => {
@@ -537,13 +524,6 @@ test('how often a Question comes back is the average of the cadence over whole w
   assert.deepEqual(await hours('*-*-* 00/2:00:00'), [4, 40])
 })
 
-test('a directory with very many files does not hold up the list', linux, async (t) => {
-  const { put, list } = await site(t)
-  for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`)
-  const got = await list('weekly')
-  assert.deepEqual([got.questions.length, got.more, got.questions.at(-1).file], [200, 800, 'q0199.yml'])
-})
-
 test('a Question of very many keys does not hold up the page, and a key that stands twice refuses it as the Host does', linux, async (t) => {
   const { put, list } = await site(t)
   put('many.yml', `title: many\n${Array.from({ length: 30_000 }, (_, n) => `k${n}: 1\n`).join('')}`)
@@ -556,19 +536,6 @@ test('a Question of very many keys does not hold up the page, and a key that sta
   assert.ok(many.length >= 28_000, `${many.length}`)
   assert.equal(many.filter((unique) => unique !== false).length, 0)
   assert.deepEqual(got.questions, [{ file: 'many.yml', title: 'many' }, { file: 'twice.yml', why: 'is not YAML that can be read: DUPLICATE_KEY' }])
-})
-
-test('a directory of a Schedule that is a link to nothing is said to be one', linux, async (t) => {
-  const { dir, list } = await site(t)
-  mkdirSync(join(dir(), '..'), { recursive: true })
-  symlinkSync('gone', dir())
-  assert.match((await list('weekly')).failed, /is a link/)
-})
-
-test('a round of the Schedule refuses a Question that holds its own', linux, async (t) => {
-  const { put, list } = await site(t, SETTINGS.replace('at: weekly   # on Monday\n', 'at: weekly\n        round: 7\n'))
-  put('a.yml', 'title: a\nround: 3\n')
-  assert.deepEqual((await list('weekly')).questions, [{ file: 'a.yml', why: "holds round beside the Schedule's round" }])
 })
 
 test('a Question rests and wakes, and the last one of a Schedule does not rest', linux, async (t) => {
@@ -635,7 +602,7 @@ test('a press that a stop left halfway is done by the next one', linux, async (t
   assert.deepEqual([files(), readdirSync(join(dir(), 'retired'))], [['b.yml', 'retired'], ['a.yml']])
 })
 
-test('a name from the page reaches no file outside the schedules of the Project, and no directory that is a link out', linux, async (t) => {
+test('a name from the page or the settings reaches no file outside the schedules of the Project, and no directory that is a link out', linux, async (t) => {
   const { home, dir, put, press, list } = await site(t)
   put('a.yml')
   put('b.yml')
@@ -648,7 +615,7 @@ test('a name from the page reaches no file outside the schedules of the Project,
   }
   for (const name of ['none', '../weekly', '.']) {
     assert.match((await list(name)).failed, /no Schedule of this name/)
-    assert.equal((await press({ do: 'rest', name, file: 'a.yml' })).status, 422)
+    assert.equal((await press({ do: 'rest', name, file: 'a.yml' })).status, 422, name)
   }
   assert.deepEqual(tree(home), before)
 
@@ -672,18 +639,17 @@ test('a name from the page reaches no file outside the schedules of the Project,
   renameSync(dir(), dir('shared'))
   symlinkSync('shared', dir())
   assert.equal((await list('weekly')).questions.length, 2)
-})
 
-test('a name or Project of the settings that would lead out of the schedules is followed nowhere', linux, async (t) => {
+  // A name or a Project of the settings that would lead out.
   for (const [from, to] of [['name: weekly', 'name: "../../../out"'], ['name: weekly\n        project: shop', 'name: weekly\n        project: ".."']] as const) {
     const { home, press, list } = await site(t, SETTINGS.replace(from, to))
     mkdirSync(join(home, 'out'))
     writeFileSync(join(home, 'out', 'a.yml'), 'title: a@example.com\n')
     const name = to.includes('out') ? '../../../out' : 'weekly'
     const before = tree(home)
-    assert.match((await list(name)).failed ?? '', /(name must be|project must be)/)
-    for (const body of [{ do: 'rest', name, file: 'a.yml' }, chosen({ schedule: name, project: to.includes('..\"') && !to.includes('out') ? '..' : 'shop' })]) assert.match((await press(body)).body.refused ?? '', /(name must be|project must be)/)
-    assert.deepEqual(tree(home), before)
+    assert.match((await list(name)).failed ?? '', /(name must be|project must be)/, to)
+    for (const body of [{ do: 'rest', name, file: 'a.yml' }, chosen({ schedule: name, project: to.includes('..\"') && !to.includes('out') ? '..' : 'shop' })]) assert.match((await press(body)).body.refused ?? '', /(name must be|project must be)/, `${to} ${body.do}`)
+    assert.deepEqual(tree(home), before, to)
   }
 })
 
@@ -695,12 +661,7 @@ test('the server takes a Question, a rest and a wake only with the setting, the 
   const before = tree(home)
   const bodies = [chosen(), fresh(), { do: 'rest', name: 'weekly', file: 'a.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }]
   for (const body of bodies) {
-    for (const [headers, status, more] of [
-      [{ ...WRITER, 'Tailscale-User-Login': 'b@example.com' }, 403, {}],
-      [{ ...WRITER, Origin: 'https://other.example.ts.net' }, 403, {}],
-      [{ ...WRITER, 'content-type': 'text/plain' }, 400, {}],
-      [WRITER, 403, { token: 'x'.repeat(token.length) }],
-    ] as const) assert.equal((await press({ ...body, ...more }, headers)).status, status)
+    for (const [headers, status, more] of refusals(token)) assert.equal((await press({ ...body, ...more }, headers)).status, status, JSON.stringify([body.do, headers, more]))
   }
   for (const options of [{}, { schedules: createSchedules(home), platform: 'darwin' as const }]) {
     const off = await served(t, options)
@@ -713,10 +674,12 @@ test('the server takes a Question, a rest and a wake only with the setting, the 
   assert.equal((await ask(port, '/questions.json?schedule=weekly', { Host: PAGE })).status, 403)
 })
 
-test('a long brief is taken, and one over the limit of a request is not', linux, async (t) => {
-  const { press } = await site(t)
-  assert.equal((await press(chosen({ goal: 'x'.repeat(20_000), context: 'é'.repeat(20_000) }))).status, 200)
-  assert.equal((await press(chosen({ goal: 'x'.repeat(600_000) }))).status, 400)
+test('a long brief is taken whole, without its carriage returns, and one over the limit of a request is not', linux, async (t) => {
+  const { dir, files, press } = await site(t)
+  assert.equal((await press(chosen({ goal: 'one\r\ntwo\rthree'.padEnd(20_000, 'x'), context: 'é'.repeat(20_000) }))).status, 200)
+  const { goal, context } = parse(readFileSync(join(dir(), files()[0]!), 'utf8'))
+  assert.deepEqual([goal, context], ['one\ntwo\nthree'.padEnd(19_999, 'x'), 'é'.repeat(20_000)])
+  assert.equal((await press(chosen({ goal: 'x'.repeat(600_000) }))).status, 400, 'over the limit')
 })
 
 test('the same brief sent again adds nothing twice, and is answered as the first press, for a chosen and for a new Schedule', linux, async (t) => {
@@ -807,16 +770,6 @@ test('a write of the settings that is refused leaves no file of this press and n
   }
 })
 
-test('a title that begins with a number neither counts as a number nor makes one, and files numbered by hand go on', linux, async (t) => {
-  const { dir, files, put, press } = await site(t)
-  for (const title of ['2026 plans', 'Beta', '7']) await press(chosen({ title }))
-  assert.deepEqual(files(), ['beta.yml', 'q-2026-plans.yml', 'q-7.yml'])
-  // Numbered on purpose, with one digit: the new file is after the highest, and sorts after it.
-  put('1-a.yml')
-  await press(chosen({ title: 'After a' }))
-  assert.deepEqual(files().filter((name) => /^\d/.test(name)), ['1-a.yml', '2-after-a.yml'])
-})
-
 test('a Question rests only beside one that the Host would admit for the Workflow of the Schedule', linux, async (t) => {
   const { dir, put, press } = await site(t)
   put('a.yml')
@@ -845,31 +798,4 @@ test('a Question rests only beside one that the Host would admit for the Workflo
     other.put('c.yml', brief)
     assert.equal((await move()).status, taken, round)
   }
-})
-
-test('a brief keeps no carriage return', linux, async (t) => {
-  const { dir, files, press } = await site(t)
-  await press(chosen({ goal: 'one\r\ntwo\rthree' }))
-  assert.equal(parse(readFileSync(join(dir(), files()[0]!), 'utf8')).goal, 'one\ntwo\nthree')
-})
-
-test('a work row that names no workspaces, and no work row, admit no new Schedule', linux, async (t) => {
-  // The page offers those that do.
-  assert.deepEqual(createSchedules(home(SETTINGS)).view().workspaces, ['shop', 'library'])
-  for (const settings of [SETTINGS.replace(/    workspaces:\n(      .*\n)+/, '    slots: 2\n'), SETTINGS.replace(/- id: work\n[\s\S]*?\n\n/, '')]) {
-    const { home, press } = await site(t, settings)
-    assert.deepEqual(createSchedules(home).view().workspaces, [])
-    const before = tree(home)
-    assert.match((await press(fresh())).body.refused ?? '', /project: shop is not a workspace/, settings)
-    assert.deepEqual(tree(home), before)
-  }
-})
-
-test('a new Schedule whose directory already holds Questions is answered with how many are there', linux, async (t) => {
-  const { dir, press } = await site(t)
-  mkdirSync(dir('retries'), { recursive: true })
-  writeFileSync(join(dir('retries'), 'a-older.yml'), 'title: a\n')
-  writeFileSync(join(dir('retries'), 'z-later.yml'), 'title: z\n')
-  writeFileSync(join(dir('retries'), 'broken.yml'), '- no map\n')
-  assert.deepEqual((await press(fresh())).body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 1, there: 2 })
 })
