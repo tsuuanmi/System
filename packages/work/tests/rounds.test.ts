@@ -511,6 +511,35 @@ test('a review and a repair that wait for an Account over its ceiling have it as
   await askedAgain(repaired, 'repair-1', 'metered/1', writer)
 })
 
+test('a repair that queued past its hour for the login that wrote the change does not wait for the rest of that login', { timeout: 120_000 }, async t => {
+  const { send, register } = await rounds(t)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const { promise: gate, resolve: free } = Promise.withResolvers<void>()
+  t.after(() => free())
+  const writes = ['develop.implement', 'tier.frontier']
+  let resting = false
+  register('first/1', { capabilities: writes, quota: async () => resting ? { unavailable: 'overloaded' } : {} })
+  const id = await send({ reviews: [async () => {
+    // Its login is taken and another Account could make the repair: it waits for a place of its own login all the same.
+    work.registerWorker({ ref: 'holder/1', login: 'first/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
+    const { work: held } = await work.submit({ task: { title: 'Idea', goal: 'Hold the login that wrote the change.' }, workflow: 'brainstorm' })
+    await soon(() => work.show(held)!.steps[0]!.state === 'running')
+    register('second/1', { capabilities: writes })
+    return verdictOf(1)
+  }] }, { tier: 'frontier' })
+  const said = 'an Account: first/1 runs 1 of 1 Attempts, and wrote the change'
+  await soon(() => work.show(id)!.waiting === said || work.show(id)!.status !== 'running')
+  assert.equal(work.show(id)!.waiting, said, work.show(id)!.reason)
+  wakeLane()
+  await new Promise(done => setTimeout(done, 100))
+  t.mock.timers.tick(61 * 60_000)
+  resting = true
+  free()
+  await soon(() => requests(id, 'repair-1').length > 0, 10)
+  assert.deepEqual(work.show(id)!.steps.find(step => step.id === 'repair-1')!.attempts.map(({ worker }) => worker), ['second/1'], work.show(id)!.waiting)
+  assert.equal((await finished(id)).status, 'succeeded')
+})
+
 test('each branch of a Work waits out a fault of its repository, and nothing of one is carried into the next', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
   const faulty = faultyGit(t, repo)

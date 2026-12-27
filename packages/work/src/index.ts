@@ -190,7 +190,7 @@ interface Rest {
   /** When the last block that has ended was said: one said by an Attempt that began before says nothing new. */
   ended?: number | undefined
 }
-/** How long after a step became ready it may still wait for a Worker that is known to be back. */
+/** How long after a step became ready it may still wait for a Worker that is known to be back; the time it queued is not counted. */
 const RETURN_MS = 60 * 60_000
 const UNFINISHED = 'no finished candidate that passed its Check is available to publish'
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
@@ -319,6 +319,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * Work with a base commit has an entry, and it has one move at a time.
    */
   const stalled = new Map<string, { repository: string; since: number; tried: number; why: string; again?: true }>()
+  /**
+   * By Work and step, how long a busy Account or a full Slot held the step up since it became `ready`: `ms` of the holds
+   * that ended, and `since` when the present one lasts, as the lane's passes saw them. In memory: a restart forgets it.
+   */
+  const queued = new Map<string, Map<string, { ready: number; ms: number; since?: number }>>()
   /** By repository, after such a failure: no move there is tried before `next`, a time of `performance.now()`. */
   const paused = new Map<string, { next: number; pause: number; error: string }>()
 
@@ -373,7 +378,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const { repair, workflow } = state(id)!.admitted
       if (repair || (event.step !== undefined && isRepair(workflow, event.step))) repairsPublished++
     }
-    if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
+    if (event.type === 'terminal') {
+      queued.delete(id)
+      for (const wake of waiters.get(id) ?? []) wake()
+    }
   }
   const add = async (record: WorkRecord): Promise<void> => {
     mustFit(recordSchema, record)
@@ -550,8 +558,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .filter((worker) => !move.tried.includes(worker.ref))
       .flatMap((worker) => { const at = returnOf(worker, from); return at === undefined ? [] : [{ worker, at }] })
       .sort((a, b) => a.at - b.at)
-  /** The latest return a step waits for. The record says when the step became ready, or that its Attempt reached the time limit with a change, so a restart keeps the bound. */
-  const latestReturn = (work: WorkState, step: string): number => Date.parse(readySince(table.get(work.view.id)!, step)) + RETURN_MS
+  /** When a step became ready, or its Attempt reached the time limit with a change. The record says it, so a restart keeps it. */
+  const readyAt = (work: WorkState, step: string): number => Date.parse(readySince(table.get(work.view.id)!, step))
+  /** The latest return a step waits for. A hold that still lasts is not counted, so that time alone does not turn it into a wait for a return. */
+  const latestReturn = (work: WorkState, step: string): number => {
+    const ready = readyAt(work, step)
+    const held = queued.get(work.view.id)?.get(step)
+    return ready + RETURN_MS + (held?.ready === ready ? held.ms : 0)
+  }
   /** For a repair, the last change on its pull request: by the record of the Work that made it, or as the lane read it for a repair Work. */
   const changeBefore = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): LastChange | undefined =>
     work.admitted.repair ? lastChanges.get(work.view.id)?.change : isRepair(work.admitted.workflow, move.step) ? ownChange(work) : undefined
@@ -571,7 +585,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     // The wait for a place of that login has no bound, so it uses none of the time: once asked, the login has it from then,
     // or from the end of a later Attempt that reached the time limit with a change.
     const asked = table.get(work.view.id)!.events.findLast((event) => event.type === 'dispatched' && event.step === move.step && (event.login ?? event.worker) === last.login)
-    const latest = Math.max(latestReturn(work, move.step), asked ? Date.parse(asked.at) + RETURN_MS : 0)
+    const latest = Math.max(readyAt(work, move.step) + RETURN_MS, asked ? Date.parse(asked.at) + RETURN_MS : 0)
     const [first] = resting.flatMap((worker) => { const back = returnOf(worker, at); return back === undefined || back > latest ? [] : [{ worker, back }] }).sort((a, b) => a.back - b.back)
     return first
   }
@@ -1112,6 +1126,21 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return undefined
   }
 
+  /** Keep in `queued` whether a step is held up at `at`. */
+  const noteHold = (work: WorkState, step: string, holds: boolean, at: number): void => {
+    const { id } = work.view
+    const held = queued.get(id)?.get(step)
+    if (!holds) {
+      if (held?.since === undefined) return
+      held.ms += at - held.since
+      delete held.since
+    } else if (held?.since === undefined) {
+      const ready = readyAt(work, step)
+      if (!queued.has(id)) queued.set(id, new Map())
+      queued.get(id)!.set(step, { ready, ms: held?.ready === ready ? held.ms : 0, since: at })
+    }
+  }
+
   /**
    * What is recorded of an Attempt that ended: one that failed once the Host was told to stop is cancelled, whatever it
    * says, because the signal may have killed its processes. A success, an Account that was unavailable and an Attempt that
@@ -1204,7 +1233,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           else void publishStep(work, move.step)
           continue
         }
-        if (blocked(work, move, at)) {
+        const held = blocked(work, move, at) !== undefined
+        if (move.kind === 'worker') {
+          const back = held ? awaited(work, move, at) : undefined
+          // A step that waits for a return does not queue, whatever else is taken. It may from that return on, also of a busy Account.
+          if (back) nextReturn = Math.min(nextReturn, back.at)
+          noteHold(work, move.step, held && !back && !staged && unread(work, at) === undefined && capable(move.capabilities).length > 0, at)
+        }
+        if (held) {
           // Not tried for another reason: the time the move kept failing ends here.
           stalled.delete(id)
           if (move.kind === 'worker') {
