@@ -99,7 +99,7 @@ const rows: Record<string, (t: TestContext, answer: Answer) => Promise<Subject>>
   'muse-website': muse,
 }
 
-for (const [row, make] of Object.entries(rows)) workerContract(row, { produces: ['text'], make })
+for (const [row, make] of Object.entries(rows)) workerContract(row, { produces: ['text'], make, withoutQuota: websites[row]?.withoutQuota })
 
 for (const [row, site] of [...Object.entries(websites), ['muse-website', { workers: museWorkers, account: { ref: 'muse-website/1', cookiesRef: 'COOKIES', command: '/nonexistent' }, credential: 'hatch_sess=contract-muse-session-0123456789' }]] as [string, Pick<Website, 'workers' | 'account' | 'credential'>][]) {
   test(`${row}: mounting the row registers a Worker for each Account, and unmounting it removes them`, async () => {

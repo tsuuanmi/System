@@ -1123,7 +1123,8 @@ command that gave no answer, as its row reports them; the Claude Code Worker rep
 Each but the third makes the Account [rest](#how-long-an-account-rests). Too long
 changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it, and outside a pool to one
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
-after `too-long`, to no Worker of the same provider, because every Account of a provider has the same limit.
+after `too-long`, to no Worker of the same provider: the Host takes one Account's limit to be that of them all. For
+[`local-model`](../website/README.md#a-local-model) that is not so, since each Account can be a server with a limit of its own, and its other Accounts are passed over all the same.
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work, with three exceptions: in a [lane](#lanes) it only drops the lane while enough reports can still come, the first Attempt of a change step that
 [reached the time limit](#an-attempt-that-reached-the-time-limit) with a change is gone on from, and the first time a

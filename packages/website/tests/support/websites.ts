@@ -28,6 +28,8 @@ export interface Website {
   hangs(res: ServerResponse): unknown
   /** A refusal for want of quota; absent, HTTP 429. */
   quota?(res: ServerResponse): unknown
+  /** What HTTP 429 ends as at a server that has no quota. */
+  withoutQuota?: 'overloaded'
 }
 
 const gemini = (phase: string, text: string) => ({ data: { generate: { phase, turn: { currentTurnIdentifiers: { conversationId: 'c_standin' }, response: {
@@ -103,6 +105,7 @@ export const websites: Record<string, Website> = {
     credential: 'contract-local-key-0123456789',
     before: (_, res) => res.writeHead(404).end(),
     turn: '/own/v1/chat/completions',
+    withoutQuota: 'overloaded',
     succeeds: (res, text) => { events(res, [local(text, 'stop')]); res.end('data: [DONE]\n\n') },
     hangs: res => events(res, [local()]),
   },

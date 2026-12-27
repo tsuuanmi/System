@@ -4,7 +4,7 @@
  * row sends it a turn and never starts, stops or configures it.
  */
 import { z } from 'zod'
-import { guardAccount, noAnswer, statusFault, tooLong } from '../../errors.ts'
+import { WebsiteError, guardAccount, noAnswer, refuse, statusFault, tooLong } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 import { transport } from '../../transport.ts'
 
@@ -49,13 +49,19 @@ async function chatTurn(o: { http: typeof fetch; credential: string; account: { 
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${o.credential}` },
     body: JSON.stringify({ model: o.mode, stream: true, messages: [{ role: 'user', content: o.text }] }),
   })
+  const { status } = response
+  // The server has no sign-in and no quota, which these two say of a website.
+  if (status >= 300 && status < 400) await refuse(response, new WebsiteError(`the server answered with a redirect (HTTP ${status}), which is not followed: look at the Account's \`endpoint\``))
+  if (status === 429) await refuse(response, noAnswer('the server is busy (HTTP 429); the request was not repeated'))
   await guardAccount(response)
-  if (response.status !== 200) {
+  if (status !== 200) {
     const body = await response.text()
     kept.raw += body
     let error: { type?: unknown } | undefined
     try { error = JSON.parse(body)?.error } catch {}
-    throw saysTooLong(error) ? tooLong() : statusFault(response.status)
+    if (saysTooLong(error)) throw tooLong()
+    if (status === 404) throw new WebsiteError("the server does not know the address or the model (HTTP 404): look at the Account's `endpoint` and `models`")
+    throw statusFault(status)
   }
   const decoder = new TextDecoder()
   let pending = ''

@@ -119,11 +119,11 @@ describe('each row', { concurrency: 4 }, () => {
     })
 
     test(`${row}: a turn that fails on another machine fails as it does in the Host`, BOUND, async t => {
-      const { quota, hangs } = websites[row]!
+      const { quota, hangs, withoutQuota } = websites[row]!
       const status = (code: number) => (res: ServerResponse) => res.writeHead(code).end()
       const ends: [string, WorkerResult['unavailable'], (res: ServerResponse) => unknown][] = [
         ['signed out', 'signed-out', status(401)],
-        ['a usage limit', 'quota', quota ?? status(429)],
+        ['a usage limit', withoutQuota ?? 'quota', quota ?? status(429)],
         ['a server fault', 'overloaded', status(500)],
         ['a text too long', 'too-long', status(413)],
         ['a connection that failed', 'overloaded', res => res.destroy()],

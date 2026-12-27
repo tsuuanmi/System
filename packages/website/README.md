@@ -302,11 +302,11 @@ website stopped generating.
 A failed turn ends the Attempt, and why it failed says what happens to the step, in every row:
 
 - **`signed-out`**: a missing credential, one with a character that no header can hold (a line break, an ellipsis a terminal
-  put there; no request is made and the reason does not show it), 401/403, a redirect, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
+  put there; no request is made and the reason does not show it), 401/403, a redirect (but for a [local model](#a-local-model)), a Gemini token answer that is no XSRF token (empty, beginning with `<`,
   holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
   must sign in again. An error of ChatGPT that says the account is blocked also [pauses the provider](../work/README.md#when-a-provider-blocks-an-account);
   so does the body of a 401 or 403 to the turn itself, and that to a call before the turn is not read.
-- **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and an error that names a usage limit. One that names
+- **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses, and a [local model](#a-local-model)) and an error that names a usage limit. One that names
   only the website's usage policies is not of this kind.
 - **`too-long`**: HTTP 413 and an error that says the text is longer than the website takes. Another provider may take the step.
 - **`overloaded`**: nothing says the Account is at fault or the request is wrong. A 5xx or 408 from the website, the Attempt
@@ -699,11 +699,19 @@ A turn is one `POST <endpoint>/chat/completions` with the key as `Authorization:
 - **Set at the server.** The row has no setting for sampling, thinking or the size of the context, and sends none: the server
   is started with them. System never starts or stops the server, and downloads no model.
 
+- **A text too long for one server is not tried on another.** After `too-long` the Host passes over
+  [every other Account of the row](../work/README.md#routing) for that step, also one whose server has a larger context: the
+  step goes to a Worker of another provider that offers it, or fails for want of one. So servers of different context sizes do
+  not stand in for each other there. Give the capability of long texts only to Accounts whose servers have the context for them.
+
 Beside what [every row](#one-attempt) reports, with the key in place of a sign-in:
 
 | What the server says | The Attempt fails as |
 | --- | --- |
 | HTTP 503, as `llama-server` answers while it loads a model, or a refused connection | `overloaded` |
+| HTTP 429, a busy server: it has no quota | `overloaded` |
+| A redirect, which a wrong `endpoint` can give | A plain failure that names `endpoint` |
+| HTTP 404: a wrong path in `endpoint`, another program on its port, or a model name the server does not know | A plain failure that names `endpoint` and `models`; what the server said is in the log |
 | `error.type` `exceed_context_size_error`, in a refusal or in the stream | `too-long` |
 | `finish_reason` `length`, an answer cut at the server's limit, or any other but `stop` | `overloaded`; the part that came is in the log |
 | A stream that ends without a `finish_reason`, or an event in it that is no JSON | `overloaded` |

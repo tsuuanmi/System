@@ -115,7 +115,7 @@ export interface Left {
  * The cases of `tests/support/worker-contract.ts` hold the following rules, which the types cannot state, for the Claude
  * Code and Codex Workers and the six website Workers, on stand-ins of their commands and websites:
  * - `run` resolves to a result, also when the command or website fails, refuses or is not there. It is then `failed`,
- *   and for a refusal for want of quota `unavailable` is `quota`.
+ *   and for a refusal for want of quota `unavailable` is `quota`, or `overloaded` for the local model, whose server has none.
  * - Every `failed` result has a `reason` that is not blank, and every result fits the schemas named on `WorkerResult`.
  * - A successful text step has text; a successful change step has a report and a change on `base`.
  * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. After a complete answer,

@@ -506,8 +506,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return new Map()
   }
   /**
-   * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long,
-   * whose every Account has the same limit.
+   * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long.
+   * One such answer stands for every Account of the provider, also for `local-model`, where each Account is a server with a limit of its own.
    */
   const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): ReadonlyMap<string, string> => {
     const refused = new Map(work.view.steps.find((step) => step.id === move.step)!.attempts

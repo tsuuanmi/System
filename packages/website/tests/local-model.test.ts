@@ -90,13 +90,16 @@ test('a turn that fails ends the Attempt after one send, with what it says of th
     ['another 400', refused(400, { code: 400, message: 'no such field', type: 'invalid_request_error' }), /HTTP 400/, undefined],
     ['a 400 that is no JSON', res => res.writeHead(400).end('null'), /HTTP 400/, undefined],
     // To its own path: a 307 that is followed sends the text and the key again.
-    ['redirect', res => res.writeHead(307, { Location: '/v1/chat/completions' }).end(), /signed out/, 'signed-out'],
+    ['redirect', res => res.writeHead(307, { Location: '/v1/chat/completions' }).end(), /redirect \(HTTP 307\).*`endpoint`/, undefined],
+    ['not found', refused(404, { code: 404, message: 'File Not Found', type: 'not_found_error' }), /HTTP 404.*`endpoint`.*`models`/, undefined],
+    ['busy', refused(429, { code: 429, message: 'too many requests' }), /busy \(HTTP 429\); the request was not repeated/, 'overloaded'],
   ]
   for (const [name, reply, reason, unavailable] of cases) await t.test(name, async t => {
     const { worker, seen } = await setup(t, reply)
     const result = await worker.run(request)
     assert.deepEqual([result.status, result.unavailable, seen.length], ['failed', unavailable, 1], result.reason)
     assert.match(result.reason!, reason)
+    assert.doesNotMatch(result.reason!, new RegExp(`127\\.0\\.0\\.1|/v1|${KEY}`), 'neither the address nor the key')
     if (name === 'another 400') assert.match(result.log!, /no such field/, 'the log keeps what the server said')
   })
   await t.test('connection refused', async t => {

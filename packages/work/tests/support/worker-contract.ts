@@ -42,6 +42,8 @@ export interface Contract {
   /** The kinds of step the Worker takes. */
   produces: readonly Step[]
   make(t: TestContext, answer: Answer, step: Step): Promise<Subject>
+  /** What the answer `quota` ends as where the service has no quota and is busy instead; absent, `quota`. */
+  withoutQuota?: 'overloaded'
 }
 
 /** How long a cancelled Attempt may take: a few seconds, with room for a loaded machine. Only a failure waits it out. */
@@ -130,7 +132,7 @@ export function workerContract(row: string, contract: Contract): void {
       const subject = await contract.make(t, answer, first)
       const result = await run(subject)
       assert.equal(result.status, 'failed', result.reason)
-      if (answer === 'quota') assert.equal(result.unavailable, 'quota', result.reason)
+      if (answer === 'quota') assert.equal(result.unavailable, contract.withoutQuota ?? 'quota', result.reason)
       assertNoProcess(subject)
     })
   })

@@ -3450,7 +3450,7 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
     assert.deepEqual(attempts(await run()), [['first/1', undefined]], `no longer ${state}, the regular Worker is chosen again`)
   }
 
-  // A text too long for one Account is too long for every Account of its provider: the step goes to another provider.
+  // A text too long for one Account is taken to be so for every Account of its provider: the step goes to another provider.
   const long = 'the text is too long for Muse: 68626 bytes, at most 64511'
   const refuse = async (): Promise<WorkerResult> => ({ status: 'failed', reason: long, unavailable: 'too-long' })
   behave.worker = async (request, ref) => ref.startsWith('first/') ? refuse() : succeed(request, ref)
