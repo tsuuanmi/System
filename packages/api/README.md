@@ -505,7 +505,8 @@ those of the file. They submit, stop and publish no Work.
 - An empty value (an empty text or list, `false` for `more`) removes an optional
   field. `works` and `pulls` are given whole. The `id` never changes.
 - The answer has the `path` of the file and the `item` with its `state` and `because`,
-  derived as `status` does; `removed: true` with an item as it was. The git host is
+  derived as `status` does; `removed: true` with an item as it was. Its texts are whole,
+  with `[email]` for each email, which the file keeps. The git host is
   asked, after the file is written, only for an item with pull requests.
 - A refusal starts with the parameter or the file and says what is wrong in it: an
   unknown Project, a missing or unreadable file, a list that does not fit its form, an

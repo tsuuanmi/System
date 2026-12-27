@@ -4,6 +4,7 @@ import { ApiError, type Handlers, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
+import { withoutEmails } from '@system/work/report'
 import type {} from '@system/evolution'
 import type {} from '@system/research'
 import type {} from '@system/schedule'
@@ -26,7 +27,11 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     if (!service) throw new ApiError('refused', 'the row evolution is not mounted; see host.status')
     return service
   }
-  const stated = async (project: string, { item, ...edited }: Edited) => ({ ...edited, item: { ...item, ...(await itemState(work.facts(), project, item)) } })
+  /** The answer of a write of the work list: another device reads it, so no text of the item shows an email. The file keeps them. */
+  const stated = async (project: string, { item, ...edited }: Edited) => {
+    const whole = { ...item, ...(await itemState(work.facts(), project, item)) }
+    return { ...edited, item: Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole }
+  }
   return {
     status: ({ hours }) => status({ home: hostHome(), root, readiness: readiness(loader()), sandbox: sandboxes(loader()), settings: settings(), schedules: ctx.get('schedule')?.status() ?? [], work }, hours),
     'host.status': () => ({ ...readiness(loader()), root, pid: process.pid, works: work.counts(), schedules: ctx.get('schedule')?.status() ?? [], settings: settings(), ...work.capacity() }),
