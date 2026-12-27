@@ -98,9 +98,9 @@ test('a device with its token gets the tools, instructions and answers of its mo
 })
 
 test('a request without a good token or outside the path is refused before its body is read, reaches the Host with nothing and learns no name', { timeout: 300_000 }, async (t) => {
-  // A zone whose day is not that of UTC now, so that a day taken in another zone than the Host's shows.
+  // A zone whose day is not that of UTC now, so that a day taken in another zone than the Host's shows. It does not end while the test runs.
   const zone = process.env.TZ
-  const TZ = new Date().getUTCHours() >= 12 ? 'Pacific/Kiritimati' : 'Etc/GMT+12'
+  const TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Etc/GMT+12'
   process.env.TZ = TZ
   t.after(() => void (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)))
   const { reached, target, said } = await site(t, [device('phone', 'read-only', day(TZ)), device('old', 'submit', day(TZ, -1))])

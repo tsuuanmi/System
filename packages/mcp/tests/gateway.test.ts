@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -118,9 +118,21 @@ test('a device lists one tool, model_ask, and its call gives the text, the model
   }])
 })
 
+test('the program listens on the address of its settings and on no other of the machine', { timeout: 120_000 }, async (t) => {
+  const { port } = await site(t)
+  const reached = (host: string) => new Promise<boolean>((done) => {
+    const socket = connect({ port: Number(port), host })
+    socket.once('connect', () => (socket.destroy(), done(true))).once('error', () => done(false))
+  })
+  assert.equal(await reached('127.0.0.1'), true)
+  assert.equal(await reached('::1'), false)
+  // Linux routes all of 127/8 to the loopback, also where there is no IPv6.
+  if (process.platform === 'linux') assert.equal(await reached('127.0.0.2'), false)
+})
+
 test('a request without the token of an entry, or past its last day, is answered 401 before its body is read, and the model server is not asked', { timeout: 120_000 }, async (t) => {
-  // A zone whose day is not that of UTC now: the last day is one of the time zone of the program.
-  const TZ = new Date().getUTCHours() >= 12 ? 'Pacific/Kiritimati' : 'Etc/GMT+12'
+  // A zone whose day is not that of UTC now, and does not end while the test runs: the last day is one of the time zone of the program.
+  const TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Etc/GMT+12'
   const day = (days: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: TZ }).format(Date.now() + days * 86_400_000)
   const { port, model, ask } = await site(t, [device('laptop', day(0)), device('old', day(-1))], { TZ })
   for (const [what, token] of [['none', undefined], ['a wrong one', 'invented-token-of-nobody'], ['the hash', sha(TOKENS.laptop)], ['one past its last day', TOKENS.old]] as const) {
@@ -138,7 +150,7 @@ test('a request without the token of an entry, or past its last day, is answered
 })
 
 test('a fault is busy, too_long or failed, in a text of its own that repeats nothing of the question or of the model server', { timeout: 120_000 }, async (t) => {
-  const { model, stop, ask } = await site(t, [device('laptop'), device('tablet')])
+  const { url, model, stop, ask, lines } = await site(t, [device('laptop'), device('tablet')])
   const fault = async (what: string, kind: string, token?: string, question?: unknown) => {
     const { result } = await ask(token, question)
     assert.equal(result.isError, true, what)
@@ -167,7 +179,13 @@ test('a fault is busy, too_long or failed, in a text of its own that repeats not
 
   const before = model.asked.length
   for (const question of [{}, { ...QUESTION, max_tokens: 8193 }, { ...QUESTION, max_tokens: 0 }, { ...QUESTION, prompt: 1 }, { ...QUESTION, 'invented-field': 1 }]) await fault('it does not fit the schema', 'failed', TOKENS.laptop, question)
+  // What is no call by the protocol does not reach the tool.
+  const { text, message } = await post(url, TOKENS.laptop, 'tools/call', { name: 'model_ask', arguments: 'invented-prompt' })
+  assert.equal(message!.error.code, -32602)
+  assert.doesNotMatch(text, /invented/)
   assert.equal(model.asked.length, before)
+  await until('a line for each call before it', () => lines().length >= before + 5)
+  assert.equal(lines().length, before + 5)
 
   model.answer = () => {}
   const first = ask()
@@ -207,7 +225,7 @@ test('the request to the model server ends when the client goes away and at the 
 test('the program writes a line for each question with sizes and the outcome, and no text, token or hash anywhere', { timeout: 120_000 }, async (t) => {
   const { home, file, wrote, model, ask, lines } = await site(t)
   const settings = readFileSync(file, 'utf8')
-  await ask()
+  await ask(TOKENS.laptop, { ...QUESTION, prompt: 'invented đủ 🙂' })
   await ask('invented-token-of-nobody')
   model.answer = refused(503, 'unavailable_error')
   await ask()
@@ -221,7 +239,7 @@ test('the program writes a line for each question with sizes and the outcome, an
     assert.ok(typeof seconds === 'number' && seconds >= 0 && seconds < 120)
     return rest
   }), [
-    { ...sizes, answer: 15, outcome: 'answered' },
+    { ...sizes, prompt: 13, answer: 15, outcome: 'answered' },
     { ...sizes, answer: 0, outcome: 'busy' },
     { ...sizes, answer: 0, outcome: 'failed' },
     { ...sizes, system: 0, answer: 0, outcome: 'failed' },
@@ -229,6 +247,12 @@ test('the program writes a line for each question with sizes and the outcome, an
   assert.match(wrote.err, /^gateway: listens on port \d+\n$/)
   assert.doesNotMatch(wrote.out, /invented|sha256|[0-9a-f]{64}/)
   assert.deepEqual([readdirSync(home), readFileSync(file, 'utf8')], [['settings.json'], settings])
+})
+
+test('the program goes on answering when what reads its lines goes away', { timeout: 120_000 }, async (t) => {
+  const { child, ask } = await site(t)
+  child.stdout.destroy()
+  for (let asked = 0; asked < 3; asked++) assert.equal((await ask()).result.structuredContent.text, 'invented-answer')
 })
 
 test('settings that do not fit end the program with exit code 2, and an address it cannot have with 1, each with a reason without a value of them', { timeout: 120_000 }, async (t) => {

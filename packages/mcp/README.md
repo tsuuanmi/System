@@ -158,10 +158,14 @@ connection does not end it.
 | `too_long` | The text does not fit the context of the model: the model server answers 400 with `exceed_context_size_error`. |
 | `failed` | Any other fault, such as arguments that do not fit the schema, the time limit, or an answer of the model server that is over 4 MiB or has no text. |
 
-**The log** is one line of JSON on stdout for each question: `time`, the `name` of the entry, `tool`, the
+A message that is no call by the protocol, such as one whose `arguments` are not an object, gets a protocol error in place of
+a fault and does not reach the tool.
+
+**The log** is one line of JSON on stdout for each call that reaches the tool: `time`, the `name` of the entry, `tool`, the
 characters of `system`, `prompt` and `answer`, `seconds`, and `outcome`, which is `answered`, `busy`, `too_long`,
 `failed`, or `gone` for a client that went away. No text of a question or an answer, no token and no hash is in it, and
-the program writes no file. A request that is refused with 401 leaves no line. What the model server
+the program writes no file. A request that is refused with 401 leaves no line. When what reads stdout goes away,
+the program goes on answering, without a log. What the model server
 logs or keeps is its own matter.
 
 **Who can reach the address:** every account of the machine itself, and every device that the network lets

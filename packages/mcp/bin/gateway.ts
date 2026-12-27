@@ -37,5 +37,7 @@ const [file, ...more] = process.argv.slice(2)
 if (file === undefined || more.length > 0) end(2, 'usage: node packages/mcp/bin/gateway.ts <settings file>')
 const settings = readSettings(file)
 const server = createGateway(settings)
+// Whatever reads the lines can go away: the questions are answered all the same.
+process.stdout.on('error', () => {})
 server.on('error', (error: NodeJS.ErrnoException) => end(1, `it cannot listen: ${error.code}`))
 server.listen(settings.listen.port, settings.listen.address, () => process.stderr.write(`gateway: listens on port ${(server.address() as AddressInfo).port}\n`))

@@ -154,7 +154,7 @@ export function createGateway({ model, devices }: Settings): Server {
       async (args: unknown, { mcpReq: { signal } }) => {
         const [time, from] = [new Date().toISOString(), performance.now()]
         const result = await ask(args, signal)
-        const size = (text: unknown) => (typeof text === 'string' ? text.length : 0)
+        const size = (text: unknown) => (typeof text === 'string' ? [...text].length : 0)
         const { system, prompt } = isSettings(args) ? args : {}
         const [text, outcome] = typeof result === 'string' ? ['', signal.aborted ? 'gone' : result] : [result.text, 'answered']
         process.stdout.write(`${JSON.stringify({ time, name, tool: TOOL, system: size(system), prompt: size(prompt), answer: size(text), seconds: Math.round(performance.now() - from) / 1000, outcome })}\n`)
