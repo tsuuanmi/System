@@ -886,7 +886,7 @@ test('the command sees none of the Host environment: its own HOME inside the scr
   assert.equal(dirname(env.HOME!), scratch)
 })
 
-test("reads: the operator's home, the Host home, the runtime directory and a hidden root are empty to the Check, except what was bound back", { skip: onlyLinux }, async (t) => {
+test("reads: the operator's home, the Host home, the runtime directory and a hidden root are empty to the Check, except what was bound back, and no process outside it is seen", { skip: onlyLinux }, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const dir = secretDir(t)
   const home = homedir()
@@ -902,9 +902,14 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
   process.env.PATH = `${path}:${join(dir, 'bin')}`
   t.after(() => (process.env.PATH = path))
   const unnamed = secretDir(t)
-  const script = [`ls -A "${home}"`, `ls -A "${hostHome}"; cat "${hostHome}/state.sqlite"`, `ls -A ${runtime}`, `ls -A ${dir}; cat ${dir}/secret`, `cat ${dir}/open/ok`, `cat ${unnamed}/secret`].join('; echo ---; ')
+  const outside = spawn('sleep', [`11${RUN}`])
+  t.after(() => outside.kill())
+  assert.equal(running(nap(11)), 1)
+  // Written so that the pattern does not match the shell that looks for it.
+  const look = `pgrep -f 'sleep [1]1${RUN}'; echo $?`
+  const script = [`ls -A "${home}"`, `ls -A "${hostHome}"; cat "${hostHome}/state.sqlite"`, `ls -A ${runtime}`, `ls -A ${dir}; cat ${dir}/secret`, `cat ${dir}/open/ok`, `cat ${unnamed}/secret`, look].join('; echo ---; ')
   const result = await runner({ hide: [dir], readable: [join(dir, 'open')] }).run(request(trees[0]!, check(`{ ${script}; } 2>/dev/null`)))
-  const [homeList = '', host = '', sockets = '', hidden = '', bound = '', elsewhere = ''] = result.stdout.split('---\n')
+  const [homeList = '', host = '', sockets = '', hidden = '', bound = '', elsewhere = '', processes = ''] = result.stdout.split('---\n')
 
   const allowed = new Set(toolchainRoots(process.env.PATH, [home]).map((path) => path.slice(home.length + 1).split('/')[0]!))
   assert.deepEqual(homeList.split('\n').filter((name) => name && !allowed.has(name)), [], 'the home lists the toolchain directories only')
@@ -914,6 +919,7 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
   assert.equal(hidden, 'bin\nopen\n', 'the secret is gone; only the directories bound back are there')
   assert.equal(bound, 'readable-text')
   assert.equal(elsewhere, '', 'a directory outside the system directories is hidden without being named')
+  assert.equal(processes, '1\n', 'pgrep ran, and found no process outside the Check')
 
   // Those homes lie in directories that are hidden for every Check. In a system directory, which stays in view, only their own
   // denial hides them. The test cannot make one there, so two that every machine has stand for them.
