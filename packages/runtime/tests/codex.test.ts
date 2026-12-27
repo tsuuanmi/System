@@ -391,6 +391,7 @@ test('a repair goes on in a fork of the session of the earlier Attempt, also aft
     // With a number the CLI crashes and says it on stderr; without one the model's turn failed with these words.
     const failed = await repair(first, { mode: flood === undefined ? 'failed' : 'exit3', message, flood })
     assert.equal(failed.result.log!.includes('"type":"thread.started"'), !flood)
+    assert.equal(failed.result.log!.includes('\n[... truncated at 64 MiB capture limit ...]\n'), !!flood, 'a log says that it was cut, and only then')
     assert.deepEqual([failed.result.status, failed.result.reason!.endsWith(message), failed.forked?.[1]], ['failed', true, written], 'a turn that failed in the session is not done twice')
   }
 
