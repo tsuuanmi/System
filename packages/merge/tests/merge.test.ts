@@ -12,7 +12,6 @@ import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers } from '../../api/src/index.ts'
 import { serve, socketPath } from '../../api/src/socket.ts'
 import { commitTree, git, treeOn } from '../../reports/tests/support/remote.ts'
-import { merge } from '../src/index.ts'
 import { GIT, github } from './support/github.ts'
 
 const SUPPORT = join(import.meta.dirname, 'support')
@@ -151,15 +150,11 @@ describe('without --merge', { concurrency: 4 }, () => {
   })
 
   test('a call that names no checkout, or more, is refused', async t => {
-    // The command itself once, for its exit status; what it says of the other calls its function shows.
-    const got = await site(t, {}).start([], { entry: BIN })
-    assert.deepEqual([got.status, got.lines], [1, []])
-    assert.match(got.err, /^usage: /)
-    const { mock } = t.mock.method(console, 'error', () => {})
-    for (const args of [['--merge'], ['--dry'], ['--dry', 'a checkout'], ['a checkout', '--merge']]) {
-      assert.equal(await merge(args), 1, args.join(' '))
-      assert.match(String(mock.calls.at(-1)?.arguments[0]), /^usage: /, args.join(' '))
-    }
+    const here = site(t, {})
+    await Promise.all([[], ['--merge'], ['--dry'], ['--dry', 'a checkout'], ['a checkout', '--merge']].map(async args => {
+      const got = await here.start(args, { entry: BIN })
+      assert.deepEqual([args, got.status, got.lines, got.err.slice(0, 7)], [args, 1, [], 'usage: '])
+    }))
   })
 })
 
@@ -371,14 +366,14 @@ describe('with --merge', LINUX, () => {
     const next = site(t, { 6: hangs, 7: merges })
     const whole = site(t, { 6: hangs, 7: merges })
     const told = site(t, { 6: hangs })
+    // One after the other: the limits are short.
+    const got = await next.act({ limits: { gate: 2 } })
+    const cut = await whole.act({ limits: { total: 3 } })
+    const stopped = await told.act({ started: child => void until(() => told.pids.length === 2, 'the gate runs').then(() => child.kill('SIGTERM')) })
     // After the time for judging nothing is joined, also when every pull request was judged.
     const late = site(t, { 3: stale, 6: { gate: { ...lacks.gate, delay: 6500 } }, 7: merges })
     const last = site(t, { 3: { gate: { ...stale.gate, delay: 6500 } } })
-    const [got, cut, stopped, slow, judged] = await Promise.all([
-      next.act({ limits: { gate: 2 } }), whole.act({ limits: { total: 3 } }),
-      told.act({ started: child => void until(() => told.pids.length === 2, 'the gate runs').then(() => child.kill('SIGTERM')) }),
-      late.act({ limits: { pass: 6 } }), last.act({ limits: { pass: 6 } }),
-    ])
+    const [slow, judged] = await Promise.all([late.act({ limits: { pass: 6 } }), last.act({ limits: { pass: 6 } })])
     assert.match(of(got.lines, 6), /^wait: not judged: the gate did not answer within 2 s/)
     assert.match(of(got.lines, 7), /^merged: /)
     assert.match(cut.lines.at(-1)!, /^stopped after 3 s, during the gate for #6;/)

@@ -9,10 +9,13 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const GATE_GH = join(import.meta.dirname, '..', '..', '..', 'gate', 'tests', 'fixtures', 'gh.ts')
-/** The files of a call are named by its process: `mkfifo` first, held open for both ends, so that no answer comes before its reader. */
+/**
+ * The files of a call are named by its process, whose ID an earlier call may have had. Its pipe comes first, held open for
+ * both ends, so that no answer comes before its reader.
+ */
 const GH = `#!/bin/sh
 call="$CALLS/$$"
-mkfifo "$call" && exec 3<>"$call" || exit 1
+rm -f "$call" && mkfifo "$call" && exec 3<>"$call" || exit 1
 printf '%s\\0' "$PPID" "$GH_PROMPT_DISABLED" "$@" > "$call.args"
 case "$*" in *' --body-file -') cat > "$call.in";; esac
 echo "$$" > "$CALLS/new"
@@ -23,7 +26,7 @@ cat "$call.err" >&2
 exit "$status"
 `
 const where = (program: string) => execFileSync('/bin/sh', ['-c', `command -v ${program}`], { encoding: 'utf8' }).trim()
-const PROGRAMS = Object.fromEntries(['git', 'mkfifo', 'cat'].map(name => [name, where(name)]))
+const PROGRAMS = Object.fromEntries(['git', 'mkfifo', 'cat', 'rm'].map(name => [name, where(name)]))
 export const GIT = PROGRAMS.git!
 
 /** What a call ends with: its failure, or its output and status. */
@@ -73,7 +76,7 @@ export function github(dir: string, state: any) {
   const at = (oid: string): any => Object.values<any>(state.pulls).find(one => one.headRefOid === oid) ?? fail('no such commit (HTTP 404)')
   // The comments are not among the fields that `list` and `view` ask for.
   const view = (pull: any) => ({ ...pull, comments: undefined })
-  /** The calls the command makes, and no other. */
+  /** The calls the command makes. Any other is refused, and counts as a write. */
   const steps: [string, RegExp, (subject: string, head: string, more: string) => unknown][] = [
     ['list', RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json number,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository$`),
       () => Object.values<any>(state.pulls).filter(one => one.state === 'OPEN').map(one => view({ ...one, ...one.listed })).reverse()],
@@ -112,7 +115,11 @@ export function github(dir: string, state: any) {
     if (args[0] === 'gate') return gate(args[1]!, [Number(parent), pid])
     const line = args.join(' ')
     const [step, form, act] = steps.find(([, one]) => one.test(line)) ?? []
-    if (!step) return state.real ? { status: 'real' } : fail(`unexpected gh ${line}`)
+    if (!step) {
+      if (state.real) return { status: 'real' }
+      writes.push(line)
+      return fail(`unexpected gh ${line}`)
+    }
     if (prompt !== '1') fail('gh would ask a question')
     const [, subject = '', head = '', words = ''] = form!.exec(line)!
     if (['comment', 'merge', 'join'].includes(step)) writes.push(`${step} ${subject}`)
@@ -141,7 +148,7 @@ export function github(dir: string, state: any) {
   })
   return {
     env: { PATH: bin, CALLS: calls },
-    /** The pull requests the gate was asked about, the calls that change something on GitHub, and the processes that hang. */
+    /** The pull requests the gate was asked about, the calls that are no read the command makes, and the processes that hang. */
     gates, writes, pids,
     /** Lets a gate that is held answer. */
     release,
