@@ -644,7 +644,7 @@ test('of two entries whose answers would go to one place the second is refused b
 
 test('of two Questions of a Project with one title in two directories the second is refused by name, two entries may name one directory unless they share only the page or the reports, and a base is refused only where it is a branch of the results of its own Topic', async t => {
   // The series of a Topic has no `.1`, so that is a branch of a person.
-  const bases = [['apples', 'research/apples'], ['pears', 'research/pears.2'], ['plums', 'research/plums.10'], ['figs', 'research/apples'], ['limes', 'research/limes.1']] as const
+  const bases = [['apples', 'research/apples'], ['pears', 'research/pears.2'], ['plums', 'research/plums.10'], ['limes', 'research/limes.1']] as const
   // GitHub takes `Example/Answers` for the same repository.
   const s = await site(t, [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }, { ...SETTINGS, schedule: 'monthly', page: 'months.md' }, { ...SETTINGS, project: 'kitchen' },
     { ...SETTINGS, repository: 'Example/Answers', page: 'other.md' }, { ...SETTINGS, reports: 'days' }, { ...SETTINGS, page: 'own.md', reports: 'own' }, { ...SETTINGS, project: 'kitchen', page: 'other.md', reports: 'other' },
@@ -657,10 +657,11 @@ test('of two Questions of a Project with one title in two directories the second
   // The refused entries can be read, so they put no resting Question in doubt.
   s.ask('retired/beans--soil.yml', question('Which soil?'))
   s.work(question('Which soil?'), '2026-12-10T01:00:00.000Z', 'Loam.')
-  for (const [topic, base] of bases) {
-    if (!await s.tip(base)) await s.push(base, { 'README.md': 'Mine.\n' })
-    s.ask(`${topic}--water.yml`, question(`Water for ${topic}?`), `${topic}/weekly`)
-    s.work(question(`Water for ${topic}?`), '2026-12-10T01:00:00.000Z', 'A cup.', { project: topic })
+  for (const [, base] of bases) await s.push(base, { 'README.md': 'Mine.\n' })
+  // The figs are a second Topic of the entry whose base is refused for the apples: a base stops no other Topic.
+  for (const [topic, project] of [...bases.map(([topic]) => [topic, topic] as const), ['figs', 'apples'] as const]) {
+    s.ask(`${topic}--water.yml`, question(`Water for ${topic}?`), `${project}/weekly`)
+    s.work(question(`Water for ${topic}?`), '2026-12-10T01:00:00.000Z', 'A cup.', { project })
   }
   const run = await s.run()
   assert.equal(run.status, 1)
@@ -670,7 +671,8 @@ test('of two Questions of a Project with one title in two directories the second
   assert.equal(held, 'kitchen/weekly: not asked and not written in this run: its place is held while reports.yml, entry 5 is refused or cannot be read')
   assert.match(titled!, /^garden\/monthly peas--water\.yml: has the title of garden\/weekly beans--water\.yml, /)
   assert.deepEqual(based, [...bases.slice(0, 3).map(([topic, base]) => `${REPOSITORY}, Topic ${topic}: the base ${base} is a branch of the results of this Topic, so no pull request can target it`), ''])
-  assert.doesNotMatch(JSON.stringify(run.writes), /notes\/(apples|pears|plums)\//)
+  // Each write names its Topic: by a file, the message of a commit, or a branch. Only as a base may one name a refused Topic.
+  for (const { method, path, input } of run.writes) assert.doesNotMatch(JSON.stringify([method, path, { ...input, base: undefined }]), /(notes\/\w+\/|results: |research\/)(apples|pears|plums)\b/)
   assert.deepEqual(s.submitted.map(one => one.project), ['kitchen'])
   assert.deepEqual(pulls(s).map(pr => [pr.head, pr.base]), [['research/beans', 'main'], ['research/figs', 'research/apples'], ['research/limes', 'research/limes.1']])
   for (const page of ['topics/beans/known.md', 'copy/beans/known.md', 'topics/beans/own.md']) assert.ok((await gitAsync(s.remote, ['show', `research/beans:notes/${page}`])).match(/Two litres\.|Loam\./g)?.length === 2, page)
