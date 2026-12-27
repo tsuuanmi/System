@@ -57,8 +57,8 @@ function assertGone(temporary: string) {
 /** Both limits are unknown, with this reason. */
 function assertUnknown(limits: object, why: RegExp) {
   for (const [name, limit] of Object.entries(limits)) {
-    assert.ok(!('value' in limit) && 'unknown' in limit, `${name} is not unknown: ${JSON.stringify(limit)}`)
-    assert.match(limit.unknown, why, name)
+    assert.ok(!('value' in limit) && 'unknown' in limit, `${name} is not unknown, ${why} expected: ${JSON.stringify(limit)}`)
+    assert.match(limit.unknown, why, `${name}, ${why} expected: ${limit.unknown}`)
   }
 }
 /** A file under packages, a text in it, and what a Host made wrong on purpose has instead. */
@@ -76,13 +76,13 @@ registerHooks({ load(url, context, next) {
 } })`)
 })
 /** The exercise, stopped when a second scratch Host appears: the kills are over then, and the Hosts of the other two faults are sound ones, which another test sees. */
-async function onlyKills(under: string, options: Parameters<typeof exercise>[0]) {
+async function onlyKills(options: { under: string } & Parameters<typeof exercise>[0]) {
   const [stopper, seen] = [new AbortController(), new Set<string>()]
   const look = setInterval(() => {
-    for (const name of readdirSync(under)) seen.add(name)
+    for (const name of readdirSync(options.under)) seen.add(name)
     if (seen.size > 1) stopper.abort(new Error('only the kills'))
   }, 25)
-  try { return await exercise({ under, signal: stopper.signal, ...options }) } finally { clearInterval(look) }
+  try { return await exercise({ ...options, signal: stopper.signal }) } finally { clearInterval(look) }
 }
 
 // Each test waits for Hosts of its own, so they run side by side.
@@ -117,8 +117,8 @@ describe('the faults command', { concurrency: 10 }, () => {
       changes: [leavesWorker, failsLost] },
     { name: 'submits the pending admission again under the next number', value: 1, source: /0 with no Work, .*1 admitted or carried out twice/,
       changes: [['schedule/src/index.ts', 'if (state.at !== plan.at) delete state.nextAt', 'if (state.at !== plan.at) delete state.nextAt; if (state.pending) { state.pending.firing++; state.next++ }']] },
-    // The Work of the first kill stays running, so the later kills and the other faults are not tried.
-    { name: 'never ends the Work it was killed under', value: 1,
+    // The Work of the first kill stays running, so the later kills and the other faults are not tried: nothing stops them here, so one that is tried shows as a second scratch Host.
+    { name: 'never ends the Work it was killed under', whole: true, value: 1,
       source: /^at least, because a fault was not measured \(the Host kill: not seen within 5 s: the end of Work .* of 1 scratch Hosts .*1 whose Work did not end/,
       recovery: /^at least, because a fault was not measured \(the Host kill: not seen .*longest of 1 kills/,
       changes: [['work/src/index.ts', 'if (confirmed && !stopping.signal.aborted)', 'if (false)']], endMs: 5_000 },
@@ -126,7 +126,7 @@ describe('the faults command', { concurrency: 10 }, () => {
     const next = wrong(name, changes)
     test(`lost-or-twice counts a Host that ${name}`, { timeout: 600_000, skip: unsupported }, async t => {
       const { temporary } = site(t)
-      const limits = await (whole ? exercise({ under: temporary, next }) : onlyKills(temporary, { next, ...endMs && { endMs } }))
+      const limits = await (whole ? exercise : onlyKills)({ under: temporary, next, ...endMs && { endMs } })
       const count = limits['lost-or-twice']
       assert.ok('value' in count, `none counted, ${value} expected: ${JSON.stringify(count)}`)
       assert.equal(count.value, value, count.source)
