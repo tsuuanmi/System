@@ -2505,8 +2505,9 @@ test('the hour for a return counts no time a step queued for a busy Account or a
   })
 
   await t.test('an Attempt after the queue', async () => {
-    // The time it ran counts. One that reached the time limit with a change starts the hour anew, without the queue before it.
-    for (const [ran, timedOut, left, waits] of [[30, false, 30, true], [30, false, 31, false], [60, true, 60, true], [60, true, 61, false]] as const) {
+    // The time it ran counts. One that reached the time limit with a change starts the hour anew, without the queue before it,
+    // also when the step waits 10 minutes for a return and queues again: 50 are left then.
+    for (const [ran, timedOut, left, waits, again] of [[30, false, 30, true], [30, false, 31, false], [60, true, 60, true], [60, true, 61, false], [60, true, 50, true, true], [60, true, 51, false, true]] as const) {
       quota = reading(5)
       await host(2)
       const free = await occupy('one/1')
@@ -2516,7 +2517,7 @@ test('the hour for a return counts no time a step queued for a busy Account or a
       let reset = ''
       behave.worker = async (request) => {
         minutes(ran)
-        reset = inMs(left * 60_000)
+        reset = inMs((again ? 10 : left) * 60_000)
         quota = reading(100, reset)
         return timedOut
           ? { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut, change: await change(request.base!, 'half.txt'), quota }
@@ -2525,6 +2526,16 @@ test('the hour for a return counts no time a step queued for a busy Account or a
       quota = reading(5)
       await free()
       await soon(() => reset !== '')
+      if (again) {
+        await waitsFor(id, reset)
+        const freeAgain = await occupy('one/1')
+        t.mock.timers.setTime(Date.parse(reset))
+        await queues(id, holds[0][3])
+        minutes(70)
+        reset = inMs(left * 60_000)
+        quota = reading(85, reset)
+        await freeAgain()
+      }
       await (waits ? succeedsAt : failsUntil)(id, reset)
       behave.worker = succeed
     }
