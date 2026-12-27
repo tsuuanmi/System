@@ -3,25 +3,26 @@
 Runs one Attempt of a Worker: a git worktree at the pinned base commit or at the
 files an earlier Attempt of the step left on it, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
-cleanup. A text step instead runs in an empty directory, or in a worktree of a commit it is to read, and returns its text
+cleanup. [The Antigravity row](#the-antigravity-row) takes reviews only. A text step instead runs in an empty directory, or in a worktree of a commit it is to read, and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
 
-Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest is in the
+Built on the Claude Code CLI, the Codex CLI and the Antigravity CLI, which are the agents; the rest is in the
 [package layout](../README.md#built-on).
 
 ## What is here
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `settleIn` ends what a killed Host left of an Attempt ([settlement](#settlement-after-a-restart)). `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `settleIn` ends what a killed Host left of an Attempt ([settlement](#settlement-after-a-restart)). `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by the Workers of all three rows. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
+| `src/antigravity.ts` | The row `antigravity`: the one Worker for reviews, its checkout, the settings of one run, and the reading of the CLI's stream and of its quota. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code, a prompt that is too long, a missing toolchain or a refused model name from any other failure. |
 | `bin/worker-machine.ts` | The program that runs a Claude Code Attempt [on another machine](#an-attempt-on-another-machine). |
 | `src/remote.ts` | The Host side of it: which Attempts go to another machine, the waiting for it, and the way back of the change. |
 | `src/machine-protocol.ts` | The requests and answers of the two, and the bounds of an answer. |
-| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own, and `remote.test.ts` runs an Account whose Attempts go there, through a stand-in for `ssh`. |
+| `tests/` | `contract.test.ts` runs the Workers of the three rows under the cases every Worker passes, and `claude-code.test.ts`, `codex.test.ts` and `antigravity.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own, and `remote.test.ts` runs an Account whose Attempts go there, through a stand-in for `ssh`. |
 
 ## The root
 
@@ -490,10 +491,11 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 ### The logins that are hidden
 
 With `sandbox: true` the `claude-code` and the `codex` row hide one list of logins, on Linux and on macOS (`loginPaths` in
-`src/index.ts`):
+`src/index.ts`). [The `antigravity` row](#the-antigravity-row) always hides it:
 
 - the login directory of every Account that either row lists;
-- the operator's own `~/.claude/.credentials.json` and `~/.codex/auth.json`;
+- the operator's own `~/.claude/.credentials.json`, `~/.codex/auth.json` and
+  `~/.gemini/antigravity-cli/antigravity-oauth-token`;
 - `~/.ssh`, and `~/.config/gh`, the directory of the GitHub command line.
 
 Each is hidden by its real path. The Read and Edit tools of Claude Code are refused it by its path as written too (`loginNames`), and so are
@@ -1147,6 +1149,131 @@ Not verified: the wording of a real usage-limit or sign-in message (tested on st
 messages); and whether what the CLI keeps in an Account's directory changes a later
 Attempt on the same Account.
 
+## The Antigravity row
+
+`antigravity` registers one Worker, which takes the step `review.finding` and nothing else, through the unmodified
+Antigravity CLI (`agy`) on the operator's own login; without an Account in `accounts` it registers none. The Profile does not name the
+row: a Host has it only when [its own settings](../host/README.md) add it.
+
+```yaml
+- insert:
+    - id: antigravity
+      name: '@system/runtime/antigravity'
+      config:
+        root: /var/lib/system-antigravity
+        accounts:
+          - { ref: antigravity/1, model: gemini-4-neon-high }
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `command` | `agy` | The CLI. |
+| `timeoutMinutes` | `60` | As for [the `claude-code` row](#the-row). |
+| `root` | required with an Account | Where Attempt directories go: [a directory of your own](#the-root) that no other Worker can write, [below](#the-antigravity-root). |
+| `accounts` | `[]` | At most one Account; two are refused. |
+| `accounts[].ref` | required | `antigravity/<number>`. |
+| `accounts[].model` | required | `--model`. It also says which quota counts, below. |
+| `accounts[].standby` | `false` | `true`: it takes a review only when no regular Worker is left for it ([routing](../work/README.md#routing)). |
+| `accounts[].quotaCeilingPercent` | that of the `work` row | From 1 to 100: the percent used from which it takes no step. |
+
+Any other field is refused, so the capability, the sandbox and the use of paid credits are no settings. The
+[vendor's FAQ](https://antigravity.google/docs/faq/) allows another harness to run the unmodified CLI
+without a terminal, and forbids the use of its token in other software and the pooling of several Accounts: hence at most
+one. It is a list as in the other rows, by which a [scratch Host](../host/README.md) turns the row off when its Account was not asked for. An Account on
+another system than Linux is refused, because the sandbox was tried only there.
+
+**Which model reviews.** To [routing](../work/README.md#routing), `antigravity` is a provider of its own, whatever model it runs. A Claude model
+reached this way may therefore be the model that wrote the change, and its review is then not that of another model.
+Choose a `gemini-...` model where that matters.
+
+**The login** is the CLI's own, `~/.gemini/antigravity-cli/antigravity-oauth-token`, which the CLI refreshes. Sign in with
+`agy login --no-browser`. Without the file an Attempt and a quota reading are `signed-out`, and the CLI is not started.
+System does not send, copy or change it: it reads the file only for `secrets()`, which gives every string of at least 20
+characters in it but `expiry` and `writer_id`.
+
+**The checkout** is a repository of its own in the Attempt's directory: the base commit, detached, with its history, no
+remote and nothing that names the repository it came from. A worktree would name it, and it can lie under `/home`, which is hidden.
+A change step fails with a reason and starts no process.
+
+**The CLI does not start in the checkout**, but in `away`, an empty directory beside it that lies in no git repository. The CLI
+loads the [hooks](https://antigravity.google/docs/cli/hooks/) and [MCP servers](https://antigravity.google/docs/mcp/)
+that `.agents/hooks.json` and `.agents/mcp_config.json` of its workspace name, and runs both outside its sandbox, whatever the
+settings deny: started in the checkout, it would run commands of the change under review with the operator's rights. The settings
+allow its reading tool the checkout. The CLI does not load the rule files of the checkout from there either, so the prompt names the
+checkout as the place to read and to run commands in, and says to read `AGENTS.md` in its root.
+
+**One run** is `agy --model <model> --settings <file> --sandbox --input-format stream-json --output-format stream-json
+--json-schema <file> --disable-slash-commands --no-server`, with the prompt as one JSON line on stdin and `workerEnv()`,
+`SYSTEM_ATTEMPT`, `TMPDIR` and `AGY_CLI_DISABLE_AUTO_UPDATE=true` as the environment. The text is the `structured_output` of
+the `result` event, the model is the one the `init` event names, and [usage](#what-an-attempt-used) is `input_tokens`,
+`cache_read_tokens` and `output_tokens`, which includes the thinking. An Attempt fails with a reason when the CLI refused
+an action (the reason names it), reports another status than `SUCCESS`, ends without a `result` or with another exit status
+than 0, or gives no object of the schema, and when the model says `blocked`. A prompt of more than 190,000 bytes is refused as
+`too-long` before a process starts: the CLI cuts a message of more than about 191,500 bytes and tells only the model.
+
+An action that the settings refuse ends the turn, and the review is lost. So the prompt of this row ends with what they
+refuse: a write outside `TMPDIR`, also in the checkout, a URL, an MCP server, and a read of the operator's directories.
+How often a model tries one all the same is not known.
+
+**Quota.** `quota` runs `agy usage --json`, which spends no turn, for at most 20 s, and gives `five_hour` and `seven_day` of the group of the configured
+model: `gemini-...` models are one group, all others the second. What it cannot read is `{}`. The words with which the service
+says that the quota is used up are not known, so after an Attempt that failed in the CLI, and was not stopped, the same question is asked:
+when a window has nothing left the Attempt is out of quota, whatever the CLI said. An overload, and a login that is
+there but expired or revoked, are not told apart from another failure: after such an Attempt the Worker does not count as
+`signed-out`.
+
+What the settings of a run close, for the CLI's tools and for commands:
+
+- **Reads** of the operator's home, the Host homes, [every login](#the-logins-that-are-hidden), and each entry of `/` that is
+  not the system's own (`SYSTEM_ENTRIES` in `src/antigravity.ts`), so `/home`, `/root`, `/tmp` and `/srv` too. Each is
+  named as written and by the place it leads to.
+- **Writes** anywhere but in the Attempt's temporary directory, `TMPDIR`.
+- **The network** for commands, the CLI's tools that open a URL, and MCP servers.
+- **Paid credits**: `useG1Credits` is `false`.
+
+What stays open:
+
+- **The operator's own customizations of the CLI**: what `~/.gemini/config/hooks.json` and `~/.gemini/config/mcp_config.json`
+  name loads in a review too. Those hooks run and those MCP servers start, outside the sandbox; only the calls of an MCP server are refused.
+- **A web search** that the model asks of the service itself: no rule of the settings refuses it.
+- **A subagent** that the model starts in the same session.
+- **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
+- **Reads of the system's own directories**, `/etc`, `/run` and `/var` among them: without `/etc` the CLI has no TLS roots. A
+  repository or a secret under `/var` can be read, also what others leave readable in `/var/tmp`.
+- **The machine's sockets, perhaps**: `/run`, with those of Docker and of the operator's session, is not hidden, as it is
+  in the other two rows. Whether the CLI's sandbox lets a command connect to a Unix socket there or under `/var` was not tried. If it does, a
+  command can [act outside the sandbox](#sockets-in-the-sandbox).
+
+Seen with `agy 1.6.4` on Linux, 2026-12-27, in runs by hand with these settings: a command had no network, saw no file
+of `/home` and nothing of `/tmp`, could not write the checkout and could write `TMPDIR`. Started in the checkout, the CLI ran three hooks and an MCP server that the commit
+named; started in an empty directory beside it, none, also not when commands went into the checkout, and its reading tool
+and commands read the checkout and its history. The CLI matches the deny rules against the place a link in the checkout
+leads to: with links of the reviewed commit to a file and to a directory in the home, `AGENTS.md` among them, its reading
+tool was refused by the CLI's permission check, not by the model. An Attempt of this row reviewed a commit and left no
+directory behind. The tests use a stand-in for the CLI, so try these measurements again when its version changes. Not
+verified: a link that a command makes in `TMPDIR`, a subagent with the checkout as its workspace, whether the operator's
+own settings of the CLI, such as an allow rule, count beside those of the run, whether a command can connect to a Unix
+socket, what `agy usage` prints for a window with nothing left, and whether the CLI reads a path with a character such as
+`*` or `)` in a rule as that path.
+
+### The Antigravity root
+
+`root` has no default. No command of another Worker may be able to write it, or a directory above it. A row with an Account
+and no `root` is refused.
+
+- **The row checks** each Attempt, before anything is made, and fails it with a reason that names the root and what is in
+  the way: a `root` that is, or lies below, a directory that every user can write (`/tmp` and `/var/tmp` are such), judged
+  by the place a link leads to, also when the root does not exist yet; one in a path that the sandbox hides, such as the
+  home, `/tmp` or `/srv`; and one in a git repository.
+- **You keep** it out of every path that another row lists in `allowWrite` or as `commandHome`: the row does not see the
+  settings of other rows. Nor does it see a write that a group or an access list grants on a directory above the root.
+
+A directory of your own under `/var/lib` fits. Make it once, outside any Attempt:
+
+```sh
+sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /var/lib/system-antigravity
+```
+
 ## An Attempt on another machine
 
 `bin/worker-machine.ts` runs one Attempt of the row `claude-code` at a time for whoever calls it on a second Linux machine, from a
@@ -1322,7 +1449,7 @@ SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the r
 
 ## Settlement after a restart
 
-How the processes an Attempt left are ended is in [`work`](../work/README.md#slots-ownership-and-restart). Both Runtimes implement its `settle(attempt, ended)`.
+How the processes an Attempt left are ended is in [`work`](../work/README.md#slots-ownership-and-restart). Each Runtime implements its `settle(attempt, ended)`.
 An Attempt that went to another machine [is settled there](#where-an-attempt-runs); what follows is of one on the Host's.
 
 Once no process is left, `settleIn` (`src/index.ts`) deals with the files

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./antigravity": "./src/antigravity.ts",
     "./claude-code": "./src/claude-code.ts",
     "./codex": "./src/codex.ts"
   },

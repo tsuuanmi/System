@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import fs, { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -29,6 +29,8 @@ export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
 export const fakeCodex = join(realpathSync(mkdtempSync('/var/tmp/system-runtime-codex-')), 'fake-codex.mjs')
 copyFileSync(join(here, 'fixtures', 'fake-codex.mjs'), fakeCodex)
 process.on('exit', () => rmSync(dirname(fakeCodex), { recursive: true, force: true }))
+
+export const fakeAgy = join(here, 'fixtures', 'fake-agy.mjs')
 
 /** A directory of the test's own. In `/var/tmp` it is one that a sandbox hiding `/tmp` does not hide by that. */
 export function scratch(t: TestContext, prefix = 'system-runtime-', parent = tmpdir()): string {
@@ -67,7 +69,7 @@ export function quietHostHomes(t: TestContext): string[] {
 }
 
 /** Where the operator's own CLIs, SSH and the GitHub command line keep their logins. */
-export const operatorLogins = () => ['.claude/.credentials.json', '.codex/auth.json', '.config/gh', '.ssh'].map((path) => join(process.env.HOME!, path))
+export const operatorLogins = () => ['.claude/.credentials.json', '.codex/auth.json', '.gemini/antigravity-cli/antigravity-oauth-token', '.config/gh', '.ssh'].map((path) => join(process.env.HOME!, path))
 
 /** The directory, outside `/tmp`, of a socket that listens until the test ends: one the operator's programs could hold. */
 export async function listening(t: TestContext): Promise<string> {
@@ -224,3 +226,27 @@ export const holding = (name: 'environ' | 'cmdline', text: string) => fs.readdir
 }).map(Number)
 /** The processes that carry the mark of an Attempt. */
 export const marked = (attempt: string) => holding('environ', `SYSTEM_ATTEMPT=${attempt}`)
+
+/** What `agy usage --json` prints: of each group of models, the share left in the five-hour and in the weekly window. */
+export const agyUsage = ({ gemini = [1, 1], others = [1, 1] }: { gemini?: number[]; others?: number[] } = {}) => {
+  const buckets = (id: string, [short, week]: number[]) => [
+    { id: `${id}-weekly`, window: 'weekly', remaining_fraction: week, reset_time: '2026-12-29T02:27:19Z' },
+    { id: `${id}-5h`, window: '5h', remaining_fraction: short, reset_time: '2026-12-27T06:56:32Z' },
+  ]
+  return { status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: buckets('gemini', gemini) }, { name: 'Claude and GPT models', buckets: buckets('3p', others) }] } } }
+}
+
+/** The mode that the antigravity row is told of a directory: the real one, but `/var/tmp`, under which the tests have their roots, and `/var` above it, as if others could not write them. */
+export const agyModeOf = (directory: string) => (directory === '/var/tmp' || directory === '/var' ? 0o40755 : statSync(directory, { throwIfNoEntry: false })?.mode)
+
+/** A `HOME` of the test's own until it ends, outside `/tmp` and signed in for `fake-agy.mjs`: its login file, and the file of what that says of the quota. */
+export function agyHome(t: TestContext, left: Parameters<typeof agyUsage>[0] = {}): { login: string; usage: string } {
+  const saved = process.env.HOME
+  t.after(() => void (process.env.HOME = saved))
+  const own = join((process.env.HOME = scratch(t, undefined, '/var/tmp')), '.gemini', 'antigravity-cli')
+  mkdirSync(own, { recursive: true })
+  const [login, usage] = [join(own, 'antigravity-oauth-token'), join(own, 'usage.json')]
+  writeFileSync(login, '{"stand-in":true}')
+  writeFileSync(usage, JSON.stringify(agyUsage(left)))
+  return { login, usage }
+}
