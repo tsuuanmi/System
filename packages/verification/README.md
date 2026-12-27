@@ -23,7 +23,7 @@ with inline formatting so headings, links and lists do not change the words or p
 | `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, the checkout in it, its removal and its settlement. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
-| `src/page-text.ts` | The thread that reads one long page: the text of its HTML, or the strings of its JSON. |
+| `src/page-text.ts` | The thread that reads one long page: the text of its HTML or XML, or the strings of its JSON. |
 | `src/pdf-text.ts` | The contained program that turns one PDF into text. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
@@ -242,9 +242,9 @@ The check does not try to pass, wait out or retry these pages.
 A page can also open and still prove no passage absent. Then a quotation with a passage that is not on it counts as not opened, as with a PDF,
 while a passage that is on it is found. The reasons are `HTTP 202`; `page too complex`, for JSON whose strings are not known within the limits; `no page text`, for a page that only holds a script, for example, or a script and a title without a `body` tag;
 `needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript, or JS, to be enabled, or that has a script a browser runs and
-outside its titles only the text of its `noscript` elements, in any language; `leads on to another page`, for HTML of at most 300 characters of page text whose
+outside its titles and `template` elements only the text of its `noscript` elements, in any language, or nothing; `leads on to another page`, for HTML of at most 300 characters of page text whose
 first `meta` refresh, one in `noscript` included and one in `template` not, names an HTTP(S) address other than the page's own, the part from `#` on aside: the check does not follow it;
-`still loading`, for HTML of at most 300 characters of page text that has such a script and outside its titles and `noscript` elements only a loading notice, such as
+`still loading`, for HTML of at most 300 characters of page text that has such a script and outside its titles, `template` and `noscript` elements only a loading notice, such as
 “Loading...”, “Please wait” or the like in German, French, Spanish, Italian, Portuguese, Russian, Chinese or Japanese; and
 `redirected to the home page <address>`, when a redirect led from another path to the path `/`, on any host. After any other redirect
 the `not found` line names the final address. Both are written without the query, which can hold a token. Entailment is not judged.

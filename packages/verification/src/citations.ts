@@ -180,7 +180,7 @@ interface HtmlText {
   /** The address the first `meta` refresh names, '' for none, and that of the first `base` element. */
   refresh?: string
   base?: string
-  /** Whether a script runs that can make the text, and the first characters of the page outside `noscript` and titles. */
+  /** Whether a script runs that can make the text, and the first characters of the page outside `noscript`, `template` and titles. */
   script: boolean
   bare: string
 }
@@ -199,7 +199,7 @@ function survey(first: HtmlNode | null) {
   const enter = (node: HtmlNode): boolean => {
     const { type, name, attribs = {} } = node
     if (type === 'text') {
-      const words = found.bare.length > 300 || around.noscript ? '' : node.data!.replace(/[\s\p{Cf}]+/gu, ' ').trim()
+      const words = found.bare.length > 300 || around.template || around.noscript ? '' : node.data!.replace(/[\s\p{Cf}]+/gu, ' ').trim()
       if (words) found.bare += `${found.bare && ' '}${words.slice(0, 301)}`
       return false
     }

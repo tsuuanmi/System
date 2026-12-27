@@ -456,7 +456,7 @@ test('a passage is found only where the page says it, and a page that shows no t
       ['Research & Development grows', 'Development', 'grows by 4.5% of all.', 'Cafés & bars open.', 'Late cafés & bars.', 'Early words. Late cafés', 'Last & least.'],
       ['Research & Development shrinks', '5% of all', 'esearch & Development', 'Research & Development.', 'afés & bars', '4.5% of all Early words.', 'of all Cafés & bars', 'bars open Research & Development', 'bars open Early words', 'least. Research & Development', 'One & two']] as [string, string, string[], string[]]),
     [html, '<title>Costs &amp; gains</title><meta name="description" content="A &amp; B">It helps.<svg><title>An icon</title></svg>there', ['Costs & gains', 'It helps.', 'A & B', 'It helps. An icon there'], ['gains It helps.', 'there A & B']],
-    [html, '<body><title>Costs &amp; gains</title>It helps.<template><title>Inner</title></template>', ['Costs & gains', 'It helps. Inner'], ['gains It helps.']],
+    [html, '<body><title>Costs &amp; gains</title>It helps.<template><title>Inner</title><meta name="description" content="A &amp; B"></template><svg><meta name="description" content="C &amp; D"></svg>', ['Costs & gains', 'It helps. Inner'], ['gains It helps.', 'A & B', 'C & D']],
     // XML has its entities decoded once; what it writes as served counts as in HTML.
     ...['text/xml; charset=utf-8', 'text/vnd.a+xml'].map(type => [type, '<title>Research &amp; Development grows</title><p a="&quot;x&apos;s&quot;">caf&#233;s &#xE9;t&#xe9; &lt; 5, 4&#46;5% of men, &amp;lt; R &#x110000;T, Deaths 3&#10;5</p>',
       ['Research & Development grows', 'Research &amp; Development grows', `"x's"`, 'cafés été < 5', '4.5% of men', '&lt; R', '&#x110000;T'],
@@ -513,6 +513,10 @@ test('a passage is found only where the page says it, and a page that shows no t
     ...['Loading', 'Loading...', 'Loading the page…', 'LOADING, please wait.', 'Please wait while loading', 'Wird geladen…', 'Bitte warten', 'Chargement en cours...', 'Veuillez patienter', 'Cargando...', 'Caricamento in corso', 'Carregando…', 'Загрузка...', '加载中…', '載入中', '読み込み中...']
       .map((words, i) => [`/loading/${i}`, 200, `<body><div>${words}</div>${app}</body>`, loads] as [string, number, string, string]),
     ['/loading-title', 200, `<title>The app</title><script type="module">start()</script><p>Loading...</p>`, loads],
+    ['/loading-template', 200, `<head><template><p>Item row</p></template></head><body>Loading...<template>Item row</template>${app}</body>`, loads],
+    ['/noscript-template', 200, `<head><template>Item row</template></head><body><noscript>Bitte Skripte einschalten.</noscript>${app}</body>`, 'needs JavaScript'],
+    ['/template-only', 200, `<body><template>Item row</template>${app}</body>`, 'needs JavaScript'],
+    ['/template-words', 200, `<body><template>Item row</template>It helps.${app}</body>`, undefined],
     ['/loading-noscript', 200, `<body>Loading...<noscript>Bitte Skripte einschalten.</noscript>${app}</body>`, loads],
     ['/noscript', 200, `<head><title>Die App</title></head><body><noscript>Bitte Skripte <b>einschalten</b>.</noscript><div id="root">&nbsp;</div>${app}</body>`, 'needs JavaScript'],
     ['/noscript-title', 200, `<title>Die App</title>${app}<noscript>Bitte Skripte einschalten.</noscript>`, 'needs JavaScript'],
