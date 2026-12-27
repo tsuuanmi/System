@@ -185,6 +185,8 @@ success, on a cancel and at settlement.
 - **A tracked file that the Worker took out of the index (`git rm --cached`) and that is ignored is not in the change**, with or
   without a commit. The file of one that is not ignored is captured again. When the index is gone, every file of the Worker's last commit counts as tracked.
 - Ignored files, also an ignored directory that its owner may not read, and a pipe, socket or device that is not tracked, are not captured, and nothing says so.
+  With [`commandHome`](#the-row) the Worker's git reads the user's own ignore rules and git configuration from that home, and
+  the capture from the operator's: a file that only the operator's rules ignore is untracked for the Worker and not captured.
 - A failure that is not of one path, such as a filter driver that is required and fails, fails the capture.
 - **A worktree whose `.git` is not the file that `git worktree add` wrote is refused** before any git reads it: a link, a
   directory, a file of more than 16 KiB, or one that names another git directory, also that of another
@@ -952,6 +954,9 @@ Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where 
 - **With the sandbox off, a command the Worker runs can read and write whatever
   the operator can**, the Host home and the credentials file included. Only
   approved workspaces that hold nothing sensitive.
+- With the sandbox off, a file in `node_modules` can be a hard link into pnpm's store. An edit of it in place then changes it in
+  every checkout linked to that store, also in one that a Check is reading, until pnpm installs the package anew; an install
+  that finds a checkout up to date does not mend it.
 - **With no Account the Worker uses the operator's own Claude Code login.** `HOME`
   of the CLI is the operator's home either way. The Read and Edit tools are refused the login
   file, and the CLI process itself is never sandboxed.

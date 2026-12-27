@@ -596,8 +596,10 @@ taken out of `cordis.patch.yml`, with its number kept.
 
 4. **Look.** The running Host applies the edit within a few seconds, without a
    restart and without interrupting an Attempt; a change or a removal of an Account
-   applies the same way. When it does not show, `system host status` says why in
-   `settings.reason`. Removing the last Account of the `claude-code` row puts its
+   applies the same way. An Attempt that ran on an Account when its Host was killed is settled only while the settings
+   list that Account: without it the Work stays `running` and keeps its Slot, and `unconfirmed` in `system host status`
+   names the Attempt. Put the Account back, and the Host settles the Attempt and frees the Slot.
+   When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
    asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
@@ -1440,7 +1442,8 @@ or in place of it. The steps there hold here, with these differences:
 2. **See it refused:** a call from the device answers that the settings do not list the
    machine.
 3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
-   without letting the old key in.
+   without letting the old key in. Where the [`mcp` row](mcp-over-tailnet.md#take-a-device-back) has a `submit`
+   entry of that name, take the entry out too before the name is used again.
 
 [What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
 
@@ -1769,6 +1772,8 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
 places. A copy on the same disk does not survive the loss of that disk: add
 `--to <directory>` on another one, a directory of yours in which nobody else may write
 ([what is refused](../../packages/host/README.md#backup)). It holds no login.
+Give each Host a directory of its own there. A backup names its home by the path alone, so where two machines
+back up homes of one path into one directory, each prunes the other's backups and can remove a copy the other is making.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
