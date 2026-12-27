@@ -54,7 +54,7 @@ function elsewhere(t: TestContext) {
   const there = new Elsewhere(home)
   machines.set(ssh, there)
   mkdirSync(home)
-  // The remote shell gets these paths in one command line, in the test that starts it whole.
+  // The remote shell gets these paths in one command line.
   const odd = join(dir, "it's odd")
   mkdirSync(odd)
   symlinkSync(checkout, join(odd, 'System'))
@@ -101,10 +101,9 @@ function elsewhere(t: TestContext) {
     /** The answer of the program. With `env` it is a process of its own, as ssh starts it, with that in its environment. */
     async ask(question: object, env?: Record<string, string>): Promise<any> {
       const input = JSON.stringify(question)
-      if (!env) return JSON.parse(await Promise.race([there.ask(input, path), delay(120_000, undefined, { ref: false }).then(() => assert.fail(`no answer to ${input.slice(0, 200)}`))]))
-      const run = spawnSync(process.execPath, [program], { input, env: { PATH: path, HOME: home, ...env }, encoding: 'utf8', timeout: 120_000 })
-      assert.equal(run.status, 0, run.stderr)
-      return JSON.parse(run.stdout)
+      const run = env === undefined ? await Promise.race([there.ask(program, [], input, path), delay(120_000, undefined, { ref: false }).then(() => assert.fail(`no end of ${input.slice(0, 200)}`))]) : spawnSync(process.execPath, [program], { input, env: { PATH: path, HOME: home, ...env }, encoding: 'utf8', timeout: 120_000 })
+      assert.equal(run.status, 0, 'stderr' in run ? run.stderr : run.error)
+      return JSON.parse('stdout' in run ? run.stdout : run.answer!)
     },
     /** Nothing of any Attempt stays there: no directory, no worktree and no process. A result does not wait long for the removal, so it is asked for until it is done; `at once` where the caller had to wait for it. */
     async assertClean(when: string, how: 'at once' | 'in time' = 'in time') {
@@ -124,6 +123,17 @@ function elsewhere(t: TestContext) {
 /** What runs a Check on the other machine reads /proc. */
 const LINUX = { skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }
 const machine = { name: 'other', ssh: 'checks@nowhere', checkout, node: process.execPath, checks: 1 }
+/** For a PATH that has the stand-in which starts the whole command line there, as a process that ends with the connection; and its calls. */
+function whole({ machine: { ssh }, home }: ReturnType<typeof elsewhere>) {
+  const dir = mkdtempSync(join(bin, 'whole-'))
+  const file = join(dir, ssh.replace('checks@', ''))
+  symlinkSync(resolve(import.meta.dirname, '..', '..', 'work', 'tests', 'fixtures', 'ssh.mjs'), join(dir, 'ssh'))
+  writeFileSync(`${file}.json`, JSON.stringify({ home }))
+  return {
+    wholePath: `${dir}:${path}`,
+    calls: () => readFileSync(`${file}.log`, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string }),
+  }
+}
 async function until(done: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (const end = Date.now() + 120_000; !(await done()); await delay(50)) if (Date.now() > end) assert.fail(`${what} did not happen`)
 }
@@ -299,14 +309,9 @@ test('every call has the whole list of ssh options, the Check elsewhere sees not
   // Read through it, the first commit has the second as its parent, and the content of the third.
   await git(repository, ['update-ref', `refs/replace/${trees[0]!.commit}`, trees[2]!.commit])
   const other = elsewhere(t)
-  // The stand-in that starts the whole command line there, as a process that ends with the connection.
-  const whole = mkdtempSync(join(bin, 'whole-'))
-  const host = other.machine.ssh.replace('checks@', '')
-  symlinkSync(resolve(import.meta.dirname, '..', '..', 'work', 'tests', 'fixtures', 'ssh.mjs'), join(whole, 'ssh'))
-  writeFileSync(join(whole, `${host}.json`), JSON.stringify({ home: other.home }))
-  const calls = () => readFileSync(join(whole, `${host}.log`), 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string })
+  const { calls, wholePath } = whole(other)
   const saved = { PATH: process.env.PATH, LANG: process.env.LANG, SYSTEM_TEST_CANARY: process.env.SYSTEM_TEST_CANARY }
-  Object.assign(process.env, { PATH: `${whole}:${process.env.PATH}`, LANG: 'canary', SYSTEM_TEST_CANARY: 'canary' })
+  Object.assign(process.env, { PATH: wholePath, LANG: 'canary', SYSTEM_TEST_CANARY: 'canary' })
   t.after(() => { for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : (process.env[key] = value) })
   const checks = runner([other.machine], {}, { EXTRA: 'yes' })
   const first = await checks.run(request(trees[0]!, check('env')))
@@ -431,7 +436,7 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
     ['no Check there', { hello: { patch: { unable: 'no namespace' } } }, /cannot run a Check: no namespace$/],
     ['broken JSON', { status: { answer: '{"state":' } }, /answer to status was no JSON$/],
     ['another shape', { start: { answer: '{"state":"yes"}' } }, /answer to start was not a clean one$/],
-    ['too long', { fetch: { answer: 'x'.repeat(2 * 1024 * 1024) } }, /answer to fetch was too long$/],
+    ['too long', { fetch: { long: 2 * 1024 * 1024 } }, /answer to fetch was too long$/],
     ['a refusal', { fetch: { answer: '{"refused":"the disk is full"}' } }, /refused fetch: the disk is full$/],
     ['a lost Check', { status: { answer: '{"state":"gone"}' } }, /it lost the Check$/],
     ['another commit', { fetch: { patch: { result: { commit: 'f'.repeat(40) } } } }, /result is of another Check$/],
@@ -505,16 +510,18 @@ test("with the sandbox on a Check elsewhere is contained there: it sees what its
   const lines = closed.stdout.trim().split('\n')
   assert.deepEqual(lines.slice(0, -1), seen)
   assert.notEqual(lines.at(-1), network, 'network false holds there')
+  // Each request of this one starts the program itself, which has to end after the trial of the containment too.
+  const before = process.env.PATH
+  t.after(() => (process.env.PATH = before))
+  process.env.PATH = whole(other).wholePath
   const open = await row({ machines, sandbox: true }).run(request(trees[0]!, look))
-  assert.deepEqual([open.machine, open.stdout.trim().split('\n')], ['other', [...seen, network]])
+  assert.deepEqual([open.machine, open.stdout.trim().split('\n')], ['other', [...seen, network]], open.returned)
   await other.assertClean('after contained Checks')
 
   const bwrap = resolveBwrap('bwrap')
   // It makes a process namespace, as a Check without the sandbox needs, and no containment.
   const weak = mkdtempSync(join(bin, 'weak-'))
   writeFileSync(join(weak, 'bwrap'), `#!/bin/sh\ncase " $* " in *' --tmpfs '*) echo 'no containment on this machine' >&2; exit 1;; esac\nexec ${bwrap} "$@"\n`, { mode: 0o755 })
-  const before = process.env.PATH
-  t.after(() => (process.env.PATH = before))
   const cases: [string, { path?: string; readable?: string[]; faults?: Faults }, RegExp][] = [
     ['no containment', { path: `${weak}:${before}` }, /^other: it cannot run a Check: containment is not available: .*no containment on this machine/],
     ['a path that is not there', { readable: ['/nonexistent/templates'] }, /^other: it cannot run a Check: containment is not available: .*\/nonexistent\/templates/],
