@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { defaultPlatform } from '../src/lock.ts'
+import { prepareScratch, ScratchRefused } from '../src/scratch.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 
@@ -272,12 +273,28 @@ test('serve beside a running check ends with a status after which the unit start
   assert.deepEqual(await serving.exited, [0, null])
 })
 
-test('SIGHUP, as when its terminal is closed, stops a scratch Host and removes its home and its Attempts', { timeout: 300_000 }, async (t) => {
+test('a scratch Host refuses an Account whose Attempts it cannot keep in its own directory, and SIGHUP, as when its terminal is closed, stops it and removes its home and its Attempts', { timeout: 300_000 }, async (t) => {
   const home = scratch(t)
   // Six characters and no more: the scratch Host's socket is under it, and a Mac's temporary directory is already long.
   const tmp = mkdtempSync(tmpdir() + sep)
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
-  overrides(home, JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }]))
+  overrides(home, JSON.stringify([
+    { id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } },
+    { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1' }] } },
+    { insert: [
+      { id: 'antigravity', name: '@system/runtime/antigravity', config: { root: '/var/lib/system-antigravity', accounts: [{ ref: 'antigravity/1', model: 'gemini-4-neon-high' }] } },
+      { id: 'second', name: '@system/runtime/claude-code', config: { accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } },
+    ] },
+  ]))
+  // The refusal names the first row that is refused: neither the row `codex` nor a website is.
+  for (const [row, ref] of [['antigravity', 'antigravity/1'], ['second', 'claude-code/2']]) {
+    await assert.rejects(prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['codex/1', 'gemini-website/1', ref!]), (error) => {
+      assert.ok(error instanceof ScratchRefused, String(error))
+      assert.equal(error.message, `the row ${row} of the Account ${ref} is not one of claude-code, codex, the rows whose Attempts a scratch Host can keep in its own directory and hide the installed Host home from`)
+      return true
+    }, ref)
+  }
+  // Listed and not asked for, those rows are off and keep nothing from starting.
   const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
   const made = await trial.line() as { home: string; attempts: string }
   mkdirSync(join(made.attempts, 'attempt', 'work'), { recursive: true })

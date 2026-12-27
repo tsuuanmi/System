@@ -22,7 +22,7 @@ export interface Scratch {
   remove(): void
 }
 
-/** The rows whose Attempts work in a directory, `root`, outside the Host home. */
+/** The Runtime rows that take a `root` in the temporary directory and a list of paths to hide. An Account of another one is refused. */
 const RUNTIMES = ['claude-code', 'codex']
 
 /** Prepare a scratch Host from the settings of `installed`. Writes nothing there. */
@@ -32,11 +32,17 @@ export async function prepareScratch(installed: string, profile: string, account
   const configOf = (id: string) => (rows.get(id)?.config ?? {}) as Record<string, unknown>
   const listed = [...rows.values()].flatMap((row) => {
     const config = row.config as { accounts?: { ref: string }[] } | undefined
-    return row.disabled !== true && Array.isArray(config?.accounts) ? [{ id: row.id, accounts: config.accounts }] : []
+    return row.disabled !== true && Array.isArray(config?.accounts) ? [{ id: row.id, name: String(row.name), accounts: config.accounts }] : []
   })
   const refs = listed.flatMap((row) => row.accounts.map((account) => account.ref))
   const missing = accounts.filter((ref) => !refs.includes(ref))
   if (missing.length > 0) throw new ScratchRefused(`the settings list no Account ${missing.join(', ')}; they list ${refs.join(', ') || 'none'}`)
+  for (const row of listed) {
+    const ref = row.accounts.find((account) => accounts.includes(account.ref))?.ref
+    if (ref !== undefined && row.name.startsWith('@system/runtime/') && !RUNTIMES.includes(row.id)) {
+      throw new ScratchRefused(`the row ${row.id} of the Account ${ref} is not one of ${RUNTIMES.join(', ')}, the rows whose Attempts a scratch Host can keep in its own directory and hide the installed Host home from`)
+    }
+  }
 
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'system-scratch-')))
   let root: string | undefined
