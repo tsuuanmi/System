@@ -152,3 +152,11 @@ test('of five runs started at once, three are taken and two are refused', async 
   for (const one of started.slice(3)) assert.match(String((one as PromiseRejectedResult).reason), /3 runs are open/)
   assert.equal((await list()).length, 3)
 })
+
+test('a run starts with a list of constraints, an empty one or none, and any other value is refused by its name and leaves no run', async (t) => {
+  const { begin, list } = await row(t, [])
+  const start = (at: number, more: object) => begin({ project: 'repo', finding: `loops/F${at}`, task: { title: 'Look', goal: 'Look.', decides: 'Whether to change it.', evidence: 'A line of the source.', ...more } })
+  for (const constraints of ['Be brief.', null]) await assert.rejects(start(1, { constraints }), { code: 'refused', message: 'task: it does not fit investigate: constraints: not a list' })
+  assert.equal((await list()).length, 0)
+  for (const [at, more] of [{ constraints: ['Be brief.'] }, { constraints: [] }, {}].entries()) assert.equal((await start(at + 1, more)).duplicate, false)
+})
