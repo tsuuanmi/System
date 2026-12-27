@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: Reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose keys, ask a machine that holds private data and bring notes to it, take a device away and check that nothing is open.
+summary: Know the two roles of a machine, reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose a token or a key, ask a machine that holds private data and bring notes to it, take a device away and check that nothing is open.
 related: [operations/mcp-over-tailnet, operations/setup, operations/add-a-machine]
 ---
 
@@ -9,7 +9,20 @@ related: [operations/mcp-over-tailnet, operations/setup, operations/add-a-machin
 
 **Operator** marks what the operator does: installing Tailscale, signing a device in, changing the policy of the
 network and everything with `sudo`. The **Coordinator** does the rest on the Host's machine, as the Host's user. No
-password or private key goes into a chat or a repository.
+password, token or private key goes into a chat or a repository.
+
+## The two roles
+
+- **The Host runs Works on other machines.** A Host can send
+  [turns of a website Account](../../packages/website/README.md#turns-on-another-machine) and, when it runs on Linux,
+  [Checks](../../packages/verification/README.md#checks-on-other-machines) and
+  [Attempts](../../packages/runtime/README.md#an-attempt-on-another-machine) to any other machine of yours that is set
+  up for that kind. A Host on macOS refuses the setting for the last two. The Host enters each such machine over SSH: [Add another machine](add-a-machine.md).
+- **Any device of the network gives work to the Host**, and reads it, through the MCP address with a token of its own:
+  [Use System's MCP tools from a device](mcp-over-tailnet.md). It needs no SSH key.
+
+A machine can have one role or both. Whoever gives work names no machine: `work_submit` has no field for one, and System
+alone decides, by the settings of the Host, on which machine a Work runs.
 
 ## When Tailscale is needed
 
@@ -84,31 +97,29 @@ Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`, which
 
 ## Jobs of another device
 
-Each job over SSH needs the Host's machine to run `sshd`.
+To read or to give work, a session uses a token at the HTTPS address. An SSH key does that only for a Host's machine
+without Tailscale. Each job over SSH needs the Host's machine to run `sshd`.
 
 | Job | Who | How |
 | --- | --- | --- |
-| Read the Host from a session | Operator makes the key, Coordinator allows it | [Read from another device](setup.md#read-from-another-device) |
-| Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
-| Read or submit without SSH, at an HTTPS address | Operator makes the token, Coordinator adds the entry | [Use the tools from a device](mcp-over-tailnet.md); [what it leaves open](mcp-over-tailnet.md#what-is-left-open) |
+| Read the Host from a session, or submit Works | Operator decides and makes the token, Coordinator adds the entry | [Use the tools from a device](mcp-over-tailnet.md), at the HTTPS address; [what it leaves open](mcp-over-tailnet.md#what-is-left-open) |
+| The same, where the Host's machine has no Tailscale | Operator decides and makes the SSH key, Coordinator allows it | [Read](setup.md#read-from-another-device) or [submit](setup.md#submit-from-another-device) from another device |
 | A terminal on the Host's machine | Operator | An ordinary SSH login, with a key without a fixed command: it gives [everything System can do](#keys) |
-| Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
+| Dashboard on a computer | Operator | [Open the dashboard](setup.md#open-the-dashboard) at its HTTPS address. A [page that runs on the computer itself](../../packages/ui/README.md) reads with the read-only SSH key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
 | Approve merges from a page on another device | Operator | [The dashboard's README](../../packages/ui/README.md#approve-from-another-device) |
 | Send a login from your computer to the Host's machine | Operator sends, Coordinator stores | [Send a login](setup.md#send-a-login-to-the-hosts-machine) |
-| Ask a machine that holds private data | Operator, on that machine; Coordinator asks | [Below](#ask-a-machine-that-holds-private-data), with a submit key |
+| Ask a machine that holds private data | Operator, on that machine; Coordinator asks | [Below](#ask-a-machine-that-holds-private-data), with a token of mode `submit` |
 | Use a session on the Host's machine from the Claude app, without SSH | Operator | [Remote Control](https://code.claude.com/docs/en/remote-control); [open a project directory](reopen-remote-control.md#open-a-new-project-directory) |
 | Another machine for Checks, Attempts or a Host | Both | [Add another machine](add-a-machine.md) |
 
-## The tools at an HTTPS address
-
-A device can use the tools without SSH, at an address of the tailnet, with a token of its own.
-[The guide](mcp-over-tailnet.md) has the steps and says [who can reach it](mcp-over-tailnet.md#what-is-left-open).
-
 ## Ask a machine that holds private data
 
+**Private text goes into no Work**, because the Host keeps the Task, the logs and the result.
+
 The machine with the data always opens the connection: it has a
-[submit key](setup.md#submit-from-another-device) of its own, and the Host's machine holds no key
+[token of mode `submit`](mcp-over-tailnet.md) of its own (a [submit key](setup.md#submit-from-another-device)
+only where the Host's machine has no Tailscale), and the Host's machine holds no key
 to the account of the data's owner. A question and its answer are one item of a Project's
 [work list](coordinator-notes.md#the-list-of-the-work).
 
@@ -123,10 +134,10 @@ the entry `group:everyone deny delete` opens nothing.
    [has its `TODO.yml`](coordinator-notes.md#change-the-list), worded so that it gives nothing private away.
    `todo_list` gives another device the title of an item and not its note, so the whole question is in the title: at most 120 bytes of UTF-8, beyond which the title
    [arrives cut](../../packages/api/README.md#the-work-list), and with no email address, which is
-   taken out. This does not hide the note: `todo_change`, which a submit key may call, answers with
+   taken out. This does not hide the note: `todo_change`, which a device that submits may call, answers with
    the whole item. Keep nothing in a note that the device may not read.
-2. On the machine with the data, a person or a small program reads the items over that
-   machine's submit key (`todo_list`) and skips each whose `state` is `done`. The list comes
+2. On the machine with the data, a person or a small program reads the items with that
+   machine's token (`todo_list`) and skips each whose `state` is `done`. The list comes
    [in pages](../../packages/api/README.md#lists-in-pages): while an answer has `next`, pass it as
    `after`.
 3. Claude answers inside the data's directory and only reads files, with the question on standard
@@ -155,7 +166,7 @@ session of step 3.
 Two limits:
 
 - What Claude reads goes to its provider, as in any Claude Code session.
-- A submit key can also start research on outside websites, so the session that reads the data gets
+- A token of mode `submit` can also start research on outside websites, so the session that reads the data gets
   no tool of System.
 
 Do not use [Add another machine](add-a-machine.md) for this: it sends the Host's code to the other
@@ -167,8 +178,8 @@ The [notes made from research results](research-notes.md) can go into a folder t
 and name the one folder: permission to read the private data is not permission to write into it.
 
 - **It fetches; nothing is pushed.** A job there (launchd on a Mac), every few minutes, opens the connection with that
-  machine's own key. It finds the Works of the notes by title with `work_list`, takes the `result` from `work_show` and
-  reads it with `artifact_read`. A submit key may call all three, and so may a [read-only one](setup.md#read-from-another-device).
+  machine's own token. It finds the Works of the notes by title with `work_list`, takes the `result` from `work_show` and
+  reads it with `artifact_read`. A token of [either mode](mcp-over-tailnet.md#what-a-token-may-and-may-not-do) may call all three.
 - **It checks again.** What it reads is the Worker's answer, not the file that the Host's machine checked. It refuses a
   text with embeds, HTML, code or an address that is not in the sources.
 - **A plain program writes, not a model.** The Claude of step 3 keeps having no tool that writes.
@@ -180,14 +191,15 @@ To stop it, turn off the job there; the notes stay.
 
 ## Keys
 
-Make one SSH key, or one token, for each purpose, on the device that uses it, and never copy it to another:
+To read or to submit, make a token; an SSH key for that is only for a Host's machine without Tailscale. Make one token
+or key for each purpose, on the device that uses it, and never copy it to another:
 
 | Purpose | On the Host's machine | Take it back |
 | --- | --- | --- |
-| Read | A line with `restrict`, an expiry date and the fixed command `system mcp --read-only` | [Revoke a key](setup.md#revoke-a-key) |
-| Submit | The same, with `system mcp --submit <machine>` | [Take back a key that submits](setup.md#take-back-a-key-that-submits) |
+| Read or submit | An entry of the `mcp` row: a name, a mode, the SHA-256 of a token made on the device, and a last day | [Take it back](mcp-over-tailnet.md#take-a-device-back) |
+| Read, without Tailscale or for a dashboard that runs on the device | A line with `restrict`, an expiry date and the fixed command `system mcp --read-only` | [Revoke a key](setup.md#revoke-a-key) |
+| Submit, without Tailscale | The same, with `system mcp --submit <machine>` | [Take back a key that submits](setup.md#take-back-a-key-that-submits) |
 | Approve merges from a page on another device | A line with `restrict` and the [fixed command of `approve.ts`](../../packages/ui/README.md#approve-from-another-device) | [Revoke a key](setup.md#revoke-a-key) |
-| Tools over HTTPS, without SSH | An entry of the `mcp` row: a name, a mode, the SHA-256 of a token made on the device, and a last day | [Take it back](mcp-over-tailnet.md#take-a-device-back) |
 | Enter another machine | The key pair of [Add another machine](add-a-machine.md#1-make-the-key) | [Undo](add-a-machine.md#undo) |
 
 A key without a fixed command gives a shell as your user, and so everything System can do. An expiry
@@ -197,12 +209,12 @@ date, like removing the line, [does not end an open connection](setup.md#revoke-
 
 1. **Operator:** edit the [policy](https://tailscale.com/docs/features/access-control/acls). A new network starts
    with a default rule that allows all devices everything, and rules only add access: **remove that rule**. Allow your
-   own devices to reach the Host's machine on SSH (port 22), and on the port of the address that `tailscale serve`
-   gives, where it is used (8443 in [Open the dashboard](setup.md#open-the-dashboard)), and
-   nothing else to it. Where the Host's machine enters [another machine](add-a-machine.md), also allow port 22 from
-   it to that machine. To see a port refused, listen on one you did not allow (`nc -l 127.0.0.1 8799`; with the
+   own devices to reach the Host's machine on the port of each address that `tailscale serve` gives (8444 in
+   [the guide of the tools](mcp-over-tailnet.md#add-a-device), 8443 in [Open the dashboard](setup.md#open-the-dashboard)),
+   on SSH (port 22) where a [job](#jobs-of-another-device) uses it, and nothing else to it. Where the Host's machine
+   enters [another machine](add-a-machine.md), also allow port 22 from it to that machine. To see a port refused, listen on one you did not allow (`nc -l 127.0.0.1 8799`; with the
    package install `nc -l 8799`; stop it afterwards): from another device `nc -vz -w 5 <Host's address> 8799` must
-   not connect, while port 22 does.
+   not connect, while a port you allowed does.
 2. **Operator:** a device's
    [key of the network expires](https://tailscale.com/docs/features/access-control/key-expiry) after 180 days by
    default, and its connections stop then. For the Host's machine, switch expiry off for that one device, or note
@@ -211,8 +223,8 @@ date, like removing the line, [does not end an open connection](setup.md#revoke-
 ## Take a device away
 
 **Operator:** [remove the device](https://tailscale.com/docs/features/access-control/device-management/how-to/remove)
-from the network. Then take back each SSH key it held, as in [Keys](#keys): removing the device does not remove its
-line in `authorized_keys`, nor its entry of the [`mcp` row](mcp-over-tailnet.md#take-a-device-back). Run the check.
+from the network. Then take back each token and SSH key it held, as in [Keys](#keys): removing the device removes neither
+its entry of the `mcp` row nor its line in `authorized_keys`. Run the check.
 
 ## The check
 
@@ -291,7 +303,7 @@ can log in to could list the owner's home (mode 750, group `staff`), and no long
 
 [Bringing notes to that machine](#bring-notes-to-that-machine) was tried on a Mac under launchd, with a made-up folder
 and a stand-in for the Host's machine. On Linux, three real notes were fetched through a submit key into a made-up
-folder. Not tried: a real folder of private data.
+folder. Not tried: a real folder of private data, and the steps for private data or notes with a token in place of the key.
 
 Not tried: the refusal of a fourth unfinished Work from a device, and a development Work from one.
 

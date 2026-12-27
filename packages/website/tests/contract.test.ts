@@ -9,7 +9,7 @@ import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { after, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
@@ -52,6 +52,9 @@ async function website(t: TestContext, site: Website, answer: Answer, text?: str
   return { worker: worker!, request: request(), answering: () => answering }
 }
 
+/** A Muse turn makes its private home in the Host home. */
+process.env.SYSTEM_HOME = mkdtempSync(join(tmpdir(), 'contract-host-home-'))
+after(() => rmSync(process.env.SYSTEM_HOME!, { recursive: true, force: true }))
 const fakeMuse = join(import.meta.dirname, 'fixtures', 'fake-muse-cli.mjs')
 const museModes = { succeeds: 'ok', hangs: 'slow', fails: 'gateway', quota: '429', absent: 'ok' } as const
 

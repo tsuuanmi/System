@@ -324,6 +324,7 @@ async function clear(place: Place, attempt: string, base: GitTree | undefined): 
  * End what a killed Host left of an Attempt in `root`: its processes, then its files. False while a process may remain, also
  * one that the capture left; nothing else makes it wait or fail: a change that cannot be kept in time is a `reason`, and files that cannot be
  * removed are reported. A `work` directory that is not a worktree of the repository is left alone.
+ * The files that an Attempt which `answered` left in a whole worktree stay when they cannot be captured now either.
  * `removeBeside` removes what the Runtime made for the Attempt outside its directory; it goes also when the directory is left.
  */
 export async function settleIn(root: string, attempt: string, ended: EndedAttempt, removeBeside?: () => Promise<void>): Promise<false | Left> {
@@ -333,6 +334,7 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
   const text = ended.produces === 'text'
   let ours = base === undefined
   let left: Left = {}
+  let stays = false
   try {
     left = await limited(LOST_LIMIT_MS, async (signal) => {
       if (!base) return {}
@@ -347,8 +349,9 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
       return captureStopped(attempt, ended, place, signal)
     })
   } catch (error) {
-    // The files of an Attempt that answered went with its end, and its answer said why nothing was kept.
-    if (!text && !ended.answered) left = { reason: `nothing was kept: ${clip(message(error))}` }
+    // Its answer said why nothing was kept. `runAttempt` takes the mark away as its removal starts, so files still marked whole were left on purpose.
+    if (ended.answered) stays = markedWhole(place)
+    else if (!text) left = { reason: `nothing was kept: ${clip(message(error))}` }
   }
   // Any capture can leave what git started, such as a process of a filter.
   if (!(await settleAttempt(attempt))) return false
@@ -356,7 +359,7 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
     await limited(LOST_LIMIT_MS, async () => {
       await removeBeside?.()
       if (!ours) throw new Error('it is not known to be a worktree of the repository')
-      await clear(place, attempt, base)
+      if (!stays) await clear(place, attempt, base)
     })
   } catch (error) {
     process.stderr.write(`runtime: ${place.dir} of the lost Attempt ${attempt} is left: ${message(error)}\n`)

@@ -225,7 +225,7 @@ with the exit status unchanged. A SIGKILL leaves them:
 place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/` and, for each Attempt that is on [another machine](../runtime/README.md#where-an-attempt-runs), a file under `elsewhere/`; on macOS
+attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/` and, for each Attempt that is on [another machine](../runtime/README.md#where-an-attempt-runs), a file under `elsewhere/`, and, while a turn of Muse runs, its [private home](../website/README.md#the-private-home); on macOS
 also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. With the
 [`ui` row](../ui/README.md#the-row-of-the-host) on it makes the names file, `ui/names.json`, and the page it
 runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `approve`, the
@@ -367,12 +367,12 @@ the `schedule` row. The Workers of a Worker row are
 
 ### Other machines
 
-The `machines` row lists the machines whose sessions may submit Works through
-[`system mcp --submit <machine>`](../mcp/README.md#submit-mode)
-([steps](../../docs/operations/setup.md#submit-from-another-device)). A `submit` entry of the
-[`mcp` row](../mcp/README.md#over-http) is the second way in, and one entry is enough: until the end of its last day it
-allows its name what `names` allows. The Host sees the name and not the way it came, so an SSH key with the name of an
-entry is let in too. The fields of the `machines` row:
+Two rows say from which other machines sessions may submit Works. With a token, one `submit` entry of the
+[`mcp` row](../mcp/README.md#over-http) is enough ([steps](../../docs/operations/mcp-over-tailnet.md)): until the end of
+its last day it allows its name what `names` allows. The `machines` row lists the machines that use, for a Host's machine
+without Tailscale, an SSH key for [`system mcp --submit <machine>`](../mcp/README.md#submit-mode)
+([steps](../../docs/operations/setup.md#submit-from-another-device)). The Host sees the name and not the way it came, so an
+SSH key with the name of an entry is let in too. The fields of the `machines` row:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -410,15 +410,15 @@ they follow `origin/main` as `source/` fetches it (the running code's origin cou
 
 `host update [--to <rev>]` does what follows, in order; what to do when it fails is in
 [When something fails](../../docs/operations/setup.md#when-something-fails). Beyond the paths
-above it writes to the Host home only its [lock file](#locks), on macOS: it never reads or
+above it writes to the Host home only the home of its trial and, on macOS, its [lock file](#locks): it never reads or
 changes the store, the attachments and `accounts/`, and never writes a unit file: [how an installed one gets a new text](../../docs/operations/setup.md#install-the-host).
 
 | Part | What the update does |
 | --- | --- |
-| Lock | The update lock, not that of the Host, which serves meanwhile. Boot trials that killed updates of this user left in the temporary directory are then removed; one that cannot be is named on stderr, and the update goes on. One in use is locked and stays, but a [lock](#locks) is not seen from another network namespace on Linux, and a trial by a release that does not lock it is locked only once its Host boots. |
+| Lock | The update lock, not that of the Host, which serves meanwhile. Boot trials that killed updates left in the home, and those of this user in the temporary directory, where older releases make them, are then removed; one that cannot be is named on stderr, and the update goes on. One whose Host boots is locked and stays. In the temporary directory the update that made one can lock it too, before its Host boots; not every older release does. A [lock](#locks) is not seen from another network namespace on Linux. |
 | Fetch | The clone may take 30 minutes and the fetch 5; each says so on stderr before it starts. A clone that fails, or passes its limit, leaves no `source/`. What git started for either is ended with it; when that cannot be confirmed, stderr says so. When the fetch fails or passes its limit, the update goes on, and says so, only for a `--to` that is a full commit id `source/` holds: the way back needs no remote. For any other `<rev>` it exits 1 with the words of git and switches to no release; a `source/` cloned just before stays. `<rev>`, `origin/main` when absent, is a branch of `origin` first, also when a tag has that name, then whatever git reads it as in `source/`. One that names no commit fails. |
 | Release | A directory `releases/<commit>` that is there already is used only when it is a worktree of `source/` at that commit with its tracked files unchanged. Otherwise it is replaced, unless `current` names it: a Host may run from it, so the update exits 1 and changes nothing. When `source/` lacks a tree or a file of the commit, the update exits 1 with the words of git and switches to no release. The install from the lockfile runs also in a release that is used again, so running a killed update again finishes it. One killed after it restarted the Host is not taken back by the next run, also when that goes to a newer commit. |
-| Trial | `host check` of the release in a temporary home with copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards, also on SIGINT, SIGTERM or SIGHUP. Any exit but 0 fails the update. Of the report the reason quotes only the `id` of each row `not mounted`, because the trial runs on the operator's settings; before them stands the end of what `check` wrote on stderr, which can cut the fault of a row. `host check`, run from that commit with the same settings, shows there the field of each refused row and the repair. |
+| Trial | `host check` of the release in a home of its own, `system-trial-<six random characters>` in the Host home, with copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards, also on SIGINT, SIGTERM or SIGHUP. Any exit but 0 fails the update. Of the report the reason quotes only the `id` of each row `not mounted`, because the trial runs on the operator's settings; before them stands the end of what `check` wrote on stderr, which can cut the fault of a row. `host check`, run from that commit with the same settings, shows there the field of each refused row and the repair. |
 | Host | A Host that listens and leaves 3 asks in a row for `host.status` unanswered, here or during the wait, fails the update before it switches. With no Host listening when it is first asked, after the trial, the update only switches. |
 | Checkout | A Host that runs from a checkout is never restarted, also when the unit runs it: the update switches and says so. That Host moves to the install when the unit that `system unit` prints is installed and restarted. |
 | Main process | A Host that is ready on the target is left as it is. Any other is restarted only when its `pid` is the main process of the unit, asked before and after the wait. No `systemctl`, a unit that runs nothing, or a Host that reports no `pid` counts as a Host that is not the unit's: the update switches, and says that whoever started that Host restarts it. When systemd cannot be asked, the update exits 1 before it switches. |

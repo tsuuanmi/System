@@ -1,36 +1,31 @@
 ---
 type: operations
 status: active
-summary: Use System's MCP tools from any device of your Tailscale network, at an HTTPS address with a token for each device; turn it on, register the clients, renew, take a device back and find what is wrong.
+summary: Use System's MCP tools from any device of your Tailscale network, at an HTTPS address with a token for each device; turn it on, get a token, register the clients, give a first Work, see what a token may do, renew it, take a device back and find what is wrong.
 related: [operations/setup, operations/other-devices]
 ---
 
 # Use System's MCP tools from a device of your tailnet
 
 The **Host's machine** runs the System Host. A **device** is another computer of your Tailscale network (tailnet)
-that uses its tools. The **operator** is you. The **Coordinator** is the agent session on the Host's machine.
+that reads or gives work through its tools ([the two roles](other-devices.md#the-two-roles)).
+The **operator** is you. The **Coordinator** is the agent session on the Host's machine.
 
 In the commands, replace what stands in `<...>`. `laptop` is an example name of a device and `8444` an example port.
 
 ## What you get, and when you still need SSH
 
 A client on the device registers one HTTPS address and sends a token of its own. The address is inside your tailnet.
-Each device has one of two modes:
-
-- [`read-only`](../../packages/mcp/README.md#read-only-mode): it reads.
-- [`submit`](../../packages/mcp/README.md#submit-mode): it reads, submits Works and keeps the work list.
-
-A token gives what the SSH key of the same mode gives, and nothing more. You can use a
-[read-only key](setup.md#read-from-another-device) or a [submit key](setup.md#submit-from-another-device) and a token
-side by side. Register the two under different names.
+Each device has one of two modes, `read-only` or `submit`: [what each may do](#what-a-token-may-and-may-not-do).
 
 You still need SSH for:
 
 - a terminal on the Host's machine;
-- [approving merges from a page on another device](../../packages/ui/README.md#approve-from-another-device);
-- [bringing notes to a machine with private data](other-devices.md#bring-notes-to-that-machine);
+- a [dashboard that runs on the device itself](../../packages/ui/README.md), and
+  [approving merges from it](../../packages/ui/README.md#approve-from-another-device);
 - the Host's machine reaching [another machine that works for it](add-a-machine.md);
-- a Host's machine without Tailscale.
+- a Host's machine without Tailscale: there a [read-only key](setup.md#read-from-another-device) or a
+  [submit key](setup.md#submit-from-another-device) gives what the token of the same mode gives.
 
 ## What you need first
 
@@ -47,7 +42,7 @@ device needs: its name is written nowhere else.
 
 ## Turn it on at the Host
 
-**On the Host's machine, Coordinator.**
+**On the Host's machine, Coordinator.** Once, before the first device.
 
 1. Run `system host status`. `rows` must list `mcp`. A Host serves the tools only from a release that holds that row.
    An older one ignores or refuses the entry: [update](setup.md#update-and-go-back) first.
@@ -58,6 +53,8 @@ device needs: its name is written nowhere else.
 The row serves nothing until it has a device. The next section adds one.
 
 ## Add a device
+
+This gets the device its token.
 
 1. **On the device, operator.** Make a token for this device alone and take its SHA-256:
 
@@ -129,6 +126,54 @@ Claude Code and Antigravity CLI keep the token in a file of your user. While an 
 command of [Try it](#try-it) with the token, other users of the device can read its arguments, the token among them.
 Have each client ask before a tool that writes, as in [Connect a Coordinator](setup.md#connect-a-coordinator).
 
+**Optional: the skills `system` and `intent`.** The server already tells the client how to use its tools. The skills say
+more, such as how to write a Task. Skip this on a device that has them from a Host of its own, and where a skill with one
+of these names is there already: the commands do not keep it. It needs `git`. Ask the client for `host_status`: for an
+installed Host, `root` ends in the commit that it runs. Check that commit out:
+
+```sh
+git clone https://github.com/tsuuanmi/System.git ~/system-skills
+git -C ~/system-skills checkout --detach <commit>
+```
+
+Then link the skills for each client you use, and start it again. Claude Code:
+
+```sh
+mkdir -p ~/.claude/skills
+ln -sfn ~/system-skills/packages/mcp/skills/system ~/.claude/skills/system
+ln -sfn ~/system-skills/packages/mcp/skills/intent ~/.claude/skills/intent
+```
+
+Codex CLI:
+
+```sh
+mkdir -p ~/.agents/skills
+ln -sfn ~/system-skills/packages/mcp/skills/system ~/.agents/skills/system
+ln -sfn ~/system-skills/packages/mcp/skills/intent ~/.agents/skills/intent
+```
+
+Antigravity CLI:
+
+```sh
+mkdir -p ~/.gemini/config/skills
+ln -sfn ~/system-skills/packages/mcp/skills/system ~/.gemini/config/skills/system
+ln -sfn ~/system-skills/packages/mcp/skills/intent ~/.gemini/config/skills/intent
+```
+
+Check that each link reaches its skill, here for Claude Code: `ls ~/.claude/skills/{system,intent}/SKILL.md` names both
+files.
+
+On the device, read each path that either skill puts under `~/.system/current/` in `~/system-skills/` instead. The notes
+that they name are on the Host's machine only: read the work list with `todo_list`, and leave out each step that reads or
+writes another note.
+
+The checkout does not follow the Host. After each update of the Host, ask for `host_status` again and run:
+
+```sh
+git -C ~/system-skills fetch origin
+git -C ~/system-skills checkout --detach <commit>
+```
+
 ## Try it
 
 **On the device, operator.**
@@ -164,17 +209,50 @@ For more tools: Claude Code takes a list with commas, Codex CLI one `-c` for eac
 
 ## Give work from the device
 
-**On the device, operator.** The device needs the mode `submit`. Tell your client what you want done. It then:
+**On the device, operator.** The device needs the mode `submit`. Tell your client what you want done.
+[Private text](other-devices.md#ask-a-machine-that-holds-private-data) goes into no Work.
+
+A small `research` question makes a good first Work: it changes no repository. It needs:
+
+- a Project of the Host that has a work list: in `status`, one whose `todo` does not say `none`. Where there is none, the
+  Coordinator [makes the list](coordinator-notes.md#the-list-of-the-work) on the Host's machine. The Project's Memory goes
+  to the Workers with the question, and so can reach outside websites: choose a Project where that is allowed;
+- a `key`, `<item>/<n>`, of an item of that list, which the client can add;
+- two Accounts of the Host that can do [research](work-and-clients.md#ask-for-research), or one when you ask for one
+  report. The Coordinator knows which Accounts can.
+
+You can say this to the client as it stands:
+
+```text
+Use System. Show me which Projects have a work list and let me choose one. Then add an item to its list and submit one
+research Work for it, with the key of that item: which release line of Node.js has long-term support today, and until
+when does it get security fixes, by the pages of the Node.js project? Wait for the Work to end, then give me the answer
+with its sources.
+```
+
+For any Work, the client:
 
 1. calls `status`, which shows what runs and the work list of each Project;
 2. picks the item of the list the Work is for, or adds one with `todo_add`;
-3. calls `work_submit` once, with a `key` made of that item, as in [Submit once](work-and-clients.md#submit-once);
+3. calls `work_submit` once, with a `key` made of that item and, for a Work without a repository, its
+   `project`, as in [Submit once](work-and-clients.md#submit-once);
 4. follows the Work with `work_wait` and reads the result with `work_show`.
 
 A repository is a full path on the Host's machine, and the Worker sees no file of the device. Write the Task as in
 [Write a Task](work-and-clients.md#write-a-task). The Host limits what a device may
 [ask for](../../packages/host/README.md#other-machines) and how many of its Works may be unfinished at once.
-Merging and releasing are done on the Host's machine.
+
+## What a token may and may not do
+
+| With the tools | [`read-only`](../../packages/mcp/README.md#read-only-mode) | [`submit`](../../packages/mcp/README.md#submit-mode) |
+| --- | --- | --- |
+| Read `status`, the Works with their Tasks, logs and results, the research and the work lists | Yes | Yes |
+| Submit a Work; add and change items of a work list | No | Yes, but no Work of the Workflow `engineering` ([why](../../packages/host/README.md#other-machines)) |
+| Publish a Work again, cancel one, list the Accounts, change settings, merge, release | No | No |
+
+What a session reads goes to the provider of its client. A Work given with `submit` can itself
+[open a pull request or comment on one](setup.md#submit-from-another-device), with no further question. What the last
+row names is done on the Host's machine.
 
 ## See which devices there are
 
@@ -225,18 +303,22 @@ For a new token:
    ```
 
    `echo ${#T}` must print `64`. Then step 2 of [Try it](#try-it) prints `401`, or `000` when it does not connect.
-   Then remove the registration of each client:
-
-   ```sh
-   claude mcp remove --scope user system
-   codex mcp remove system
-   agy mcp remove system
-   ```
+   Then remove the registration of each client, with the commands of step 3 for a new token in
+   [Renew a device](#renew-a-device).
 
    Where Codex CLI was used, also delete the file of the token:
 
    ```sh
    rm ~/.system-token
+   ```
+
+   Where you linked the skills from `~/system-skills`, remove the links and the checkout:
+
+   ```sh
+   rm -f ~/.claude/skills/system ~/.claude/skills/intent
+   rm -f ~/.agents/skills/system ~/.agents/skills/intent
+   rm -f ~/.gemini/config/skills/system ~/.gemini/config/skills/intent
+   rm -rf ~/system-skills
    ```
 
 3. **On the Host's machine, Coordinator.** `system host status` must have no `settings.reason`. Taking the entry out
@@ -305,7 +387,11 @@ On 2026-12-26, with a scratch Host on a Linux machine with `tailscaled` in users
   listed the Works, submitted one that ended well and removed the registration.
 - The limit of unfinished Works was tried over HTTP on the Host's machine only: the fourth was refused.
 
-In these trials the `machines` row listed each device that submitted, too. A device that only its entry names was tried
+On 2026-12-27, on an installed Host, from a Linux machine and a Mac of the tailnet, each with a session of Claude Code at
+the HTTPS address: an `investigate` and a `research` Work given by each ended well, and their results were read there.
+
+In all these trials the `machines` row listed each device that submitted, too. A device that only its entry names was tried
 with a stand-in for `tailscale`, by the tests of the Host.
 
-Not tried: a session of Codex CLI or Antigravity CLI on a Mac, use over days, and the row on an installed Host.
+Not tried: a session of Codex CLI or Antigravity CLI on a Mac, a `development` Work from a device, use over days,
+a session with the skills linked on a device, and the example of a first Work in its words.
