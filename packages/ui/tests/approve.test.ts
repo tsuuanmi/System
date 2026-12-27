@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
 import { readState, updateState } from '../../work/tests/fixtures/ghstate.ts'
 import { approvals } from '../src/approve-button.ts'
-import { perform, reader, requestOf, SECONDS } from '../src/approve.ts'
+import { perform, reader, requestOf, SECONDS, type Progress } from '../src/approve.ts'
 import { standIns } from './support/approve-stand-ins.ts'
 
 const NODE = process.execPath
@@ -76,9 +76,13 @@ const GIT = join(BIN, 'git')
 symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), GIT)
 execFileSync(GIT, ['init', '--quiet', '--template=', EMPTY], { env: { HOME: EMPTY } })
 const close = await standIns(BIN)
+/** Whether a call in this process did not end in its bound. */
+let hung = false
 after(() => {
   close()
   for (const dir of [BIN, EMPTY]) rmSync(dir, { recursive: true, force: true })
+  // What such a call holds, as the lock of the merges, would keep this process after its last test has been told.
+  if (hung) setTimeout(() => process.exit(1), 1000).unref()
 })
 // `run` gives its programs the environment of this process, and starts the gate with the program that runs this process: a
 // shell here, which the stand-in gate is a script of. `start` has the environment of its own and Node.
@@ -91,6 +95,22 @@ async function rows<Row extends readonly [string, ...unknown[]]>(cases: readonly
   const ended = await Promise.allSettled(cases.map(check))
   const failed = ended.flatMap((one, at) => (one.status === 'rejected' ? [`${cases[at]![0]}: ${one.reason instanceof Error ? one.reason.message : one.reason}`] : []))
   assert.ok(!failed.length, failed.join('\n\n'))
+}
+
+/** What a call of the command's function gives, within the bound of a run. `progress` has the step it is at. */
+async function bounded<Got>(request: object, progress: Progress, call: Promise<Got>): Promise<Got> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      hung = true
+      reject(new Error(`the run did not end within ${LIMIT / 1000} s, last at the step "${progress.step}": ${JSON.stringify(request).slice(0, 500)}`))
+    }, LIMIT)
+  })
+  try {
+    return await Promise.race([call, late])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function site(t: { after(fn: () => void): unknown }, change: (state: State) => void = () => {}) {
@@ -147,7 +167,8 @@ function site(t: { after(fn: () => void): unknown }, change: (state: State) => v
   const run = async (input: object = MERGE, limit?: number): Promise<Told> => {
     const request = requestOf(JSON.stringify(input))
     const asked = new Date(request.do === 'merge' && request.pressed || Date.now())
-    const out = JSON.stringify(await perform({ checkout, gate: join(BIN, 'gate'), seconds: step => limit ?? SECONDS[step] }, request, asked, { step: '' }))
+    const progress = { step: '' }
+    const out = JSON.stringify(await bounded(request, progress, perform({ checkout, gate: join(BIN, 'gate'), seconds: step => limit ?? SECONDS[step] }, request, asked, progress)))
     return { reply: JSON.parse(out), out }
   }
   const calls = () => lines(`${file}.calls`).map(line => JSON.parse(line) as string[])
@@ -549,8 +570,10 @@ describe('merge', LINUX, () => {
     await rows(cases, async ([, checks, reason]) => {
       const here = site(t, state => { state.checks = checks; state.pull.isDraft = false })
       const setup = { checkout: here.checkout, gate: '', seconds: (step: keyof typeof SECONDS) => SECONDS[step] }
-      assert.equal(await (await reader(setup, { step: '' })).red(), reason)
-      const told = await perform(setup, { do: 'merge', number: 7, head: HEAD, answer: 'merge', reasons: [] }, new Date(), { step: '' }, { records: 'the decision', comment: 'It is merged.' })
+      const progress = { step: '' }
+      assert.equal(await bounded({ red: checks }, progress, reader(setup, progress).then(github => github.red())), reason)
+      const request = { do: 'merge' as const, number: 7, head: HEAD, answer: 'merge' as const, reasons: [] }
+      const told = await bounded(request, progress, perform(setup, request, new Date(), progress, { records: 'the decision', comment: 'It is merged.' }))
       assert.deepEqual([told.merged, told.reason], [!reason, reason])
     })
   })
