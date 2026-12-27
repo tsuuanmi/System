@@ -11,6 +11,7 @@ import { basename, delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
+import { sshMachineSchema } from '@system/work/ssh'
 import { hasQuotation, isLong, isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
@@ -53,6 +54,8 @@ const row = websiteRow({
   account: {
     // The muse-cli executable; a Host started by systemd may not have the operator's PATH.
     command: z.string().min(1).default('muse-cli'),
+    // What `status` calls the machine that `command` reaches. A label: nothing reads it to run a turn.
+    machineName: sshMachineSchema.shape.name.optional(),
     // How long `send` waits for the reply; the row's timeout still bounds the whole Attempt.
     waitSeconds: z.number().int().min(10).max(3600).default(900),
     // How long the side chat must stay quiet, its last reply finished, before that reply is taken as the answer.

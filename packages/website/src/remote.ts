@@ -10,9 +10,9 @@ import { quota } from '@system/api'
 import { callMachine, sshMachineSchema, type SshMachine } from '@system/work/ssh'
 import { z } from 'zod'
 import { WebsiteError, noAnswer } from './errors.ts'
-import type { Kept, Turn } from './row.ts'
+import type { Kept, SignedIn, Turn } from './row.ts'
 
-const PROTOCOL = 1
+const PROTOCOL = 2
 /** The longest answer taken. The program sends of the stream only what a stored log keeps, so this stops a program that misbehaves, or an older one that sends a whole stream longer than this. */
 export const ANSWER_BYTES = 64 * 1024 * 1024
 /** How long the call before a turn may take. */
@@ -51,7 +51,7 @@ const answers = {
     kept: z.object({ model: z.string(), conversation: z.string(), text: z.string(), raw: z.string(), secrets: z.array(z.string()) }).strict(),
     fault: fault.optional(),
   }).strict(),
-  email: z.object({ email: z.string().optional(), fault: fault.optional() }).strict(),
+  email: z.object({ email: z.string().optional(), endsAt: z.iso.datetime().optional(), fault: fault.optional() }).strict(),
 }
 export type Answer = { [Name in keyof typeof answers]: z.infer<(typeof answers)[Name]> }
 export const hello: Answer['hello'] = { protocol: PROTOCOL }
@@ -93,12 +93,12 @@ export function onMachine(machine: SshMachine, row: string, fields: string[]) {
       Object.assign(kept, answer.kept)
       if (answer.fault) throw errorOf(answer.fault)
     },
-    async email({ signal, ...account }: Pick<Turn<unknown>, 'credential' | 'account' | 'signal'>): Promise<string | undefined> {
+    async signIn({ signal, ...account }: Pick<Turn<unknown>, 'credential' | 'account' | 'signal'>): Promise<SignedIn> {
       await greet({ signal })
       const request = { request: 'email' as const, ...loginOf(account), limitMs: ASK_TIMEOUT_MS }
       const answer = await callMachine(machine, program, request, { signal, timeoutMs: ASK_TIMEOUT_MS })
       if (answer.fault) throw errorOf(answer.fault)
-      return answer.email
+      return { email: answer.email, endsAt: answer.endsAt }
     },
   }
 }

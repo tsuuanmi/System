@@ -15,7 +15,7 @@ const row = websiteRow({
   name, provider: 'Gemini', credential: 'cookiesRef', reports: 'mode',
   mode: z.literal('auto'), defaultMode: 'auto',
   defaultCapabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
-  email: o => signedInEmail({ http: o.http, cookie: o.credential, signal: o.signal }),
+  signIn: async o => ({ email: await signedInEmail({ http: o.http, cookie: o.credential, signal: o.signal }) }),
   async turn(o, kept) {
     await chatHttp({ http: o.http, cookie: o.credential, text: o.text, mode: 'auto', signal: o.signal }, kept)
     const besides = kept.text.replace(ACTION_CARD, '')

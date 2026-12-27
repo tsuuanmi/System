@@ -106,8 +106,8 @@ nothing. Who writes and removes a line under `## Asked of the operator` is in
 [The notes](#the-notes); keep that heading, also when nothing is asked.
 
 In `status`, `not-published` is a Work that succeeded without its pull request or comment being posted (`reason`
-says why); `unknown` means System cannot tell, not that nothing is open or waits; and `signedOutSince` stays after a
-new sign-in until an Attempt or quota probe succeeds. `omitted` above 0 means something was cut. Where the answer
+says why); `unknown` means System cannot tell, not that nothing is open or waits; and `signIn` says
+how each Account's sign-in was last seen, where `replaced` is another login than the refused one, not yet seen to work. `omitted` above 0 means something was cut. Where the answer
 needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), `host_status` (the Host and
 Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, the `HANDOFF.md` of a Project whose
 text was cut or that is left out: each has its directory in `projects/` of the Host home.

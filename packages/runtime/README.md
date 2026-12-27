@@ -368,7 +368,7 @@ The reason of a `signed-out` Attempt names the act that signs that login in agai
 | --- | --- |
 | An Account with a `tokenRef` | Run `claude setup-token` and store the token under the credential name, which the reason gives |
 | An Account with a login file in its `configDir`, [on macOS](#the-sandbox-on-macos) | Run `CLAUDE_CONFIG_DIR=<configDir> claude auth login` over SSH |
-| The operator's own | Run `claude` and log in. It is given no step until [its rest ends](../work/README.md#routing) or the Host restarts, and `status` names it ([`signedOutSince`](../api/README.md)) until an Attempt on it succeeds |
+| The operator's own | Run `claude` and log in. It is given no step until [its rest ends](../work/README.md#routing) or the Host restarts, and `status` names it ([`signedOutSince`](../api/README.md#the-accounts)) until an Attempt on it succeeds |
 | The operator's own, [on macOS with the sandbox on](#the-sandbox-on-macos) | List an Account in the `claude-code` row: `claude` may put the login in the Keychain, which does not count there |
 
 #### Where Claude Code says why it failed

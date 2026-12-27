@@ -605,6 +605,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
       } catch { return [] }
     },
     capabilities,
+    ...(account?.machine === undefined ? {} : { machine: account.machine }),
     ...(account?.standby === undefined ? {} : { standby: account.standby }),
     ...(account?.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
     run(request) {

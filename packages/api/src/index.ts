@@ -423,8 +423,9 @@ export const operations = {
       'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
       'The items of a list that wait or are in progress stand first, with those that are unknown and else wait or, without done, have doing set or a last Work that failed or was not published, then those to do, then the other unknown ones, then at most 5 done, the last done first. No other unknown item is shown while one of the earlier ones of any list is left out. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names what belongs to no item: the running Works, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
-      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
+      'signIn of an Account is the newest that is known of its sign-in, at that time: signed-in or signed-out by an Attempt, a quota probe or the answer of its website, or replaced, when the Host found another login than the refused one, and neither of the two came since; absent, nothing is known. signedOutSince is the first refusal since the last sign that was none, and operator.signedOut names the Accounts that have it. endsAt is when the login ends, which only the ChatGPT website tells; operator.endingSoon names those that end within two days or have ended. What the websites, the probes and the logins showed is lost when the Host restarts; it then asks each website that can say once. ' +
+      'restReason is the reason of the failure that began the rest of an Account. failures are the Attempts that failed since lastSuccessAt, by reason, the last one first; omitted there counts the reasons left out. quota says when the reading behind used was taken and when its windows reset; cannotAskQuota, that the Account has no way to be asked, so only an Attempt can bring a reading. machine names the other machine the settings give an Account; without it the Account runs on the machine of the Host, unless a command of its own in the settings reaches another one, which the Host cannot see. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names what belongs to no item: the running Works, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
+      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound; at most 30 Accounts are shown, fewer where the rest leaves them no room. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
     result: z.object({
@@ -456,7 +457,24 @@ export const operations = {
         latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published', 'cancelled']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
       }).strict(),
       /** The Accounts a Provider limits, those that need attention first. `used` is the percent used of each quota window that has not reset. */
-      accounts: cutList(z.object({ account: z.string(), state: workerState, until: z.string().optional(), signedOutSince: z.string().optional(), noReadingSince: z.string().optional(), used: z.record(z.string(), z.number()) }).strict()),
+      accounts: cutList(z.object({
+        account: z.string(), state: workerState, until: z.string().optional(),
+        /** Why an Account that rests does, or whose block pauses it. */
+        restReason: z.string().optional(),
+        /** The newest that is known of the sign-in: `replaced` says that another login than the refused one was found, and neither of the others came since. `endsAt` is when the login ends, where the website told. */
+        signIn: z.object({ state: z.enum(['signed-in', 'signed-out', 'replaced']), at: z.string(), endsAt: z.string().optional() }).strict().optional(),
+        signedOutSince: z.string().optional(),
+        /** The last Attempt that succeeded, and the ones that failed since, by reason, the last one first. `omitted` counts the reasons left out. */
+        lastSuccessAt: z.string().optional(),
+        failures: cutList(z.object({ reason: z.string(), count, lastAt: z.string() }).strict()).optional(),
+        noReadingSince: z.string().optional(),
+        cannotAskQuota: z.literal(true).optional(),
+        used: z.record(z.string(), z.number()),
+        /** Of the reading behind `used`: when it was taken, and when each window resets that says so. */
+        quota: z.object({ observedAt: z.string(), resetsAt: z.record(z.string(), z.string()) }).strict().optional(),
+        /** The name of the other machine it runs on. */
+        machine: z.string().optional(),
+      }).strict()),
       schedules: z.object({
         total: count,
         troubled: cutList(z.object({ name: z.string(), nextAt: z.string().optional(), reason: z.string().optional(), trouble: z.array(z.string()) }).strict()),
@@ -469,6 +487,8 @@ export const operations = {
       }).strict()),
       operator: z.object({
         signedOut: cutList(z.object({ account: z.string(), since: z.string().optional() }).strict()),
+        /** The Accounts that are not signed out and whose login ends within two days, or has ended. Absent from a Host that does not report it. */
+        endingSoon: cutList(z.object({ account: z.string(), endsAt: z.string() }).strict()).optional(),
         /** Why an edit of the settings was refused. */
         settings: z.string().optional(),
         /** What the notes of each Project say was asked. `omitted` counts the characters cut from `text`. `unknown` beside `items` says why the directories of notes could not be listed. */
@@ -891,7 +911,7 @@ export const operations = {
   'account.list': operation({
     summary:
       'List the website Accounts of this Host, each with the email the operator declared, the email the website says its credential is signed in as, whether it is signed in, and warnings: two Accounts on one login, a login other than the declared one, or a sign-in to renew and the email to use. ' +
-      'Each website that can say is asked now, without a turn; nothing is stored.',
+      'Each website that can say is asked now, without a turn. The Host keeps in memory whether the login works and when it ends, for status; no email.',
     read: true,
     params: z.object({}).strict(),
     result: z

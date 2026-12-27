@@ -70,7 +70,7 @@ function todo(home: string, project: string, text: string | Buffer): void {
 const answerOf = async (sources: Sources, hours = 24) => operations.status.result.parse(await status(sources, hours))
 const todoOf = async (sources: Sources, params: object = {}) => operations['todo.list'].result.parse(await todoList(sources, operations['todo.list'].params.parse({ project: 'repo', ...params })))
 
-test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 12 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
+test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 7 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
   const long = 'Những việc cần người vận hành quyết định '.repeat(100)
   // Each names its Project and, as a review does, a pull request.
   const admitted = { project: 'mot-du-an-co-ten-dai', submittedFrom: 'm'.repeat(40), review: { work: 'w-1', number: 1000, url: 'https://github.com/test/project-0/pull/1000', repository: 'test/project-0', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
@@ -82,7 +82,7 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
   const sources: Sources = {
     ...sourcesOf(t, [...ended, ...running], {
       facts: () => ({
-        works: [...ended, ...running], accounts: refs.map((ref, n) => ({ ref, login: `/login/${ref}`, ...(n < 31 || n > 42 ? {} : { signedOutAt: at(HOUR) }), ...(n === 43 ? { noReadingSince: at(HOUR) } : {}) })),
+        works: [...ended, ...running], accounts: refs.map((ref, n) => ({ ref, login: `/login/${ref}`, ...(n < 36 || n > 42 ? {} : { signedOutAt: at(HOUR) }), ...(n === 43 ? { noReadingSince: at(HOUR) } : {}) })),
         projects: repositories.map((_, n) => ({ name: `p${n}`, path: join(sources.home, 'repositories', `${n}`), pullRequest: { remote: 'origin', base: 'dev' } })),
       }),
       // The provider of one is paused. The last one is over, with a window that has reset since it was read; the one before it was asked and gave no reading.
@@ -115,11 +115,11 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
       schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), notMounted: shown(answer.host.notMounted), pendingRestart: shown(answer.host.settings.pendingRestart), notPublished: shown(answer.ended.failures.items[0]!.works), asked: shown(answer.operator.asked),
       todo: shown(answer.todo), items: answer.todo.items.map(({ list }) => [...shown(list!), list!.omittedNotDone]), unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
     },
-    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [12, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: [...Array(4).fill([2, 28, 18]), ...Array(4).fill([1, 29, 19])], unlisted: [[30, 310], [15, 485]] },
+    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [13, 32], signedOut: [7, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: [[2, 28, 18], ...Array(7).fill([1, 29, 19])], unlisted: [[30, 310], [15, 485]] },
   )
   assert.deepEqual(answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]), [['20-', 'waiting'], ['21-', 'waiting']], 'what waits is not what the cut leaves out')
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
-  assert.deepEqual(answer.accounts.items.slice(12), [{ account: 'codex/31', state: 'paused', used: {} }, { account: 'codex/44', state: 'blind', noReadingSince: at(HOUR), used: {} }, { account: 'codex/45', state: 'over', used: { five_hour: 90 } }], 'an Account that needs attention is not the one left out')
+  assert.deepEqual(answer.accounts.items.slice(7, 10).map(({ quota: _, ...one }) => one), [{ account: 'codex/31', state: 'paused', used: {} }, { account: 'codex/44', state: 'blind', noReadingSince: at(HOUR), used: {} }, { account: 'codex/45', state: 'over', used: { five_hour: 90 } }], 'an Account that needs attention is not the one left out')
   assert.deepEqual([answer.schedules.troubled.items[0]!.name, answer.schedules.troubled.items[0]!.trouble.length], ['watch-1', 3], 'in trouble without a reason')
   assert.equal(answer.host.release, commit)
   assert.equal(answer.host.servingSince, new Date(performance.timeOrigin).toISOString())
@@ -143,6 +143,84 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
   const { items: [first] } = more.pullRequests
   assert.deepEqual([first!.open!.omitted, first!.open!.atLeast], [98, true], 'the number left out is a lower bound')
   assert.deepEqual([answer.todo.unlisted.pullRequests.atLeast, more.todo.unlisted.pullRequests.atLeast], [undefined, true])
+})
+
+/** Work `n` with one Attempt of the Worker `ref` that ended so `ago` milliseconds ago. */
+const attempted = (n: number, ref: string, ago: number, reason?: string, more: object = {}) => record(n, undefined, { later: [
+  { type: 'dispatched', at: at(ago + 1000), step: 'idea', attempt: `a-${n}`, worker: ref },
+  { type: 'observed', at: at(ago), step: 'idea', attempt: `a-${n}`, ...(reason === undefined ? { status: 'succeeded', output: 'o' } : { status: 'failed', reason, ...more }) },
+] })
+type Account = ReturnType<Sources['work']['facts']>['accounts'][number]
+/** Every field an Account can have, each as long as it gets. */
+const whole = (ref: string, long: string): { account: Account; worker: ReturnType<Sources['work']['workers']>[number]; works: (n: number) => Work[] } => ({
+  account: { ref, login: ref, signedInAt: at(2 * HOUR), endsAt: at(-HOUR), restReason: long, machine: 'm'.repeat(200) },
+  worker: { ref, runtime: 'codex', capabilities: [], state: 'over', until: at(-HOUR), quota: { observedAt: at(0), windows: { five_hour: { percentUsed: 99.5, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99.5, resetsAt: at(-HOUR) } } } },
+  works: (n) => [attempted(n, ref, 90 * 60_000), attempted(n + 1, ref, HOUR, 'x', { unavailable: 'signed-out' }), ...[1, 2, 3, 4].map((k) => attempted(n + 1 + k, ref, k * 60_000, `${String.fromCharCode(0x4e00 + k)} ${long}`))],
+})
+
+test('an Account tells whether its sign-in works by the newest that is known, how its Attempts ended since the last success, why it rests, when its quota resets and where it runs', async (t) => {
+  const signedOut = { unavailable: 'signed-out' }
+  const limit = 'the Attempt reached its time limit of 15 minutes'
+  const works = [
+    // Refused in the evening, and the website says since then that the login works.
+    attempted(1, 'w/1', 20 * HOUR, 'HTTP 401', signedOut), attempted(2, 'w/1', 3 * HOUR, limit), attempted(3, 'w/1', 2 * HOUR, 'the answer of ops@example.com was too long'), attempted(4, 'w/1', HOUR, `  ${limit}\n`),
+    // Another login was found, and is refused too, twice.
+    attempted(5, 'w/2', 20 * HOUR, 'HTTP 401', signedOut), attempted(6, 'w/2', 2 * HOUR, 'HTTP 401', signedOut), attempted(7, 'w/2', 5 * HOUR, 'HTTP 401', signedOut),
+    attempted(8, 'w/3', 20 * HOUR, 'HTTP 401', signedOut),
+    // Five reasons since the last success, and one before it.
+    attempted(9, 'w/5', 9 * HOUR, 'before'), attempted(10, 'w/5', 8 * HOUR), attempted(18, 'w/5', 30 * HOUR), ...['one', 'two', 'three', 'four', 'five'].map((reason, k) => attempted(11 + k, 'w/5', (5 - k) * HOUR, reason)),
+    attempted(16, 'w/6', HOUR, undefined), attempted(17, 'w/8', HOUR, 'HTTP 401', signedOut),
+    // Cut in the middle of an email.
+    attempted(19, 'w/4', HOUR, `${'x'.repeat(48)}@example.com `.repeat(6)), attempted(20, 'w/4', 2 * HOUR, 'y'.repeat(100_000)),
+  ]
+  const accounts: Record<string, Partial<Account>> = {
+    'w/1': { signedInAt: at(4 * HOUR), endsAt: at(-49 * HOUR) },
+    'w/2': { signedInAt: at(10 * HOUR), replaced: true },
+    'w/3': { signedInAt: at(10 * HOUR), replaced: true },
+    'w/4': { cannotAskQuota: true },
+    'w/5': { machine: 'studio', restReason: 'ops@example.com is overloaded' },
+    // Its Attempt succeeded after the website was asked.
+    'w/6': { signedInAt: at(4 * HOUR), endsAt: at(-47 * HOUR), restReason: 'a rest that a reading ended' },
+    // What the questions said: refused first, and last.
+    'w/7': { signedInAt: at(9 * HOUR), signedOutAt: at(7 * HOUR), refusedAt: at(HOUR) },
+    'w/8': { signedInAt: at(4 * HOUR), endsAt: at(-HOUR) },
+  }
+  const quota = { observedAt: at(HOUR), windows: { five_hour: { percentUsed: 20, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 30 }, past: { percentUsed: 90, resetsAt: at(HOUR) } } }
+  const answer = await answerOf(sourcesOf(t, works, {
+    facts: () => ({ works, accounts: Object.entries(accounts).map(([ref, more]) => ({ ref, login: ref, ...more })), projects: [] }),
+    workers: () => Object.keys(accounts).map((ref) => ({ ref, runtime: 'w', capabilities: [], state: ref === 'w/5' ? 'resting' as const : 'blind' as const, ...(ref === 'w/6' ? { state: 'headroom' as const, quota } : {}) })),
+  }))
+  const seen = Object.fromEntries(answer.accounts.items.map(({ account, state: _, used, ...one }) => [account, one]))
+  const out = 'HTTP 401'
+  assert.deepEqual(seen, {
+    'w/1': { signIn: { state: 'signed-in', at: at(4 * HOUR), endsAt: at(-49 * HOUR) }, failures: { items: [{ reason: limit, count: 2, lastAt: at(HOUR) }, { reason: 'the answer of [email] was too long', count: 1, lastAt: at(2 * HOUR) }, { reason: out, count: 1, lastAt: at(20 * HOUR) }], omitted: 0 } },
+    'w/2': { signIn: { state: 'signed-out', at: at(2 * HOUR) }, signedOutSince: at(5 * HOUR), failures: { items: [{ reason: out, count: 3, lastAt: at(2 * HOUR) }], omitted: 0 } },
+    'w/3': { signIn: { state: 'replaced', at: at(10 * HOUR) }, failures: { items: [{ reason: out, count: 1, lastAt: at(20 * HOUR) }], omitted: 0 } },
+    'w/4': { cannotAskQuota: true, failures: { items: [{ reason: '[email] [email] [email] [email]', count: 1, lastAt: at(HOUR) }, { reason: 'a reason that is one long word', count: 1, lastAt: at(2 * HOUR) }], omitted: 0 } },
+    'w/5': { signIn: { state: 'signed-in', at: at(8 * HOUR) }, lastSuccessAt: at(8 * HOUR), restReason: '[email] is overloaded', machine: 'studio', failures: { items: ['five', 'four', 'three'].map((reason, k) => ({ reason, count: 1, lastAt: at((k + 1) * HOUR) })), omitted: 2 } },
+    'w/6': { signIn: { state: 'signed-in', at: at(HOUR), endsAt: at(-47 * HOUR) }, lastSuccessAt: at(HOUR), quota: { observedAt: at(HOUR), resetsAt: { five_hour: at(-HOUR) } } },
+    'w/7': { signIn: { state: 'signed-out', at: at(HOUR) }, signedOutSince: at(7 * HOUR) },
+    'w/8': { signIn: { state: 'signed-out', at: at(HOUR) }, signedOutSince: at(HOUR), failures: { items: [{ reason: out, count: 1, lastAt: at(HOUR) }], omitted: 0 } },
+  })
+  assert.deepEqual(answer.accounts.items.map(({ account }) => account), ['w/2', 'w/7', 'w/8', 'w/5', 'w/6', 'w/1', 'w/3', 'w/4'], 'signed out, then resting or soon to end, then those whose last Attempts failed')
+  assert.deepEqual(answer.accounts.items.find(({ account }) => account === 'w/6')!.used, { five_hour: 20, seven_day: 30 })
+  assert.deepEqual(answer.operator.signedOut.items, [{ account: 'w/2', since: at(5 * HOUR) }, { account: 'w/7', since: at(7 * HOUR) }, { account: 'w/8', since: at(HOUR) }])
+  assert.deepEqual(answer.operator.endingSoon, { items: [{ account: 'w/6', endsAt: at(-47 * HOUR) }], omitted: 0 })
+})
+
+test('45 Accounts with every field are cut to 30, each with its latest failures or, where these have no room, their number', async (t) => {
+  const all = Array.from({ length: 45 }, (_, n) => ({ n, ...whole(`codex/${n + 1}`, 'Những việc cần làm '.repeat(100)) }))
+  const works = all.flatMap(({ n, works }) => works(1 + n * 10))
+  const sources = sourcesOf(t, works, { facts: () => ({ works, accounts: all.map(({ account }) => account), projects: [] }), workers: () => all.map(({ worker }) => worker), show: (id) => ({ ...works.find(({ view }) => view.id === id)!.view, waiting: 'w'.repeat(40) }) })
+  todo(sources.home, 'p', JSON.stringify({ items: Array.from({ length: 80 }, (_, i) => ({ id: `${i}`, title: 'T'.repeat(200), when: 'soon', waiting: 'W'.repeat(300) })) }))
+  const answer = await answerOf(sources)
+  const bytes = Buffer.byteLength(JSON.stringify(answer, null, 2))
+  assert.ok(bytes < 68 * 1024 && bytes > 60 * 1024, `the answer has ${bytes} bytes`)
+  assert.deepEqual([answer.accounts.items.length, answer.accounts.omitted], [30, 15])
+  assert.deepEqual(answer.accounts.items.map(({ failures }) => failures!.items.length + failures!.omitted), Array(30).fill(5))
+  const shown = answer.accounts.items.map(({ failures }) => failures!.items.length)
+  assert.deepEqual([shown[0], shown.at(-1), shown.toSorted((a, b) => b - a)], [3, 0, shown], 'the first ones keep theirs')
+  assert.ok(answer.todo.items[0]!.list!.items.length > 10, 'the Accounts leave room for the work')
 })
 
 test('a publication that failed or goes on is not read as fine, failures that differ in numbers, in Artifact IDs or in the Workers left are one group, and no text shows an email', async (t) => {

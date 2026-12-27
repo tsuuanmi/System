@@ -278,6 +278,7 @@ describe('an Account that names a machine', LINUX, () => {
 
     // The next Host, whose settings name no machine any more.
     const next = s.workerOf({ machines: [] }, { machine: undefined })
+    assert.deepEqual([s.worker.machine, next.machine], ['other', undefined], 'the name that `status` gives')
     const { attempt, work, step, base } = away.request
     const record = readFileSync(file(attempt))
     s.faults({ stop: 'down' })

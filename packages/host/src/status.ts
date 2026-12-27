@@ -5,6 +5,7 @@
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { ApiError, type Params, type Result } from '@system/api'
 import { git } from '@system/git'
 import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, scheduleKey, type Facts, type PullRequestState, type WorkService } from '@system/work'
@@ -28,7 +29,7 @@ export interface Sources {
 }
 
 /** The most items of each list; `pullRequests` for one repository. */
-const MOST = { names: 10, running: 30, failures: 10, works: 3, latest: 10, accounts: 15, schedules: 10, repositories: 5, pullRequests: 15, notes: 8, lists: 8, unlistedPullRequests: 15 }
+const MOST = { names: 10, running: 30, failures: 10, works: 3, latest: 10, accounts: 30, accountFailures: 3, signIns: 15, schedules: 10, repositories: 5, pullRequests: 15, notes: 8, lists: 8, unlistedPullRequests: 15 }
 /** The most pull requests of all repositories together, which share them equally. */
 const PULL_REQUESTS = 15
 /** The most repositories asked at once, and the most pull requests one question asks for. */
@@ -40,11 +41,15 @@ const DONE_ITEMS = 5
 const DONE_MS = 7 * 24 * 3_600_000
 /** The most bytes of the answer as the command line prints it: the items of the lists have the room the other parts leave. */
 const BYTES = 68 * 1024
+/** How long before its end a login is named for the operator. */
+const ENDING_MS = 2 * 24 * 3_600_000
 /** The most bytes of each text (a reason in `latest` has those of a title: its group in `failures` has the longer one), and of what all notes say together, which the Projects shown share equally. */
 const TITLE = 120
 const SLUG = 40
 const BECAUSE = 220
 const REASON = 200
+/** The most characters of the reason of an Attempt that are read: one can be very long, and an Account can have thousands. */
+const READ = 300
 const NOTE = 1500
 const NOTES = 4500
 
@@ -63,6 +68,12 @@ const within = (text: string, most: number) => {
 const line = (text: string, most = REASON) => {
   const whole = withoutEmails(text).replace(/\s+/g, ' ').trim()
   return Buffer.byteLength(whole) <= most ? whole : `${within(whole, most - Buffer.byteLength('…'))}…`
+}
+
+/** The start of a reason on one line, without the word it is cut in, which can be a part of an email. */
+const startOf = (reason: string) => {
+  const text = reason.slice(0, 10 * READ).replace(/\s+/g, ' ').trim()
+  return text.length <= READ && reason.length <= 10 * READ ? text : text.slice(0, READ).replace(/[^\s<>()"'`,;:]*$/, '') || 'a reason that is one long word'
 }
 
 const endOf = ({ events }: Work) => events.findLast((event) => event.type === 'terminal')?.at
@@ -112,10 +123,10 @@ async function endedOf(works: readonly Work[], since: number): Promise<Status['e
   }
 }
 
-/** When an Attempt or a quota probe of each Worker first found it signed out after the last one that succeeded. */
-function signedOutSince({ works, accounts }: Facts): Map<string, string> {
-  const succeeded = new Map(accounts.flatMap(({ ref, readAt }) => (readAt === undefined ? [] : [[ref, readAt] as const])))
-  const out = accounts.flatMap(({ ref, signedOutAt }) => (signedOutAt === undefined ? [] : [{ ref, at: signedOutAt }]))
+interface Ended { succeededAt?: string; refused: string[]; failed: { at: string; reason: string }[] }
+/** How the Attempts of each Worker ended, by its ref. */
+function attemptsOf(works: Facts['works']): Map<string, Ended> {
+  const all = new Map<string, Ended>()
   for (const { events } of works) {
     const refs = new Map<string, string>()
     for (const event of events) {
@@ -123,28 +134,101 @@ function signedOutSince({ works, accounts }: Facts): Map<string, string> {
       if (event.type !== 'observed') continue
       const ref = refs.get(event.attempt)
       if (ref === undefined) continue
-      if (event.status === 'succeeded' && event.at > (succeeded.get(ref) ?? '')) succeeded.set(ref, event.at)
-      if (event.unavailable === 'signed-out') out.push({ ref, at: event.at })
+      let one = all.get(ref)
+      if (!one) all.set(ref, (one = { refused: [], failed: [] }))
+      if (event.status === 'succeeded' && event.at > (one.succeededAt ?? '')) one.succeededAt = event.at
+      if (event.unavailable === 'signed-out') one.refused.push(event.at)
+      if (event.status === 'failed') one.failed.push({ at: event.at, reason: event.reason ?? 'no reason was recorded' })
     }
   }
-  const since = new Map<string, string>()
-  for (const { ref, at } of out) if (at > (succeeded.get(ref) ?? '') && at < (since.get(ref) ?? '~')) since.set(ref, at)
-  return since
+  return all
 }
 
-function accountsOf(sources: Sources, facts: Facts, now: number): Status['accounts']['items'] {
-  const since = signedOutSince(facts)
-  const unread = new Map(facts.accounts.flatMap(({ ref, noReadingSince }) => (noReadingSince === undefined ? [] : [[ref, noReadingSince] as const])))
-  const attention = (one: Status['accounts']['items'][number]) => (one.state === 'signed-out' || one.signedOutSince !== undefined ? 0 : one.state === 'over' || one.state === 'resting' || one.state === 'paused' || one.noReadingSince !== undefined ? 1 : 2)
-  return sources.work.workers()
-    .filter(({ ref }) => facts.accounts.some((account) => account.ref === ref))
-    .map(({ ref, state, until, quota }) => ({
-      account: ref, state, ...(until === undefined ? {} : { until }), ...(since.has(ref) ? { signedOutSince: since.get(ref)! } : {}),
+/** The newest that is known of a sign-in, and the first refusal since it last was none. */
+function signInOf({ signedInAt = '', replaced, signedOutAt, refusedAt = signedOutAt, endsAt }: Facts['accounts'][number], { succeededAt = '', refused }: Ended): Pick<Status['accounts']['items'][number], 'signIn' | 'signedOutSince'> {
+  const good = succeededAt > signedInAt ? { state: 'signed-in' as const, at: succeededAt } : { state: replaced ? 'replaced' as const : 'signed-in' as const, at: signedInAt }
+  let [first, last] = ['', '']
+  for (const at of [...refused, signedOutAt, refusedAt]) {
+    if (at === undefined || at <= good.at) continue
+    if (first === '' || at < first) first = at
+    if (at > last) last = at
+  }
+  if (last !== '') return { signIn: { state: 'signed-out', at: last }, signedOutSince: first }
+  return good.at === '' ? {} : { signIn: { ...good, ...(endsAt === undefined ? {} : { endsAt }) } }
+}
+
+/** The Attempts that failed after `since`, by reason, the last one first. */
+function failuresSince(failed: Ended['failed'], since = ''): NonNullable<Status['accounts']['items'][number]['failures']> {
+  // Equal reasons are counted first, so that only different ones are compared by what varies in them.
+  const equal = new Map<string, { count: number; lastAt: string }>()
+  for (const { at, reason: whole } of failed) {
+    if (at <= since) continue
+    const reason = startOf(whole)
+    const one = equal.get(reason)
+    if (!one) equal.set(reason, { count: 1, lastAt: at })
+    else { one.count++; if (at > one.lastAt) one.lastAt = at }
+  }
+  const groups = groupFailures([...equal].map(([reason, one]) => ({ class: '', reason, ...one })))
+    .map(({ reason, members }) => ({ reason, count: members.reduce((sum, { count }) => sum + count, 0), lastAt: members.reduce((last, { lastAt }) => (lastAt > last ? lastAt : last), '') }))
+    .sort((a, b) => (a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0))
+  const { items, omitted } = cut(groups, MOST.accountFailures)
+  return { items: items.map((one) => ({ ...one, reason: line(one.reason, TITLE) })), omitted }
+}
+
+const endsSoon = ({ signIn }: Status['accounts']['items'][number], now: number) => signIn?.endsAt !== undefined && Date.parse(signIn.endsAt) - now <= ENDING_MS
+
+async function accountsOf(sources: Sources, facts: Facts, now: number): Promise<Status['accounts']['items']> {
+  const known = new Map(facts.accounts.map((one) => [one.ref, one]))
+  const ended = attemptsOf(facts.works)
+  const attention = (one: Status['accounts']['items'][number]) => (one.state === 'signed-out' || one.signedOutSince !== undefined ? 0 : one.state === 'over' || one.state === 'resting' || one.state === 'paused' || one.noReadingSince !== undefined || endsSoon(one, now) ? 1 : one.failures ? 2 : 3)
+  const items: Status['accounts']['items'] = []
+  for (const { ref, state, until, quota } of sources.work.workers()) {
+    const account = known.get(ref)
+    if (!account) continue
+    // Between two Accounts the Host does what else waits.
+    await setImmediate()
+    const { restReason, noReadingSince, cannotAskQuota, machine } = account
+    const attempts = ended.get(ref) ?? { refused: [], failed: [] }
+    const failures = failuresSince(attempts.failed, attempts.succeededAt)
+    const windows = countingWindows(quota, now)
+    items.push({
+      account: ref, state, ...(until === undefined ? {} : { until }),
+      ...(restReason === undefined || state === 'headroom' || state === 'blind' ? {} : { restReason: line(restReason, TITLE) }),
+      ...signInOf(account, attempts),
+      ...(attempts.succeededAt === undefined ? {} : { lastSuccessAt: attempts.succeededAt }),
+      ...(failures.items.length === 0 ? {} : { failures }),
       // While an earlier reading still counts, a question without an answer hides nothing.
-      ...(state === 'blind' && unread.has(ref) ? { noReadingSince: unread.get(ref)! } : {}),
-      used: Object.fromEntries(countingWindows(quota, now).map(({ name, percentUsed }) => [name, percentUsed])),
-    }))
-    .sort((a, b) => attention(a) - attention(b))
+      ...(state === 'blind' && noReadingSince !== undefined ? { noReadingSince } : {}),
+      ...(cannotAskQuota ? { cannotAskQuota } : {}),
+      used: Object.fromEntries(windows.map(({ name, percentUsed }) => [name, percentUsed])),
+      ...(windows.length === 0 ? {} : { quota: { observedAt: quota!.observedAt, resetsAt: Object.fromEntries(windows.flatMap(({ name, resetsAt }) => (resetsAt === undefined ? [] : [[name, resetsAt]]))) } }),
+      ...(machine === undefined ? {} : { machine: line(machine, SLUG) }),
+    })
+  }
+  return items.sort((a, b) => attention(a) - attention(b))
+}
+
+/** The bytes that an entry adds to a list of the answer: each of its lines is indented by `indent` spaces, and a comma and a line break end it. */
+const bytesOf = (entry: object, indent: number) => {
+  const text = JSON.stringify(entry, null, 2)
+  return Buffer.byteLength(text) + indent * text.split('\n').length + 2
+}
+
+/** The Accounts that have room in `room` bytes, each with the number of its failures; then, from the first on, with the failures while there is room. */
+function fitting(accounts: Status['accounts']['items'], room: number): Status['accounts'] {
+  const items: Status['accounts']['items'] = []
+  for (const one of accounts.slice(0, MOST.accounts)) {
+    const short = one.failures ? { ...one, failures: { items: [], omitted: one.failures.items.length + one.failures.omitted } } : one
+    room -= bytesOf(short, 6)
+    if (room < 0) break
+    items.push(short)
+  }
+  for (const [n, short] of items.entries()) {
+    room -= bytesOf(accounts[n]!, 6) - bytesOf(short, 6)
+    if (room < 0) break
+    items[n] = accounts[n]!
+  }
+  return { items, omitted: accounts.length - items.length }
 }
 
 /** The repository each Project publishes to, or in its place a text that names it, with why it is `unknown`. */
@@ -282,9 +366,7 @@ function fill(queues: Queue[], room: number): void {
       for (const { list, [part]: rows } of queues) {
         const row = rows[n]
         if (row === undefined) continue
-        const text = JSON.stringify(row, null, 2)
-        // In the answer each of its lines is indented by 12 spaces, and a comma and a line break end it.
-        room -= Buffer.byteLength(text) + 12 * text.split('\n').length + 2
+        room -= bytesOf(row, 12)
         if (room < 0 || (part !== 'done' && left-- === 0)) return
         list.items.push(row)
         list.omitted--
@@ -492,7 +574,7 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
     const text = work.show(id)?.waiting
     return text === undefined ? {} : { waiting: line(facts.accounts.reduce((said, { ref, login }) => said.replaceAll(`${login} runs `, `${ref} runs `), text)) }
   }
-  const accounts = accountsOf(sources, facts, now)
+  const accounts = await accountsOf(sources, facts, now)
   const [shown, ended, { pullRequests, todo, fill }] = await Promise.all([
     Promise.all(running.items.map(async (one) => ({ ...(await describe(one)), admittedAt: one.view.admittedAt, ...(one.publishing ? { waiting: 'the git host: its result is being published' } : waiting(one.view.id)) }))),
     endedOf(facts.works, now - hours * 3_600_000),
@@ -514,7 +596,7 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
     },
     running: { items: shown, omitted: running.omitted },
     ended,
-    accounts: cut(accounts, MOST.accounts),
+    accounts: { items: [], omitted: 0 },
     schedules: {
       total: schedules.length,
       troubled: cut(schedules.filter((one) => one.reason !== undefined || one.trouble?.length).map((one) => ({
@@ -525,13 +607,16 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
     },
     pullRequests,
     operator: {
-      signedOut: cut(accounts.filter((one) => one.state === 'signed-out' || one.signedOutSince !== undefined).map((one) => ({ account: one.account, ...(one.signedOutSince === undefined ? {} : { since: one.signedOutSince }) })), MOST.accounts),
+      signedOut: cut(accounts.flatMap(({ account, signedOutSince }) => (signedOutSince === undefined ? [] : [{ account, since: signedOutSince }])), MOST.signIns),
+      endingSoon: cut(accounts.flatMap((one) => (endsSoon(one, now) ? [{ account: one.account, endsAt: one.signIn!.endsAt! }] : [])), MOST.signIns),
       ...(reason === undefined ? {} : { settings: reason }),
       asked: notesOf(home, facts.projects),
     },
     todo,
   }
   // A list that gets an item takes 10 bytes more than its items, and the answer stays under BYTES, not at it.
-  fill(BYTES - 1 - Buffer.byteLength(JSON.stringify(answer, null, 2)) - 10 * MOST.lists)
+  const left = () => BYTES - 1 - Buffer.byteLength(JSON.stringify(answer, null, 2)) - 10 * MOST.lists
+  answer.accounts = fitting(accounts, left() / 2)
+  fill(left())
   return answer
 }

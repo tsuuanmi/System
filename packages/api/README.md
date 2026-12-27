@@ -364,10 +364,10 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 | `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), [`servingSince`](#since-when), `slots`, `unconfirmed` Attempts, rows `notMounted`, the `sandbox` of each mounted row `claude-code`, `codex` and `checks` (`on` or `off` as the row runs now, whatever the settings file says, and `unknown` where the row runs another plugin than System's), and the `settings` that wait for a restart or were refused. | 10 of each |
 | `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 30 |
 | `ended` | Counts of the Works that ended since `since`, `hours` before now (a parameter: default 24, at most 168), each counted once as `succeeded`, `failed`, `cancelled` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key is [`schedule/<name>/<firing>`](../work/README.md#slots-ownership-and-restart), with or without `/retry`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first, each with [`lastAt`](#since-when); `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
-| `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset), `signedOutSince` and `noReadingSince`. The built-in programs are not listed. | 15 |
+| `accounts` | The Accounts a Provider limits, those that need attention first: signed out, then resting, over, paused, without a reading or with a login that [ends soon](#ends-soon), then those whose last Attempts failed. `state` and `until` are as in `worker.list`, `used` is the percent of each quota window that has not reset, and [the other fields](#the-accounts) say why. The built-in programs are not listed. | 30, fewer where [the size](#the-size) leaves no room |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
-| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next `#` or `##` heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell. The notes that ask something stand first, the longest waiting first: since the earliest time their items [say](../../docs/operations/coordinator-notes.md#the-notes), else since the file changed. `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
+| `operator` | What waits for the operator: `signedOut` Accounts, those whose login is `endingSoon`, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next `#` or `##` heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell. The notes that ask something stand first, the longest waiting first: since the earliest time their items [say](../../docs/operations/coordinator-notes.md#the-notes), else since the file changed. `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts of each; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
 | `todo` | The work each Project lists in its [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work): [below](#the-work-list). | 8 Projects; 60 items in all that are not done and 5 done ones of each list, fewer where [the size](#the-size) leaves no room; 30 `unlisted` Works and 15 pull requests |
 
 <a id="the-work-list"></a>**`todo`** has for each Project its `list`, `none: true`
@@ -413,13 +413,52 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   publication attempt failed, a review whose comment was not posted among them. It
   has the status `not-published` with the `reason` in `latest`, the class
   `not-published` in `failures`, and counts from the time of that attempt.
-- **`signedOutSince`** is when an Attempt or a quota probe first found the Account
-  signed out after the last one that succeeded; a probe succeeds when it gives a
-  reading. The state `signed-out` of `worker.list` expires; this stays until one
-  succeeds, so it also stays for a while after the operator signed in. What a probe
-  found is only in the memory of the Host: a restart loses it. An Account a probe
-  found signed out is then named once a probe or an Attempt finds it so again, and one
-  that only a probe found signed in again is named until an Attempt succeeds.
+- <a id="the-accounts"></a>**`signIn`** of an Account is the newest that is known of its
+  sign-in: `state` and `at`, the time it was seen.
+  - `signed-in`: an Attempt succeeded, a quota probe gave a reading, or the website named the
+    email of the login when it was [asked](../website/README.md#which-login-an-account-holds).
+  - `signed-out`: one of these three was refused as signed out.
+  - `replaced`: the Host found another login than the refused one, and neither of the two came since.
+    It looks every 10 seconds, at the values that the Worker shows as its secrets, by a digest in
+    memory. A login that a command renews by itself is another one too. Claude Code on the
+    operator's own login shows no values, so it is never `replaced`.
+
+  An Attempt that failed for another reason changes nothing of it, and neither does a website
+  that does not answer. Without any of the three signs `signIn` is left out. The Host asks each
+  website that can say by itself, once after its start and once when it finds that the login was
+  replaced; `account.list` asks again. An Account that is added later is first
+  asked by `account.list`, or when a login of it was refused and replaced.
+- **`signedOutSince`** is the first refusal since the last sign that was none, so it is there only
+  while `signIn` is `signed-out`; `operator.signedOut` names the same Accounts. The state
+  `signed-out` of `worker.list` is the rest of the Account, which ends by itself, and can stand
+  beside a `signIn` that is `signed-in`.
+- **After a restart** the ends of the Attempts are read from the records; what the probes, the
+  websites and the logins showed is lost. An Account whose last Attempts were refused is then
+  named, since the first of these refusals, until its website says that it is signed in, an
+  Attempt or a probe succeeds, or the Host finds another login than the one it held at the first look.
+- <a id="ends-soon"></a>**`endsAt`** in `signIn` is the end date of the access token that the
+  ChatGPT website gave with its last answer; no other website is known to tell one. It is absent
+  while the Account is signed out, for a token without a date that can be read, and until the
+  website was asked. `operator.endingSoon` names the Accounts whose `endsAt` is within two days
+  or has passed.
+- **`restReason`** is the reason of the failure that began the rest of an Account, or, for a
+  `paused` one, which Account of its provider was blocked and why. An Account that is `over` by a
+  reading alone has none.
+- **`lastSuccessAt`** and **`failures`** are read from the records: the last Attempt that
+  succeeded, and the ones that `failed` since then, grouped by their reasons as the failures of `ended` are, each
+  with `count` and `lastAt`, the last one first, at most 3. Of a reason the first 300 characters
+  count. Attempts that were cancelled or lost with a Host are not counted. `omitted` counts the
+  groups left out, all of them where the answer has no room.
+- **`quota`** gives, for the reading behind `used`, when it was taken (`observedAt`) and when each
+  window resets (`resetsAt`); a window that names no reset is not in `resetsAt`. An Account
+  with `cannotAskQuota` has no way to be asked, so only an Attempt can bring a reading; one that
+  was asked and gave none has [`noReadingSince`](#no-reading-since).
+- **`machine`** is the name of the other machine that the settings give the Account, for a website
+  Account its `machine` or, for Muse, `machineName`. Without it the Account runs on the machine
+  of the Host, with one exception: a `command` in the settings can be a program that reaches
+  another machine, as for a Muse Account without a `machineName`, which the Host cannot see. An
+  Attempt of a Claude Code Account can also
+  [run on the Host's machine](../runtime/README.md#an-attempt-on-another-machine) although one is named.
 - <a id="no-reading-since"></a>**`noReadingSince`** is on a `blind` Account whose quota
   the Host asked for and got neither a reading nor a refusal, such as a signed-out or an
   overloaded answer: the time of the first such question since the last reading, which a
@@ -435,14 +474,15 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   says why.
 - **Texts** are cut, in bytes of UTF-8, of which a Vietnamese letter takes up to
   three: a title at 120, a reason at 200, and at 120 in `latest`, whose group in
-  `failures` has the longer one; `because` at 220, `id` and `when` of an item at 40 (`todo.list`
+  `failures` has the longer one, and in `accounts`, where the name of a machine is cut at 40; `because` at 220, `id` and `when` of an item at 40 (`todo.list`
   gives the `id` whole). Where `because` is cut and ends with what the item waits for, that
   part keeps at least half of the room and the parts before it are cut. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - <a id="the-size"></a>**The size.** These bounds keep the answer, as the command
   line prints it, under 68 KB with every list full of long Vietnamese texts and
-  every field filled (`packages/host/tests/status.test.ts`). The items of `todo`
-  have the room the other parts leave, so a very full answer shows fewer of them.
+  every field filled (`packages/host/tests/status.test.ts`). The Accounts have
+  half of the room that the other parts leave, and the items of `todo` the rest, so a very full
+  answer shows fewer of both. An Account whose `failures` have no room shows only their number.
 - It stores nothing, and asks no Account and no website.
 
 ### The whole work list

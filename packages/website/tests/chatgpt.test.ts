@@ -366,9 +366,12 @@ test('the Account says which email its session belongs to, without a turn', { ti
   assert.deepEqual([result.status, result.unavailable], ['failed', 'signed-out'])
   assert.deepEqual(ended.visits, ['GET /api/auth/session', 'GET /api/auth/session'], 'the turn asks for nothing after the session')
   assert.ok(!JSON.stringify(result).includes(expired), 'the token is in no recorded field')
+  const endsAt = new Date((now + 3600) * 1000).toISOString()
+  assert.deepEqual(await (await holding(jwt(JSON.stringify({ exp: now + 3600 })))).worker.account!.ask!(new AbortController().signal), { email: 'one@example.org', endsAt })
   for (const [kind, token] of [
-    ['an end date ahead', jwt(JSON.stringify({ exp: now + 3600 }))],
     ['no end date', jwt('{}')],
+    ['an end date after the last year that a date has', jwt('{"exp":1e300}')],
+    ['an end date of more digits than a year has', jwt('{"exp":253402300800}')],
     ['an end date that is no number', jwt('{"exp":"1"}')],
     ['a payload that is no object', jwt('null')],
     ['a payload that is no JSON', jwt('not json')],

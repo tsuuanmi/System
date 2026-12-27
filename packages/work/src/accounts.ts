@@ -1,4 +1,4 @@
-/** `account.list`: which login each Account holds, asked of its website now, and what to warn the operator of. Nothing is stored. */
+/** `account.list`: which login each Account holds, asked of its website now, and what to warn the operator of. */
 import type { Result } from '@system/api'
 import type { Worker } from './ports.ts'
 
@@ -12,13 +12,17 @@ function sameEmail(a: string, b: string): boolean {
   return one === other || (one.includes('*') && matches(one, other)) || (other.includes('*') && matches(other, one))
 }
 
-/** Lists the Workers that spend an Account with an email of its own; a login that cannot be asked, or does not answer, is `unknown`. */
-export async function listAccounts(workers: readonly Worker[], signal: AbortSignal): Promise<AccountView[]> {
+/** What a website said of a login. */
+export type Said = Awaited<ReturnType<NonNullable<NonNullable<Worker['account']>['ask']>>>
+
+/** Lists the Workers that spend an Account with an email of its own, each asked with `ask`; a login that cannot be asked, or does not answer, is `unknown`. */
+export async function listAccounts(workers: readonly Worker[], ask: (worker: Worker) => Promise<Said>): Promise<AccountView[]> {
   const accounts = await Promise.all(
-    workers.flatMap(({ ref, login, account }) => {
+    workers.flatMap((worker) => {
+      const { ref, login, account } = worker
       if (account === undefined) return []
       return [(async () => {
-        const said = (await account.ask?.(signal).catch(() => undefined)) ?? {}
+        const said = await ask(worker)
         return {
           ref,
           login: login ?? ref,

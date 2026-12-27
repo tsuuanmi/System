@@ -92,6 +92,7 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].ref` | Stable `<row id>/<number>`, starting at 1. Never give a number to a different Account. |
 | `accounts[].cookiesRef` | Gemini, ChatGPT and Muse: credential name holding the signed-in browser's complete Cookie header. Required. |
 | `accounts[].command` | Muse only: the muse-cli executable, default `muse-cli` on the Host's `PATH`. |
+| `accounts[].machineName` | Muse only: the name of the machine that `command` reaches, for [`status`](../api/README.md#the-accounts). A label, which changes nothing of how a turn runs. Optional. |
 | `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900, counting the time the side chat takes to finish it; the wait for the answer also ends 15 seconds before `timeoutMinutes` does, whichever is first. |
 | `accounts[].settleSeconds` | Muse only: how long the side chat must stay quiet, every reply finished, before [its answer](#muse) is taken; 0 to 300, default 30. |
 | `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. Required. |
@@ -189,12 +190,13 @@ same login, which adds no quota; when an Account is signed in as another email t
 the declared one; and, for a signed-out Account, which email to sign in with, or
 which ones are taken when none is declared. Run it after every sign-in.
 
-Each call asks the websites afresh, without a turn, and stores nothing:
+Each call asks the websites afresh, without a turn. The Host keeps in memory whether the login
+works and when it ends, which [`status`](../api/README.md#the-accounts) then says, and asks by itself after its start:
 
 | Row | Where the email comes from |
 | --- | --- |
 | Gemini | The signed-in page. A page that names no email is a signed-out one. |
-| ChatGPT | The session call every turn starts with. An access token that is a JWT past its `exp` is a signed-out one. |
+| ChatGPT | The session call every turn starts with. An access token that is a JWT past its `exp` is a signed-out one; an `exp` ahead is when the login ends. |
 | DeepSeek | `GET /api/v0/users/current`. The website masks it (`ab****yz@example.org`); a masked email matches every whole one it fits, so a warning on it is a likely duplicate, not a certain one. |
 | Kimi, Muse | Not asked: the state is `unknown`, and only a declared `email` is compared. |
 
@@ -324,7 +326,7 @@ routes are described under [ChatGPT](#chatgpt), [DeepSeek](#deepseek) and
 An Account of the Gemini, ChatGPT, DeepSeek or Kimi row can run its turns on another machine of the operator, a Mac among
 them. The Host stays where it is: for each turn it sends the text and the login over SSH, the same provider code runs there,
 and the Host records the result as it does for a turn of its own. Muse refuses the field: its `command` can name a program
-that runs it elsewhere.
+that runs it elsewhere, and `machineName` say which machine that is.
 
 ```yaml
 - id: chatgpt-website

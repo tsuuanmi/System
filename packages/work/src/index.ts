@@ -18,7 +18,7 @@ import { createBranch, git, GitError, resolve, snapshot, toplevel, type GitTree 
 import { z } from 'zod'
 import { fitCheckResult, fitFigures, fitLeft, fitWorkerResult, mustFit } from './fit.ts'
 import { laterEvent } from './record.ts'
-import { listAccounts } from './accounts.ts'
+import { listAccounts, type Said } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { boundedLog } from './log.ts'
 import { openReadings, weeksOf } from './readings.ts'
@@ -75,16 +75,21 @@ const configSchema = z
 export type Config = z.input<typeof configSchema>
 
 /**
- * When a quota probe last gave a reading, and when one first said signed out after the last probe or Attempt that succeeded.
- * `noReadingSince` is when the first probe was made that brought neither a reading nor a refusal, since the last reading of a probe or an Attempt.
+ * What is known of the sign-in of an Account beside the ends of its Attempts, from its quota probes, its website and the login it holds.
+ * `signedInAt` is when the login last worked, or with `replaced` when another login than the refused one was found. A probe or
+ * the website refused it since then, first at `signedOutAt` and last at `refusedAt`. `endsAt` is when the login ends.
  */
-export interface Probed { readAt?: string; signedOutAt?: string; noReadingSince?: string }
+export interface SignIn { signedInAt?: string; replaced?: true; signedOutAt?: string; refusedAt?: string; endsAt?: string }
 
 export interface Facts {
   /** Every Work with its events, in no order; `publishing` while a try to publish it goes on; `title` reads the Task. */
   works: { view: WorkView; events: readonly WorkEvent[]; publishing: boolean; title(): Promise<string | undefined> }[]
-  /** The Workers that spend an Account, with its login and what quota probes said of it since the Host started. A Worker without a login is a program. */
-  accounts: ({ ref: string; login: string } & Probed)[]
+  /**
+   * The Workers that spend an Account, with its login and what the Host learned of it since it started. A Worker without a login
+   * is a program. `noReadingSince` is when the first probe was made that brought neither a reading nor a refusal, since the last
+   * reading of a probe or an Attempt; `restReason` the reason of the failure that began its rest, while it rests.
+   */
+  accounts: ({ ref: string; login: string; noReadingSince?: string; cannotAskQuota?: true; restReason?: string; machine?: string } & SignIn)[]
   projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
 }
 
@@ -171,6 +176,7 @@ const OVER_TTL_MS = 30 * 60_000
 /** How long an Account rests after a failure that names no end; each further failure in a row doubles it, up to `REST_DOUBLINGS` times. */
 const REST_MS = 10 * 60_000
 const REST_DOUBLINGS = 4
+const NO_REASON = 'no reason was recorded'
 /** The state of a Worker that rests, by the failure it rests after. */
 const REST_STATE = { overloaded: 'resting', quota: 'over', 'signed-out': 'signed-out' } as const
 type AccountFailure = keyof typeof REST_STATE
@@ -184,6 +190,10 @@ interface Rest {
   /** When the last failure that counted was seen, and until when the Account rests, in milliseconds since the epoch. */
   began: number
   until: number
+  /** The reason of that failure, or of the block that holds the Account. */
+  reason: string
+  /** When the Account is back by the reading that came with that failure, for one that named an end. */
+  ends?: number | undefined
   /** The failures in a row, 0 after a success. */
   failures: number
   /** A digest of the login the failed Attempt began with, or of the one held as a block was said, never the login. `null`: a block of the records, whose login the lane has not looked for yet. */
@@ -195,6 +205,8 @@ interface Rest {
   /** When the last block that has ended was said: one said by an Attempt that began before says nothing new. */
   ended?: number | undefined
 }
+/** How often the Host looks whether an Account holds another login than the one it last heard of. */
+const LOOK_MS = 10_000
 /** How long after a step became ready it may still wait for a Worker that is known to be back; the time it queued is not counted. */
 const RETURN_MS = 60 * 60_000
 const UNFINISHED = 'no finished candidate that passed its Check is available to publish'
@@ -423,8 +435,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * last question or the last `quota` failure, whichever is latest. In memory: a restart asks every Worker afresh.
    */
   const known = new Map<string, { reading?: Quota; taken: number; at: number }>()
-  /** What the quota probes said of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
-  const probed = new Map<string, Omit<Probed, 'noReadingSince'>>()
+  /** What is known of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
+  const signIns = new Map<string, SignIn>()
+  /**
+   * The login, as a digest, that a Worker was last refused with (`refused`, at `at`) or its website last asked about, by its ref: another one held
+   * later is a replaced one. `null`: one refused by the records, whose login was not looked for yet.
+   */
+  const heard = new Map<string, { login: string | undefined | null; refused: boolean; at: number }>()
   /** By the ref of a Worker, when its last reading arrived or, once a later question brought none, its `noReadingSince`. In memory. */
   const unanswered = new Map<string, { readAt: number; since?: never } | { since: string; readAt?: never }>()
   /** The last rest of each Worker, also once it has ended: the next failure in the row is counted on it. */
@@ -433,6 +450,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const blockedBeside = (ref: string): string[] => workers.map((worker) => worker.ref).filter((other) => rests.get(other)?.blocked && providerOf(other) === providerOf(ref))
   /** The rest of an Account, or the pause of its provider. A blocked Account has its own rest: after a restart it is tried once. */
   const restOf = (ref: string) => rests.get(ref)?.blocked || blockedBeside(ref).length === 0 ? rests.get(ref) : { state: 'paused' as const, until: Infinity }
+  /** The reason of the failure that began the rest of an Account, or of the block that pauses its provider, while that lasts. */
+  const whyRests = (ref: string): string | undefined => {
+    const [last, by] = [rests.get(ref), blockedBeside(ref)[0]]
+    if (last && (last.until > Date.now() || (last.ends ?? 0) > Date.now())) return last.reason
+    return by === undefined || by === ref ? undefined : `the provider blocked ${by}: ${rests.get(by)!.reason}`
+  }
   const used = new Map<string, number>()
   let turn = 0
   /** Wakes the lane when the first Worker that may take a waiting step is back or is asked its quota again, `nextReturn` in milliseconds since the epoch. */
@@ -654,7 +677,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * when the rest has ended. With `named` the service said when the Account is back, and its reading keeps it until then.
    * A block outlasts time and every later failure, whatever that says, and stays of the login it was said of.
    */
-  const rest = (ref: string, failure: AccountFailure, begun: { at: number; login?: Rest['login'] }, at: number, named = false, blocked = false): void => {
+  const rest = (ref: string, failure: AccountFailure, begun: { at: number; login?: Rest['login'] }, at: number, reason: string, named = false, blocked = false, ends?: number): void => {
     const before = rests.get(ref)
     const beside = before !== undefined && begun.at <= before.began
     if (blocked && begun.at < (before?.ended ?? -Infinity)) return
@@ -664,7 +687,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (rested && failure !== 'signed-out' && !(named && before.state === 'over')) return
     const failures = beside ? Math.max(before.failures, 1) : (before?.failures ?? 0) + 1
     const until = held ? Infinity : named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
-    rests.set(ref, { state: REST_STATE[held ? 'signed-out' : failure], began: at, until, failures, login: before?.blocked && (!blocked || begun.at <= before.blocked) ? before.login : begun.login, renewed: before?.renewed, blocked: held, ended: before?.ended })
+    rests.set(ref, { state: REST_STATE[held ? 'signed-out' : failure], began: at, until, ends, reason: before?.blocked && !blocked ? before.reason : reason, failures, login: before?.blocked && (!blocked || begun.at <= before.blocked) ? before.login : begun.login, renewed: before?.renewed, blocked: held, ended: before?.ended })
   }
   /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works, but not after a block that was said since it began. */
   const succeeded = (ref: string, begun: { at: number }, at = Date.now()): void => {
@@ -673,7 +696,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.blocked ? { blocked: undefined, ended: last.blocked } : {}), ...(last.state === 'signed-out' ? { until: Math.min(last.until, at) } : {}) })
   }
   /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. `attempt` is the one whose result gave it; a question has none. */
-  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable; blocked?: boolean }, begun: { at: number; login?: Rest['login'] }, read = begun.at, attempt?: string): void => {
+  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable; blocked?: boolean; reason?: string | undefined }, begun: { at: number; login?: Rest['login'] }, read = begun.at, attempt?: string): void => {
     // Only what the Worker gave, before what is known of the Account decides what of it counts.
     if (found.quota !== undefined) {
       readings.keep(ref, found.quota, attempt)
@@ -696,7 +719,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const failed = rests.get(ref)
     if (found.quota !== undefined && found.unavailable !== 'quota' && found.unavailable !== 'signed-out' && failed !== undefined && failed.state !== 'signed-out' && read < failed.began && returns(before)) {
       if (found.unavailable === undefined) return
-      found = { unavailable: found.unavailable }
+      found = { unavailable: found.unavailable, reason: found.reason }
     }
     // Nor does an older reading replace a newer one, or one that a failure dropped, unless it alone names the return of the `quota` failure it came with.
     if (last !== undefined && taken < last.taken && !(found.unavailable === 'quota' && returns(found.quota) && !returns(before))) found = { ...found, quota: undefined }
@@ -709,11 +732,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const named = names(reading)
       // A full window that does not say when it resets would keep the Account over after its rest.
       if (found.unavailable === 'quota' && !named && full(reading).length > 0) reading = undefined
-      rest(ref, found.unavailable, begun, at, named, found.blocked)
+      const ends = Math.max(...full(reading).flatMap(({ resetsAt }) => (resetsAt === undefined ? [] : [Date.parse(resetsAt)])))
+      const question = `a question for its quota found it ${{ quota: 'out of quota', 'signed-out': 'signed out', overloaded: 'overloaded' }[found.unavailable]}`
+      rest(ref, found.unavailable, begun, at, found.reason ?? (attempt === undefined ? question : NO_REASON), named, found.blocked, named ? ends : undefined)
     }
     // A later reading says more of the quota than a rest without one.
     const rested = rests.get(ref)
-    if (found.unavailable === undefined && rested?.state === 'over' && rested.began < read && countingWindows(found.quota, at).length > 0) rests.set(ref, { ...rested, until: Math.min(rested.until, at, read) })
+    if (found.unavailable === undefined && rested?.state === 'over' && rested.began < read && countingWindows(found.quota, at).length > 0) rests.set(ref, { ...rested, until: Math.min(rested.until, at, read), ...(full(found.quota).length > 0 ? {} : { ends: undefined }) })
     // An answer counts from now, whatever time it names, so that nobody is asked at every step; an overloaded service gave none.
     const answered = attempt === undefined && (found.unavailable !== 'overloaded' || found.quota !== undefined)
     const fresh = answered || found.unavailable === 'quota' ? at : found.quota !== undefined ? taken : -Infinity
@@ -735,6 +760,66 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** The sign-in of a Worker worked, or its login is another than the refused one, which its website is then asked about. What was known of its end goes with the login. */
+  const worked = (ref: string, at: string, more: Pick<SignIn, 'replaced' | 'endsAt'> = {}): void => void signIns.set(ref, { signedInAt: at, ...more })
+  /** A Worker was refused as signed out, seen at `at`, with the login its Attempt or question began with. An Attempt is told by its record alone. */
+  const refused = (ref: string, begun: { at: number; login: string | undefined }, at: number, asked: boolean): void => {
+    const last = heard.get(ref)
+    if (last?.refused && last.login !== null && begun.login !== undefined && begun.login !== last.login) {
+      // One that began before the last refusal had the login before that one.
+      if (begun.at <= last.at) return
+      // A step can try a new login before the Host looks for one.
+      worked(ref, new Date(begun.at).toISOString(), { replaced: true })
+    }
+    heard.set(ref, { login: begun.login, refused: true, at })
+    const { signedOutAt, ...before } = signIns.get(ref) ?? {}
+    const seen = new Date(at).toISOString()
+    if (asked) signIns.set(ref, { ...before, signedOutAt: signedOutAt ?? seen, refusedAt: seen })
+  }
+  /** An Attempt or a quota probe of a Worker succeeded. */
+  const signedIn = (ref: string): void => {
+    const [last, endsAt] = [heard.get(ref), signIns.get(ref)?.endsAt]
+    worked(ref, now(), endsAt === undefined ? {} : { endsAt })
+    // The login stays, so that another one is still seen.
+    if (last) heard.set(ref, { ...last, refused: false })
+  }
+  /** Asks the website of a Worker about its login, and keeps in memory what it said, but not the email. */
+  const askWebsite = async (worker: Worker): Promise<Said> => {
+    if (!worker.account?.ask) return {}
+    const begun = { at: Date.now(), login: await loginDigest(worker) }
+    const said = await worker.account.ask(stopping.signal).catch((): Said => ({}))
+    if (!registered(worker) || stopping.signal.aborted) return said
+    const { ref } = worker
+    if (said.signedOut) refused(ref, begun, Date.now(), true)
+    else if (said.email !== undefined) {
+      worked(ref, now(), said.endsAt === undefined ? {} : { endsAt: said.endsAt })
+      heard.set(ref, { login: begun.login, refused: false, at: begun.at })
+    } else if (!heard.has(ref)) heard.set(ref, { login: begun.login, refused: false, at: begun.at })
+    return said
+  }
+  let looking = false
+  /** Finds the Accounts that hold another login than the one last heard of, and asks the website of each about it, once. */
+  const lookAtLogins = async (): Promise<void> => {
+    if (looking) return
+    looking = true
+    try {
+      for (const worker of workers) {
+        const { ref, account } = worker
+        const last = heard.get(ref)
+        if (!last || !(last.refused || account?.ask)) continue
+        const held = await loginDigest(worker)
+        if (heard.get(ref) !== last || !registered(worker) || held === undefined || held === last.login) continue
+        heard.set(ref, { ...last, login: held, refused: last.refused && last.login === null })
+        if (last.login === null) continue
+        if (last.refused) worked(ref, now(), { replaced: true })
+        else signIns.set(ref, { ...signIns.get(ref), endsAt: undefined })
+        void askWebsite(worker)
+      }
+    } finally {
+      looking = false
+    }
+  }
+
   /** Ask each Worker that can say how much quota is used, does not rest and whose knowledge is stale at `asked`, all at once. Whether any was asked. */
   const refresh = async (list: readonly Worker[], asked: number): Promise<boolean> => {
     const stale = list.filter((worker) => worker.quota && asked >= staleAt(worker))
@@ -749,8 +834,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         if (!registered(worker) || stopping.signal.aborted) return
         learn(worker.ref, found, begun)
-        if (found.unavailable === 'signed-out') probed.set(worker.ref, { signedOutAt: now(), ...probed.get(worker.ref) })
-        else if (found.quota !== undefined) probed.set(worker.ref, { readAt: now() })
+        if (found.unavailable === 'signed-out') refused(worker.ref, begun, Date.now(), true)
+        else if (found.quota !== undefined) signedIn(worker.ref)
       }),
     )
     return stale.length > 0
@@ -883,10 +968,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const away = result.status === 'failed' ? result.unavailable : undefined
     const blocked = away === 'signed-out' && result.blocked ? { blocked: true } : {}
     // A CLI can renew its login as it runs, so a block is of the one held now, or, when none can be read, of the one the Attempt began with.
-    const refused = 'blocked' in blocked ? { ...begun, login: loginDigest(worker).then((held) => held ?? begun.login, () => begun.login) } : begun
+    const learnedOf = 'blocked' in blocked ? { ...begun, login: loginDigest(worker).then((held) => held ?? begun.login, () => begun.login) } : begun
     if (registered(worker)) used.set(worker.ref, ++turn)
-    if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
-    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }), ...blocked }, refused, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
+    if (registered(worker) && result.status === 'succeeded') signedIn(worker.ref)
+    if (registered(worker) && away === 'signed-out') refused(worker.ref, begun, Date.now(), false)
+    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }), ...blocked, reason: result.reason }, learnedOf, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
     if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref, begun)
     // Outside the `try` above: a store that fails is no failure of the Worker. Before the log and the prompt, so that they find the store working again.
     const output = written === undefined ? undefined : await keepOutput(written, id, move.attempt)
@@ -2208,7 +2294,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return
         }
         workers = workers.filter((other) => other !== worker)
-        for (const learned of [known, probed, unanswered, used, rests]) learned.delete(worker.ref)
+        for (const learned of [known, signIns, heard, unanswered, used, rests]) learned.delete(worker.ref)
       }
     },
     async replaceWorkers(change) {
@@ -2221,7 +2307,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         workers = staged
         staged = undefined
         const gone = before.filter((worker) => !registered(worker))
-        for (const { ref } of gone) for (const learned of [known, probed, unanswered, used, rests]) learned.delete(ref)
+        for (const { ref } of gone) {
+          for (const learned of [known, signIns, unanswered, used, rests]) learned.delete(ref)
+          // An Account that keeps its name under another credential holds another login than the one heard of.
+          if (!workers.some((worker) => worker.ref === ref)) heard.delete(ref)
+        }
         retired = [...retired, ...gone]
         settleRequested = true
         kick()
@@ -2234,6 +2324,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
       }
       kick()
+      for (const worker of workers) void askWebsite(worker)
     },
     registerCheck(runner) {
       if (checkRunner) throw new Error('a Check runner is already registered; a Host has one')
@@ -2344,16 +2435,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
       })
     },
-    accounts: () => listAccounts(workers, stopping.signal),
+    accounts: () => listAccounts(workers, askWebsite),
     facts() {
       return {
         works: [...table.entries()].map(([, record]) => {
           const work = stateOf(record)
           return { view: work.view, events: record.events, publishing: publishing.has(work.view.id), title: () => titleOf(work) }
         }),
-        accounts: workers.flatMap(({ ref, login }) => {
+        accounts: workers.flatMap(({ ref, login, quota, machine }) => {
           const since = unanswered.get(ref)?.since
-          return login === undefined ? [] : [{ ref, login, ...probed.get(ref), ...(since === undefined ? {} : { noReadingSince: since }) }]
+          const restReason = whyRests(ref)
+          return login === undefined ? [] : [{
+            ref, login, ...signIns.get(ref), ...(since === undefined ? {} : { noReadingSince: since }), ...(quota === undefined ? { cannotAskQuota: true as const } : {}),
+            ...(restReason === undefined ? {} : { restReason }), ...(machine === undefined ? {} : { machine }),
+          }]
         }),
         projects: config.workspaces.map((workspace) => ({ name: projectName(workspace), path: workspace.path, pullRequest: workspace.pullRequest })),
       }
@@ -2371,6 +2466,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     },
     async stop() {
       clearInterval(timer)
+      clearInterval(looks)
       service.holdMoves()
       stopping.abort(new Error('the Host is stopping'))
       await Promise.allSettled(admitting)
@@ -2391,6 +2487,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (unconfirmed().length) { settleRequested = true; kick() }
   }, SETTLE_INTERVAL_MS)
   timer.unref()
+  const looks = setInterval(() => void lookAtLogins(), LOOK_MS)
+  looks.unref()
 
   ctx.effect(() => async () => {
     await service.stop()
@@ -2402,13 +2500,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const begun = new Map(record.events.flatMap((event) => (event.type === 'dispatched' && event.worker !== undefined ? [[event.attempt, { ref: event.worker, at: Date.parse(event.at) }] as const] : [])))
     return record.events.flatMap((event) => {
       const attempt = event.type === 'observed' ? begun.get(event.attempt) : undefined
-      return event.type === 'observed' && attempt ? [{ ...attempt, begun: { at: attempt.at }, at: Date.parse(event.at), status: event.status, unavailable: event.unavailable, blocked: event.blocked }] : []
+      return event.type === 'observed' && attempt ? [{ ...attempt, begun: { at: attempt.at }, at: Date.parse(event.at), status: event.status, unavailable: event.unavailable, blocked: event.blocked, reason: event.reason ?? NO_REASON }] : []
     })
   })
-  for (const { ref, begun, at, status, unavailable, blocked } of ended.filter(({ at }) => at <= Date.now()).sort((a, b) => a.at - b.at)) {
+  for (const { ref, begun, at, status, unavailable, blocked, reason } of ended.filter(({ at }) => at <= Date.now()).sort((a, b) => a.at - b.at)) {
+    if (status === 'succeeded') heard.delete(ref)
+    if (unavailable === 'signed-out') heard.set(ref, { login: null, refused: true, at })
     if (status === 'succeeded') succeeded(ref, begun, at)
     // The record does not say whether a quota failure had a named end, so it counts and rests nobody.
-    else if (ofAccount(unavailable)) rest(ref, unavailable, blocked ? { ...begun, login: null } : begun, at, unavailable === 'quota', blocked)
+    else if (ofAccount(unavailable)) rest(ref, unavailable, blocked ? { ...begun, login: null } : begun, at, reason, unavailable === 'quota', blocked)
   }
   for (const [ref, last] of rests) if (last.state === 'signed-out') rests.set(ref, { ...last, until: last.began })
   ctx.provide('work', service)

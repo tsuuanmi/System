@@ -139,9 +139,12 @@ export interface Worker {
   /**
    * The person's Account behind the login, for a Worker whose Account has an email: the one the operator declared, and
    * `ask`, which reads from the provider which email the credential is signed in as. It runs no Attempt and never
-   * throws; `{}` when the provider did not say. An email never enters a result, log or reason: those can be published.
+   * throws; `{}` when the provider did not say. `endsAt` is when the login ends, where the provider tells. An email never
+   * enters a result, log or reason: those can be published.
    */
-  account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> }
+  account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean; endsAt?: string }> }
+  /** The name of the other machine the settings give this Account. */
+  machine?: string
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
   /**

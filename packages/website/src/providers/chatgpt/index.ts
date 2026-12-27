@@ -17,7 +17,10 @@ const row = websiteRow({
   name, provider: 'ChatGPT', credential: 'cookiesRef', reports: 'model',
   mode, defaultMode: 'auto', defaultCapabilities: ['brainstorm.idea'],
   account: { userAgent: z.string().min(1, 'an Account needs the browser User-Agent its cf_clearance is bound to') },
-  email: async o => (await chatgptSession({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, signal: o.signal })).email,
+  async signIn(o) {
+    const { email, endsAt } = await chatgptSession({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, signal: o.signal })
+    return { email, endsAt }
+  },
   async turn(o, kept) {
     const [model, effort] = o.mode.split(':')
     await chatgptTurn({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, text: o.text, model: model!, ...(effort ? { effort } : {}), asksReport: o.asksReport, signal: o.signal }, kept)

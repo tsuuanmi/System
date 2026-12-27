@@ -50,7 +50,7 @@ async function answer(text: string): Promise<Answer[keyof Answer] | { refused: s
   end = setTimeout(quit, Math.min(limitMs + PARTING_MS, 2 ** 31 - 1))
   const login = { http: fetch, account: account as never, credential, signal: AbortSignal.any([lost.signal, AbortSignal.timeout(limitMs)]) }
   if (request.request === 'email') {
-    try { return { email: await spec.email?.(login) } } catch (error) { return { fault: faultOf(error) } }
+    try { return { ...await spec.signIn?.(login) } } catch (error) { return { fault: faultOf(error) } }
   }
   const { mode, asksReport } = request
   const kept: Kept = { model: '', conversation: '', text: '', raw: '', secrets: [] }

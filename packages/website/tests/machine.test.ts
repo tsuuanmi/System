@@ -165,7 +165,7 @@ test('a machine that is away, or speaks another protocol, fails the Attempt as o
   const site = await visit(t, 'chatgpt-website')
   for (const [fault, reason] of [
     ['down', 'the machine studio: it did not answer hello; the turn was not sent'],
-    [{ patch: { protocol: 99 } }, 'the machine studio: it speaks protocol 99, and this Host 1; the turn was not sent'],
+    [{ patch: { protocol: 99 } }, 'the machine studio: it speaks protocol 99, and this Host 2; the turn was not sent'],
   ] as const) {
     site.plan({ hello: fault })
     const result = await site.there().run(request())
@@ -381,27 +381,32 @@ test('an answer as long as the limit is taken, with the longest text the Host ta
   }
 })
 
-test('the email of an Account is asked from the machine of its turns', BOUND, async t => {
+test('the email of an Account, and when its login ends, are asked from the machine of its turns', BOUND, async t => {
   let session: object = { accessToken: 'contract-access-token-0123456789', user: { email: 'one@example.org' } }
   const site = await visit(t, 'chatgpt-website', undefined, (_, res) => json(res, session))
   const ask = () => site.there().account!.ask!(new AbortController().signal)
   assert.deepEqual(await ask(), { email: 'one@example.org' })
+  session = { accessToken: `x.${Buffer.from('{"exp":4070908800}').toString('base64url')}.x`, user: { email: 'one@example.org' } }
+  assert.deepEqual(await ask(), { email: 'one@example.org', endsAt: '2099-01-01T00:00:00.000Z' })
   session = {}
   assert.deepEqual(await ask(), { signedOut: true })
-  assert.deepEqual(site.asked.map(({ path, from }) => `${from} ${path}`), Array(2).fill('elsewhere /api/auth/session'))
+  assert.deepEqual(site.asked.map(({ path, from }) => `${from} ${path}`), Array(3).fill('elsewhere /api/auth/session'))
   site.plan({ hello: 'down' })
-  assert.deepEqual([await ask(), site.asked.length], [{}, 2], 'a machine that is away leaves it unknown')
+  assert.deepEqual([await ask(), site.asked.length], [{}, 3], 'a machine that is away leaves it unknown')
 })
 
-test('a row refuses a machine with a missing or unknown field and names it, and the Muse row refuses a machine', () => {
+test('a row refuses a machine with a missing or unknown field, and its Worker says the name of its machine; the Muse row takes a name alone', () => {
   const machine = { name: 'studio', ssh: 'system-studio', checkout: '/System', node: '/node' }
   const deps = { credentials: { async resolve() { return undefined } } }
   for (const { workers, account } of Object.values(websites)) {
     const refuses = (given: object, field: RegExp) => assert.throws(() => workers({ accounts: [{ ...account, machine: given }] }, deps), field)
-    assert.equal(workers({ accounts: [{ ...account, machine }] }, deps).length, 1)
+    assert.deepEqual([{}, { machine }].map(more => workers({ accounts: [{ ...account, ...more }] }, deps)[0]!.machine), [undefined, 'studio'], 'the name for `status`')
     const { node: _, ...missing } = machine
     refuses(missing, /accounts\[0\]\.machine\.node/)
     refuses({ ...machine, port: 22 }, /"port"[^]*accounts\[0\]\.machine/)
   }
-  assert.throws(() => museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'COOKIES', machine }] }, deps), /"machine"/)
+  const muse = (more: object) => museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'COOKIES', ...more }] }, deps)[0]!.machine
+  assert.throws(() => muse({ machine }), /"machine"/)
+  assert.deepEqual([muse({ command: '/elsewhere' }), muse({ command: '/elsewhere', machineName: 'studio' })], [undefined, 'studio'], 'a label, and nothing known without it')
+  assert.throws(() => muse({ machineName: 'user@studio' }), /accounts\[0\]\.machineName/)
 })

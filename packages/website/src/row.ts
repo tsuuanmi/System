@@ -46,6 +46,9 @@ export interface Turn<Account> {
   endsAt: number
 }
 
+/** The email a credential is signed in as, and when that login ends, where the website tells it. */
+export interface SignedIn { email?: string | undefined; endsAt?: string | undefined }
+
 export interface RowSpec<Shape extends z.ZodRawShape> {
   name: string
   /** The website's name in a recorded summary, such as `DeepSeek conversation <id>`. */
@@ -62,8 +65,8 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
   turn(turn: Turn<z.infer<z.ZodObject<Shape>>>, kept: Kept): Promise<void>
   /** `settle` of a row whose turn starts processes. A row without starts none, so its turns can run on another machine. */
   settle?: Worker['settle']
-  /** Reads which email the credential is signed in as, without a turn; absent when the website does not say. */
-  email?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<string | undefined>
+  /** Reads what the website says of the credential, without a turn; absent when it does not say the email. */
+  signIn?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<SignedIn>
 }
 
 /** The lines of a log before the raw stream. */
@@ -110,6 +113,8 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
       const limit = account.maxConcurrentAttempts ?? config.maxConcurrentAttempts
       const login = account[spec.credential] as string
       const models = account.models
+      // Only the Muse row has `machineName`.
+      const machine = account.machine?.name ?? (account.machineName as string | undefined)
       let running = 0
       const provider = account.machine ? onMachine(account.machine, spec.name, Object.keys(spec.account ?? {})) : spec
       const read = async () => (await deps.credentials.resolve(credentialRef(login)))?.value?.trim()
@@ -121,8 +126,9 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
         capabilities: [...account.capabilities, ...Object.keys(models).map(tier => `tier.${tier}`)],
         account: {
           ...(account.email === undefined ? {} : { email: account.email }),
-          ...(spec.email === undefined ? {} : { ask: (signal: AbortSignal) => ask(account, provider.email!, deps.fetch ?? fetch, read, signal) }),
+          ...(spec.signIn === undefined ? {} : { ask: (signal: AbortSignal) => ask(account, provider.signIn!, deps.fetch ?? fetch, read, signal) }),
         },
+        ...(machine === undefined ? {} : { machine }),
         ...(account.standby === undefined ? {} : { standby: account.standby }),
         // The `ssh` of a turn on another machine carries the mark of the Attempt. The Account may have named that machine only then.
         settle: spec.settle ?? (attempt => settleAttempt(attempt)),
@@ -176,12 +182,12 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     })
   }
 
-  async function ask(account: Account, email: NonNullable<RowSpec<Shape>['email']>, http: typeof fetch, read: () => Promise<string | undefined>, signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> {
+  async function ask(account: Account, signIn: NonNullable<RowSpec<Shape>['signIn']>, http: typeof fetch, read: () => Promise<string | undefined>, signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean; endsAt?: string }> {
     try {
       const credential = await read()
       if (!credential || NOT_IN_A_HEADER.test(credential)) return { signedOut: true }
-      const found = await email({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
-      return found ? { email: found } : {}
+      const { email, endsAt } = await signIn({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
+      return email ? { email, ...(endsAt === undefined ? {} : { endsAt }) } : {}
     } catch (error) {
       return error instanceof WebsiteError && error.unavailable === 'signed-out' ? { signedOut: true } : {}
     }

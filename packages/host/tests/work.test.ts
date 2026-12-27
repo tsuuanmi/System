@@ -1411,7 +1411,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   assert.deepEqual(status.ended.latest.items.map(({ id, title, status, pullRequest }) => [id, title, status, pullRequest]), [
     [opened.id, 'Publish sum.', 'succeeded', opened.publication!.url], [failed[1], 'Add sum again.', 'failed', undefined], [failed[0], 'Add sum.', 'failed', undefined],
   ])
-  assert.deepEqual(status.accounts.items.map(({ noReadingSince, ...account }) => [account, typeof noReadingSince]), ['claude-code/1', 'claude-code/2'].map((account) => [{ account, state: 'blind', used: {} }, 'string']), 'a built-in program is no Account')
+  assert.deepEqual(status.accounts.items.map(({ noReadingSince, lastSuccessAt, signIn, ...account }) => [account, typeof noReadingSince, signIn?.state, signIn?.at === lastSuccessAt]), ['claude-code/1', 'claude-code/2'].map((account) => [{ account, state: 'blind', used: {} }, 'string', 'signed-in', true]), 'a built-in program is no Account')
   assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[5, false, 'pending'], [4, false, 'pending'], [3, false, 'failing'], [2, false, 'pending'], [1, true, 'passed']]]])
   assert.equal(status.pullRequests.items[0]!.open!.items.at(-1)!.title, 'Publish sum.')
 
@@ -1775,7 +1775,9 @@ test('an Account whose last Attempts were signed out stays named for the operato
   assert.ok(signedOutSince! >= first.admittedAt && signedOutSince! <= first.updatedAt, `${signedOutSince} is when the first of the two ended`)
   assert.deepEqual(operator, [{ account: 'claude-code/1', since: signedOutSince }])
   assert.equal((await run('Work again.', adds)).status, 'succeeded')
-  assert.deepEqual(await seen(), { account: 'claude-code/1', state: 'blind', used: {}, operator: [] })
+  const { lastSuccessAt, ...now } = await seen()
+  assert.ok(lastSuccessAt! > signedOutSince!)
+  assert.deepEqual(now, { account: 'claude-code/1', state: 'blind', signIn: { state: 'signed-in', at: lastSuccessAt }, cannotAskQuota: true, used: {}, operator: [] })
 })
 
 test('settings apply Schedule cadence live without restarting the Host or its Work', { timeout: 300_000, skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask' }, async t => {

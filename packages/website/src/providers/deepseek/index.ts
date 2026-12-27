@@ -19,7 +19,7 @@ const row = websiteRow({
   name, provider: 'DeepSeek', credential: 'tokenRef', reports: 'model',
   mode, defaultMode: 'chat', defaultCapabilities: ['brainstorm.idea'],
   turn: deepseekTurn,
-  email: deepseekEmail,
+  signIn: async o => ({ email: await deepseekEmail(o) }),
 })
 export type DeepseekConfig = z.input<typeof row.schema>
 export const deepseekWorkers = row.workers
