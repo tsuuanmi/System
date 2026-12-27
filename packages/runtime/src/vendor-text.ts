@@ -73,6 +73,22 @@ export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailur
   return undefined
 }
 
+/** The names of the limits in `QUOTA_LIMITED`, which an error of the question for them also uses for what it could not read. */
+const LIMITS = '(?:rate.?|usage )limits?'
+
+/** The words that say such a limit was met; a field name that goes on, as `rate_limit_reached_type`, is none. */
+const LIMITS_MET = new RegExp(
+  `${LIMITS}[ _-]?(?:(?:has been|have been|is|are|was|were) )?(?:reached|exceeded|hit)\\b|\\b(?:reached|exceeded|hit) (?:(?:your|the|an?|our|its|this) (?:[\\w-]+ )?)?${LIMITS}|rate.?limited\\b|rate_limit_error\\b`,
+  'i',
+)
+
+/** What the error of a question for the rate limits of Codex says of the login: the limits count only as met, not as what was asked. */
+export function limitsQuestionFailure(text: string): 'quota' | 'signed-out' | undefined {
+  if (LIMITS_MET.test(text)) return 'quota'
+  const kind = vendorFailure(text.replace(new RegExp(LIMITS, 'gi'), ' '), 'codex')
+  return kind === 'quota' || kind === 'signed-out' ? kind : undefined
+}
+
 const CLI_NAME: Record<Cli, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 /** What a Coordinator can act on for each kind, put before the CLI's own words in a reason. `signIn` is the act that signs this login in again. */

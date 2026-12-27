@@ -196,6 +196,7 @@ where the page says the passage:
   `<b>METHODS</b>We asked`, `in 2020` in `in 2020<sup>12</sup>`.
 - Digits that the passage writes side by side are not parted on the page by a table cell, a block, a line break, a tab, a
   pipe or more than one space: `Deaths 35` is not found in the cells `Deaths`, `3` and `5`, `Deaths 3 5` is.
+  In the source of an HTML page a line break, a tab and more than one space part digits inside a `pre` element that holds no other, and are one space in ordinary text.
 
 Two results of this rule are accepted. A word that an element parts can be cut there: `tension fell` is found in
 `<b>Hyper</b>tension fell`. And a year with its footnote number written as plain text reads as a decimal: `in 2020` is not found in
@@ -715,6 +716,10 @@ A Check that uses more than the system directories, its checkout and the toolcha
 | State of an installed package | Its directory in `/var/lib`, for example `/var/lib/texmf` for TeX |
 | A tool on `PATH` that reads files beside its `bin`, `lib`, `lib64` and `libexec` | Those, as absolute paths: `~/.local/share/git-core`, `pkg` and `src` of a Go installation, `pyvenv.cfg` of a Python environment. Not the whole directory where the tool keeps a login file in it, as `~/.cargo/credentials.toml` |
 | A service with a Unix socket | The socket's own path, as the Check connects to it. Whoever reaches the container daemon's socket controls the machine: opening it ends the containment |
+
+**Files of Git LFS.** A Check finds such a file as its pointer, unless its command fetches the content, and the Host's push
+runs [no `pre-push` hook](../git/README.md#hooks-and-signing), by which Git LFS uploads, so new content does not reach the
+remote. Do not give a `development` Work a change of files with the filter `lfs`.
 
 This repository's Check, `corepack pnpm install --frozen-lockfile && node --run check`, passes with this config on a
 machine whose `git` is installed in `~/.local`:

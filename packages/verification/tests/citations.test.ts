@@ -387,6 +387,13 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, `${'ineffective in children, '.repeat(50)}effective in children.`, ['effective in children'], []],
     [html, '<table><tr><td>Deaths</td><td>3</td><td>5</td></tr><tr><td>Births</td><td>35</td></tr><tr><td>All</td><td>1 000</td></tr></table>', ['Deaths 3 5', 'Deaths | 3 | 5', 'Deaths', '3', 'Births 35', '35', 'All 1000'], ['Deaths 35']],
     [plain, '| Deaths | 3 | 5 |\nLosses\t3\t5\nGains  3  5', ['Deaths 3', '| Deaths | 3 | 5 |', 'Losses 3 5'], ['Deaths 35', 'Losses 35', 'Gains 35']],
+    // In preformatted text a line break and columns part digits, also where elements stand between; in other text neither does.
+    [html, '<pre>Deaths 3\n5 of <i>the men</i>\nleft early, 1 <b>000</b> stayed</pre><p>Births 3\n5, twins 4   6</p><script>x = "Costs 3   5 there"</script>', ['Deaths 3 5', 'Deaths 3.', 'of the men left early', '1000 stayed', 'Births 35', 'twins 46', 'Costs 35 there'], ['Deaths 35']],
+    [html, '<PRE class="a">Deaths 3    5\nLosses 3\t5\nIt pays 6  million\n<pre>Gains <b>1</b> 000</pre><b>Costs 3 </b><i> 5</i></PRE><p>Births 3   5</p>', ['Deaths 3 5', 'Costs 3 5', 'Gains 1000', 'Births 35'], ['Deaths 35', 'Losses 35', 'Costs 35', 'pays 6.']],
+    // Where a `pre` of the page as served begins and ends, and every line break in it.
+    [html, '<!-- <pre> --><script>x = "<pre>Costs 3   5 there"</script><script>y = "Gains 3   5 here"</script><pre>a </prefix> Deaths 3   5 now\rLosses 3\r5 now\fBirths 3\f5 now</pre>',
+      ['Costs 35 there', 'Gains 35 here', 'Deaths 3 5 now'], ['Deaths 35 now', 'Losses 35 now', 'Births 35 now']],
+    [html, '<p>Text.</p><!--><pre>Deaths 3   5 now</pre><!---><pre>Births 3   5 now</pre><!-- a -->', ['Deaths 3 5 now', 'Births 3 5 now'], ['Deaths 35 now', 'Births 35 now']],
     // What stands apart on the page without a space in its source, footnote numbers included.
     [html, '<h2>Results</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end <span>menu</span><span>of drugs</span> in 2020<sup>12</sup><p><b>Methods</b>We asked them.</p>',
       ['it helped', 'first', 'second', 'lines', 'end menu', 'of drugs', 'in 2020', 'We asked them.', 'Results it helped', 'helpedfirst'], []],
@@ -526,6 +533,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       return
     }
     if (req.url === '/pending') { serving?.(); return }
+    if (req.url === '/nested') { res.setHeader('content-type', 'text/html'); res.end(`<body>Nested words.${'<pre>'.repeat(50)}x`); return }
     if (req.url!.startsWith('/deep/')) { res.setHeader('content-type', 'text/html'); res.end(`<body>Deep words.${'<div>'.repeat(Number(req.url!.slice(6)))}`); return }
     res.setHeader('content-type', 'text/html')
     res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><p>A mapping’s [keys] are “unique”.</p>Middle text.<p>The [aliases] end.</p><p>Retrieve <math><semantics><mrow><mi>K</mi><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">K=5</annotation><annotation-xml encoding="application/xml"><mi>K=5</mi></annotation-xml></semantics></math> web pages.</p><h2>v4.6.7</h2><p>5. Literal marker.</p><p>6. More literal.</p><p>Read <a href="https://example.org/words">linked words</a> here (today).</p><script>raw `**evidence**`|</script></body>')
@@ -571,6 +579,9 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await gate.run(workerRequest(quote('## v4.6.7')))).status, 'succeeded')
   const twoItems = await gate.run(workerRequest(quote('1. Case matters.\n> 2. “Curly”—dash.')))
   assert.match(twoItems.text!, /1 quotations: 1 found, 0 not found/)
+  // The lines of a code fence are words of their passages: one found without them could be cited alone, and its fence line then be absent.
+  const fenced = await gate.run(workerRequest(quote('```sh\n> Case matters.\n>\n> Middle text.\n> ```')))
+  assert.deepEqual(fenced.text!.match(/^- (?:not )?found: .*"/gm), ['- not found: [report:1] "```sh Case matters."', '- found: [report:2] "Middle text. ```"'])
   for (const words of ['5 Case matters.', 'Case 5. matters.', 'Case # matters.', '####### Case matters.', '-Case matters.', '5. Absent words.']) {
     const result = await gate.run(workerRequest(quote(words)))
     assert.equal(result.status, 'failed', words)
@@ -592,6 +603,12 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     assert.match(deep.text!, /: no verdict\n2 quotations: 1 found, 0 not found, 1 not opened/)
     assert.ok(deep.text!.includes(`- not opened: ${address}deep/${levels} (page too complex)\n- found: [report:2] "Case matters."`), deep.text)
   }
+  // One builder serves all the `pre` in one another: with one for each, a text walks through those of all the `pre` around it.
+  const creations = t.mock.method(Object, 'create')
+  const nested = await gate.run(workerRequest(quote('Nested words.', `${address}nested`)))
+  const builders = creations.mock.calls.filter(call => call.arguments[0] && 'addInline' in call.arguments[0])
+  creations.mock.restore()
+  assert.deepEqual([nested.status, builders.length], ['succeeded', 1])
   const replacements = t.mock.method(String.prototype, 'replace')
   const prepared = await gate.run(workerRequest([quote('Prepared', `${address}prepared`), quote('“page”.', `${address}prepared`)].join('\n')))
   const normalizations = replacements.mock.calls.filter(call =>

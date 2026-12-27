@@ -169,7 +169,9 @@ const between = (selector: string) => ({ selector, format: 'inlineSurround', opt
 /**
  * The words of an HTML page. A line break stands where a block or a table cell ends. A zero-width space stands where
  * another element begins or ends with no space there: a passage can begin and end at it.
- * The parser gets a vertical tab for a line break: its own line breaks take too much memory.
+ * The parser gets a vertical tab for a line break: its own line breaks take too much memory. In a `pre` it gets one for
+ * each line break of the text, two form feeds for a tab and one for any other space. Two side by side part columns: a tab here.
+ * A `pre` within one takes its builder: with one for each, a text would walk through those of all the `pre` around it.
  */
 function pageText(body: string): string {
   return convert(body, {
@@ -180,14 +182,19 @@ function pageText(body: string): string {
       { selector: 'annotation', format: 'skip' }, { selector: 'annotation-xml', format: 'skip' }],
     formatters: { apart: (elem, walk, builder) => {
       builder.addLiteral('\v')
-      walk(elem.children, builder)
+      walk(elem.children, elem.name !== 'pre' || Object.hasOwn(builder, 'addInline') ? builder : Object.assign(Object.create(builder) as typeof builder, {
+        addInline: (text: string) => builder.addLiteral(text.replace(/[\n-\r]/g, '\v').replace(/\t/g, '\f\f').replace(/[^\S\v\f]/g, '\f')),
+      }))
       // The next block brings its own: a page can have millions of them.
       if (!blockTags.includes((elem as { next?: { name?: string } | null }).next?.name ?? '')) builder.addLiteral('\v')
     } },
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\u200b+/g, '\u200b').replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
-    .replace(/[^\S\v]+/g, ' ').replace(/ ?\v[ \v]*/g, '\n').trim()
+    .replace(/\f{2,}/g, '\t').replace(/[^\S\v\t]+/g, ' ').replace(/[ \t]?\v[ \t\v]*/g, '\n').trim()
 }
+/** The body with a tab for the columns and the odd line breaks of a `pre` that holds no other. One in a comment or a script is none. */
+const servedBody = (body: string) => body.replace(/<!--(?:-?>|[^]*?(?:-->|$))|<script[\s>][^]*?(?:<\/script|$)|(<pre[\s>][^]*?(?:<\/pre(?![^\s>/])|$))/gi,
+  (all, pre?: string) => pre?.replace(/[^\S\n]{2,}|[\v\f\r]/g, '\t') ?? all)
 /** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
 export const plainText = (text: string) => text.replace(/\s{2,}|[\t-\r]/g, '\n').replace(/[^\S\n]/g, ' ').trim()
 /**
@@ -269,7 +276,7 @@ const dropped = /[\s`*|[\]\p{Cf}]+/gu
 
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
- * character of `flat`, and `parted`, in order, each digit of `flat` that a line break or a pipe parts from the digit before it.
+ * character of `flat`, and `parted`, in order, each digit of `flat` that a line break, a tab or a pipe parts from the digit before it.
  */
 interface Normal { whole: string; flat: string; places(): { at: Uint32Array; parted: number[] } }
 function normalize(text: string): Normal {
@@ -285,7 +292,7 @@ function normalize(text: string): Normal {
     for (const { 0: gap, index } of whole.matchAll(dropped)) {
       while (i < index) at[n++] = i++
       i += gap.length
-      if (/[\n|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
+      if (/[\n\t|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
     }
     while (n < at.length) at[n++] = i++
     return known = { at, parted }
@@ -385,7 +392,7 @@ function isWithin([left, right]: Sides): boolean {
 const searchLimit = 160 * pageSizeLimit
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
- * line break or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
+ * line break, a tab or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
  * texts with the `flat` of this one, in each of which `closing` must stand behind the passage.
  */
 function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole), closedIn: Normal[] = []): boolean | undefined {
@@ -590,7 +597,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           : !shown || words !== undefined && onlyTitle(body, words) ? 'no page text'
             : words !== undefined && needsJavaScript.test(words) ? 'needs JavaScript'
               : redirects && url.pathname === '/' && pathname !== '/' ? `redirected to the home page ${place}` : undefined
-        return { body, text, ...(strings ? { strings } : {}), ...(partial === undefined ? {} : { partial }), ...moved }
+        return { body: servedBody(body), text, ...(strings ? { strings } : {}), ...(partial === undefined ? {} : { partial }), ...moved }
       } finally { await agent.destroy() }
     }
   } catch (error) {

@@ -115,6 +115,10 @@ f('.', '../data/after-one.txt')
   const only = ['a/src/deep.ts', 'b/src/plain.ts', 'b/src/wild/one.ts', 'a/bin/started.ts', 'a/data/resolved.txt', 'a/data/joined.txt', 'a/data/after-empty.txt', 'a/data/after-one.txt']
   for (const file of only.slice(1)) write(`packages/${file}`, '')
   write('packages/a/src/deep.ts', '')
+  // Imports that fail: the package has no such export, or the export names no file.
+  write('packages/c/package.json', '{"exports":{"./lost":"./src/lost.ts"}}')
+  write('packages/a/tests/gone.test.ts', `import '@system/c/gone'\n`)
+  write('packages/a/tests/lost.test.ts', `import '@system/c/lost'\n`)
   // A directory that `ALSO` names.
   write('packages/work/package.json', '{}')
   write('packages/work/src/workflows.ts', '')
@@ -145,7 +149,8 @@ packages/work/tests/flows.test.ts
 `)
   assert.deepEqual(chosen(join(root, 'packages/a/src'), 'committed.ts'), ['a/committed'], 'a named file, from where it is named')
   for (const file of only) assert.deepEqual(chosen(root, `packages/${file}`), ['a/entry'], file)
-  assert.equal(chosen(root, 'package.json').length, 6, 'a file that can change every test')
+  assert.deepEqual(chosen(root, 'packages/c/package.json'), ['a/gone', 'a/lost'], 'the exports of a package, for an import that they no longer serve')
+  assert.equal(chosen(root, 'package.json').length, 8, 'a file that can change every test')
   const unknown = run(root, 'packages/a/src/deep.ts', 'packages/a/src/nowhere.ts')
   assert.notEqual(unknown.status, 0)
   assert.equal(unknown.stdout, '')
