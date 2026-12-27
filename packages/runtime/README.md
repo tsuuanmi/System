@@ -1160,6 +1160,7 @@ row: a Host has it only when [its own settings](../host/README.md) add it.
     - id: antigravity
       name: '@system/runtime/antigravity'
       config:
+        root: /var/lib/system-antigravity
         accounts:
           - { ref: antigravity/1, model: gemini-4-neon-high }
 ```
@@ -1168,7 +1169,7 @@ row: a Host has it only when [its own settings](../host/README.md) add it.
 | --- | --- | --- |
 | `command` | `agy` | The CLI. |
 | `timeoutMinutes` | `60` | As for [the `claude-code` row](#the-row). |
-| `root` | `/var/tmp/system-antigravity` | Where Attempt directories go: [a directory of your own](#the-root). One that lies in a path that the sandbox hides, such as `/tmp` or the home, or in a git repository, fails each Attempt before anything is made, with a reason that names both. |
+| `root` | required with an Account | Where Attempt directories go: [a directory of your own](#the-root) that no other Worker can write, [below](#the-antigravity-root). |
 | `accounts` | `[]` | At most one Account; two are refused. |
 | `accounts[].ref` | required | `antigravity/<number>`. |
 | `accounts[].model` | required | `--model`. It also says which quota counts, below. |
@@ -1254,6 +1255,24 @@ verified: a link that a command makes in `TMPDIR`, a subagent with the checkout 
 own settings of the CLI, such as an allow rule, count beside those of the run, whether a command can connect to a Unix
 socket, what `agy usage` prints for a window with nothing left, and whether the CLI reads a path with a character such as
 `*` or `)` in a rule as that path.
+
+### The Antigravity root
+
+`root` has no default. No command of another Worker may be able to write it, or a directory above it. A row with an Account
+and no `root` is refused.
+
+- **The row checks** each Attempt, before anything is made, and fails it with a reason that names the root and what is in
+  the way: a `root` that is, or lies below, a directory that every user can write (`/tmp` and `/var/tmp` are such), judged
+  by the place a link leads to, also when the root does not exist yet; one in a path that the sandbox hides, such as the
+  home, `/tmp` or `/srv`; and one in a git repository.
+- **You keep** it out of every path that another row lists in `allowWrite` or as `commandHome`: the row does not see the
+  settings of other rows. Nor does it see a write that a group or an access list grants on a directory above the root.
+
+A directory of your own under `/var/lib` fits. Make it once, outside any Attempt:
+
+```sh
+sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /var/lib/system-antigravity
+```
 
 ## An Attempt on another machine
 

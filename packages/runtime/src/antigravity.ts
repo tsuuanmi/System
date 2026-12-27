@@ -2,7 +2,7 @@
  * The Profile row `antigravity`: one Worker for the one Account it names, which runs the Antigravity CLI (`agy`) for the step
  * `review.finding` alone: it reads a clone of the commit under review, and nothing it writes is kept.
  */
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -18,13 +18,15 @@ export const inject = ['work', 'subprocess']
 
 const CAPABILITY = 'review.finding'
 
+const FITTING_ROOT = 'set root to a directory that only you can write, outside the home, /tmp, /srv, any git repository and every path that another row lists in allowWrite'
+
 const configSchema = z
   .object({
     /** The CLI to run. */
     command: z.string().min(1).default('agy'),
     timeoutMinutes: rowFields.timeoutMinutes,
-    /** Where Attempt directories go. Not under `/tmp`, which the sandbox hides. */
-    root: absolute.default('/var/tmp/system-antigravity'),
+    /** Where Attempt directories go: required with an Account, and no default. A command of another Worker must not be able to write it. */
+    root: absolute.optional(),
     /** The operator's own login of the CLI, in a list as in the other rows, by which a scratch Host finds it. None: no Worker. */
     accounts: z
       .array(
@@ -43,12 +45,24 @@ const configSchema = z
       .default([]),
   })
   .strict()
+  .refine(({ accounts, root }) => accounts.length === 0 || root !== undefined, { path: ['root'], message: FITTING_ROOT })
 export type AntigravityConfig = z.input<typeof configSchema>
-type Settled = z.output<typeof configSchema>
+/** The config of a row with an Account, which names a `root`. */
+type Settled = z.output<typeof configSchema> & { root: string }
 type Account = Settled['accounts'][number]
 
 export interface Deps extends Machine {
   subprocess: SubprocessRuntime
+  /** The mode of a directory, `undefined` where none can be read; absent, that of the disk. */
+  modeOf?: (directory: string) => number | undefined
+}
+
+function modeOnDisk(directory: string): number | undefined {
+  try {
+    return statSync(directory).mode
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -99,9 +113,10 @@ const cliEnv = () => ({ ...workerEnv(), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' })
 export function antigravityWorkers(input: unknown, deps: Deps): Worker[] {
   const parsed = configSchema.safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the antigravity row is not valid: ${z.prettifyError(parsed.error)}`)
-  const config = parsed.data
-  const [account] = config.accounts
+  const [account] = parsed.data.accounts
   if (account === undefined) return []
+  // The schema refuses an Account without it.
+  const config: Settled = { ...parsed.data, root: parsed.data.root! }
   if ((deps.platform ?? process.platform) !== 'linux') throw new Error('the antigravity row needs Linux: that its sandbox holds is known only there')
   return [{
     ref: account.ref,
@@ -113,7 +128,7 @@ export function antigravityWorkers(input: unknown, deps: Deps): Worker[] {
     settle: (attempt, { base: _, ...ended }) => settleIn(config.root, attempt, ended),
     secrets: async () => loginValues(loginFile(), ['expiry', 'writer_id']),
     async run(request) {
-      const refusal = request.signal.aborted ? undefined : refused(config, request)
+      const refusal = request.signal.aborted ? undefined : refused(config, request, deps.modeOf ?? modeOnDisk)
       if (refusal !== undefined) return { status: 'failed', reason: refusal }
       const { base: _, ...alone } = request
       return runAttempt({ request: alone, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, { ...turn, request }, account) })
@@ -123,14 +138,19 @@ export function antigravityWorkers(input: unknown, deps: Deps): Worker[] {
 }
 
 /** Why no Attempt is started, before anything is made. */
-function refused({ root }: Settled, { produces }: WorkerRequest): string | undefined {
+function refused({ root }: Settled, { produces }: WorkerRequest, modeOf: NonNullable<Deps['modeOf']>): string | undefined {
   if (produces !== 'text') return 'the antigravity Worker takes text steps only and makes no change'
   const real = resolved(root)
   const hidden = hiddenPaths().find((path) => within(real, path))
-  if (hidden !== undefined) return `the root of the antigravity row, ${real}, lies in ${hidden}, which its sandbox hides, so the CLI could not read its checkout: set root elsewhere, for example in /var/tmp`
+  if (hidden !== undefined) return `the root of the antigravity row, ${real}, lies in ${hidden}, which its sandbox hides, so the CLI could not read its checkout: ${FITTING_ROOT}`
+  // What every user can write, a command of another Worker can write too.
+  for (let at = real; ; at = dirname(at)) {
+    if ((modeOf(at) ?? 0) & 0o002) return `the root of the antigravity row, ${real}, is or lies below ${at}, which every user can write: ${FITTING_ROOT}`
+    if (at === '/') break
+  }
   let top = real
   while (top !== '/' && !existsSync(join(top, '.git'))) top = dirname(top)
-  return existsSync(join(top, '.git')) ? `the root of the antigravity row, ${real}, lies in the git repository ${top}, whose hooks and MCP servers the CLI could run: set root elsewhere, for example in /var/tmp` : undefined
+  return existsSync(join(top, '.git')) ? `the root of the antigravity row, ${real}, lies in the git repository ${top}, whose hooks and MCP servers the CLI could run: ${FITTING_ROOT}` : undefined
 }
 
 /**

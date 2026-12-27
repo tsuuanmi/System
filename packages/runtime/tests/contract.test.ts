@@ -6,11 +6,11 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
-import { antigravityWorkers } from '../src/antigravity.ts'
+import { antigravityWorkers, type Deps } from '../src/antigravity.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers } from '../src/codex.ts'
 import { gitMounts } from '../src/index.ts'
-import { agyHome, bootTree, fakeAgy, fakeClaude, fakeCodex, flushing, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot, WORK } from './support/index.ts'
+import { agyHome, agyModeOf, bootTree, fakeAgy, fakeClaude, fakeCodex, flushing, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot, WORK } from './support/index.ts'
 
 const hangingCodex = join(here, 'fixtures', 'hanging-codex.mjs')
 
@@ -61,7 +61,7 @@ const agyPlan: Plan = (answer, _step, pids) => ({
 
 /** Apart from `rows`: it takes text steps only, needs Linux, and the Profile does not name it. */
 const antigravity = {
-  workers: antigravityWorkers,
+  workers: (config: unknown, deps: Deps) => antigravityWorkers(config, { ...deps, modeOf: agyModeOf }),
   plan: agyPlan,
   config: async (t: TestContext, answer: Answer) => {
     agyHome(t, { gemini: [1, answer === 'quota' ? 0 : 1] })

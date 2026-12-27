@@ -1,13 +1,13 @@
 /** The Antigravity Worker against a fake CLI (fixtures/fake-agy.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { snapshot } from '@system/git'
 import type { WorkerRequest } from '@system/work'
-import { antigravityWorkers, type AntigravityConfig } from '../src/antigravity.ts'
+import { antigravityWorkers, type AntigravityConfig, type Deps } from '../src/antigravity.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, agyHome, agyUsage, bootTree, fakeAgy, git, makeRepo, makeRequest, marked, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, until, WORK } from './support/index.ts'
+import { abandoned, agyHome, agyModeOf, agyUsage, bootTree, fakeAgy, git, makeRepo, makeRequest, marked, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, until, WORK } from './support/index.ts'
 
 const LINUX = { timeout: 300_000, skip: process.platform !== 'linux' && 'the row needs Linux' }
 const account = { ref: 'antigravity/1', model: 'gemini-4-neon-high' }
@@ -18,7 +18,7 @@ async function setup(t: TestContext, config: AntigravityConfig = {}) {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const homes = quietHostHomes(t)
   const { login, usage } = agyHome(t)
-  const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account], ...config }, { subprocess })
+  const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account], ...config }, { subprocess, modeOf: agyModeOf })
   const out = join(scratch(t), 'seen.json')
   const request = (plan: object = {}, over: Partial<WorkerRequest> = {}) => makeRequest(repo, { produces: 'text', step: 'review', instructions: `Review it.\nFAKE ${JSON.stringify({ out, ...plan })}`, ...over })
   const run = async (plan?: object, over?: Partial<WorkerRequest>) => worker!.run(await request(plan, over))
@@ -73,9 +73,11 @@ test('the config: one Account or no Worker, for reviews alone, and nothing else 
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const workers = (config?: unknown, platform: NodeJS.Platform = 'linux') => antigravityWorkers(config, { subprocess, platform })
   assert.deepEqual([workers(), workers({}), workers({ accounts: [] })], [[], [], []])
-  const [regular, ...more] = workers({ accounts: [account] })
+  const root = '/var/lib/system-antigravity'
+  assert.throws(() => workers({ accounts: [account] }), /antigravity row[^]*set root to a directory that only you can write, outside the home, \/tmp, \/srv, any git repository and every path that another row lists in allowWrite/)
+  const [regular, ...more] = workers({ root, accounts: [account] })
   assert.deepEqual([regular!.ref, regular!.runtime, regular!.capabilities, regular!.standby, regular!.quotaCeilingPercent, more], ['antigravity/1', 'antigravity', ['review.finding'], undefined, undefined, []])
-  const [stand] = workers({ accounts: [{ ...account, standby: true, quotaCeilingPercent: 60 }] })
+  const [stand] = workers({ root, accounts: [{ ...account, standby: true, quotaCeilingPercent: 60 }] })
   assert.deepEqual([stand!.capabilities, stand!.standby, stand!.quotaCeilingPercent], [[], ['review.finding'], 60])
   for (const [config, named] of [
     [{ accounts: [account, { ...account, ref: 'antigravity/2' }] }, /antigravity row[^]*at most one Account, because the vendor forbids the pooling of several[^]*accounts/],
@@ -86,12 +88,12 @@ test('the config: one Account or no Worker, for reviews alone, and nothing else 
     [{ accounts: [{ ...account, ref: 'codex/1' }] }, /antigravity\/<number>/],
     [{ accounts: [{ ...account, quotaCeilingPercent: 0.9 }] }, /quotaCeilingPercent/],
     [{ accounts: [{ ...account, quotaCeilingPercent: 100.1 }] }, /quotaCeilingPercent/],
-  ] as const) assert.throws(() => workers(config), named)
-  assert.throws(() => workers({ accounts: [account] }, 'darwin'), /antigravity row needs Linux/)
+  ] as const) assert.throws(() => workers({ root, ...config }), named)
+  assert.throws(() => workers({ root, accounts: [account] }, 'darwin'), /antigravity row needs Linux/)
   assert.deepEqual(workers({}, 'darwin'), [])
 })
 
-test('the sandbox is on without credits, hides the home, the Host homes, every login and what is not of the system in /, and may write only the temporary directory; a root in a hidden place is refused', LINUX, async (t) => {
+test('the sandbox is on without credits, hides the home, the Host homes, every login and what is not of the system in /, and may write only the temporary directory; a root in a hidden place or a git repository is refused', LINUX, async (t) => {
   const { homes, repo, run, seen, out, subprocess } = await setup(t)
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
@@ -120,24 +122,51 @@ test('the sandbox is on without credits, hides the home, the Host homes, every l
   const inside = join(scratch(t, undefined, '/var/tmp'), 'root')
   symlinkSync(real, inside)
   const home = process.env.HOME!
+  const fits = 'set root to a directory that only you can write, outside the home, /tmp, /srv, any git repository and every path that another row lists in allowWrite'
+  const refusal = async (root: string, more: Partial<Deps> = { modeOf: agyModeOf }) => {
+    const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account] }, { subprocess, ...more })
+    const { status, reason } = await worker!.run(await makeRequest(repo, { produces: 'text' }))
+    assert.ok(status === 'failed' && reason!.endsWith(`: ${fits}`), reason)
+    return reason!
+  }
   for (const [root, lies, hidden] of [[join(home, 'attempts'), join(home, 'attempts'), home], [join(inside, 'attempts'), join(real, 'attempts'), real], [`/tmp/${WORK}`, `/tmp/${WORK}`, '/tmp']] as const) {
-    const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account] }, { subprocess })
-    const refused = await worker!.run(await makeRequest(repo, { produces: 'text' }))
-    assert.equal(refused.status, 'failed')
-    assert.ok(refused.reason!.includes(`${lies}, lies in ${hidden},`), refused.reason)
+    const reason = await refusal(root)
+    assert.ok(reason.includes(`${lies}, lies in ${hidden},`), reason)
     assert.equal(existsSync(lies), false)
   }
   // The CLI loads the customizations of the repository that it starts in.
   const around = scratch(t, undefined, '/var/tmp')
   git(around, 'init', '-q')
-  const [within] = antigravityWorkers({ command: fakeAgy, root: join(around, 'deep/attempts'), accounts: [account] }, { subprocess })
-  const { reason } = await within!.run(await makeRequest(repo, { produces: 'text' }))
-  assert.ok(reason?.includes(`${join(around, 'deep/attempts')}, lies in the git repository ${around},`), reason)
+  const reason = await refusal(join(around, 'deep/attempts'))
+  assert.ok(reason.includes(`${join(around, 'deep/attempts')}, lies in the git repository ${around},`), reason)
   assert.deepEqual(readdirSync(around), ['.git'])
-  // A refusal says the default root.
-  process.env.SYSTEM_HOME = '/var/tmp'
-  const [worker] = antigravityWorkers({ command: fakeAgy, accounts: [account] }, { subprocess })
-  assert.match((await worker!.run(await makeRequest(repo, { produces: 'text' }))).reason!, /, \/var\/tmp\/system-antigravity, lies in \/var\/tmp,/)
+})
+
+test('a root that is or lies below a directory that every user can write is refused before anything is made', LINUX, async (t) => {
+  const repo = makeRepo(t)
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  quietHostHomes(t)
+  agyHome(t)
+  const own = scratch(t, undefined, '/var/tmp')
+  // With the sticky bit and without it.
+  const [sticky, plain, link] = [join(own, 'sticky'), join(own, 'plain'), join(own, 'link')]
+  for (const [directory, mode] of [[sticky, 0o1777], [plain, 0o707]] as const) {
+    mkdirSync(directory)
+    chmodSync(directory, mode)
+  }
+  symlinkSync(plain, link)
+  for (const [root, lies, open] of [
+    [join(sticky, 'absent/root'), join(sticky, 'absent/root'), sticky],
+    [sticky, sticky, sticky],
+    [join(plain, 'deep/root'), join(plain, 'deep/root'), plain],
+    [join(link, 'root'), join(plain, 'root'), plain],
+  ] as const) {
+    const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account] }, { subprocess })
+    const { status, reason } = await worker!.run(await makeRequest(repo, { produces: 'text' }))
+    assert.equal(status, 'failed', reason)
+    assert.ok(reason!.includes(`${lies}, is or lies below ${open}, which every user can write: set root to a directory that only you can write,`), reason)
+  }
+  assert.deepEqual([readdirSync(sticky), readdirSync(plain)], [[], []])
 })
 
 test('an Attempt without an answer fails and says what happened', LINUX, async (t) => {
@@ -183,7 +212,7 @@ test('quota gives the two windows of the group of the model, and an Attempt that
   const { worker, run, login, usage, subprocess, repo, root } = await setup(t)
   const say = (value: unknown) => writeFileSync(usage, typeof value === 'string' ? value : JSON.stringify(value))
   const ask = (of = worker, signal = new AbortController().signal) => of.quota!(signal)
-  const [claude] = antigravityWorkers({ command: fakeAgy, root, accounts: [{ ...account, model: 'claude-sonnet-5-5-medium' }] }, { subprocess })
+  const [claude] = antigravityWorkers({ command: fakeAgy, root, accounts: [{ ...account, model: 'claude-sonnet-5-5-medium' }] }, { subprocess, modeOf: agyModeOf })
   say(agyUsage({ gemini: [1, 0.25], others: [0.5, 0] }))
   const windows = (short: number, week: number) => ({ five_hour: { percentUsed: short, resetsAt: '2026-12-27T06:56:32.000Z' }, seven_day: { percentUsed: week, resetsAt: '2026-12-29T02:27:19.000Z' } })
   const reading = await ask()
@@ -216,7 +245,7 @@ test('quota gives the two windows of the group of the model, and an Attempt that
   await until(() => existsSync(seen), 'the question')
   stop.abort()
   assert.deepEqual(await hanging, {})
-  const [missing] = antigravityWorkers({ command: '/nonexistent/agy', root, accounts: [account] }, { subprocess })
+  const [missing] = antigravityWorkers({ command: '/nonexistent/agy', root, accounts: [account] }, { subprocess, modeOf: agyModeOf })
   assert.deepEqual(await ask(missing), {})
   rmSync(login)
   assert.deepEqual(await ask(), { unavailable: 'signed-out' })

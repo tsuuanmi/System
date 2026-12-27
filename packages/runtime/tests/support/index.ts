@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import fs, { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -235,6 +235,9 @@ export const agyUsage = ({ gemini = [1, 1], others = [1, 1] }: { gemini?: number
   ]
   return { status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: buckets('gemini', gemini) }, { name: 'Claude and GPT models', buckets: buckets('3p', others) }] } } }
 }
+
+/** The mode that the antigravity row is told of a directory: the real one, but `/var/tmp`, under which the tests have their roots, and `/var` above it, as if others could not write them. */
+export const agyModeOf = (directory: string) => (directory === '/var/tmp' || directory === '/var' ? 0o40755 : statSync(directory, { throwIfNoEntry: false })?.mode)
 
 /** A `HOME` of the test's own until it ends, outside `/tmp` and signed in for `fake-agy.mjs`: its login file, and the file of what that says of the quota. */
 export function agyHome(t: TestContext, left: Parameters<typeof agyUsage>[0] = {}): { login: string; usage: string } {
