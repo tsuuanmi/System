@@ -1352,11 +1352,13 @@ it runs nowhere else. The first line of its log says where it ran:
 | --- | --- | --- |
 | A machine took it | There | `[this Attempt ran on the machine <name>]`; after others were passed over `[this Attempt ran on the machine <name>, because the machine <other> did not take it: <why>]`, with a `;` between two of them |
 | Each machine that may have it was passed over: its places are taken, it could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt (also because [a directory with its ID](#the-requests) is there), the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
+| The Attempt was cancelled before it ran anywhere, while it had no file `elsewhere/<Attempt ID>.json` (below) | Nowhere: no further machine is asked | None: the log is empty |
 | No machine of the Account lists the repository, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
 - **Places.** `attempts` of an entry says how many Attempts this Host has there at once, those of all Accounts together. A full machine is passed over without a call. An Attempt takes its place
   when the machine is chosen, before the `hello`, and gives it back when the machine is passed over or the file of the next point is removed. So a place stays taken over a restart of the Host, until
   that machine has said that the Attempt ended. A file counts for an entry with the same `name` or the same `ssh`; one that cannot be read counts for every entry.
+  When both change at once while an Attempt runs there, its file no longer counts for the entry: until it ends, the machine can get as many Attempts as `attempts` says beside it. Its end is still asked at the `ssh` in the file.
   Without `attempts` there is no limit but [that of the Accounts](#accounts), so a machine named after such a one gets only what that one does not take.
 - **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
   removed once the end is proven. While it is there, only that machine says that the Attempt ended.

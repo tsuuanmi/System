@@ -260,14 +260,18 @@ describe('an Account that names a machine', LINUX, () => {
     two.faults({ hello: 'down' })
     assert.equal(await next(), "[this Attempt ran on the Host's machine, because the machine one did not take it: it could not be reached; the machine two did not take it: it could not be reached]")
 
-    // A cancel while the first machine is asked: the next one is not.
+    // Cancelled while the first machine is asked, and before any is: no other is asked, and the log names none and no run on the Host's machine.
     one.faults({ hello: 'hang' })
     two.faults()
     const stopper = new AbortController()
     const cut = workers[0]!.run(await one.request({ mode: 'edit' }, { signal: stopper.signal }))
     await until(() => one.asked('hello') === 1, 'the question')
     stopper.abort()
-    assert.deepEqual([(await cut).status, two.calls()], ['cancelled', []])
+    const early = new AbortController()
+    const never = workers[0]!.run(await one.request({ mode: 'edit' }, { signal: early.signal }))
+    early.abort()
+    for (const { status, log } of await Promise.all([cut, never])) assert.deepEqual([status, log ?? ''], ['cancelled', ''])
+    assert.deepEqual([one.asked('hello'), two.calls()], [1, []])
 
     // What an earlier Host wrote down fills the three places of `two`: its entry had another name then, or another address, and what cannot be read can be there.
     const at = { name: 'two', ssh: two.entry.ssh, checkout, node: process.execPath, id: 'x' }

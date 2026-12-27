@@ -411,6 +411,8 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
         try {
           const result = await onMachine(machine, request, token)
           if (typeof result !== 'string') return told(`this Attempt ran on the machine ${machine.name}${because()}`, result)
+          // Cancelled before it ran: no other machine is asked, and the run here only says so.
+          if (signal.aborted) return await here.run(request)
           passed.push(`the machine ${machine.name} did not take it: ${clip(result)}`)
         } catch (error) {
           return { status: 'failed', reason: clip(`the Attempt on the machine ${machine.name} could not be followed: ${message(error)}`) }
