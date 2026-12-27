@@ -731,6 +731,9 @@ Known limits there:
   never that there are none, and a Host that cannot use it does not start.
 - System Integrity Protection hides the environment of Apple's own programs, so the mark
   of a `/bin/sleep` is not found. Its coalition is.
+- **What the Host starts [outside a job](#the-process-namespace) for an Attempt or a Check has no such coalition**: its `git`, `rm` and
+  `chmod`, and a filter that git runs. One of these that is Apple's own program, or the `/bin/sh` that git runs a filter in, is not
+  found when it is left behind, and the settlement can confirm the Attempt while it still runs.
 - What another service starts for a command, such as a launchd job the command itself
   makes, is in another coalition and does not end with it.
 

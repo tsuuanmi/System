@@ -10,7 +10,7 @@ import { addWorktree, git, inTurn, type GitTree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
 import { crowdedGit } from '../../git/tests/support/crowded-git.ts'
 import { engineeringWorkers } from '../src/engineering.ts'
-import { bootTree, makeRepo, type Tree } from './support/index.ts'
+import { bootTree, hangingFilter, makeRepo, type Tree } from './support/index.ts'
 
 const tmp = mkdtempSync(join(tmpdir(), 'system-engineering-tests-'))
 process.env.TMPDIR = tmp
@@ -305,10 +305,10 @@ test('a command step keeps its result when its checkout cannot be deleted, which
   rmSync(join(tmp, scratch!), { recursive: true })
   await assertCleaned(repository)
 
-  const hang = `sleep 100.${RUN}`
+  const { hang, command } = hangingFilter(t, RUN)
   t.after(() => matching(hang).forEach(pid => process.kill(pid, 'SIGKILL')))
   writeFileSync(join(repository, '.git', 'info', 'attributes'), '* filter=hang\n')
-  await git(repository, ['config', 'filter.hang.smudge', `${hang}; cat`])
+  await git(repository, ['config', 'filter.hang.smudge', command])
   const abort = new AbortController()
   const pending = run('measure', trees[0]!, { signal: abort.signal })
   for (; !exists(hang); await new Promise(wake => setTimeout(wake, 20))) t.signal.throwIfAborted()

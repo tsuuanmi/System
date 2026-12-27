@@ -24,7 +24,7 @@ import { toolchainRoots } from '../src/contain.ts'
 import { settleScratch } from '../src/scratch.ts'
 import { macos } from '../../work/src/macos.ts'
 import { macosHere } from '../../work/tests/support/macos.ts'
-import { allows, bootTree, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
+import { allows, bootTree, hangingFilter, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
 
 const tmp = mkdtempSync(join('/var/tmp', 'system-verification-tmp-'))
 process.env.TMPDIR = tmp
@@ -296,11 +296,10 @@ test('while a slow `chmod` runs at the end of a Check the process goes on, one t
 
 test('an abort during a checkout that hangs in a filter, or the limit of the checkout, ends the run and leaves no process, no scratch directory and no registration', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  // Its number is of this run alone, as that of a `nap`, but it ends.
-  const hang = `sleep 100.${RUN}`
+  const { hang, command } = hangingFilter(t, RUN)
   t.after(() => void endedAll(hang))
   writeFileSync(join(repository, '.git', 'info', 'attributes'), 'a.txt filter=hang\n')
-  await git(repository, ['config', 'filter.hang.smudge', `${hang}; cat`])
+  await git(repository, ['config', 'filter.hang.smudge', command])
   const controller = new AbortController()
   const pending = checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check('true'), controller.signal))
   const aborted = assert.rejects(pending, { name: 'AbortError' })
