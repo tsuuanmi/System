@@ -1646,15 +1646,16 @@ fails the boot trial and the update exits before switching; if the key were adde
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
 A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-a-device) still in the settings, but serves
-no device, and `settings.reason` of `system host status` names the entry until you take it out.
+no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
+only the Host's log does.
 
 **An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
 release does not ask the machine, and begins the step again while the first still runs. Go back once
 `elsewhere/` in the Host home is empty.
 
-Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow.
-When that release writes the comment of their pull request again, it can list an ended one as a review and count it in the
-state of the head; its gate does not count it.
+Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow:
+it runs an unfinished one without the diff. One that succeeded it can take for a review, in what a repair is given and when it
+writes the comment of the pull request again, the state of the head included; its gate does not count it.
 
 A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
