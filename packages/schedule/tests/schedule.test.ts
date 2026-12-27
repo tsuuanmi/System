@@ -189,9 +189,11 @@ test('a refused entry is named with its reason while the other Questions are ask
     for (const work of h.works.values()) work.status = 'succeeded'
     return [h.submitted.length, h.submitted.at(-1)?.task.title, row.status()[0]!.reason]
   }
-  assert.deepEqual(await fire('03', '06'), [1, 'c', reason])
+  assert.deepEqual(await fire('03', '04'), [1, 'c', reason])
   row = createSchedules({ schedules: [declaration] }, h.io)
   assert.equal(row.status()[0]!.reason, reason, 'the reason survives a restart')
+  h.works.get('w-1')!.status = 'running'
+  assert.deepEqual(await fire('04', '06'), [1, 'c', reason], 'a skipped due time keeps the reason')
   // The rotation does not reach these entries at this Firing, and they are named all the same.
   for (let entry = 10; entry < 22; entry++) writeFileSync(join(h.questions, `b${entry}.yml`), 'goal: untitled\n')
   writeFileSync(join(h.questions, 'd.yml'), 'title: d\n')
