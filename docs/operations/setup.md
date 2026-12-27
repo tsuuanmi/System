@@ -1765,8 +1765,16 @@ once a client has [cancelled a Work](work-and-clients.md#cancel-a-work), also on
 record, and its `work` row does not start.
 
 **An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
-release does not ask the machine, and begins the step again while the first still runs. Go back once
+release does not ask the machine, and begins the step again while the first still runs. A release without commit `1724c641`
+does ask it, but when it settles an Attempt there whose change could not be captured, it has the
+[files that stayed](../../packages/runtime/README.md#files-that-could-not-be-captured) removed. Go back to either once
 `elsewhere/` in the Host home is empty.
+
+**An [`antigravity` row](../../packages/runtime/README.md#the-antigravity-row)** closes it for a release without `packages/runtime/src/antigravity.ts`, whose
+boot trial names the row as `not mounted`: add the row after the update, and take it out before going back.
+
+A release without commit `033cd21b` does not remove a `system-trial-*` or `system-muse-*` directory that a killed update or a
+killed Host left in the Host home. It can hold a copy of a login: after going back, remove it by hand once no update and no turn of Muse uses it.
 
 Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow:
 it runs an unfinished one without the diff. One that succeeded it can take for a review, in what a repair is given and when it

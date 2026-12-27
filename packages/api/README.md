@@ -398,7 +398,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   Host runs contains all of them: `yes`, `no`, or `unknown` when that cannot be told,
   as for a repository that is not the `origin` of the code the Host runs.
 - `unlisted` names the Works that no Schedule submitted, and the open pull requests,
-  that belong to no item: the running Works, oldest first, then those that failed or were
+  that belong to no item: the running Works, oldest first, then those that failed, were cancelled or were
   [not published](#not-published) in the last 7 days, the last one first, unless the last
   repair of the same change ended well. Those of a Project whose list is `unknown` are
   left out. Its `unknown` names the repositories whose open pull requests were not
