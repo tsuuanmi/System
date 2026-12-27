@@ -479,6 +479,17 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
   const all = ['has yes', 'ahead no', 'ahead-at-least no', 'not-known unknown', 'unfetched no', 'recent yes', 'old yes', 'by-date undefined', 'by-old-date undefined', 'merged-later yes', 'failed-later undefined']
   assert.deepEqual(await pages({}), { ids: all.filter((one) => !/^(old|by-old-date) /.test(one)), earlier: 2 })
   assert.deepEqual(await pages({ earlier: true }), { ids: all, earlier: 0 })
+  // Each done item says when it was done, and one that a program found and that is left out for its age is still told of.
+  todo(home, 'repo', `items:\n${items.map((one) => `  - { title: T, when: soon, id: ${one}${/^(old|by-date)\b/.test(one) ? ', found: 2026-01-02' : ''} }\n`).join('')}  - { title: T, when: soon, id: open }\n`)
+  const told = async (params: object) => {
+    const { items, doneEarlier, foundEarlier } = await todoOf(sources, params)
+    return [items!.filter(({ id }) => ['has', 'old', 'by-date', 'open'].includes(id)).map(({ id, found, doneAt }) => [id, found, doneAt]), doneEarlier, foundEarlier]
+  }
+  const { prs } = readState(process.env.FAKE_GH_STATE!)
+  const [has, byDate, open0] = [['has', undefined, prs[0].mergedAt], ['by-date', '2026-01-02', day(5 * DAY)], ['open', undefined, undefined]]
+  assert.deepEqual(await told({}), [[has, byDate, open0], 2, 1])
+  assert.deepEqual(await told({ earlier: true }), [[has, ['old', '2026-01-02', prs[4].mergedAt], byDate, open0], 0, undefined])
+  todo(home, 'repo', `items:\n${items.map((one) => `  - { title: T, when: soon, id: ${one} }\n`).join('')}`)
   // One question to the git host for a page, about its pull requests alone, and none about the open ones.
   updateState(process.env.FAKE_GH_STATE!, (state) => { state.calls = [] })
   await todoOf(sources, { limit: 1, after: 'has' })

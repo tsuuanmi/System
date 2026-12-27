@@ -53,7 +53,8 @@ test('no job and no step can fail or be left out and still count as passed', () 
 
 test('CI runs each part of `pnpm check` and the boot of the Host once, and each test file in one shard', t => {
   const parts = scripts.check!.split(' && ')
-  const tests = 'node --run test'
+  // It runs `pnpm test`, or fewer of its files for a change of documents alone; CI runs them all.
+  const tests = 'node scripts/check-tests.ts'
   assert.ok(parts.includes(tests))
   for (const part of [...parts.filter(one => one !== tests), 'pnpm host check']) assert.equal(commands.filter(({ run }) => run === part).length, 1, part)
 
