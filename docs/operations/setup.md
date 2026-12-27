@@ -1098,7 +1098,7 @@ There launchd keeps it, by the job `system-host`, which
 [`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
 Host home and asks to run the `sudo` commands that load it. They copy it to `/var/root`, where only root can change it,
 show that copy and, after a `y`, move it to `/Library/LaunchDaemons`, unless a list is there by then, and load it. They
-refuse a list whose `UserName` is missing, is root or is no account, since launchd would run it as root or not at all. Without a terminal, after any answer but `y`, or when `sudo`
+refuse a list whose `UserName` is missing, is root or names no account, since launchd would run it as root or not at all. Without a terminal, after any answer but `y`, or when `sudo`
 fails, as for an account that may not use it, the script stops and names them in one line, which loads nothing
 when a list was there; when only the load failed, it names the load alone. An
 administrator then runs them from any account and directory and [judges what they show](#what-to-look-for-in-a-property-list). Run `install.sh` again afterwards: it waits
@@ -1121,12 +1121,16 @@ The interactive zsh of macOS takes the `#` that begins a line of a pasted block 
 The Host home belongs to the account the Host runs as, so that account, and what its Workers run, can change a list there at
 any time. Judge the copy that the commands show before their question, not the file, and type `y` only when:
 
-- `UserName` is the account the Host runs as. The commands refuse root and a missing name, but not another person's account.
+- `UserName` is the account the Host runs as. The commands refuse root, a missing name and one that is no string, but not another person's account.
 - `ProgramArguments` starts programs of that Host: for `system-host` a Node and `current/packages/host/bin/host.ts` in the
   Host home, for `system-backup` `bin/system` there with `backup`.
 - `StandardOutPath` and `StandardErrorPath` are in `logs/` of the Host home.
 - There is no other key than those that the [Host's list](../../packages/host/README.md#under-launchd-on-macos) or the
   [backup's](#on-macos) has, such as a `GroupName`.
+
+Control characters show as signs such as `^[`, so that they cannot rewrite the screen, and a letter that is not ASCII may show as
+a sequence such as `M-CM-)`. Answer `n` to a list with a `^[` or with a value that goes over several lines, and scroll back to the
+`{` that begins a long one. Run these commands for one Host at a time: a second run makes the same copy in `/var/root` anew.
 
 The programs themselves stay files of that account, which it can change later; they run with its rights, not with root's.
 
@@ -1162,11 +1166,11 @@ end, so the block waits up to a minute for that:
   sudo install -o root -g wheel -m 0644 "$list" "$copy"
   sudo tail -n 1 "$copy" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
   sudo plutil -p "$copy" | cat -v
-  user=$(sudo plutil -extract UserName raw "$copy") || user=
+  user=$(sudo plutil -extract UserName raw -expect string "$copy") || user=
   [ "0$(id -u -- "$user" 2>/dev/null)" -gt 0 ] || { echo 'its UserName names no ordinary account; nothing was changed' >&2; exit 1; }
   printf 'Load exactly this list? Type y: '
-  read -r answer
-  [ "$answer" = y ] || { echo 'nothing was changed' >&2; exit 1; }
+  read -r answer || :
+  [ "$answer" = y ] || [ "$answer" = Y ] || { echo 'the answer was not y; nothing was changed' >&2; exit 1; }
   if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
   tries=0
   while launchctl print system/system-host >/dev/null 2>&1; do
@@ -2004,8 +2008,8 @@ block is XML, and the shell expands what is in it.
 
 An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between the quotes.
 The block copies the list to where only root can change it, shows that copy and asks: [what to look
-for](#what-to-look-for-in-a-property-list). Only after a `y` does it put the copy in its place and load it. It stops at once when a list is
-there already:
+for](#what-to-look-for-in-a-property-list). Only after a `y` does it put the copy in its place and load it. It replaces no list that is
+there, also not one that came during the look:
 
 ```sh
 (
@@ -2016,11 +2020,12 @@ there already:
   sudo install -o root -g wheel -m 0644 "$list" "$copy"
   sudo tail -n 1 "$copy" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
   sudo plutil -p "$copy" | cat -v
-  user=$(sudo plutil -extract UserName raw "$copy") || user=
+  user=$(sudo plutil -extract UserName raw -expect string "$copy") || user=
   [ "0$(id -u -- "$user" 2>/dev/null)" -gt 0 ] || { echo 'its UserName names no ordinary account; nothing was changed' >&2; exit 1; }
   printf 'Load exactly this list? Type y: '
-  read -r answer
-  [ "$answer" = y ] || { echo 'nothing was changed' >&2; exit 1; }
+  read -r answer || :
+  [ "$answer" = y ] || [ "$answer" = Y ] || { echo 'the answer was not y; nothing was changed' >&2; exit 1; }
+  [ ! -e /Library/LaunchDaemons/system-backup.plist ] || { echo 'a system-backup.plist came there meanwhile: it was not replaced' >&2; exit 1; }
   sudo mv "$copy" /Library/LaunchDaemons/system-backup.plist
   sudo launchctl bootstrap system /Library/LaunchDaemons/system-backup.plist
   sudo rm "$list"
@@ -2029,10 +2034,10 @@ there already:
 
 When the block failed, mend what the failed command named, such as a full disk, and go on by what is there:
 
-- **It says that a list is there already**, or its `bootstrap` line failed. The list in place may be loaded, not loaded or not
-  whole. When `launchctl print system/system-backup` finds the job, it is loaded: leave it, or to replace it run
-  `sudo launchctl bootout system/system-backup` first. Then remove the list with
-  `sudo rm /Library/LaunchDaemons/system-backup.plist` and run the block again.
+- **It says that a list is there**, or its `bootstrap` line failed. When `launchctl print system/system-backup` finds the job, that
+  list is loaded, and you are done if it is the one you want. To replace it, or when the job is not found, as with a list that is
+  not whole: unload the job if it was found (`sudo launchctl bootout system/system-backup`), remove the list
+  (`sudo rm /Library/LaunchDaemons/system-backup.plist`) and run the block again.
 - **It stopped before that**, as when `install` failed, the list was refused or you did not type `y`: nothing was put in place. Run
   the block again; it makes the copy in `/var/root` anew.
 

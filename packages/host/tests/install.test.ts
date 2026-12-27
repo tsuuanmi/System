@@ -570,7 +570,7 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.deepEqual(m.called().match(/^sudo .*$/gm), [
     `sudo install -o root -g wheel -m 0644 ${m.home}/system-host.plist ${m.copy}`,
     `sudo plutil -p ${m.copy}`,
-    `sudo plutil -extract UserName raw ${m.copy}`,
+    `sudo plutil -extract UserName raw -expect string ${m.copy}`,
     `sudo mv ${m.copy} ${m.daemon}`,
     `sudo launchctl bootstrap system ${m.daemon}`,
   ])
@@ -699,6 +699,7 @@ test('on macOS an install that may not become root stops with the commands for a
   const failed = await onTerminal(m, 'y')
   assert.equal(failed.status, 1, failed.output)
   assert.deepEqual(rootCommands(failed.output.replaceAll('\r', '').split('not in the sudoers file.')[1]!), commands)
+  assert.doesNotMatch(failed.output, /this failed/, 'sudo has said why, and the whole line is printed after it')
   assert.equal(m.called().match(/^sudo/gm)?.length, 1, 'nothing runs after the command that failed')
   assert.equal(existsSync(m.daemon), false)
 
@@ -763,13 +764,17 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
     [list.replace(user, '<string>root</string>'), 'y\n', /names no ordinary account/],
     // An option of `id`, which would answer for the administrator.
     [list.replace(user, '<string>-r</string>'), 'y\n', /names no ordinary account/],
-    [list, 'n\n', /Type y: /],
+    // The number of an account is no name for launchd.
+    [list.replace(user, `<integer>${userInfo().uid}</integer>`), 'y\n', /names no ordinary account/],
+    // What would clear the screen of whoever looks.
+    [list.replace(user, `${user}<!-- \x1b[2J -->`), 'n\n', /<!-- \^\[\[2J -->/],
+    [list, 'n\n', /Type y: the answer was not y: nothing was loaded/],
     [list, '', /Type y: /],
   ] as const) {
     writeFileSync(file, text)
     const refused = administrator(input)
     assert.notEqual(refused.status, 0)
-    assert.match(refused.stdout + refused.stderr, said)
+    assert.match(refused.stdout + refused.stderr, said, text)
     assert.equal(existsSync(m.daemon), false, 'no list stays where the next start of the Mac loads it')
     assert.equal(existsSync(m.job), false, 'nothing is loaded')
   }
@@ -786,7 +791,7 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
 
   // The account of the Host puts another list in its home once the copy is made.
   writeFileSync(`${m.job}.after-copy`, `echo swapped > '${file}'\n`)
-  const loaded = administrator('y\n')
+  const loaded = administrator('Y\n')
   assert.equal(loaded.status, 0, loaded.stderr)
   assert.equal(readFileSync(file, 'utf8'), 'swapped\n')
   assert.ok(loaded.stdout.includes(list), 'the copy is shown')

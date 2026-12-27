@@ -44,14 +44,15 @@ else if (given[0] === 'launchctl') launchctl(given.slice(1), true)
 else if (given[0] === 'rm' && given.length === 2) rmSync(given[1]!)
 else if (given[0] === 'mv' && given.length === 3) renameSync(given[1]!, given[2]!)
 else if (given[0] === 'plutil' && given[1] === '-p' && given.length === 3) process.stdout.write(readFileSync(given[2]!))
-else if (given.slice(0, 4).join(' ') === 'plutil -extract UserName raw' && given.length === 5) {
-  const user = /<key>UserName<\/key>\s*<string>(.*)<\/string>/.exec(readFileSync(given[4]!, 'utf8'))
+else if (/^plutil -extract UserName raw( -expect string)? \S+$/.test(given.join(' '))) {
+  const file = given.at(-1)!
+  const user = /<key>UserName<\/key>\s*<(string|integer)>(.*)<\/\1>/.exec(readFileSync(file, 'utf8'))
   // The real one says this on standard output too.
-  if (!user) {
-    process.stdout.write(`${given[4]}: Could not extract value, error: No value at that key path or invalid key path: UserName\n`)
+  if (!user || (given.includes('-expect') && user[1] !== 'string')) {
+    process.stdout.write(`${file}: Could not extract value, error: No value at that key path or invalid key path: UserName\n`)
     process.exit(1)
   }
-  process.stdout.write(`${user[1]}\n`)
+  process.stdout.write(`${user[2]}\n`)
 }
 else {
   const [from, to, ...more] = given.slice(7)

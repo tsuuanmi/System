@@ -81,7 +81,7 @@ check_mac() {
 
 # Run the commands given, which need sudo, only after a y from the terminal. Standard input is the script itself.
 # Returns 1 on any other answer and without a terminal, and 2 when a command fails.
-# On macOS the commands are those of root_commands, printed as its one line.
+# On macOS the commands are those of root_commands, printed as its one line. Each says itself why it stopped.
 ask_root() {
   local command answer=''
   say "this needs these commands:"
@@ -91,7 +91,7 @@ ask_root() {
     read -r answer </dev/tty || true
   fi
   [[ $answer == [yY] ]] || return 1
-  for command in "$@"; do eval "$command" </dev/tty || { say "this failed: $command"; return 2; }; done
+  for command in "$@"; do eval "$command" </dev/tty || { [[ $OS == Darwin ]] || say "this failed: $command"; return 2; }; done
 }
 
 # The same for commands the install cannot go on without.
@@ -323,13 +323,13 @@ Do not run these if the Host was moved to another machine: two Hosts would then 
 # and directory, and long after this run looked for another Host: they replace no list that is there by then.
 # The account of the Host can change the list in its home at any time, so what is shown, checked and loaded is a copy
 # that only root can write. It gets to its place after the y: launchd loads what is there at the next start of the Mac.
-# launchd runs a list without a UserName as root. For a name that is no account id prints nothing, and the 0 refuses it.
+# launchd runs a list without a UserName as root, and only a string is a name. For a name that is no account id prints nothing, and the 0 refuses it.
 # ROOT_LINE is all of them for a person to paste: a shell runs the second of two lines also when the first refused.
 root_commands() {
   local command free="if [ -e $DAEMON ]; then echo '$DAEMON is there already: it was not replaced' >&2; false; else"
   ROOT_COMMANDS=("$free sudo install -o root -g wheel -m 0644 $(printf %q "$HOME_DIR/system-host.plist") $ROOT_COPY; fi"
     "sudo plutil -p $ROOT_COPY | cat -v"
-    "if [ \"0\$(id -u -- \"\$(sudo plutil -extract UserName raw $ROOT_COPY)\" 2>/dev/null)\" -gt 0 ]; then printf 'Load exactly this list? Type y: '; read -r answer; [ \"\$answer\" = y ]; else echo 'its UserName names no ordinary account, so it would run as root or not at all: it was not loaded' >&2; false; fi"
+    "if [ \"0\$(id -u -- \"\$(sudo plutil -extract UserName raw -expect string $ROOT_COPY)\" 2>/dev/null)\" -gt 0 ]; then printf 'Load exactly this list? Type y: '; read -r answer; [ \"\$answer\" = y ] || [ \"\$answer\" = Y ] || { echo 'the answer was not y: nothing was loaded' >&2; false; }; else echo 'its UserName names no ordinary account, so it would run as root or not at all: it was not loaded' >&2; false; fi"
     "$free sudo mv $ROOT_COPY $DAEMON; fi"
     "sudo launchctl bootstrap system $DAEMON")
   ROOT_LINE=${ROOT_COMMANDS[0]}
