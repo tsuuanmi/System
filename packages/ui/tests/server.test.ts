@@ -470,7 +470,7 @@ const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', s
 const listing = (change: Partial<Handlers> = {}): Partial<Handlers> => ({
   status: () => status((answer) => { answer.running.items = []; answer.todo.items = [{ project: 'shop', list: { items: [], omitted: 2, omittedNotDone: 2, doneEarlier: 0 } }] }),
   'todo.list': (({ after }: { after?: string }) => after === undefined
-    ? { project: 'shop', items: [item('many', { works: Array.from({ length: 23 }, (_, n) => ({ id: ID(100 - n), workflow: 'development', status: 'succeeded' })) })], next: 'many', doneEarlier: 1 }
+    ? { project: 'shop', items: [item('many', { works: Array.from({ length: 23 }, (_, n) => ({ id: ID(100 - n), workflow: 'development', status: 'succeeded' })) })], next: 'many', doneEarlier: 1, foundEarlier: 1 }
     : { project: 'shop', items: [item('last')], doneEarlier: 0 }) as never,
   'work.list': (({ after }: { after?: string }) => after === undefined
     ? { works: [{ id: ID(100), status: 'succeeded', title: 'Newest', admittedAt: '2026-01-15T08:00:00.000Z' }], next: ID(100) }
@@ -482,7 +482,7 @@ test('a read asks todo.list for each Project with a list, all its pages; with a 
   const stand = await host(t, listing())
   const view = await viewOf(await server(t, stand.home))
   assert.deepEqual(view.tasks.map((one: any) => one.id), ['many', 'last'])
-  assert.deepEqual([view.tasksLeft, view.doneEarlier], [{}, { shop: 1 }])
+  assert.deepEqual([view.tasksLeft, view.doneEarlier, view.foundEarlier], [{}, { shop: 1 }, true])
   assert.deepEqual(stand.asked.filter(([name]) => name === 'todo.list').map(([, params]) => [(params as any).project, (params as any).after]), [['shop', undefined], ['shop', 'many']])
   const older = await host(t, listing({ 'todo.list': () => { throw new ApiError('invalid_params', 'unknown operation todo.list') } }))
   const left = await viewOf(await server(t, older.home))
