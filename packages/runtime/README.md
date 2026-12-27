@@ -13,7 +13,7 @@ Built on the Claude Code CLI, the Codex CLI and the Antigravity CLI, which are t
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `settleIn` ends what a killed Host left of an Attempt ([settlement](#settlement-after-a-restart)). `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by the Workers of all three rows. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and cleans up, but for [files that could not be captured](#files-that-could-not-be-captured). Only a change is captured as one commit. `settleIn` ends what a killed Host left of an Attempt ([settlement](#settlement-after-a-restart)). `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by the Workers of all three rows. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/antigravity.ts` | The row `antigravity`: the one Worker for reviews, its checkout, the settings of one run, and the reading of the CLI's stream and of its quota. |
@@ -47,7 +47,7 @@ one whose files equal the base returns the base as its change, as a success does
 Invalid-result and other CLI failures keep nothing and carry no
 change. A capture that [is not whole](#what-a-capture-takes) fails the Attempt also when the Worker reports `done`: the
 reason says `the change is not whole` and names what was left out, and the result carries the rest as its change, or none when
-nothing else was changed. If capture fails, the result carries no change either, unless the commit was made and only
+nothing else was changed. If capture fails, the result carries no change either and [the files stay](#files-that-could-not-be-captured), unless the commit was made and only
 [the refs that keep it](#settlement-after-a-restart) could not be written: it is then the change of the failed Attempt. A capture that reached its limit once those refs were
 there has failed in nothing. The reason of an Attempt whose report says `done` with a criterion `unmet` or `blocked` is
 `the Worker finished without meeting every criterion`; `the Worker is blocked` is that of a report that says `blocked`. The reason
@@ -57,8 +57,8 @@ Attempt before the removal starts, so a Host killed during the removal
 [finds it at its next start](#settlement-after-a-restart). Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
-result with a reason. The worktree and the Attempt directory that it made are removed whatever
-happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
+result with a reason. The worktree and the Attempt directory that it made are removed at the end, unless
+[the change could not be captured](#files-that-could-not-be-captured), and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
 result nothing. An Attempt whose directory [is there already](#settlement-after-a-restart) fails and removes nothing.
 
 A change step whose earlier Attempt was cut off carries that Attempt's commit as
@@ -89,7 +89,7 @@ is `failed`. A text that succeeded is returned as it is, without a word of that 
 
 The capture **at the end of a turn** has 10 minutes (`CAPTURE_LIMIT_MS`), because the Attempt holds its Slot and its Account's place
 meanwhile: more is a hang, such as that of a filter. The capture is then given up, its processes are ended as above and the Attempt is
-`failed`: with `could not capture the change: it took longer than 10 minutes` and no change, or, when the commit was made
+`failed`: with `could not capture the change, its files stay in <worktree>: it took longer than 10 minutes` and no change, or, when the commit was made
 by then, with that commit as its change and
 `the change was captured, but keeping it under its refs failed: it took longer than 10 minutes`. **Known limit**: the removal of the Attempt's files comes after
 that and has no limit, so a disk that hangs still holds the Slot. A stop of the Host
@@ -122,7 +122,7 @@ CLI for a schema without `$schema`, for change and text steps. The schema of a c
 (`minItems`, `maxItems`: not given to Codex, for which nothing yet shows that they are taken), unless the IDs would
 make it longer than 100 KiB. The Runtime checks
 the final result's shape, fails a change with any criterion `unmet` or `blocked`, and returns
-the report even when the Worker ends blocked. The controller matches criterion
+the report even when the Worker ends blocked, but not when [its files stay](#files-that-could-not-be-captured). The controller matches criterion
 IDs against the pinned Task, fails a step whose report has a wrong, missing or repeated ID, whose change it keeps
 on the failed Attempt, and blocks a step with any criterion `unmet` or `blocked`; it checks presence and IDs, never the truth of
 evidence.
@@ -203,6 +203,39 @@ success, on a cancel and at settlement.
   staged and not committed. A file deleted before it was left out counts as left out, as it does for `git status`.
 - A worktree with a sparse checkout from which files are missing needs git 2.41 or later, for `git sparse-checkout check-rules`. One
   whose sparse checkout has ended does not. The patterns are read from a file of at most 1 MiB.
+
+### Files that could not be captured
+
+When the turn of a change step is over and the capture of its change gives no commit, the worktree may be the only place
+that has the work. So `runAttempt` leaves the Attempt's directory in `root`, and the reason of the failed Attempt says where the files are:
+`could not capture the change, its files stay in <root>/<attempt>/work: <why>`. Its result has no `report`, because the Host replaces the
+reason of one whose criteria are wrong: what the Worker reported is in the log. Any failure of the capture counts. Known causes, besides
+[those above](#what-a-capture-takes) and the limit of 10 minutes:
+
+- a small new file followed by one over `core.bigFileThreshold`;
+- an unmerged entry in the index for a tracked file that an ignore rule matches;
+- a file that git will not convert, as one that does not fit its `working-tree-encoding`. `core.safecrlf` is none: the
+  [Host's git](../git/README.md#hooks-and-signing) turns it off;
+- a `HEAD` on a branch without a commit.
+
+**A person removes them.** Take the files out, delete `<root>/<attempt>`, then run
+`git -C <repository> worktree remove --force --force <root>/<attempt>/work`, which takes out the registration, locked until then. A Host that recorded the
+Attempt never looks at them again. The system can be sooner than you: the default `root` is in the temporary directory, which many systems
+clear at a restart or by age. Nothing bounds how much such directories hold: each Attempt whose capture fails leaves its own.
+The next Attempt of the step has another ID, so another directory, and starts without these files.
+
+Not kept are:
+
+- the files of an Attempt that was cancelled before its turn was over (after a stop of the Host during the capture at the
+  end of a turn they stay when that capture fails before the Host's stop limit, and the Attempt is recorded as cancelled), of a text step, and of a turn that failed in a way of which [nothing is captured](#the-attempt);
+- a worktree that the Worker deleted, or put a link in the place of. The reason is then `could not capture the change: <why>`;
+- those of an Attempt on the Host's machine that no Host recorded, as when the Host was killed right after the capture failed or its stop limit came first: the next Host
+  [settles it](#settlement-after-a-restart), which tries the capture again and then removes the files, also when it fails again.
+
+On [another machine](#where-an-attempt-runs) the files stay there, and the reason says `its files stay on the machine <name> in <path>`,
+also where the result is [too large for an answer](#the-requests).
+They stay also when the Host was gone by then: the next one takes the result that was written there.
+A `hello` there removes them 7 days after the limit of the Attempt.
 
 ### When a directory cannot be removed
 
@@ -1348,8 +1381,8 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 - **A result that does not come.** The program refuses a `fetch` whose bundle it could not make this time, and the Host can fail to store the change, as on a full disk. Such a
   `fetch` is sent 6 times in all, at the growing intervals, which takes half a minute and the time of the calls; silence does not count. Then the Attempt fails with
   `the result of the machine <name> could not be taken: <why>`, or with the refusal above.
-- **What stays there**: a change that was refused or is [too large for an answer](#the-requests) and a result that could not be taken, until a `hello` removes them 7 days after the
-  limit. The change is under `refs/system/attempts/<Attempt ID>` in the repository there.
+- **What stays there**: a change that was refused or is [too large for an answer](#the-requests), [files that could not be captured](#files-that-could-not-be-captured) and a result that could not be taken, until a `hello` removes them 7 days after the
+  limit. A change is under `refs/system/attempts/<Attempt ID>` in the repository there.
 - **What is sent**: `sandbox`, `model` and `timeoutMinutes` of the row, `ref`, `tokenRef`, `models` and `sessionDays` of the Account, the token in `start` alone, and the optional fields of the entry. No path of the
   row or of the Account is, and the repository is named by a digest. Of the repository go the base and the commit the Attempt goes on from, with their history and no branch: the Worker there sees
   neither a branch nor `origin/dev`, and names commits by their hashes. The `info/exclude` of the Host's repository is not sent, so a file that only it ignores is part of a change made there. What the texts of the Task, the Memory or the evidence say goes as it is.
