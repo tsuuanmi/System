@@ -150,7 +150,8 @@ repeats no value of it. An address that cannot be listened on ends it with exit 
 the model server gave them. `finish` is `stop` for a whole answer and `length` for one cut at `max_tokens`. One
 question is worked on at a time, whichever device asks. The request to the model server ends when the
 client closes its connection, or after 10 minutes. A client of the 2025 handshake that cancels a call and keeps the
-connection does not end it.
+connection does not end it. A client of the stateless form that asks with Node's `fetch` gives up after five minutes by default, with
+`HeadersTimeoutError`, because the answer begins only when it is whole; one of the 2025 handshake is not cut then.
 
 **A fault** is a tool error with a fixed text, which repeats nothing of the question or of the model server:
 

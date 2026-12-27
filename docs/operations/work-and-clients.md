@@ -253,7 +253,9 @@ or something else did it meanwhile. The answer gives its `status`:
 same commit without one, finds the cancelled Work and starts nothing.
 
 What the Work made stays: its branch, its pull request and the [change of a stopped Attempt](#read-a-failed-workers-change),
-where one was kept. A pull request that is not wanted either is closed by you, on the git host. A repair or a review
+where one was kept. A pull request that is not wanted either is closed by you, on the git host. When the Host was killed while a cancelled Work
+published for the first time, its pull request can be open though the record names none. A repair of that Work then gets no record
+of it, and no `review` Work can read it: close that pull request by hand and send the Task again. A repair or a review
 that is a Work of its own goes on: cancel it by its own ID. What a Work publishes after its end is not stopped by a
 cancel: a Work that has ended is refused, and so is an ID the Host does not hold. Asking twice is safe: the
 second call changes nothing. So send it again after a late answer: a cancel waits its turn behind the Host's other
