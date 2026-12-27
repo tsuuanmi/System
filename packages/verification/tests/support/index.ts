@@ -50,6 +50,18 @@ export async function makeRepoIn(parent: string, t: TestContext, ...commits: Rec
   return { repository, trees }
 }
 
+/**
+ * The `command` of a filter that hangs for 100 seconds, and `hang`, a pattern for `pgrep -f` that finds it once it is Node and only
+ * that of `run`, a number of this run alone. It is Node because macOS hides the environment, and so the mark, of Apple's own programs.
+ * A filter runs in no launchd job, so one of Apple's is not found there: a known limit (packages/runtime/README.md, "In place of
+ * the namespace on macOS"), which the run says.
+ */
+export function hangingFilter(t: TestContext, run: number): { hang: string; command: string } {
+  if (process.platform === 'darwin') t.diagnostic("not proven here: that a filter which is Apple's own program is ended; the Host does not find it")
+  const node = process.execPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return { hang: `^${node} -e .* hang-${run}$`, command: `exec '${process.execPath}' -e 'setTimeout(() => {}, 100_000)' hang-${run}` }
+}
+
 type Rule = string | Rule[]
 /** The rules of a `sandbox-exec` profile, as macOS reads their text. */
 function rulesOf(profile: string): Rule[] {

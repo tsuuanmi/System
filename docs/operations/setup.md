@@ -596,9 +596,12 @@ taken out of `cordis.patch.yml`, with its number kept.
 
 4. **Look.** The running Host applies the edit within a few seconds, without a
    restart and without interrupting an Attempt; a change or a removal of an Account
-   applies the same way. When it does not show, `system host status` says why in
-   `settings.reason`. Removing the last Account of the `claude-code` row puts its
-   Worker back on your own login. `pnpm --silent system worker list` names each
+   applies the same way. An Attempt that ran on an Account when its Host was killed is settled only while the settings
+   list that Account: without it the Work stays `running` and keeps its Slot, and `unconfirmed` in `system host status`
+   names the Attempt. Put the Account back, and the Host settles the Attempt and frees the Slot. The same holds for one on
+   your own login once the `claude-code` row lists Accounts, unless one of them is `claude-code/1`: take them out until it is settled.
+   When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the
+   `claude-code` row puts its Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
    asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
    because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
@@ -967,29 +970,31 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 [`install.sh`](../../install.sh) carries out [Install the Host](#install-the-host)
 on a new machine, without a checkout: it installs the released code in the Host
-home, links `~/.local/bin/system`, writes and starts the unit `system-host`, and
-prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
+home, links `~/.local/bin/system`, writes and starts the unit `system-host` (on macOS
+the [launchd job](#the-host-on-macos) of that name), and prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
 installs that commit instead of the head of `main`; where an install is there,
 the script says that `--to` is ignored and names `system update --to`.
 
 | Topic | Behaviour |
 | --- | --- |
-| Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
+| Which machines | Linux on x86_64 or aarch64, with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. As a trial, not supported: a Mac with macOS 13.5 or later on arm64 or x86_64, with Apple's Command Line Tools (`xcode-select --install`, at its desktop), as an ordinary user, also over SSH. |
 | Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used, and may be missing or older: before a command of this guide that calls `node`, put the Host's own first, `export PATH=~/.system/node/v<version>/bin:$PATH`. The script prints that line where it is needed. |
-| sudo | Only to install a missing git or bubblewrap, to [allow bubblewrap its namespaces](#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and to enable linger where `loginctl` refuses it. It prints the commands and runs them after your `y`. On any other answer, and without a terminal, it stops, except for linger, without which it goes on. |
-| Linger | Without it, systemd stops the Host when you log out. While it is off, the script says so with the command that enables it. |
-| Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short is finished by the next, or the script says what it found and exits 1. Before you start a stopped Host with a command it prints, be sure that the Host was not moved to another machine: two Hosts would run on copies of one store. |
+| sudo | Only to install a missing git or bubblewrap, to [allow bubblewrap its namespaces](#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and to enable linger where `loginctl` refuses it. It prints the commands and runs them after your `y`. On any other answer, and without a terminal, it stops, except for linger, without which it goes on. On macOS only to [put the property list in its place and load it](#the-host-on-macos). |
+| Linger | Linux only. Without it, systemd stops the Host when you log out. While it is off, the script says so with the command that enables it. |
+| Running it again | It never updates or moves an install, replaces a unit file or property list or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short is finished by the next, or the script says what it found and exits 1. Before you start a stopped Host with a command it prints, be sure that the Host was not moved to another machine: two Hosts would run on copies of one store. |
 
 It ran on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included, after which, with linger
 on, the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of
-what the script does when it finds something unexpected (its tests use stand-ins).
+what the script does when it finds something unexpected (its tests use stand-ins). For macOS, see
+[what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
 checkout. `releases/<commit>` holds one release of the code, `current` names the
 release a start runs, and only an update moves it, so a checkout can be on any
-branch without changing what the Host runs. Linux with systemd only. To bring an
+branch without changing what the Host runs. The steps and the table are for Linux with
+systemd; a Mac has [its own](#the-host-on-macos). To bring an
 existing Host's store to this machine, follow
 [Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine).
 
@@ -1045,7 +1050,7 @@ What to know about the unit:
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker (a step of a program for the same one, a review or repair step inside a `development` Work for any), or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
-| Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
+| Remove | `systemctl --user disable --now system-host`, then delete the unit file ([on macOS](#the-host-on-macos)). The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
 
 #### Write the unit again
 
@@ -1074,6 +1079,58 @@ whole, as on a full disk, does not replace the one that works:
   systemctl --user restart system-host
 )
 ```
+
+#### The Host on macOS
+
+A Host on macOS is a trial, not supported: [what has been tried](add-a-machine.md#what-has-been-tried).
+There launchd keeps it, by the job `system-host`, which
+[the host package](../../packages/host/README.md#under-launchd-on-macos) describes with the steps to install it by hand.
+
+[`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
+Host home and asks once to run the two `sudo` commands that copy it to
+`/Library/LaunchDaemons`, unless a list is there by then, and load it. Without a terminal, after any answer but `y`, or when `sudo`
+fails, as for an account that may not use it, the script stops and names them. An
+administrator then runs them from any account and directory, after a look at the file: its
+`UserName` is the account the Host runs as. Run `install.sh` again afterwards: it waits
+for the Host and prints what is left.
+
+| To | Do |
+| --- | --- |
+| Update, or go back | `system update`, as [on Linux](#update-and-go-back). It needs no root. While the Host serves, the job must be loaded. |
+| See why it does not answer | `launchctl print system/system-host` fails when the job is not loaded. The Host's output is in `logs/` of the Host home. |
+| Stop | `sudo launchctl bootout system/system-host`. The next start of the Mac loads the job again while its property list is there. |
+| Start | `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist` |
+| Change the property list, as after a change of `PATH` | [Write it again](#write-the-property-list-again). A new Node goes into the launcher first, [as on Linux](#write-the-unit-again). |
+| Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The install in the Host home is the same as on Linux. |
+
+##### Write the property list again
+
+With no Work running, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24. The block
+writes the list of the install, stops the Host, puts the list in the place of the one that is there and loads it. A list that
+is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to end, so the block waits up to a
+minute for that:
+
+```sh
+(
+  set -e
+  home=${SYSTEM_HOME:-$HOME/.system}
+  list=$home/system-host.plist
+  "$home/bin/system" unit > "$list"
+  tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list was not written whole; nothing was changed' >&2; exit 1; }
+  if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
+  tries=0
+  while launchctl print system/system-host >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -le 60 ] || { echo 'the job is still loaded; the property list was not replaced' >&2; exit 1; }
+    sleep 1
+  done
+  sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-host.plist
+  sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
+  rm "$list"
+)
+```
+
+[Tried](add-a-machine.md#what-has-been-tried) with bash on macOS, with the real launchd.
 
 ### Connect a Coordinator
 
@@ -1440,7 +1497,8 @@ or in place of it. The steps there hold here, with these differences:
 2. **See it refused:** a call from the device answers that the settings do not list the
    machine.
 3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
-   without letting the old key in.
+   without letting the old key in. Where the [`mcp` row](mcp-over-tailnet.md#take-a-device-back) has a `submit`
+   entry of that name, take the entry out too before the name is used again.
 
 [What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
 
@@ -1640,17 +1698,22 @@ A store with a
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution` and `ui`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution`, `ui` and `mcp`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
+A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-a-device) still in the settings, but serves
+no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
+only the Host's log does.
 
 **An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
 release does not ask the machine, and begins the step again while the first still runs. Go back once
 `elsewhere/` in the Host home is empty.
 
-Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow.
+Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow:
+it runs an unfinished one without the diff. One that succeeded it can take for a review, in what a repair is given and when it
+writes the comment of the pull request again, the state of the head included; its gate does not count it.
 
 A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
@@ -1769,6 +1832,9 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
 places. A copy on the same disk does not survive the loss of that disk: add
 `--to <directory>` on another one, a directory of yours in which nobody else may write
 ([what is refused](../../packages/host/README.md#backup)). It holds no login.
+Give each Host a directory of its own there. Where two machines back up into one directory, each can remove a copy the
+other is making, whatever the paths of their homes; a backup names its home by the path alone, so with homes of one path
+each also prunes the other's backups.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
