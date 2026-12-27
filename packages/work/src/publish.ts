@@ -751,8 +751,9 @@ export async function publicationGuard(workers: readonly Worker[]): Promise<(tex
  * The commits among the tips of the branches and tags that the push URL has now. A tip this repository lacks is
  * fetched, without moving or removing a ref, so the commits behind it are known to be held. All are when a commit behind
  * one is lacking: a fetch of another Work that is halfway can have put a tip in place before them, and git takes what it
- * cannot reach from there for not held. The user's prune settings are turned off: with them a fetch deletes each tag that
- * only the local repository has.
+ * cannot reach from there for not held. When that fetch fails and every tip is here, as with a local ref to a missing
+ * object, the look goes on: it then reads too much at most, never too little. The user's prune settings are turned off:
+ * with them a fetch deletes each tag that only the local repository has.
  */
 async function heldCommits(repository: string, url: string): Promise<string[]> {
   const tips = (await remoteGit(repository, ['ls-remote', '--heads', '--tags', '--', url])).split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])
@@ -763,7 +764,7 @@ async function heldCommits(repository: string, url: string): Promise<string[]> {
   const whole = await git(repository, ['rev-list', '--quiet', '--stdin', '--not', '--all'], asPushed, { input: commits().map(oid => `${oid}\n`).join('') }).then(() => true, () => false)
   const lacking = tips.filter(([, ref], index) => (!whole || found[index]!.endsWith(' missing')) && !ref.endsWith('^{}')).map(([, ref]) => `${ref}\n`)
   if (lacking.length) {
-    await remoteGit(repository, ['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') })
+    await remoteGit(repository, ['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') }).catch(() => undefined)
     found = await types()
     if (found.some(type => type.endsWith(' missing'))) throw new Error('a tip of the destination is missing')
   }

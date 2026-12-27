@@ -154,6 +154,22 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
   })
+  await t.test('publishes from a repository with a local ref to an object that is missing', async t => {
+    const broken = join(repo, '.git', 'refs', 'heads', 'broken')
+    const before = github().prs
+    const checks = behave.check
+    t.after(() => {
+      rmSync(broken, { force: true })
+      behave.check = checks
+      // The tests after this one count the pull requests.
+      setGithub(s => { s.prs = before })
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    behave.check = async request => { writeFileSync(broken, `${'1'.repeat(40)}\n`); return passing(request) }
+    const published = await publication((await submit({ ref: (await resolve(remote, 'refs/heads/dev'))! })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
+  })
   await t.test('refuses a credential in a commit that one of the push addresses lacks, though the fetch address holds it', async t => {
     const lacking = join(scratch, 'lacking.git')
     await git(repo, ['init', '--bare', lacking])

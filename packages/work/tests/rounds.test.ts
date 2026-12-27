@@ -97,15 +97,16 @@ const pushOn = async (request: WorkerRequest) => {
   return human.commit
 }
 /**
- * The clock the Host reads. It stands still until `ahead` lets it run, so many milliseconds ahead of the real one, and again from `hold`.
+ * The clock the Host reads. It stands still until `ahead` lets it run, so many milliseconds ahead of the real one, and again from
+ * `hold`, at the present or less than the 60 s to a second try after it.
  * The record of a try has the real time, so none that fails while it stands is made again, however long the test takes. It
- * stands at the present and not in the past, where the Host would pass over what earlier tests recorded since.
+ * is not set to the past, where the Host would pass over what earlier tests recorded since.
  */
 function heldClock(t: TestContext) {
   const now = Date.now
   let read = now
   t.mock.method(Date, 'now', () => read())
-  const hold = () => { const at = now(); read = () => at }
+  const hold = (after = 0) => { const at = now() + after; read = () => at }
   hold()
   return { hold, ahead: (ms: number) => { read = () => now() + ms } }
 }
@@ -227,7 +228,13 @@ test('a result that did not reach the pull request is published again by the Hos
   const id = await send({
     reviews: [verdictOf(1), verdictOf(1)],
     repairs: [
-      async request => { setGithub(s => { s.mode = 'unreachable' }); return { status: 'succeeded', change: await change(request.base!, 'away.txt'), report } },
+      async request => {
+        setGithub(s => { s.mode = 'unreachable' })
+        const made = await change(request.base!, 'away.txt')
+        // The timer the Host sets when the try has failed is then 2 s long, and as much longer as the way there takes. Each time it runs out before the clock goes on, it is set again.
+        clock.hold(58_000)
+        return { status: 'succeeded', change: made, report }
+      },
       async request => {
         await pushOn(request)
         // Past the time of every further try.
@@ -239,11 +246,10 @@ test('a result that did not reach the pull request is published again by the Hos
   await soon(() => failedTries(id, 'repair-1') > 0 || work.show(id)!.status !== 'running', 120)
   assert.match(work.show(id)!.waiting ?? '', /Z, to publish again what step repair-1 gave: could not reach github\.com$/)
   setGithub(s => { delete s.mode })
-  // The next try, 60 s after the failed one, is 2 s away once the lane has set its timer by this clock.
-  clock.ahead(Date.parse(work.show(id)!.publication!.attempts.at(-1)!.at) + 58_000 - new Date().getTime())
-  wakeLane()
+  // Past the time of the second try and not of a third.
+  clock.ahead(60_000)
   // Nothing else is open and nobody asks: only the lane's own timer goes on with the Work.
-  assert.ok(await soon(() => requests(id, 'review-1').length > 0, 45), `the Host did not try again: ${work.show(id)!.waiting}`)
+  assert.ok(await soon(() => requests(id, 'review-1').length > 0, 120), `the Host did not try again: ${work.show(id)!.waiting}`)
   assert.equal(failedTries(id, 'repair-1'), 1)
 
   await soon(() => work.show(id)!.status !== 'running' || failedTries(id, 'repair-2') > 3, 120)
