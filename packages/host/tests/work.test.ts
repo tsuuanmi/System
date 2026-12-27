@@ -288,8 +288,8 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /fail 1/)
 })
 
-/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here. */
-function builder(t: TestContext) {
+/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here, unless `shared` has both on the one place there. */
+function builder(t: TestContext, shared = false) {
   const { dir, home, repo } = site(t, [], 3)
   const [there, out, root] = ['there', 'out', 'there-root'].map((name) => join(dir, name)) as [string, string, string]
   for (const made of [there, out, join(home, 'bin')]) mkdirSync(made)
@@ -298,8 +298,8 @@ function builder(t: TestContext) {
   writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n  TOKEN_ONE: ${tokens[0]}\n  TOKEN_TWO: ${tokens[1]}\n`, { mode: 0o600 })
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   Object.assign(settings[1].config, {
-    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder' }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }],
-    machines: [{ name: 'builder', ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
+    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder' }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', ...(shared && { machine: ['builder'] }) }],
+    machines: [{ name: 'builder', ...(shared && { attempts: 1 }), ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
   })
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   const reach = (faults: object = {}) => writeFileSync(join(home, 'bin', 'builder.json'), JSON.stringify({ home: there, faults }))
@@ -313,8 +313,8 @@ function builder(t: TestContext) {
   return { home, repo, there, root, pids, tokens, reach, asked, until }
 }
 
-test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its files are kept, and a later Work is carried there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
-  const { home, repo, there, root, pids, tokens, reach, asked, until } = builder(t)
+test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its place there stays taken, its files are kept, and a later Work is carried there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, there, root, pids, tokens, reach, asked, until } = builder(t, true)
   const first = await serve(t, home)
   const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Outlive the Host.', { ...adds, hangTokens: [tokens[0]], pids }) })
   await until(() => existsSync(pids), 'the start of the CLI')
@@ -326,6 +326,9 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   assert.deepEqual((await call(socketPath(home), 'host.status', {})).unconfirmed, [`${work}.implement.1`])
   assert.equal((await call(socketPath(home), 'work.show', { work })).steps[0]!.attempts.length, 1, 'a second Attempt began')
   assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
+  const ranWhere = async (view: { steps: { attempts: { log?: string }[] }[] }) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.log! })).text.split('\n')[0]
+  const beside = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Run beside it.', adds) })).work)
+  assert.equal(await ranWhere(beside), "[this Attempt ran on the Host's machine, because the machine builder did not take it: all its places (1) are taken]")
   reach()
   const settled = await finished(home, work)
   assert.equal(settled.status, 'succeeded', settled.reason)
@@ -339,14 +342,13 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   const later = (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Be carried there.', adds) })).work
   const view = await finished(home, later)
   assert.equal(view.status, 'succeeded', view.reason)
-  const [attempt] = view.steps[0]!.attempts
-  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: attempt!.log! })).text.split('\n')[0], '[this Attempt ran on the machine builder]')
+  assert.equal(await ranWhere(view), '[this Attempt ran on the machine builder]')
   assert.deepEqual([view.steps[0]!.attempts.length, view.check?.verdict, view.check?.subject, view.candidate!.parent], [1, 'pass', view.candidate!.commit, view.base!.commit])
   assert.deepEqual([view.integration, branchOf(repo, later)], [{ state: 'done', branch: `system/${later}` }, view.candidate!.commit])
   const kept = join(there, '.system-workers')
   assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [])
   const [stored] = readdirSync(join(kept, 'repositories'))
-  assert.equal(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)'), `refs/workers/${view.base!.commit}`)
+  assert.deepEqual(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)').split('\n'), [view.base!.commit, attempts[0]!.change!.commit].sort().map((commit) => `refs/workers/${commit}`))
   // The Task of the first Work names one, for the stand-in, so the store is not looked through.
   for (const token of tokens) assert.equal(spawnSync('grep', ['-rlaF', '-e', token, there, root, repo, join(home, 'bin')], { encoding: 'utf8' }).stdout, '', 'a token is in a file')
 })
