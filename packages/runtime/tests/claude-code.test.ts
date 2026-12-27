@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -1634,6 +1634,21 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
     assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
     clean('the link itself is removed')
   }
+  // The look at the directory itself fails, as on a disk with an error, and the directory is a link.
+  let unseen = ''
+  let sees = () => {}
+  await settle(`${WORK}.implement.16`, (left) => {
+    unseen = link(left, 'dir', 0o700)
+    const look = fs.lstatSync as (...args: unknown[]) => unknown
+    const blind = t.mock.method(fs as { lstatSync: typeof look }, 'lstatSync', (path: unknown, ...rest: unknown[]) => {
+      if (path === left.dir) throw Object.assign(new Error('EIO: i/o error, lstat'), { code: 'EIO' })
+      return look(path, ...rest)
+    })
+    sees = () => (blind.mock.restore(), syncBuiltinESMExports())
+    syncBuiltinESMExports()
+  }).finally(() => sees())
+  assert.deepEqual(['turn', 'work/half.txt'].filter((file) => !existsSync(join(unseen, file))), [], 'no file is removed through what may be a link')
+  clean('the link that could not be looked at is removed')
   let beyond = ''
   await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.11` }), turn: async (left) => { beyond = link(left, 'worktree', 0o600); return {} } })
   assert.ok(existsSync(join(beyond, 'README.md')), 'nor at the end of a live turn')
@@ -1653,8 +1668,30 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.deepEqual(await worker.settle!(half.attempt, half), { reason: 'nothing was kept: its worktree was not marked whole: its checkout or removal was under way, or an older release made it' })
   clean('a worktree still being made is removed')
 
-  // The limit is 30 seconds; here it comes after one.
+  // Git hangs as it takes the registration out. The test ends the limit of 30 seconds itself once git hangs: it is the last timer of that length.
   const { setTimeout: set } = globalThis
+  const ends: (() => void)[] = []
+  const timers = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === 30_000) ends.push(act)
+    return set(act, ms === 30_000 ? BOUND.timeout : ms, ...rest)
+  }) as typeof setTimeout)
+  const hung = join(scratch(t), 'hung')
+  t.after(() => alive(hung).forEach((pid) => process.kill(pid, 'SIGKILL')))
+  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) echo $$ > '${hung}'; exec sleep 600;; esac\nexec '${real}' "$@"`)
+  const settling = settle(`${WORK}.implement.17`)
+  while (written(hung).length < 1) await delay(20, undefined, { signal: t.signal })
+  process.env.PATH = path
+  ends.at(-1)!()
+  // The answer needs nothing more from outside, so it is there before the event loop turns.
+  const answered = await Promise.race([settling, new Promise<undefined>((turned) => setImmediate(turned, undefined))])
+  timers.mock.restore()
+  assert.ok(answered, 'a git that hangs on the removal holds the settlement no longer than its limit')
+  assert.equal(git(repo, 'show', `${answered.change?.commit}:half.txt`), 'interrupted edit\n')
+  assert.equal(alive(hung).length, 1, 'git still hangs')
+  await worker.settle!(answered.request.attempt, answered.request)
+  clean('the next settlement ends that git and removes the registration')
+
+  // Here the limit comes after one second.
   const limits = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 30_000 ? 1_000 : ms, ...rest)) as typeof setTimeout)
   const pids = join(scratch(t), 'pids')
   git(repo, 'config', 'filter.slow.clean', `sleep 20 & echo $$ $! >> '${pids}'; wait; cat`)
