@@ -57,8 +57,11 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
   const job = join(dir, 'job')
   if (mac) {
     const launchd = `exec '${process.execPath}' '${join(fixtures, '..', 'launchd.ts')}'`
-    standIn('uname', '[ "$1" = -s ] && echo Darwin || echo arm64')
-    standIn('sysctl', 'echo 1')
+    // Of the processor of this machine, whose Node the tests run.
+    const arm = process.arch === 'arm64'
+    standIn('uname', `[ "$1" = -s ] && echo Darwin || echo ${arm ? 'arm64' : 'x86_64'}`)
+    standIn('sysctl', arm ? 'echo 1' : 'exit 1')
+    standIn('sw_vers', 'echo 15.8.3')
     standIn('xcode-select', 'echo /Library/Developer/CommandLineTools')
     standIn('launchctl', `${launchd} launchctl "$@"`)
     standIn('sudo', `${launchd} sudo "$@"`)
@@ -415,12 +418,13 @@ test('a clone that was cut short is made again', { timeout: 300_000 }, async (t)
   assert.ok(run.stderr.includes(`${join(m.home, 'source')} has no origin/main, so it was renamed to ${join(m.home, aside)}\n`), run.stderr)
 })
 
-test('another system, root, a Mac without its Command Line Tools and a store without an install are refused, and HOME stays as it was', async (t) => {
+test('another system, root, a Mac that is too old or without its Command Line Tools and a store without an install are refused, and HOME stays as it was', async (t) => {
   const cases: [RegExp, (m: Machine) => void, boolean?][] = [
     [/this is FreeBSD, and the Host needs Linux or macOS/, (m) => m.standIn('uname', 'echo FreeBSD')],
     ...(onMac ? [] : [[/runs as root/, (m) => m.standIn('id', 'echo 0')] as [RegExp, (m: Machine) => void]]),
     [/runs as root/, (m) => m.standIn('id', 'echo 0'), true],
     [/architecture ppc is not supported/, (m) => m.standIn('uname', '[ "$1" = -s ] && echo Darwin || echo ppc'), true],
+    ...['13.4.1', '12.7.6', ''].map((version): [RegExp, (m: Machine) => void, boolean] => [/needs macOS 13\.5 or later/, (m) => m.standIn('sw_vers', `echo ${version}`), true]),
     [/Command Line Tools.*xcode-select --install at the desktop/, (m) => m.standIn('xcode-select', "echo 'xcode-select: error: unable to get active developer directory' >&2; exit 2"), true],
     [/state\.sqlite.*no install[^]*`host check`[^]*setup\.md/, (m) => (mkdirSync(m.home, { recursive: true }), writeFileSync(join(m.home, 'state.sqlite'), 'store'))],
   ]
@@ -548,7 +552,7 @@ const absentCalled = new RegExp(`^(${absent.join('|')}) `, 'm')
 
 test('on macOS one command installs a Host that launchd keeps; run again it downloads, updates and loads nothing, and leaves a stopped Host stopped', { timeout: 300_000 }, async (t) => {
   const m = machine(t, { node: false, mac: true })
-  const run = await onTerminal(m, 'y', delivers(m, 'arm64'))
+  const run = await onTerminal(m, 'y', delivers(m, process.arch))
   assert.equal(run.status, 0, run.output)
   assert.match(run.output, /a trial, not supported/)
   assert.equal(run.output.split('[y/N]').length, 2, 'one question')
@@ -574,6 +578,27 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.equal(installs(m).length, 2, 'the clone and the one release')
   assert.equal(readFileSync(m.daemon, 'utf8'), `${listOf(m)}<!-- the person's line -->\n`)
   assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
+
+  // launchd was given the job from another file, or its file is gone: it is this home's all the same.
+  const loaded = readFileSync(m.job, 'utf8')
+  const list = readFileSync(m.daemon, 'utf8')
+  for (const [from, arrange] of [
+    ['/srv/elsewhere.plist', () => writeFileSync(m.job, loaded.replace(`path = ${m.daemon}`, 'path = /srv/elsewhere.plist'))],
+    [m.daemon, () => (writeFileSync(m.job, loaded), rmSync(m.daemon))],
+  ] as [string, () => void][]) {
+    arrange()
+    const own = await install(m)
+    assert.equal(own.status, 0, own.stderr)
+    assert.ok(own.stderr.includes(`the launchd job system/system-host (loaded from ${from}) is there; it is left as it is`), own.stderr)
+    assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
+  }
+  // A loaded job whose list is not whole would be gone at the next start of the Mac.
+  writeFileSync(m.daemon, list.slice(0, list.indexOf('</plist>')))
+  const cut = await install(m)
+  assert.equal(cut.status, 1, cut.stderr)
+  assert.ok(cut.stderr.includes(`${m.daemon} is not whole`), cut.stderr)
+  assert.deepEqual(rootCommands(cut.stderr), ['sudo launchctl bootout system/system-host', `sudo rm ${m.daemon}`])
+  writeFileSync(m.daemon, list)
 
   // Its Host ended and launchd is about to start it again. The script's wait is cut to 2 seconds.
   process.kill(Number(served), 'SIGTERM')
@@ -645,6 +670,20 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.equal(existsSync(m.daemon), false)
   writeFileSync(join(m.bin, 'sudo'), sudo)
 
+  // The copy was cut off, as on a full disk: at its start, before it names the Host, and before its end.
+  const text = readFileSync(join(m.home, 'system-host.plist'), 'utf8')
+  for (const end of [0, text.indexOf('<key>ProgramArguments'), text.indexOf('</plist>')]) {
+    writeFileSync(m.daemon, text.slice(0, end))
+    const half = await install(m)
+    assert.equal(half.status, 1, half.stderr)
+    assert.ok(half.stderr.includes(`${m.daemon} is not whole`), half.stderr)
+    assert.doesNotMatch(half.stderr, /another Host|To start it/)
+    assert.deepEqual(rootCommands(half.stderr), [`sudo rm ${m.daemon}`])
+    assert.equal(readFileSync(m.daemon, 'utf8'), text.slice(0, end))
+    assert.equal(spawnSync('/bin/bash', ['-c', rootCommands(half.stderr)[0]!], { env: m.env, timeout: 60_000 }).status, 0)
+    assert.equal(existsSync(m.daemon), false)
+  }
+
   const done = await finish(m)
   assert.equal(done.status, 0, done.stderr)
   assert.equal(installs(m).length, 2, 'the clone and the one release')
@@ -660,10 +699,11 @@ test('on macOS a property list or a job of another Host is left alone and named'
   const job = (path: string, program: string) => `system/system-host = {\n\tactive count = 1\n\tpath = ${path}\n\tstate = running\n\n\targuments = {\n\t\t/usr/bin/node\n\t\t${program}\n\t\tserve\n\t}\n}\n`
   const before = tree(m.user)
   const own = list.replace(other, join(m.home, 'current', 'packages', 'host', 'bin', 'host.ts'))
-  // The list; a job whose list is gone; and a job from elsewhere beside a list of this home.
+  // The list; a job whose list is gone or not whole; and a job from elsewhere beside a list of this home.
   for (const [name, put] of [
     [m.daemon, { [m.daemon]: list }],
     [m.daemon, { [m.job]: job(m.daemon, other) }],
+    [m.daemon, { [m.daemon]: list.slice(0, 200), [m.job]: job(m.daemon, other) }],
     ['/srv/other.plist', { [m.daemon]: own, [m.job]: job('/srv/other.plist', other) }],
   ] as [string, Record<string, string>][]) {
     for (const [path, text] of Object.entries(put)) writeFileSync(path, text)
@@ -675,15 +715,25 @@ test('on macOS a property list or a job of another Host is left alone and named'
       rmSync(path)
     }
   }
+  // A list that this user cannot read, and one in the binary form, are not said to be cut.
+  for (const [text, mode] of [[list, 0o000], ['bplist00', 0o644]] as const) {
+    writeFileSync(m.daemon, text)
+    chmodSync(m.daemon, mode)
+    const run = await install(m)
+    assert.ok(run.stderr.includes(`runs another Host, not the install in ${m.home}: it names no command`), run.stderr)
+    rmSync(m.daemon)
+  }
   assert.deepEqual(tree(m.user), before)
   assert.doesNotMatch(m.called(), /^(curl|sudo|launchctl bootstrap)/m)
 })
 
 test('on macOS the Node is that of the processor, also under Rosetta, and one whose checksum differs is not unpacked', async (t) => {
-  for (const [machineName, sysctl, arch] of [['arm64', 'echo 1', 'arm64'], ['x86_64', 'exit 1', 'x64'], ['x86_64', 'echo 1', 'arm64']] as const) {
+  // Each on a macOS that this Node runs on, the least one first.
+  for (const [machineName, sysctl, arch, version] of [['arm64', 'echo 1', 'arm64', '13.5'], ['x86_64', 'exit 1', 'x64', '14.0'], ['x86_64', 'echo 1', 'arm64', '26.7.3']] as const) {
     const m = machine(t, { node: false, mac: true })
     m.standIn('uname', `[ "$1" = -s ] && echo Darwin || echo ${machineName}`)
     m.standIn('sysctl', sysctl)
+    m.standIn('sw_vers', `echo ${version}`)
     const run = await install(m)
     assert.equal(run.status, 1, run.stderr)
     assert.match(run.stderr, /checksum.*differs/)

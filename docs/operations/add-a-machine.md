@@ -234,8 +234,18 @@ the offered host key, comparing it and the whole of step 5. A Host with a scratc
 Mac's owner had typed their password over SSH. The app of Tailscale does
 [not run before a login](https://tailscale.com/kb/1065/macos-variants).
 
-`install.sh` on macOS was run by its tests alone, on Linux, with stand-ins for `uname`, `launchctl` and `sudo`. Not
-tried there: a real install, update and way back made with it, a real Account, a Host that serves through a night, and an x86_64 Mac.
+On 2026-12-27 [`install.sh`](setup.md#the-host-on-macos) ran on GitHub's macOS 15.8.3 and 26.7.3 (Apple silicon, System Integrity
+Protection off) with the real launchd. An install without a terminal stopped with the two `sudo` commands, which loaded the job
+when run from another directory with another `HOME`; the next run found the Host serving, downloaded nothing, and one more kept
+its process. `system update` moved the Host and back. With the job unloaded, and with its property list removed, a run started
+nothing. On 15.8.3 also a `y` at the terminal ended with a serving Host, and an install in a second home was refused. The tests
+of the script passed on both, and on a Mac with macOS 27.0.1 and System Integrity Protection on.
+
+With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
+at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.
+
+Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, and
+an x86_64 Mac.
 
 Of [Undo](#undo), `deluser` ran on Linux and left the home behind, and `sysadminctl` made and deleted the account on macOS 15. Its other
 steps, and turning Remote Login off, were not tried.

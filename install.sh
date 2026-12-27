@@ -10,6 +10,8 @@ NODE_SHA256_x64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 NODE_SHA256_arm64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
 NODE_SHA256_darwin_x64=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272
 NODE_SHA256_darwin_arm64=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
+# The least macOS that Node runs on, by its BUILDING.md.
+MACOS_LEAST=13.5
 APPARMOR_BWRAP=/usr/bin/bwrap
 DAEMON=/Library/LaunchDaemons/system-host.plist
 # The last line of a unit or a property list: a file without it was cut short, as on a full disk.
@@ -55,6 +57,7 @@ check_machine() {
 }
 
 check_mac() {
+  local version major minor
   say "a Host on macOS is a trial, not supported: $SETUP#install-with-one-command says what was tried."
   case $(uname -m) in
     arm64) ARCH=arm64 ;;
@@ -64,6 +67,10 @@ check_mac() {
       [[ $(sysctl -n hw.optional.arm64 2>/dev/null) != 1 ]] || ARCH=arm64 ;;
     *) die "the architecture $(uname -m) is not supported: use an arm64 or x86_64 Mac." ;;
   esac
+  version=$(sw_vers -productVersion 2>/dev/null) || version=''
+  IFS=. read -r major minor _ <<<"$version"
+  ((${major:-0} > ${MACOS_LEAST%.*} || (${major:-0} == ${MACOS_LEAST%.*} && ${minor:-0} >= ${MACOS_LEAST#*.}))) ||
+    die "this is macOS ${version:-of an unknown version}, and the Host's Node needs macOS $MACOS_LEAST or later: update macOS and run this again."
   [[ $(id -u) != 0 ]] || die "this runs as root, and the Host runs as an ordinary user: log in as one and run this again, without sudo."
   # Until they are there, git is a stub that opens a dialog.
   xcode-select -p >/dev/null 2>&1 ||
@@ -220,7 +227,20 @@ find_unit() {
 
 job_loaded() { launchctl print system/system-host >/dev/null 2>&1 </dev/null; }
 
-# The same on macOS: the property list, or a job that launchd was given from another file or whose file is gone.
+# A property list that was cut short in its place, as on a full disk: launchd loads no job from it. $1 is the job that
+# launchd still has from before, if any.
+refuse_cut_list() {
+  local first=''
+  [[ -z $1 ]] || first="  sudo launchctl bootout system/system-host
+"
+  die "$DAEMON is not whole: it has no $PLIST_END, so launchd cannot load it. Nothing was changed.${1:+
+Its job is still loaded. The first command stops its Host, which cancels the running Attempts.}
+Free space on the disk, remove the file with this, and run this command again:
+$first  sudo rm $DAEMON"
+}
+
+# The same as find_unit on macOS: the property list, or a job that launchd was given from another file or whose file is
+# gone. A list that is not whole ends the script here: whose it is, only a loaded job can say.
 find_job() {
   local job path=''
   UNIT=''
@@ -231,7 +251,15 @@ find_job() {
     UNIT_TEXT=$job
   elif [[ -e $DAEMON || -L $DAEMON ]]; then
     UNIT=$DAEMON
-    UNIT_TEXT=$(cat "$DAEMON" 2>/dev/null) || true
+    # One that cannot be read or has the binary form is not known to be cut.
+    if UNIT_TEXT=$(cat "$DAEMON" 2>/dev/null) && [[ $UNIT_TEXT != bplist* && $UNIT_TEXT != *"$PLIST_END"* ]]; then
+      if [[ -n $job ]]; then
+        UNIT="the launchd job system/system-host (loaded from $DAEMON)"
+        UNIT_TEXT=$job
+        refuse_another_host
+      fi
+      refuse_cut_list "$job"
+    fi
   fi
 }
 

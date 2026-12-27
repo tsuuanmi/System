@@ -974,7 +974,7 @@ the script says that `--to` is ignored and names `system update --to`.
 
 | Topic | Behaviour |
 | --- | --- |
-| Which machines | Linux on x86_64 or aarch64, with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. As a trial, not supported: a Mac on arm64 or x86_64 with Apple's Command Line Tools (`xcode-select --install`, at its desktop), as an ordinary user, also over SSH. |
+| Which machines | Linux on x86_64 or aarch64, with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. As a trial, not supported: a Mac with macOS 13.5 or later on arm64 or x86_64, with Apple's Command Line Tools (`xcode-select --install`, at its desktop), as an ordinary user, also over SSH. |
 | Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used, and may be missing or older: before a command of this guide that calls `node`, put the Host's own first, `export PATH=~/.system/node/v<version>/bin:$PATH`. The script prints that line where it is needed. |
 | sudo | Only to install a missing git or bubblewrap, to [allow bubblewrap its namespaces](#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and to enable linger where `loginctl` refuses it. It prints the commands and runs them after your `y`. On any other answer, and without a terminal, it stops, except for linger, without which it goes on. On macOS only to [put the property list in its place and load it](#the-host-on-macos). |
 | Linger | Linux only. Without it, systemd stops the Host when you log out. While it is off, the script says so with the command that enables it. |
