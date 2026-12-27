@@ -450,7 +450,26 @@ test('a passage is found only where the page says it, and a page that shows no t
     ...([['$99.', '$99.50'], ['1,', '1,000'], ['99%', '99'], ['99%.', '99, all'], ['at 5.', 'at 5:30'], ['1.', '1/2'], ['5.', '5-10'], ['5.', '5 000'], ['5.', '5 million'], ['5.', '5 M'],
       ['9.', '9‰'], ['4.', '4·5'], ['We can.', "We can't"], ['C.', 'C#'], ['pro.', 'pro-choice'], ['Is it safe.', 'Is it safe?'], ['Room 3<br>5 beds', 'Room 35 beds']]
       .map(([passage, page]) => [plain, page, [], [passage]]) as [string, string, string[], string[]][]),
+    // The title, a description and the body, with what follows an early end of it, are read alike, and each is a text of its own.
+    ...['', `<!--${'x'.repeat(64 * 1024)}-->`].map(long => [html, `<html><head><title>Research &amp; Development\n grows by 4&#46;5% of all</title><META NAME="Description" content="Caf&eacute;s &amp; bars open"><meta name="author" content="One &amp; two"></head>
+<body><p>Early words.</p></body>${long}<p>Late caf&eacute;s <b>&amp;</b> bars.</p></html>Last &amp; least.`,
+      ['Research & Development grows', 'Development', 'grows by 4.5% of all.', 'Cafés & bars open.', 'Late cafés & bars.', 'Early words. Late cafés', 'Last & least.'],
+      ['Research & Development shrinks', '5% of all', 'esearch & Development', 'Research & Development.', 'afés & bars', '4.5% of all Early words.', 'of all Cafés & bars', 'bars open Research & Development', 'bars open Early words', 'least. Research & Development', 'One & two']] as [string, string, string[], string[]]),
+    [html, '<title>Costs &amp; gains</title><meta name="description" content="A &amp; B">It helps.<svg><title>An icon</title></svg>there', ['Costs & gains', 'It helps.', 'A & B', 'It helps. An icon there'], ['gains It helps.', 'there A & B']],
+    [html, '<body><title>Costs &amp; gains</title>It helps.<template><title>Inner</title></template>', ['Costs & gains', 'It helps. Inner'], ['gains It helps.']],
+    // XML has its entities decoded once; what it writes as served counts as in HTML.
+    ...['text/xml; charset=utf-8', 'text/vnd.a+xml'].map(type => [type, '<title>Research &amp; Development grows</title><p a="&quot;x&apos;s&quot;">caf&#233;s &#xE9;t&#xe9; &lt; 5, 4&#46;5% of men, &amp;lt; R &#x110000;T, Deaths 3&#10;5</p>',
+      ['Research & Development grows', 'Research &amp; Development grows', `"x's"`, 'cafés été < 5', '4.5% of men', '&lt; R', '&#x110000;T'],
+      ['Research & Development shrinks', '5% of men', 'afés été', 'Deaths 35', 'men, <']] as [string, string, string[], string[]]),
+    ['text/xml', `<a>${'x '.repeat(40_000)}</a><b>One &amp; two</b>`, ['One & two'], ['One & three']],
+    [plain, 'One &amp; two', ['One &amp; two'], ['One & two']],
   ]
+  const filler = ' Readers of research articles meet it.'.repeat(8)
+  const app = '<script src="/app.js"></script>'
+  const refreshing = (content: string) => `<meta http-equiv="refresh" content="${content}">`
+  const refresh = (content: string, words = 'Redirecting... Click here if you are not redirected.') => `<html><head>${refreshing(content)}</head><body>${words}</body></html>`
+  const leads = 'leads on to another page'
+  const loads = 'still loading'
   // The path, the status, the body, and why the page proves nothing absent.
   const unread: [string, number, string, string | undefined][] = [
     ['/accepted', 202, '', 'HTTP 202'],
@@ -469,6 +488,43 @@ test('a passage is found only where the page says it, and a page that shows no t
     ['/moved-home', 302, '/', 'redirected to the home page'],
     ['/?from=home', 302, '/', undefined],
     ['/moved', 302, '/other?token=1', undefined],
+    ['/title-places', 200, `<title>${'45% '.repeat(700_000)}</title><body>Words.</body>`, 'search limit'],
+    // A refresh leads on when the first one that counts names another address that a browser would open.
+    ['/refresh', 200, refresh('0; url=/target?token=1'), leads],
+    ['/refresh-query', 200, refresh('0; url=?b=1'), leads],
+    ['/refresh-forms', 200, `<META HTTP-EQUIV=Refresh CONTENT=" 0.5 , URL = '/target' "><p>Moved.</p>`, leads],
+    ['/refresh-bare', 200, refresh('0 https://other.test/'), leads],
+    ['/refresh-base', 200, `<base href="/a/">${refresh('0; url=refresh-base')}`, leads],
+    ['/refresh-noscript', 200, `<noscript>${refreshing('0; url=/target')}</noscript>Moved.`, leads],
+    ['/refresh-long', 200, `${refresh('0; url=/target')}<!--${'x'.repeat(64 * 1024)}-->`, leads],
+    ['/no-refresh', 200, '<body>Redirecting... Click here if you are not redirected.</body>', undefined],
+    ['/refresh-time', 200, refresh('30'), undefined],
+    ['/refresh-own?a=1', 200, refresh('30; url=/refresh-own?a=1#top'), undefined],
+    ['/refresh-quoted', 200, refresh("30; url='/refresh-quoted' "), undefined],
+    ['/refresh-empty', 200, `<base href="/a/">${refresh('30; url=')}`, undefined],
+    ['/refresh-first', 200, `${refreshing('30')}${refresh('0; url=/target')}`, undefined],
+    ['/refresh-script', 200, refresh('0; url=javascript:go()'), undefined],
+    ['/refresh-broken', 200, refresh('0; url=http://['), undefined],
+    ['/refresh-no-time', 200, refresh('soon; url=/target'), undefined],
+    ['/refresh-other-meta', 200, '<meta name="refresh" content="0; url=/target"><p>Moved.</p>', undefined],
+    ['/refresh-hidden', 200, `<!-- ${refreshing('0; url=/target')} --><template>${refreshing('0; url=/target')}</template><p>Moved.</p>`, undefined],
+    ['/refresh-words', 200, refresh('0; url=/target', `Moved.${filler}`), undefined],
+    // A script has still to make the text when all there is besides is a loading notice, or what `noscript` says.
+    ...['Loading', 'Loading...', 'Loading the page…', 'LOADING, please wait.', 'Please wait while loading', 'Wird geladen…', 'Bitte warten', 'Chargement en cours...', 'Veuillez patienter', 'Cargando...', 'Caricamento in corso', 'Carregando…', 'Загрузка...', '加载中…', '載入中', '読み込み中...']
+      .map((words, i) => [`/loading/${i}`, 200, `<body><div>${words}</div>${app}</body>`, loads] as [string, number, string, string]),
+    ['/loading-title', 200, `<title>The app</title><script type="module">start()</script><p>Loading...</p>`, loads],
+    ['/loading-noscript', 200, `<body>Loading...<noscript>Bitte Skripte einschalten.</noscript>${app}</body>`, loads],
+    ['/noscript', 200, `<head><title>Die App</title></head><body><noscript>Bitte Skripte <b>einschalten</b>.</noscript><div id="root">&nbsp;</div>${app}</body>`, 'needs JavaScript'],
+    ['/noscript-title', 200, `<title>Die App</title>${app}<noscript>Bitte Skripte einschalten.</noscript>`, 'needs JavaScript'],
+    ['/loading-static', 200, '<body><div>Loading...</div></body>', undefined],
+    ['/loading-data', 200, '<body>Loading...<script type="application/ld+json">{}</script><!-- <script></script> --><noscript><script src="/a.js"></script></noscript></body>', undefined],
+    ['/loading-words', 200, `<body>Loading docks open on Sundays.${app}</body>`, undefined],
+    ['/loading-more', 200, `<body><p>Loading...</p><p>It helps.</p>${app}</body>`, undefined],
+    ['/noscript-static', 200, '<body><noscript>Bitte Skripte einschalten.</noscript></body>', undefined],
+    ['/noscript-words', 200, `<body><noscript>Bitte Skripte einschalten.</noscript>It helps.${app}</body>`, undefined],
+    ['/loading-blank', 200, `<body>Loading...${'<p> </p>'.repeat(400)}It helps.${app}</body>`, undefined],
+    ['/loading-no-element', 200, `${app}Loading...`, loads],
+    ['/noscript-long', 200, `<body><noscript>Bitte.${filler}</noscript>${app}</body>`, undefined],
   ]
   const server = createServer((req, res) => {
     if (req.url === '/long-json') { res.setHeader('content-type', 'application/json'); res.end(`["${'x'.repeat(8 * 1024 * 1024 - 100)}","Known words."]`); return }
@@ -481,18 +537,23 @@ test('a passage is found only where the page says it, and a page that shows no t
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   t.after(() => { server.closeAllConnections(); server.close() })
   const base = `http://page.test:${(server.address() as AddressInfo).port}`
-  const check = (text: string) => checkCitations({ step: 'report', text }, new AbortController().signal, async () => '127.0.0.1')
+  const gate = citationWorkers(async () => '127.0.0.1')[1]!
+  const check = async (report: string) => {
+    const { text, status } = await gate.run(workerRequest(report))
+    const verdict = /\nCitation check .*: (.*)/.exec(text!)![1]
+    assert.equal(status, verdict === 'fail' ? 'failed' : 'succeeded')
+    return { text: text!, verdict }
+  }
   const wrong: string[] = []
   for (const [i, [, , held, absent]] of pages.entries()) for (const [words, expected] of [...held.map(one => [one, 'pass']), ...absent.map(one => [one, 'fail'])] as [string, string][]) {
     const { verdict } = await check(`> ${words}\nSource: ${base}/page/${i}`)
     if (verdict !== expected) wrong.push(`page ${i}: ${words}: ${verdict}`)
   }
-  assert.deepEqual(wrong, [])
   for (const [path, , , why] of unread) {
-    const { text, verdict } = await check(`> ${path === '/many-places' ? '5%' : path === '/long-places' ? '5'.repeat(2_000) : 'Absent words.'}\nSource: ${base}${path}`)
-    if (why) assert.ok(verdict === 'no verdict' && text.includes(`- not opened: ${base}${path} (${why}`), text)
-    else assert.equal(verdict, 'fail', path)
+    const { text, verdict } = await check(`> ${/^\/(?:many|title)-places$/.test(path) ? '5%' : path === '/long-places' ? '5'.repeat(2_000) : 'Absent words.'}\nSource: ${base}${path}`)
+    if (why ? verdict !== 'no verdict' || !text.includes(`- not opened: ${base}${path} (${why}`) : verdict !== 'fail') wrong.push(`${path}: ${verdict}, not ${why ?? 'fail'}`)
   }
+  assert.deepEqual(wrong, [])
   assert.equal((await check(`> 5%\nSource: ${base}/before-bound`)).verdict, 'pass')
   const both = await check(`> Absent words.\n>\n> 5%\nSource: ${base}/many-places`)
   assert.ok(both.verdict === 'fail' && both.text.includes('- not found: [report:1] "Absent words."') && !both.text.includes('[report:2]') && both.text.includes('/many-places (search limit)\n'), both.text)
