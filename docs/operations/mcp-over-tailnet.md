@@ -127,9 +127,11 @@ command of [Try it](#try-it) with the token, other users of the device can read 
 Have each client ask before a tool that writes, as in [Connect a Coordinator](setup.md#connect-a-coordinator).
 
 **Optional: the skills `system` and `intent`.** The server already tells the client how to use its tools. The skills say
-more, such as how to write a Task. Skip this on a device that has them from a Host of its own, and where a skill with one
-of these names is there already: the commands do not keep it. It needs `git`. Ask the client for `host_status`: for an
-installed Host, `root` ends in the commit that it runs. Check that commit out:
+more, such as how to write a Task. Skip this on a device that has them from a Host of its own, and for a client that has a
+skill with one of these names already: the commands do not keep it. A link into `~/system-skills`, left from an earlier
+time, is no such skill. It needs `git`. Ask the client for `host_status`: for an installed Host, `root` ends in the commit
+that it runs. Where `root` ends in no commit, the Host runs from a checkout: skip the skills. Where `~/system-skills` is
+there already, first rename it, as with `mv ~/system-skills ~/system-skills-before`. Check the commit out:
 
 ```sh
 git clone https://github.com/tsuuanmi/System.git ~/system-skills
@@ -214,9 +216,10 @@ For more tools: Claude Code takes a list with commas, Codex CLI one `-c` for eac
 
 A small `research` question makes a good first Work: it changes no repository. It needs:
 
-- a Project of the Host that has a work list: in `status`, one whose `todo` does not say `none`. Where there is none, the
-  Coordinator [makes the list](coordinator-notes.md#the-list-of-the-work) on the Host's machine. The Project's Memory goes
-  to the Workers with the question, and so can reach outside websites: choose a Project where that is allowed;
+- a Project of the Host that has a work list: in `status`, one that has a `list` in `todo`, not `none` or `unknown`.
+  Where no Project has one, the Coordinator [makes or mends it](coordinator-notes.md#the-list-of-the-work) on the Host's
+  machine. The Project's Memory goes to the Workers with the question, and so can reach outside websites: choose a
+  Project where that is allowed;
 - a `key`, `<item>/<n>`, of an item of that list, which the client can add;
 - two Accounts of the Host that can do [research](work-and-clients.md#ask-for-research), or one when you ask for one
   report. The Coordinator knows which Accounts can.
@@ -224,10 +227,10 @@ A small `research` question makes a good first Work: it changes no repository. I
 You can say this to the client as it stands:
 
 ```text
-Use System. Show me which Projects have a work list and let me choose one. Then add an item to its list and submit one
-research Work for it, with the key of that item: which release line of Node.js has long-term support today, and until
-when does it get security fixes, by the pages of the Node.js project? Wait for the Work to end, then give me the answer
-with its sources.
+Use System. Show me which Projects have a work list that can be read and let me choose one. Then add an item to its list
+and submit one research Work for it, with the key of that item: which release line of Node.js has long-term support
+today, and until when does it get security fixes, by the pages of the Node.js project? Wait for the Work to end, then
+give me the answer with its sources.
 ```
 
 For any Work, the client:
@@ -312,12 +315,14 @@ For a new token:
    rm ~/.system-token
    ```
 
-   Where you linked the skills from `~/system-skills`, remove the links and the checkout:
+   Where you linked the skills from `~/system-skills`, remove the checkout and the links into it. A skill of your
+   own with one of these names stays:
 
    ```sh
-   rm -f ~/.claude/skills/system ~/.claude/skills/intent
-   rm -f ~/.agents/skills/system ~/.agents/skills/intent
-   rm -f ~/.gemini/config/skills/system ~/.gemini/config/skills/intent
+   for skill in ~/.claude/skills/system ~/.claude/skills/intent ~/.agents/skills/system ~/.agents/skills/intent \
+     ~/.gemini/config/skills/system ~/.gemini/config/skills/intent; do
+     case "$(readlink "$skill")" in "$HOME"/system-skills/*) rm "$skill" ;; esac
+   done
    rm -rf ~/system-skills
    ```
 
