@@ -625,7 +625,7 @@ export const operations = {
         handled: z.enum(['yes', 'no', 'overdue']).optional().describe('yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.'),
         since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
-        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case, and those whose final text cannot be read, with a note.'),
+        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case and whether their accents are composed or decomposed in Unicode, and those whose final text cannot be read, with a note.'),
         after: id.optional().describe('The next of the answer before: list the results that follow it.'),
         limit: z.number().int().min(1).max(100).default(20).describe('The most results to give.'),
       })

@@ -54,8 +54,8 @@ or `git blame`, or says "not known". There is no other list.
 
 ## The run on macOS
 
-`.github/workflows/macos.yml` runs the typecheck and every test file but `packages/host/tests/install.test.ts`
-(`install.sh` refuses macOS) on macOS 26: once a day on `dev`, and by hand. It is no required check. GitHub starts it,
+`.github/workflows/macos.yml` runs the typecheck and every test file
+on macOS 26: once a day on `dev`, and by hand. It is no required check. GitHub starts it,
 either way, only while the file is on `main`, the default branch.
 
 - **By hand** the run belongs to the commit it tested:

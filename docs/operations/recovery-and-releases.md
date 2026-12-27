@@ -110,6 +110,10 @@ To restore one:
    Host listens, which can take a minute or longer, they answer `not connected`: ask
    again. Then start the timer again. A Schedule whose `reason` there names a key already
    admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
+   Any other Schedule counts on from the backup, so its next Firings get the Work IDs of those made after the backup. The
+   [`reports` command](../../packages/reports/README.md#what-it-writes) and a [Round](work-and-clients.md#follow-research-on-a-round)
+   take a result whose Work ID is already there (on a Round, with the same version of `research`) for delivered. Read
+   the new answer with `system research show --work <id>`.
 
 ## Move the Host to another machine
 
@@ -137,7 +141,10 @@ Schedules.
 4. **Let the Works end:** wait for `works.running` 0 there, which counts
    publication tries in flight. `system work list` is not enough.
 5. **Stop the old Host and its backup timer**
-   (`systemctl --user disable --now system-host system-backup.timer`), then take
+   (`systemctl --user disable --now system-host system-backup.timer`). On a Mac
+   stop the Host for good with `sudo launchctl bootout system/system-host`, then
+   `sudo rm /Library/LaunchDaemons/system-host.plist`: while that list is there, the
+   next start of the Mac [loads the job again](setup.md#the-host-on-macos). Then take
    the last backup with `system backup` and bring it to `~/.system-backups/` on
    the new machine.
 6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
@@ -166,7 +173,9 @@ Schedules.
 To give the move up, stop and disable the new Host and its timers. On the old
 one, replace `schedules: []` with the commented list as in step 10, run
 `systemctl --user enable --now` on `system-host`, `system-backup.timer` and each
-other timer you disabled, then check the status as there. Once the new Host
+other timer you disabled, then check the status as there. On a Mac
+[write the property list again](setup.md#write-the-property-list-again) in place of
+that command for `system-host`. Once the new Host
 has carried Works, the old store does not know them: going back would lose or
 repeat them.
 
@@ -180,7 +189,7 @@ As of 2026-12-23:
   their branch having been made after it: hence step 4.
 - **Not tried:** moving a store in real use between machines, and signing in again on
   the new machine.
-- **Not tried: moving to a Mac.** A Host on macOS is not supported yet;
+- **Not tried: moving to a Mac.** A Host on macOS is a trial, not supported;
   [what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Release or rollback
@@ -240,7 +249,10 @@ Steps, with `<...>` for what differs between machines:
    `muse-cli`, Node, git, bubblewrap and systemd, in the project's
    [`HANDOFF.md`](coordinator-notes.md), and there, before step 5 removes the records, the exact model
    of each Worker: `model` of its Attempt in `system work show`, which is absent when Codex chose its own
-   ([why](../requirements/stability.md#release-gates)). Then submit, and check what each must show:
+   ([why](../requirements/stability.md#release-gates)). Give each Work a `--key` that no other Host of the machine
+   was given: the same key, or without one the same Task that names no repository, makes the same Work ID on both, and a
+   Host that ends what is left of an Attempt ends the processes of your user that carry that Attempt's ID, also the other Host's.
+   Then submit, and check what each must show:
    - first, one Task that does not fit its Workflow: it is refused, each path named.
      It uses up none of `--works`, but after the last of them every Task is
      refused for the limit alone;

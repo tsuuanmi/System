@@ -218,7 +218,8 @@ by the next Host that [serves](#routing); a recorded failure needs the command. 
 flight leaves such a failure, so `works.running` of `host.status` counts a Work
 whose publication try is in flight, whatever its status. One Work's concurrent
 calls share one try. Before pushing or creating, the Host lists all states of the head
-recorded at integration (the original Work's branch for a repair). It reuses one
+recorded at integration (the original Work's branch for a repair). Of the newest 1000 pull requests with that branch name,
+only those whose branch is in the repository it publishes to count, here and when a repair is admitted. It reuses one
 open pull request to the recorded base,
 reports closed or merged ones without replacing them, and stops on multiple matches
 or another base. A first publication whose pull request was merged with the Work's commit in its
@@ -971,8 +972,8 @@ the lanes that are missing. It has no `result`: each reading is the `output` of 
 - when no part of the diff fits as text, the names of the changed files alone do not fit, or the diff, or the changed files read whole, are larger than 8 MiB;
 - when the title holds an absolute path.
 
-Whether the repository is public is asked once, when the Work is admitted. After [going back](../../docs/operations/setup.md#update-and-go-back) to a release without this Workflow, the Host takes such a Work for a review
-in its comment and in what a repair is given, and runs an unfinished one without the diff; its gate does not count it. Let such Works end before going back.
+Whether the repository is public is asked once, when the Work is admitted. What a release without this Workflow does with such
+a Work is in [what closes the way back](../../docs/operations/setup.md#what-closes-the-way-back).
 
 **What a reader is given** is its instructions, the Task of the reading and one text: the Tasks of the Work and of each repair whose commit is
 on the pull request, then the diff from the merge base to the head. No Memory, report, Check Verdict or Worker is in it. In the Tasks, lines of the Memory and absolute

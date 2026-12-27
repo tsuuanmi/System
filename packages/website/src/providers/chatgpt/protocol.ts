@@ -61,7 +61,8 @@ interface Message {
   text: string
   /** Empty when the message named none. */
   status: string
-  finished: boolean
+  /** Whether its metadata said `is_complete`, which counts only for a message that named no status. */
+  complete: boolean
 }
 
 export interface ChatAnswer {
@@ -116,7 +117,8 @@ export function renderCitations(text: string, sources: Record<string, string>): 
 
 const hasWords = (message: Message): boolean => message.text.trim() !== ''
 /** Whether a message says that it is not finished, which `[DONE]` does not mend. */
-const isCut = (message: Message): boolean => message.status !== '' && !message.finished
+const isCut = ({ status }: Message): boolean => status !== '' && status !== 'finished_successfully'
+const isFinished = (message: Message): boolean => !isCut(message) && (message.status !== '' || message.complete)
 
 /** The text of the last message that has one. */
 export const lastText = ({ messages }: ChatAnswer): string => messages.findLast(hasWords)?.text ?? ''
@@ -131,13 +133,7 @@ export const uncutTexts = ({ messages }: ChatAnswer): string[] => messages.filte
 export function isWhole({ messages }: ChatAnswer, done: boolean): boolean {
   const last = messages.findLastIndex(hasWords)
   if (done) return last === -1 || !isCut(messages[last]!)
-  return last !== -1 && messages.slice(last).every(message => message.finished)
-}
-
-/** Whether a patch operation marks the current message as finished. */
-function finishes({ p, v }: Record<string, unknown>): boolean {
-  return (p === '/message/status' && v === 'finished_successfully')
-    || (p === '/message/metadata' && (v as Record<string, unknown> | null | undefined)?.is_complete === true)
+  return last !== -1 && messages.slice(last).every(isFinished)
 }
 
 /** The words of an error the website reports: a string itself, or what the fields of an object that describe it say. */
@@ -176,7 +172,7 @@ function fold(frame: unknown, answer: ChatAnswer): void {
         id: message.id,
         text: answer.hasText ? (parts as unknown[]).filter(p => typeof p === 'string').join('') : again?.text ?? '',
         status: typeof message.status === 'string' ? message.status : '',
-        finished: message.status === 'finished_successfully' || metadata?.is_complete === true,
+        complete: metadata?.is_complete === true,
       })
       const slug = metadata?.model_slug
       if (answer.hasText && typeof slug === 'string' && slug) answer.model = slug
@@ -197,7 +193,7 @@ function fold(frame: unknown, answer: ChatAnswer): void {
     if (typeof operation !== 'object' || operation === null) continue
     const { p, o, v } = operation as Record<string, unknown>
     if (p === '/message/status' && typeof v === 'string') current.status = v
-    if (finishes({ p, v })) current.finished = true
+    if (p === '/message/metadata' && (v as Record<string, unknown> | null | undefined)?.is_complete === true) current.complete = true
     if (answer.hasText && p === TEXT && typeof v === 'string') current.text = o === 'replace' ? v : current.text + v
   }
 }

@@ -23,7 +23,7 @@ with inline formatting so headings, links and lists do not change the words or p
 | `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, the checkout in it, its removal and its settlement. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
-| `src/page-text.ts` | The thread that reads one long page: the text of its HTML, or the strings of its JSON. |
+| `src/page-text.ts` | The thread that reads one long page: the text of its HTML or XML, or the strings of its JSON. |
 | `src/pdf-text.ts` | The contained program that turns one PDF into text. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
@@ -127,7 +127,7 @@ the page shows, in a table or a formula for example, so it can prove a passage f
 passage that is not in it counts as not opened, with reason `words not in the text of the PDF`, and its other passages
 keep their `found` lines.
 
-HTML of more than 65,536 characters is turned into text in a thread of its own, so the Host goes on
+HTML, or a page of an XML type, of more than 65,536 characters is turned into text in a thread of its own, so the Host goes on
 with its other work meanwhile. The thread has 20 seconds of its own, however long the download took,
 4 MiB of stack and 1,024 MiB of heap (V8's old generation), and is stopped when its time or the Attempt
 ends. A shorter page is read in the Host's process and on its stack, and can hold the Host for up to half
@@ -164,7 +164,11 @@ an HTML page is read in the first known encoding declared by the `meta` elements
 1024 bytes, in `charset` or as that parameter of the media type in the `content` of an `http-equiv="Content-Type"`.
 Without a known encoding, or when the one a `meta` element gives is UTF-16, the page is read as UTF-8 all the same.
 
-HTML tags and entities are handled by the page-text parser. Before matching, both sides are brought to composed
+HTML tags and entities are handled by the page-text parser. The page text begins at the `body` element, or at the beginning of a page
+without one, and goes on behind an early `</body>`. The page's titles and its `meta` elements named `description`, none inside an `svg` or a `template`,
+count like it, their entities decoded, each as a text of its own: a passage must stand within one of them or within the rest, not across two.
+A page of the type `text/xml` or `text/*+xml` has `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and its numeric entities decoded once in its page
+text, which keeps the tags. Before matching, both sides are brought to composed
 characters (NFC), `‘` and `’` are read as `'`, and `“` and `”` as `"`, and then every white space character, backtick,
 asterisk, pipe, square bracket and invisible format character (`\p{Cf}`: a soft hyphen, a word joiner, a zero-width
 non-joiner) is removed, in the quotation, page text and body as served.
@@ -190,7 +194,7 @@ where the page says the passage:
   quotation mark, `%` or another `.` belongs to no number: `adults.` is found in `adults.12 Then`. A letter beside a digit is an edge (`10` in `10mg`, a word
   before its footnote number), and so is any place between letters of a script that writes no space between words, such as
   Chinese, Japanese or Thai. In the body as served, so is the place before an escape and the place after one (`\n`, `\u003e`, or `\x3e` and
-  `%3E` when they stand for a mark or a space). In the body of an HTML page, an entity beside the passage counts as the character it stands
+  `%3E` when they stand for a mark or a space). In the body of an HTML or XML page, an entity beside the passage counts as the character it stands
   for, and a comment as nothing: `effective` is not found in `in&shy;effective`, nor `5% of patients` in `4<!-- -->5% of patients`.
 - Where an element of HTML begins or ends the passage can begin and end, whatever stands beside it: `We asked` is found in
   `<b>METHODS</b>We asked`, `in 2020` in `in 2020<sup>12</sup>`.
@@ -237,7 +241,11 @@ The check does not try to pass, wait out or retry these pages.
 
 A page can also open and still prove no passage absent. Then a quotation with a passage that is not on it counts as not opened, as with a PDF,
 while a passage that is on it is found. The reasons are `HTTP 202`; `page too complex`, for JSON whose strings are not known within the limits; `no page text`, for a page that only holds a script, for example, or a script and a title without a `body` tag;
-`needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript, or JS, to be enabled; and
+`needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript, or JS, to be enabled, or that has a script a browser runs and
+outside its titles and `template` elements only the text of its `noscript` elements, in any language, or nothing; `leads on to another page`, for HTML of at most 300 characters of page text whose
+first `meta` refresh, one in `noscript` included and one in `template` not, names an HTTP(S) address other than the page's own, the part from `#` on aside: the check does not follow it;
+`still loading`, for HTML of at most 300 characters of page text that has such a script and outside its titles, `template` and `noscript` elements only a loading notice, such as
+“Loading...”, “Please wait” or the like in German, French, Spanish, Italian, Portuguese, Russian, Chinese or Japanese; and
 `redirected to the home page <address>`, when a redirect led from another path to the path `/`, on any host. After any other redirect
 the `not found` line names the final address. Both are written without the query, which can hold a token. Entailment is not judged.
 
@@ -716,6 +724,10 @@ A Check that uses more than the system directories, its checkout and the toolcha
 | State of an installed package | Its directory in `/var/lib`, for example `/var/lib/texmf` for TeX |
 | A tool on `PATH` that reads files beside its `bin`, `lib`, `lib64` and `libexec` | Those, as absolute paths: `~/.local/share/git-core`, `pkg` and `src` of a Go installation, `pyvenv.cfg` of a Python environment. Not the whole directory where the tool keeps a login file in it, as `~/.cargo/credentials.toml` |
 | A service with a Unix socket | The socket's own path, as the Check connects to it. Whoever reaches the container daemon's socket controls the machine: opening it ends the containment |
+
+**Files of Git LFS.** A Check finds such a file as its pointer, unless its command fetches the content, and the Host's push
+runs [no `pre-push` hook](../git/README.md#hooks-and-signing), by which Git LFS uploads, so new content does not reach the
+remote. Do not give a `development` Work a change of files with the filter `lfs`.
 
 This repository's Check, `corepack pnpm install --frozen-lockfile && node --run check`, passes with this config on a
 machine whose `git` is installed in `~/.local`:
