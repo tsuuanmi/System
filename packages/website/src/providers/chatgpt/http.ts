@@ -134,7 +134,7 @@ export async function chatgptTurn(
 
   for (const error of answer.errors) {
     if (saysTooLong(error)) throw tooLong()
-    const refused = accountError(error)
+    const refused = accountError(error, answer.errorFrames)
     if (refused) throw refused
   }
   if (answer.errors.length) throw noAnswer('the website reported an error on the turn')

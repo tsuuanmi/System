@@ -326,7 +326,9 @@ test('the Account says which email its session belongs to, without a turn', { ti
 
 test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {
   const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
-  const reported = (error: unknown) => ({ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } })
+  const streamed = (...frames: unknown[]) => ({ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n') } })
+  const reported = (error: unknown) => streamed({ error })
+  const stopped = 'Your account was suspended due to too many requests.'
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
     [{ session: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'signed-out'],
@@ -361,8 +363,11 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
       'Your account has been temporarily disabled due to too many requests. Try again later.', 'Your account was temporarily suspended because you exceeded the rate limit',
       'This organization is disabled because of the usage limit.', 'The OpenAI account is suspended because you sent too many requests. Please try again in 5 minutes.',
       'Too many requests: your ChatGPT account is currently suspended because you made too many requests. Try again in a few hours.', 'Your account is suspended because you reached our usage limit.',
-      ...['rate_limit_exceeded', 'usage_limit_reached', 'too_many_requests'].map(code => ({ message: 'Your account was suspended due to too many requests. Try again later.', code })),
+      ...['rate_limit_exceeded', 'usage_limit_reached', 'too_many_requests'].map(code => ({ message: stopped, code })),
+      ...['1 hour', 'an hour', 'a minute', '30 seconds'].map(time => `${stopped} Try again in ${time}.`),
     ].map(error => [reported(error), 'quota'] as const),
+    // The rest of the frame may name the conversation, that it is an error, and fields without a value.
+    [streamed({ type: 'error', message: null, conversation_id: 'c_test-1', error: stopped }), 'quota'],
     ...['context_length_exceeded', { code: 'context_length_exceeded', message: 'Failed' }, { message: 'Your message is too long.' }].map(error => [reported(error), 'too-long'] as const),
     [reported({ code: 'token_expired' }), 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"This content may violate our usage policies."}') }, undefined],
@@ -390,10 +395,14 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
   const sentence = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(403).end('{"detail":"Your account has been suspended."}') })).worker.run(request())
   assert.deepEqual([sentence.unavailable, sentence.blocked], ['signed-out', true])
   // A limit beside another reason, or beside words for a lasting end, leaves the block.
-  for (const fields of [{ code: 'policy_violation' }, { code: 'fraud_detected' }, { code: 'account_suspended' }, { reason: 'Fraudulent payment' }, { status: 'permanently banned' }, { code: '永久封禁' }]) {
-    const body = JSON.stringify({ detail: 'Your account was suspended due to too many requests.', ...fields })
-    const result = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(400).end(body) })).worker.run(request())
-    assert.deepEqual([result.unavailable, result.blocked], ['signed-out', true], body)
+  const beside = [{ code: 'policy_violation' }, { code: 'fraud_detected' }, { code: 'account_suspended' }, { reason: 'Fraudulent payment' }, { status: 'permanently banned' }, { code: '永久封禁' }]
+  for (const options of [
+    ...beside.map(fields => ({ turn: (res: ServerResponse) => res.writeHead(400).end(JSON.stringify({ detail: stopped, ...fields })) })),
+    streamed({ error: { message: stopped, reason: 'Fraudulent payment' } }), streamed({ error: stopped, status: 'permanently banned' }),
+    streamed({ error: stopped }, { error: 'Your account has been permanently banned.' }), streamed({ error: 'Fraudulent payment' }, { error: stopped }),
+  ]) {
+    const result = await (await setup(t, options)).worker.run(request())
+    assert.deepEqual([result.unavailable, result.blocked], ['signed-out', true], result.log)
   }
   for (const [error, blocked] of [
     ...['Your account was suspended due to too many requests that violate our rules.', 'Your account was suspended due to too many requests. This violates our terms.',

@@ -296,9 +296,10 @@ A failed turn ends the Attempt, and why it failed says what happens to the step,
   must sign in again. An error of ChatGPT that says the account is blocked also [pauses the provider](../work/README.md#when-a-provider-blocks-an-account);
   so does the body of a 401 or 403 to the turn itself, and that to a call before the turn is not read. An account that ChatGPT
   calls disabled or suspended for too many requests, a rate limit or a usage limit is not
-  blocked: such an error is `quota`, and with a 401 or 403 it stays `signed-out`. That holds only where every word of the error is
-  one the Worker knows: that sentence, "too many requests", a code of the limit, a request to try again later or in some minutes or hours, and the names of the
-  JSON fields around them. Any other word, "permanently", "banned" and "deactivated" among them, leaves the block.
+  blocked: such an error is `quota`, and with a 401 or 403 it stays `signed-out`. That holds only where every word of the body,
+  or of all events of the stream that report an error, is one the Worker knows: that sentence, "too many requests", a code of the limit, a request to try
+  again later or in some seconds, minutes or hours, the ID of the conversation, a field without a value, and the names of the JSON fields
+  around them. Any other word, "permanently", "banned" and "deactivated" among them, leaves the block.
 - **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and an error that names a usage limit. One that names
   only the website's usage policies is not of this kind.
 - **`too-long`**: HTTP 413 and an error that says the text is longer than the website takes. Another provider may take the step.

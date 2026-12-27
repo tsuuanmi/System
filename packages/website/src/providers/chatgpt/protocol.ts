@@ -75,6 +75,8 @@ export interface ChatAnswer {
   path: string
   op: string
   errors: string[]
+  /** The frames that reported those errors, as the website sent them. */
+  errorFrames: string
   /** The author of the message the stream is extending; only an assistant's text is the answer. */
   role: string
   /** Whether that message has text parts; a thinking message has none, so a string that extends it is not the answer. */
@@ -83,7 +85,7 @@ export interface ChatAnswer {
   sources: Record<string, string>
 }
 export function emptyChatAnswer(): ChatAnswer {
-  return { messages: [], model: '', conversationId: '', unplaced: false, path: '', op: '', errors: [], role: '', hasText: false, sources: {} }
+  return { messages: [], model: '', conversationId: '', unplaced: false, path: '', op: '', errors: [], errorFrames: '', role: '', hasText: false, sources: {} }
 }
 
 /** Collect every `{ ref_id, url }` pair a frame holds, wherever the website nests it. */
@@ -228,7 +230,9 @@ export class ChatGPTStream {
     if (data === '[DONE]') { this.done = true; return }
     let frame: unknown
     try { frame = JSON.parse(data) } catch { return /* a keep-alive or comment line */ }
+    const before = this.answer.errors.length
     fold(frame, this.answer)
+    if (this.answer.errors.length > before) this.answer.errorFrames += `${data}\n`
   }
 }
 
@@ -244,16 +248,19 @@ const BLOCKED = /(?:^(?:(?:unauthorized|forbidden|too many requests)[.:] )?|": ?
 /** A sentence that says the account is stopped for a limit. */
 const STOPPED_FOR_LIMIT = /(?:your|this|the) (?:(?:chatgpt|openai) )?(?:account|organization) (?:has been|is|was) (?:(?:temporarily|currently) )?(?:disabled|suspended) (?:due to|because of|because you (?:sent|made|exceeded|reached)) (?:(?:the|our) )?(?:too many requests|(?:rate|usage) limit)/g
 
-/** What may stand beside that sentence and names no other reason: a limit, its code, a request to try again and the names of the JSON fields. */
-const BESIDE_LIMIT = /too many requests|(?:please )?try again (?:later|in (?:\d+|a few) (?:minutes|hours))|rate_limit_exceeded|usage_limit_reached|too_many_requests|"(?:error|detail|message|code|type)" ?:/g
+/** What may stand beside that sentence and names no other reason: a limit, its code, a request to try again, the names of the JSON fields, a field without a value and the ID of the conversation. */
+const BESIDE_LIMIT = /too many requests|(?:please )?try again (?:later|in (?:\d+|an?|a few) (?:second|minute|hour)s?)|rate_limit_exceeded|usage_limit_reached|too_many_requests|"\w+" ?: ?null|"conversation_id" ?: ?"[\w-]*"|"(?:error|detail|message|code|type)"/g
 
-/** Whether the whole error says only that the account is stopped for a limit. Any other word can name another reason. */
+/** Whether all that was sent says only that the account is stopped for a limit. Any other word can name another reason. */
 const onlyLimited = (lower: string): boolean => !/[^\s{}",:.]/.test(lower.replace(STOPPED_FOR_LIMIT, '').replace(BESIDE_LIMIT, ''))
 
-/** What a stream or body error says of the Account, if anything: a block, a usage limit or a sign-in fault. */
-export function accountError(message: string): WebsiteError | undefined {
+/**
+ * What a stream or body error says of the Account, if anything: a block, a usage limit or a sign-in fault. `sent` is all
+ * that the website sent with it, where `message` is only a part.
+ */
+export function accountError(message: string, sent = message): WebsiteError | undefined {
   const lower = message.toLowerCase()
-  if (BLOCKED.test(lower) && !onlyLimited(lower) && !/<[!/a-z]/.test(lower)) return blockedAccount()
+  if (BLOCKED.test(lower) && !onlyLimited(sent.toLowerCase()) && !/<[!/a-z]/.test(lower)) return blockedAccount()
   if (LIMIT.test(lower)) return outOfQuota()
   if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return signedOut()
   return undefined
