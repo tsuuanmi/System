@@ -1,4 +1,4 @@
-/** The websites of the four rows that use `fetch`: each says only what its protocol needs for one turn. */
+/** The websites of the five rows that use `fetch`, the server of `local-model` among them: each says only what its protocol needs for one turn. */
 import type { ServerResponse } from 'node:http'
 import type { Worker } from '@system/work'
 import { chatgptWorkers } from '../../src/providers/chatgpt/index.ts'
@@ -7,6 +7,7 @@ import { sha3 } from '../../src/providers/deepseek/protocol.ts'
 import { geminiWorkers } from '../../src/providers/gemini/index.ts'
 import { kimiWorkers } from '../../src/providers/kimi/index.ts'
 import { envelope } from '../../src/providers/kimi/protocol.ts'
+import { localModelWorkers } from '../../src/providers/local-model/index.ts'
 import type { Dependencies } from '../../src/row.ts'
 
 export const json = (res: ServerResponse, body: unknown) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
@@ -45,6 +46,7 @@ const kimi = (res: ServerResponse, frames: unknown[]) => {
   res.writeHead(200, { 'Content-Type': 'application/connect+json' })
   for (const frame of frames) res.write(envelope(frame))
 }
+const local = (content = 'A proposal.', finish_reason: string | null = null) => ({ model: 'served', choices: [{ index: 0, delta: { content }, finish_reason }] })
 const kimiAnswer = (content = 'A proposal.') => [{ op: 'set', chat: { id: 'chat-1' } }, { op: 'set', mask: 'block.text', block: { id: '10', text: { content } } }]
 
 export const websites: Record<string, Website> = {
@@ -93,5 +95,15 @@ export const websites: Record<string, Website> = {
       res.end()
     },
     hangs: res => kimi(res, kimiAnswer()),
+  },
+  'local-model': {
+    workers: localModelWorkers,
+    // A path of its own: it reaches the program of another machine only in the Account's endpoint.
+    account: { ref: 'local-model/1', tokenRef: 'TOKEN', endpoint: 'http://127.0.0.1:8080/own/v1', models: { standard: 'served' } },
+    credential: 'contract-local-key-0123456789',
+    before: (_, res) => res.writeHead(404).end(),
+    turn: '/own/v1/chat/completions',
+    succeeds: (res, text) => { events(res, [local(text, 'stop')]); res.end('data: [DONE]\n\n') },
+    hangs: res => events(res, [local()]),
   },
 }

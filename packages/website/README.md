@@ -1,13 +1,16 @@
 # Website Workers
 
-This package gives the Profile five text Worker rows, one per provider:
+This package gives the Profile six text Worker rows, one per provider:
 [`@system/website/gemini`](src/providers/gemini/index.ts) (`gemini-website`),
 [`@system/website/chatgpt`](src/providers/chatgpt/index.ts) (`chatgpt-website`),
 [`@system/website/deepseek`](src/providers/deepseek/index.ts) (`deepseek-website`),
-[`@system/website/kimi`](src/providers/kimi/index.ts) (`kimi-website`) and
-[`@system/website/muse`](src/providers/muse/index.ts) (`muse-website`). Each registers one
-text Worker per explicitly listed Account, which spends that signed-in website's
-subscription or free quota, using Node's `fetch` or, for Muse, the muse-cli command.
+[`@system/website/kimi`](src/providers/kimi/index.ts) (`kimi-website`),
+[`@system/website/muse`](src/providers/muse/index.ts) (`muse-website`) and
+[`@system/website/local-model`](src/providers/local-model/index.ts) (`local-model`). Each registers one
+text Worker per explicitly listed Account. An Account of the first five spends that signed-in website's
+subscription or free quota, using Node's `fetch` or, for Muse, the muse-cli command. One of `local-model`
+is a [server of the operator's own](#a-local-model) and spends no provider's quota; what this document says of a
+website's answer or fault holds for that server's too.
 The package owns website session requests and text readback. It owns no repository, CLI, browser, paid API or sign-in; it
 creates no worktree. Work owns routing and Attempt records.
 
@@ -16,7 +19,7 @@ creates no worktree. Work owns routing and Attempt records.
 Each provider has its folder under [`src/providers`](src/providers): `index.ts` is the
 row, `protocol.ts` the parts of its web protocol that need no network, and Gemini and
 ChatGPT keep their HTTP calls in `http.ts`. The rows export `GeminiConfig`,
-`ChatgptConfig`, `DeepseekConfig`, `KimiConfig` and `MuseConfig`. Every row is made by one factory,
+`ChatgptConfig`, `DeepseekConfig`, `KimiConfig`, `MuseConfig` and `LocalModelConfig`. Every row is made by one factory,
 [`websiteRow`](src/row.ts), which owns the Account schema, the config parser used
 when the row mounts, the limit on Attempts at once, redaction and the Attempt
 record; a provider supplies only its turn. [`remote.ts`](src/remote.ts) and the program
@@ -75,6 +78,13 @@ operator's `cordis.patch.yml` replaces a row's whole config:
       - ref: muse-website/1
         cookiesRef: MUSE_WEBSITE_COOKIES_1
         command: /home/<you>/.local/bin/muse-cli
+- id: local-model
+  config:
+    accounts:
+      - ref: local-model/1
+        tokenRef: LOCAL_MODEL_KEY_1
+        endpoint: http://127.0.0.1:8080/v1
+        models: { standard: '<the name the server gives the model>' }
 ```
 
 The `deepseek-website` and `kimi-website` Accounts name a `tokenRef` instead of a
@@ -94,11 +104,12 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].command` | Muse only: the muse-cli executable, default `muse-cli` on the Host's `PATH`. |
 | `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900, counting the time the side chat takes to finish it; the wait for the answer also ends 15 seconds before `timeoutMinutes` does, whichever is first. |
 | `accounts[].settleSeconds` | Muse only: how long the side chat must stay quiet, every reply finished, before [its answer](#muse) is taken; 0 to 300, default 30. |
-| `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. Required. |
+| `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. `local-model`: the one holding the server's key. Required. |
+| `accounts[].endpoint` | `local-model` only: the address of the server's API, without `/chat/completions`, as seen from the machine that runs the turn. `http` on `127.0.0.1`, `localhost` or `[::1]`, without a login, a query or a fragment. Required. |
 | `accounts[].email` | The email you sign this Account in with. Optional; it is what [`account list`](#which-login-an-account-holds) compares and what it tells you to sign in with again. |
-| `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
+| `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[findings.sort]` on `local-model`, `[brainstorm.idea]` on the other rows. |
 | `accounts[].standby` | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). Optional, on every row; for example `[research.synthesis]` on a second Account while the first lists it under `capabilities`. An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto` on Gemini, ChatGPT and Muse, `chat` on DeepSeek, `k28-instant` on Kimi. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto` on Gemini, ChatGPT and Muse, `chat` on DeepSeek, `k28-instant` on Kimi. `local-model` has no default and [requires `standard`](#a-local-model). A mapped tier adds `tier.<tier>` to the capabilities. |
 | `accounts[].machine` | Every row but Muse: the machine its turns run on, with `name`, `ssh`, `checkout` and `node`, all required ([Turns on another machine](#turns-on-another-machine)). Optional; without it they run in the Host. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
@@ -116,7 +127,7 @@ and Kimi modes are under their own sections. `auto` asks the
 website to select a mode; the returned category or model slug is recorded without
 requiring a match. Unknown fields, a duplicate Account reference, and (for
 `chatgpt-website`) a missing `userAgent` also stop the row with a named error.
-The rows have no endpoint override.
+No website row has an endpoint override.
 
 ## Website credential
 
@@ -196,7 +207,7 @@ Each call asks the websites afresh, without a turn, and stores nothing:
 | Gemini | The signed-in page. A page that names no email is a signed-out one. |
 | ChatGPT | The session call every turn starts with. |
 | DeepSeek | `GET /api/v0/users/current`. The website masks it (`ab****yz@example.org`); a masked email matches every whole one it fits, so a warning on it is a likely duplicate, not a certain one. |
-| Kimi, Muse | Not asked: the state is `unknown`, and only a declared `email` is compared. |
+| Kimi, Muse, `local-model` | Not asked: the state is `unknown`, and only a declared `email` is compared. |
 
 An Account with a [`machine`](#turns-on-another-machine) is asked from there. A website that does not answer within 20 seconds leaves the state `unknown`, and so does a machine that is away. An
 email is a personal detail: it is in the settings and in this answer only, never in
@@ -272,7 +283,7 @@ stream text, including a partial answer on failure, within the Host's
 modes can be compared by latency; the website reports no token count or cost,
 and none is guessed. There is no `quota()` operation: the only Quota reading is the
 one a [DeepSeek limit](#deepseek) names. `settle()` of the
-four rows that use `fetch` ends the `ssh` of a [turn on another machine](#turns-on-another-machine), the only program
+five rows that use `fetch` ends the `ssh` of a [turn on another machine](#turns-on-another-machine), the only program
 their turns start, whether or not the Account names a `machine` now; that of [Muse](#muse) ends its command. The `ssh` that
 [asks another machine for an email](#which-login-an-account-holds) belongs to no Attempt, so no `settle()` ends it.
 
@@ -280,7 +291,7 @@ Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runt
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
 one by default, except as [a turn on another machine](#turns-on-another-machine) can outlast its Attempt,
 and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
-when present, with credential redaction. The requests of the four rows that use `fetch` share one Undici
+when present, with credential redaction. The requests of the five rows that use `fetch` share one Undici
 [dispatcher](src/transport.ts), which accepts up to 128 KiB of response headers without a Node flag and
 ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
 Attempt time limit. The calls outside a turn have limits of their own: 20 seconds to
@@ -316,12 +327,12 @@ The Worker neither solves a challenge of the last kind nor selects another Accou
 The paragraph above is common to every row. The Gemini row additionally retries
 once on an explicit HTTP 400 XSRF rejection, after refreshing the XSRF token,
 using the same rejected request body; no other row retries. The other rows'
-routes are described under [ChatGPT](#chatgpt), [DeepSeek](#deepseek) and
-[Kimi](#kimi).
+routes are described under [ChatGPT](#chatgpt), [DeepSeek](#deepseek),
+[Kimi](#kimi) and [A local model](#a-local-model).
 
 ## Turns on another machine
 
-An Account of the Gemini, ChatGPT, DeepSeek or Kimi row can run its turns on another machine of the operator, a Mac among
+An Account of the Gemini, ChatGPT, DeepSeek, Kimi or `local-model` row can run its turns on another machine of the operator, a Mac among
 them. The Host stays where it is: for each turn it sends the text and the login over SSH, the same provider code runs there,
 and the Host records the result as it does for a turn of its own. Muse refuses the field: its `command` can name a program
 that runs it elsewhere.
@@ -666,6 +677,46 @@ such bytes is refused before `muse-cli` is started, as `too-long`: the step goes
 a Worker of another provider that offers it, a stand-by included, and the Account
 neither rests nor changes state. The reason gives the size of the text and the limit.
 
+## A local model
+
+The `local-model` row sends a turn to a server that the operator runs on their own machine and that speaks the streamed
+OpenAI chat protocol, such as `llama-server` of [llama.cpp](https://github.com/ggml-org/llama.cpp). It is for scheduled
+text work, such as [sorting research results](../../docs/operations/setup.md#let-an-account-sort-research-results), that
+should use no provider's quota. How to start a server and add the Account is in the
+[setup guide](../../docs/operations/setup.md#a-local-model).
+
+A turn is one `POST <endpoint>/chat/completions` with the key as `Authorization: Bearer`, the exact model name of the tier,
+`stream: true` and the text as one user message. It is sent once, and a redirect is not followed. The answer is the joined
+`delta.content`. Thinking that the server puts in `delta.reasoning_content` is in the log alone; thinking that it leaves in
+`delta.content` is part of the answer. The answer is complete when the stream gave the `finish_reason` `stop`.
+
+- **Loopback only.** The endpoint is `http` on the machine that runs the turn, so the server opens no port to others. For
+  a server on another machine, give the Account a [`machine`](#turns-on-another-machine) and write the endpoint as that
+  machine sees it. A checkout there of a release without this row answers that it runs no turn of it, and the Attempt fails
+  as `overloaded`.
+- **Models.** `models` names each model as the server does. There is no default. `standard` is required, because a step
+  whose Work names no tier takes it; `economy` and `frontier` are optional.
+- **Set at the server.** The row has no setting for sampling, thinking or the size of the context, and sends none: the server
+  is started with them. System never starts or stops the server, and downloads no model.
+
+Beside what [every row](#one-attempt) reports, with the key in place of a sign-in:
+
+| What the server says | The Attempt fails as |
+| --- | --- |
+| HTTP 503, as `llama-server` answers while it loads a model, or a refused connection | `overloaded` |
+| `error.type` `exceed_context_size_error`, in a refusal or in the stream | `too-long` |
+| `finish_reason` `length`, an answer cut at the server's limit, or any other but `stop` | `overloaded`; the part that came is in the log |
+| A stream that ends without a `finish_reason`, or an event in it that is no JSON | `overloaded` |
+| Another `error` in the stream | `overloaded`, with its `type` in the reason |
+
+Limits:
+
+- Other servers of the protocol were not tried, and one that names a text that is too long in other words gives a plain
+  failure. No real server was tried: the tests use a stand-in.
+- The model reported is what the server writes in its stream, which can be another name than the one asked for.
+- [Cleaning](../research/README.md#what-cleaning-removes) does not count the row as a website: the log of a turn is kept for
+  `logs`, not `websiteLogs`, and its prompt is not removed.
+
 ## When an answer is no answer
 
 A website agent may end its turn with a text that only says what it is about to do, asks
@@ -729,7 +780,8 @@ provided by this package.
 [RES-0018](../../docs/research/RES-0018-free-research-websites.md) lists other free
 research websites, clients not to use, and the trial of OmniRoute, which was dropped.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
-allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other.
+allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other,
+and beside them a [local model](#a-local-model), which is no website.
 
 ## Tests
 
@@ -743,8 +795,8 @@ node --test packages/host/tests/boot.test.ts
 [`deepseek.test.ts`](tests/deepseek.test.ts) and [`kimi.test.ts`](tests/kimi.test.ts) use a localhost website
 stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
 command, with fixed protocol inputs, without contacting
-any website. [`contract.test.ts`](tests/contract.test.ts) runs all five rows under the cases every Worker
-passes, mounts each from its module and looks for a Worker of each Account, and gives the four that use `fetch` a short text
+any website. [`local-model.test.ts`](tests/local-model.test.ts) uses a localhost stand-in of a server. [`contract.test.ts`](tests/contract.test.ts) runs all six rows under the cases every Worker
+passes, mounts each from its module and looks for a Worker of each Account, and gives the five that use `fetch` a short text
 where a report is asked for. [`machine.test.ts`](tests/machine.test.ts) runs the real program of
 [another machine](#turns-on-another-machine) through the stand-in for `ssh` of `verification` and compares its results with those of turns in the Host.
 Together they cover config

@@ -727,6 +727,61 @@ Muse is a personal agent: whatever apps the Account has connected (mail,
 calendars, payments) it can act on, and a Task's text reaches it. Use an Account
 with no connected apps.
 
+### A local model
+
+A model that you serve on a machine of your own can take text steps, such as
+[sorting research results](#let-an-account-sort-research-results), without a provider's quota. The server is yours: System
+sends it turns and never starts, stops or updates it, and downloads no model. Any server of the streamed OpenAI chat
+protocol fits the [row `local-model`](../../packages/website/README.md#a-local-model); the commands below are for
+`llama-server` of [llama.cpp](https://github.com/ggml-org/llama.cpp), with a model you chose. They were not run against a
+real server: compare the options with `llama-server --help`.
+
+1. **Make a key**, on the machine that serves the model, as the user who starts the server:
+
+   ```sh
+   (umask 077; openssl rand -hex 32 > ~/local-model-key.txt)
+   ```
+
+2. **Start the server on loopback.** The key is in a file, because every user of the machine can read a command line. Give
+   the server a context that holds the text of a step and its answer: System sets neither that nor sampling or thinking.
+
+   ```sh
+   llama-server --model <path to the model file> --alias <name> --host 127.0.0.1 --port 8080 --api-key-file ~/local-model-key.txt
+   ```
+
+   It serves until it is stopped. While it is away or still loads the model, a step that reaches the Account fails there as
+   `overloaded` and the Account [rests](../../packages/work/README.md#how-long-an-account-rests).
+
+3. **See the name it gives the model**, on the same machine: the `id` in the answer. The key is on no command line here either.
+
+   ```sh
+   (printf 'Authorization: Bearer '; cat ~/local-model-key.txt) | curl -sS -H @- http://127.0.0.1:8080/v1/models
+   ```
+
+4. **Store the key** on the Host's machine as `LOCAL_MODEL_KEY_1`, with the second step of
+   [Send a login to the Host's machine](#send-a-login-to-the-hosts-machine) and `~/local-model-key.txt` as its file. Keep that
+   file where the server runs, which reads it at its next start. When the server is on another machine, first copy the file to the
+   Host's machine over SSH, and delete the copy once the Account works.
+
+5. **List the Account** in `cordis.patch.yml`. It offers `findings.sort` and nothing else until you name `capabilities`:
+
+   ```yaml
+   - id: local-model
+     config:
+       accounts:
+         - ref: local-model/1
+           tokenRef: LOCAL_MODEL_KEY_1
+           endpoint: http://127.0.0.1:8080/v1
+           models: { standard: '<name>' }
+   ```
+
+   When the server is on another machine, add `machine` and leave the endpoint as that machine sees it:
+   [Turns on another machine](../../packages/website/README.md#turns-on-another-machine) says what the machine needs. No port
+   of the server is opened.
+
+6. **Look.** `worker list` names `local-model/1`. It says nothing of the server, which is first asked by a turn: submit a
+   small `sort` Work and read its result.
+
 ### Renew a login
 
 Store the new token or cookie under the same credential name, or sign in again into
@@ -899,11 +954,13 @@ step 1 there, to a Claude Code or Codex Account, whose Worker reads a checkout. 
 ## Let an Account sort research results
 
 The `sort` Workflow merges research results given in its Task into findings and says which are new. Its step reads no
-repository, so any Account whose Worker writes a text can take it, and no Account offers `findings.sort` by default:
-until one does the Host refuses the Workflow. The input is text from outside, so give it to website Accounts and not to a
-coding agent. [Add the capability](#ask-for-a-brainstorm), as in step 1 there, beside what the Account already offers; a
+repository, so any Account whose Worker writes a text can take it. Only an Account of a [local model](#a-local-model) offers
+`findings.sort` by default: until one is listed, or another Account offers it, the Host refuses the Workflow. The input is
+text from outside, so give it to a local model or to website Accounts and not to a coding agent. For a website Account,
+[add the capability](#ask-for-a-brainstorm), as in step 1 there, beside what the Account already offers; a
 Muse Account must be one [with no connected apps](#a-muse-account). A `sort` Task given to a website Account goes to
-that website. Then [submit a Work](work-and-clients.md#ask-for-research).
+that website; it is sure to stay with your own model only while no Account of another row offers `findings.sort`.
+Then [submit a Work](work-and-clients.md#ask-for-research).
 
 ## Carry findings through as runs
 

@@ -66,6 +66,7 @@ package that needs it.
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
 | `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website`, `muse-website` | [`@system/website/<site>`](../website/README.md) | Text steps through that website, one Worker per listed Account; none without. |
+| `local-model` | [`@system/website/local-model`](../website/README.md#a-local-model) | Text steps through a model server of the operator's own, one Worker per listed Account; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |

@@ -49,7 +49,7 @@ The operator decided on 2026-12-21 that System works with any kind of Worker thr
 - Any Worker can take a text step. A step that changes a repository needs a Runtime with a worktree.
 - The part of a Worker's ref before the slash names the Provider that answers it, so steps that must go to different Providers rest on the ref.
 - Free tiers and subscriptions only, each free tier's terms checked before its Account is listed, notably whether its prompts are used for training. A paid API is used only under a budget the operator sets; none is set.
-- No Gateway: a service that fronts several Providers, such as OmniRoute, carries no Worker's turn (operator, 2026-12-22). Each website Provider has a row of its own that speaks its protocol. The trial of one Provider behind OmniRoute showed no practical gain over its own row ([RES-0018](../research/RES-0018-free-research-websites.md#outcome-2026-12-22)).
+- No Gateway: a service that fronts several Providers, such as OmniRoute, carries no Worker's turn (operator, 2026-12-22). Each website Provider has a row of its own that speaks its protocol. The trial of one Provider behind OmniRoute showed no practical gain over its own row ([RES-0018](../research/RES-0018-free-research-websites.md#outcome-2026-12-22)). A model server that the operator runs on their own machine, the `local-model` row, is no Gateway: it fronts no Provider and answers itself (operator, 2026-12-27).
 
 ### Who chooses the Account
 
@@ -76,3 +76,4 @@ Verify provider-neutral mechanics with fixtures and real provider behavior separ
 - 2026-12-24: a block of one Account pauses its provider, because the same use can get the next Account blocked too.
 - 2026-12-24: the operator accepted this record.
 - 2026-12-25: versions of the Runtime configuration and the shadow comparison of a new read path are marked not built, because neither exists in the code.
+- 2026-12-27: a model that the operator serves on their own machine may answer text steps, through the `local-model` row, because it is a free source for scheduled work; that no Gateway carries a turn stays, since such a server fronts no Provider.

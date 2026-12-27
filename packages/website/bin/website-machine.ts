@@ -10,6 +10,7 @@ import { spec as chatgpt } from '../src/providers/chatgpt/index.ts'
 import { spec as deepseek } from '../src/providers/deepseek/index.ts'
 import { spec as gemini } from '../src/providers/gemini/index.ts'
 import { spec as kimi } from '../src/providers/kimi/index.ts'
+import { spec as localModel } from '../src/providers/local-model/index.ts'
 import { faultOf, hello, PARTING_MS, requestSchema, type Answer } from '../src/remote.ts'
 import { logHead, type Kept, type RowSpec } from '../src/row.ts'
 import { cookieSecrets, redact } from '../src/secrets.ts'
@@ -21,7 +22,7 @@ const LOST_MS = 12_000
 /** How long the program waits, from its start, to have its request and, for one that is no turn and no email question, to end. */
 const REQUEST_MS = 30_000
 
-const specs = Object.fromEntries([chatgpt, deepseek, gemini, kimi].map(spec => [spec.name, spec as unknown as RowSpec<{}>]))
+const specs = Object.fromEntries([chatgpt, deepseek, gemini, kimi, localModel].map(spec => [spec.name, spec as unknown as RowSpec<{}>]))
 const lost = new AbortController()
 
 /**

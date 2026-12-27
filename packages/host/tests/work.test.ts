@@ -852,6 +852,31 @@ function asksForm(prompt: string) {
   ]) assert.ok(words.includes(sentence), sentence)
 }
 
+test('a sort Work is carried by an Account of a local model that names no capability, and work.show names its text', { timeout: 300_000 }, async (t) => {
+  const { home } = site(t)
+  const asked: string[] = []
+  const server = createServer(async (req, res) => {
+    let body = ''
+    for await (const part of req.setEncoding('utf8')) body += part
+    asked.push(`${req.headers.authorization} ${req.url} ${JSON.parse(body).model}`)
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'T/F1 known.' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  LOCAL_MODEL_KEY_1: stand-in-key-0123456789\n', { mode: 0o600 })
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  const accounts = [{ ref: 'local-model/1', tokenRef: 'LOCAL_MODEL_KEY_1', endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, models: { standard: 'served' } }]
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'local-model', config: { accounts } }]))
+  await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { key: numbered('local-sort'), workflow: 'sort', task: { title: 'Sort the results.', goal: 'One finding a line.', known: 'T/F1 waiting.', results: 'Export CSV.' } })
+  const view = await finished(home, work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.deepEqual(view.steps.map(step => [step.id, step.attempts.map(attempt => attempt.worker)]), [['sort', ['local-model/1']]])
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: view.result! })).text, 'T/F1 known.')
+  assert.deepEqual(asked, ['Bearer stand-in-key-0123456789 /v1/chat/completions served'])
+})
+
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
   const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })

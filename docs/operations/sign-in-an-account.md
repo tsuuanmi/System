@@ -21,6 +21,7 @@ chat.
 | DeepSeek | [DeepSeek](../../packages/website/README.md#deepseek) |
 | Kimi | [Kimi](../../packages/website/README.md#kimi) |
 | Muse | [A Muse Account](setup.md#a-muse-account) |
+| Local model | No sign-in: the key of your own server, in [A local model](setup.md#a-local-model), which has the whole procedure |
 
 ## Steps
 

@@ -54,6 +54,9 @@
   name: '@system/website/kimi'
 - id: muse-website
   name: '@system/website/muse'
+# No Account listed, no Worker: the server of a model is the operator's own.
+- id: local-model
+  name: '@system/website/local-model'
 - id: checks
   name: '@system/verification/checks'
 - id: verifiers

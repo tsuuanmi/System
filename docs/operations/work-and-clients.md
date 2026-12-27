@@ -332,7 +332,7 @@ To check a report written elsewhere, such as a Deep Research export from a chat 
 
 To sort research results into findings without reading a repository, submit
 `system work submit --workflow sort --task sort.yml`. It needs an Account that offers
-[`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account: the Task, and with
+[`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account or a [local model](setup.md#a-local-model): the Task, and with
 `--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. It settles nothing
 that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
 
