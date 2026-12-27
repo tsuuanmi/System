@@ -216,6 +216,8 @@ export async function run(): Promise<number> {
 
   /** Bring what the repository lacks of one Topic's answers onto the Topic's branch, and see that a pull request is open for it. */
   const carry = async (entry: Entry, repository: Repository, pulls: PullRequest[], topic: string, answers: Answer[]): Promise<void> => {
+    // The series has no `.0` and no `.1`. A Topic has no character that a pattern reads as another.
+    if (new RegExp(`^research/${topic}(\\.([2-9]|[1-9]\\d+))?$`).test(entry.base)) throw new Error(`the base ${entry.base} is a branch of the results of this Topic, so no pull request can target it`)
     const directory = `${entry.directory}/${topic}/`
     const pagePath = `${directory}${entry.page}`
     const dayPath = (day: string) => `${directory}${entry.reports}/${day}.md`
@@ -254,10 +256,10 @@ export async function run(): Promise<number> {
       return texts.get(work)!
     }
     /** For each Question and day, the newest answer that is held already or can be read: `due` are those `missing` finds not held. */
-    const newest = async (missing: (some: Answer[]) => Promise<Answer[]>): Promise<{ held: Answer[]; due: Answer[] }> => {
+    const newest = async (missing: (some: Answer[]) => Promise<Answer[]>, among = answers): Promise<{ held: Answer[]; due: Answer[] }> => {
       const held: Answer[] = []
       const due: Answer[] = []
-      for (let some = answers; some.length;) {
+      for (let some = among; some.length;) {
         const lacks = new Set(await missing(some))
         held.push(...some.filter(answer => !lacks.has(answer)))
         some = []
@@ -285,27 +287,31 @@ export async function run(): Promise<number> {
     const open = own.find(pull => pull.state === 'open')
     if (open && open.base.ref !== entry.base) throw new Error(`${open.html_url} targets ${open.base.ref}, not ${entry.base}`)
     if (open) branch = open.head.ref
+    const closed = own.filter(pull => pull.state === 'closed')
+    const closedAt = (commit: string) => async (path: string) => named(await file(commit, path))
+    /** The answers that neither a commit nor any closed pull request holds. Their pages are asked first, so that a quiet run reads no day's report. */
+    const unheld = async (some: Answer[], commit: string): Promise<Answer[]> => {
+      for (const { head } of closed) {
+        if (!some.length) break
+        const listed = await closedAt(head.sha)(pagePath)
+        some = some.filter(answer => !listed.has(answer.work))
+      }
+      some = await lacking(some, worksAt(commit))
+      for (const { head } of closed) some = await lacking(some, closedAt(head.sha))
+      return some
+    }
     const tip = await repository.tip(branch)
     let from: string
     if (open) {
       if (!tip) throw new Error(`${open.html_url} is open and its branch ${branch} is gone`)
       from = tip
+      // A closed pull request settles a doubt also while a later one is open. The branch is asked first, so that doubts it holds cost no read of another.
+      await newest(some => unheld(some, tip), await lacking(answers.filter(answer => answer.doubt !== undefined), worksAt(tip)))
     } else {
       const base = await repository.tip(entry.base)
       if (!base) throw new Error(`${entry.repository} has no branch ${entry.base}`)
       // What any closed pull request held is not new, merged or not, nor when a person spoilt its markers: that page is never written again.
-      // Their pages are asked first and the base only for the rest, so that a quiet run reads no day's report.
-      const closedAt = (commit: string) => async (path: string) => named(await file(commit, path))
-      const fresh = await newest(async some => {
-        for (const { head } of own) {
-          if (!some.length) break
-          const listed = await closedAt(head.sha)(pagePath)
-          some = some.filter(answer => !listed.has(answer.work))
-        }
-        some = await lacking(some, worksAt(base))
-        for (const { head } of own) some = await lacking(some, closedAt(head.sha))
-        return some
-      })
+      const fresh = await newest(some => unheld(some, base))
       if (!fresh.due.length) return
       // A branch no pull request had is a run that stopped half way, or a person's work: it goes on.
       from = tip ?? base

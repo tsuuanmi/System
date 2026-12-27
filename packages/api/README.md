@@ -301,7 +301,13 @@ How readings are put to weeks:
   that starts a week at its first use moves the reset until then. The old time gives no entry and no loss.
 - A reading can be dated earlier than it was taken ([Quota](../runtime/README.md#accounts)). One dated before its week could
   begin, 7 days before the reset, counts from an hour after that beginning, or from the end of its Attempt, or two minutes after
-  its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as one on time.
+  its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as one on
+  time.
+- A reading dated in the first minute after that beginning counts from its date. When the old reset time is within that minute
+  too, and the Attempt or the question can have ended after it, the week was reset on time: the announced time moved by seconds.
+- While the reset time of the present week is ahead, a reading that names another one, within an hour of a time named before,
+  is of a provider that lags behind and is left out: it opens no week again, and the present one is not reset early by it.
+  A reset that did go back, as after a change to another login and back, looks the same and is left out too.
 - Of readings of one week that count from the same time, the one with the most used is the last.
 
 An Account of which no week is known has one entry, whatever the period, with `account` and `unknown`: its provider gives no
