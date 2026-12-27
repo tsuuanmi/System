@@ -56,7 +56,7 @@ carry many Topics. The command does not need the Schedule to exist.
   not. A Schedule's `round` is not counted as a change. Asking again later, or after a
   failure, is the Schedule's. The files are read before the Works are listed, so a Question
   tried by hand and then added is not asked twice.
-- **Failed.** An active Question whose present Task was asked, and whose newest Work, by its title, failed, is
+- **Failed.** An active Question whose present Task was asked, and whose newest Work, by its title, failed or was cancelled, is
   named with that Work in each run, until a later Work of it is there or the Question rests.
 - **Nothing asked on a guess.** While the Task of one `research` Work of a Project cannot be
   read, that Work may have asked any Question, so a run submits nothing for the Project. It

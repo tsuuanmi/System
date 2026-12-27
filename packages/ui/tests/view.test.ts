@@ -145,7 +145,7 @@ test('what the Host cannot tell is shown: its problems, a cut note, and pull req
   })
   assert.equal(all.host.release, '/made/up')
   assert.deepEqual(all.host.problems, [
-    '3 Attempts of an earlier Host are not confirmed stopped',
+    '3 Attempts are not confirmed stopped',
     'not mounted: verifiers',
     'the sandbox of codex is off',
     'whether the sandbox of checks is on is not known',
@@ -497,12 +497,13 @@ test('a task whose last Work stopped is stalled when nothing runs, no pull reque
     ['merged', `${stop}; #12 is merged`, {}],
     ['unpublished', `the result of its last Work ${FAILED} was not published; #12, #13 are merged`, {}],
     ['bare', `${stop}; the Host holds no Work ${SECOND}`, {}],
+    ['cancelled', `its last Work ${FAILED} was cancelled`, {}],
     ['doing', `${stop}; ask the operator`, { byHand: 'doing' }],
     ['runs', `${stop}; ${RUNNING} runs`, { works: [{ id: RUNNING, workflow: 'development', status: 'running' }] }],
     ['open', `${stop}; #41 is open`, { pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] }],
     ['unread', `${stop}; gh is not signed in`, { pulls: [{ repository: 'example/shop', number: 3, unknown: 'gh is not signed in' }] }],
   ].map(([id, because, more]) => listItem(id as string, { state: 'in progress', because, ...(made_ ? more as object : {}) }))
-  const expected = ['stalled', 'stalled', 'stalled', 'progress', 'progress', 'progress', 'progress']
+  const expected = ['stalled', 'stalled', 'stalled', 'stalled', 'progress', 'progress', 'progress', 'progress']
   const whole = made({ lists: [['shop', { result: { project: 'shop', items: rows(true) } }]] })
   assert.deepEqual(whole.tasks.map((task: any) => task.column), expected, 'from todo.list')
   // The Works and pull requests themselves count, also where the words say nothing of them.
@@ -516,12 +517,12 @@ test('a task whose last Work stopped is stalled when nothing runs, no pull reque
   assert.deepEqual(older.tasks.map((task: any) => task.column), expected, 'from status')
 })
 
-test('an Attempt of an earlier Host keeps what the Work waits for and is no Worker at work, and a step that has ended takes its waiting text along', () => {
+test('an Attempt of an earlier Host or of a cancelled Work keeps what the Work waits for and is no Worker at work, and a step that has ended takes its waiting text along', () => {
   const stuck = 'Attempt implement-1 of an earlier Host is not confirmed stopped'
   const run = (waiting: string, steps: Parameters<typeof workShow>[1]) => made({ shown: [[RUNNING, { result: workShow(RUNNING, steps) }]] }, (answer) => { answer.running.items[0].waiting = waiting }).running[0]
   const earlier = run(stuck, [['implement', 'running', [['failed', 'codex/1'], ['running', 'claude-code/1']]]])
   assert.deepEqual([earlier.waiting, earlier.workers], [stuck, []])
-  const beside = run(`a free Slot; Attempt report-0-0 of an earlier Host is not confirmed stopped`, [['report-0', 'running', [['running', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]]])
+  const beside = run(`a free Slot; Attempt report-0-0 of a cancelled Work is not confirmed stopped`, [['report-0', 'running', [['running', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]]])
   assert.deepEqual(beside.workers, ['muse-website/1'])
   assert.equal(run('the Worker codex/1 on step implement', [['implement', 'succeeded', [['succeeded', 'codex/1']]], ['check', 'pending', []]]).waiting, undefined)
   assert.equal(run('the Worker codex/1 on step implement', [['implement', 'pending', []]]).waiting, 'the Worker codex/1 on step implement')
@@ -633,6 +634,14 @@ function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: stri
   assert.equal(failures.rows.length, 1)
   return failures.rows[0].later
 }
+
+test('a cancelled Work is no failed one and no success of its title', () => {
+  const works = [{ id: SECOND, status: 'cancelled' }, { id: FAILED, status: 'failed' }].map((one, n) => ({ ...one, title: 'A', workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${7 - n}:00:00.000Z` }))
+  const { failures } = made({ works: { result: { works } as never } }, (answer) => {
+    answer.ended.latest.items = works.map(({ id, status }) => ({ id, status, workflow: 'development', project: 'shop', endedAt: AT }))
+  })
+  assert.deepEqual(failures.rows.map(({ id, status, later }: any) => [id, status, later]), [[FAILED, 'failed', undefined]])
+})
 
 /** Runs `run` with the process in the time zone `zone`. */
 function inZone(zone: string, run: () => void): void {

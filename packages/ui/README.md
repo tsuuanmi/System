@@ -138,7 +138,7 @@ how many are left out. Items done over 7 days ago are only counted.
 - **Find a task** looks for each word typed in title, ID and Project, without regard to case or accents. Filters for
   Project, status, Worker and due date hold for board and table and stay over a read. One whose value no task has any more
   is set back. "Nobody" leaves out a task whose Worker is only not known.
-- **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed or was not
+- **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed, was cancelled or was not
   published while nothing runs, no pull request is open or of unknown state and nobody wrote `doing`.
 - **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request. A number in a reason
   links only to the pull request it surely names.
@@ -239,7 +239,7 @@ not published, Schedules in trouble (by their own names; the link opens Research
 | "Host" | Whether it is ready, its release and each problem |
 | "Failed Works" | The counts of the period, the Works, and the reasons that came at least twice |
 
-**Failed Works** are those of the period that failed or whose result was not published. Works with the same Project, Workflow
+**Failed Works** are those of the period that failed or whose result was not published; a cancelled Work is none of them. Works with the same Project, Workflow
 and title are one row, which opens them; those that failed and those whose result was not published are two. A row is
 settled, and stands last, when for each of its Works a later one of the same work succeeded, a later repair succeeded, or its
 task is done. These rules keep that from being said too early:

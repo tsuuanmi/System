@@ -1377,8 +1377,8 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
    ```
 
-6. **Look.** The client lists no tool `work_submit`, `work_publish` or
-   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+6. **Look.** The client lists no tool `work_submit`, `work_cancel`,
+   `work_publish` or `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
    command and repeat step 2.
 
 Before you [go back](#update-and-go-back) to a release without the read-only
@@ -1424,7 +1424,7 @@ runs as root, and the `pkill` line.
 A second kind of key lets a session on another device also submit Works and keep
 the work list, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
-The device cannot publish a Work again, merge, release or change settings. With no question,
+The device cannot publish a Work again, cancel one, merge, release or change settings. With no question,
 though, a Work it submits publishes as any other does, a pull request with its Task in it or a
 comment on one, and the repository may be public. The name is
 in the command of the key, so the device cannot choose it, and the Host answers it
@@ -1724,6 +1724,10 @@ before an update that failed after switching, the automatic rollback would put
 A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-a-device) still in the settings, but serves
 no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
 only the Host's log does.
+
+**A cancelled Work** closes it for a release whose `packages/work/src/record.ts` does not name `cancel-requested`:
+once a client has [cancelled a Work](work-and-clients.md#cancel-a-work), also one that has not ended yet, that release cannot read its
+record, and its `work` row does not start.
 
 **An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
 release does not ask the machine, and begins the step again while the first still runs. Go back once

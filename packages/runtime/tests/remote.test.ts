@@ -273,7 +273,7 @@ describe('an Account that names a machine', LINUX, () => {
     const late = await away.run
     assert.ok(performance.now() - began < 20_000, 'the stop waited for the machine')
     assert.deepEqual([late.status, late.change], ['cancelled', undefined], firstLine(late))
-    assert.match(late.reason!, /the machine other did not say in time that the Attempt ended there, so the next Host asks it$/)
+    assert.match(late.reason!, /the machine other did not say in time that the Attempt ended there, so it is asked again$/)
 
     // The next Host, whose settings name no machine any more.
     const next = s.workerOf({ machines: [] }, { machine: undefined })
@@ -291,10 +291,15 @@ describe('an Account that names a machine', LINUX, () => {
     assert.equal(show(s.repo, left, 'half.txt'), 'interrupted edit\n')
     assert.equal(ref(s.repo, `refs/system/attempts/${attempt}`), left.change!.commit)
     assert.deepEqual([marked(attempt), s.left(), existsSync(file(attempt))], [[], [], false])
-    assert.equal(stderr.split('\n').filter((line) => line.includes(`${attempt} of an earlier Host waits`)).length, 1)
+    assert.equal(stderr.split('\n').filter((line) => line.includes(`${attempt} waits for its machine`)).length, 1)
     // A Host that ended between the removal there and its record asks again, and finds the change here.
     writeFileSync(file(attempt), record)
     assert.deepEqual(await next.settle!(attempt, { work, step, base }), { change: left.change })
+    // Also after an answer of `run`, the reason of what could not be brought is given.
+    const large = `the change ${'a'.repeat(40)} cannot be sent: it needs 99 bytes, and the answer of another machine takes at most 9`
+    writeFileSync(file(attempt), record)
+    s.faults({ status: { answer: JSON.stringify({ state: 'done' }) }, fetch: { answer: JSON.stringify({ result: { status: 'cancelled', reason: large } }) } })
+    assert.deepEqual(await next.settle!(attempt, { work, step, base, answered: true }), { reason: `it ran on the machine other: ${large}` })
 
     // As long as a loaded machine needs.
     const near = await site(t, { clocks: { partingMs: 120_000, callMs: 600_000 } })

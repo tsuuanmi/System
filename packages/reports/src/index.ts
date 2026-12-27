@@ -34,7 +34,7 @@ type Entry = z.infer<typeof entrySchema>
 type Task = Record<string, unknown>
 /** `doubt` says why its results are not written. `gone` stands for one whose title no file has. */
 interface Question { topic: string; question: string; title: string; file: string; doubt?: string; gone?: true }
-interface Asked { id: string; project: string; at: string; task: Task; failed: boolean; result?: string }
+interface Asked { id: string; project: string; at: string; task: Task; ended?: 'failed' | 'was cancelled'; result?: string }
 /** A file in the directory of an entry, or in its `retired/`, where `file` begins with that. */
 type Listed = QuestionEntry & ReturnType<typeof namesOf> & { entry: Entry; rests: boolean; real: string; title: unknown; places: string[] }
 /** What the Host holds of the Projects. `unsure` has the Works whose Task could not be read, so what they asked is not known. */
@@ -100,7 +100,7 @@ export async function run(): Promise<number> {
       try {
         const work = await askHost('work.show', { work: id })
         if (work.replay !== undefined) continue
-        found.push({ id, project, at, task: z.record(z.string(), z.unknown()).parse(JSON.parse(await artifact(work.task))), failed: work.status === 'failed', ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
+        found.push({ id, project, at, task: z.record(z.string(), z.unknown()).parse(JSON.parse(await artifact(work.task))), ...(work.status === 'failed' ? { ended: 'failed' as const } : work.status === 'cancelled' ? { ended: 'was cancelled' as const } : {}), ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
       } catch (error) {
         if (hostLost(error)) throw error
         unsure.set(id, { project, at })
@@ -145,7 +145,7 @@ export async function run(): Promise<number> {
         const present = JSON.parse(JSON.stringify(task)) as Task
         if (works.some(work => work.project === entry.project && isDeepStrictEqual('round' in present ? work.task : { ...work.task, round: undefined }, 'round' in present ? present : { ...present, round: undefined }))) {
           const newest = works.filter(work => work.project === entry.project && work.task.title === title).reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a))
-          if (newest.failed) unsettled.set(`failed ${newest.id}`, `${own} ${file}: Work ${newest.id} failed and no later one was asked; this command does not ask again`)
+          if (newest.ended) unsettled.set(`failed ${newest.id}`, `${own} ${file}: Work ${newest.id} ${newest.ended} and no later one was asked; this command does not ask again`)
           continue
         }
         // The Host reads the Topic of a Work from its key, before the first `--`.
@@ -210,7 +210,7 @@ export async function run(): Promise<number> {
   })
   /**
    * What to say at the end of the run, each once. For a result in doubt, by the directory of a repository, or nothing when it
-   * is held there; for one whose title no file has, once for all directories; and for a Question whose newest Work failed.
+   * is held there; for one whose title no file has, once for all directories; and for a Question whose newest Work failed or was cancelled.
    */
   const unsettled = new Map<string, string | undefined>()
 

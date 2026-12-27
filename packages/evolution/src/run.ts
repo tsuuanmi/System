@@ -139,7 +139,7 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
       if (!step) return { kind: 'submit', step: name, ...what }
       if (step.status === 'running') return { kind: 'wait' }
       if (step.status === 'succeeded') return step
-      lost = `the Work ${step.work} of ${name} failed: ${step.reason ?? 'no reason was recorded'}`
+      lost = `the Work ${step.work} of ${name} ${step.status === 'cancelled' ? 'was cancelled' : 'failed'}: ${step.reason ?? 'no reason was recorded'}`
       if (!step.unserved || again) return stop(lost)
     }
   }

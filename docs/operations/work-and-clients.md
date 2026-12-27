@@ -213,7 +213,7 @@ ends. The limit is positive seconds, may exceed 30 seconds, is at most
 31536000 (one year) and defaults to 3600 (one hour). The command repeats Host
 calls until that limit, prints only the final JSON object (`id`, `status`, and
 `reason` when present) on stdout, and exits 0 for `succeeded`, 4 for `failed`,
-or 5 when the limit passes with `running`. An unknown Work stays exit 1 and
+6 for `cancelled`, or 5 when the limit passes with `running`. An unknown Work stays exit 1 and
 usage stays 2. A shell or client may run the command in the background and handle
 its completion.
 
@@ -236,6 +236,30 @@ Waiting ends at the Work's terminal status. A `development` Work that
 publication that fails for good ends it as `failed`. Any other Work is published after its end: the
 wait does not cover that, and it can fail separately. Open `work_show` (command:
 `system work show --work <id>`) for the whole record, result, Check and publication.
+
+## Cancel a Work
+
+Run `system work cancel --work <id>` (MCP: `work_cancel`) to end a Work that is no longer wanted: its Task was wrong,
+or something else did it meanwhile. The answer gives its `status`:
+
+- **`cancelled`**: the Work has ended. A Work of which nothing runs ends so at once.
+- **`running`**: an Attempt or a Check has still to stop, or a publication that had begun goes on to its end;
+  `waiting` says which. No other step, branch or publication of the Work begins. [Wait for it](#wait-for-a-work): it ends `cancelled`, also
+  when the Worker still succeeded or the Check still passed. A Claude Code Attempt on another machine that is silent keeps the Work running
+  until that machine answers; one that [never comes back](../../packages/runtime/README.md#set-up-a-machine-for-attempts) needs the operator.
+
+**To start the same Task again, give a new `key`**: the item's next number. The old `key`, or the same request at the
+same commit without one, finds the cancelled Work and starts nothing.
+
+What the Work made stays: its branch, its pull request and the [change of a stopped Attempt](#read-a-failed-workers-change),
+where one was kept. A pull request that is not wanted either is closed by you, on the git host. A repair or a review
+that is a Work of its own goes on: cancel it by its own ID. What a Work publishes after its end is not stopped by a
+cancel: a Work that has ended is refused, and so is an ID the Host does not hold. Asking twice is safe: the
+second call changes nothing. So send it again after a late answer: a cancel waits its turn behind the Host's other
+moves, one that asks an Account its quota among them. `status` and `work.report` count a cancelled Work apart from the failed ones, and a
+Schedule does not ask its Question again.
+
+A session on [another machine](setup.md#submit-from-another-device) has no `work_cancel`: ask the operator, or a session on the Host's machine.
 
 ## Ask for research
 
@@ -415,7 +439,7 @@ otherwise the Work fails with a reason that says so. Look at what `faults` left,
 
 | What the record says | What to do |
 |---|---|
-| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker (any, for a review or repair step inside a `development` Work), the same one for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system), or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers any other step, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
+| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel a Work; [`work cancel`](#cancel-a-work) does. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker (any, for a review or repair step inside a `development` Work), the same one for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system), or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers any other step, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
 | Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 

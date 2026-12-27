@@ -28,9 +28,9 @@ export interface Answers {
 type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
 
 /** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
-const UNSTOPPED = /Attempt (\S+) of an earlier Host is not confirmed stopped/
+const UNSTOPPED = /Attempt (\S+) of (?:an earlier Host|a cancelled Work) is not confirmed stopped/
 /** What a reason begins with when the last Work of its item stopped short of its result. */
-const STOPPED = /^(?:its last Work w-[0-9a-f]{16} failed|the result of its last Work w-[0-9a-f]{16} was not published)$/
+const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the result of its last Work w-[0-9a-f]{16} was not published)$/
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
@@ -413,7 +413,7 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   for (const group of failures.items) for (const id of group.works.items) if (listed.has(id)) found.set(id, of(id, group.class === 'not-published' ? 'not-published' : 'failed', group.reason))
   const grouped = new Map(failures.items.flatMap((group) => group.works.items.map((id) => [id, group.reason] as const)))
   for (const item of latest.items) {
-    if (item.status === 'succeeded') continue
+    if (item.status === 'succeeded' || item.status === 'cancelled') continue
     const one = found.get(item.id) ?? of(item.id, item.status, grouped.get(item.id))
     // The title of `status` may be cut or otherwise changed: that of `work.list` comes first.
     found.set(item.id, { ...one, status: item.status, title: one.title ?? item.title, project: item.project ?? one.project, workflow: item.workflow, reason: item.reason ?? one.reason, endedAt: item.endedAt })
@@ -425,7 +425,7 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   /** When the newest Work of each key that succeeded, and was published, or that runs was admitted. */
   const newest = { succeeded: new Map<string, string>(), running: new Map<string, string>() }
   for (const work of listed.values()) {
-    if (work.status === 'failed' || found.has(work.id)) continue
+    if (work.status === 'failed' || work.status === 'cancelled' || found.has(work.id)) continue
     const key = keyOf(work)
     const how = going.has(work.id) ? 'running' : work.status
     if (work.admittedAt > (newest[how].get(key) ?? '')) newest[how].set(key, work.admittedAt)
@@ -860,7 +860,7 @@ function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'stat
   const names = ({ items, omitted }: { items: string[]; omitted: number }) => `${items.join(', ')}${omitted ? ` and ${omitted} more` : ''}`
   const earlier = unconfirmed.items.length + unconfirmed.omitted
   return [
-    ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt of an earlier Host is' : 'Attempts of an earlier Host are'} not confirmed stopped`] : []),
+    ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt is' : 'Attempts are'} not confirmed stopped`] : []),
     ...(notMounted.items.length ? [`not mounted: ${names(notMounted)}`] : []),
     ...Object.entries(sandbox).flatMap(([row, state]) => (state === 'off' ? [`the sandbox of ${row} is off`] : state === 'unknown' ? [`whether the sandbox of ${row} is on is not known`] : [])),
     ...(settings.pendingRestart.items.length ? [`settings wait for a restart: ${names(settings.pendingRestart)}`] : []),

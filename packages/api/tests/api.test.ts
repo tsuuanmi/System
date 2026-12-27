@@ -6,6 +6,7 @@ import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { z } from 'zod'
 import { ApiError, operationNames, operations, perform, type Handlers, type Result } from '../src/index.ts'
 import { call, request, serve, socketPath } from '../src/socket.ts'
 
@@ -44,6 +45,7 @@ function handlers(seen: unknown[] = []): Handlers {
       return view
     },
     'work.wait': ({ work }) => ({ id: work, status: 'running' }),
+    'work.cancel': ({ work }) => ({ id: work, status: 'cancelled' }),
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
     'research.list': () => ({ results: [] }),
@@ -380,9 +382,21 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
   await assert.rejects(serve(socketPath(home), async () => null), /EADDRINUSE/)
 })
 
+test('the counts of a Host that cannot cancel a Work fit the contract without the cancelled ones', () => {
+  const { ended } = operations.status.result.shape
+  const { works, schedules, replays } = operations['work.report'].result.shape
+  const duration = { count: 0 }, byStatus = { succeeded: 1, failed: 0, running: 0 }
+  z.object({ ended: ended.pick({ submitted: true }), works, schedules, replays }).parse({
+    ended: { submitted: { succeeded: 1, failed: 0, notPublished: 0 } },
+    works: { total: 1, byWorkflow: { research: 1 }, byStatus },
+    schedules: [{ name: 'daily', questionsEnded: 1, firstFailures: 0, unanswered: 0, pendingQuestions: 0, failedPendingQuestions: 0, retries: 0, running: 0, duration }],
+    replays: [{ label: 'before', works: 1, byStatus, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, checksPassed: 0, cost: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 } }],
+  })
+})
+
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.list', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'evolution.start', 'evolution.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.list', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.cancel', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'evolution.start', 'evolution.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
