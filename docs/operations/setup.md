@@ -1499,14 +1499,17 @@ or in place of it. The steps there hold here, with these differences:
 
 #### Take back a key that submits
 
-1. **Remove the name** from `names` and save. Where the [`mcp` row](mcp-over-tailnet.md#take-a-device-back) has a
-   `submit` entry of that name, the name still holds for the key: take the entry out too, or go on with step 3 at once.
-   The Host then refuses the next call of that machine, over open connections too. Its Works go on. Settings that cannot be read
+1. **Remove the name** from `names`, and a `submit` entry of that name from the
+   [`mcp` row](mcp-over-tailnet.md#take-a-device-back), and save. With the name in neither, the Host refuses the next
+   call of that machine, over open connections too. Its Works go on. Settings that cannot be read
    refuse every machine; `settings.reason` of `system host status` says why.
+
+   To keep the entry, because the device goes on with its token, remove the name from `names` only. The entry still lets
+   the key in, so nothing is refused yet: leave out step 2, and in step 3 also end the open connections.
 2. **See it refused:** a call from the device answers that the settings do not list the
    machine.
 3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
-   without letting the old key in. That ends no connection that is open.
+   without letting the old key in.
 
 [What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
 

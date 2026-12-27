@@ -137,7 +137,7 @@ const [COMMON, ...SKILLS] = ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills
 const times = (text: string, part: string) => text.split(part).length - 1
 
 const RUN = randomInt(1e7, 1e8)
-/** The key with its number made one of this run alone: the ID of a Work follows from its key, and two Hosts of one machine, as in two runs of these tests, must not run Works of one ID. */
+/** The key with its number made one of this run alone: the ID of a Work follows from its key, and two Hosts of one machine, as in two runs of these tests, must not run Works of one ID. The tests of this file run at once, each with a Host of its own, so no two of them use one key. */
 const numbered = (key: string) => key.replace(/\/(?=\d)/, `/${RUN}`)
 
 /** A Task for the stand-in CLI: the line it acts on rides in the instructions. */
@@ -1366,7 +1366,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   for (const work of failed) assert.equal((await finished(home, work)).check?.verdict, 'fail')
   const scheduled = await submit('Fire.', { mode: 'write', files: {}, criteria: [{ ...criteria[0], status: 'unmet' }] }, 'schedule/watch/1')
   assert.equal((await finished(home, scheduled)).status, 'failed')
-  const opened = await finished(home, await submit('Publish sum.', adds, 'sum/1'))
+  const opened = await finished(home, await submit('Publish sum.', adds, 'sum/7'))
   assert.equal(opened.status, 'succeeded', opened.reason)
   setGithub(home, (state) => {
     // `check` failed first and passed when it was run again; another run of its workflow, which a newer one replaced, was cancelled. `lint` still runs in the second pull request. In the third `check` failed in another run of its workflow, as for another event. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
@@ -1648,7 +1648,7 @@ test('a device that only the `mcp` row names submits a Work over the HTTP addres
   const token = 'invented-token-of-the-laptop'
   const { dir, home, repo } = site(t)
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: sum, title: Have a sum, when: now }\n')
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: device, title: Have a sum, when: now }\n')
   const path = join(home, 'cordis.patch.yml')
   const boot = JSON.parse(readFileSync(path, 'utf8'))
   const record = join(dir, 'starts')
@@ -1668,11 +1668,11 @@ test('a device that only the `mcp` row names submits a Work over the HTTP addres
     const text = await response.text()
     return JSON.parse(text.split('\n').find((line) => line.startsWith('data: '))?.slice(6) ?? text).result
   }
-  const first = await submit('sum/1')
+  const first = await submit('device/1')
   assert.equal(first.isError, undefined, JSON.stringify(first.content))
   const { work } = first.structuredContent
   assert.equal((await call(socketPath(home), 'work.show', { work })).submittedFrom, machine)
-  assert.match((await submit('sum/2')).content[0].text, new RegExp(`has 1 Works that have not ended, and may have 1: ${work}`))
+  assert.match((await submit('device/2')).content[0].text, new RegExp(`has 1 Works that have not ended, and may have 1: ${work}`))
 
   // A client that stays connected while the settings change. Each edit holds for its next call, with no wait for the Host to follow the file.
   const client = await connect(t, home, ['--submit', machine])

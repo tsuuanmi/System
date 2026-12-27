@@ -239,8 +239,9 @@ For a new token:
    rm ~/.system-token
    ```
 
-3. **On the Host's machine, Coordinator.** `system host status` must have no `settings.reason`. An SSH key of the device
-   is [taken back by itself](setup.md#take-back-a-key-that-submits).
+3. **On the Host's machine, Coordinator.** `system host status` must have no `settings.reason`. Taking the entry out
+   does not take back an SSH key of the device: while `names` of the `machines` row lists the key's name, the key still
+   submits. Where the device has such a key, [take it back too](setup.md#take-back-a-key-that-submits).
 
 ## When something fails
 
