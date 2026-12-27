@@ -89,8 +89,12 @@ system research record --project System --entries changes.yml
 ```yaml
 # changes.yml
 findings:
-  - { id: queue/F3, state: closed, reason: The status shows the age since pull request 12. }
+  - { id: queue/F3, state: closed, reason: The status shows the age since pull request 12., changed: 2026-12-27 }
 ```
+
+The example changes a finding that is kept; without `changed` it would keep the day of the change before. A new one has `topic`
+in place of `id`, and all of `finding`, `state`, `reason`, `passage`, `change`, `done`, `admits`, `seen` (a list of Work IDs)
+and `changed` (a date).
 
 ## Settings
 
