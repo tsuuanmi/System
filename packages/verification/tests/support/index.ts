@@ -58,7 +58,8 @@ export async function makeRepoIn(parent: string, t: TestContext, ...commits: Rec
  */
 export function hangingFilter(t: TestContext, run: number): { hang: string; command: string } {
   if (process.platform === 'darwin') t.diagnostic("not proven here: that a filter which is Apple's own program is ended; the Host does not find it")
-  return { hang: `^[^ ]+ -e .* hang-${run}$`, command: `exec '${process.execPath}' -e 'setTimeout(() => {}, 100_000)' hang-${run}` }
+  const node = process.execPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return { hang: `^${node} -e .* hang-${run}$`, command: `exec '${process.execPath}' -e 'setTimeout(() => {}, 100_000)' hang-${run}` }
 }
 
 type Rule = string | Rule[]
