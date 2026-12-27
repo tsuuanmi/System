@@ -23,9 +23,8 @@ function site(t: TestContext) {
     if (!unsupported) for (const { pid } of processes(join(directory, 'tmp'))) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
   })
   directories.push(directory)
-  const [home, temporary] = [join(directory, 'home'), join(directory, 'tmp')]
-  mkdirSync(home)
-  mkdirSync(temporary)
+  const [home, temporary] = ['home', 'tmp'].map(name => join(directory, name)) as [string, string]
+  for (const made of [home, temporary]) mkdirSync(made)
   const { SYSTEM_HOME: _system, DSH_HOME: _dsh, ...rest } = process.env
   return { home, temporary, env: { ...rest, HOME: home, TMPDIR: temporary } as NodeJS.ProcessEnv }
 }
@@ -55,18 +54,27 @@ function assertGone(temporary: string) {
   assert.deepEqual(readdirSync(temporary), [], 'no directory is left')
   assert.equal(processes(temporary).length, 0, 'no process is left')
 }
+/** Both limits are unknown, with this reason. */
+function assertUnknown(limits: object, why: RegExp) {
+  for (const [name, limit] of Object.entries(limits)) assert.match(limit.unknown ?? `${name} has a value: ${JSON.stringify(limit)}`, why)
+}
 /** A file under packages, a text in it, and what a Host made wrong on purpose has instead. */
 type Change = [file: string, text: string, instead: string]
-/** Node options that make the changes of a case as a Host loads its source. A text the source no longer has throws here, before a Host starts. */
-const wrong = (name: string, changes: Change[]) => changes.flatMap(([file, text, instead]) => {
-  assert.ok(readFileSync(resolve(import.meta.dirname, '../..', file), 'utf8').includes(text), `the case "${name}" replaces a text that packages/${file} does not have: ${text}`)
-  return ['--import', `data:text/javascript,${encodeURIComponent(`import { registerHooks } from 'node:module'
+/** Node options that run a text as a module before the program. */
+const preload = (code: string) => ['--import', `data:text/javascript,${encodeURIComponent(code)}`]
+/** In a Host: which start with these options it is, from 1. Each leaves a mark beside its home. */
+const thisStart = `await import('node:fs').then(fs => (fs.appendFileSync(process.env.SYSTEM_HOME + '/../starts', '.'), fs.statSync(process.env.SYSTEM_HOME + '/../starts').size))`
+/** Node options that make a Host's changes as it loads its source: a list for each start after a kill, the last one for the starts after it too. A text the source no longer has throws here, before a Host starts. */
+const wrong = (name: string, starts: Change[][]) => {
+  for (const [file, text] of starts.flat()) assert.ok(readFileSync(resolve(import.meta.dirname, '../..', file), 'utf8').includes(text), `the case "${name}" replaces a text that packages/${file} does not have: ${text}`)
+  return preload(`import { registerHooks } from 'node:module'
+const changes = ${JSON.stringify(starts)}.slice(0, ${thisStart}).at(-1)
 registerHooks({ load(url, context, next) {
   const loaded = next(url, context)
-  if (!url.endsWith(${JSON.stringify(`/${file}`)})) return loaded
-  return { ...loaded, source: String(loaded.source).replace(${JSON.stringify(text)}, () => ${JSON.stringify(instead)}) }
-} })`)}`]
-})
+  const made = changes.filter(([file]) => url.endsWith('/' + file))
+  return made.length === 0 ? loaded : { ...loaded, source: made.reduce((source, [, text, instead]) => source.replace(text, () => instead), String(loaded.source)) }
+} })`)
+}
 
 // Each test waits for Hosts of its own, so they run side by side.
 describe('the faults command', { concurrency: 10 }, () => {
@@ -90,22 +98,21 @@ describe('the faults command', { concurrency: 10 }, () => {
   /** A lost Attempt is not run again, so its Work fails and the Schedule retries it. */
   const failsLost: Change = ['work/src/record.ts', 'step.attempts.filter(stoppedByHost).length === 1', 'false']
   const leavesWorker: Change = ['work/src/processes.ts', 'if (!attempt) return false', 'return true']
-  for (const { name, changes, endMs, value, source, recovery = /^SIGKILL .*longest of 3 kills/ } of [
-    { name: 'loses the running Works at its start', value: 3, source: /2 with no Work, .*1 admitted or carried out twice/,
-      changes: [['work/src/index.ts', "const table = domain.table('work')", "const table = domain.table('work'); for (const [id, record] of [...table.entries()]) if (fold(record).view.status === 'running') await table.delete(id)"]] },
-    { name: 'leaves the Worker of the killed Host running beside its replacement', value: 3, source: /0 with no Work, .*3 admitted or carried out twice/,
-      changes: [leavesWorker] },
-    { name: 'leaves the Worker of the killed Host running beside the retry of its Work', value: 3, source: /3 admitted or carried out twice, 0 struck by a kill with no succeeded Work/,
-      changes: [leavesWorker, failsLost] },
-    { name: 'submits the pending admission again under the next number', value: 1, source: /0 with no Work, .*1 admitted or carried out twice/,
-      changes: [['schedule/src/index.ts', 'if (state.at !== plan.at) delete state.nextAt', 'if (state.at !== plan.at) delete state.nextAt; if (state.pending) { state.pending.firing++; state.next++ }']] },
+  const losesRunning: Change = ['work/src/index.ts', "const table = domain.table('work')", "const table = domain.table('work'); for (const [id, record] of [...table.entries()]) if (fold(record).view.status === 'running') await table.delete(id)"]
+  for (const { name, starts, endMs, value, source, recovery = /^SIGKILL .*longest of 3 kills/ } of [
+    // Each kill is followed by one fault, counted once. A lost Work whose admission was pending is admitted again.
+    { name: 'loses the running Works, but for a start that leaves the Worker of the killed Host running beside its replacement', value: 3,
+      source: /1 with no Work, .*2 admitted or carried out twice/, starts: [[losesRunning], [leavesWorker], [losesRunning]] },
+    { name: 'submits the pending admission again under the next number, then leaves the Worker of the killed Host running beside the retry of its Work, then beside its replacement',
+      value: 3, source: /0 with no Work, 0 whose Work did not end, 3 admitted or carried out twice, 0 struck by a kill with no succeeded Work/,
+      starts: [[['schedule/src/index.ts', 'if (state.at !== plan.at) delete state.nextAt', 'if (state.at !== plan.at) delete state.nextAt; if (state.pending) { state.pending.firing++; state.next++ }']], [leavesWorker, failsLost], [leavesWorker]] },
     // The Work of the first kill stays running, so the later kills and the other faults are not tried.
     { name: 'never ends the Work it was killed under', value: 1,
       source: /^at least, because a fault was not measured \(the Host kill: not seen within 5 s: the end of Work .* of 1 scratch Hosts .*1 whose Work did not end/,
       recovery: /^at least, because a fault was not measured \(the Host kill: not seen .*longest of 1 kills/,
-      changes: [['work/src/index.ts', 'if (confirmed && !stopping.signal.aborted)', 'if (false)']], endMs: 5_000 },
-  ] as { name: string; changes: Change[]; endMs?: number; value: number; source: RegExp; recovery?: RegExp }[]) {
-    const next = wrong(name, changes)
+      starts: [[['work/src/index.ts', 'if (confirmed && !stopping.signal.aborted)', 'if (false)']]], endMs: 5_000 },
+  ] as { name: string; starts: Change[][]; endMs?: number; value: number; source: RegExp; recovery?: RegExp }[]) {
+    const next = wrong(name, starts)
     test(`lost-or-twice counts a Host that ${name}`, { timeout: 600_000, skip: unsupported }, async t => {
       const { temporary } = site(t)
       const limits = await exercise({ under: temporary, next, ...endMs && { endMs } })
@@ -119,13 +126,10 @@ describe('the faults command', { concurrency: 10 }, () => {
     })
   }
 
-  for (const { name, code } of [
-    { name: 'is not ready', code: 'await new Promise(done => setTimeout(done, 6e5))' },
-    { name: 'ends by itself at every start', code: 'process.exit(1)' },
-  ]) test(`a Host that ${name} until the waiting ends gives recovery the seconds waited`, { timeout: 300_000, skip: unsupported }, async t => {
+  test('a Host that ends by itself at its first start and is not ready at the next until the waiting ends gives recovery the seconds waited', { timeout: 300_000, skip: unsupported }, async t => {
     const { temporary } = site(t)
     const from = performance.now()
-    const { recovery, 'lost-or-twice': count } = await exercise({ under: temporary, readyMs: 5_000, next: ['--import', `data:text/javascript,${code}`] })
+    const { recovery, 'lost-or-twice': count } = await exercise({ under: temporary, readyMs: 5_000, next: preload(`if (${thisStart} === 1) process.exit(1); await new Promise(done => setTimeout(done, 6e5))`) })
     assert.ok('value' in recovery, JSON.stringify(recovery))
     assert.ok(recovery.value >= 5 && recovery.value < (performance.now() - from) / 1000, `${recovery.value} seconds`)
     assert.match(recovery.source, /^a lower bound, the time waited: the Host was not ready when the waiting ended/)
@@ -142,38 +146,32 @@ describe('the faults command', { concurrency: 10 }, () => {
     const { deep = '', ...rest } = options
     const under = join(temporary, deep)
     mkdirSync(under, { recursive: true })
-    for (const limit of Object.values(await exercise({ under, ...rest }))) {
-      assert.ok('unknown' in limit, JSON.stringify(limit))
-      assert.match(limit.unknown, why)
-    }
+    assertUnknown(await exercise({ under, ...rest }), why)
     assertGone(under)
   })
 
-  test('refuses to run on another platform than Linux, before it starts a process or makes a directory', t => {
-    const { home, temporary, env } = site(t)
-    // The command is told it is on macOS, and says so on stderr when it starts a process or makes a directory.
-    const elsewhere = `data:text/javascript,${encodeURIComponent(`import childProcess from 'node:child_process'
+  test('refuses to run on another platform than Linux and with SYSTEM_HOME set, before it starts a process or makes a directory', t => {
+    for (const { platform, set, why } of [
+      { platform: 'darwin', set: false, why: /needs Linux/ },
+      { platform: 'linux', set: true, why: /SYSTEM_HOME is set/ },
+    ]) {
+      const { home, temporary, env } = site(t)
+      // The command is told its platform, and says so on stderr when it starts a process or makes a directory.
+      const told = preload(`import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-Object.defineProperty(process, 'platform', { value: 'darwin' })
+Object.defineProperty(process, 'platform', { value: '${platform}' })
 for (const [module, name] of [[childProcess, 'spawn'], [fs, 'mkdirSync'], [fs, 'mkdtempSync']]) {
   const real = module[name]
   module[name] = (...rest) => { process.stderr.write('made by ' + name + '\\n'); return real(...rest) }
 }
-syncBuiltinESMExports()`)}`
-    const refused = spawnSync(process.execPath, ['--import', elsewhere, command], { env, encoding: 'utf8', timeout: 60_000 })
-    assert.equal(refused.status, 2, refused.stderr)
-    for (const limit of Object.values(lastLine(refused.stdout)) as { unknown: string }[]) assert.match(limit.unknown, /needs Linux/)
-    assert.doesNotMatch(refused.stderr, /made by/)
-    assert.deepEqual([readdirSync(home), readdirSync(temporary)], [[], []], 'nothing was booted')
-  })
-
-  test('refuses to run with SYSTEM_HOME set', { skip: unsupported }, t => {
-    const { home, temporary, env } = site(t)
-    const refused = spawnSync(process.execPath, [command], { env: { ...env, SYSTEM_HOME: home }, encoding: 'utf8', timeout: 60_000 })
-    assert.equal(refused.status, 2, refused.stderr)
-    for (const limit of Object.values(lastLine(refused.stdout)) as { unknown: string }[]) assert.match(limit.unknown, /SYSTEM_HOME is set/)
-    assert.deepEqual([readdirSync(home), readdirSync(temporary)], [[], []], 'nothing was booted')
+syncBuiltinESMExports()`)
+      const refused = spawnSync(process.execPath, [...told, command], { env: { ...env, ...set && { SYSTEM_HOME: home } }, encoding: 'utf8', timeout: 60_000 })
+      assert.equal(refused.status, 2, `${why}: ${refused.stderr}`)
+      assertUnknown(lastLine(refused.stdout), why)
+      assert.doesNotMatch(refused.stderr, /made by/, String(why))
+      assert.deepEqual([readdirSync(home), readdirSync(temporary)], [[], []], `${why}: nothing was booted`)
+    }
   })
 
   test('runs side by side share no Work, and one ended by any signal leaves nothing running', { timeout: 300_000, skip: unsupported }, async t => {
@@ -198,7 +196,7 @@ syncBuiltinESMExports()`)}`
       const { status, stdout } = await ended
       if (signal !== 'SIGKILL') {
         assert.equal(status, 1, signal)
-        for (const limit of Object.values(lastLine(stdout)) as { unknown: string }[]) assert.match(limit.unknown, new RegExp(`stopped by ${signal}`))
+        assertUnknown(lastLine(stdout), new RegExp(`stopped by ${signal}`))
         assertGone(temporary)
       }
       return works
@@ -210,31 +208,32 @@ syncBuiltinESMExports()`)}`
     const work = (key: string, status: WorkView['status'], ...attempts: string[]) =>
       ({ id: workIdOf(key), status, steps: [{ id: 'idea-a', attempts: attempts.map((one, index) => ({ id: `idea-a.${index + 1}`, status: one })) }] }) as unknown as WorkView
     const count = (...works: WorkView[]) => lostOrTwice([{ schedule: 'drill', firings: [0, 1], works }, { schedule: 'other', firings: [0], works: [work('schedule/other/0', 'succeeded', 'lost', 'succeeded')] }])
-    const [first, second] = [work('schedule/drill/0', 'succeeded', 'succeeded'), work('schedule/drill/1', 'failed', 'failed')]
-    assert.equal(count(first, second, work('schedule/drill/1/retry', 'succeeded', 'succeeded')).value, 0, 'a retry of a failed Work is neither')
-    const both = count(work('schedule/drill/1', 'succeeded', 'succeeded', 'succeeded'))
-    assert.equal(both.value, 2)
-    assert.match(both.source, /3 Firings: 1 with no Work, 0 whose Work did not end, 1 admitted or carried out twice/)
-    assert.equal(count(first, work('schedule/drill/1', 'running', 'lost')).value, 1)
-    const struck = [{ firing: 0, work: work('schedule/drill/0', 'running', 'succeeded'), beside: false }]
-    const other = { ...first, steps: [{ id: 'idea-a', attempts: [{ id: 'idea-a.2', status: 'succeeded' }] }] } as unknown as WorkView
-    assert.equal(lostOrTwice([{ schedule: 'drill', firings: [0], works: [other], struck }]).value, 1, 'a success from before the kill that the next Host dropped')
-    assert.equal(count(first, second, work('schedule/drill/0/retry', 'failed', 'failed')).value, 1)
-    assert.equal(count(first, second, work('another key', 'succeeded', 'succeeded')).value, 1)
-    const failedRetry = work('schedule/drill/1/retry', 'failed', 'failed')
-    assert.match(count(first, second, failedRetry).source, /0 that no kill struck whose Work failed and had no retry, 1 that no kill struck whose Work failed, its retry too/)
-    assert.match(count(first, second).source, /1 that no kill struck whose Work failed and had no retry, 0 that no kill struck whose Work failed, its retry too/)
-    // A Firing that a kill struck and that has no succeeded Work in the end is lost.
-    const hit = (open: boolean, ...works: WorkView[]) => lostOrTwice([{ schedule: 'drill', firings: [1], works, struck: [{ firing: 1, work: second, beside: false, open }] }])
-    for (const lost of [hit(false, second), hit(false, second, failedRetry)]) {
-      assert.equal(lost.value, 1, lost.source)
-      assert.match(lost.source, /1 struck by a kill with no succeeded Work; not counted: 0 .* 0 /)
+    const [first, second, failedRetry] = [work('schedule/drill/0', 'succeeded', 'succeeded'), work('schedule/drill/1', 'failed', 'failed'), work('schedule/drill/1/retry', 'failed', 'failed')]
+    const goodRetry = work('schedule/drill/1/retry', 'succeeded', 'succeeded')
+    const hit = (firing: number, before: WorkView, works: WorkView[], more: { open?: boolean; asked?: Record<string, string> } = {}) =>
+      lostOrTwice([{ schedule: 'drill', firings: [firing], works, struck: [{ firing, work: before, beside: false, open: more.open }], asked: more.asked }])
+    const asked = (title: string) => hit(0, first, [first], { asked: { [workIdOf('schedule/drill/0')]: 'Question a', [workIdOf('schedule/drill/1')]: title } })
+    const dropped = { ...first, steps: [{ id: 'idea-a', attempts: [{ id: 'idea-a.2', status: 'succeeded' }] }] } as unknown as WorkView
+    const lost = /1 struck by a kill with no succeeded Work; not counted: 0 .* 0 /
+    for (const [rule, { value, source }, expected, says = /./] of [
+      ['a retry of a failed Work is neither', count(first, second, goodRetry), 0],
+      ['no Work, and a step that succeeded twice', count(work('schedule/drill/1', 'succeeded', 'succeeded', 'succeeded')), 2, /3 Firings: 1 with no Work, 0 whose Work did not end, 1 admitted or carried out twice/],
+      ['a Work that did not end', count(first, work('schedule/drill/1', 'running', 'lost')), 1],
+      ['a success from before the kill that the next Host dropped', hit(0, work('schedule/drill/0', 'running', 'succeeded'), [dropped]), 1],
+      ['a Work admitted again after the kill', hit(0, first, [{ ...first, admittedAt: 'later' }]), 1],
+      ['a retry of a Work that did not fail', count(first, second, work('schedule/drill/0/retry', 'failed', 'failed')), 1],
+      ['a Work of no Firing', count(first, second, work('another key', 'succeeded', 'succeeded')), 1],
+      ['no kill, and the retry failed too', count(first, second, failedRetry), 0, /0 that no kill struck whose Work failed and had no retry, 1 that no kill struck whose Work failed, its retry too/],
+      ['no kill, and no retry', count(first, second), 0, /1 that no kill struck whose Work failed and had no retry, 0 that no kill struck whose Work failed, its retry too/],
+      ['struck, and no retry', hit(1, second, [second]), 1, lost],
+      ['struck, and the retry failed too', hit(1, second, [second, failedRetry]), 1, lost],
+      ['struck, and the retry succeeded', hit(1, second, [second, goodRetry]), 0],
+      ['struck, and its retry was not waited for, so it is not known to be lost', hit(1, second, [second], { open: true }), 0],
+      ['the Firing after a struck one asks the same Question', asked('Question a'), 1],
+      ['the Firing after a struck one asks the next Question', asked('Question b'), 0],
+    ] as [string, ReturnType<typeof lostOrTwice>, number, RegExp?][]) {
+      assert.equal(value, expected, `${rule}: ${source}`)
+      assert.match(source, says, `${rule}: ${source}`)
     }
-    assert.equal(hit(false, second, work('schedule/drill/1/retry', 'succeeded', 'succeeded')).value, 0)
-    assert.equal(hit(true, second).value, 0, 'its retry was not waited for, so it is not known to be lost')
-    // The Firing after a struck one asks the next Question.
-    const asked = (title: string) => lostOrTwice([{ schedule: 'drill', firings: [0], works: [first], struck: [{ firing: 0, work: first, beside: false }],
-      asked: { [workIdOf('schedule/drill/0')]: 'Question a', [workIdOf('schedule/drill/1')]: title } }]).value
-    assert.deepEqual([asked('Question a'), asked('Question b')], [1, 0])
   })
 })
