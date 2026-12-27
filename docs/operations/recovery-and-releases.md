@@ -286,7 +286,7 @@ Steps, with `<...>` for what differs between machines:
 
    Such a rehearsal without the websites, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
-5. **Afterwards.** Stop the scratch Host with Ctrl-C, or SIGTERM to the `pid` it
+5. **Afterwards.** Stop the scratch Host with Ctrl-C, by closing its terminal, or with SIGTERM to the `pid` it
    printed: it removes its home, its repository and the directory of its Attempts.
    One it cannot remove it names on stderr. After a SIGKILL, delete the directory
    that holds the `home` it printed, `system-scratch-*`, and the one it printed as

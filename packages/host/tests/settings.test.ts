@@ -10,7 +10,7 @@ import { loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { configNow, followSettings } from '../src/settings.ts'
 
 const profile = resolve(import.meta.dirname, '..', 'cordis.yml')
-const ctx = { get: () => undefined, schedule: { stop: async () => {}, start: () => {} } } as never
+const ctx = { get: () => undefined, schedule: { stop: async () => {}, start: () => {} }, work: { replaceWorkers: (change: () => Promise<void>) => change() } } as never
 
 /** Follows `path` from a boot on what it holds now. `applied` has the rows given a new config. */
 function follow(t: TestContext, path: string) {
@@ -222,6 +222,29 @@ test('an edit of rows without an id is not applied live, and each of them is che
   const refused = reason?.split('; ').filter((one) => one.includes('settings refused')) ?? []
   assert.equal(refused.length, 3, reason)
   for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
+})
+
+test('an edit that enables a row with an Account of another row is told, whichever of the two waits for the restart, and one that moves the Account or disables the row is not', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const accounts = (...numbers: number[]) => JSON.stringify({ accounts: numbers.map((n) => ({ ref: `kimi-website/${n}`, tokenRef: `TOKEN_${n}` })) })
+  const contents = (own: string, ownOff: boolean, second: string, secondOff: boolean) => `- { id: kimi-website, disabled: ${ownOff}, config: ${own} }
+- insert: [{ id: second, name: '@system/website/kimi', disabled: ${secondOff}, config: ${second} }]
+`
+  const both = 'cordis.patch.yml: second: the row kimi-website lists the Account kimi-website/1 too, and a start fails on that'
+  for (const [before, after, reason] of [
+    [contents(accounts(1), false, accounts(2, 1), true), contents(accounts(1), false, accounts(2, 1), false), both],
+    [contents(accounts(1), true, accounts(2, 1), false), contents(accounts(1), false, accounts(2, 1), false), both],
+    [contents(accounts(1), false, accounts(2), false), contents(accounts(1), false, accounts(2, 1), true), undefined],
+    [contents(accounts(1), false, accounts(2, 1), true), contents(accounts(), false, accounts(2, 1), false), undefined],
+    // Neither waits: the running Host refuses the edit itself, which the stand-in does not.
+    [contents(accounts(1), false, accounts(2), false), contents(accounts(1), false, accounts(2, 1), false), undefined],
+  ] as const) {
+    const path = file(t)
+    writeFileSync(path, before)
+    const { told } = follow(t, path)
+    writeFileSync(path, after)
+    assert.equal((await told()).reason, reason, after)
+  }
 })
 
 test('a settings file that goes away between its two reads takes nothing away', async (t) => {
