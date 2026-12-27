@@ -130,7 +130,8 @@ while the last Work, a retry included, runs; nothing is queued.
 A failed Work's pinned request is submitted once more without waiting for the
 next calendar time, under `schedule/<name>/<firing>/retry`. Failure while the Host
 was down is handled at startup. A failed retry causes no further submission; the
-next Firing asks the next Question. A refused retry admission is not tried again;
+next Firing asks the next Question. A [cancelled](../work/README.md#cancelling) Work is not submitted once more, and adds
+nothing to the `failing` trouble. A refused retry admission is not tried again;
 an uncertain retry receipt keeps its pending request and idempotency key.
 
 ### When the clock or the zone changes

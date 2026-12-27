@@ -211,7 +211,7 @@ is outside the wait; a Work that [goes on through its review](#review-and-repair
    publishes while it runs, by the rules of that section.
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
-Host try. No timed retry runs for a Work that has ended. No publication starts before every row is mounted
+Host try, and refuses a Work that was [cancelled](#cancelling). No timed retry runs for a Work that has ended. No publication starts before every row is mounted
 (`rowsMounted()`), because a Worker still to register could not be asked for its login values: until then
 `work.publish` is refused. An interrupted try without an outcome is made again
 by the next Host that [serves](#routing); a recorded failure needs the command. A restart that stops a try in
@@ -614,6 +614,25 @@ The bound is one reopening per step, read from its recorded Attempts. A second
 reason (no Verdict for a Check), or in a [lane](#lanes) may only drop the lane. Other failures still end the Work (in a lane they may only drop it), but for an [`unavailable`](#routing) Worker and the
 time limit below. A stored terminal event stays terminal: where its reason is that of a first such Attempt, the step reads as
 failed, not as open.
+
+#### Cancelling
+
+`work.cancel` ends one Work. The request, `cancel-requested`, is an event of its own, written in the
+lane like every other; from it on the Work makes no move but its end: `movesOf` of `src/record.ts` looks at it before
+anything else, so a restart between the two changes nothing. When no Attempt of the Work runs, that is `terminal` with the status `cancelled`.
+A Work that has ended is refused and its record stays as it is, a second request adds no event, and a Host that is stopping
+refuses, since it writes no end.
+
+Each Attempt has a signal of its own beside that of the Host. The cancel gives it once the request is recorded, to the
+Attempts of that Work alone, and the Runtime or the Check runner does with it what it does
+[when the Host stops](#slots-ownership-and-restart): it keeps the change where it can and leaves no process. What is recorded follows
+the same rules: an Attempt that fails and a Check that does not pass are `cancelled`, with a reason that says the Work was being
+cancelled, and a success or a pass is recorded as it is and begins nothing. An Attempt that an earlier Host left is settled first, as after any restart.
+
+A publication that has begun is not cut off, because the git host may have done it already: its outcome is recorded, and
+then the Work ends. A try that waits for its next time is not made. `work.publish` refuses a
+cancelled Work. The candidate, the branch, the pull request and a kept change stay, and a
+review or repair that is a Work of its own goes on.
 
 #### An Attempt that reached the time limit
 

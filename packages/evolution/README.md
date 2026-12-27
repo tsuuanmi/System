@@ -57,6 +57,7 @@ A step that failed for want of a Worker (unavailable, lost or cancelled) is aske
 under the next number, but a change that opened its pull request is not: a second one would open another. A change Work that
 failed, also because its result [did not reach the pull request](../work/README.md#review-and-repairs-inside-a-work)
 in its tries, stops the run.
+A Work of the run that a client [cancelled](../work/README.md#cancelling) is not asked once more: the run stops.
 
 | State | Meaning |
 | --- | --- |

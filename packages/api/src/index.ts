@@ -23,8 +23,8 @@ const time = z
 export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
 export type GitTree = z.infer<typeof gitTree>
 
-/** `running` covers a Work that waits; `waiting` on the Work then says for what. */
-export const workStatus = z.enum(['running', 'succeeded', 'failed'])
+/** `running` covers a Work that waits; `waiting` on the Work then says for what. `cancelled`: a client asked for the end of the Work. */
+export const workStatus = z.enum(['running', 'succeeded', 'failed', 'cancelled'])
 /** How strong a model a step asks for. An Account maps each tier it offers to a model. */
 export const tier = z.enum(['economy', 'standard', 'frontier'])
 export type Tier = z.infer<typeof tier>
@@ -262,8 +262,8 @@ const scheduleView = z.object({
 /** A list of `status`: its first items, and how many it left out. */
 const cutList = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), omitted: count }).strict()
 const failureClass = z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other'])
-/** Each ended Work is counted once: one that succeeded and whose last publication attempt failed is `notPublished`. */
-const endedCount = z.object({ succeeded: count, failed: count, notPublished: count }).strict()
+/** Each ended Work is counted once: one that succeeded and whose last publication attempt failed is `notPublished`. `cancelled` is absent, here and in `work.report`, from a Host that cannot cancel a Work. */
+const endedCount = z.object({ succeeded: count, failed: count, notPublished: count, cancelled: count.optional() }).strict()
 
 /** The name of a Project, which is also its directory under `projects/` in the Host home. */
 export const projectName = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
@@ -451,7 +451,7 @@ export const operations = {
         /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. `lastAt` is when the newest Work of the group ended, or for a not-published one when its last publication attempt failed; absent from a Host that does not report it. */
         failures: cutList(z.object({ class: z.enum([...failureClass.options, 'not-published']), reason: z.string(), count, lastAt: z.string().optional(), works: cutList(id) }).strict()),
         /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL, for a review of the one it read; `reason` says why a Work was not published. */
-        latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
+        latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published', 'cancelled']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
       }).strict(),
       /** The Accounts a Provider limits, those that need attention first. `used` is the percent used of each quota window that has not reset. */
       accounts: cutList(z.object({ account: z.string(), state: workerState, until: z.string().optional(), signedOutSince: z.string().optional(), noReadingSince: z.string().optional(), used: z.record(z.string(), z.number()) }).strict()),
@@ -581,7 +581,7 @@ export const operations = {
     result: workView,
   }),
   'work.wait': operation({
-    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
+    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running, 6 for cancelled.',
     read: true,
     params: z.object({
       work: id.describe('The Work ID from the receipt.'),
@@ -589,7 +589,13 @@ export const operations = {
         .default(3600).describe(`Limit in seconds, at most ${MAX_WAIT_SECONDS}: the CLI waits this long overall; one Host or MCP call waits at most 20 seconds.`),
     }).strict(),
     result: z.object({ id, status: workStatus, reason: z.string().optional() }).strict(),
-    cliWait: { limit: 'limit', pending: 'running', exitStatuses: { succeeded: 0, failed: 4, running: 5 } },
+    cliWait: { limit: 'limit', pending: 'running', exitStatuses: { succeeded: 0, failed: 4, running: 5, cancelled: 6 } },
+  }),
+  'work.cancel': operation({
+    summary: 'End a Work that is no longer wanted. One that runs nothing ends cancelled at once; a running Attempt or Check is asked to stop, and the Work ends cancelled once it has: the answer then says running, and work.wait tells the end. Nothing already made is deleted: a branch, a pull request and a kept change stay. Repairs and reviews that are Works of their own go on. A Work that has ended is refused. To start the same Task again, submit it with a new key.',
+    read: false,
+    params: z.object({ work: id.describe('The Work ID to cancel.') }).strict(),
+    result: z.object({ id, status: workStatus, reason: z.string().optional(), waiting: z.string().optional() }).strict(),
   }),
   'work.publish': operation({
     summary: 'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
@@ -621,7 +627,7 @@ export const operations = {
       .object({
         project: projectName.optional().describe('Only the results of this Project.'),
         topic: id.optional().describe('Only the results of this Schedule or Topic, as the list names it.'),
-        status: workStatus.optional().describe('Only Works with this status; without it running and failed ones are listed too.'),
+        status: workStatus.optional().describe('Only Works with this status; without it running, failed and cancelled ones are listed too.'),
         handled: z.enum(['yes', 'no', 'overdue']).optional().describe('yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.'),
         since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
@@ -768,7 +774,7 @@ export const operations = {
     result: z
       .object({
         schedules: z.array(z.object({
-          name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, pendingQuestions: count, failedPendingQuestions: count,
+          name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, cancelled: count.optional(), pendingQuestions: count, failedPendingQuestions: count,
           retries: count, running: count,
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
           /** The failed Works of the Schedule in the period, retries included, counted by the classes of `failures`; absent from a Host that does not report them. */
@@ -795,7 +801,7 @@ export const operations = {
           gapsOmitted: count.optional(),
         }).strict()).optional(),
         scheduleDuration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
-        works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
+        works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict() }).strict(),
         pullRequests: z
           .object({
             recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count,
@@ -839,7 +845,7 @@ export const operations = {
             .object({
               label: slug,
               works: count,
-              byStatus: z.object({ succeeded: count, failed: count, running: count }).strict(),
+              byStatus: z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict(),
               failed: z.array(id),
               criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
               checksPassed: count,

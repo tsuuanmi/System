@@ -386,6 +386,37 @@ test('a stopped Host keeps the files of its Attempt on another machine, and when
   assert.match(reason!, /^its runner on the machine builder ended/)
 })
 
+test('a cancelled Work on a real Host leaves no process of a CLI that ignores the first signal, keeps its changed files and is told apart from a failure', { timeout: 300_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const pids = join(dir, 'pids')
+  await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('No longer wanted.', { mode: 'hang', pids, ignoresTerm: true, out: join(dir, 'seen.json') }) })
+  for (let waited = 0; !existsSync(pids) && waited < 120_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  const { cwd } = JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8'))
+  const processes = () => [join(dir, 'attempts'), pids].flatMap(matching)
+  assert.ok(existsSync(cwd) && processes().length > 1, 'the CLI and its child run')
+
+  const began = performance.now()
+  const cancelled = await system(home, 'work', 'cancel', '--work', work)
+  assert.deepEqual([cancelled.status, JSON.parse(cancelled.stdout).status], [0, 'running'], cancelled.stderr)
+  const waited = await system(home, 'work', 'wait', '--work', work)
+  assert.deepEqual([waited.status, JSON.parse(waited.stdout)], [6, { id: work, status: 'cancelled', reason: 'a client cancelled the Work' }], waited.stderr)
+  assert.deepEqual(processes(), [], 'no process is left')
+  assert.ok(performance.now() - began < 30_000, `it took ${performance.now() - began} ms`)
+
+  const view = await call(socketPath(home), 'work.show', { work })
+  const [attempt, ...more] = view.steps[0]!.attempts
+  assert.deepEqual([attempt!.status, more.length, view.steps[1]!.attempts.length], ['cancelled', 0, 0])
+  assert.equal(git(repo, 'show', `${attempt!.change!.commit}:half.txt`), 'interrupted edit', 'the changed files are kept')
+  assert.deepEqual([existsSync(cwd), git(repo, 'worktree', 'list').split('\n').length, branchOf(repo, work)], [false, 1, ''], 'the worktree is gone and no branch is made')
+
+  const refused = await system(home, 'work', 'cancel', '--work', work)
+  assert.deepEqual([refused.status, refused.stderr], [1, `refused: Work ${work} has already ended: cancelled\n`])
+  const { ended } = await call(socketPath(home), 'status', {})
+  assert.deepEqual([ended.submitted, ended.failures.items], [{ succeeded: 0, failed: 0, notPublished: 0, cancelled: 1 }, []])
+  assert.equal((await call(socketPath(home), 'work.list', {})).works[0]!.status, 'cancelled')
+})
+
 test('a Host killed under a running Attempt settles it, replaces its Account in the same Work and publishes once', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t, [
     { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
@@ -1348,7 +1379,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
     // The login the controller names is not shown: the Account is.
     { id: waiting, title: 'Wait for the Account.', workflow: 'development', project: 'repo', waiting: 'an Account: claude-code/1 runs 1 of 1 Attempts' },
   ])
-  assert.deepEqual([status.ended.submitted, status.ended.schedules], [{ succeeded: 1, failed: 2, notPublished: 0 }, { succeeded: 0, failed: 1, notPublished: 0 }])
+  assert.deepEqual([status.ended.submitted, status.ended.schedules], [{ succeeded: 1, failed: 2, notPublished: 0, cancelled: 0 }, { succeeded: 0, failed: 1, notPublished: 0, cancelled: 0 }])
   assert.deepEqual(status.ended.failures.items.map((group) => [group.class, group.count, group.works.items]), [['check-failed', 2, failed.toReversed()], ['criterion-not-met', 1, [scheduled]]])
   assert.equal(status.ended.failures.items[0]!.reason, 'the Check "tests" failed on <commit> (exit status 1); integration is blocked')
   assert.deepEqual(status.ended.latest.items.map(({ id, title, status, pullRequest }) => [id, title, status, pullRequest]), [

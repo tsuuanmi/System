@@ -113,7 +113,7 @@ Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, 
 text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
 `todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, with the `unknown` items that
-have `waiting` set or, without `done`, have `doing` set or a last Work that failed or was not published, then `to do`,
+have `waiting` set or, without `done`, have `doing` set or a last Work that failed, was cancelled or was not published, then `to do`,
 then the other `unknown`, then the last 5 `done`;
 `omittedNotDone` above 0 means the open list is not whole:
 [`todo_list`](../../packages/api/README.md#the-whole-work-list) gives the whole list of a Project, with the Works and pull
@@ -163,12 +163,12 @@ same change.
 
 | State | When |
 | --- | --- |
-| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
+| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail, end cancelled or stay unpublished after the last merge. |
 | waiting | `waiting` is set and none of its Works runs. An open pull request does not end it, since it may wait for the operator. |
 | in progress | One of its Works runs, also when `waiting` is set: `because` then ends with what the list says it waits for, and the parts before it are cut to [keep room for it](../../packages/api/README.md#the-status). Or one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
 
-`status` names the last Work when it failed or its result was not published, except
+`status` names the last Work when it failed, was cancelled or its result was not published, except
 where pull requests merged after that make the item done, and always a Work ID of
 `works` that the Host does not hold.
 
@@ -178,8 +178,8 @@ Work. Where the git host does not answer and the state needs it, the state is
 `unknown`.
 
 An item is shown for 7 days after its last merge or the start (UTC) of its `done`
-date, whichever is later (with a `done` date, also after its last Work failed or was
-not published), and then only counted. Remove it from the file when you no longer want
+date, whichever is later (with a `done` date, also after its last Work failed, was
+cancelled or was not published), and then only counted. Remove it from the file when you no longer want
 it counted.
 
 ### Change the list

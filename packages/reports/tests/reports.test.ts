@@ -427,6 +427,8 @@ test('a finished result whose title no file has any more, and a Question whose n
   const rain = [...s.works.values()].find(({ id }) => s.keys.get(id)?.includes('beans--water') && id !== water)!
   Object.assign(rain, { status: 'failed' })
   await named(`garden/weekly beans--water.yml: Work ${rain.id} failed`)
+  Object.assign(rain, { status: 'cancelled' })
+  await named(`garden/weekly beans--water.yml: Work ${rain.id} was cancelled`)
   s.work(question('How much rain?'), '2026-12-03T00:00:00.000Z')
   await named()
   assert.equal(new Set(s.submitted.map(one => one.key)).size, 6)

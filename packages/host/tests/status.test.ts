@@ -19,7 +19,7 @@ const at = (ago: number) => new Date(now - ago).toISOString()
 type Work = ReturnType<Sources['work']['facts']>['works'][number]
 
 /** Work `n` ended `ago` milliseconds ago, or runs; `later` are events after its end. */
-function record(n: number, end?: { status: 'succeeded' | 'failed'; reason?: string }, { ago = n * 60_000, title = 'A title', admitted = {}, later = [] }: { ago?: number; title?: string; admitted?: object; later?: object[] } = {}): Work {
+function record(n: number, end?: { status: 'succeeded' | 'failed' | 'cancelled'; reason?: string }, { ago = n * 60_000, title = 'A title', admitted = {}, later = [] }: { ago?: number; title?: string; admitted?: object; later?: object[] } = {}): Work {
   const parsed = recordSchema.parse({
     id: `w-${String(n).padStart(16, '0')}`,
     events: [
@@ -167,10 +167,13 @@ test('a publication that failed or goes on is not read as fine, failures that di
     record(12, { status: 'succeeded' }, { admitted: { key: 'schedule/1' } }),
     record(13, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/1' } }), record(14, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/2/retry' } }),
   ]
+  const cancelled = record(17, { status: 'cancelled', reason: 'a client cancelled the Work' })
+  const apart = (await answerOf(sourcesOf(t, [cancelled]))).ended
+  assert.deepEqual([apart.submitted, apart.failures.items, apart.latest.items.map(({ status }) => status)], [{ succeeded: 0, failed: 0, notPublished: 0, cancelled: 1 }, [], ['cancelled']], 'a cancelled Work is told, and is no failure')
   const sources = sourcesOf(t, works)
   const { ended, running } = await answerOf(sources)
-  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 8, notPublished: 2 }, 'a Work that ended before the period is not counted')
-  assert.deepEqual(ended.schedules, { succeeded: 2, failed: 0, notPublished: 0 })
+  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 8, notPublished: 2, cancelled: 0 }, 'a Work that ended before the period is not counted')
+  assert.deepEqual(ended.schedules, { succeeded: 2, failed: 0, notPublished: 0, cancelled: 0 })
   assert.deepEqual(ended.latest.items.map(({ id }) => id).filter((id) => works.slice(-3).some(({ view }) => view.id === id)), [works.at(-3)!.view.id], 'a Work of a list item is listed, one of a Firing is not')
   assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 9)
   // The time of a group is that of its newest one, in either order; a publication counts from its failed attempt, not from the end of the Work.
@@ -259,6 +262,7 @@ test('the state of each item follows from its Works, its pull requests and the l
     record(7, { status: 'succeeded' }, { ago: 2.5 * 60_000, admitted: { review: { work: record(3).view.id, number: 7, url: 'u', repository: 'test/project', head: change.base, mergeBase: commit, evidence: 'e', writers: [] } } }),
     record(8, { status: 'failed', reason: 'x' }, { ago: 1.5 * HOUR }),
     record(9, { status: 'succeeded' }, { ago: 3 * HOUR, admitted: change, later: [{ type: 'published', at: at(0), outcome: 'failed', reason: 'x' }] }),
+    record(10, { status: 'cancelled', reason: 'x' }),
   ]
   const id = (n: number) => works[n - 1]!.view.id
   const merged = { state: 'MERGED' as const, mergedAt: '2026-12-01T00:00:00Z' }
@@ -288,6 +292,7 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['round', `works: [${id(6)}]`, 'in progress', `${id(6)} succeeded without a pull request; nothing further is linked`],
     ['more', 'more: true, pulls: [1]', 'in progress', '#1 is merged; nothing further is linked', 'ERROR'],
     ['failed', `works: [${id(3)}]`, 'to do', `its last Work ${id(3)} failed`],
+    ['cancelled', `works: [${id(10)}]`, 'to do', `its last Work ${id(10)} was cancelled`],
     ['closed', 'pulls: [1, 4]', 'to do', '#1 is merged; #4 is closed', 'ERROR'],
     ['many', 'pulls: [4, 5, 6, 7]', 'to do', '#4, #5, #6 and 1 more are closed', 'ERROR'],
     ['nothing', 'note: No Work yet', 'to do', 'nothing is linked'],

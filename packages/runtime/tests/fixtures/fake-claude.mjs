@@ -8,6 +8,7 @@
  * command run before the mode, whose exit status goes to the file `ran`.
  * `says` is a command whose output the CLI prints in an event of its own, before the mode.
  * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
+ * `ignoresTerm` makes the mode `hang` go on after a SIGTERM.
  * `session` is what the mode `hang` leaves in the file of its own session, in the Account's config directory, once it is stopped.
  * `message`, `errors`, `subtype` and `apiStatus` are the text, the list of errors, the subtype and the HTTP status of the mode `apierror`; `reason` is that of the final result of `text`, `noop` and `blocked`.
  * `refuseResume` makes it refuse to go on in a session. `last` is what one more `result` event after those of the mode says, and
@@ -171,6 +172,7 @@ switch (mode) {
         process.exit(143)
       })
     }
+    if (plan.ignoresTerm) process.on('SIGTERM', () => {})
     writeFileSync(plan.pids, '')
     setInterval(() => {}, 1000)
     break

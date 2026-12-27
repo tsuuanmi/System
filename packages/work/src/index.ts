@@ -102,6 +102,11 @@ export interface WorkService extends Registry {
   submit(params: Params<'work.submit'>, sender?: Sender): Promise<Receipt>
   show(id: string): WorkView | undefined
   wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
+  /**
+   * Ask for the end of a Work. The answer comes once the request is recorded and the running Attempts of the Work are asked
+   * to stop; for a Work that runs and publishes nothing, once the Work has ended.
+   */
+  cancel(id: string): Promise<Result<'work.cancel'>>
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
   /** What takes the lines of the Memory and the paths of the machine out of a text by a Worker of this Work, as in a review the Host posts. */
@@ -300,6 +305,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return turn
   }
   const executing = new Map<string, Promise<void>>()
+  /** By Attempt of `executing`, what asks that one to stop because its Work was cancelled. */
+  const cancels = new Map<string, AbortController>()
   const settling = new Set<string>()
   /** Each stays in the queue until it is written. */
   const outcomes: (() => Promise<unknown>)[] = []
@@ -787,7 +794,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The instructions of a step as its Worker is told them: its own, then what this release gives with them. */
   const told = (own: string | undefined, shared: string): string => [own?.trimEnd(), shared].filter(Boolean).join('\n\n')
 
-  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker, continues?: WorkerRequest['continues']): Promise<Exclude<WorkEvent, Admitted>> => {
+  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker, signal: AbortSignal, continues?: WorkerRequest['continues']): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
     if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
@@ -835,7 +842,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(record === undefined ? {} : { record }),
         // The tier is of who writes the change: a review inside the Work is read by the standard model.
         ...(work.admitted.tier === undefined || reading ? {} : { tier: work.admitted.tier }),
-        signal: stopping.signal,
+        signal,
       }), move.attempt)
       if (move.produces === 'text') {
         if (result.status === 'succeeded') {
@@ -899,13 +906,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  const runCheck = async (work: WorkState, move: Extract<Move, { kind: 'check' }>, runner: Checker): Promise<Exclude<WorkEvent, Admitted>> => {
+  const runCheck = async (work: WorkState, move: Extract<Move, { kind: 'check' }>, runner: Checker, signal: AbortSignal): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const check = work.admitted.check!
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
     let returned
     try {
-      returned = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal, hostPlace: hostPlaces.take })
+      returned = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal, hostPlace: hostPlaces.take })
     } catch (error) {
       return failed(`the Check could not be run: ${message(error)}`)
     }
@@ -1142,26 +1149,28 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
 
   /**
-   * What is recorded of an Attempt that ended: one that failed once the Host was told to stop is cancelled, whatever it
-   * says, because the signal may have killed its processes. A success, an Account that was unavailable and an Attempt that
-   * reached the time limit with a change stand. The reason names the stop, and the Artifacts with the output of a Check,
+   * What is recorded of an Attempt that ended: one that failed once it was told to stop, with the Host or because its Work
+   * was cancelled, is cancelled, whatever it says, because the signal may have killed its processes. A success, an Account
+   * that was unavailable and an Attempt that reached the time limit with a change stand. The reason names the stop, and the Artifacts with the output of a Check,
    * which has no Verdict to name them.
    */
-  const stoppedOr = (event: Exclude<WorkEvent, Admitted>, base: GitTree | undefined): Exclude<WorkEvent, Admitted> => {
-    if (!holding || timedOutWithChange(event, base)) return event
+  const stoppedOr = (event: Exclude<WorkEvent, Admitted>, base: GitTree | undefined, cancelled: boolean): Exclude<WorkEvent, Admitted> => {
+    const stop = cancelled ? 'the Work was being cancelled' : 'the Host was stopping'
+    if (!(holding || cancelled) || timedOutWithChange(event, base)) return event
     if (event.type === 'observed' && event.status !== 'succeeded' && event.unavailable === undefined) {
-      return { ...event, status: 'cancelled', reason: `${event.reason === undefined ? '' : `${event.reason}; `}the Host was stopping` }
+      return { ...event, status: 'cancelled', reason: `${event.reason === undefined ? '' : `${event.reason}; `}${stop}` }
     }
     if (event.type !== 'verified' || event.verdict === 'pass') return event
     const output = [[event.stdout, 'stdout'], [event.stderr, 'stderr'], [event.returnedStdout, 'stdout on the other machine'], [event.returnedStderr, 'stderr on the other machine']]
       .flatMap(([artifact, stream]) => (artifact === undefined ? [] : [`${artifact} (${stream})`])).join(', ')
-    return { type: 'observed', at: event.at, step: event.step, attempt: event.attempt, status: 'cancelled', reason: `the Check ended with ${event.signal ?? `exit status ${event.exitCode}`} while the Host was stopping${output && `; its output: ${output}`}` }
+    return { type: 'observed', at: event.at, step: event.step, attempt: event.attempt, status: 'cancelled', reason: `the Check ended with ${event.signal ?? `exit status ${event.exitCode}`} while ${stop}${output && `; its output: ${output}`}` }
   }
   /** Executions return outcomes to the lane. Only the lane writes events. */
-  const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: () => Promise<Exclude<WorkEvent, Admitted>>) => {
+  const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: (signal: AbortSignal) => Promise<Exclude<WorkEvent, Admitted>>) => {
     const { id } = work.view
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
-    const task = Promise.resolve().then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => stoppedOr(event, move.kind === 'worker' ? baseOf(work, move) : undefined)).then(event => {
+    const cancel = new AbortController()
+    const task = Promise.resolve(AbortSignal.any([stopping.signal, cancel.signal])).then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => stoppedOr(event, move.kind === 'worker' ? baseOf(work, move) : undefined, cancel.signal.aborted)).then(event => {
       outcomes.push(async () => {
         try {
           await append(id, event)
@@ -1171,10 +1180,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           await append(id, failed(`the outcome of the Attempt could not be recorded: ${message(error)}`))
         }
         executing.delete(move.attempt)
+        cancels.delete(move.attempt)
       })
       kick()
     })
     executing.set(move.attempt, task)
+    cancels.set(move.attempt, cancel)
   }
   const settle = () => {
     for (const one of unconfirmed()) {
@@ -1219,6 +1230,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       try {
         if (holding || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
+          // What a publication that goes on did is recorded before the end.
+          if (move.status === 'cancelled' && publishing.has(id)) continue
           const publishes = move.status === 'succeeded' && !work.rounds && (work.admitted.destination || work.admitted.review)
           // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
           // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
@@ -1298,7 +1311,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             const last = writer && changeBefore(work, move)
-            launch(work, move, () => runWorker(work, move, worker, last && (last.tier ?? 'standard') === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined))
+            launch(work, move, signal => runWorker(work, move, worker, signal, last && (last.tier ?? 'standard') === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined))
             return true
           }
           stalled.delete(id)
@@ -1343,7 +1356,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (move.kind === 'check') {
           const runner = checkRunner!
           await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt })
-          launch(work, move, () => runCheck(work, move, runner))
+          launch(work, move, signal => runCheck(work, move, runner, signal))
           return true
         }
         if (move.kind === 'integrate') {
@@ -1440,8 +1453,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const step = work.view.steps.find(candidate => candidate.id === move.step)!
       const attempt = step.attempts.at(-1)!
       if (!executing.has(attempt.id)) return `Attempt ${attempt.id} of an earlier Host is not confirmed stopped`
+      if (work.cancelled) return `Attempt ${attempt.id} to stop: the Work is being cancelled`
       return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check!.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
     }
+    if (work.cancelled && publishing.has(work.view.id)) return 'the end of a publication that had begun: the Work is being cancelled'
     const at = Date.now()
     if (move.kind === 'publish') {
       return move.again && !publishing.has(work.view.id) ? `${new Date(nextTry(move)).toISOString()}, to publish again what step ${move.step} gave: ${move.again.reason ?? 'the last try failed'}` : `the git host, to publish what step ${move.step} gave`
@@ -2082,6 +2097,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
     const work = state(id)
     if (!work) return Promise.reject(new ApiError('not_found', `this Host holds no Work ${id}`))
+    if (work.view.status === 'cancelled') return Promise.reject(new ApiError('refused', `Work ${id} was cancelled, and nothing more of it is published`))
     const active = publishing.get(id)
     if (work.rounds) {
       // While it runs it publishes by itself. One that ended for want of a git host is published by hand here.
@@ -2230,6 +2246,22 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         listeners.add(wake)
         cancelled.addEventListener('abort', wake, { once: true })
       })
+    },
+    async cancel(id) {
+      if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and cancels no Work: ask again once a Host answers')
+      // In the lane, so that no move of the Work is under way: what the Work is then is what the record says.
+      await inLane(async () => {
+        const work = state(id)
+        if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
+        if (work.view.status !== 'running') throw new ApiError('refused', `Work ${id} has already ended: ${work.view.status}`)
+        if (work.cancelled) return
+        await append(id, { type: 'cancel-requested', at: now() })
+        for (const { id: attempt } of work.view.steps.flatMap(step => step.attempts)) cancels.get(attempt)?.abort(new Error('the Work was cancelled'))
+      })
+      const runs = state(id)!.view.steps.some(step => step.state === 'running') || publishing.has(id)
+      if (!runs) await service.wait(id, 20)
+      const { status, reason, waiting } = service.show(id)!
+      return { id, status, ...(reason === undefined ? {} : { reason }), ...(waiting === undefined ? {} : { waiting }) }
     },
     show(id) {
       const work = state(id)

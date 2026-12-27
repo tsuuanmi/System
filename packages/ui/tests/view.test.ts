@@ -497,12 +497,13 @@ test('a task whose last Work stopped is stalled when nothing runs, no pull reque
     ['merged', `${stop}; #12 is merged`, {}],
     ['unpublished', `the result of its last Work ${FAILED} was not published; #12, #13 are merged`, {}],
     ['bare', `${stop}; the Host holds no Work ${SECOND}`, {}],
+    ['cancelled', `its last Work ${FAILED} was cancelled`, {}],
     ['doing', `${stop}; ask the operator`, { byHand: 'doing' }],
     ['runs', `${stop}; ${RUNNING} runs`, { works: [{ id: RUNNING, workflow: 'development', status: 'running' }] }],
     ['open', `${stop}; #41 is open`, { pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] }],
     ['unread', `${stop}; gh is not signed in`, { pulls: [{ repository: 'example/shop', number: 3, unknown: 'gh is not signed in' }] }],
   ].map(([id, because, more]) => listItem(id as string, { state: 'in progress', because, ...(made_ ? more as object : {}) }))
-  const expected = ['stalled', 'stalled', 'stalled', 'progress', 'progress', 'progress', 'progress']
+  const expected = ['stalled', 'stalled', 'stalled', 'stalled', 'progress', 'progress', 'progress', 'progress']
   const whole = made({ lists: [['shop', { result: { project: 'shop', items: rows(true) } }]] })
   assert.deepEqual(whole.tasks.map((task: any) => task.column), expected, 'from todo.list')
   // The Works and pull requests themselves count, also where the words say nothing of them.
@@ -633,6 +634,14 @@ function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: stri
   assert.equal(failures.rows.length, 1)
   return failures.rows[0].later
 }
+
+test('a cancelled Work is no failed one and no success of its title', () => {
+  const works = [{ id: SECOND, status: 'cancelled' }, { id: FAILED, status: 'failed' }].map((one, n) => ({ ...one, title: 'A', workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${7 - n}:00:00.000Z` }))
+  const { failures } = made({ works: { result: { works } as never } }, (answer) => {
+    answer.ended.latest.items = works.map(({ id, status }) => ({ id, status, workflow: 'development', project: 'shop', endedAt: AT }))
+  })
+  assert.deepEqual(failures.rows.map(({ id, status, later }: any) => [id, status, later]), [[FAILED, 'failed', undefined]])
+})
 
 /** Runs `run` with the process in the time zone `zone`. */
 function inZone(zone: string, run: () => void): void {
