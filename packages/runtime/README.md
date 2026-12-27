@@ -1390,8 +1390,9 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 ### Set up a machine for Attempts
 
 1. [Add the machine](../../docs/operations/add-a-machine.md). The operator's own word is needed for each Account whose token goes there. It runs Linux, as the Host does.
-2. On it: git, `flock`, `bwrap`, the Claude Code CLI and what the repository's tests need; with `sandbox: true` also `socat`. Clone System there, and in the clone run
-   `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Its `PROTOCOL` (`src/machine-protocol.ts`) has to be that of the Host's release.
+2. On it: git, `flock`, `bwrap`, the Claude Code CLI and what the repository's tests need; with `sandbox: true` also `socat` and
+   [git 2.31 or later](#the-git-directory-of-the-repository). Clone System there and install its packages as in step 3
+   [for Checks](../verification/README.md#set-up-a-machine). Its `PROTOCOL` (`src/machine-protocol.ts`) has to be that of the Host's release.
 3. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run `loginctl enable-linger <user>`: an Attempt goes on after the call that started it.
 4. Name it on the row, and in each Account whose Attempts go there:
 
@@ -1417,7 +1418,8 @@ real path. Every other one runs on the Host's machine: a step without a reposito
    An entry that no Account names is allowed. A name listed twice, an Account that names no entry, an entry without repositories and `machines` on macOS are refused with the field.
 5. Submit a Work for a listed repository and read the first line of the log of its Attempt.
 
-**To go back**, take `machine` out of the Account, or `machines` out of the row with the last one. An Attempt that is still there is settled by its file all the same. Then delete
+**To go back**, take `machine` out of each Account that names the entry and, in the same edit, the entry out of `machines`, or the whole key
+`machines` with the last one. With the entry alone taken out, or `machines:` left empty, the edit is refused, and a Host that starts with that file does not serve. An Attempt that is still there is settled by its file all the same. Then delete
 `~/.system-workers` there.
 
 **When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work.
