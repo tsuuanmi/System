@@ -85,7 +85,8 @@ rest under "Why". You answer it in the chat with the Coordinator.
 
 A question "Sign in to Muse 1 again?" is left out, of the heading too, while the row "Sign in" of that Account stands there.
 It may name the Account by its ref, its label, or "Muse 1" for `muse-website/1`. It stays when it asks anything else: when it has
-options, a pull request or a question in what follows it, was cut, or has a name that an Account without such a row has too.
+options, a pull request or a question in what follows it, was cut, or has a name that an Account without such a row has too. A
+label does not count while the Accounts are not read, since another one may have it.
 
 How a text of the notes is read:
 
@@ -158,8 +159,8 @@ on it. An `over` Account with no window used up reads "Kept in reserve": a readi
 Every item that `todo.list` gives for each Project; for a Project where that failed, what `status` gives, and the page says
 how many are left out. Items done over 7 days ago are only counted.
 
-- **The states** stand in one order on the board, in the table and in the filter: In progress, Stalled, To do, Waiting, Later,
-  Done, and Not known where a task has it.
+- **The states** stand in one order on the board and in the table: In progress, Stalled, To do, Waiting, Later, Done, and Not known
+  where a task has it. The filter has it [on a computer](#on-a-computer); else it begins with Waiting.
 - **The board** has a column for each state and its first 30 tasks; without the [layout of a computer](#on-a-computer) it is one
   list with the first 10 of each. A task is its title, its Project and how long ago its newest Work
   began, or when it is due, with a sign for "Running", "Failed" or "Stalled".

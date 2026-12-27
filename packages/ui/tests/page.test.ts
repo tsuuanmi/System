@@ -1247,7 +1247,10 @@ test('the filters for status, Worker and due work alone and together on the tabl
   const at = await page(shown)
   const set = (id: string, value: string) => at.emit('change', { id, value })
   const options = (id: string) => [...new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(at('#tasks'))![1]!.matchAll(/<option[^>]*>([^<]*)/g)].map(([, name]) => name)
+  assert.deepEqual(options('status'), ['All statuses', 'Waiting', 'In progress', 'To do', 'Later'])
+  at.turn(false)
   assert.deepEqual(options('status'), ['All statuses', 'In progress', 'To do', 'Waiting', 'Later'])
+  at.turn(false, 1000)
   assert.deepEqual(options('worker'), ['All Workers', 'claude-code/1', 'codex/1', 'Nobody'])
   assert.deepEqual(options('when'), ['Any time', 'Now', 'After stable'])
   for (const mode of ['board', 'table']) {
@@ -3806,6 +3809,21 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   // Research, Home and System take the width of the window, a row is one line, and a dialog is as high as the window.
   const wideLayout = under(WIDE)
   for (const rule of ['\n.board{display:flex;gap:12px;overflow:auto hidden;max-height:', '\n.col{flex:1 0 208px;', 'overflow:hidden auto;', '.one,.home>section,', '\n#view .it:not(.new) .t{display:block;white-space:nowrap;text-overflow:ellipsis}', '\n.stack{table-layout:fixed}.stack :is(th,td){padding-right:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\ndialog{margin:0 0 0 auto;', 'height:100dvh;max-height:none;']) assert.ok(wideLayout.includes(rule), rule)
+  // A closed fold of Research is one line and one for its trouble, and open it says all; a pull request and a failed Work are cut.
+  for (const rule of ['\n.turns summary>.d{display:inline;', '.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}', '\n#pulls-in .li{flex-wrap:nowrap;', '\n#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}']) assert.ok(wideLayout.includes(rule), rule)
+  // The narrowest and the usual windows leave room for the name of an Account with a sign, and for some words of "Why".
+  const [, card] = /\n\.home\{grid-template-columns:minmax\(0,3fr\) minmax\((\d+)(?:px)?,2fr\)/.exec(wideLayout)!
+  const [, low, share, high] = /\n\.qh,\.q\{grid-template-columns:minmax\(0,1fr\) repeat\(2,(?:clamp|minmax)\((\d+)px,(?:(\d+)vw,)?(\d+)px\)\)\}/.exec(wideLayout)!
+  const columns = [...wideLayout.matchAll(/\.stack th:nth-child\(\d\)\{width:([\d.]+)(%|px|rem)\}/g)]
+  assert.equal(columns.length, 5)
+  for (const wide of [1101, 1200, 1440]) {
+    const room = wide - 240 - 48
+    const quota = Math.max(Number(card), (room - 16) * 2 / 5) - 38
+    const meter = share === undefined ? Number(high) : Math.min(Math.max(Number(low), wide * Number(share) / 100), Number(high))
+    assert.ok(quota - 2 * meter - 28 >= 160, `a name has ${quota - 2 * meter - 28} px at ${wide}`)
+    const why = columns.reduce((left, [, size, unit]) => left - Number(size) * (unit === '%' ? room / 100 : unit === 'rem' ? 16 : 1), room)
+    assert.ok(why >= 150, `Why has ${why} px at ${wide}`)
+  }
   // The list of a phone is one column of whole rows, and neither it nor the row of the field scrolls sideways.
   for (const rule of ['\n#view .board .card{display:grid;', '\n.card .d{grid-column:1;',
     // In a column a title has two lines, as in every card, and what does not fit beside the Project goes to the next line, where the dot is cut off.
@@ -4863,7 +4881,7 @@ test('Home says what System found in itself today and where each repair stands, 
   }
 })
 
-test('Home with three questions, a sign-in, six Accounts and a fault that System found in itself has at most 110 words', async () => {
+test('Home with three questions, a sign-in, six Accounts and a fault that System found in itself has at most 110 words, and 125 in the wide layout', async () => {
   const windows = usual(45, 62)
   const until = '2026-01-17T12:39:00.000Z'
   const workers = [
@@ -5753,6 +5771,9 @@ test('in the wide layout a question on Home is one line, the question alone with
   assert.deepEqual(lined(at()), [
     ['Raise the limit?', 'shop · 2 h ago'], ['Which of these?', 'attic · 3 h ago'], ['Raise it? …', 'garden · 4 h ago'], ['Which?', 'shop · 3 days ago, on 2026-01-12'], ['The release waits. Say when.', 'shop · notes changed 1 h ago'],
   ])
+  const signed = await page(made((answer) => { quiet(answer); answer.operator.signedOut.items = [{ account: 'codex/1', since: '2026-01-15T03:00:00.000Z' }] }, noAccounts))
+  signed.turn(false)
+  assert.deepEqual(lined(signed()), [['Sign in Codex 1', 'Signed out, seen 6 h ago']])
   // A window that becomes narrow has the two lines again.
   at.turn(false, 1000)
   assert.deepEqual(lined(at())[0], ['Raise the limit? Recommend: yes. It is old.'])
@@ -5797,6 +5818,8 @@ test('a question that asks only to sign in an Account again is left out, also of
   assert.deepEqual(await home('Sign in to Muse 1 again?', { out: [] }), [1, '1 1 thing for you'])
   // A name that two Accounts have may mean the one that has no row.
   assert.deepEqual(await home('Sign in to Web again?', names({ 'muse-website/1': { label: 'Web' }, 'muse-website/2': { label: 'Web' } })), stays)
+  // Also while the Accounts are not read: the labels tell it.
+  assert.deepEqual(await home('Sign in to Web again?', { workers: { failed: 'no' }, ...names({ 'muse-website/1': { label: 'Web' }, 'muse-website/2': { label: 'Web' } }) }), stays)
   // Options are a choice.
   const choice = await page(made((answer) => { quiet(answer); answer.operator.asked.items = [{ project: 'shop', text: 'Sign in to Muse 1 again?\n1. Now.\n2. Never.', omitted: 0 }] }, { workers: { result: { workers: [account('muse-website/1', 'signed-out')] } as any } }))
   assert.equal(headings(choice())[0], '1 2 things for you')
@@ -5821,7 +5844,9 @@ test('in the wide layout the table has a Project to sort by, a dot at the status
   // A window without that column has its usual order.
   at.turn(false, 1000)
   assert.deepEqual(titles(at('#tasks')), ['Cut', 'Sweep', 'Ask'])
+  assert.doesNotMatch(at('#tasks'), /data-usual/)
   at.turn(false)
+  assert.match(at('#tasks'), /data-usual/)
   at.go(linkOf(at('#tasks'), 'Cut'))
   assert.match(text(at.dialog().innerHTML), /^Cut shop, Cut codex\/1 · due now In progress: /)
   at.dialog().close()
