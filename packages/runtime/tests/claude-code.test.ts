@@ -1709,6 +1709,20 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.ok(await worker.settle!(held.attempt, held))
   clean('it is settled once the process can be ended')
 
+  // A process of the Attempt that still writes when it is told to end.
+  const writing = await makeRequest(repo, { attempt: `${WORK}.implement.18` })
+  const { worktree: writtenIn } = await abandoned(root, writing, { 'half.txt': 'interrupted edit\n' })
+  const writer = startProcess(process.execPath, ['-e', `
+    process.on('SIGTERM', () => setTimeout(() => { fs.writeFileSync('last.txt', 'last\\n'); process.exit() }, 300))
+    setInterval(() => {}, 1000)
+    console.log('ready')`], { cwd: writtenIn, env: { ...process.env, SYSTEM_ATTEMPT: writing.attempt }, stdio: ['ignore', 'pipe', 'ignore'] })
+  t.after(() => writer.kill('SIGKILL'))
+  await once(writer.stdout!, 'data', { signal: t.signal })
+  const whole = await worker.settle!(writing.attempt, writing)
+  assert.ok(typeof whole === 'object' && whole.change, 'its change is kept')
+  assert.equal(git(repo, 'ls-tree', '--name-only', whole.change.commit, 'last.txt'), 'last.txt\n', 'the files are read once its processes have ended')
+  clean('what it wrote last goes too')
+
   const text = await settle(`${WORK}.review.1`, undefined, { produces: 'text' })
   assert.deepEqual([text.change, text.reason], [undefined, undefined], 'a text step keeps nothing')
   clean('a text step leaves nothing')
@@ -1870,6 +1884,11 @@ test('an Attempt is given the files of its own worktree, never those kept for an
     assert.deepEqual(await worker.settle!(request.attempt, { ...request, answered: true }), {}, 'its answer said what was kept')
     assert.deepEqual([kept(request.attempt), kept(request.attempt, 'earlier')], ['', earlier], 'one that changed nothing keeps nothing, and the earlier change is not deleted')
   }
+
+  // The earlier one was on another base, and nothing but its change is left.
+  const moved = await again(`${WORK}.implement.8`)
+  const base = { ...moved.request.base, commit: moved.earlier }
+  assert.deepEqual(await worker.settle!(moved.request.attempt, { ...moved.request, base }), { reason: 'nothing was kept: its directory was gone' }, 'a change on another base is not its own')
 
   // The directory of an earlier Attempt that nothing settled: a later one with its ID starts no Worker and removes nothing of it.
   const unsettled = await makeRequest(repo, { attempt: `${WORK}.implement.6` })

@@ -12,7 +12,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const argv = process.argv.slice(2)
@@ -22,7 +22,8 @@ else await exec()
 /**
  * `codex app-server`: answers `initialize` and `account/rateLimits/read` on line-delimited JSON, from `app-server.json` in
  * `CODEX_HOME`: `result` (the answer), `error` (its message), `notify` (a notification line first), `mode` (`garbage`,
- * `exit`, `hang`). It writes what it saw to `app-server-seen.json` there and never exits by itself.
+ * `exit`, `hang`, `deaf`: it closes its input before it answers the first message, and says no more).
+ * It writes what it saw to `app-server-seen.json` there and never exits by itself.
  */
 async function appServer() {
   const home = process.env.CODEX_HOME
@@ -34,6 +35,15 @@ async function appServer() {
   let initialized = false
   for await (const text of createInterface({ input: process.stdin })) {
     const message = JSON.parse(text)
+    if (plan.mode === 'deaf') {
+      // Node keeps the descriptor open when it destroys the stream.
+      closeSync(0)
+      reply({ id: message.id, result: { userAgent: 'fake' } })
+      closeSync(1)
+      // It stays until it is ended: the end of a process closes its input for the Host, which then writes nothing.
+      setInterval(() => {}, 1000)
+      break
+    }
     if (message.method === 'initialize') reply({ id: message.id, result: { userAgent: 'fake' } })
     else if (message.method === 'initialized') initialized = true
     else if (message.method === 'account/rateLimits/read' && initialized) {
