@@ -171,6 +171,11 @@ export async function removeDirectory(path: string, attempt: string, source: str
 const CANCELLED = 'cancelled; the Worker was stopped'
 /** What a reason says before the path of the worktree where no change could be captured from it and its files stay. */
 export const FILES_STAY = 'could not capture the change, its files stay in '
+/** Where in `reason` it begins to say that the files of `attempt` stay, or -1. The words of a Worker, which come before, can say so of others. */
+export function filesStayAt(reason: string, attempt: string): number {
+  const named = reason.lastIndexOf(`/${pathSafe(attempt)}/work: `)
+  return named < 0 ? -1 : reason.lastIndexOf(FILES_STAY, named)
+}
 /** What a result says where the processes of the Attempt could not all be ended. */
 const MAY_RUN = 'a process of the Attempt may still run'
 /**
@@ -493,7 +498,11 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       }
     }
     const reasons = [failure, unkept, captured && notWhole(captured.leftOut).reason].filter((reason) => reason !== undefined)
-    if (!captured) return failed(reasons.join('; '))
+    if (!captured) {
+      const { report, ...result } = failed(reasons.join('; '))
+      // The Host writes its own reason over that of a report whose criteria are wrong, and only this one says where the files are.
+      return stays || report === undefined ? result : { ...result, report }
+    }
     // A commit that was made is given, also when its refs could not be written and a process may still run: git never rewrites
     // an object, a call that is left can only write this commit to its own refs, and the next Attempt has another worktree.
     const { leftOut, ...change } = captured

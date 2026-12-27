@@ -206,7 +206,8 @@ success, on a cancel and at settlement.
 
 When the turn of a change step is over and the capture of its change gives no commit, the worktree may be the only place
 that has the work. So `runAttempt` leaves the Attempt's directory in `root`, and the reason of the failed Attempt says where the files are:
-`could not capture the change, its files stay in <root>/<attempt>/work: <why>`. Any failure of the capture counts. Known causes, besides
+`could not capture the change, its files stay in <root>/<attempt>/work: <why>`. Its result has no `report`, because the Host replaces the
+reason of one whose criteria are wrong: what the Worker reported is in the log. Any failure of the capture counts. Known causes, besides
 [those above](#what-a-capture-takes) and the limit of 10 minutes:
 
 - a small new file followed by one over `core.bigFileThreshold`;
@@ -217,17 +218,20 @@ that has the work. So `runAttempt` leaves the Attempt's directory in `root`, and
 
 **A person removes them.** Take the files out, delete `<root>/<attempt>`, then run
 `git -C <repository> worktree remove --force --force <root>/<attempt>/work`, which takes out the registration, locked until then. A Host that recorded the
-Attempt never looks at them again, and nothing bounds how much such directories hold: each Attempt whose capture fails leaves its own.
+Attempt never looks at them again. The system can be sooner than you: the default `root` is in the temporary directory, which many systems
+clear at a restart or by age. Nothing bounds how much such directories hold: each Attempt whose capture fails leaves its own.
 The next Attempt of the step has another ID, so another directory, and starts without these files.
 
 Not kept are:
 
-- the files of a cancelled Attempt, of a text step, and of a turn that failed in a way of which [nothing is captured](#the-attempt);
+- the files of an Attempt that was cancelled before its turn was over (a stop of the Host during the capture at the end of a turn
+  keeps them, though the Attempt is then recorded as cancelled), of a text step, and of a turn that failed in a way of which [nothing is captured](#the-attempt);
 - a worktree that the Worker deleted, or put a link in the place of. The reason is then `could not capture the change: <why>`;
 - those of an Attempt that no Host recorded, as when the Host was killed right after the capture failed: the next Host
   [settles it](#settlement-after-a-restart), which tries the capture again and then removes the files, also when it fails again.
 
-On [another machine](#where-an-attempt-runs) the files stay there, and the reason says `its files stay on the machine <name> in <path>`.
+On [another machine](#where-an-attempt-runs) the files stay there, and the reason says `its files stay on the machine <name> in <path>`,
+also where the result is [too large for an answer](#the-requests).
 A `hello` there removes them 7 days after the limit of the Attempt.
 
 ### When a directory cannot be removed

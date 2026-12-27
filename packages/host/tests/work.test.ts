@@ -1181,7 +1181,7 @@ test('an engineering command that a kill or a stop of the Host cut off runs agai
   assert.equal(readFileSync(`${file('stopped-faults')}.runs`, 'utf8'), 'run\n', 'the command ran once')
 })
 
-test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
+test('invalid criterion reports fail, but for one whose files could not be captured and stay, and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
   const { home, repo } = site(t)
   await serve(t, home)
   for (const [report, expected, mode = 'write'] of [
@@ -1203,6 +1203,12 @@ test('invalid criterion reports fail and unmet criteria prevent a candidate thro
     assert.equal(branchOf(repo, view.id), '')
     if (report[0]?.status === 'unmet' || report[0]?.status === 'blocked') assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, report)
   }
+  // The place of the files is what a person needs, whatever else is wrong.
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, criteria: [], says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] }) })
+  const { reason } = (await finished(home, work)).steps[0]!.attempts[0]!
+  const [, files] = /^could not capture the change, its files stay in (\/.*\/work): /.exec(reason!) ?? []
+  assert.ok(files, reason)
+  assert.ok(existsSync(join(files, 'sum.mjs')))
 })
 
 
