@@ -340,7 +340,8 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
       return captureStopped(attempt, ended, place, signal)
     })
   } catch (error) {
-    if (!text) left = { reason: `nothing was kept: ${clip(message(error))}` }
+    // The files of an Attempt that answered went with its end, and its answer said why nothing was kept.
+    if (!text && !ended.answered) left = { reason: `nothing was kept: ${clip(message(error))}` }
   }
   // Any capture can leave what git started, such as a process of a filter.
   if (!(await settleAttempt(attempt))) return false

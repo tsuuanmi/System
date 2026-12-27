@@ -97,7 +97,7 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
   const byLabel = Map.groupBy(replays, (view) => view.replay!)
   return [...byLabel.keys()].sort().map((label) => {
     const works = byLabel.get(label)!
-    const byStatus = { succeeded: 0, failed: 0, running: 0 }
+    const byStatus = { succeeded: 0, failed: 0, cancelled: 0, running: 0 }
     for (const view of works) byStatus[view.status]++
     return {
       label,
@@ -190,10 +190,11 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
   return [...byName.keys()].sort().map(name => {
     const members = byName.get(name)!
     const firsts = members.filter(work => !scheduleKey(work)![3])
-    let questionsEnded = 0, firstFailures = 0, unanswered = 0, failedPendingQuestions = 0
+    let questionsEnded = 0, firstFailures = 0, unanswered = 0, cancelled = 0, failedPendingQuestions = 0
     for (const first of firsts) {
       const retry = retries.get(`${first.key}/retry`)
-      if (first.status === 'succeeded') questionsEnded++
+      if (first.status === 'cancelled' || retry?.status === 'cancelled') cancelled++
+      if (first.status === 'succeeded' || first.status === 'cancelled') questionsEnded++
       else if (first.status === 'failed' && (retry ? retry.status !== 'running' : (newest.get(name) ?? -1n) > BigInt(scheduleKey(first)![2]!))) {
         questionsEnded++
         firstFailures++
@@ -209,7 +210,7 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
       const step = work.endedBy ?? '(no failed step)'
       otherSteps[step] = (otherSteps[step] ?? 0) + 1
     }
-    return { name, questionsEnded, firstFailures, unanswered, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,
+    return { name, questionsEnded, firstFailures, unanswered, cancelled, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,
       retries: members.filter(work => scheduleKey(work)![3]).length,
       running: members.filter(work => work.status === 'running').length, duration: durationsOf(members), failures, otherSteps }
   })
@@ -314,7 +315,7 @@ export function report(input: ReportInput): Report {
   const { pullRequests } = input
   const views = input.views.filter((view) => view.replay === undefined)
   const byWorkflow: Record<string, number> = {}
-  const byStatus = { succeeded: 0, failed: 0, running: 0 }
+  const byStatus = { succeeded: 0, failed: 0, cancelled: 0, running: 0 }
   for (const view of views) {
     byWorkflow[view.workflow.id] = (byWorkflow[view.workflow.id] ?? 0) + 1
     byStatus[view.status]++

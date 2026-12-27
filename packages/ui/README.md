@@ -138,7 +138,7 @@ how many are left out. Items done over 7 days ago are only counted.
 - **Find a task** looks for each word typed in title, ID and Project, without regard to case or accents. Filters for
   Project, status, Worker and due date hold for board and table and stay over a read. One whose value no task has any more
   is set back. "Nobody" leaves out a task whose Worker is only not known.
-- **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed or was not
+- **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed, was cancelled or was not
   published while nothing runs, no pull request is open or of unknown state and nobody wrote `doing`.
 - **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request. A number in a reason
   links only to the pull request it surely names.
@@ -239,7 +239,7 @@ not published, Schedules in trouble (by their own names; the link opens Research
 | "Host" | Whether it is ready, its release and each problem |
 | "Failed Works" | The counts of the period, the Works, and the reasons that came at least twice |
 
-**Failed Works** are those of the period that failed or whose result was not published. Works with the same Project, Workflow
+**Failed Works** are those of the period that failed or whose result was not published; a cancelled Work is none of them. Works with the same Project, Workflow
 and title are one row, which opens them; those that failed and those whose result was not published are two. A row is
 settled, and stands last, when for each of its Works a later one of the same work succeeded, a later repair succeeded, or its
 task is done. These rules keep that from being said too early:
@@ -542,8 +542,11 @@ It merges when all of this holds, and otherwise merges nothing:
   written.
 
 A draft is not merged where the request says with `ready: true` that it was none before. Else it marks a draft ready, writes the
-comment, and squash-merges with the head as a condition of the call (`--match-head-commit`), in this order. A merge that then
-fails leaves the pull request ready.
+comment, and squash-merges with the head as a condition of the call (`--match-head-commit`), in this order. When it
+marked the draft ready and then answers `merged: false`, it makes the pull request a draft again (`gh pr ready --undo`), since
+the approval was for one head and the [ready mark](../merge/README.md#the-ready-mark) holds for whatever is pushed later. One
+that was ready before, or that its own call found ready already, stays ready. Someone else's mark that comes after that call, or
+while that call fails, cannot be told from its own and is undone with it: mark the pull request again.
 
 **A comment without a merge** says that the operator approved the merge of the head it names, at the time of the press. It
 does not say that it was merged: that is what GitHub shows. It holds for that head alone; a review that ended after that time
@@ -551,6 +554,10 @@ was not there at the press. A request with the same `pressed` writes no second c
 
 #### After something goes wrong
 
+- **The draft it marked stays ready** where the merge may still go through (`merged` is `unknown`) and where the pull request
+  is closed: nothing is sent to undo the mark, and the `reason` says so. When the undo itself fails, the `reason` says after the
+  first failure that it is still ready; found merged by someone else then, it is told as merged. After a
+  signal it stays ready too, and a later try takes it for one that was ready before.
 - **A step before the merge fails:** the command merges nothing, and reads the pull request once more to tell what is there.
   `merged` is `unknown` when that read fails too, or when another merge held the lock to the end of the wait and the pull
   request is still open: whoever holds the lock may still merge it.
@@ -558,8 +565,8 @@ was not there at the press. A request with the same `pressed` writes no second c
 - **After the merge call** GitHub is read, up to three times. Found closed without a merge, `merged` is `false`. Found
   open, it is `false` only when `gh` says clearly that GitHub refused; any other end, a lost connection or a time limit among
   them, is `unknown`, as is a pull request that cannot be read: GitHub can still merge it. Nothing is sent twice.
-- **Merged already,** also by someone else meanwhile: told as merged, with what was still sent. Merged into another base than
-  `dev`, or at another head: `ok` false, `merged` true.
+- **Merged already,** also by someone else meanwhile: told as merged, with what was still sent, or after a failed undo with
+  the first failure instead. Merged into another base than `dev`, or at another head: `ok` false, `merged` true.
 - **Two merges** of one repository by this command on one machine never run at once. The second waits for the first,
   gives up after 15 minutes of waiting and then sends nothing. A merge by hand is not held back. The lock is an abstract
   Unix socket, so it needs Linux, and elsewhere the command does not merge; it holds within one network namespace;

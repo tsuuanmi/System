@@ -14,6 +14,9 @@ import { answerToken, proofConfig } from '../src/providers/chatgpt/protocol.ts'
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
 const COOKIE = 'oai-did=device-0123456789abc; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
+// The login of a second Account.
+const COOKIE_2 = COOKIE.replace('sess-secret-value', 'other-secret-value')
+const UA_2 = UA.replace('Linux x86_64', 'Linux aarch64')
 const TOKEN = 'access-secret-token-0123456789'
 const RESUME = 'resume-secret-token-abcdef0123456789'
 const REFRESH = 'refresh-secret-token-abcdef0123456789'
@@ -41,6 +44,7 @@ const assistant = (parts: string[], extra: Record<string, unknown> = {}) =>
   ({ message: { author: { role: 'assistant' }, content: { content_type: 'text', parts }, metadata: { model_slug: 'gpt-6' }, ...extra }, conversation_id: 'c_test' })
 const finished = { status: 'finished_successfully' }
 const writing = { status: 'in_progress' }
+const complete = { metadata: { is_complete: true } }
 /** The turn's stream; a string is sent as it is, such as [DONE]. */
 const frames = (...sent: unknown[]) => (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(sent.map(frame => `data: ${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n\n`).join('')) }
 // The delta encoding: a message is added, then strings and patches extend it; [DONE] ends the turn.
@@ -77,11 +81,13 @@ async function setup(t: TestContext, options: Options = {}) {
     visits.push(`${req.method} ${req.url}`)
     res.setHeader('X-Large-Website-Header', 'h'.repeat(20 * 1024))
     const body = await new Promise<string>(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => resolve(b)) })
-    if (req.headers.cookie !== COOKIE || req.headers['user-agent'] !== UA) return res.writeHead(403).end('not the login of the Account')
+    // The website binds a Cookie to the User-Agent it was given to.
+    const login = [[COOKIE, UA, 'one@example.org'], [COOKIE_2, UA_2, 'two@example.org']].find(([cookie, agent]) => req.headers.cookie === cookie && req.headers['user-agent'] === agent)
+    if (!login) return res.writeHead(403).end('not the login of an Account')
     if (req.method === 'GET' && req.url === '/api/auth/session') {
       if (options.session) return options.session(res)
       res.setHeader('Content-Type', 'application/json')
-      return res.end(JSON.stringify({ accessToken: TOKEN, user: { email: 'one@example.org' } }))
+      return res.end(JSON.stringify({ accessToken: TOKEN, user: { email: login[2] } }))
     }
     if (req.method === 'POST' && req.url === '/backend-api/sentinel/chat-requirements') {
       if (options.requirements) return options.requirements(res)
@@ -121,14 +127,15 @@ async function setup(t: TestContext, options: Options = {}) {
     return fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, init)
   }
   const cookie = options.cookie === undefined ? COOKIE : options.cookie
-  const [worker] = chatgptWorkers({ accounts, ...options.config }, { fetch: localFetch, credentials: {
+  const workers = chatgptWorkers({ accounts, ...options.config }, { fetch: localFetch, credentials: {
     async resolve(ref) {
+      if (ref === 'CHATGPT_WEBSITE_COOKIES_2') return { value: COOKIE_2 }
       assert.equal(ref, 'CHATGPT_WEBSITE_COOKIES_1')
       if (options.unreadable) throw new Error('the credentials file cannot be read')
       return cookie === null ? undefined : { value: cookie }
     },
   } })
-  return { worker: worker!, turns, visits, posts: () => posts }
+  return { worker: workers[0]!, workers, turns, visits, posts: () => posts }
 }
 
 test('the row offers brainstorm.idea by default, and refuses an Account without a User-Agent and a mode the website does not offer', () => {
@@ -184,15 +191,27 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
 })
 
+test('two Accounts of one row run at once and say their email, each with its own Cookie and User-Agent', { timeout: 300_000 }, async t => {
+  const { workers, turns } = await setup(t, { config: { accounts: [...accounts, { ref: 'chatgpt-website/2', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_2', userAgent: UA_2 }] } })
+  // Each has the default limit of one Attempt, so a count they shared would refuse the second.
+  const results = await Promise.all(workers.map((worker, i) => worker.run(request({ attempt: `w-${i + 1}/idea/1`, stepInstructions: `Idea of Account ${i + 1}.` }))))
+  assert.deepEqual(results.map(result => result.reason ?? result.status), ['succeeded', 'succeeded'])
+  const sent = results.map(({ prompt }) => turns.find(turn => turn.body.messages[0].content.parts[0] === prompt)!.headers)
+  assert.deepEqual(sent.map(headers => [headers.cookie, headers['user-agent']]), [[COOKIE, UA], [COOKIE_2, UA_2]])
+  assert.deepEqual(await Promise.all(workers.map(worker => worker.account!.ask!(new AbortController().signal))), [{ email: 'one@example.org' }, { email: 'two@example.org' }])
+})
+
 test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed or a hex difficulty is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
   const cut = /ended before the turn completed/
   // A message without text parts; by default it says nothing of its end.
   const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({ message: { author: { role: 'assistant' }, content: { content_type }, ...extra } })
   const finish = { p: '/message/status', o: 'replace', v: 'finished_successfully' }
+  const partial = { p: '/message/status', o: 'replace', v: 'finished_partial_completion' }
+  const completes = { p: '/message/metadata', o: 'append', v: complete.metadata }
   // Two timers, so the event loop has read what was sent before the connection breaks.
   const broken = { turn: (res: ServerResponse) => { half(res); setTimeout(() => setTimeout(() => res.destroy(), 20), 20) } }
-  for (const [options, unavailable, reason] of [
+  for (const [options, unavailable, reason, sent] of [
     // A failure that is not the connection's says nothing of the website.
     [{ failTurn: new Error('a fault of the Worker') }, undefined],
     [broken, 'overloaded'],
@@ -205,9 +224,19 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     [{ turn: frames(assistant(['Let me search.'], finished), textless('thoughts'), textless('reasoning_recap', finished)) }, 'overloaded', cut],
     // [DONE] does not finish a message that says it is not.
     [{ turn: frames(assistant(['Half of the rep'], writing), '[DONE]') }, 'overloaded', cut],
-    [{ turn: frames(add('assistant'), { v: 'Half of the rep' }, { p: '/message/status', o: 'replace', v: 'finished_partial_completion' }, '[DONE]') }, 'overloaded', cut],
+    [{ turn: frames(add('assistant'), { v: 'Half of the rep' }, partial, '[DONE]') }, 'overloaded', cut],
+    // A status after `finished_successfully` counts, in a patch or in the message sent again under its ID.
+    [{ turn: frames(assistant(['Half of the rep'], finished), partial, '[DONE]') }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Half of the rep'], { id: 'm_1', ...finished }), assistant(['Half of the rep'], { id: 'm_1', status: partial.v }), '[DONE]') }, 'overloaded', cut],
     [{ turn: frames(assistant(['Half of the rep'], writing), textless('reasoning_recap', finished), '[DONE]') }, 'overloaded', cut],
     [{ turn: frames(assistant(['Half of the rep'], writing), assistant([''], finished), '[DONE]') }, 'overloaded', cut],
+    // Nor does `is_complete` finish a message with another status, in whichever order the stream sends the two.
+    ...[
+      [assistant(['Half of the rep'], { status: 'finished_partial_completion', ...complete })],
+      [assistant(['Half of the rep'], writing), completes],
+      [add('assistant'), { v: 'Half of the rep' }, { p: '', o: 'patch', v: [partial, completes] }],
+      [add('assistant'), { v: 'Half of the rep' }, completes, partial],
+    ].flatMap(sent => [sent, [...sent, '[DONE]']]).map(sent => [{ turn: frames(...sent) }, 'overloaded', cut, JSON.stringify(sent)] as const),
     // A string that continues a patch names no place, so what it says would be missing from the answer.
     ...[
       { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The' }] },
@@ -216,7 +245,7 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
-    assert.equal(result.status, 'failed', JSON.stringify(options))
+    assert.equal(result.status, 'failed', sent ?? JSON.stringify(options))
     assert.equal(result.unavailable, unavailable, result.reason)
     if (reason) assert.match(result.reason!, reason)
     assert.equal(posts(), 1, 'the turn reached the transport once')
@@ -230,8 +259,11 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   for (const sent of [
     [assistant(['Let me search.'], finished), assistant(['The reply'], finished), add('tool'), { v: 'hidden tool text' }, { type: 'title_generation' }],
     [assistant(['Let me search.'], finished), add('assistant'), { v: 'The reply' }, finish],
-    [add('assistant'), { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The reply' }, { p: '/message/metadata', o: 'append', v: { is_complete: true } }] }],
-    [assistant(['The reply'], { metadata: { is_complete: true } })],
+    [add('assistant'), { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The reply' }, completes] }],
+    [assistant(['The reply'], complete)],
+    [assistant(['The reply'], { ...finished, ...complete })],
+    // The status named last counts.
+    [assistant(['The reply'], writing), completes, finish],
     [assistant(['The reply'], finished), textless('reasoning_recap'), finish],
     [assistant(['The reply'], finished), textless('thoughts'), finish],
     [assistant(['The reply'], finished), textless('thoughts', finished)],
@@ -345,7 +377,8 @@ test('the Account says which email its session belongs to, without a turn', { ti
 
 test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {
   const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
-  const reported = (error: unknown) => ({ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } })
+  // A finished text before the error does not make the turn an answer.
+  const reported = (error: unknown) => ({ turn: frames(assistant(['The reply'], finished), { error }, '[DONE]') })
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
     [{ session: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'signed-out'],
@@ -379,6 +412,8 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     ].map(error => [reported(error), 'quota'] as const),
     ...['context_length_exceeded', { code: 'context_length_exceeded', message: 'Failed' }, { message: 'Your message is too long.' }].map(error => [reported(error), 'too-long'] as const),
     [reported({ code: 'token_expired' }), 'signed-out'],
+    // An error without a text before it is read the same way.
+    [{ turn: frames({ error: { code: 'usage_limit_reached' } }, '[DONE]') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"This content may violate our usage policies."}') }, undefined],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"usage_limit_reached"}}') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],

@@ -337,15 +337,21 @@ if (readFileSync(new URL('../../../docs/guide.md', import.meta.url), 'utf8').inc
     git('update-ref', 'refs/remotes/origin/dev', dev)
     change()
     const { status, stdout, stderr } = spawnSync('bash', ['-c', part], { cwd: root, env, encoding: 'utf8', timeout: 120_000 })
-    return { status, ran: [...stdout.matchAll(/ran (\w+)/g)].map(([, name]) => name).sort(), said: stdout.split('\n').filter((line) => line.startsWith('tests: ')), output: stdout + stderr }
+    const lines = stdout.trimEnd().split('\n')
+    // A Check keeps the end of a long output.
+    assert.match(lines.at(-1)!, /^tests: /, `the last line, after the output of the tests: ${stdout}${stderr}`)
+    assert.equal(lines.at(-1), lines[0], 'the line before the tests and the one after them')
+    return { status, ran: [...stdout.matchAll(/ran (\w+)/g)].map(([, name]) => name).sort(), said: lines.at(-1)!, output: stdout + stderr }
   }
   const document = () => write('docs/guide.md', 'changed\n')
 
   const chosen = after(() => { document(); commit(); write('docs/new.md', ''); rmSync(join(root, 'docs/unread.md')) })
   assert.deepEqual([chosen.status, chosen.ran], [0, ['guide']], chosen.output)
-  assert.deepEqual(chosen.said, ['tests: a choice, 1 of 3 test files: only documents differ from the common ancestor with origin/dev'])
+  assert.equal(chosen.said, 'tests: a choice, 1 of 3 test files: only documents differ from the common ancestor with origin/dev')
   assert.ok(chosen.output.includes(join(root, 'node_modules')), `the compile cache is that of \`pnpm test\`: ${chosen.output}`)
-  assert.notEqual(after(() => write('docs/guide.md', 'red\n')).status, 0, 'a chosen test that fails')
+  const red = after(() => write('docs/guide.md', 'red\n'))
+  assert.deepEqual([red.status, red.ran], [1, ['guide']], `a chosen test that fails: ${red.output}`)
+  assert.match(red.said, /^tests: a choice, /)
 
   const every: [string, RegExp, () => void][] = [
     ['one other file differs', /: packages\/a\/src\/new\.ts differs/, () => { document(); write('packages/a/src/new.ts', '') }],
@@ -358,11 +364,12 @@ if (readFileSync(new URL('../../../docs/guide.md', import.meta.url), 'utf8').inc
   for (const [name, why, change] of every) {
     const { status, ran, said, output } = after(change)
     assert.deepEqual([status, ran], [0, ['guide', 'one', 'two']], `${name}: ${output}`)
-    assert.equal(said.length, 1, `${name}: ${output}`)
-    assert.match(said[0]!, /^tests: every test: /, name)
-    assert.match(said[0]!, why, name)
+    assert.match(said, /^tests: every test: /, name)
+    assert.match(said, why, name)
   }
-  assert.notEqual(after(() => { write('docs/guide.md', 'red\n'); write('packages/a/src/new.ts', '') }).status, 0, 'a test that fails among every test')
+  const redAmong = after(() => { write('docs/guide.md', 'red\n'); write('packages/a/src/new.ts', '') })
+  assert.deepEqual([redAmong.status, redAmong.ran], [1, ['guide', 'one', 'two']], `a test that fails among every test: ${redAmong.output}`)
+  assert.match(redAmong.said, /^tests: every test: /)
 
   // The script of the choice does not even load.
   git('reset', '--quiet', '--hard', base)
@@ -371,5 +378,5 @@ if (readFileSync(new URL('../../../docs/guide.md', import.meta.url), 'utf8').inc
   const broken = git('rev-parse', 'HEAD').trim()
   const failed = after(() => { git('reset', '--quiet', '--hard', broken); document() }, broken)
   assert.deepEqual([failed.status, failed.ran], [0, ['guide', 'one', 'two']], failed.output)
-  assert.match(failed.said.join('\n'), /^tests: every test: the choice failed: broken$/)
+  assert.match(failed.said, /^tests: every test: the choice failed: broken$/)
 })

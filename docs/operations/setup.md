@@ -23,6 +23,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
 | bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Every Attempt and Check runs in a [process namespace](../../packages/runtime/README.md#the-process-namespace) it makes, so a Host does not start without it; the sandbox uses it too. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
+| GitHub CLI | a signed-in `gh` on `PATH` | Only for a workspace with [`pullRequest`](#add-a-project). |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
@@ -64,14 +65,14 @@ with one entry for each row the
 
 ## Run a Work
 
-1. **Approve a workspace.** Create `~/.system/cordis.patch.yml`. The whole file for one workspace is:
+1. **Approve a workspace.** Make the Host home where it is not there yet, `mkdir -p -m 700 ~/.system`,
+   and in it `cordis.patch.yml`. The whole file for one workspace is:
 
    ```yaml
    - id: work
      config:
        workspaces:
          - path: /home/me/workspaces/System
-           pullRequest: { remote: origin, base: dev }
            check:
              name: check
              run: corepack pnpm install --frozen-lockfile && node --run check
@@ -80,10 +81,12 @@ with one entry for each row the
 
    [Add a Project](#add-a-project) says what you approve and what each field means.
    Try the file with `pnpm host check`, then run the Check once by hand (step 5 there).
-   With `pullRequest`, a `development` Work is refused unless an Account offers `review.finding`,
-   which this file gives to none ([how, and to how many](#ask-for-a-brainstorm)).
+   Leave `pullRequest` out for the first Work. With it, a `development` Work is refused unless an Account offers
+   `review.finding`, which this file gives to none, and fails after its pull request was opened when only the Account
+   that wrote the change does ([how to give it, and to how many](#ask-for-a-brainstorm)).
 
-2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
+2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. It serves once it prints a line that
+   begins `{"listening":`; go on in a second terminal. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
    [Install the Host](#install-the-host).
 
@@ -555,8 +558,9 @@ first; a Codex Account stays as it is. A Claude Code row without Accounts is `si
 
 ## Add an Account
 
-A Worker runs on the operator's own Claude Code login until the Profile lists
-Accounts. Each Account is another login, and a step moves on to the next one when
+Claude Code Workers run on the operator's own login until the `claude-code` row lists
+an Account; from then on that login is no longer used. From a checkout, write
+`pnpm --silent system` for `system` in this section. Each Account is another login, and a step moves on to the next one when
 an Account is out of quota. When every Account is over its ceiling or resting, the Work waits
 for the first one that is [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back);
 `system work show --work <id>` says which and until when.
@@ -594,6 +598,9 @@ taken out of `cordis.patch.yml`, with its number kept.
            models: { economy: haiku, standard: sonnet, frontier: opus }
    ```
 
+   A further Account is one more entry under the same `accounts:`. A second `- id: claude-code`
+   replaces the `config` of the first, and with it the Accounts listed there.
+
 4. **Look.** The running Host applies the edit within a few seconds, without a
    restart and without interrupting an Attempt; a change or a removal of an Account
    applies the same way. An Attempt that ran on an Account when its Host was killed is settled only while the settings
@@ -603,7 +610,7 @@ taken out of `cordis.patch.yml`, with its number kept.
    When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the
    `claude-code` row puts its Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
+   asked (whether its login works shows only then, at the latest at its first step), `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
    because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a
    `development` Work gets `frontier` where an Account offers it, and any other Work runs the `standard` model
@@ -802,7 +809,8 @@ typed on a command line or pasted into a chat.
 
 3. **Delete the file**, `rm ~/muse2-login.txt`, once the Account is seen to work:
    `system account list` says that it is signed in, `muse-cli` accepts it, or an
-   Attempt of it succeeds.
+   Attempt of it succeeds. The list has website Accounts only, so for a Claude Code
+   token wait for the Attempt.
 
 ## Give a Project its Memory
 
@@ -1369,8 +1377,8 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
    ```
 
-6. **Look.** The client lists no tool `work_submit`, `work_publish` or
-   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+6. **Look.** The client lists no tool `work_submit`, `work_cancel`,
+   `work_publish` or `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
    command and repeat step 2.
 
 Before you [go back](#update-and-go-back) to a release without the read-only
@@ -1416,7 +1424,7 @@ runs as root, and the `pkill` line.
 A second kind of key lets a session on another device also submit Works and keep
 the work list, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
-The device cannot publish a Work again, merge, release or change settings. With no question,
+The device cannot publish a Work again, cancel one, merge, release or change settings. With no question,
 though, a Work it submits publishes as any other does, a pull request with its Task in it or a
 comment on one, and the repository may be public. The name is
 in the command of the key, so the device cannot choose it, and the Host answers it
@@ -1611,6 +1619,9 @@ A release from before the `ui` row runs no page. For its entry, which can stay, 
 [a proxy of your own](#open-the-dashboard) for the page, turn the address off
 (`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
+When the Host home is not `~/.system`, set `SYSTEM_HOME` to it in this shell first, here and before the
+[block of a restore](recovery-and-releases.md#back-up-and-restore): `system` knows its home, the other lines do not.
+
 ```sh
 # The directory of the backup is beside the Host home, where a restore looks:
 home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
@@ -1622,6 +1633,9 @@ system backup --to "$home-backups/before-update" && system update
 # Back to <commit>, an earlier release, without a backup:
 #   system update --to <commit>
 ```
+
+Where the unit `system-host` runs the Host, the update worked when `system host status` is `ready` and its `root`
+ends in the `release` that the update printed.
 
 Submit nothing between the backup and the update, and see that no Schedule is due and that
 [no run of a finding](#carry-findings-through-as-runs) submits a Work by itself:
@@ -1656,10 +1670,14 @@ system update --to <commit>
 systemctl --user start system-host
 ```
 
+With the Host stopped, the update says `no Host answers` and prints `"restarted":false`: both are expected. After the
+start, look at `system host status` as above.
+
 `<commit>` is the release before, still under `~/.system/releases`: the one
-[noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host). Without a note, and with more than
+[noted before the update](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host), or the `release` in the `backup.json`
+of the newest backup made just before the update that names another release than `current` does. Without either, and with more than
 two releases there, nothing names it for certain: the store does not hold it, and `ls -lt ~/.system/releases` shows
-about when each was installed, not which one served. Try the newest that `current` does not name, then the next.
+about when each was installed, not which one served; the newest can be ones whose update failed. Try the newest that `current` does not name, then the next.
 
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
@@ -1706,6 +1724,10 @@ before an update that failed after switching, the automatic rollback would put
 A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-a-device) still in the settings, but serves
 no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
 only the Host's log does.
+
+**A cancelled Work** closes it for a release whose `packages/work/src/record.ts` does not name `cancel-requested`:
+once a client has [cancelled a Work](work-and-clients.md#cancel-a-work), also one that has not ended yet, that release cannot read its
+record, and its `work` row does not start.
 
 **An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
 release does not ask the machine, and begins the step again while the first still runs. Go back once
@@ -1937,7 +1959,8 @@ uses in this repository and the one plugin to install.
 | `ERR_PNPM_IGNORED_BUILDS` after adding a dependency | The new dependency has an install script. Decide it in `allowBuilds` in `pnpm-workspace.yaml`; the default answer is `false`. |
 | `ERR_PNPM_NO_MATURE_MATCHING_VERSION` when adding or updating a dependency, or `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` on install | A version asked for, or in the lockfile, was published less than a day ago (`minimumReleaseAge` in `pnpm-workspace.yaml`). Take an older one or wait. If it cannot wait, such as a security repair, name the exact version (`name@1.2.3`), one for each the error lists, in `minimumReleaseAgeExclude` in the same file, and remove it when that version is a day old. |
 | `pnpm host check` exits 1 | A row is `not mounted`. The boot names it and its reason on stderr; the report names it on stdout. |
-| `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. |
+| `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. `pnpm host check` also exits 3 beside another check. |
+| `pnpm host serve` exits 1 with "a Host check is already running" | A `host check` holds the home until its boot has ended. Start the Host again then; the unit `system-host` does so by itself. |
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
@@ -1949,6 +1972,7 @@ uses in this repository and the one plugin to install.
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system update` exits 1 with "listens and does not answer" | A Host serves the home and left three asks in a row unanswered. Nothing was switched. Run the update again once the Host answers or is stopped. |
+| `system update` exits 1 with "no Host has answered" | The Host went away while the update waited for its Works, and did not come back within five minutes. Nothing was switched. Start the Host and run the update again; when it is to stay stopped, run the update again as it is, and it only switches. |
 | `system update` exits 3 | Another update of this home is running. |
 | `system update` says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing. A Host that runs from the install is restarted by whoever started it; one from a checkout moves to the install when you stop it, [write the unit](#install-the-host) and restart the unit. |
 | `system` ends with "Cannot find module" and a path under `current`, or the shell finds no `bin/system` | `current` or the launcher was removed, or there is no install yet. Run the first update from a checkout: `pnpm --silent host update`. |

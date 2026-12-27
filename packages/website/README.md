@@ -435,7 +435,8 @@ The answer is the last assistant message with a text that is not empty. The turn
 message and every assistant message after it are finished, whether the stream says so in the
 message or by a later patch. When the stream ends with `[DONE]`, only the answer counts: a message without
 text after it costs nothing, whatever its status, and an answer that names no
-status is finished too; one whose status is another than `finished_successfully` is not. A
+status is finished too. A message whose status is another than `finished_successfully` is
+not finished, also when its metadata says `is_complete`. A
 stream that ends otherwise fails, even with partial text. In a step that
 [asks for a report](#when-an-answer-is-no-answer), the answer is the last message with a quotation line, else the
 last that has not the form of no report, with its citation markers written as addresses; one that named a status

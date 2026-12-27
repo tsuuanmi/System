@@ -31,3 +31,5 @@ console.log(`tests: ${said}`)
 // The compile cache is the one that `pnpm test` names.
 const env = { ...process.env, NODE_COMPILE_CACHE: join(root, 'node_modules', '.cache', 'compile') }
 process.exitCode = spawnSync(process.execPath, args, { cwd: root, env, stdio: 'inherit' }).status ?? 1
+// Again, since a Check keeps only the end of a long output.
+console.log(`tests: ${said}`)

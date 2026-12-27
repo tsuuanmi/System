@@ -34,6 +34,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
     'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),
     'work.submit': (params) => work.submit(params),
+    'work.cancel': ({ work: id }) => work.cancel(id),
     'work.publish': ({ work: id }) => work.publish(id),
     'work.show': async ({ work: id }) => {
       const view = await work.inspect(id)

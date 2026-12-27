@@ -347,7 +347,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     }
   }
 
-  /** The end of an Attempt whose Host stops: what its machine gives in time. */
+  /** The end of an Attempt whose Host stops or whose Work is cancelled: what its machine gives in time. */
   async function parted(at: Kept, attempt: string, base: GitTree | undefined): Promise<WorkerResult> {
     const late = AbortSignal.timeout(clocks.partingMs)
     const ended = async (): Promise<WorkerResult> => {
@@ -355,7 +355,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       forget(attempt)
       return { status: 'cancelled', reason: `cancelled before anything was started on the machine ${at.name}` }
     }
-    return Promise.race([ended(), aborted(late)]).catch(() => ({ status: 'cancelled', reason: `cancelled; the machine ${at.name} did not say in time that the Attempt ended there, so the next Host asks it` }))
+    return Promise.race([ended(), aborted(late)]).catch(() => ({ status: 'cancelled', reason: `cancelled; the machine ${at.name} did not say in time that the Attempt ended there, so it is asked again` }))
   }
 
   /** The Attempts that a settlement could not end yet, with the time of the next question and the results refused. */
@@ -408,7 +408,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
         why.push(`${fileOf(attempt)}: ${message(error)}`)
       }
       const next = wait?.pauses ?? pauses(clocks.askMs, clocks.askMostMs)
-      if (!wait) process.stderr.write(`claude-code: Attempt ${attempt} of an earlier Host waits for its machine to say that it ended, and asks until it does: ${[...new Set(why)].join('; ')}\n`)
+      if (!wait) process.stderr.write(`claude-code: Attempt ${attempt} waits for its machine to say that it ended, and asks until it does: ${[...new Set(why)].join('; ')}\n`)
       waiting.set(attempt, { at: performance.now() + next.next().value, pauses: next, refused })
       return false
     },

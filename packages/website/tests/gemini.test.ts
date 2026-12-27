@@ -367,7 +367,8 @@ test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 
       else if (kind === 'cut') res.end(")]}'\n[" + JSON.stringify(frame('RUNNING', 'Partial answer')) + ',{"data":')
       else if (kind === 'broken') res.write('[' + JSON.stringify(frame('RUNNING', 'Partial answer')) + ',', () => res.destroy())
       else if (kind === 'no-text') res.end(JSON.stringify([frame('COMPLETED', '')]))
-      else if (kind === 'graphql') res.end(JSON.stringify([{ errors: [{ extensions: { code: 'INTERNAL' } }] }]))
+      // A completed text before the error does not make the turn an answer.
+      else if (kind === 'graphql') res.end(JSON.stringify([frame('COMPLETED', 'The reply'), { errors: [{ extensions: { code: 'INTERNAL' } }] }]))
       else if (kind === 'invalid') res.end(JSON.stringify([{ errors: [{ extensions: { code: 'INVALID_ARGUMENT' } }] }]))
       else if (kind === 'too-long') res.end(JSON.stringify([{ errors: [{ message: 'The input is too long', extensions: { code: 'INVALID_ARGUMENT' } }] }]))
       else if (kind === 'too-large') res.writeHead(413).end()

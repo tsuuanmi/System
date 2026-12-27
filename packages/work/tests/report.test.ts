@@ -50,7 +50,7 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
     ['E', { state: 'merged', mergedAt: '2026-12-02T04:00:00.000Z' }],
   ])
   const result = report({ views, pullRequests: states })
-  assert.deepEqual(result.works, { total: 11, byWorkflow: { development: 8, review: 1, research: 1, brainstorm: 1 }, byStatus: { succeeded: 10, failed: 0, running: 1 } })
+  assert.deepEqual(result.works, { total: 11, byWorkflow: { development: 8, review: 1, research: 1, brainstorm: 1 }, byStatus: { succeeded: 10, failed: 0, cancelled: 0, running: 1 } })
   assert.deepEqual(result.pullRequests, { recorded: 5, open: 1, merged: 4, closed: 0, mergedWithoutRepair: 1, mergedRepairedInside: 1, repairWorks: 6, repairsPerPullRequest: 6 / 5, unknown: [] })
   assert.deepEqual(result.acceptedOutcomes, { count: 4, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 13, attemptsWithoutUsage: 8, attemptsWithoutCost: 1 })
   assert.deepEqual(result.timeToMerge, { count: 4, medianMs: 3.5 * 3600_000, longestMs: 10 * 3600_000 })
@@ -259,8 +259,8 @@ test('replays are counted apart by label and are in none of the other figures', 
   assert.deepEqual({ ...result, replays: [] }, plain)
   assert.deepEqual(plain.replays, [])
   assert.deepEqual(result.replays, [
-    { label: 'a', works: 2, byStatus: { succeeded: 1, failed: 1, running: 0 }, failed: ['R2'], criteria: { declared: 5, met: 4, worksWithoutReport: 0 }, checksPassed: 1, cost: { count: 2, inputTokens: 6, outputTokens: 12, costUsd: 0.2, durationMs: 3000, attempts: 3, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 } },
-    { label: 'b', works: 1, byStatus: { succeeded: 0, failed: 0, running: 1 }, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 1 }, checksPassed: 0, cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1, attemptsWithoutCost: 0 } },
+    { label: 'a', works: 2, byStatus: { succeeded: 1, failed: 1, cancelled: 0, running: 0 }, failed: ['R2'], criteria: { declared: 5, met: 4, worksWithoutReport: 0 }, checksPassed: 1, cost: { count: 2, inputTokens: 6, outputTokens: 12, costUsd: 0.2, durationMs: 3000, attempts: 3, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 } },
+    { label: 'b', works: 1, byStatus: { succeeded: 0, failed: 0, cancelled: 0, running: 1 }, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 1 }, checksPassed: 0, cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1, attemptsWithoutCost: 0 } },
   ])
 })
 
@@ -307,8 +307,8 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   ]
   const result = report({ views, pullRequests: none })
   assert.deepEqual(result.schedules, [
-    { name: 'daily', questionsEnded: 3, firstFailures: 2, unanswered: 1, pendingQuestions: 1, failedPendingQuestions: 1, retries: 3, running: 1, duration: { count: 6, medianMs: 210_000, p95Ms: 360_000, longestMs: 360_000 }, failures: { other: 3, 'check-failed': 1 }, otherSteps: { '(no failed step)': 2, synthesis: 1 } },
-    { name: 'weekly', questionsEnded: 0, firstFailures: 0, unanswered: 0, pendingQuestions: 1, failedPendingQuestions: 0, retries: 0, running: 1, duration: { count: 0 }, failures: {}, otherSteps: {} },
+    { name: 'daily', questionsEnded: 3, firstFailures: 2, unanswered: 1, cancelled: 0, pendingQuestions: 1, failedPendingQuestions: 1, retries: 3, running: 1, duration: { count: 6, medianMs: 210_000, p95Ms: 360_000, longestMs: 360_000 }, failures: { other: 3, 'check-failed': 1 }, otherSteps: { '(no failed step)': 2, synthesis: 1 } },
+    { name: 'weekly', questionsEnded: 0, firstFailures: 0, unanswered: 0, cancelled: 0, pendingQuestions: 1, failedPendingQuestions: 0, retries: 0, running: 1, duration: { count: 0 }, failures: {}, otherSteps: {} },
   ])
   assert.deepEqual(result.scheduleDuration, result.schedules[0]!.duration, 'pooled duration excludes ordinary Works and includes retries')
   // A retry admitted outside the window still settles the Question of its first Work.
@@ -335,6 +335,10 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   assert.equal(pending.failedPendingQuestions, 1, 'a failed first Work awaiting a retry is visible apart from other pending Questions')
   assert.equal(pending.questionsEnded, 0, 'earlier Firings, other Schedules, retries and replays cannot settle it')
   operations['work.report'].result.parse(result)
+  // A cancelled Question has ended, whichever of its Works was cancelled, and is told apart from the failed and the unanswered.
+  const ended = report({ views: [scheduled('s', 'schedule/watch/0', 'cancelled', 1), scheduled('t', 'schedule/watch/1', 'failed', 2), scheduled('tr', 'schedule/watch/1/retry', 'cancelled', 3)], pullRequests: none })
+  assert.deepEqual(ended.schedules, [{ name: 'watch', questionsEnded: 2, firstFailures: 1, unanswered: 0, cancelled: 2, pendingQuestions: 0, failedPendingQuestions: 0, retries: 1, running: 0, duration: { count: 3, medianMs: 120_000, p95Ms: 180_000, longestMs: 180_000 }, failures: { other: 1 }, otherSteps: { '(no failed step)': 1 } }])
+  assert.deepEqual([ended.works.byStatus, ended.failures.map(({ works }) => works)], [{ succeeded: 0, failed: 1, cancelled: 2, running: 0 }, [['t']]])
 })
 
 test('each Project gets its direct and Schedule Works, their wait for the first dispatch, and its Worker Attempts by provider', () => {

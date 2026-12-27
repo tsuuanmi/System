@@ -1814,7 +1814,7 @@ test('a Work that left the list keeps the end that was read of it, and where its
     shown.running = []
     await at.refresh({ dataset: {}, classList: { contains: () => false } })
   }
-  for (const [status, word] of [['succeeded', 'Succeeded'], ['failed', 'Failed']] as const) {
+  for (const [status, word] of [['succeeded', 'Succeeded'], ['failed', 'Failed'], ['cancelled', 'Cancelled']] as const) {
     reply = work(status)
     await leaves()
     assert.match(says(), new RegExp(`Steps Change development .* ${word}, began`))
@@ -2034,6 +2034,8 @@ test('a reason says its Works in words where the Host says them', async () => {
   // Each form of the Host is a whole part: with words after it, the ID is of the list.
   for (const [because, says] of [
     [`its last Work ${a} failed late`, /its last Work a Work failed late/],
+    // Nothing after it.
+    [`its last Work ${a} was cancelled`, /its last Work was cancelled/],
     [`the result of its last Work ${a} was not published yet`, /the result of its last Work a Work was not published yet/],
     [`its last Work ${a} failed… or not`, /its last Work a Work failed… or not/],
     [`${c} runs late`, /a Work runs late/],

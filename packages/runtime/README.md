@@ -71,7 +71,7 @@ out, the Attempt starts from the base and its prompt says nothing of earlier fil
 A session of a CLI is continued only by a repair
 that goes back to the login that wrote the change ([Going on in a session](#going-on-in-a-session)).
 
-A **cancelled** change Attempt, stopped because the Host stops, keeps what it had
+A **cancelled** change Attempt, stopped because the Host stops or its Work is cancelled, keeps what it had
 written too. No process that carries its mark may be left before the files are read.
 Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
@@ -483,7 +483,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory only the objects, the files of Git LFS and the worktree's own part: [below](#the-git-directory-of-the-repository); [less is guarded on macOS](#the-sandbox-on-macos). The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
-| The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
+| The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`; [those of the directories above it are left out](#instruction-files-above-the-worktree). |
 | The CLI's own tools | `--tools` names the ones a Worker is offered, in a change step and a text step alike: `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool, whose calls show as `Agent`. The CLI adds `StructuredOutput` for the report. No other tool is offered, one that a later CLI adds included: none that searches the web, asks the operator, schedules a run or publishes. This limits tools, not commands: what a command may reach is in the other rows. |
 | Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run. A repository that brings or enables a plugin is refused: [Project settings](#project-settings). |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
@@ -566,6 +566,21 @@ settings and arguments of the row also keep the helpers for AWS, Google Cloud an
 `.mcp.json`, of agents and of plugins (by `--strict-mcp-config`) from running. A key that is named nowhere here was not tried.
 Which version of the command line that second trial used, and on which day, was not recorded.
 With the sandbox off nothing is taken back or refused: a command has the operator's access anyway.
+
+### Instruction files above the worktree
+
+The CLI also looks for instruction files in the directories above the one it starts in. With the sandbox on or off, the settings of the run
+name those in `claudeMdExcludes` (`instructionsAbove` in `src/claude-code.ts`), for a change step, a text step and a
+[quota reading](#quota-readings), on the machine where the CLI runs. Named are `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/CLAUDE.md`
+and everything in `.claude/rules`, in each directory above the working directory up to `/`: by its real path, by the path
+through `root` as written, and by the place that the file or `.claude/rules` leads to when it is a link. No file inside the worktree is meant.
+
+- A character of a path that a pattern may read otherwise, such as `*` or `[`, is written as `?`, which stands for any one character.
+- **A `root` inside the `.claude/rules` of a directory above is refused**: the CLI would read the worktree's Markdown files as rules of that
+  directory. The Attempt fails before the CLI starts and the reason says to set `root` elsewhere; a quota reading gives nothing and says it on the Host's stderr.
+- Tried by hand with Claude Code 2.1.358: with `?` in place of `[` and `]` the files are left out, and a linked file or directory
+  inside a `.claude/rules` above is not read at all, with or without the patterns. The settings do not name where such a link leads.
+- Not tried with the real CLI: the `?` in place of any other character, and the settings of a quota reading, which are on its command line.
 
 ### Paths of your own: `denyRead`
 
@@ -1319,8 +1334,9 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 - **The runner there ended** without a result, as when it was killed or the machine started again: the Host sends `stop`, takes the files, and the Attempt is `failed` with
   `its runner on the machine <name> ended: ...`. It is `unavailable` as `overloaded`, because the Task is not at fault: the step goes to another Worker, or to this one
   [after a rest](../work/README.md#waiting-for-a-worker-to-be-back), and starts from those files. The Account rests, also for repositories that are not listed.
-- **The Host stops**: it sends `stop` and waits at most 25 s for the files. That is longer than the 10 s after which a
-  stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again. The files have 12 s there (`STOPPED_LIMIT_MS`) and not
+- **The Host stops, or the Work is cancelled**: it sends `stop` and waits at most 25 s for the files. That is longer than the 10 s after which a
+  stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again. After a cancel the Host goes on, and
+  [settles the Attempt](../work/README.md#cancelling) before it records the end. The files have 12 s there (`STOPPED_LIMIT_MS`) and not
   [the 3 s](#the-attempt) of an Attempt here, because the runner does not exit with the Host. With the 5 s that a Worker may use to end, that leaves the calls 8 of the 25. A Host that exited
   before the files came finds them at its next start. The stop ends the git that takes a change here too, but not a process that this git started, as the one that
   unpacks a bundle, which ends by itself. Before the first `start`, it waits for the git calls that move [an earlier change under the same ID](#settlement-after-a-restart) aside.
@@ -1374,7 +1390,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 **When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work.
 The same holds while its program answers any request about the Attempt, `fetch` too, in a wrong shape or ends with an error: nothing tells that from another machine, so the Host asks on. Put the checkout there right first. Once you know that nothing runs there any more, or
 never will be read: stop the Host, delete `elsewhere/<Attempt ID>.json` in the Host home, and start the Host. It settles the Attempt as lost with nothing kept, and the step begins
-again. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
+again, or a [cancelled Work](../work/README.md#cancelling) ends. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
 
 ### The requests
 
@@ -1500,7 +1516,8 @@ meanwhile: a capture reads what the Worker changed, which takes seconds even in 
 repository on a busy machine, and more is a hang. The removal's 30 seconds include its wait for
 [a turn](../git/README.md#calls-that-read-every-registration). After the capture, also one that
 succeeded, the processes are ended again: where one cannot be, the answer is false and the files stay. Nothing
-else here makes the answer false. A change that could not be kept is a `reason`, `nothing was kept: <why>`:
+else here makes the answer false. A change that could not be kept is a `reason`, `nothing was kept: <why>`, but not when
+`settle` is asked after the Attempt [had answered a cancel](../work/README.md#cancelling) (`answered`): that answer said why:
 
 - the capture failed or took longer than its limit;
 - the directory was gone;

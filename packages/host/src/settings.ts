@@ -230,6 +230,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     }
   }
 
+  const workersOf = async (row: Row) => (await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, interpolate(ctx, row.config))
+
   /**
    * Throws for a config that the plugin of the row refuses. No Worker or Schedule runs with it yet, but for `claude-code`
    * and `codex` the login directory of each Account it lists is made: `rowWorkers` has no check without that. The services
@@ -240,7 +242,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     if (row.name === '@system/host/machines') machinesConfig(config)
     else if (row.name === '@system/schedule') (await import(row.name) as typeof import('@system/schedule')).validateSchedules(config)
     else if (isBesideRow(row) || isWorkRow(row)) (await import(String(row.name)) as { rowConfig(config: unknown): unknown }).rowConfig(config)
-    else if (isWorkerRow(row)) (await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, config)
+    else if (isWorkerRow(row)) await workersOf(row)
   }
 
   /** Give a row that runs a process beside the Host its new config, and start what it keeps. */
@@ -287,6 +289,25 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       // A config that does not fit is refused by `check`, which says why.
       return []
     }
+  }
+
+  /** The Accounts that two rows of the file list, looked for while a Worker row waits for the restart: a start fails on them, and a live edit is refused by `registerWorker`. */
+  async function listedTwice(desired: Map<string, Row>, pending: string[]): Promise<string[]> {
+    const rows = [...desired].filter(([, row]) => isWorkerRow(row))
+    if (!rows.some(([id]) => pending.includes(id))) return []
+    const name = (id: string) => isUnnamed(id) ? UNNAMED : id
+    const listing = new Map<string, string>()
+    const found: string[] = []
+    for (const [id, row] of rows) {
+      // A config that does not fit is refused by `check`, which says why.
+      const workers = await (async () => loads(row) ? workersOf(row) : [])().catch(() => [])
+      for (const { ref } of workers) {
+        const first = listing.get(ref)
+        if (first === undefined) listing.set(ref, id)
+        else found.push(`${name(id)}: the row ${name(first)} lists the Account ${ref} too, and a start fails on that`)
+      }
+    }
+    return found
   }
 
   async function reload() {
@@ -353,7 +374,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
           refused.push(`${isUnnamed(id) ? UNNAMED : id} settings refused: ${message(error)}`)
         }
       }
-      refused.push(...await homeless(desired, where))
+      refused.push(...await listedTwice(desired, pendingRestart), ...await homeless(desired, where))
       state = { pendingRestart: named, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
     } catch (error) {
       // Nothing of the file was applied, so it is read again even when it comes back as it was.

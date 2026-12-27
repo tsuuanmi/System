@@ -185,7 +185,9 @@ export const laterEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('attempt-lost'), at, step: id, attempt: id, change: gitTree.optional(), reason: z.string().optional() }).strict(),
   /** A step that no Attempt will do: a pool member's step with no Worker left, whose member drops out of its pool. */
   z.object({ type: z.literal('abandoned'), at, step: id, reason: z.string() }).strict(),
-  z.object({ type: z.literal('terminal'), at, status: z.enum(['succeeded', 'failed']), reason: z.string().optional() }).strict(),
+  /** A client asked for the end of the Work. From here on it makes no move but its ending: see `movesOf`. */
+  z.object({ type: z.literal('cancel-requested'), at }).strict(),
+  z.object({ type: z.literal('terminal'), at, status: z.enum(['succeeded', 'failed', 'cancelled']), reason: z.string().optional() }).strict(),
 ])
 export type Admitted = z.infer<typeof admitted>
 export type WorkEvent = Admitted | z.infer<typeof laterEvent>
@@ -253,6 +255,8 @@ export interface WorkState {
   /** Only for a Work whose Workflow reviews its change. */
   rounds?: Rounds
   admitted: Admitted
+  /** Whether a client asked for the end of the Work. */
+  cancelled: boolean
   /** The Work as a client sees it, without `waiting`: that depends on what the Host is doing now. */
   view: WorkView
 }
@@ -314,6 +318,7 @@ export function fold(stored: WorkRecord): WorkState {
     updatedAt: record.events.at(-1)!.at,
     ...(first.tier === undefined ? {} : { tier: first.tier }),
   }
+  let cancelled = false
   const find = (stepId: string, attemptId: string): { step: StepView; attempt: AttemptView } => {
     const step = steps.find((candidate) => candidate.id === stepId)
     const attempt = step?.attempts.find((candidate) => candidate.id === attemptId)
@@ -426,6 +431,9 @@ export function fold(stored: WorkRecord): WorkState {
         if (writers !== undefined) rounds.writers = writers
         break
       }
+      case 'cancel-requested':
+        cancelled = true
+        break
       case 'terminal':
         view.status = event.status
         if (event.status === 'succeeded' && first.repository && !first.destination) view.publication = { attempts: [], reason: first.replay === undefined ? 'no pull request is opened because the workspace names no destination' : 'no pull request is opened because the Work is a replay' }
@@ -458,7 +466,7 @@ export function fold(stored: WorkRecord): WorkState {
     if (writer !== undefined) for (const step of steps) if (member.steps.includes(step.id)) step.writer = writer
   }
   view.steps = steps.slice(0, reached)
-  return { admitted: first, view, ...(rounds ? { rounds } : {}) }
+  return { admitted: first, cancelled, view, ...(rounds ? { rounds } : {}) }
 }
 
 type Pool = NonNullable<Workflow['pools']>[number]
@@ -494,7 +502,7 @@ export type Move =
   | { kind: 'integrate'; candidate: GitTree }
   /** Put the result of this step on the pull request; `again` when tries of it failed, the last one then. */
   | { kind: 'publish'; step: string; again?: { tries: number; at: string; reason?: string } }
-  | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
+  | { kind: 'finish'; status: 'succeeded' | 'failed' | 'cancelled'; reason?: string }
 
 /**
  * For each pool whose reports, two or more, are all by one provider, the sentence that names it. A report counts when
@@ -586,8 +594,13 @@ export function nextMoves(state: WorkState): Move[] {
 }
 
 function movesOf(state: WorkState): Move[] {
-  const { admitted, view, rounds } = state
+  const { admitted, cancelled, view, rounds } = state
   if (view.status !== 'running') return [{ kind: 'none' }]
+  // Before all else: a stopped step is open again, a Worker may still succeed, and the next Host reads only the record.
+  if (cancelled) {
+    const running = view.steps.find((step) => step.state === 'running')
+    return [running ? { kind: 'wait', step: running.id } : { kind: 'finish', status: 'cancelled', reason: 'a client cancelled the Work' }]
+  }
   const prose = admitted.workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
   const pools = dropped(admitted.workflow, view)
   const running = view.steps.find((step) => step.state === 'running')

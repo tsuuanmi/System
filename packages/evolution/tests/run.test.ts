@@ -40,6 +40,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a step without a Worker is asked once more', { 'check-1': unserved }, 'submit check-2'],
   ['and not twice', { 'check-1': unserved, 'check-2': unserved }, /^stop the Work w-lost of check-2 failed: no Worker is left$/],
   ['any other failure stops at once', { ...check, 'change-1': { work: 'w-c', status: 'failed', reason: 'the Check failed' } }, /^stop the Work w-c of change-1 failed: the Check failed$/],
+  ['a cancelled step ends the run and is not asked again', { 'check-1': { work: 'w-x', status: 'cancelled', reason: 'a client cancelled the Work' } }, /^stop the Work w-x of check-1 was cancelled: a client cancelled the Work$/],
   ['a change whose last review is clean is judged', change, 'judge c1'],
   ['and is ready once that commit was found within every limit', change, 'ready', 'c1'],
   ['not by the judgement of another commit', change, 'judge c1', 'c0'],

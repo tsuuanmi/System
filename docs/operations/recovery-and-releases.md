@@ -49,13 +49,16 @@ To restore one:
    workspaces at the paths the settings name. Stop it:
    `systemctl --user stop system-host`. Stop the backup timer too
    (`systemctl --user stop system-backup.timer`), so that the backups you choose
-   from are not pruned meanwhile.
+   from are not pruned meanwhile. For a restore into another home, stop the Host of the
+   old one too: [only one may serve the store](#move-the-host-to-another-machine).
 2. **Move aside and copy.** Never leave an old `state.sqlite-wal` or
    `state.sqlite-shm` beside a restored store. Run this whole block: it sets the
    old files aside in a directory of its own, named by the time, then copies one
    backup into the home. If making the directory or moving any file fails, it
    stops before copying. Put the backup's directory name for `<time>`, inside the
-   quotes: when no backup is there, nothing is moved. The backup stays whole:
+   quotes: when no backup is there, nothing is moved. The block looks in `<Host home>-backups/`
+   alone, so first copy a backup made elsewhere with `--to`, or one of another home, whole into
+   that directory (`mkdir -p -m 700` it, then `cp -a`). The backup stays whole:
 
    ```sh
    (
@@ -108,7 +111,8 @@ To restore one:
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
-   again. Then start the timer again. A Schedule whose `reason` there names a key already
+   again. `ready` does not show a missing login: `system worker list` says `signed-out` for its Account
+   only once the Host has asked it, as for a step. Then start the timer again. A Schedule whose `reason` there names a key already
    admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
    Any other Schedule counts on from the backup, so its next Firings get the Work IDs of those made after the backup. The
    [`reports` command](../../packages/reports/README.md#what-it-writes) and a [Round](work-and-clients.md#follow-research-on-a-round)
@@ -282,7 +286,7 @@ Steps, with `<...>` for what differs between machines:
 
    Such a rehearsal without the websites, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
-5. **Afterwards.** Stop the scratch Host with Ctrl-C, or SIGTERM to the `pid` it
+5. **Afterwards.** Stop the scratch Host with Ctrl-C, by closing its terminal, or with SIGTERM to the `pid` it
    printed: it removes its home, its repository and the directory of its Attempts.
    One it cannot remove it names on stderr. After a SIGKILL, delete the directory
    that holds the `home` it printed, `system-scratch-*`, and the one it printed as

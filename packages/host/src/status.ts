@@ -90,10 +90,10 @@ async function endedOf(works: readonly Work[], since: number): Promise<Status['e
   const submitted = ended.filter(({ work }) => !scheduled(work))
   const counted = (list: typeof ended) => {
     const of = (one: (typeof ended)[number]['status']) => list.filter(({ status }) => status === one).length
-    return { succeeded: of('succeeded'), failed: of('failed'), notPublished: of('not-published') }
+    return { succeeded: of('succeeded'), failed: of('failed'), notPublished: of('not-published'), cancelled: of('cancelled') }
   }
   const groups = groupFailures(ended.flatMap(({ work: { view }, at, status, reason }) =>
-    status === 'succeeded' ? [] : [{ class: status === 'failed' ? failureClass(view) : status, reason: reason ?? 'no reason was recorded', id: view.id, at }]))
+    status === 'succeeded' || status === 'cancelled' ? [] : [{ class: status === 'failed' ? failureClass(view) : status, reason: reason ?? 'no reason was recorded', id: view.id, at }]))
   const latest = cut(submitted, MOST.latest)
   return {
     since: new Date(since).toISOString(),
