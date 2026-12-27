@@ -202,7 +202,7 @@ repository. Then go on with the purpose the operator named, and nothing else.
 | Attempts of a Claude Code Account, on Linux | [Set up a machine for Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts), which also says how to go back and what to do when the machine never comes back. The Account's token goes there with each Attempt, and is kept in no file. |
 | Checks, or Attempts of a Claude Code Account, on a Mac | Not possible: the programs there refuse macOS. The turns of a website Account other than Muse [can run there](../../packages/website/README.md#turns-on-another-machine). |
 | A Host, on Linux | [Install with one command](setup.md#install-with-one-command) for a new one; its `sudo` commands are the operator's, since the account has none. To bring the store along, [move the Host](recovery-and-releases.md#move-the-host-to-another-machine). |
-| A Host, on a Mac | A trial, not supported: see [what has been tried](#what-has-been-tried). [Install with one command](setup.md#install-with-one-command), run in the account, stops at two `sudo` commands, which the operator runs from their own account; run it again then ([how it is kept, stopped and removed](setup.md#the-host-on-macos)). |
+| A Host, on a Mac | A trial, not supported: see [what has been tried](#what-has-been-tried). [Install with one command](setup.md#install-with-one-command), run in the account, stops at a line of `sudo` commands, which the operator runs from their own account, where they [look at the list](setup.md#what-to-look-for-in-a-property-list) and answer its question; run it again then ([how it is kept, stopped and removed](setup.md#the-host-on-macos)). |
 
 The login of a provider (its token or cookie) is not part of adding a machine. Each
 needs the operator's own word, for that one Account.
@@ -256,6 +256,23 @@ zsh and in bash 3.2 of macOS 27.0.1.
 
 With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
 at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.
+
+Those runs were of commands for root without the copy in `/var/root`, the look and the question that
+[they have](setup.md#what-to-look-for-in-a-property-list). With them, on 2026-12-27 on GitHub's macOS 15.8.3 and 26.7.3 with
+the real launchd, zsh and `sudo`: the printed line of `install.sh`, run from `/` with another `HOME`, placed and loaded nothing
+after an `n` and without an answer; a list without a `UserName` and one with root were refused; and a list changed in the Host
+home during the look was loaded as it had been shown, with no copy of it left in `/var/root`. At the terminal, a `y` to both
+questions ended with a serving Host. In the second blocks of [write the list again](setup.md#write-the-property-list-again) and
+of the [daily backup](setup.md#on-macos), a list cut short and an `n` stopped or placed nothing, and a `y` loaded. On macOS
+27.0.1 `plutil -extract UserName raw -expect string` refused a missing name and an integer. A `UserName` that is the number of
+an account, written as a string, passes the check, since `id` takes a number; launchd did not run such a job on 15.8.3 or 26.7.3.
+
+On 2026-12-28, on the same two releases with the real launchd, zsh and `sudo`, of the commands with `chmod -N` of the copy,
+an `answer` emptied before the question, a stop at a failed look and the account named in the question: with an entry
+`allow write` for the Host's account on the list in the home, `sudo install` alone kept it on the copy, and after the printed
+line and after both guide blocks the list in its place had none. With `answer=y` set before, a read that timed out loaded
+nothing, in bash 3.2 and zsh. A look that failed asked nothing, and the question named the account. Of two `UserName` or
+`ProgramArguments` keys in one list, `plutil` and launchd both took the last.
 
 Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, an
 x86_64 Mac, a time of the backup that the Mac slept through, and a `--to` on another disk.
