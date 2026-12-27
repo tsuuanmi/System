@@ -461,6 +461,10 @@ call `status` may call it.
   field of the list, and absent when it follows from Works and pull requests: also for
   `done` where all pull requests are merged anyway, and for `doing` beside something that
   alone makes the item `in progress`.
+- `found` is the day on which System found the fault in itself, as the
+  [list](../../docs/operations/coordinator-notes.md#the-list-of-the-work) has it; `status` does not give it.
+- `doneAt` is on a done item: the latest of its last merge, the day of `done` in the list and, with that day, when its last
+  Work failed, was cancelled or was not published. It is a time, or a day alone.
 - `works` are the Works that [belong to the item](../../docs/operations/coordinator-notes.md#the-list-of-the-work),
   newest first: `id`, `workflow`, `status`, and `repairs` (the first Work of the change)
   or `reviews` (the Work that is read). A Work whose result is still being published is
@@ -472,7 +476,7 @@ call `status` may call it.
 - Items done more than 7 days ago are left out unless `earlier` is `true`.
   `doneEarlier` counts those left out of this page, so a page can have fewer items
   than `limit`, or none, and still have `next`; the sum over the pages is the count of
-  the list.
+  the list. `foundEarlier` counts those of them that have `found`, and is absent for none.
 - A Project without the file answers `none: true`, one whose file cannot be used
   `unknown` with the path of what is wrong, both without `items`; a Project the Host
   does not know is `not_found`. An `after` that is no longer an item is `not_found`
@@ -491,7 +495,7 @@ those of the file. They submit, stop and publish no Work.
 | | `todo.add` | `todo.change` |
 | --- | --- | --- |
 | Required | `project`, `id`, `title`, `when` | `project`, `id` |
-| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `note` | the same, `title`, `when` and `done` |
+| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `found`, `note` | the same, `title`, `when` and `done` |
 | `before` or `after` another item's `id` | Its place. Without one, after the last item with the same `when`, else at the end. | Moves it. |
 | `remove: true` | | Deletes the item; it goes with no other field. |
 
