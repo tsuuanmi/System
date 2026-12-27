@@ -132,13 +132,14 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
   })
   await t.test('does not read a commit again that the destination holds behind a tip whose fetch by another Work is halfway', async t => {
-    const held = await change(await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!), 'halfway.txt', credential)
+    const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const held = await change(dev, 'halfway.txt', credential)
     await git(repo, ['push', 'origin', `${held.commit}:refs/heads/halfway`])
     const between = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'between'])).trim()
     const tip = (await git(remote, ['commit-tree', held.tree, '-p', between, '-m', 'tip'])).trim()
     await git(remote, ['update-ref', 'refs/heads/halfway', tip])
-    // Its object and the commit it names are two lines of what the destination lists, and only the first can be fetched.
-    await git(remote, ['tag', '-a', '-m', 'note', 'halfway-note', held.commit])
+    // Its object and the commit it names are two lines of what the destination lists, and only the first can be fetched. The held commit is not behind it.
+    await git(remote, ['tag', '-a', '-m', 'note', 'halfway-note', dev.commit])
     // The tip is in place, and the commit behind it is not yet.
     await git(repo, ['hash-object', '-w', '-t', 'commit', '--stdin'], {}, { input: await git(remote, ['cat-file', 'commit', tip]) })
     assert.deepEqual([await resolve(repo, tip), await resolve(repo, between)], [tip, undefined])
@@ -198,6 +199,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   for (const [unreadable, argument, reason, partial] of [
     ['an unreadable candidate diff', '-p', unread, false],
     ['an unreadable list of what the destination holds', 'ls-remote', /destination holds could not be read/, false],
+    ['a tip of the destination that is lacking', 'fetch', /destination holds could not be read/, false],
     ['a candidate diff over the bound', '-p', /larger than the 32 MiB.*publication refused/, 'large'],
     ['a partial candidate diff', '-p', unread, true],
     ['a partial list of file names', '--name-status', unread, true],
@@ -210,6 +212,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     const checks = behave.check
     const calls = github().calls.length
     const ref = await crafted((await resolve(remote, 'refs/heads/dev'))!, ['first.txt'])
+    if (argument === 'fetch') await git(remote, ['update-ref', 'refs/heads/lacking', (await git(remote, ['commit-tree', 'refs/heads/dev^{tree}', '-m', 'lacking'])).trim()])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
     behave.check = async request => {
       writeFileSync(answer, `import { spawnSync } from 'node:child_process'
@@ -237,7 +240,11 @@ exec '${realGit}' "$@"
         assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
       }
       assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
-    } finally { rmSync(executable, { force: true }); behave.check = checks }
+    } finally {
+      rmSync(executable, { force: true })
+      behave.check = checks
+      if (argument === 'fetch') await git(remote, ['update-ref', '-d', 'refs/heads/lacking'])
+    }
   })
   // A table cell holds a requirement on one line with its pipes escaped: the value is looked for in the requirement itself.
   const split = 'made-up|login\nvalue-1234567890'
