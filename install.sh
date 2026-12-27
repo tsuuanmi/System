@@ -79,10 +79,11 @@ check_mac() {
 
 # Run the commands given, which need sudo, only after a y from the terminal. Standard input is the script itself.
 # Returns 1 on any other answer and without a terminal, and 2 when a command fails.
+# On macOS the commands are those of root_commands, printed as its one line.
 ask_root() {
   local command answer=''
   say "this needs these commands:"
-  printf '  %s\n' "$@" >&2
+  if [[ $OS == Darwin ]]; then printf '  %s\n' "$ROOT_LINE" >&2; else printf '  %s\n' "$@" >&2; fi
   if { : </dev/tty; } 2>/dev/null; then
     printf 'Run them now? [y/N] ' >/dev/tty
     read -r answer </dev/tty || true
@@ -318,9 +319,11 @@ Do not run these if the Host was moved to another machine: two Hosts would then 
 
 # The commands that put the property list in its place and load it. An administrator may run them from another account
 # and directory, and long after this run looked for another Host: the first replaces no list that is there by then.
+# ROOT_LINE is both for a person to paste: a shell runs the second of two lines also when the first refused.
 root_commands() {
   ROOT_COMMANDS=("if [ -e $DAEMON ]; then echo '$DAEMON is there already: it was not replaced' >&2; false; else sudo install -o root -g wheel -m 0644 $(printf %q "$HOME_DIR/system-host.plist") $DAEMON; fi"
     "sudo launchctl bootstrap system $DAEMON")
+  ROOT_LINE="${ROOT_COMMANDS[0]} && ${ROOT_COMMANDS[1]}"
 }
 
 # refuse_to_start_again on macOS.
@@ -329,15 +332,14 @@ refuse_to_load_again() {
   list=$(printf %q "$HOME_DIR/system-host.plist")
   root_commands
   die "$HOME_DIR has served before (it holds a state.sqlite) and has no launchd job system-host, so nothing was changed.
-To write the property list and load it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host; an administrator can run the two lines with sudo from another account):
+To write the property list and load it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host; an administrator can run the line with sudo from another account):
   (
     set -e
     umask 077
     mkdir -p $(printf %q "$HOME_DIR/logs")
     $(printf %q "$HOME_DIR/bin/system") unit > $list
     tail -n 1 $list | grep -qx '$PLIST_END' || { echo 'the property list was not written whole: free space on the disk' >&2; exit 1; }
-    ${ROOT_COMMANDS[0]}
-    ${ROOT_COMMANDS[1]}
+    $ROOT_LINE
   )
 Do not run these if the Host was moved to another machine: two Hosts would then run on copies of one store."
 }
@@ -371,9 +373,12 @@ $MOVED"
   root_commands
   ask_root "${ROOT_COMMANDS[@]}" || status=$?
   [[ $status != 1 ]] || die "the Host is installed and not started. An administrator can run them from any account and directory; then run this command again."
-  [[ $status == 0 ]] || die "the Host is installed and not started. An administrator can run these from any account and directory; then run this command again:
-  ${ROOT_COMMANDS[0]}
+  [[ $status != 0 ]] || return 0
+  # The first command would refuse the list that it has put there itself.
+  ! cmp -s "$HOME_DIR/system-host.plist" "$DAEMON" || die "the property list is in its place, and launchd did not load it, so the Host is not started. An administrator can run this from any account and directory; then run this command again:
   ${ROOT_COMMANDS[1]}"
+  die "the Host is installed and not started. An administrator can run these from any account and directory; then run this command again:
+  $ROOT_LINE"
 }
 
 # Step 7: the service. A unit that is there means enable, start and reload nothing: its Host may have been stopped
