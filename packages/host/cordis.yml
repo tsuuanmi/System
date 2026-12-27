@@ -70,7 +70,7 @@
   config:
     on: false
 
-# No machine listed, no machine: a session on another device submits Works only under a name of this list.
+# A session on another device submits Works only under a name of this list, or of an entry of the `mcp` row in `submit` mode.
 - id: machines
   name: '@system/host/machines'
 

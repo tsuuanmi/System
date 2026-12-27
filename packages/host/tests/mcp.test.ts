@@ -37,8 +37,7 @@ test('an entry or the row taken out is refused without a restart of the Host, th
   const phone = entry('phone', 'read-only')
   const laptop = entry('laptop', 'submit')
   const row = { id: 'mcp', config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices: [phone, laptop] } as object, disabled: false as boolean | undefined }
-  let names = ['laptop']
-  const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([row, { id: 'machines', config: { names } }]))
+  const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([row]))
   const { DSH_HOME: _dsh, ...rest } = process.env
   const env = { ...rest, SYSTEM_HOME: home }
   let said = ''
@@ -81,13 +80,6 @@ test('an entry or the row taken out is refused without a restart of the Host, th
   const first = await address(0)
   assert.match((await first.ask('phone', 'status')).text, /"isError":true|servingSince/)
   assert.match((await first.ask('laptop', 'work_list')).text, /"works":\[\]/)
-
-  // The name leaves `machines`: the Host refuses the next call, by the same server.
-  names = []
-  write()
-  await until('the Host refuses the name', async () => /do not list the machine laptop/.test((await first.ask('laptop', 'work_list')).text))
-  assert.equal(starts().length, 1)
-  names = ['laptop']
 
   // An entry is taken out: its token is refused, the other goes on.
   row.config = { ...row.config, devices: [phone] }
