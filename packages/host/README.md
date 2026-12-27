@@ -445,13 +445,21 @@ the unit, and it has `RunAtLoad`, `KeepAlive`, `ExitTimeOut` 30 and
 in the Host home; make the `logs` directory before the job is loaded.
 
 launchd loads the job from `/Library/LaunchDaemons/system-host.plist`, owned by
-`root:wheel` with mode `0644`. Only the last two commands need root:
+`root:wheel` with mode `0644`.
+[`install.sh`](../../docs/operations/setup.md#the-host-on-macos) does this for an install. By
+hand, only the last two commands need root; run from a checkout as here, the job serves that checkout, and with
+`~/.system/bin/system unit` in place of `pnpm --silent host unit` it serves the install. The block stops at the first
+command that fails, and before the two when the property list was not written whole, as on a full disk:
 
 ```sh
-mkdir -p -m 700 ~/.system ~/.system/logs
-pnpm --silent host unit > system-host.plist
-sudo install -o root -g wheel -m 0644 system-host.plist /Library/LaunchDaemons/system-host.plist
-sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
+(
+  set -e
+  mkdir -p -m 700 ~/.system ~/.system/logs
+  pnpm --silent host unit > system-host.plist
+  tail -n 1 system-host.plist | grep -qx '</plist>' || { echo 'the property list was not written whole; nothing was installed' >&2; exit 1; }
+  sudo install -o root -g wheel -m 0644 system-host.plist /Library/LaunchDaemons/system-host.plist
+  sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
+)
 ```
 
 | Part of `update` | Under launchd |

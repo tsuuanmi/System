@@ -30,6 +30,14 @@ async function guardCall(response: Response): Promise<void> {
   if (response.status !== 200) await refuse(response, statusFault(response.status))
 }
 
+/** Whether the token is a JWT past its `exp`: the session call can still give one, which the website refuses. */
+function isExpired(token: string): boolean {
+  try {
+    const { exp } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'))
+    return typeof exp === 'number' && exp * 1000 < Date.now()
+  } catch { return false }
+}
+
 /** The signed-in session: its access token, and the email it belongs to. */
 export async function chatgptSession(o: Login): Promise<{ token: string; email?: string }> {
   const response = await o.http(`${ORIGIN}/api/auth/session`, {
@@ -40,7 +48,7 @@ export async function chatgptSession(o: Login): Promise<{ token: string; email?:
   if (/text\/html/i.test(response.headers.get('content-type') ?? '') || text.trimStart().startsWith('<')) throw signedOut()
   let session: { accessToken?: string; user?: { email?: string } }
   try { session = JSON.parse(text) } catch { throw noAnswer('the website returned no readable session') }
-  if (!session?.accessToken) throw signedOut()
+  if (!session?.accessToken || isExpired(session.accessToken)) throw signedOut()
   return { token: session.accessToken, ...(session.user?.email ? { email: session.user.email } : {}) }
 }
 
