@@ -113,11 +113,13 @@ test('an unknown Artifact is absent, an empty one is stored, and both survive a 
   assert.equal(artifacts.get(`sha256:${'0'.repeat(64)}`), undefined)
   assert.equal(await artifacts.readText(`sha256:${'0'.repeat(64)}`), undefined)
   const empty = await artifacts.putText({ kind: 'check-stderr', text: '' })
-  const kept = await artifacts.putText({ kind: 'task', text: 'kept across a restart' })
+  // Over 64 kB, so that its file is read in more than one chunk.
+  const text = 'kept across a restart'.repeat(4000)
+  const kept = await artifacts.putText({ kind: 'task', text })
   await ctx.fiber.dispose()
   await start()
   assert.equal((await artifacts.readText(empty.id))?.text, '')
-  assert.equal((await artifacts.readText(kept.id))?.text, 'kept across a restart')
+  assert.equal((await artifacts.readText(kept.id))?.text, text)
   assert.deepEqual(artifacts.get(kept.id), kept)
   // Other text of the same size: only the address of the whole file tells, also when a part is asked for.
   const hex = kept.content.slice(-64)
@@ -125,7 +127,7 @@ test('an unknown Artifact is absent, an empty one is stored, and both survive a 
   const [file, ...others] = readdirSync(folder)
   assert.deepEqual(others, [])
   chmodSync(join(folder, file!), 0o600)
-  writeFileSync(join(folder, file!), 'KEPT across a restart')
+  writeFileSync(join(folder, file!), text.toUpperCase())
   await assert.rejects(artifacts.readText(kept.id, { maxBytes: 4 }), { code: 'ATTACHMENT_CORRUPT' })
 })
 
