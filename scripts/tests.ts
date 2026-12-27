@@ -1,7 +1,7 @@
 /**
  * Prints the test files that a change can reach: `node scripts/tests.ts [<file> ...]`, without a file for what differs
  * from the common ancestor with `origin/dev`, files not committed among it. It is a fast choice for the one who writes
- * the change; the Check runs every test.
+ * the change, and `scripts/check-tests.ts` runs it for a change of documents alone.
  *
  * A test reaches what it imports, what a file it reaches names by its path, and the package.json of each. A file of the
  * tests means a path from its folder, its package, `packages` or the root; another file from its folder or its package.
@@ -12,6 +12,14 @@
  * outside the tests means from another folder; through a document that only such a file names; through a path that
  * a file names which is neither TypeScript, JavaScript nor a `cordis.yml`; through a path whose quote pairs with one
  * before it on the line, as in a shell line or a regular expression; or by `README.md` or a name with a space.
+ *
+ * `packages/host/tests/layers.test.ts` holds the choice to the documents that a test reads: it works out each path in
+ * the sources that a test reaches, and names the test whose document is missing here. It cannot see a document read by
+ * the listing of a directory, by a name from a loop, a destructured value, an object or the text of a file, by a function
+ * that another file calls or that is handed on as a value, as in `.map(read)`, by a path that a function returns, by a
+ * constant of another file in a file that itself holds no text `.md`, by a program that is neither TypeScript nor
+ * JavaScript, or by a file that the choice does not reach. Three such cases that are known are held there by name; of
+ * the skills, which the Host loads all, those count that a Workflow names.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -34,6 +42,13 @@ export const ALSO: Record<string, string[]> = {
   'packages/work/src/workflows.ts': ['packages/work/workflows/'],
   'packages/work/src/shared.ts': ['.agents/shared/AGENTS.md', '.agents/skills/test/SKILL.md', '.agents/skills/verify/SKILL.md'],
   'packages/host/tests/work.test.ts': ['packages/verification/bin/check-machine.ts'],
+  // It lists the directory.
+  'packages/gate/tests/workflow.test.ts': ['.github/'],
+  // It reads the documents that the skills of a Coordinator name with a heading.
+  'packages/mcp/tests/mcp.test.ts': [
+    ...['coordinator-notes', 'execution-and-portability', 'recovery-and-releases', 'setup', 'work-and-clients'].map((name) => `docs/operations/${name}.md`),
+    '.agents/skills/orchestration/SKILL.md', '.agents/skills/research/schedules.md', 'packages/api/README.md',
+  ],
 }
 /** These read the whole repository. */
 export const EVERYTHING = ['packages/host/tests/layers.test.ts', 'packages/gate/tests/gate.test.ts']
@@ -120,27 +135,33 @@ export function reached(test: string): Set<string> {
   return seen
 }
 
+/** Every test file, by name. */
+export const testFiles = () => [...files].filter((file) => /^packages\/[^/]+\/tests\/[^/]+\.test\.ts$/.test(file) && existsSync(join(root, file))).sort()
+
 /** What differs from the common ancestor with `origin/dev`, deleted files and files not committed among it. */
-const differing = () => [
+export const differing = () => [
   ...git('diff', '-z', '--name-only', '--no-renames', git('merge-base', 'origin/dev', 'HEAD')[0]!),
   ...git('ls-files', '-z', '--others', '--exclude-standard'),
 ]
 
+/** The test files that a change of these files can reach. */
+export function testsOf(changed: string[]): string[] {
+  // A deleted file is no longer listed by git, and a test can still name it.
+  for (const file of changed) files.add(file)
+  if (changed.some((file) => EVERY_TEST.test(file))) return testFiles()
+  return testFiles().filter((test) => {
+    const reach = reached(test)
+    return changed.some((file) => reach.has(file))
+  })
+}
+
 if (import.meta.main) {
   const given = process.argv.slice(2).map((file) => relative(root, resolve(file)))
-  const changed = given.length ? given : differing()
   // A name that is mistaken would choose too little without a word.
   if (given.some((file) => !files.has(file))) {
     const known = new Set([...files, ...differing()])
     const unknown = given.filter((file) => !known.has(file))
     if (unknown.length) throw new Error(`neither in the repository nor deleted since the common ancestor with origin/dev: ${unknown.join(', ')}`)
   }
-  // A deleted file is no longer listed by git, and a test can still name it.
-  for (const file of changed) files.add(file)
-  const tests = [...files].filter((file) => /^packages\/[^/]+\/tests\/[^/]+\.test\.ts$/.test(file) && existsSync(join(root, file))).sort()
-  const all = changed.some((file) => EVERY_TEST.test(file))
-  for (const test of tests) {
-    const reach = all ? undefined : reached(test)
-    if (!reach || changed.some((file) => reach.has(file))) console.log(test)
-  }
+  for (const test of testsOf(given.length ? given : differing())) console.log(test)
 }

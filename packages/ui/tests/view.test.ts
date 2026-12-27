@@ -301,13 +301,15 @@ const twoProjects = (answer: any) => {
 }
 
 test('a Project has every item of todo.list with what it was made of; where that fails, what status gives and what it leaves out', () => {
-  const whole = { project: 'shop', doneEarlier: 2, items: [listItem('a', { state: 'in progress', because: `${FAILED} runs`, byHand: 'doing', works: [{ id: FAILED, workflow: 'development', status: 'running' }], pulls: [{ repository: 'example/shop', number: 41, state: 'open' }, { repository: 'example/shop', number: 7, state: 'merged' }, { number: 9, unknown: 'no destination' }] }), listItem('b')] }
-  const { tasks, tasksLeft, doneEarlier, unknown } = made({ lists: [['shop', { result: whole }], ['library', { failed: 'unknown operation todo.list' }]] }, twoProjects)
+  const whole = { project: 'shop', doneEarlier: 2, items: [listItem('a', { state: 'in progress', because: `${FAILED} runs`, byHand: 'doing', works: [{ id: FAILED, workflow: 'development', status: 'running' }], pulls: [{ repository: 'example/shop', number: 41, state: 'open' }, { repository: 'example/shop', number: 7, state: 'merged' }, { number: 9, unknown: 'no destination' }] }), listItem('b', { found: '2026-01-14', doneAt: AT })], foundEarlier: 1 }
+  const { tasks, tasksLeft, doneEarlier, unknown, foundUnknown } = made({ lists: [['shop', { result: whole }], ['library', { failed: 'unknown operation todo.list' }]] }, twoProjects)
   assert.deepEqual(tasks.map((task: any) => [task.project, task.id]), [['shop', 'a'], ['shop', 'b'], ['library', 'l1']])
   assert.equal(tasks[0].byHand, true)
   assert.deepEqual(tasks[0].prs, [{ number: 41, state: 'open', url: 'https://example.com/shop/pull/41' }, { number: 7, state: 'merged', url: 'https://github.com/example/shop/pull/7' }, { number: 9, unknown: 'no destination' }])
   assert.equal(tasks[0].works[0].title, 'The import skips empty lines')
   assert.equal(tasks[2].works, undefined)
+  assert.deepEqual(tasks.map(({ found, doneAt }: any) => [found, doneAt]), [[undefined, undefined], ['2026-01-14', AT], [undefined, undefined]])
+  assert.equal(foundUnknown, true)
   assert.deepEqual(tasksLeft, { library: 7 })
   assert.deepEqual(doneEarlier, { shop: 2, library: 3 })
   assert.ok(unknown.includes('todo.list library: unknown operation todo.list'), unknown.join())
@@ -315,6 +317,20 @@ test('a Project has every item of todo.list with what it was made of; where that
   const bad = made({ lists: [['shop', { result: { project: 'shop', unknown: 'TODO.yml is not YAML' } }]] }, twoProjects)
   assert.deepEqual([bad.tasks.map((task: any) => task.id), bad.tasksLeft], [['s1', 'l1'], { shop: 7, library: 7 }])
   assert.ok(bad.unknown.includes('todo.list shop: TODO.yml is not YAML'), bad.unknown.join())
+  // What a program found in System is known only when every list was read whole; that one was, also when it is only counted now, stays known.
+  const both = (more: object = {}, change: (answer: any) => void = () => {}) => {
+    const { foundUnknown, foundEarlier } = made({ lists: [['shop', { result: whole }], ['library', { result: { project: 'library', items: [], ...more } }]] }, (answer) => { twoProjects(answer); change(answer) })
+    return [foundUnknown, foundEarlier]
+  }
+  assert.deepEqual(both(), [undefined, true])
+  for (const change of [
+    (answer: any) => { answer.todo.omitted = 1 }, (answer: any) => { answer.todo.unknown = 'EACCES' },
+    (answer: any) => { answer.todo.items.push({ project: 'garden', unknown: 'TODO.yml is not YAML' }) },
+  ]) assert.deepEqual(both({}, change), [true, true], String(change))
+  assert.equal(bad.foundUnknown, true)
+  // A Host that does not know the operation refuses a list with the field, so nothing is hidden there.
+  const older = made({ lists: [['shop', { failed: 'unknown operation', missing: true }]] }, twoProjects)
+  assert.deepEqual([older.foundUnknown, older.foundEarlier], [undefined, undefined])
 })
 
 test('a task whose running Work has a Worker the page does not know is not without one', () => {
