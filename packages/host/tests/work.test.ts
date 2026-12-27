@@ -1212,6 +1212,7 @@ async function publication(home: string, work: string) {
   for (let count = 0; count < 4_800; count++) {
     const view = await call(socketPath(home), 'work.show', { work })
     if (view.publication?.attempts.length) return view
+    if (view.status === 'failed') throw new Error(`Work ${work} failed and was not published: ${view.reason}`)
     await new Promise(done => setTimeout(done, 25))
   }
   throw new Error(`Work ${work} did not record its publishing outcome`)
