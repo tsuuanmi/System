@@ -45,7 +45,7 @@ After the release that carries such a change, the loop reads the number again in
 
 The fourth way is for a fault in System's own code that running the code shows. It needs no failed Work, no act of the operator and no number. Once a day one Worker reads a part of the repository for faults. A second Worker runs each fault at the pinned commit and keeps only those that hold: a fault qualifies only when that Worker saw it happen, and one it only read stays for a Coordinator. No `investigate` Work on another provider compares it; the second Worker's check takes that place, and it writes the Task of the repair, whose first criterion is a test that fails before the change. A program outside the Host submits that Task as an ordinary `development` Work, not as the Host's one run, and that Work opens the draft pull request and has it reviewed and repaired by itself.
 
-The program submits at most 2 such Works a day, and at most 3 of them are not yet merged or closed. No repair writes a file that another open pull request changes, and everything under "Never under the grant" stays asked. After two dropped in a row it submits no new one until the operator answers, and one switch turns it off. It marks no pull request ready, merges none and closes none: a Coordinator reads each draft, and the merge rule holds as for any other pull request.
+The program submits at most 2 such Works a day, and at most 3 of them are not yet merged or closed. No repair writes a file that another open pull request changes, and everything under "Never under the grant" stays asked. After two dropped in a row it submits no new one until the operator answers, and one switch turns it off. It marks no pull request ready, merges none and closes none: a Coordinator reads each draft, and the merge rule holds as for any other pull request, within the limit that "Start and review" sets while `dev` takes only bug fixes. What "Stopped" says of taking a stopped finding again holds for its faults too.
 
 **The change.** It starts with a test that fails for the named cause; without such a test it stops.
 
@@ -61,7 +61,7 @@ The program submits at most 2 such Works a day, and at most 3 of them are not ye
 
 **Stop.** After two pull requests in a row are dropped, the loop opens no new one until the operator answers; whoever starts a run holds to this, because the Host does not count it. One switch turns all of the program off, and the Host carries a run only while the operator has that on in its settings.
 
-**Start and review.** The loop may start once this decision is in `dev`. While `dev` takes only bug fixes before a release candidate, what the loop opens, except in the fourth way, stays a draft and is not merged, also after its first 10 pull requests. After its first 10 pull requests it stays only if at least 7 were merged, at most 1 had the wrong cause and the operator needed under 5 minutes a day.
+**Start and review.** The loop may start once this decision is in `dev`. While `dev` takes only bug fixes before a release candidate, what the loop opens stays a draft and is not merged, also after its first 10 pull requests. After its first 10 pull requests it stays only if at least 7 were merged, at most 1 had the wrong cause and the operator needed under 5 minutes a day.
 
 ## Consequences
 
@@ -69,7 +69,7 @@ A Schedule's trouble leaves the Host serving and other Schedules firing. The [fi
 
 ## Changes
 
-- 2026-12-27: the operator decided a fourth way for the findings loop, because running the code already shows that such a fault is real: its repair may be written and a draft pull request opened before asking, at most 2 a day and 3 not yet merged or closed, with the merge rule unchanged.
+- 2026-12-27: the operator decided a fourth way for the findings loop, because running the code already shows that such a fault is real: its repair may be written and a draft pull request opened before asking, at most 2 a day and 3 not yet merged or closed, with the merge rule unchanged and without the wait of the first 10 pull requests.
 - 2026-12-25: a website turn on another machine is excepted from keeping the slot until the earlier Attempt is known to have stopped, as [ADR-0004](ADR-0004-authorization-and-isolation.md#placement-and-portability) says.
 - 2026-12-24: the operator decided that the findings loop has no limit on the size of a change nor on the number of new changes a day, because its first run was stopped for a change that needed more lines than the limit gave; that a file which another open pull request changes makes a run wait instead of ending it; and that one failed Work is enough evidence when the check shows the gap in the code with its file and line. At most three open at once, two repairs and all that is never under the grant stay.
 - 2026-12-24: the operator decided that the Host carries a finding through its check, change, review and repairs as one run, which the loop's program or a Coordinator starts, because a program outside the Host waited up to three hours between two steps and nobody saw them as one thing; the grant, limits, exclusions and stops stay, and the Host still chooses no finding.
