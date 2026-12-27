@@ -609,7 +609,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
    a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
    stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved or the
    pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/README.md#repairs-and-publication-safety),
-   and `reason` says which. If the branch moves later, the plain push is refused. Submit a new repair while the pull request is open. Nothing is forced.
+   and `reason` says which. If the branch moves later, the push is refused. Submit a new repair while the pull request is open. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request

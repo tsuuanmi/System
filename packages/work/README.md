@@ -270,8 +270,9 @@ A development Task may name `repairs`: an original Work of the same repository
 with an open pull request. Admission refuses `ref` with it, unknown Works, another
 repository, another repair (naming its original Work instead), a named Work that still runs (it says to wait for its end), or no open pull
 request. It fetches and pins the remote head, including commits made by others.
-The passed repair is pushed plainly to the original branch. A branch that moved while the repair ran
-is refused and asks for a new repair. When the pushed commit is
+The passed repair is pushed to the original branch on the condition that the branch is still at the commit the repair started from
+(`--force-with-lease` with that commit, which the pushed one is made on, so no commit is overwritten). A branch that moved while the repair ran,
+forward or back to an earlier commit, is refused and asks for a new repair. When the pushed commit is
 in the branch already, as after a stop of the Host before its record, the try goes on, whatever was pushed since. A push that a rule of
 the remote refuses is no moved branch: the reason is git's own text. After the push the Host reads the pull request again: when it was closed, or merged without
 the pushed commit in its head, the try is `failed`, with that commit, and says which. Else the
@@ -888,7 +889,7 @@ at admission. The record holds `project` and `destination` and none of `reposito
 a round is admitted and never published. When the Work succeeded, the Host posts one comment on that pull request in
 the destination's repository (the workspace is looked up by the Project's name then; a Project that is no longer a
 workspace fails the publication). Its first line, `System Host: research Work <id> (research version <n>)`,
-finds the comment again so that none is posted twice. Then come the Task's title, a note that names the provider when two reports or more are all by one, the Artifact IDs of the Task, of each
+finds the comment again, among those that the login of `gh` wrote, so that none is posted twice. Then come the Task's title, a note that names the provider when two reports or more are all by one, the Artifact IDs of the Task, of each
 step's output and of the result, how to open them, and the result as stored.
 
 A path under the home or the temporary directory becomes `[path outside repository]`, and a verbatim line of the

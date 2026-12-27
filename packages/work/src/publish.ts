@@ -40,10 +40,13 @@ export async function ghRun(args: string[], input?: string, limitMs?: number): P
   }
 }
 
+/** How long a call of `remoteGit` that names no limit may take, so that a remote that never answers leaves no publication open. A test shortens it. */
+export const REMOTE_LIMIT = { timeoutMs: 60_000 }
+
 /** Keep the Host's transport/login environment, excluding inherited repository selectors. */
 function remoteGit(repository: string, args: string[], options: GitOptions = {}): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && (!key.startsWith('GIT_') || ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_SSL_CAINFO'].includes(key)))) as Record<string, string>
-  return git(repository, args, env, { timeoutMs: 60_000, ...options })
+  return git(repository, args, env, { ...REMOTE_LIMIT, ...options })
 }
 
 /**
@@ -286,11 +289,11 @@ async function roundPosting(repository: string, line: string, body: string, usua
   return safe
 }
 
-/** Post the result of a research round as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
+/** Post the result of a research round as one comment, unless the pull request already holds it from the login of `gh`: the answer of an earlier post may have been lost. */
 export async function postRound(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
   let pr: PullRequest | undefined
   try {
-    const found = (current: PullRequest) => current.comments?.find(comment => comment.body.split('\n')[0] === line)
+    const found = (current: PullRequest) => current.comments?.find(comment => comment.viewerDidAuthor && comment.body.split('\n')[0] === line)
     pr = await readPullRequest(repository, number, true)
     const earlier = found(pr)
     if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
@@ -909,7 +912,9 @@ export async function publishCandidate(work: WorkState, repository: string, body
       if (current.state !== 'OPEN') throw new Refused(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
     }
     try {
-      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
+      // The branch must still be at the commit the repair started from. The candidate is that commit or one commit on it, so what the lease allows is a fast-forward.
+      const lease = into ? [`--force-with-lease=refs/heads/${branch}:${view.candidate!.parent ?? view.candidate!.commit}`] : []
+      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', ...lease, '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
       const said = error instanceof GitError ? error.stderr : ''
       // git says `[rejected]` of a branch at another commit, and `[remote rejected]` of a git host that fails too.
