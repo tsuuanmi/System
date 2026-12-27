@@ -4,13 +4,14 @@
  *
  * An Attempt may write what its Worker decides, so it never runs twice: from the first `start` on, only an answer of its
  * machine ends it (ADR-0004). A file in the Host home says which machine that is, so the next Host asks the same one. Until
- * that `start`, whatever is wrong leads to a run on the Host's own machine.
+ * that `start`, whatever is wrong leads to the next machine that the Account names, and after the last one to a run on the
+ * Host's own.
  */
 import { git, GitError, type GitTree, pin, resolve } from '@system/git'
 import type { Left, Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { there } from '@system/work/elsewhere'
 import { absolute, bundle, BYTES_PER_MS, callMachine, pauses, Refused, repositoryName, Silence, type SshMachine, sshMachineSchema } from '@system/work/ssh'
-import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -32,6 +33,8 @@ const settings = {
 export const workerMachineSchema = sshMachineSchema.extend({
   /** Paths on the Host's machine of the repositories whose Attempts may go there. */
   repositories: z.array(absolute).min(1),
+  /** How many Attempts it carries at once, of all Accounts together. Absent: as many as the Accounts have. */
+  attempts: z.number().int().positive().optional(),
   ...settings,
 })
 type WorkerMachine = z.infer<typeof workerMachineSchema>
@@ -48,8 +51,10 @@ interface Account {
   tokenRef?: string | undefined
   models: Record<string, string | undefined>
   sessionDays?: number | undefined
-  machine?: string | undefined
+  machine?: string | string[] | undefined
 }
+/** The machines an Account names, each once. */
+export const namesOf = (machine: Account['machine']): string[] => [...new Set(machine === undefined ? [] : [machine].flat())]
 
 export const CLOCKS = {
   /** One call, from the connection to the answer. A bundle and a result get the time to send them on top. */
@@ -135,6 +140,28 @@ function note(attempt: string, { name, ssh, checkout, node, id }: Kept): void {
 const noted = (attempt: string): Kept => keptSchema.parse(JSON.parse(readFileSync(fileOf(attempt), 'utf8')))
 const forget = (attempt: string) => rmSync(fileOf(attempt), { force: true })
 
+/** The Attempts for which a machine was chosen and not written down yet. Of all rows of this Host: a change of the settings makes the Workers anew. */
+const chosen = new Map<string, SshMachine>()
+/**
+ * Whether all places of `machine` are taken. A place is held by the file of an Attempt, which outlasts the Host. The entry can
+ * have had another name or address when the file was written, so either one counts; a file that cannot be read can be of any machine.
+ */
+function full(machine: WorkerMachine): boolean {
+  if (machine.attempts === undefined) return false
+  const held = new Map<string, SshMachine | undefined>(chosen)
+  const directory = dirname(fileOf(''))
+  for (const file of there(directory) ? readdirSync(directory) : []) {
+    if (!file.endsWith('.json')) continue
+    const attempt = file.slice(0, -'.json'.length)
+    try {
+      held.set(attempt, noted(attempt))
+    } catch {
+      held.set(attempt, undefined)
+    }
+  }
+  return [...held.values()].filter((at) => !at || at.name === machine.name || at.ssh === machine.ssh).length >= machine.attempts
+}
+
 /** The first tracked `.gitattributes` of `commit` that gives the filter `lfs`. No file has to match it yet: an Attempt can write one. */
 async function namesLfs(repository: string, commit: string, signal: AbortSignal): Promise<string | undefined> {
   const given = '^[[:space:]]*[^#[:space:]].*[[:space:]]filter=lfs([[:space:]]|$)'
@@ -183,12 +210,12 @@ async function take(attempt: string, base: GitTree, { result: { change }, bundle
 const told = (line: string, result: WorkerResult): WorkerResult => ({ ...result, log: `[${line}]\n${result.log ?? ''}` })
 
 /**
- * The Worker `here` of an Account, whose Attempts go to the machine that the Account names when their repository is listed
- * there. A Worker without a machine settles through this too: an Attempt may have gone before the setting was taken out.
+ * The Worker `here` of an Account, whose Attempts go to the first machine that the Account names, lists their repository and
+ * has a free place. A Worker without a machine settles through this too: an Attempt may have gone before the setting was taken out.
  */
 export function withMachine(here: Worker, row: Row, account?: Account, given: Partial<typeof CLOCKS> = {}): Worker {
   const clocks = { ...CLOCKS, ...given }
-  const machine = row.machines.find(({ name }) => name === account?.machine)
+  const machines = namesOf(account?.machine).flatMap((named) => row.machines.filter(({ name }) => name === named))
   const say = (at: SshMachine, attempt: string, what: string) => process.stderr.write(`claude-code: ${at.name}: Attempt ${attempt}: ${what}\n`)
 
   /** Asks until there is an answer that `use` takes. An error of either that `again` does not take is thrown. Each time but the first, `before` comes first. */
@@ -304,10 +331,15 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     let at: Kept
     let start: Question<'start'>
     try {
-      ({ to: at, start } = await prepared(machine, request, token))
+      if (full(machine)) return `all its places (${machine.attempts}) are taken`
+      // Nothing is awaited since the look, so no other Attempt took the place.
+      chosen.set(attempt, machine)
+      ;({ to: at, start } = await prepared(machine, request, token))
     } catch (error) {
       forget(attempt)
       return message(error)
+    } finally {
+      chosen.delete(attempt)
     }
     /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. What the Attempt itself says is not cut: it can name files that stay. */
     const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: [clip(reason), left.reason].filter(Boolean).join(': ') })
@@ -368,17 +400,25 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     ...here,
     async run(request) {
       const { base, signal } = request
-      if (!machine || !base || signal.aborted || !machine.repositories.some((path) => resolved(path) === resolved(base.repository))) return here.run(request)
+      const granted = !base || signal.aborted ? [] : machines.filter(({ repositories }) => repositories.some((path) => resolved(path) === resolved(base.repository)))
+      if (granted.length === 0) return here.run(request)
       // Read anew for each Attempt. Without one, the run here says how to sign in.
       const [token] = await here.secrets!()
       if (token === undefined) return here.run(request)
-      try {
-        const result = await onMachine(machine, request, token)
-        if (typeof result !== 'string') return told(`this Attempt ran on the machine ${machine.name}`, result)
-        return told(`this Attempt ran on the Host's machine, because the machine ${machine.name} did not take it: ${clip(result)}`, await here.run(request))
-      } catch (error) {
-        return { status: 'failed', reason: clip(`the Attempt on the machine ${machine.name} could not be followed: ${message(error)}`) }
+      const passed: string[] = []
+      const because = () => (passed.length ? `, because ${passed.join('; ')}` : '')
+      for (const machine of granted) {
+        try {
+          const result = await onMachine(machine, request, token)
+          if (typeof result !== 'string') return told(`this Attempt ran on the machine ${machine.name}${because()}`, result)
+          // Cancelled before it ran: no other machine is asked, and the run here only says so.
+          if (signal.aborted) return await here.run(request)
+          passed.push(`the machine ${machine.name} did not take it: ${clip(result)}`)
+        } catch (error) {
+          return { status: 'failed', reason: clip(`the Attempt on the machine ${machine.name} could not be followed: ${message(error)}`) }
+        }
       }
+      return told(`this Attempt ran on the Host's machine${because()}`, await here.run(request))
     },
     async settle(attempt, ended) {
       // It throws where that cannot be read: then nothing is proven.

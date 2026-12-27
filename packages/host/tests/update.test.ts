@@ -418,14 +418,14 @@ test('a remote that accepts and stays silent ends the fetch and the clone at the
   assert.deepEqual(readdirSync(fresh).filter((name) => !name.endsWith('.lock')), [])
 })
 
-/** The directories of boot trials in the temporary directory `tmp`. */
-const trials = (tmp: string) => readdirSync(tmp).filter((name) => name.startsWith('system-trial-')).sort()
+/** The directories of boot trials in `dir`, a Host home or a temporary directory. */
+const trials = (dir: string) => readdirSync(dir).filter((name) => name.startsWith('system-trial-')).sort()
 const alive = (id: number) => { try { return process.kill(id, 0) } catch { return false } }
 
 test('an update that is ended during its boot trial leaves no copy of the settings, and the next one removes what a killed update left but nothing in use', { timeout: 300_000 }, async (t) => {
   const s = site(t)
-  const { tmp } = s
-  writeFileSync(join(s.home, '.credentials.yaml'), 'a login')
+  const { home, tmp } = s
+  writeFileSync(join(home, '.credentials.yaml'), 'a login')
   assert.equal((await update(s).done).status, 0)
   const other = site(t)
   other.env.TMPDIR = tmp
@@ -433,13 +433,13 @@ test('an update that is ended during its boot trial leaves no copy of the settin
 
   /** An update whose trial has begun: its directory, and the process that boots there. */
   const begun = async () => {
-    const before = trials(tmp)
+    const before = trials(home)
     const run = update(s)
     let name = ''
     let pids: number[] = []
     await until('the trial', () => {
-      name = trials(tmp).find((name) => !before.includes(name))!
-      pids = readFileSync(join(tmp, name, 'check.pid'), 'utf8').split(' ').map(Number)
+      name = trials(home).find((name) => !before.includes(name))!
+      pids = readFileSync(join(home, name, 'check.pid'), 'utf8').split(' ').map(Number)
       return pids.length === 2
     })
     t.after(() => { try { process.kill(pids[1]!, 'SIGKILL') } catch {} })
@@ -452,7 +452,7 @@ test('an update that is ended during its boot trial leaves no copy of the settin
     assert.equal(run.child.signalCode, signal, run.stderr())
     assert.equal(alive(run.check), false, 'the trial has ended too')
     assert.ok(alive(run.sleeper), 'what the trial left behind is not waited for')
-    assert.deepEqual(trials(tmp), [], signal)
+    assert.deepEqual(trials(home), [], signal)
     assert.equal(current(s.home), `releases/${s.first}`)
   }
 
@@ -460,14 +460,22 @@ test('an update that is ended during its boot trial leaves no copy of the settin
   killed.child.kill('SIGKILL')
   await killed.done
   await until('the killed trial to end', () => !alive(killed.check))
-  assert.deepEqual(trials(tmp), [killed.name])
+  assert.deepEqual(trials(home), [killed.name])
+  // A killed update can leave its boot running: only the lock of that Host is on the trial.
+  const left = mkdtempSync(join(home, 'system-trial-'))
+  const boot = await acquireLock(left, 'Host')
   const running = await begun()
-  assert.deepEqual(trials(tmp), [running.name], 'the next update removed it')
+  assert.deepEqual(trials(home), [left.slice(home.length + 1), running.name].sort(), 'the next update removed the one nobody uses, and only that')
+  await boot.release()
+  assert.ok(existsSync(join(home, running.name, '.credentials.yaml')), 'the trial has its files')
+  assert.deepEqual(readdirSync(tmp), [], 'and none of them is outside the home')
 
-  // Beside one that was left: the trial of a running update, one an older release boots in, one that cannot be removed, and other names.
+  // An older release makes its trials in the temporary directory. Beside one that was left: that of a running update, one a
+  // Host boots in, one that cannot be removed, and other names.
   writeFileSync(join(mkdtempSync(join(tmp, 'system-trial-')), '.credentials.yaml'), 'a login')
   const booting = mkdtempSync(join(tmp, 'system-trial-'))
-  const lock = await acquireLock(booting, 'Host')
+  const updating = mkdtempSync(join(tmp, 'system-trial-'))
+  const locks = [await acquireLock(booting, 'Host'), await acquireLock(updating, 'Host update')]
   mkdirSync(join(tmp, 'system-trial-notes-of-mine'))
   mkdirSync(join(tmp, 'elsewhere'))
   symlinkSync(join(tmp, 'elsewhere'), join(tmp, 'system-trial-linked'))
@@ -475,7 +483,7 @@ test('an update that is ended during its boot trial leaves no copy of the settin
   mkdirSync(stuck, { recursive: true })
   writeFileSync(join(stuck, 'file'), '')
   chmodSync(stuck, 0o500)
-  const kept = [running.name, booting.slice(tmp.length + 1), 'system-trial-notes-of-mine', 'system-trial-linked', 'system-trial-stuck1'].sort()
+  const kept = [updating.slice(tmp.length + 1), booting.slice(tmp.length + 1), 'system-trial-notes-of-mine', 'system-trial-linked', 'system-trial-stuck1'].sort()
   // As another user the update removes nothing.
   const all = trials(tmp)
   const stranger = await update({ ...other, env: { ...other.env, NODE_OPTIONS: '--import=data:text/javascript,process.getuid=()=>-1' } }).done
@@ -487,7 +495,7 @@ test('an update that is ended during its boot trial leaves no copy of the settin
 import { syncBuiltinESMExports } from 'node:module'
 const real = fs.realpathSync
 fs.realpathSync = (path, ...rest) => {
-  if (path === ${JSON.stringify(join(tmp, running.name))}) console.error('asked for a lock of the running trial')
+  if (path === ${JSON.stringify(updating)}) console.error('asked for a lock of the running trial')
   return real(path, ...rest)
 }
 syncBuiltinESMExports()`
@@ -498,39 +506,27 @@ syncBuiltinESMExports()`
   assert.match(beside.stderr, /could not remove .*system-trial-stuck1/)
   assert.equal(beside.stderr.split('asked for a lock of the running trial').length - 1, 1, 'none after the refused one, which its boot could meet')
   assert.deepEqual([...trials(tmp), 'system-trial-stuck1'].sort(), kept)
-  assert.ok(existsSync(join(tmp, running.name, '.credentials.yaml')), 'the running trial keeps its files')
-  await lock.release()
+  for (const lock of locks) await lock.release()
   running.child.kill('SIGTERM')
   await running.done
 
-  // Around the trial: a signal as its directory is made or removed, and another update that takes the new directory for a leftover.
-  const during = async (call: 'mkdtempSync' | 'realpathSync' | 'rmSync', act: string) => {
+  // A signal as the directory of the trial is made or removed.
+  for (const call of ['mkdtempSync', 'rmSync'] as const) {
     const hook = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-const { ${call}: real, rmSync } = fs
+const { ${call}: real } = fs
 let done = false
 fs.${call} = (path, ...rest) => {
   const made = real(path, ...rest)
-  if (!done && /system-trial-[^/]*$/.test(path)) { done = true; ${act} }
+  if (!done && /system-trial-[^/]*$/.test(path)) { done = true; process.kill(process.pid, 'SIGTERM') }
   return made
 }
 syncBuiltinESMExports()`
     const env = { ...s.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(hook)}` }
-    const run = update({ ...s, env }, '--to', act.includes('kill') && call === 'mkdtempSync' ? hangs : s.first)
-    return { ...await run.done, signal: run.child.signalCode }
-  }
-  const left = ['system-trial-linked', 'system-trial-notes-of-mine']
-  rmSync(booting, { recursive: true })
-  for (const call of ['mkdtempSync', 'rmSync'] as const) {
-    const run = await during(call, `process.kill(process.pid, 'SIGTERM')`)
-    assert.equal(run.signal, 'SIGTERM', `${call}: ${run.stderr}`)
-    assert.deepEqual(trials(tmp), left, call)
-  }
-  // Before the update asks for the lock of the directory, and as it does.
-  for (const call of ['mkdtempSync', 'realpathSync'] as const) {
-    const swept = await during(call, 'rmSync(made, { recursive: true })')
-    assert.equal(swept.status, 0, `${call}: ${swept.stderr}`)
-    assert.deepEqual(trials(tmp), left)
+    const run = update({ ...s, env }, '--to', call === 'mkdtempSync' ? hangs : s.first)
+    await run.done
+    assert.equal(run.child.signalCode, 'SIGTERM', `${call}: ${run.stderr()}`)
+    assert.deepEqual(trials(home), [], call)
   }
 })
 
@@ -549,7 +545,7 @@ test('a release that does not boot is not switched to, nor one whose install fai
   assert.match(trial.stderr, /does not boot/)
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal(pid(s.home), before, 'the Host was not restarted')
-  assert.deepEqual(readdirSync(s.tmp), [], 'neither the trial that passed nor the one that failed leaves its directory')
+  assert.deepEqual([trials(s.home), readdirSync(s.tmp)], [[], []], 'neither the trial that passed nor the one that failed leaves its directory')
 
   commit(s.origin, 'fail-install')
   const uninstalled = await update(s).done

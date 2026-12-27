@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -29,8 +29,13 @@ function host(args: string[], homes: Record<string, string>) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-test('a Host boots the Profile: its rows are mounted, the Sandbox row is disabled, and a second boot does the same', (t) => {
-  const home = scratch(t)
+test('a Host boots the Profile: its rows are mounted, the Sandbox row is disabled, and a second boot does the same, in a home as deep as a boot trial', (t) => {
+  const dir = scratch(t)
+  // The longest home whose socket a Host can open has 90 bytes; the home of its trial is in it.
+  const home = join(dir, 'h'.repeat(Math.max(1, 90 - dir.length - 1)), 'system-trial-AbC123')
+  // What a turn of Muse has in the home while it runs is no part of it.
+  const turn = 'system-muse-0123-AbC123'
+  mkdirSync(join(home, turn), { recursive: true, mode: 0o700 })
   const expected = {
     ready: true,
     rows: [
@@ -67,7 +72,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
   }
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
   const lockFiles = defaultPlatform === 'darwin' ? ['host-check.lock', 'host.lock'] : []
-  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), lockFiles, 'a boot writes nothing but the store')
+  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), [...lockFiles, turn], 'a boot writes nothing but the store')
 })
 
 test('a Host home that is open to others is closed and said once, a private one gives no line, and one of another user is refused', (t) => {
@@ -269,7 +274,9 @@ test('serve beside a running check ends with a status after which the unit start
 
 test('SIGHUP, as when its terminal is closed, stops a scratch Host and removes its home and its Attempts', { timeout: 300_000 }, async (t) => {
   const home = scratch(t)
-  const tmp = scratch(t)
+  // Six characters and no more: the scratch Host's socket is under it, and a Mac's temporary directory is already long.
+  const tmp = mkdtempSync(tmpdir() + sep)
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
   overrides(home, JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }]))
   const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
   const made = await trial.line() as { home: string; attempts: string }
