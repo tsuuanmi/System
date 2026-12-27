@@ -921,7 +921,10 @@ export async function publishCandidate(work: WorkState, repository: string, body
       const failure = (why: string) => new (said.includes('[rejected]') ? Refused : Error)(why)
       if (!into || !/\[rejected\]|non-fast-forward|fetch first/.test(said)) throw failure(message(error))
       // An earlier try may have pushed it, and others may have added to it since.
-      const tip = await fetchBranch(admitted.repository!, destination.remote, branch)
+      const tip = await fetchBranch(admitted.repository!, destination.remote, branch).catch((gone: unknown) => {
+        // A branch that was deleted has moved too.
+        throw gone instanceof GitError && gone.stderr.includes("couldn't find remote ref") ? failure(branchMoved) : gone
+      })
       const held = await git(admitted.repository!, ['merge-base', '--is-ancestor', view.candidate!.commit, tip]).then(() => true, () => false)
       if (!held) throw failure(branchMoved)
     }

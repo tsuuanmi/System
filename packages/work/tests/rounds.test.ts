@@ -222,7 +222,7 @@ test('a development Work ends with a clean review, is repaired by its writer, en
   })
 })
 
-test('a result that did not reach the pull request is published again by the Host itself, in 3 tries, and a branch that somebody else moved is refused at once', { timeout: 300_000 }, async t => {
+test('a result that did not reach the pull request is published again by the Host itself, in 3 tries, and a branch that somebody else moved or deleted is refused at once', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
   const clock = heldClock(t)
   const id = await send({
@@ -257,6 +257,18 @@ test('a result that did not reach the pull request is published again by the Hos
   assert.deepEqual([view.status, failedTries(id, 'repair-2')], ['failed', 1])
   assert.match(view.reason!, /pull request: the pull request branch moved.*1 important finding is open/)
   assert.equal(told(view).parts.length, 3)
+
+  // Somebody takes the last commit off the branch, or deletes it, while the repair runs.
+  for (const [how, put] of [['moved back', (head: string) => resolve(repo, `${head}^`)], ['deleted', async () => undefined]] as const) {
+    let to: string | undefined
+    const gone = await finished(await send({ reviews: [verdictOf(1)], repairs: [async request => {
+      to = await put(request.base!.commit)
+      await git(repo, ['push', '--force', 'origin', `${to ?? ''}:refs/heads/system/${request.work}`])
+      return { status: 'succeeded', change: await change(request.base!, 'back.txt'), report }
+    }] }))
+    assert.deepEqual([gone.status, failedTries(gone.id, 'repair-1'), await remoteHead(gone)], ['failed', 1, to], `${how}: ${gone.reason}`)
+    assert.match(gone.reason!, /pull request: the pull request branch moved; a new repair is needed/)
+  }
 
   const out = await finished(await send({ reviews: [verdictOf(1)], repairs: [async request => { setGithub(s => { s.mode = 'unreachable' }); return { status: 'succeeded', change: await change(request.base!, 'out.txt'), report } }] }))
   assert.deepEqual([out.status, failedTries(out.id, 'repair-1')], ['failed', 3])
