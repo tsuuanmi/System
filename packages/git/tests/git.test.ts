@@ -415,7 +415,7 @@ exec '${realGit}' "$@"
   assert.ok(marks.every(mark => mark === 'marked-git'), marks.join(', '))
 })
 
-test('pin keeps a commit reachable under refs/system, waits for another process that holds the lock of its ref until it is aborted, and a branch is created once at one commit', async (t) => {
+test('pin keeps a commit reachable under refs/system, waits for another process that holds the lock of its ref until it is aborted or some seconds are over, and a branch is created once at one commit', async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   writeFileSync(join(work, 'new.txt'), 'new\n')
@@ -428,6 +428,8 @@ test('pin keeps a commit reachable under refs/system, waits for another process 
   const lock = join(repo, '.git', 'refs', 'system', 'artifacts', `${commit}.lock`)
   writeFileSync(lock, '')
   await assert.rejects(pin(repo, commit, {}, AbortSignal.timeout(500)), (error) => error instanceof GitError && error.exitCode === 'ABORT_ERR')
+  // One left behind is given up well within the 10 seconds that the Host has for its whole stop.
+  await assert.rejects(pin(repo, commit, {}, AbortSignal.timeout(6_000)), /Unable to create '.*\.lock': File exists/)
   setTimeout(() => rmSync(lock), 500)
   await pin(repo, commit)
 
