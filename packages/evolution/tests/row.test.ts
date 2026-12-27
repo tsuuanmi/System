@@ -145,18 +145,14 @@ test('a run with a text whose bytes are missing says so, and the others are list
   }
 })
 
-test('of five runs started at once, three are taken and two are refused', async (t) => {
+test('of five runs started at once, with constraints or without, three are taken and two are refused, and constraints that do not fit are refused by their name', async (t) => {
   const { begin, list } = await row(t, [])
-  const started = await Promise.allSettled([1, 2, 3, 4, 5].map((at) => begin({ project: 'repo', finding: `loops/F${at}`, task: { title: 'Look', goal: 'Look.', decides: 'Whether to change it.', evidence: 'A line of the source.' } })))
+  const start = (at: number, more: object) => begin({ project: 'repo', finding: `loops/F${at}`, task: { title: 'Look', goal: 'Look.', decides: 'Whether to change it.', evidence: 'A line of the source.', ...more } })
+  for (const [constraints, why] of [['Be brief.', 'constraints: not a list'], [null, 'constraints: not a list'], [['Be brief.', 1], 'constraints[1]: not a text']]) {
+    await assert.rejects(start(1, { constraints }), { code: 'refused', message: `task: it does not fit investigate: ${why}` })
+  }
+  const started = await Promise.allSettled([{ constraints: ['Be brief.'] }, { constraints: [] }, {}, {}, {}].map((more, at) => start(at + 1, more)))
   assert.deepEqual(started.map((one) => one.status), ['fulfilled', 'fulfilled', 'fulfilled', 'rejected', 'rejected'])
   for (const one of started.slice(3)) assert.match(String((one as PromiseRejectedResult).reason), /3 runs are open/)
   assert.equal((await list()).length, 3)
-})
-
-test('a run starts with a list of constraints, an empty one or none, and any other value is refused by its name and leaves no run', async (t) => {
-  const { begin, list } = await row(t, [])
-  const start = (at: number, more: object) => begin({ project: 'repo', finding: `loops/F${at}`, task: { title: 'Look', goal: 'Look.', decides: 'Whether to change it.', evidence: 'A line of the source.', ...more } })
-  for (const constraints of ['Be brief.', null]) await assert.rejects(start(1, { constraints }), { code: 'refused', message: 'task: it does not fit investigate: constraints: not a list' })
-  assert.equal((await list()).length, 0)
-  for (const [at, more] of [{ constraints: ['Be brief.'] }, { constraints: [] }, {}].entries()) assert.equal((await start(at + 1, more)).duplicate, false)
 })
