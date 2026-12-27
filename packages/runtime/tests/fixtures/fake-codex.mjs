@@ -10,7 +10,7 @@
  * in `CODEX_HOME`, and `fork <id>` starts one that holds that of the ID, whose use the figures of the turn then include.
  * In `exit3` `message` is what stderr says.
  *
- * A test that needs no process of the CLI calls `exec` in its own (`inTest` of `support/index.ts`).
+ * A test that needs no process of the CLI calls `exec` and `appServerAnswers` in its own (`inTest` of `support/index.ts`).
  */
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -29,6 +29,18 @@ if (import.meta.main) {
   }
 }
 
+/** What `codex app-server` says to each message that it is given, from the plan `result`, `error`, `notify` or the mode `garbage`. */
+export function appServerAnswers(plan) {
+  let initialized = false
+  return ({ id, method }) => {
+    if (method === 'initialize') return [{ id, result: { userAgent: 'fake' } }]
+    if (method === 'initialized') initialized = true
+    if (method !== 'account/rateLimits/read' || !initialized) return []
+    if (plan.mode === 'garbage') return [{ id, result: 'nonsense' }]
+    return [...(plan.notify ? [{ method: 'account/rateLimits/updated', params: {} }] : []), plan.error === undefined ? { id, result: plan.result } : { id, error: { code: -1, message: plan.error } }]
+  }
+}
+
 /**
  * `codex app-server`: answers `initialize` and `account/rateLimits/read` on line-delimited JSON, from `app-server.json` in
  * `CODEX_HOME`: `result` (the answer), `error` (its message), `notify` (a notification line first), `mode` (`garbage`,
@@ -42,7 +54,7 @@ async function appServer(argv) {
   writeFileSync(`${home}/app-server-seen.json.part`, JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY, attempt: process.env.SYSTEM_ATTEMPT }))
   renameSync(`${home}/app-server-seen.json.part`, `${home}/app-server-seen.json`)
   const reply = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
-  let initialized = false
+  const answers = appServerAnswers(plan)
   for await (const text of createInterface({ input: process.stdin })) {
     const message = JSON.parse(text)
     if (plan.mode === 'deaf') {
@@ -54,17 +66,12 @@ async function appServer(argv) {
       setInterval(() => {}, 1000)
       break
     }
-    if (message.method === 'initialize') reply({ id: message.id, result: { userAgent: 'fake' } })
-    else if (message.method === 'initialized') initialized = true
-    else if (message.method === 'account/rateLimits/read' && initialized) {
+    const said = answers(message)
+    if (message.method === 'account/rateLimits/read' && said.length > 0) {
       if (plan.mode === 'exit') process.exit(1)
       if (plan.mode === 'hang') continue
-      if (plan.mode === 'garbage') reply({ id: message.id, result: 'nonsense' })
-      else {
-        if (plan.notify) reply({ method: 'account/rateLimits/updated', params: {} })
-        reply(plan.error === undefined ? { id: message.id, result: plan.result } : { id: message.id, error: { code: -1, message: plan.error } })
-      }
     }
+    said.forEach(reply)
   }
   await new Promise(() => {})
 }

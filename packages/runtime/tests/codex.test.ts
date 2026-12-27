@@ -7,10 +7,10 @@ import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
-import { apply, codexWorkers, readResets, readWindows, type CodexConfig } from '../src/codex.ts'
+import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { loginNames, loginPaths } from '../src/index.ts'
-import { limitsQuestionFailure, vendorFailure } from '../src/vendor-text.ts'
+import { vendorFailure } from '../src/vendor-text.ts'
 import { abandoned, bootTree, changeSchema, LEFT_TO_CHECK, fakeCodex, git, inTest, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
@@ -21,7 +21,7 @@ const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux h
 /** What a request for a text without a repository has in place of one for a change. */
 const TEXT = { produces: 'text', base: undefined, check: undefined } as const
 
-/** A signed-in Account with a repository. `run` asks the stand-in in the test's own process, `runReal` starts it as the program it is. */
+/** A signed-in Account with a repository. `run` and the Worker `told` ask the stand-in in the test's own process, `runReal` and `worker` start it as the program it is. */
 async function setup(t: TestContext, config: CodexConfig = {}) {
   const repo = makeRepo(t)
   const root = scratch(t)
@@ -42,7 +42,8 @@ async function setup(t: TestContext, config: CodexConfig = {}) {
   }
   const { worker, run: runReal } = runOn(real)
   const seen = () => JSON.parse(readFileSync(out, 'utf8'))
-  return { repo, root, home, real, subprocess, worker, run: runOn(subprocess).run, runReal, seen }
+  const { worker: told, run } = runOn(subprocess)
+  return { repo, root, home, real, subprocess, worker, told, run, runReal, seen }
 }
 
 /** Has the time limit of 0.03 minutes come when the function it returns is called, and not by the clock. */
@@ -617,7 +618,7 @@ test('the permission profile names a denied path inside another only where a wri
     rmSync(out, { force: true })
     const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, accounts: [{ ref: 'codex/2' }], ...config }, { subprocess })
     writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
-    return worker!.run(await makeRequest(repo, { ...TEXT, instructions: `FAKE ${JSON.stringify({ out, mode: 'text', text: 'Done.' })}` } as object))
+    return worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
   }
   /** What the profile says of the paths in `under`, for an Account with its login in `home`. */
   const named = async (under: string, allowWrite: string[], home?: string, denyRead: string[] = []) => {
@@ -749,7 +750,7 @@ test('a refused config of either row makes no directory and hides nothing more, 
   const [worker] = start()
   /** What the profile of the Worker that serves says of the paths of this test; other programs come and go. */
   const profile = async () => {
-    const result = await worker!.run(await makeRequest(repo, { ...TEXT, instructions: `FAKE ${JSON.stringify({ out, mode: 'text', text: 'Done.' })}` } as object))
+    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
     assert.equal(result.status, 'succeeded', result.reason)
     return Object.entries(access(JSON.parse(readFileSync(out, 'utf8')).argv)).filter(([path]) => path.startsWith(own))
   }
@@ -796,7 +797,7 @@ const alive = (pid: number) => {
 
 test('quota reads the two windows of the Account, named by their length, and its free resets that can still be used, and ends the CLI', BOUND, async (t) => {
   canary(t)
-  const { worker, home } = await setup(t)
+  const { worker, told, home } = await setup(t)
   const limits = { primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1797697780 }, secondary: { usedPercent: 3, windowDurationMins: 10080, resetsAt: 1797916823 }, credits: { balance: '9' } }
   plan(home, { notify: true, result: { rateLimits: limits, accountId: 'acct-secret' } })
   const reading = await worker.quota!(new AbortController().signal)
@@ -812,12 +813,19 @@ test('quota reads the two windows of the Account, named by their length, and its
   assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
   assert.equal(alive(seen.pid), false, 'the process is gone')
 
-  assert.deepEqual(readWindows({ rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } }), { '60_minutes': { percentUsed: 40 } })
+  const ask = () => told.quota!(new AbortController().signal)
+  plan(home, { result: { rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } } })
+  assert.deepEqual((await ask()).quota!.windows, { '60_minutes': { percentUsed: 40 } })
   plan(home, { result: { rateLimits: {}, rateLimitResetCredits: { availableCount: 1, credits: null } } })
-  assert.deepEqual(await worker.quota!(new AbortController().signal), {}, 'resets without a window')
+  assert.deepEqual(await ask(), {}, 'resets without a window')
 
   const now = Math.floor(Date.now() / 1000)
-  const read = (rateLimitResetCredits?: unknown) => readResets({ rateLimits: limits, rateLimitResetCredits }, now * 1000)
+  const read = async (rateLimitResetCredits?: unknown) => {
+    plan(home, { result: { rateLimits: limits, rateLimitResetCredits } })
+    const { quota } = await ask()
+    assert.deepEqual(quota!.windows, reading.quota!.windows, 'no answer about the resets costs the two windows')
+    return quota!.resets
+  }
   const credit = (over: Record<string, unknown>) => ({ id: 'secret-id', grantedAt: now - 60, status: 'available', resetType: 'codexRateLimits', title: 'Full reset', description: 'not kept', ...over })
   const iso = (seconds: number) => new Date(seconds * 1000).toISOString()
 
@@ -830,40 +838,35 @@ test('quota reads the two windows of the Account, named by their length, and its
     credit({ expiresAt: now - 1 }),
     credit({ expiresAt: now + 3600 }),
   ]
-  const usable = {
+  assert.deepEqual(await read({ availableCount: 4, credits }), {
     available: 3,
     known: [{ name: 'Full reset', until: iso(now + 3600) }, { name: 'Weekly reset', until: iso(now + 7200) }, { name: 'codexRateLimits' }],
-  }
-  plan(home, { result: { rateLimits: limits, rateLimitResetCredits: { availableCount: 4, credits } } })
-  const { quota } = await worker.quota!(new AbortController().signal)
-  assert.deepEqual([quota!.windows, quota!.resets], [reading.quota!.windows, usable])
+  })
   // Only the count is known.
-  assert.deepEqual(read({ availableCount: 2, credits: null }), { available: 2, known: [] })
-  assert.deepEqual(read({ availableCount: 0, credits: [] }), { available: 0, known: [] })
+  assert.deepEqual(await read({ availableCount: 2, credits: null }), { available: 2, known: [] })
+  assert.deepEqual(await read({ availableCount: 0, credits: [] }), { available: 0, known: [] })
   // No field, and fields that are not what the schema says.
-  for (const none of [undefined, null, 'nonsense', {}, { availableCount: -1, credits: [] }, { availableCount: '1' }, { availableCount: 1.5 }]) assert.equal(read(none), undefined, JSON.stringify(none))
-  for (const credits of ['nonsense', {}, 7]) assert.deepEqual(read({ availableCount: 1, credits }), { available: 1, known: [] })
+  for (const none of [undefined, null, 'nonsense', {}, { availableCount: -1, credits: [] }, { availableCount: '1' }, { availableCount: 1.5 }]) assert.equal(await read(none), undefined, JSON.stringify(none))
+  for (const credits of ['nonsense', {}, 7]) assert.deepEqual(await read({ availableCount: 1, credits }), { available: 1, known: [] })
   // A credit whose end cannot be read is not named, and the count does not lose it as an expired one.
-  assert.deepEqual(read({ availableCount: 3, credits: [null, 7, {}, credit({ expiresAt: 'soon' }), credit({ expiresAt: 1e300 }), credit({ title: 5, resetType: '  ', expiresAt: undefined })] }), { available: 3, known: [{ name: 'reset' }] })
+  assert.deepEqual(await read({ availableCount: 3, credits: [null, 7, {}, credit({ expiresAt: 'soon' }), credit({ expiresAt: 1e300 }), credit({ title: 5, resetType: '  ', expiresAt: undefined })] }), { available: 3, known: [{ name: 'reset' }] })
   // A long title is cut to one short line, between characters; of very many credits the 20 that expire first are named.
-  const long = read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] })
+  const long = await read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] })
   assert.equal(long!.known[0]!.name, `${'🎁'.repeat(79)}…`)
-  const many = read({ availableCount: 30, credits: Array.from({ length: 30 }, (_, at) => credit({ expiresAt: now + 3600 * (30 - at) })) })
+  const many = await read({ availableCount: 30, credits: Array.from({ length: 30 }, (_, at) => credit({ expiresAt: now + 3600 * (30 - at) })) })
   assert.deepEqual([many!.available, many!.known.length, many!.known[0]!.until, many!.known[19]!.until], [30, 20, iso(now + 3600), iso(now + 20 * 3600)])
   // A list longer than the count of the vendor still counts what it names.
-  assert.equal(read({ availableCount: 0, credits: [credit({})] })!.available, 1)
+  assert.equal((await read({ availableCount: 0, credits: [credit({})] }))!.available, 1)
 })
 
 test('quota: signed out, an error answer, and what cannot be read', BOUND, async (t) => {
-  const { worker, home, subprocess } = await setup(t)
+  const { worker, told, home, real } = await setup(t)
   const ask = (signal = new AbortController().signal) => worker.quota!(signal)
-  plan(home, { error: 'Your refresh token was already used. Please log out and sign in again.' })
-  assert.deepEqual(await ask(), { unavailable: 'signed-out' })
-  plan(home, { error: "You've hit your usage limit. Try again later." })
-  assert.deepEqual(await ask(), { unavailable: 'quota' })
   // An error that names the limits as what was asked is judged by its other words. Each wording is an assumed one of the CLI.
   const prefix = 'failed to fetch codex rate limits: '
   for (const [error, unavailable] of [
+    ['Your refresh token was already used. Please log out and sign in again.', 'signed-out'],
+    ["You've hit your usage limit. Try again later.", 'quota'],
     ['something else', undefined],
     [`${prefix}connection reset`, undefined],
     [`${prefix}500 Internal Server Error`, undefined],
@@ -879,11 +882,12 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
     [`${prefix}you are being rate limited`, 'quota'],
     [`${prefix}{"type":"rate_limit_error"}`, 'quota'],
     [`${prefix}{"code":"rate_limit_exceeded"}`, 'quota'],
-  ] as const) assert.equal(limitsQuestionFailure(error), unavailable, error)
-  plan(home, { error: `${prefix}connection reset` })
-  assert.deepEqual(await ask(), {}, 'an error that only names what was asked')
+  ] as const) {
+    plan(home, { error })
+    assert.deepEqual(await told.quota!(new AbortController().signal), unavailable === undefined ? {} : { unavailable }, error)
+  }
   plan(home, { mode: 'garbage' })
-  assert.deepEqual(await ask(), {})
+  assert.deepEqual(await told.quota!(new AbortController().signal), {}, 'an answer that is none')
   plan(home, { mode: 'exit' })
   assert.deepEqual(await ask(), {})
   plan(home, { mode: 'deaf' })
@@ -901,7 +905,7 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.equal(alive(quotaSeen(home).pid), false, 'an aborted reading ends the process')
 
   rmSync(join(home, 'app-server-seen.json'))
-  const [missing] = codexWorkers({ command: '/nonexistent/codex', accounts: [{ ref: 'codex/1', home }] }, { subprocess })
+  const [missing] = codexWorkers({ command: '/nonexistent/codex', accounts: [{ ref: 'codex/1', home }] }, { subprocess: real })
   assert.deepEqual(await missing!.quota!(new AbortController().signal), {}, 'a CLI that is not there')
   rmSync(join(home, 'auth.json'))
   assert.deepEqual(await ask(), { unavailable: 'signed-out' })

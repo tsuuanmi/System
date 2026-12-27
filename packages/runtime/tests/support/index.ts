@@ -8,6 +8,7 @@ import fs, { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync,
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { PassThrough } from 'node:stream'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { boot } from '@deepseek-ai/dsh-app-boot'
@@ -135,7 +136,7 @@ let template: string | undefined
 /** A repository with one commit holding README.md and src/a.txt: a copy of one that git makes once in each run. */
 export function makeRepo(t: TestContext): string {
   if (template === undefined) {
-    const made = (template = realpathSync(mkdtempSync(join(tmpdir(), 'system-runtime-repo-'))))
+    const made = realpathSync(mkdtempSync(join(tmpdir(), 'system-runtime-repo-')))
     process.on('exit', () => rmSync(made, { recursive: true, force: true }))
     sh(made, 'init', '-q', '-b', 'main')
     sh(made, 'config', 'user.email', 'operator@example.com')
@@ -145,6 +146,8 @@ export function makeRepo(t: TestContext): string {
     writeFileSync(join(made, 'src', 'a.txt'), 'a\n')
     sh(made, 'add', '-A')
     sh(made, 'commit', '-q', '-m', 'init')
+    // Only a whole one is copied.
+    template = made
   }
   const repo = join(scratch(t), 'repo')
   cpSync(template, repo, { recursive: true })
@@ -216,18 +219,27 @@ export async function bootTree(t: TestContext, file: string, home = scratch(t, '
   return { subprocess: ctx.get('subprocess') as SubprocessRuntime }
 }
 
-const { exec } = await import(fakeCodex) as { exec(call: { argv: string[]; env: NodeJS.ProcessEnv; cwd: string; prompt: string; stdout(text: string): void; stderr(text: string): void }): number }
+const { appServerAnswers, exec } = await import(fakeCodex) as { appServerAnswers(plan: object): (message: unknown) => object[]; exec(call: { argv: string[]; env: NodeJS.ProcessEnv; cwd: string; prompt: string; stdout(text: string): void; stderr(text: string): void }): number }
 /**
- * `real` for each command but `codex exec`, which the stand-in answers in the test's own process, without the namespace: with the
- * arguments, the environment and the directory that its process would have. For a test of what the Worker asks and makes of the
+ * `real` for each command but those of `codex`, which the stand-in answers in the test's own process, without the namespace: with
+ * the arguments, the environment and the directory that its process would have. For a test of what the Worker asks and makes of the
  * answer; the end of a process, its signals and its limits need the real one.
  */
 export const inTest = (real: SubprocessRuntime) => ({
   spawn(spec: Parameters<SubprocessRuntime['spawn']>[0]) {
     const at = spec.argv.findIndex((arg, index) => arg === 'exec' && spec.argv[index + 1] === '--json')
-    if (at === -1) return real.spawn(spec)
+    if (at === -1 && spec.argv.at(-1) !== 'app-server') return real.spawn(spec)
     assert.equal(spec.signal?.aborted, false, 'a stopped Attempt starts no CLI')
     const env = Object.fromEntries(Object.entries({ ...process.env, ...spec.env }).filter(([, value]) => value !== undefined))
+    if (at === -1) {
+      const plan = JSON.parse(fs.readFileSync(join(env.CODEX_HOME!, 'app-server.json'), 'utf8'))
+      assert.ok(plan.mode === undefined || plan.mode === 'garbage', `${plan.mode} needs the real process`)
+      const answers = appServerAnswers(plan)
+      const stdout = new PassThrough()
+      const { promise: done, resolve: end } = Promise.withResolvers<{ exitCode: number; signal: null }>()
+      const write = (line: string) => answers(JSON.parse(line)).forEach((message) => stdout.write(`${JSON.stringify(message)}\n`))
+      return { done, stdin: { on() {}, write }, stdout, terminate: () => (stdout.end(), end({ exitCode: 0, signal: null })) }
+    }
     const said = { stdout: '', stderr: '' }
     const exitCode = exec({ argv: spec.argv.slice(at), env, cwd: spec.cwd!, prompt: (spec.stdio!.stdin as { data: string }).data, stdout: (text) => void (said.stdout += text), stderr: (text) => void (said.stderr += text) })
     const collected = (text: string) => ({ readFrom: () => ({ text, lossy: false }) })
