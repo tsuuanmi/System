@@ -301,8 +301,8 @@ test('a merge is passed on only for a head that a read of the last 30 minutes ga
   // The merge takes a minute, so its end is not the time of the press.
   now += 60_000
   writeFileSync(done, '')
-  assert.equal((await page.ended('merge')).merge!.merged, true)
-  assert.deepEqual(merges(), [{ do: 'merge', number: 41, head: HEAD, answer: 'ask', reasons: ['met: all'] }])
+  assert.equal((await page.ended('merge')).merge!.merged, true, 'its end')
+  assert.deepEqual(merges(), [{ do: 'merge', number: 41, head: HEAD, answer: 'ask', reasons: ['met: all'] }], 'what the read showed is sent')
   // Pressed again after its end: the end is shown, and nothing is sent.
   assert.equal((await merge(41, HEAD)).body.merge.merged, true, 'pressed again after its end')
   assert.equal(merges().length, 1, 'pressed again after its end')
@@ -749,7 +749,7 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
     // The 20 s are the promise: what holds the output lives for ten minutes.
     assert.equal((await until(() => approve.state(41).read, () => 'the answer was held up', 20_000)).answer, 'merge', leaves)
     const pids = stand.pids()
-    if (leaves === 'group') await gone(pids)
+    if (leaves === 'group') await gone(pids, () => 'what the command left in its group still runs after its answer')
     else process.kill(pids[0]!, 'SIGKILL')
   }
 })
@@ -921,9 +921,10 @@ test('of two pages on one Host home only the first carries out approvals, the se
 test('of an approval whose merge was cut off by the end of the page, one taken back before a try has read what became of it is told as not known; one that only waited, as not sent; a stopped dashboard starts nothing', { timeout: 300_000 }, async (t) => {
   const stand = standIn()
   const file = join(stand.dir, 'approvals.json')
-  stand.says({ ...readsOf(41, 42, 43), 'merge 41': { out: line({ ok: false, number: 41, head: HEAD, merged: false, later: true }) }, merge: { hang: true } })
+  stand.says({ ...readsOf(41, 42, 43, 45), 'merge 41': { out: line({ ok: false, number: 41, head: HEAD, merged: false, later: true }) }, merge: { hang: true } })
   const first = approvals(stand.setup, { file })
   t.after(() => first.stop())
+  await readOf(first, 45)
   for (const number of [41, 42, 43]) {
     await readOf(first, number)
     first.merge(number, HEAD, shownAs('merge'))
@@ -940,7 +941,8 @@ test('of an approval whose merge was cut off by the end of the page, one taken b
   assert.deepEqual([first.state(42).merge!.merged, first.state(43).merge!.merged], ['unknown', undefined], 'cut off, and never begun')
   assert.equal(first.takeBack(43, HEAD), 'the dashboard is stopping', 'a take-back')
   assert.deepEqual(first.read(44), { number: 44 }, 'a read')
-  assert.equal(first.merge(44, HEAD, shownAs('merge')), 'the dashboard is stopping', 'a merge')
+  assert.equal(first.merge(45, HEAD, shownAs('merge')), 'the dashboard is stopping', 'a merge of what a read showed')
+  assert.equal(readFileSync(file, 'utf8'), kept, 'nothing is kept after the stop')
   assert.equal(stand.asked().length, asked, 'nothing is started after the stop')
   // A try that could not read the pull request, or did not start, does not say what the one before the stop did.
   stand.says({ merge: { out: line({ ok: false, merged: 'unknown', later: true, reason: 'could not view' }) } })
@@ -949,7 +951,7 @@ test('of an approval whose merge was cut off by the end of the page, one taken b
     const page = approvals(setup, { file })
     t.after(() => page.stop())
     page.start()
-    assert.match((await until(() => (page.state(42).merge!.reason ? page.state(42).merge : undefined))).reason!, why)
+    assert.match((await until(() => (page.state(42).merge!.reason ? page.state(42).merge : undefined))).reason!, why, 'why the try did not tell')
     assert.equal((page.takeBack(42, HEAD) as State).merge!.merged, 'unknown', `${why}`)
     await page.stop()
   }
@@ -959,7 +961,7 @@ test('of an approval whose merge was cut off by the end of the page, one taken b
   t.after(() => second.stop())
   const taken = [41, 42, 43].map((number) => (second.takeBack(number, HEAD) as State).merge!)
   assert.deepEqual(taken.map(({ merged }) => merged), [false, 'unknown', false], 'taken back before the next start came to them')
-  assert.equal(taken[1]!.reason, BEGUN)
+  assert.equal(taken[1]!.reason, BEGUN, 'why it is not known')
 })
 
 test('approvals that cannot be written are said and merged all the same, until a write goes well; a file of over 1 MiB is read back', { timeout: 300_000 }, async (t) => {
@@ -997,7 +999,9 @@ test('approvals that cannot be written are said and merged all the same, until a
 test('a page without the lock of the approvals refuses a read and an approval with the reason and keeps none; with it, it takes up those of the file, each once, but for one of another repository; one that waits can be taken back, one that runs or is of another head cannot', { timeout: 300_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const entry = (number: number, more = {}) => ({ number, head: HEAD, url: `https://github.com/example/shop/pull/${number}`, answer: 'merge', reasons: ['met: all'], at: '2026-01-15T10:00:00.000Z', ...more })
-  const kept = [entry(39, { url: 'https://github.com/example/other/pull/39' }), entry(40, { begun: true }), entry(41, { begun: true, ready: true }), entry(42, { ready: true }), entry(43), entry(45)]
+  // It has the number of one of this repository, which waits and is then taken back.
+  const foreign = entry(43, { url: 'https://github.com/example/other/pull/43' })
+  const kept = [foreign, entry(40, { begun: true }), entry(41, { begun: true, ready: true }), entry(42, { ready: true }), entry(43), entry(45)]
   const numbers = (of: object[]) => (of as { number: number }[]).map(({ number }) => number)
   for (const by of ['another page', 'a directory in its place', 'no folder'] as const) {
     const stand = standIn()
@@ -1040,10 +1044,10 @@ test('a page without the lock of the approvals refuses a read and an approval wi
     const { merge } = page.takeBack(41, HEAD) as State
     assert.deepEqual([merge!.merged, merge!.reason], ['unknown', BEGUN], by)
     assert.equal(page.takeBack(41, HEAD), 'no approval of this head waits', `${by}: taken back twice`)
-    await until(() => [40, 42, 43].every((number) => page.state(number).merge!.waits === 'again') && page.state(45).merge!.ended)
+    await until(() => [40, 42, 43].every((number) => page.state(number).merge!.waits === 'again') && page.state(45).merge!.ended, () => `${by}: those of the file were not each sent and answered`)
     const sent = (number: number, more = {}) => ({ do: 'merge', number, head: HEAD, answer: 'merge', reasons: ['met: all'], ...more })
     assert.deepEqual(stand.asked(), [sent(40), sent(42, { ready: true }), sent(43), sent(45)], by)
-    assert.deepEqual(numbers(held()), [39, 40, 42, 43], by)
+    assert.deepEqual(numbers(held()), [43, 40, 42, 43], `${by}: that of another repository and those that wait`)
     // No read is there after a new start, and what the refusal gave is told all the same.
     const { merge: refused, read } = page.state(45)
     assert.deepEqual([refused!.unshown, refused!.reasons, read], [true, ['missing: a review', 'ask: two'], undefined], by)
@@ -1059,11 +1063,12 @@ test('a page without the lock of the approvals refuses a read and an approval wi
     page.merge(44, HEAD, shownAs('merge'))
     assert.equal(back(42), 'its merge runs already, so it cannot be taken back', by)
     assert.deepEqual([page.state(43).merge!.waits, back(43)], [42, taken], `${by}: for its turn`)
-    assert.deepEqual(numbers(held()), [39, 42, 44], `${by}: nor is it there for a new start`)
+    assert.deepEqual(numbers(held()), [43, 42, 44], `${by}: nor is it there for a new start`)
     writeFileSync(gate, '')
     // The one pressed last has its turn after those taken back, so by its end each of them would have been sent.
-    await until(() => page.state(44).merge!.merged)
-    assert.deepEqual([numbers(stand.asked().slice(5)), numbers(held())], [[42, 44], [39]], by)
+    await until(() => page.state(44).merge!.merged, () => `${by}: the one pressed last was not merged`)
+    assert.deepEqual(numbers(stand.asked().slice(5)), [42, 44], `${by}: one taken back is not sent`)
+    assert.deepEqual(held(), [foreign], `${by}: that of another repository stays as it was`)
   }
 })
 

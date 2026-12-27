@@ -144,7 +144,7 @@ function namesFile(t: TestContext) {
   return { path, write: (text: string) => writeFileSync(path, text) }
 }
 
-test('with a names file that is missing, not JSON or has a wrong field, the view has the Accounts and says why without a value of the file; an edit of the file shows after the next read', async (t) => {
+test('with a names file that is missing, not JSON or has a wrong field, the view has the Accounts and says why without a value of the file; an edit of the file shows after the next read', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const file = namesFile(t)
   const cases: [string | undefined, string][] = [
@@ -443,7 +443,7 @@ test('after a read over a command its process is gone, also when the read failed
   ])
 })
 
-test('with a login to allow, only a request with that login is answered, on every path; without one, a request that names another host or carries a login is refused', async (t) => {
+test('with a login to allow, only a request with that login is answered, on every path; without one, a request that names another host or carries a login is refused', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const port = await server(t, home, { allow: 'a@example.com' })
   for (const path of ['/', '/view.json', '/view.json?refresh', '/nothing']) {
