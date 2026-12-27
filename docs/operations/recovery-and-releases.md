@@ -180,7 +180,7 @@ As of 2026-12-23:
   their branch having been made after it: hence step 4.
 - **Not tried:** moving a store in real use between machines, and signing in again on
   the new machine.
-- **Not tried: moving to a Mac.** A Host on macOS is not supported yet;
+- **Not tried: moving to a Mac.** A Host on macOS is a trial, not supported;
   [what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Release or rollback

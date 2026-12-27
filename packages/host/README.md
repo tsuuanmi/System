@@ -445,7 +445,10 @@ the unit, and it has `RunAtLoad`, `KeepAlive`, `ExitTimeOut` 30 and
 in the Host home; make the `logs` directory before the job is loaded.
 
 launchd loads the job from `/Library/LaunchDaemons/system-host.plist`, owned by
-`root:wheel` with mode `0644`. Only the last two commands need root:
+`root:wheel` with mode `0644`.
+[`install.sh`](../../docs/operations/setup.md#the-host-on-macos) does this for an install. By
+hand, only the last two commands need root; run from a checkout as here, the job serves that checkout, and with
+`~/.system/bin/system unit` in place of `pnpm --silent host unit` it serves the install:
 
 ```sh
 mkdir -p -m 700 ~/.system ~/.system/logs

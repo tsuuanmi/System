@@ -1,0 +1,49 @@
+/**
+ * Stands in for `sudo` and `launchctl` on a Mac, for the tests of `install.sh`: `launchd.ts <sudo|launchctl> <args>`.
+ * `sudo` runs the two commands of an install and refuses any other: `install` copies without the owner, which needs a real
+ * root. launchd keeps the job in the file `FAKE_JOB`; it loads one only for root, from a list that others cannot write and
+ * with the directory of its output there, and starts its Host once, whose pid goes to `host.pid` in the home.
+ */
+import { spawn } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
+const job = process.env.FAKE_JOB!
+const [program, ...given] = process.argv.slice(2)
+
+function refuse(code: number, said: string): never {
+  process.stderr.write(`${said}\n`)
+  process.exit(code)
+}
+
+function launchctl(args: string[], root: boolean): void {
+  if (args.join(' ') === 'print system/system-host') {
+    if (!existsSync(job)) refuse(113, 'Could not find service "system-host" in domain for system')
+    process.stdout.write(readFileSync(job))
+    return
+  }
+  if (args.length !== 3 || args[0] !== 'bootstrap' || args[1] !== 'system') refuse(64, `Unrecognized subcommand: ${args.join(' ')}`)
+  if (!root) refuse(1, 'Bootstrap failed: 1: Operation not permitted')
+  if (existsSync(job)) refuse(5, 'Bootstrap failed: 5: Input/output error')
+  const list = args[2]!
+  if ((statSync(list).mode & 0o777) !== 0o644) refuse(5, `${list}: the mode is not 0644`)
+  const text = readFileSync(list, 'utf8')
+  const plain = (xml: string) => xml.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
+  const value = (key: string) => plain(new RegExp(`<key>${key}</key>\\s*<string>(.*)</string>`).exec(text)![1]!)
+  const command = [.../<key>ProgramArguments<\/key>\s*<array>([^]*?)<\/array>/.exec(text)![1]!.matchAll(/<string>(.*)<\/string>/g)].map((found) => plain(found[1]!))
+  const home = value('SYSTEM_HOME')
+  for (const key of ['StandardOutPath', 'StandardErrorPath']) if (!existsSync(dirname(value(key)))) refuse(5, `${key} has no directory`)
+  writeFileSync(job, `system/system-host = {\n\tactive count = 1\n\tpath = ${list}\n\ttype = LaunchDaemon\n\tstate = running\n\n\tprogram = ${command[0]}\n\targuments = {\n${command.map((word) => `\t\t${word}\n`).join('')}\t}\n}\n`)
+  const child = spawn(command[0]!, command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, PATH: value('PATH'), SYSTEM_HOME: home } })
+  child.unref()
+  writeFileSync(join(home, 'host.pid'), String(child.pid))
+}
+
+if (program === 'launchctl') launchctl(given, false)
+else if (given[0] === 'launchctl') launchctl(given.slice(1), true)
+else {
+  const [from, to, ...more] = given.slice(7)
+  if (given.slice(0, 7).join(' ') !== 'install -o root -g wheel -m 0644' || !from || !to || more.length > 0) refuse(1, `sudo: not a command of an install: ${given.join(' ')}`)
+  copyFileSync(from, to)
+  chmodSync(to, 0o644)
+}
