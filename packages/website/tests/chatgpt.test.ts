@@ -14,6 +14,9 @@ import { answerToken, proofConfig } from '../src/providers/chatgpt/protocol.ts'
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
 const COOKIE = 'oai-did=device-0123456789abc; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
+// The login of a second Account.
+const COOKIE_2 = COOKIE.replace('sess-secret-value', 'other-secret-value')
+const UA_2 = UA.replace('Linux x86_64', 'Linux aarch64')
 const TOKEN = 'access-secret-token-0123456789'
 const RESUME = 'resume-secret-token-abcdef0123456789'
 const REFRESH = 'refresh-secret-token-abcdef0123456789'
@@ -78,7 +81,7 @@ async function setup(t: TestContext, options: Options = {}) {
     visits.push(`${req.method} ${req.url}`)
     res.setHeader('X-Large-Website-Header', 'h'.repeat(20 * 1024))
     const body = await new Promise<string>(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => resolve(b)) })
-    if (req.headers.cookie !== COOKIE || req.headers['user-agent'] !== UA) return res.writeHead(403).end('not the login of the Account')
+    if (![COOKIE, COOKIE_2].includes(req.headers.cookie!) || ![UA, UA_2].includes(req.headers['user-agent']!)) return res.writeHead(403).end('not the login of an Account')
     if (req.method === 'GET' && req.url === '/api/auth/session') {
       if (options.session) return options.session(res)
       res.setHeader('Content-Type', 'application/json')
@@ -122,14 +125,15 @@ async function setup(t: TestContext, options: Options = {}) {
     return fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, init)
   }
   const cookie = options.cookie === undefined ? COOKIE : options.cookie
-  const [worker] = chatgptWorkers({ accounts, ...options.config }, { fetch: localFetch, credentials: {
+  const workers = chatgptWorkers({ accounts, ...options.config }, { fetch: localFetch, credentials: {
     async resolve(ref) {
+      if (ref === 'CHATGPT_WEBSITE_COOKIES_2') return { value: COOKIE_2 }
       assert.equal(ref, 'CHATGPT_WEBSITE_COOKIES_1')
       if (options.unreadable) throw new Error('the credentials file cannot be read')
       return cookie === null ? undefined : { value: cookie }
     },
   } })
-  return { worker: worker!, turns, visits, posts: () => posts }
+  return { worker: workers[0]!, workers, turns, visits, posts: () => posts }
 }
 
 test('the row offers brainstorm.idea by default, and refuses an Account without a User-Agent and a mode the website does not offer', () => {
@@ -185,6 +189,15 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
 })
 
+test('two Accounts of one row run at once, each with its own Cookie and User-Agent', { timeout: 300_000 }, async t => {
+  const { workers, turns } = await setup(t, { config: { accounts: [...accounts, { ref: 'chatgpt-website/2', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_2', userAgent: UA_2 }] } })
+  // Each has the default limit of one Attempt, so a count they shared would refuse the second.
+  const results = await Promise.all(workers.map((worker, i) => worker.run(request({ attempt: `w-${i + 1}/idea/1`, stepInstructions: `Idea of Account ${i + 1}.` }))))
+  assert.deepEqual(results.map(result => result.reason ?? result.status), ['succeeded', 'succeeded'])
+  const sent = results.map(({ prompt }) => turns.find(turn => turn.body.messages[0].content.parts[0] === prompt)!.headers)
+  assert.deepEqual(sent.map(headers => [headers.cookie, headers['user-agent']]), [[COOKIE, UA], [COOKIE_2, UA_2]])
+})
+
 test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed or a hex difficulty is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
   const cut = /ended before the turn completed/
@@ -209,6 +222,8 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     // [DONE] does not finish a message that says it is not.
     [{ turn: frames(assistant(['Half of the rep'], writing), '[DONE]') }, 'overloaded', cut],
     [{ turn: frames(add('assistant'), { v: 'Half of the rep' }, partial, '[DONE]') }, 'overloaded', cut],
+    // A status after `finished_successfully` counts.
+    [{ turn: frames(assistant(['Half of the rep'], finished), partial, '[DONE]') }, 'overloaded', cut],
     [{ turn: frames(assistant(['Half of the rep'], writing), textless('reasoning_recap', finished), '[DONE]') }, 'overloaded', cut],
     [{ turn: frames(assistant(['Half of the rep'], writing), assistant([''], finished), '[DONE]') }, 'overloaded', cut],
     // Nor does `is_complete` finish a message with another status, in whichever order the stream sends the two.
@@ -358,7 +373,8 @@ test('the Account says which email its session belongs to, without a turn', { ti
 
 test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {
   const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
-  const reported = (error: unknown) => ({ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } })
+  // A finished text before the error does not make the turn an answer.
+  const reported = (error: unknown) => ({ turn: frames(assistant(['The reply'], finished), { error }, '[DONE]') })
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
     [{ session: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'signed-out'],
