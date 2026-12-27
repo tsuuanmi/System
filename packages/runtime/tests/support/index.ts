@@ -1,12 +1,14 @@
 /** Shared by the tests: a real git repository, a request to run, and a real Cordis tree with the subprocess service. */
+import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import fs, { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs'
+import fs, { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { PassThrough } from 'node:stream'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { boot } from '@deepseek-ai/dsh-app-boot'
@@ -130,17 +132,25 @@ export function mac(t: TestContext): { machine: Machine; confined(): number } {
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
 
-/** A repository with one commit holding README.md and src/a.txt. */
+let template: string | undefined
+/** A repository with one commit holding README.md and src/a.txt: a copy of one that git makes once in each run. */
 export function makeRepo(t: TestContext): string {
+  if (template === undefined) {
+    const made = realpathSync(mkdtempSync(join(tmpdir(), 'system-runtime-repo-')))
+    process.on('exit', () => rmSync(made, { recursive: true, force: true }))
+    sh(made, 'init', '-q', '-b', 'main')
+    sh(made, 'config', 'user.email', 'operator@example.com')
+    sh(made, 'config', 'user.name', 'Operator')
+    mkdirSync(join(made, 'src'))
+    writeFileSync(join(made, 'README.md'), 'original\n')
+    writeFileSync(join(made, 'src', 'a.txt'), 'a\n')
+    sh(made, 'add', '-A')
+    sh(made, 'commit', '-q', '-m', 'init')
+    // Only a whole one is copied.
+    template = made
+  }
   const repo = join(scratch(t), 'repo')
-  mkdirSync(join(repo, 'src'), { recursive: true })
-  sh(repo, 'init', '-q', '-b', 'main')
-  sh(repo, 'config', 'user.email', 'operator@example.com')
-  sh(repo, 'config', 'user.name', 'Operator')
-  writeFileSync(join(repo, 'README.md'), 'original\n')
-  writeFileSync(join(repo, 'src', 'a.txt'), 'a\n')
-  sh(repo, 'add', '-A')
-  sh(repo, 'commit', '-q', '-m', 'init')
+  cpSync(template, repo, { recursive: true })
   return repo
 }
 
@@ -207,6 +217,48 @@ export async function bootTree(t: TestContext, file: string, home = scratch(t, '
     else process.env.DSH_HOME = before
   })
   return { subprocess: ctx.get('subprocess') as SubprocessRuntime }
+}
+
+const { appServerAnswers, exec } = await import(fakeCodex) as { appServerAnswers(plan: object): (message: unknown) => object[]; exec(call: { argv: string[]; env: NodeJS.ProcessEnv; cwd: string; prompt: string; stdout(text: string): void; stderr(text: string): void }): number }
+/**
+ * `real` for each command but those of `codex`, which the stand-in answers in the test's own process, without the namespace: with
+ * the arguments, the environment and the directory that its process would have. For a test of what the Worker asks and makes of the
+ * answer; the end of a process, its signals, its limits and an answer that its pipe gives in pieces need the real one. What is refused
+ * here fails the test, also where the Worker makes a result of the error.
+ */
+export function inTest(t: TestContext, real: SubprocessRuntime): SubprocessRuntime {
+  const refused: unknown[] = []
+  t.after(() => assert.deepEqual(refused, [], 'the stand-in refused a call'))
+  const answer = (spec: Parameters<SubprocessRuntime['spawn']>[0]) => {
+    const at = spec.argv.findIndex((arg, index) => arg === 'exec' && spec.argv[index + 1] === '--json')
+    if (at === -1 && spec.argv.at(-1) !== 'app-server') return real.spawn(spec)
+    assert.equal(spec.signal?.aborted, false, 'a stopped Attempt starts no CLI')
+    const env = Object.fromEntries(Object.entries({ ...process.env, ...spec.env }).filter(([, value]) => value !== undefined))
+    if (at === -1) {
+      const plan = JSON.parse(fs.readFileSync(join(env.CODEX_HOME!, 'app-server.json'), 'utf8'))
+      assert.ok(plan.mode === undefined || plan.mode === 'garbage', `${plan.mode} needs the real process`)
+      const answers = appServerAnswers(plan)
+      const stdout = new PassThrough()
+      const { promise: done, resolve: end } = Promise.withResolvers<{ exitCode: number; signal: null }>()
+      const write = (line: string) => answers(JSON.parse(line)).forEach((message) => stdout.write(`${JSON.stringify(message)}\n`))
+      return { done, stdin: { on() {}, write }, stdout, terminate: () => (stdout.end(), end({ exitCode: 0, signal: null })) }
+    }
+    const prompt = (spec.stdio!.stdin as { data: string }).data
+    assert.doesNotMatch(prompt, /^FAKE .*"(?:stays"|flood":[1-9])/m, 'a CLI that stays or fills its pipe needs the real process')
+    const said = { stdout: '', stderr: '' }
+    const exitCode = exec({ argv: spec.argv.slice(at), env, cwd: spec.cwd!, prompt, stdout: (text) => void (said.stdout += text), stderr: (text) => void (said.stderr += text) })
+    const collected = (text: string) => ({ readFrom: () => ({ text, lossy: false }) })
+    return { done: Promise.resolve({ exitCode, signal: null }), waitForExit: async () => true, terminate() {}, collected: { stdout: collected(said.stdout), stderr: collected(said.stderr) } }
+  }
+  const spawn: typeof answer = (spec) => {
+    try {
+      return answer(spec)
+    } catch (error) {
+      refused.push(error)
+      throw error
+    }
+  }
+  return { spawn } as unknown as SubprocessRuntime
 }
 
 /** Instructions that make the stand-in do `plan`. */
