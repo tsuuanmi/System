@@ -40,7 +40,10 @@ export const EVERYTHING = ['packages/host/tests/layers.test.ts', 'packages/gate/
 /** A change of these can change every test. */
 const EVERY_TEST = /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|\.nvmrc|\.npmrc)$/
 
-/** The files that a specifier `@system/<package>[/<path>]` loads, by the exports of the package. */
+/**
+ * The files that a specifier `@system/<package>[/<path>]` loads, by the exports of the package, and its package.json,
+ * also when no export serves the specifier or the file of the export is not there.
+ */
 function exported(specifier: string): string[] {
   const [, name, path = ''] = /^@system\/([a-z]+)(\/.+)?$/.exec(specifier) ?? []
   const manifest = `packages/${name}/package.json`
@@ -49,12 +52,12 @@ function exported(specifier: string): string[] {
   if (!existsSync(join(root, manifest))) return [manifest]
   const { exports = {} } = JSON.parse(read(manifest)) as { exports?: Record<string, string> }
   const subpath = `.${path}`
-  return Object.entries(exports).flatMap(([key, target]) => {
+  return [manifest, ...Object.entries(exports).flatMap(([key, target]) => {
     const [before, after] = key.split('*') as [string, string?]
     if (after === undefined) return key === subpath ? [join(dirname(manifest), target)] : []
     if (!subpath.startsWith(before) || !subpath.endsWith(after)) return []
     return [join(dirname(manifest), target.replace('*', subpath.slice(before.length, subpath.length - after.length)))]
-  })
+  })]
 }
 
 const IMPORT = /(?:^|[\s;}])(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s*)?['"]([^'"\n]+)['"]|\bimport\(\s*['"]([^'"\n]+)['"]/gm
