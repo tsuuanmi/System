@@ -867,6 +867,30 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.deepEqual(await ask(), { unavailable: 'quota' })
   plan(home, { error: 'something else' })
   assert.deepEqual(await ask(), {})
+  // An error that names the limits as what was asked is judged by its other words. Each wording is an assumed one of the CLI.
+  const prefix = 'failed to fetch codex rate limits: '
+  const read: [string, Awaited<ReturnType<typeof ask>>][] = []
+  const expected: typeof read = [
+    [`${prefix}connection reset`, {}],
+    [`${prefix}500 Internal Server Error`, {}],
+    [`${prefix}401 Unauthorized: authentication_error`, { unavailable: 'signed-out' }],
+    ['authentication required to read rate limits', { unavailable: 'signed-out' }],
+    ['could not read the usage limits: connection reset', {}],
+    ['account/rateLimits/read: deadline exceeded while reading rate limits', {}],
+    [`${prefix}cannot decode {"rate_limit":{"limit_reached":false},"rate_limit_reached_type":null}`, {}],
+    [`${prefix}429 Too Many Requests`, { unavailable: 'quota' }],
+    ['Rate limit reached for this model', { unavailable: 'quota' }],
+    [`${prefix}the usage limit has been reached`, { unavailable: 'quota' }],
+    [`${prefix}you exceeded your current rate limit`, { unavailable: 'quota' }],
+    [`${prefix}you are being rate limited`, { unavailable: 'quota' }],
+    [`${prefix}{"type":"rate_limit_error"}`, { unavailable: 'quota' }],
+    [`${prefix}{"code":"rate_limit_exceeded"}`, { unavailable: 'quota' }],
+  ]
+  for (const [error] of expected) {
+    plan(home, { error })
+    read.push([error, await ask()])
+  }
+  assert.deepEqual(read, expected)
   plan(home, { mode: 'garbage' })
   assert.deepEqual(await ask(), {})
   plan(home, { mode: 'exit' })
