@@ -61,11 +61,12 @@ const FILES: [string, { test(path: string): boolean }][] = [
   [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
   // `publish.ts` keeps a login value out of what is published, `home.ts` closes the directory of the logins to other users, and
   // `transport.ts` gives the requests of the website providers but `muse` their connection.
-  [LOGINS, /^packages\/(?:runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|transport|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|home|release|scratch|settings)\.ts|mcp\/(?:bin\/http|src\/(?:http|row))\.ts)$/],
+  [LOGINS, /^packages\/(?:runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|transport|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|home|release|scratch|settings)\.ts|mcp\/(?:bin\/(?:gateway|http)|src\/(?:gateway|http|row))\.ts)$/],
   // `.claude/` holds settings of Claude Code, `cordis.yml` which rows run, and `install.sh` the commands an
-  // administrator runs with root rights. The files of the runtime and `scratch.ts` hold the settings of a sandbox beside a
-  // login; the others, what another device may ask, and `todo-edit.ts` where it may write.
-  [PERMISSIONS, /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:http|mcp)|src\/(?:http|row))\.ts)$)/],
+  // administrator runs with root rights. `unit.ts` writes the property list that they install on a Mac, with the user the Host
+  // runs as. The files of the runtime and `scratch.ts` hold the settings of a sandbox beside a login; the others, what
+  // another device may ask, and `todo-edit.ts` where it may write.
+  [PERMISSIONS, /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit|unit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:gateway|http|mcp)|src\/(?:gateway|http|row))\.ts)$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
