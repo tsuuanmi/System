@@ -64,12 +64,10 @@ dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 calc(-1*var(--x))
 dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index:2;margin:0}dialog>.end2 button{margin-top:8px}
 @media(max-width:820px){body{display:block}select,.seg button{min-height:44px}h1{font-size:1.875rem}button{min-height:44px}
 .sorter{display:block}.usual{display:none}.stack thead{display:none}.stack tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:0;font-size:.875rem;color:var(--dim)}.stack td:first-child{flex:0 0 100%;font-size:.9375rem;color:var(--ink)}.stack td:empty{display:none}.stack .word{width:auto;overflow-wrap:anywhere}}
-/* A column of the board without a task takes the width of its heading, and the others share the rest. */
-.board{display:flex;gap:12px}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}
 /* A task: its title, a line of its Project and its time, which stays whole, and its sign at the right. */
 #view .board .card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;text-decoration:none;line-height:1.35}.card:hover{background:var(--on)}
 .card .d{grid-column:1;display:flex;gap:.35em}.card .d span{flex:none}.card .d span:first-child{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* In a column a title has three lines, and what does not fit beside the Project goes to the next line. The dot before the time is cut off where the time begins a line. */
+/* In a column what does not fit beside the Project goes to the next line. The dot before the time is cut off where the time begins a line. */
 .board:not(.list) .card .d{flex-wrap:wrap;gap:0;margin-left:-1em;clip-path:inset(0 0 0 1em)}.board:not(.list) .card .d span{flex:0 1 auto;padding-left:1em;white-space:normal;overflow-wrap:anywhere}.card i{font-style:normal}.board:not(.list) .card .d i{display:inline-block;width:1em;margin-left:-1em;text-align:center}
 .sig{grid-column:2;grid-row:1/3;display:flex;color:var(--clay)}.sig svg{width:18px;height:18px}.sig.runs{color:var(--blue)}.sig:is(.stalled,.nothing){color:var(--amber)}
 /* The board on a phone and in a window without room for its columns: one list down the page, of whole rows. */
@@ -85,7 +83,6 @@ dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index
 .it{display:grid;grid-template-columns:22px minmax(0,1fr) 16px;gap:12px;min-height:56px;padding:8px 0;font-size:1.0625rem}.it.now{grid-template-columns:22px minmax(0,1fr) auto 16px}.st{font-size:.8125rem;white-space:nowrap;color:var(--dim)}.st.bad{color:var(--clay)}.it+.it{border-top:1px solid var(--line)}.it>svg:first-child{color:var(--clay)}
 .it>svg:last-child,.sign svg,.end svg{width:16px;height:16px;color:var(--dim)}
 :is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-.board:not(.list) .t{-webkit-line-clamp:3}
 .it .t:not(:last-child){-webkit-line-clamp:1}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.it .two{display:flex}.two>:first-child{overflow:hidden;text-overflow:ellipsis}.two>:last-child{flex:none;white-space:pre}
 /* What System found in itself is quiet: its icons too. */
 .it+.found{margin-top:18px}.found .it>svg:first-child{color:var(--dim)}
@@ -143,6 +140,35 @@ dialog{--x:max(16px,env(safe-area-inset-right),env(safe-area-inset-left));margin
 dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));z-index:1;margin-top:0;padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;background:var(--bg)}
 dialog .act button{width:100%}
 }
+/* The wide layout: every window that `LIST` of the script does not hold. The page takes the width of the window, and each thing one line, cut where the room ends. */
+@media not ((max-width:1100px) or ((max-height:500px) and (pointer:coarse))){
+main{padding:28px 24px 24px}
+#sync,.card,.text,.one,.home>section,.pane .li>div{max-width:none}
+.home{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}.home>:only-child{grid-column:1/-1}
+.home>section,.pair>section,.pane{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 18px}.home>section:first-child:not([id]){margin-top:0}
+.qh,.q{grid-template-columns:minmax(0,1fr) repeat(2,minmax(80px,140px))}#others{grid-template-columns:minmax(0,1fr) auto}
+#view .it,#view a.it[href]{display:flex;min-height:44px;font-size:1rem}#view .it>span:first-of-type{flex:1}
+/* A row: its words, one line of them, and at the right what belongs to them. */
+#view .it:not(.new)>span:first-of-type:not(.t){display:flex;gap:12px;align-items:baseline}
+#view .it:not(.new) .t{display:block;white-space:nowrap;text-overflow:ellipsis}#view .it .t+.d{flex:none;max-width:40%;margin-left:auto}#view .look .t{flex:none}#view .look .t+.d{flex:0 1 auto;max-width:none;margin:0}
+.it>.st{max-width:40%;overflow:hidden;text-overflow:ellipsis}
+/* The board scrolls sideways by itself where its columns do not fit, and each column by itself. */
+.board{display:flex;gap:12px;overflow:auto hidden;max-height:max(320px,calc(100dvh - 190px))}
+.col{flex:1 0 208px;padding:0 10px 10px;overflow:hidden auto;background:var(--side);border:1px solid var(--line);border-radius:12px}.col .ch{position:sticky;top:0;padding:10px 0;background:var(--side)}.col .card{margin:0 0 8px}
+.stack{table-layout:fixed}.stack :is(th,td){padding-right:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stack th:nth-child(1){width:32%}.stack th:nth-child(2){width:128px}.stack th:nth-child(3){width:13%}.stack th:nth-child(5){width:15%}.stack th:nth-child(6){width:124px}
+#view .stack :is(.text,.task){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#view .stack .task{padding:11px 0}.stack td:first-child{padding:0 16px 0 0}.stack .tag{margin:0 4px 0 0}.stack .word{display:inline;max-width:none}
+.stack .dot{display:inline-block;margin-right:8px;background:var(--mid)}.stack .progress{background:var(--blue)}.stack .stalled{background:var(--amber)}.stack .waiting{background:var(--clay)}.stack .done{background:var(--green)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:14px}.pair h2{margin-top:10px}.pair h2:not(:first-child){margin-top:26px}
+/* A fold that is closed is one line, and one for its trouble; open, it says all. */
+.turns summary>.d{display:inline;padding-left:12px}.turns details{margin-top:0}.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}
+.parts{display:grid;grid-template-columns:minmax(300px,2fr) minmax(0,3fr);gap:16px;align-items:start;margin-top:14px}.pane .in{padding:8px 0}
+.parts .it{padding:0 10px}.part [aria-expanded=true]{background:var(--on);font-weight:600}.part [aria-expanded=true]>svg:last-child{transform:none}
+#pulls-in .li{flex-wrap:nowrap;padding:7px 0}#pulls-in .li>*{flex:none}#pulls-in .li>div:first-child{flex:1}
+#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A dialog is a sheet at the right, as high as the window. */
+dialog{margin:0 0 0 auto;width:min(720px,calc(100vw - 32px));height:100dvh;max-height:none;border-width:0 0 0 1px;border-radius:16px 0 0 16px}
+}
 /* A finger, at any width: what can be pressed has 44 px of its own, and a field text that Safari does not zoom in on. */
 @media (pointer:coarse){
 button,.q,select,input,aside a,:is(#view,#dlg) summary{min-height:44px}
@@ -193,9 +219,9 @@ const SAID=[[/^done on [\d-]+, says the list$/,m=>m],[/ merged, the last on [\d-
 [RegExp('^'+IDS+' runs?(?=$|;?…$)'),(_,l,m)=>`${n(many(l,m),'Work')} run${many(l,m)===1?'s':''}`]];
 const plain=t=>{const parts=t.because.split('; ');for(let i=0;i<parts.length;i++){const form=SAID.find(([x])=>x.test(parts[i]));if(!form)break;parts[i]=parts[i].replace(...form)}return parts.join('; ').replace(/w-[0-9a-f]{16}/g,'a Work')};
 const why=t=>plain(t).split(/(?<![\w./#-])((?:[\w.-]+\/[\w.-]+)?#\d+)(?![\d…])/).map((s,i)=>{const p=i%2&&t.pulls.find(x=>x.ref===s&&link(x.url));return p?`<a href="${e(p.url)}">${e(s)}</a>`:e(s)}).join('');
-const reason=t=>`${t.column==='unknown'?'Could not be checked: ':''}${why(t)}${t.byHand?' <span class="tag">Written by hand</span>':''}`;
+const reason=(t,hand=t.byHand)=>`${t.column==='unknown'?'Could not be checked: ':''}${why(t)}${hand?' <span class="tag">Written by hand</span>':''}`;
 const ST={headroom:'Quota left',blind:'Quota not known',over:'Out of quota',resting:'Resting','signed-out':'Sign-in needed'},QN={five_hour:'5-hour limit',seven_day:'Weekly limit'},
-COL=[['waiting','Waiting'],['progress','In progress'],['stalled','Stalled'],['todo','To do'],['later','Later'],['done','Done'],['unknown','Not known']],
+COL=[['progress','In progress'],['stalled','Stalled'],['todo','To do'],['waiting','Waiting'],['later','Later'],['done','Done'],['unknown','Not known']],
 GR=[['gemini-website','Gemini'],['chatgpt-website','ChatGPT'],['deepseek-website','DeepSeek'],['kimi-website','Kimi'],['muse-website','Muse']],
 CI={passed:'CI passed',failing:'CI failed',pending:'CI running',none:'No CI'},
 SETTLED=['succeeded','repaired','done'];
@@ -204,10 +230,11 @@ const OPS={'host.status':'schedules','worker.list':'Accounts','research.list':'a
 const lacks=o=>D.missing?.includes(o),newer=ops=>{const w=ops.filter(lacks).map(o=>OPS[o]);if(!w.length)return '';const all=w.length>1?w.slice(0,-1).join(', ')+' and '+w.at(-1):w[0];return `<p class="d">${e(cap1(all))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`},cap1=t=>t.charAt(0).toUpperCase()+t.slice(1);
 // Where a part that was not read is said to be not known: a link to why.
 const WHY='<a href="#system" data-to="unread">System says why.</a>';
-// Where the board is one list, as the style has it. A window that becomes such a one, or no longer is, is drawn anew.
+// Where the board is one list; every other window has the wide layout, as the style has it. A window that changes from one to the other is drawn anew.
 const LIST=matchMedia('(max-width:1100px),(max-height:500px) and (pointer:coarse)');LIST.addEventListener('change',()=>draw());
-const S={find:'',filters:false,by:'',mode:'board',when:'',project:'',status:'',worker:'',sort:'',open:{},more:{},num:'',numWhy:''};
-const TH=[['task','Task'],['status','Status'],['why','Why'],['worker','Worker'],['due','Due']],order=new Intl.Collator(undefined,{numeric:true}).compare;
+const wide=()=>!LIST.matches;
+const S={find:'',filters:false,by:'',mode:'board',when:'',project:'',status:'',worker:'',sort:'',open:{},more:{},parts:[],num:'',numWhy:''};
+const heads=()=>[['task','Task'],['status','Status'],...wide()?[['project','Project']]:[],['why','Why'],['worker','Worker'],['due','Due']],order=new Intl.Collator(undefined,{numeric:true}).compare;
 // Due: now, then the days of before- and after-, then other words. A day names no year: it is the one nearest to today,
 // at most half a year away.
 const due=w=>{const m=/^(before|after)-(\d\d)-(\d\d)$/.exec(w);if(!m)return !w?'':w==='now'?'a':'c'+w;const now=clock(),y=now.getFullYear(),off=new Date(y,m[2]-1,+m[3])-now,year=off>1577e7?y-1:off<-1577e7?y+1:y;return `b${year}-${m[2]}-${m[3]} ${m[1]==='before'?0:1}`};
@@ -222,15 +249,15 @@ const sought=()=>flatly(S.find).split(/\s+/).filter(Boolean),has=(t,L)=>{const a
 const RUNS=RegExp('(?:^|; )'+IDS+' runs?(?=$|;|…)'),runs=t=>t.works?t.works.some(w=>w.status==='running'):t.column==='progress'&&RUNS.test(t.because),
 signOf=t=>runs(t)?['runs','Running']:/^its last Work w-[0-9a-f]{16} failed(?=$|;|…)/.test(t.because)?['failed','Failed']:t.column==='stalled'?['stalled','Stalled']:undefined,
 // When its newest Work began, else when it is due; one that is done is due no more.
-timeOf=t=>{const at=t.works?.[0]?.at;return at?ago(at)+' ago':t.column==='done'||!t.when?'':'due '+cap(t.when).replace(/^./,c=>c.toLowerCase())};
+dueOf=t=>'due '+cap(t.when).replace(/^./,c=>c.toLowerCase()),timeOf=t=>{const at=t.works?.[0]?.at;return at?ago(at)+' ago':t.column==='done'||!t.when?'':dueOf(t)};
 // A sign at the right of a row, read as a word.
 const mark=s=>s?`<span class="sig ${s[0]}">${svg(s[0])}<span class="rw">${s[1]}</span></span>`:'';
 const card=t=>{const s=signOf(t),at=timeOf(t);return `<a class="card" href="${to0(t)}"><span class="t">${e(t.title)}</span><span class="d"><span>${e(t.project)}</span>${at?`<span><i>· </i>${e(at)}</span>`:''}</span>${mark(s)}</a>`};
 // Without a Worker, and not only one whose Worker the page does not know.
 const alone=t=>!t.workers.length&&!t.unsure;
-const KEY={task:r=>r.t.title,status:r=>r.rank,why:r=>plain(r.t),worker:r=>r.t.workers.map(called).join(', '),due:r=>due(r.t.when)};
+const KEY={task:r=>r.t.title,status:r=>r.rank,project:r=>r.t.project,why:r=>plain(r.t),worker:r=>r.t.workers.map(called).join(', '),due:r=>due(r.t.when)};
 // S.sort is a column, with "-" when turned round. Empty cells stay last, and equal rows keep their order.
-const sorted=rows=>{if(!S.sort)return rows;const key=KEY[S.sort.replace('-','')],way=S.sort.endsWith('-')?-1:1;return rows.map(r=>[key(r),r]).sort(([a],[b])=>a&&b?way*order(a,b):!a-!b).map(x=>x[1])};
+const sorted=(rows,TH)=>{const key=TH.some(([k])=>k===S.sort.replace('-',''))&&KEY[S.sort.replace('-','')];if(!key)return rows;const way=S.sort.endsWith('-')?-1:1;return rows.map(r=>[key(r),r]).sort(([a],[b])=>a&&b?way*order(a,b):!a-!b).map(x=>x[1])};
 const own=(o,k)=>Object.hasOwn(o,k)?o[k]:undefined;
 // The label of a ref, or the ref; and a text that names Workers by their refs, with their labels.
 const called=r=>own(D.labels,r)??r,named=t=>t.replace(/(?<![\w./-])[\w-]+\/[\w-]+(?![\w/-])/g,called);
@@ -297,15 +324,18 @@ flat=t=>t.replace(PULL,(all,_,u,r,c)=>u&&ours(r)?'PR '+c:all);
 const short=(t,most=85)=>t.length<=most?t:t.slice(0,most+1).replace(/[\s,;:]+\S*$/,'').slice(0,most).replace(/[\uD800-\uDBFF]$/,'')+'…';
 // Two that begin alike differ in the rest, and two that are the same in their place.
 const askId=a=>{const k=x=>`ask ${x.project} ${[x.at||x.said,x.recommend,x.rest,x.question||x.note].join(' ')}`,nth=D.asked.filter(x=>k(x)===k(a)).indexOf(a);return k(a)+(nth>0?` ${nth+1}`:'')};
-// A row that opens something: an icon, one text of at most two lines, or one line and a second below it, and what goes on.
-const item=(id,data,icon,first,second,now)=>`<button class="it${now?' now':''}" id="${e(id)}" data-${data}>${svg(icon)}<span><span data-fit="" class="t">${e(first)}</span>${second?`<span class="d">${e(second)}</span>`:''}</span>${now?`<span class="st${now.bad?' bad':''}">${e(now.says)}</span>`:''}${svg('go')}</button>`;
+// A row that opens something: an icon, one text of at most two lines, or one line and a second below it, and what goes on. In the wide
+// layout all of it is one line, with `at` at its right.
+const item=(id,data,icon,first,second,now,at)=>`<button class="it${now?' now':''}" id="${e(id)}" data-${data}>${svg(icon)}<span><span data-fit="" class="t">${e(first)}</span>${second?`<span class="d">${e(second)}</span>`:''}</span>${now?`<span class="st${now.bad?' bad':''}">${e(now.says)}</span>`:''}${at?`<span class="st">${e(at)}</span>`:''}${svg('go')}</button>`;
 // A note reads from its first word. Only one that is nothing else than the question to merge its one linked pull request is "Merge PR 41?" and the title.
 const askRow=a=>{const says=[a.question||a.note,a.recommend&&'Recommend: '+a.recommend,a.options,a.rest].filter(Boolean).join(' ').replace(/\s+/g,' '),y=a.linked?.length===1&&a.linked[0],
 m=!a.cut&&y&&ours(y.repository)&&/^(?:Merge (?!.* be merged)|May (?=.* be merged))(?:PR |pull request |([\w.-]+\/[\w.-]+)#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/)(\d+)(?: be merged)?\?(?: Recommend: \p{L}+\.?)?$/u.exec(says),r=m&&(m[1]||m[2]),k=askId(a),
 one=m&&+m[3]===y.number&&(!r||r.toLowerCase()===y.repository.toLowerCase()),now=rowFate(a);
+// In the wide layout a question stands alone, and a title is in the dialog; what went wrong is said here too.
+if(wide())return item(k,`wait="${e(k)}"`,y?'merge':'ask',one?`Merge PR ${y.number}?`:short(flat(a.question||[a.note,a.rest].filter(Boolean).join(' ')).replace(/\s+/g,' ')+(a.cut?' …':''),300),now?.why,now,[a.project,askedAt(a).replace(/^asked /,'')].filter(Boolean).join(' · '));
 return item(k,`wait="${e(k)}"`,y?'merge':'ask',one?`Merge PR ${y.number}?`:short(flat(says)+(a.cut&&!says.endsWith('…')?' …':'')),now?.why||one&&bare(D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)?.title),now)};
 // When it was asked. A date without a time that can be read is also said as it is written.
-const askedAt=a=>{if(a.at)return `asked ${ago(a.at)} ago`;if(!a.said)return a.changedAt&&`notes changed ${ago(a.changedAt)} ago`;const day=a.said.slice(0,10),d=new Date(day),c=isNaN(d)||d.toISOString().slice(0,10)!==day?-1:Math.floor((clock()-d)/864e5);return `asked ${c<0?'':c?n(c,'day')+' ago, ':'today, '}on ${a.said}`};
+const askedAt=a=>{if(a.at)return `asked ${ago(a.at)} ago`;if(!a.said)return a.changedAt?`notes changed ${ago(a.changedAt)} ago`:'';const day=a.said.slice(0,10),d=new Date(day),c=isNaN(d)||d.toISOString().slice(0,10)!==day?-1:Math.floor((clock()-d)/864e5);return `asked ${c<0?'':c?n(c,'day')+' ago, ':'today, '}on ${a.said}`};
 // What became of each pull request of a question, and Review of one that may be open.
 const reviews=a=>fates(a).map(([n,f,y])=>{const b=!done(f)&&a.linked?.includes(y)&&review(y,'q','Review PR '+n,' class="main"'),why=f&&fateWhy(f);return (f?`<p class="gap ${wrong(f)?'bad':'d'}">PR ${n}: ${fateSays(f)}${why?'. '+e(why):''}</p>`:'')+(b?`<p class="gap">${b}</p>`:'')}).join('');
 const askHtml=a=>{const L=a.linked||[],advice=short(a.recommend||'',200),say=t=>prose(t,L),note=t=>t?`<div class="note gap say">${say(t)}</div>`:'',listed=L.map(y=>D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)).filter(Boolean),
@@ -321,13 +351,13 @@ const filters=[['status','Status','All statuses',COL.filter(([k])=>all.some(t=>t
 const on=filters.filter(([id,,,options])=>options.some(([v])=>v===S[id])),L=all.filter(t=>on.every(([id,,,,is])=>is(t,S[id]))&&has(t,typed)),held=on.length>0||!!p||typed.length>0;
 // What the one button of a phone says is set, in place of the filters it folds away.
 const folded=on.length+(p?1:0);
-const cols=(phone&&S.mode==='board'?['progress','stalled','todo','waiting','later','done','unknown'].map(k=>COL.find(x=>x[0]===k)):COL).map(([k,h])=>[k,h,L.filter(t=>t.column===k)]).filter(([k,,c])=>k!=='unknown'||c.length),names=p?[p]:D.projects,left=names.reduce((s,x)=>s+(own(D.tasksLeft,x)||0),0),bad=names.filter(x=>own(D.tasksUnknown,x)).map(x=>`<p class="bad">${e(x)}: ${e(own(D.tasksUnknown,x))}</p>`).join(''),lists=D.listsLeft?`<p class="d gap">The task lists of ${D.listsLeft} more ${D.listsLeft===1?'Project':'Projects'} are not shown.</p>`:'';
+const TH=heads(),cols=COL.map(([k,h])=>[k,h,L.filter(t=>t.column===k)]).filter(([k,,c])=>k!=='unknown'||c.length),names=p?[p]:D.projects,left=names.reduce((s,x)=>s+(own(D.tasksLeft,x)||0),0),bad=names.filter(x=>own(D.tasksUnknown,x)).map(x=>`<p class="bad">${e(x)}: ${e(own(D.tasksUnknown,x))}</p>`).join(''),lists=D.listsLeft?`<p class="d gap">The task lists of ${D.listsLeft} more ${D.listsLeft===1?'Project':'Projects'} are not shown.</p>`:'';
 const early=names.reduce((s,x)=>s+(own(D.doneEarlier||{},x)||0),0),gone=more(left,'tasks')+(early?`<p class="d gap">${n(early,'task')} done over 7 days ago ${early===1?'is':'are'} not shown.</p>`:'')+(p&&all.length?'':lists),others=all.length&&D.listsUnknown?`<p class="d gap">Other task lists are not known. ${WHY}</p>`:'';
 const unread=!all.length&&D.listsUnknown&&`The task lists are not known. ${WHY}`;
 const most=phone?10:30,count=!total?'':held?`${L.length} of ${n(total,'task')} shown`:n(total,'task'),unset=total&&held?'<button data-clear="1">Clear filters</button>':'';
 const bar=`<div class="row bar"><input id="find" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e(S.find)}"><span class="seg"><button data-mode="board" aria-pressed="${S.mode==='board'}">${phone?'List':'Board'}</button><button data-mode="table" aria-pressed="${S.mode==='table'}">Table</button></span><button class="fold" data-filters="1" aria-expanded="${S.filters}">Filters${folded?`: ${folded} set`:''}</button><span class="filters${S.filters?' open':''}"><select id="project" aria-label="Project"><option value="">All projects</option>${D.projects.map(x=>`<option${x===S.project?' selected':''}>${e(x)}</option>`).join('')}</select>${filters.map(([id,name,any,options])=>`<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v,h])=>`<option value="${e(v)}"${v===S[id]?' selected':''}>${e(h)}</option>`).join('')}</select>`).join('')}</span><span id="count" class="d" role="status">${count}</span><span id="unset">${unset}</span>${S.mode==='table'&&S.sort?'<button class="usual" data-usual="1">Usual order</button>':''}</div>`;
-const found=!L.length?(all.length?none('No task here.')+gone+others:gone||(bad?'':none(unread||'No task here.'))):(S.mode==='board'?`<div class="board${phone?' list':''}">${cols.map(([k,h,c])=>`<section class="col${c.length?'':' none'}" id="col-${k}"><h2 class="ch">${h} <span class="d">${c.length}</span></h2>${c.slice(0,S.more[k]?c.length:most).map(card).join('')}${!S.more[k]&&c.length>most?`<p class="gap"><button data-more="${k}">Show ${c.length-most} more</button></p>`:''}</section>`).join('')}</div>`
-:`<label class="sorter">Sort <select id="sort"><option value="">Usual order</option>${TH.flatMap(([k,h])=>[[k,h],[k+'-',h+', reversed']]).map(([v,h])=>`<option value="${v}"${v===S.sort?' selected':''}>${h}</option>`).join('')}</select></label><table class="stack"><thead><tr>${TH.map(([k,h])=>`<th${S.sort.replace('-','')===k?` aria-sort="${S.sort===k?'ascending':'descending'}"`:''}><button data-sort="${k}">${h}</button>`).join('')}</tr></thead><tbody>${sorted(cols.flatMap(([,h,c],i)=>c.map(t=>({t,h,rank:String(i)})))).map(({t,h})=>`<tr><td><span class="text">${opens(t)}</span></td><td>${h}</td><td><span class="text">${reason(t)}</span></td><td>${tags(t.workers,'',words)}</td><td>${e(cap(t.when))}</td></tr>`).join('')}</tbody></table>`)+gone+others;
+const found=!L.length?(all.length?none('No task here.')+gone+others:gone||(bad?'':none(unread||'No task here.'))):(S.mode==='board'?`<div class="board${phone?' list':''}" id="board">${cols.map(([k,h,c])=>`<section class="col${c.length?'':' none'}" id="col-${k}"><h2 class="ch">${h} <span class="d">${c.length}</span></h2>${c.slice(0,S.more[k]?c.length:most).map(card).join('')}${!S.more[k]&&c.length>most?`<p class="gap"><button data-more="${k}">Show ${c.length-most} more</button></p>`:''}</section>`).join('')}</div>`
+:`<label class="sorter">Sort <select id="sort"><option value="">Usual order</option>${TH.flatMap(([k,h])=>[[k,h],[k+'-',h+', reversed']]).map(([v,h])=>`<option value="${v}"${v===S.sort?' selected':''}>${h}</option>`).join('')}</select></label><table class="stack"><thead><tr>${TH.map(([k,h])=>`<th${S.sort.replace('-','')===k?` aria-sort="${S.sort===k?'ascending':'descending'}"`:''}><button data-sort="${k}">${h}</button>`).join('')}</tr></thead><tbody>${sorted(cols.flatMap(([,h,c],i)=>c.map(t=>({t,h,rank:String(i)}))),TH).map(({t,h})=>`<tr><td><span class="text">${opens(t)}</span></td>${phone?`<td>${h}</td>`:`<td><i class="dot ${t.column}"></i>${h}</td><td>${e(t.project)}</td>`}<td><span class="text">${reason(t,phone&&t.byHand)}</span></td><td>${tags(t.workers,'',words)}</td><td>${e(cap(t.when))}</td></tr>`).join('')}</tbody></table>`)+gone+others;
 return {count,unset,found,whole:`${newer(['todo.list'])}${bad}${bar}<div id="found">${found}</div>`}};
 const chosen=()=>D.projects.includes(S.project)?S.project:'';
 const live=w=>!w.resetsAt||new Date(w.resetsAt)>clock();
@@ -514,17 +544,25 @@ const unsent=()=>D.failures.left.notPublished+D.failures.rows.filter(b=>b.status
 const counts=()=>{const{open:o,all}=D.failures,np=unsent();return [o&&`${leastFailed()?'At least ':''}${o} of ${n(all,'failed Work')} ${o===1?'has':'have'} not succeeded since.`,np&&`${n(np,'result')} not published.`].filter(Boolean).map(dim).join('')};
 // A row of such a thing: one link, whose sign a screen reader has as a word.
 const lookRow=([id,to,sign,name,about=[],at])=>`<a class="it look ${sign}${at?' now':''}" id="look-${id}" ${to[0]==='@'?`href="#system" data-to="${to.slice(1)}"`:`href="#${to}"`}>${svg(sign)}<span><span class="rw">${sign==='failed'?'Trouble':'To check'}: </span><span class="t">${e(name)}</span>${about.length?` <span class="d">${e(short(about.join(', '),60))}</span>`:''}</span>${at?` <span class="st">${e(at)}</span>`:''}${svg('go')}</a>`;
-// A row that opens a part of System below it, with its number at the right. What is open stays so over a read.
-const part=(id,icon,name,value,h,bad)=>{const open=S.open['part '+id];return `<h2 class="part"><button class="it now ${icon}" id="${id}" data-part="${id}" aria-expanded="${!!open}" aria-controls="${id}-in">${svg(icon)}<span class="t">${name}</span> <span class="st${bad?' bad':''}">${e(value)}</span>${svg('go')}</button></h2><section class="in" id="${id}-in"${open?'':' hidden'}>${h}</section>`};
+// The part of System that the wide layout shows: of those opened and still there the last, or else the pull requests.
+const shownPart=()=>S.parts.findLast(k=>k!=='unread'||unreadParts().length)??'pulls',
+// Whether a part is open in the window as it is; and to open one, which in the wide layout closes the one that is shown.
+isOpen=k=>wide()?k===shownPart():S.parts.includes(k),openPart=k=>{const gone=wide()&&shownPart();S.parts=[...S.parts.filter(x=>x!==k&&x!==gone),k]};
+// A row that opens a part of System, with its number at the right, and that part. What is open stays so over a read.
+const part=(id,icon,name,value,h,bad)=>{const open=isOpen(id);return [`<h2 class="part"><button class="it now ${icon}" id="${id}" data-part="${id}" aria-expanded="${open}" aria-controls="${id}-in">${svg(icon)}<span class="t">${name}</span> <span class="st${bad?' bad':''}">${e(value)}</span>${svg('go')}</button></h2>`,`<section class="in" id="${id}-in"${open?'':' hidden'}>${h}</section>`]};
 // How System is, in the few words that begin System and that are the sign of Home, and whether they say of trouble.
 const well=()=>{const c=looks().length,some=unreadParts().length,trouble=late()?`${ago(D.at)} old, not known now`:D.host.ready?'':'Host not ready';return [trouble||(c?`${c}${some?'+':''} to check`:some?n(some,'part')+' not read':''),!!trouble]};
 const sign=()=>{const[says,trouble]=well();return `<p class="sign"><a id="how" class="${trouble?'bad':'d'}" href="#system"><i class="dot${says?'':' ok'}"></i>${says||'System is well'}${svg('go')}</a></p>`};
 // What may hide a question or a sign-in: what was left out or not read, and what came since a view that is old.
 const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.askedMore?.length||D.asked.some(a=>a.cut)||D.signedOutLeft||D.error||late();
-const waits=()=>{const c=D.asked.filter(a=>!settled(a)).length+out().length;return c?`${c}${hidden()?'+':''} ${c===1&&!hidden()?'thing':'things'} for you`:hidden()?'Not known what waits':'All quiet'};
+const waits=()=>{const c=D.asked.filter(a=>!settled(a)&&!twin(a)).length+out().length;return c?`${c}${hidden()?'+':''} ${c===1&&!hidden()?'thing':'things'} for you`:hidden()?'Not known what waits':'All quiet'};
 // That an Account is signed out, and since when that is known.
 const gone=r=>{const since=D.signedOut.find(x=>x.account===r)?.since??D.accounts.find(a=>a.ref===r)?.signedOutSince;return since?`Signed out, seen ${ago(since)} ago`:'Signed out'};
-const signRow=r=>item('signin-'+r,`acc="${e(r)}"`,'account',`Sign in ${title(r)}`,gone(r));
+const signRow=r=>item('signin-'+r,`acc="${e(r)}"`,'account',`Sign in ${title(r)}`,wide()?'':gone(r),undefined,wide()&&gone(r));
+// What a question may call an Account: its ref, its label or name, and "Muse 1" for muse-website/1.
+const calls=(r,name)=>[r,title(r),r.replace(/(-(website|code))?\//,' ')].some(x=>x.toLowerCase()===name.toLowerCase());
+// Whether a question asks nothing but to sign in an Account again whose own row asks that: every Account that it may mean has one.
+const twin=a=>{const name=!a.options&&!a.cut&&!a.linked&&!/\?/.test([a.recommend,a.rest].join(' '))&&/^Sign in to (.+) again\?$/i.exec(a.question||'')?.[1],rows=out(),L=name?[...new Set([...rows,...D.accounts.map(x=>x.ref)])].filter(r=>calls(r,name)):[];return L.length>0&&L.every(r=>rows.includes(r))};
 const WINDOWS=[['five_hour','5 h'],['seven_day','Week']],OLD=36e5,DEFAULT=80;
 // At the ceiling of System by its own reading, also where the Host does not say so yet; and whether it can take work.
 const full=a=>a.ceiling!==undefined&&a.windows.some(w=>live(w)&&w.used>=a.ceiling),able=a=>ready(a)&&!full(a);
@@ -570,16 +608,16 @@ return `<div class="found"><p class="d">${c?`System found ${unsure?'at least ':'
 L.slice(0,most).map(t=>{const[says,p]=stands(t);return `<a class="it now" id="found-${e(t.project)}-${e(t.id)}" href="${link(p?.url)?e(p.url):to0(t)}">${svg(p?'merge':'tasks')}<span class="t">${e(bare(t.title))}</span> <span class="st">${e(says)}</span>${svg('go')}</a>`}).join('')}${
 L.length>most?`<p class="d"><a href="#tasks">${L.length-most} more in Tasks</a></p>`:''}</div>`};
 const V={
-home:()=>{const rows=D.asked.filter(a=>!leaves(a)).map(askRow).join('')+out().map(signRow).join('');return `<h1>${waits()}</h1>${sign()}<div class="home">${sec(rows+faults())}<section id="quota" tabindex="-1">${quota()}</section></div>`},
+home:()=>{const rows=D.asked.filter(a=>!leaves(a)&&!twin(a)).map(askRow).join('')+out().map(signRow).join('');return `<h1>${waits()}</h1>${sign()}<div class="home">${sec(rows+faults())}<section id="quota" tabindex="-1">${quota()}</section></div>`},
 tasks:()=>{const p=chosen();return `<h1>Tasks</h1>${tasks(p).whole}${running(p)}${changed(p)}`},
-research:()=>`<div class="top"><h1>Research</h1>${askable().length?`<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>`:''}</div>${said()}<div class="one">${byProject()}${learned()}<h2>Questions</h2>${schedules()}<h2>Answers</h2>${answers()}</div>`,
+research:()=>`<div class="top"><h1>Research</h1>${askable().length?`<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>`:''}</div>${said()}<div class="one">${byProject()}${wide()?`<div class="pair"><section>${learned()}<h2>Answers</h2>${answers()}</section><section><h2>Questions</h2>${schedules()}</section></div>`:`${learned()}<h2>Questions</h2>${schedules()}<h2>Answers</h2>${answers()}`}</div>`,
 changelog,
-system:()=>{const[says,trouble]=well(),L=looks(),some=unreadParts().length,{count:cut,atLeast,repositories}=D.pullsLeft,all=D.pulls.length+cut,open=atLeast||repositories||D.pullsUnknown,fails=D.pulls.filter(p=>p.checks==='failing').length;
-return `<h1 class="well${trouble?' ill':''}"><i class="dot${says?'':' ok'}"></i><span>${says||'System is well'}</span></h1><div class="one">${L.map(lookRow).join('')}${
-some?part('unread','stalled','<span class="rw">To check: </span>Not read',n(some,'part'),`<p class="d">${L.length||!D.host.ready?'More may need a look':'It is not known whether System is well'}.</p>${newer(Object.keys(OPS))}${D.unknown.map(x=>`<p class="bad">${e(line0(x))}</p>`).join('')}${gaps().map(x=>`<p class="bad">Not read: ${e(x)}.</p>`).join('')}${D.namesFailed?`<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>`:''}${D.approve?.trouble?`<p class="bad">${e(D.approve.trouble)}</p>`:''}`):''}${logRow()}${
-part('pulls','merge','Open pull requests',(fails?`${fails}${cut||open?'+':''} failing · `:'')+(open?all?all+'+':'not known':all),(D.pulls.length?box(D.pulls.map(p=>{const f=fateAt(p),why=f&&fateWhy(f);return `<div class="li"><div>${pr(p)} ${e(p.title)}${why?`<br><span class="${wrong(f)?'bad':'d'}">${e(why)}</span>`:''}</div><span class="${p.checks==='failing'?'bad':'d'}">${p.draft?'Draft, ':''}${e(CI[p.checks]||p.checks)}${p.checks==='passed'&&!p.busy&&!f?', waits for its merge':''}</span>${review(p,'h')}</div>`}).join('')):cut||open?'':none('None.'))+pullsLeft()+byNumber(),fails)}${
-part('host','system','Host',`${D.host.ready?'Ready':'Not ready'} · ${D.host.release}`,`<div class="wrap">${D.host.ready?'Ready':'<span class="bad">Not ready</span>'}, release ${e(D.host.release)}${D.host.problems.map(x=>`<br><span class="bad">${e(x)}</span>`).join('')}</div>`,!D.host.ready)}${
-part('failed','failed','Failed Works',D.failures.all,`<p class="d">Since ${till(D.ended.since)}: ${D.ended.succeeded} succeeded, ${D.ended.failed} failed, ${D.ended.notPublished} not published.</p>${counts()}<div id="col-failed">${failures()}</div><h3 class="gap">Most common reasons</h3>${D.ended.reasons.length?box(D.ended.reasons.map(f=>`<div class="li"><div class="d">${e(f.reason)}${f.full?fold(`reason ${f.full}`,'The whole reason',`<div class="note">${e(f.full)}</div>`):''}</div><span class="tag">${n(f.count,'time')}</span></div>`).join('')):none(D.ended.failed||D.ended.notPublished?'No reason came twice.':'None.')}`)}</div>${D.accounts.length||hide?`<p class="end2"><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>`:''}`}};
+system:()=>{const[says,trouble]=well(),L=looks(),some=unreadParts().length,{count:cut,atLeast,repositories}=D.pullsLeft,all=D.pulls.length+cut,open=atLeast||repositories||D.pullsUnknown,fails=D.pulls.filter(p=>p.checks==='failing').length,ran=D.ended.succeeded+D.ended.failed+D.ended.notPublished,
+parts=[...some?[part('unread','stalled','<span class="rw">To check: </span>Not read',n(some,'part'),`<p class="d">${L.length||!D.host.ready?'More may need a look':'It is not known whether System is well'}.</p>${newer(Object.keys(OPS))}${D.unknown.map(x=>`<p class="bad">${e(line0(x))}</p>`).join('')}${gaps().map(x=>`<p class="bad">Not read: ${e(x)}.</p>`).join('')}${D.namesFailed?`<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>`:''}${D.approve?.trouble?`<p class="bad">${e(D.approve.trouble)}</p>`:''}`)]:[],[logRow(),''],
+part('pulls','merge','Open pull requests',(fails?`${fails}${cut||open?'+':''} failing · `:'')+(open?all?all+'+':'not known':all),(D.pulls.length?box(D.pulls.map(p=>{const f=fateAt(p),why=f&&fateWhy(f);return `<div class="li"><div>${pr(p)} ${e(p.title)}${why?`<br><span class="${wrong(f)?'bad':'d'}">${e(why)}</span>`:''}</div><span class="${p.checks==='failing'?'bad':'d'}">${p.draft?'Draft, ':''}${e(CI[p.checks]||p.checks)}${p.checks==='passed'&&!p.busy&&!f?', waits for its merge':''}</span>${review(p,'h')}</div>`}).join('')):cut||open?'':none('None.'))+pullsLeft()+byNumber(),fails),
+part('host','system','Host',`${D.host.ready?'Ready':'Not ready'} · ${D.host.release}`,`<div class="wrap">${D.host.ready?'Ready':'<span class="bad">Not ready</span>'}, release ${e(D.host.release)}${D.host.problems.map(x=>`<br><span class="bad">${e(x)}</span>`).join('')}</div>`,!D.host.ready),
+part('failed','failed',...wide()?[`Works, ${lasts(new Date(D.at)-new Date(D.ended.since))}`,`${D.ended.failed} of ${ran} failed`]:['Failed Works',D.failures.all],`<p class="d">Since ${till(D.ended.since)}: ${D.ended.succeeded} succeeded, ${D.ended.failed} failed, ${D.ended.notPublished} not published.</p>${counts()}<div id="col-failed">${failures()}</div><h3 class="gap">Most common reasons</h3>${D.ended.reasons.length?box(D.ended.reasons.map(f=>`<div class="li"><div class="d">${e(f.reason)}${f.full?fold(`reason ${f.full}`,'The whole reason',`<div class="note">${e(f.full)}</div>`):''}</div><span class="tag">${n(f.count,'time')}</span></div>`).join('')):none(D.ended.failed||D.ended.notPublished?'No reason came twice.':'None.')}`)],rows=L.map(lookRow).join('');
+return `<h1 class="well${trouble?' ill':''}"><i class="dot${says?'':' ok'}"></i><span>${says||'System is well'}</span></h1><div class="one${wide()?' parts':''}">${wide()?`<div>${rows}${parts.map(x=>x[0]).join('')}</div><div class="pane">${parts.map(x=>x[1]).join('')}</div>`:rows+parts.flat().join('')}</div>${D.accounts.length||hide?`<p class="end2"><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>`:''}`}};
 const pullsLeft=()=>{const{count:c,atLeast,repositories:r}=D.pullsLeft,say=t=>`<p class="d gap">${t}</p>`;return (c?say(`${atLeast?'At least ':''}${c} more open pull requests not shown.`):atLeast&&!r?say('More open pull requests are not shown.'):'')+(r?say(`The open pull requests of ${r} more ${r===1?'repository':'repositories'} are not shown.`):'')+(D.pullsUnknown?say(`The open pull requests of ${D.pullsUnknown} ${D.pullsUnknown===1?'repository':'repositories'} are not known.`):'')};
 // A number reaches an open pull request that the list left out, where the page may approve in its repository.
 const byNumber=()=>{const at=D.approve?.repository.toLowerCase(),is=x=>x.toLowerCase()===at,{cut,listed,repositories}=D.pullsLeft;return at&&(cut.some(is)||repositories&&!listed.some(is))?`<p class="field"><label for="num">Review a pull request of ${e(D.approve.repository)} by its number</label></p><p class="row"><input id="num" inputmode="numeric" autocomplete="off" value="${e(S.num)}"><button id="bynum" data-bynum="1">Review</button></p><p id="numwhy" class="bad" role="alert">${e(S.numWhy)}</p>`:''};
@@ -597,12 +635,14 @@ const state0=()=>{const said=D?.error;return `<h1>${said?'System was not read':'
 // A field that lost the focus, as one that is gone has, may never say that it ended: what waits looks for that by itself.
 let composing,held=false;
 const lapse=()=>{if(held)composing===document.activeElement?setTimeout(lapse,500):draw()};
+// What scrolls inside the page of Tasks: the board and each of its columns. It stays where it was when the page is drawn again.
+const rolls=()=>['board',...COL.map(([k])=>'col-'+k)].map($).filter(Boolean);
 // A row of System that a read took away leaves the focus to the heading.
 const draw=()=>{if(composing&&composing===document.activeElement){if(!held)setTimeout(lapse,500);held=true;return}composing=undefined;held=false;const x=document.activeElement,f=key(x),caret=['num','find'].includes(x?.id)?[x.selectionStart,x.selectionEnd]:undefined,side=document.activeElement?.closest?.('aside'),bar=document.activeElement?.closest?.('#tabs');let r=view0();if(!D?.at){$('nav').innerHTML='<b>System</b>';$('view').innerHTML=state0();$('tabs').innerHTML='';document.title='System';says();$('old').hidden=true;return}if(!own(V,r)||r==='changelog'&&Log===null)r='home';
 $('nav').innerHTML='<b>System</b>'+($('tabs').innerHTML=tabs(r==='changelog'?'system':r));
-agedAs=late();try{$('view').innerHTML=V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
+agedAs=late();const at=rolls().map(x=>[x.id,x.scrollLeft,x.scrollTop]);try{$('view').innerHTML=V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
 document.title=($('view').querySelector('h1')?.textContent||'')+' · System';says();
-bars();dims();air();
+for(const[id,x,y]of at)Object.assign($(id)||{},{scrollLeft:x,scrollTop:y});bars();dims();air();
 refate();const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).querySelector(f)||/^#(look-|unread$)/.test(f)&&$('view').querySelector('h1');if(back){if(back.tagName==='H1')back.tabIndex=-1;back.focus({preventScroll:true});if(caret)back.setSelectionRange?.(...caret)}sync();if(want)bring()};
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
 const refate=()=>{if(!shownAsk||!$('dlg').open)return;const a=shownAsk[1]=D.asked.find(x=>askId(x)===shownAsk[0])||shownAsk[1],had=$('dlg').contains(document.activeElement);$('fates').innerHTML=reviews(a);if(had&&!$('dlg').contains(document.activeElement))$('dh').focus({preventScroll:true})};
@@ -866,7 +906,7 @@ const prs=t.prs?t.prs.map(p=>`<li>${out0(p.url,`PR ${e(p.number)}`)} <span class
 const over=prs.length>5?prs.filter((_,i)=>['merged','closed'].includes(t.prs?.[i].state)):[],still=prs.filter(x=>!over.includes(x)),list=L=>L.length?`<ul class="prs">${L.join('')}</ul>`:'';
 const full=read0(),total=t.works?.length;
 const works=!t.works?'<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>':!total?`<p class="d">${/the Host holds no Work w-/.test(t.because)?'The Host no longer holds the Works this task names.':'No Work yet.'}</p>`:workRows(t.works,full)+rest(total);
-return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p><p><b>${e(own(Object.fromEntries(COL),t.column))}:</b> ${reason(t)}</p>${prs.length?`<h2>Pull requests</h2>${list(still)}${over.length?`<div class="shut">${fold(`prs ${t.project} ${t.id}`,over.length+' merged or closed',list(over))}</div>`:''}`:''}<h2>Works</h2>${works}${worksAt()}`};
+return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p>${wide()?dim(dots([t.workers.map(called).join(', '),t.when&&dueOf(t)])):''}<p><b>${e(own(Object.fromEntries(COL),t.column))}:</b> ${reason(t)}</p>${prs.length?`<h2>Pull requests</h2>${list(still)}${over.length?`<div class="shut">${fold(`prs ${t.project} ${t.id}`,over.length+' merged or closed',list(over))}</div>`:''}`:''}<h2>Works</h2>${works}${worksAt()}`};
 // Drawn again, the dialog keeps its place and the focus.
 const paint=first=>{const d=$('dlg'),at=d.scrollTop,f=!first&&key(document.activeElement),h=T.work?workHtml():taskHtml();if(first)show(h);else{d.innerHTML=h+CLOSE;const t=d.querySelector('h2');t.id='dh';t.tabIndex=-1;d.scrollTop=at;if(f)d.querySelector(f)?.focus({preventScroll:true})}};
 const readWorks=async()=>{const mine=T,of=mine.work?rowOf(mine.work)||mine.row:D.tasks.find(t=>t.project===mine.project&&t.id===mine.id);if(mine.busy||!of?.works?.length)return;mine.busy=true;mine.failed='';paint();const began=clock();
@@ -944,7 +984,7 @@ const CLOSE='<p class="end2"><button class="round" data-close="1" aria-label="Cl
 const show=h=>{if(!$('dlg').open){opener=key(pressed)||followed||key(document.activeElement)||'h1';followed=undefined}shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();if(sending)tell(STILL);dims();t.focus()};
 // The first filter, or on a phone, where the filters are folded away, their button.
 const first=()=>{const s=$('view').querySelector('.bar select');s?.focus({preventScroll:true});if(s?.offsetParent===null)$('view').querySelector('.bar .fold')?.focus({preventScroll:true})};
-const act={unsay:i=>{kept=kept.filter(x=>x.id!==+i);air()},now:()=>{readLog(true);return load(true)},save,part:k=>{S.open['part '+k]=!S.open['part '+k];draw()},filters:()=>{S.filters=!S.filters;draw()},
+const act={unsay:i=>{kept=kept.filter(x=>x.id!==+i);air()},now:()=>{readLog(true);return load(true)},save,part:k=>{if(!wide()&&isOpen(k))S.parts=S.parts.filter(x=>x!==k);else openPart(k);draw()},filters:()=>{S.filters=!S.filters;draw()},
 review:v=>{const n=+v;show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`);shownPull={number:n,state:{}};follow(turn,true)},
 bynum:()=>{const v=S.num.trim();if(/^[1-9]\d{0,8}$/.test(v))return act.review(v);S.numWhy=$('numwhy').textContent='Type a number of 1 to 9 digits.'},
 reread:()=>{shownPull.lost=shownPull.sent=undefined;ask({do:'read',number:shownPull.number},++turn)},
@@ -965,7 +1005,7 @@ work:v=>{T={work:v,want:10,asked:0,full:new Map(),busy:false,failed:''};S.open[`
 // Opened from the home screen there are no bars of Safari, so a link out of the page opens outside it.
 const outside=a=>{if(a&&/^https?:\/\//i.test(a.getAttribute('href'))&&matchMedia('(display-mode: standalone)').matches){a.target='_blank';a.rel='noopener'}};
 // A link to a part of the page System, from that page or another one, opens it.
-const jump=(v,to)=>{v.preventDefault();want=to.dataset.to;S.open['part '+want]=true;if(view0()==='system')draw();else location.hash='system'};
+const jump=(v,to)=>{v.preventDefault();want=to.dataset.to;openPart(want);if(view0()==='system')draw();else location.hash='system'};
 addEventListener('click',v=>{const to=v.target.closest('[data-to]');if(to)return jump(v,to);const a=v.target.closest('a');if(a?.id==='look-schedules')S.by='';outside(a);followed=a?.getAttribute('href')?.includes('?task=')?key(a):undefined;const t=v.target.closest('button');if(!t)return;if(!waits0(t)&&$('swhy'))$('swhy').textContent='';for(const k in t.dataset)if(act[k]){pressed=t;act[k](t.dataset[k]);pressed=undefined;dims();return}});
 addEventListener('keydown',v=>{if(v.key==='Enter'&&v.target.id==='label'&&!v.isComposing)return save(v.target.dataset.ref);if(v.key==='Enter'&&v.target.id==='num'&&!v.isComposing){v.preventDefault?.();return act.bynum()}});
 addEventListener('toggle',v=>{const g=v.target.dataset?.note;if(g)S.open[g]=v.target.open},true);

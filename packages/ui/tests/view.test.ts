@@ -210,6 +210,22 @@ test('a dated note keeps its time, and a date that is none, or has no time, is k
   ])
 })
 
+test('a note in brackets after the date is no part of the time or the question, in each form of an item', () => {
+  for (const [dated, plain] of [
+    ['2026-01-02 03:04 UTC (some note): May it go? Recommend: yes.\n\n  It is old.', '2026-01-02 03:04 UTC: May it go? Recommend: yes.\n\n  It is old.'],
+    // A note may wrap, and hold a colon, a question and brackets of its own.
+    ['2026-01-02 03:04 UTC (asked again: is it\n  late (or not)?): May it go? Recommend: yes.', '2026-01-02 03:04 UTC: May it go? Recommend: yes.'],
+    ['2026-01-02 (some note): May it go?', '2026-01-02: May it go?'],
+    ['2026-01-02 03:04 UTC (some note): It is ready. Say when.', '2026-01-02 03:04 UTC: It is ready. Say when.'],
+    ['2026-01-02 03:04 UTC (some note): Which?\n\n1. Delete it.', '2026-01-02 03:04 UTC: Which?\n\n1. Delete it.'],
+  ] as const) assert.deepEqual(askedOf(dated), askedOf(plain), dated)
+  assert.deepEqual(askedOf('2026-01-02 03:04 UTC (some note): May it go? Recommend: yes.'), [{ project: 'p0', at: '2026-01-02T03:04:00.000Z', question: 'May it go?', recommend: 'yes.' }])
+  // Brackets of the question, and ones that do not close, are its words.
+  assert.deepEqual(askedOf('2026-01-02 03:04 UTC: (May it) go?', '2026-01-02 03:04 UTC (some note: May it go?').map(({ at, question, note }: any) => [at, question ?? note]), [
+    ['2026-01-02T03:04:00.000Z', '(May it) go?'], [undefined, '2026-01-02 03:04 UTC (some note: May it go?'],
+  ])
+})
+
 test('a question tells the pull requests it names that may be open and those that are not any more, and when it may name another', () => {
   const pull = (number: number) => ({ number, title: 'x', url: `https://github.com/example/shop/pull/${number}`, draft: false, checks: 'passed' })
   const told = (question: string, { others = [] as object[], open = {} as object, omitted = 0 } = {}) => {

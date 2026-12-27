@@ -71,7 +71,7 @@ where more may wait. The line under it is [how System is](#system), and leads th
 
 First come the questions and notes under "Asked of the operator" in the
 [notes](../../docs/operations/coordinator-notes.md#the-notes) of each Project, those with a date first, newest first; then
-the Accounts that are signed out. Each is one row of at most two lines:
+the Accounts that are signed out. Each is one row of at most two lines, and [on a computer](#on-a-computer) of one:
 
 | Row | What it reads |
 | --- | --- |
@@ -81,10 +81,16 @@ the Accounts that are signed out. Each is one row of at most two lines:
 
 A press on a question shows it whole: the Project, how long ago it was asked, the title of each listed pull request it
 names, "I recommend: …", its options, "Review PR 41" where the page can [approve](#approve-a-merge-on-the-page), and the
-rest under "Why". You answer it in the chat with the Coordinator. How a text of the notes is read:
+rest under "Why". You answer it in the chat with the Coordinator.
+
+A question "Sign in to Muse 1 again?" is left out, of the heading too, while the row "Sign in" of that Account stands there.
+It may name the Account by its ref, its label, or "Muse 1" for `muse-website/1`. It stays when it asks anything else: when it has
+options, a pull request or a question in what follows it, was cut, or has a name that an Account without such a row has too.
+
+How a text of the notes is read:
 
 - An item begins with `-`, `*` or a number. `<date> <time> UTC: <question?> Recommend: <answer>.` is a question; another
-  date in front is said as it is written. An item of another form shows its first sentence, at most 160 characters. What
+  date in front is said as it is written. A note in brackets between the date and the colon is not shown. An item of another form shows its first sentence, at most 160 characters. What
   follows an empty line, or an indented list or sentence below, is its "Why".
 - A question in prose right before a numbered list has the entries as its options. Other prose before the list is an item
   when it holds a question; else System says that the notes hold more than is shown.
@@ -152,8 +158,10 @@ on it. An `over` Account with no window used up reads "Kept in reserve": a readi
 Every item that `todo.list` gives for each Project; for a Project where that failed, what `status` gives, and the page says
 how many are left out. Items done over 7 days ago are only counted.
 
-- **The board** has a column for each state and its first 30 tasks; in a window of 1100 px or narrower it is one list that
-  begins with what is in progress, with the first 10. A task is its title, its Project and how long ago its newest Work
+- **The states** stand in one order on the board, in the table and in the filter: In progress, Stalled, To do, Waiting, Later,
+  Done, and Not known where a task has it.
+- **The board** has a column for each state and its first 30 tasks; without the [layout of a computer](#on-a-computer) it is one
+  list with the first 10 of each. A task is its title, its Project and how long ago its newest Work
   began, or when it is due, with a sign for "Running", "Failed" or "Stalled".
 - **The table** has every task, sorted by a press on a heading (on a phone by "Sort"); "Usual order" goes back.
 - **Find a task** looks for each word typed in title, ID and Project, without regard to case or accents. Filters for
@@ -163,7 +171,8 @@ how many are left out. Items done over 7 days ago are only counted.
   [`when`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-`.
 - **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed, was cancelled or was not
   published while nothing runs, no pull request is open or of unknown state and nobody wrote `doing`.
-- **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request. A number in a reason
+- **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request; on a computer only the dialog
+  of the task says it. A number in a reason
   links only to the pull request it surely names.
 - **Running Works** are a fold: each with its step, when it began, its Project and Workers, or the tag "Host" while a Check
   of a Work that was read one by one runs. An Attempt that is not confirmed
@@ -207,7 +216,7 @@ again" asks for its steps also then.
 
 ### Research
 
-Its parts stand in this order. With several Projects a filter above them holds for all three.
+Its parts stand in this order, on a computer with the Questions beside the other two. With several Projects a filter above them holds for all three.
 
 **Insight and Learning**, only with [`schedules`](#the-row-of-the-host): what the answers taught, from the
 [files of `learning`](#the-files-of-learning) of every Project. The newest `since` stands first: 5, and a button for the rest.
@@ -252,7 +261,7 @@ characters that turn the direction of writing are taken out, and the address of 
 It begins with whether System is well, in the words and dot that Home shows too: "System is well", "3 to check" ("3+" when a
 part was not read), "2 parts not read", "Host not ready" or "3 h old, not known now". Then a row for each kind of thing
 to look at, a link to where it stands: Host problems, stalled tasks, failed Works that have not succeeded since, results
-not published, Schedules in trouble (by their own names; the link opens Research with all Projects). Then rows that open their part below:
+not published, Schedules in trouble (by their own names; the link opens Research with all Projects). Then rows that open their part below, or [on a computer](#on-a-computer) beside them:
 
 | Row | Its part |
 | --- | --- |
@@ -260,7 +269,7 @@ not published, Schedules in trouble (by their own names; the link opens Research
 | "Release 27", with how many changes come next | None: it leads to the [Changelog](#changelog). "Changelog" where the release that runs is none of those known |
 | "Open pull requests" | Each with its title, CI and [Review](#approve-a-merge-on-the-page), and how many are not shown. One whose checks passed "waits for its merge", unless work on it still runs, or may because the running Work of a task could not be read |
 | "Host" | Whether it is ready, its release and each problem |
-| "Failed Works" | The counts of the period, the Works, and the reasons that came at least twice |
+| "Failed Works", on a computer "Works, 24 h" with "11 of 662 failed" | The counts of the period, the Works, and the reasons that came at least twice |
 
 **Failed Works** are those of the period that failed or whose result was not published; a cancelled Work is none of them. Works with the same Project, Workflow
 and title are one row, which opens them; those that failed and those whose result was not published are two. A row is
@@ -288,6 +297,26 @@ fold, "25 changes inside System". Older releases and changes that were not read 
 The page shows what [`bin/changelog.ts`](#tell-what-each-release-brought) read. GitHub is read when the page is opened and on
 the round arrow, else, while the Changelog or System is seen, when the last read began over 5 minutes ago. Nobody waits for
 it: a read that failed leaves the last answer, with why and from when that is.
+
+### On a computer
+
+The page has two layouts, and each window has exactly one of them. A window of 1100 px or narrower, or of 500 px or lower with a
+coarse pointer, has the one of the list, in which no column of Home, Research or System is over 640 px wide. Every other window
+has the wide one: it takes the width of the window beside the side list, says each thing in one line, and cuts what the line does
+not hold with "…"; a press shows the whole. A window that changes from one to the other is drawn anew.
+
+- **Home** is a card of what waits and a card of the quota. A question stands alone, without what is recommended, with its
+  Project and age at the right, and with why where an approval of its pull request went wrong.
+- **Tasks**: each column of the board is at least 208 px wide and scrolls by itself, and the board scrolls sideways where they do
+  not fit. A read leaves both where they were. The table has a column for the Project and a dot at the status. The dialog of a
+  task also has its Workers and when it is due.
+- **Research**: "Insight and Learning" and "Answers" at the left, "Questions" at the right. A Schedule in trouble has a second line,
+  which says why.
+- **System**: the rows at the left and one open part at the right, the open pull requests until another is opened. A press on
+  the open one leaves it open. A part that was opened is open in the other layout too, where several can be.
+- **A dialog** is a sheet at the right, as high as the window.
+
+A title on the board has two lines, and the sentences of the [Changelog](#changelog) stand whole.
 
 ### On a phone and with a finger
 
@@ -892,6 +921,6 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 Each file of `tests/` has the name of what it holds: `view`, `names`, `schedules`, `questions`, `peer` (the guard),
 `row`, `socket`, `server`, `approve-button` (the server's side of an approval), `approve` (the command, with a stand-in
 `gh` and gate) and `changelog`. `page.test.ts` runs the script of the page against a stand-in DOM; it also holds that a
-usual Home, with one fault that System found, has at most 110 words and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a
+usual Home, with one fault that System found, has at most 110 words, on a computer 125, and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a
 real Host with the row. No test calls GitHub or uses a browser: how the page looks is checked by hand in WebKit at 402 x
 714 and 874 x 340 with touch, and at 1470 x 820 and 1710 x 976.
