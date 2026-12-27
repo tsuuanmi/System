@@ -65,10 +65,10 @@ Submit one change, here #566, from a checkout that has the file:
 sed 's/<change>/566/' .agents/replay/read-a-change.yml | system work submit --workflow investigate --repository <repository> --ref f4131e8984cdf591ea6cc694b4c540de60692c30 --replay <label> --task -
 ```
 
-1. **Two arms.** Submit every change twice, each arm under its own label: the Task as it is, and a copy of the file with the new words at the end of `goal`. Nothing else differs, the model of the Worker included.
+1. **Two arms.** Submit every change twice, each arm under its own label: the Task as it is, and a copy of the file with the new words at the end of `goal`. Nothing else differs, the model of the Worker included. A run that ends without a report is no result, for a missed fault or for a control: before the arms are counted, submit it again under a new label, as a run of the same arm.
 2. **The bar first.** Before any result is read, write down how many of the missed faults the new words must find, how many more than the Task without them, and how many false findings they may bring.
-3. **Found** is a missed fault when a finding, `important` or `minor`, names the wrong behaviour of the table with a trigger that leads to it. Another fault in the same lines is not it.
-4. **A false finding** is one that a report on a control calls `important` and whose trigger, followed in the code of that commit, does not lead to what it says. One that proves true is no false finding, and the change is a control no longer.
+3. **Found** is a missed fault when a finding, `important` or `minor`, names the wrong behaviour of the table with a trigger that leads to it, also when the report lists it as older than the change. Another fault in the same lines is not it.
+4. **A false finding** is one that a report on a control calls `important` and whose trigger, followed in the code of that commit, does not lead to what it says, or whose behaviour is documented there as intended or is not `important` by the words of the Task. An entry of the list of older faults is never one. Only an `important` fault that proves true ends the change's use as a control.
 5. **One run of each arm is a hint**, since the same Task can find a fault once and miss it the next time. Take new words only when they reach the bar again in a second round, under new labels.
 
 A change joins the table once its missed fault is repaired in `dev`.
