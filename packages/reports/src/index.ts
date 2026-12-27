@@ -196,7 +196,7 @@ export async function run(): Promise<number> {
   /** The Projects of which an entry, a directory or a file could not be read, so that a title no file has could be there. */
   const unreadProjects = new Set<unknown>()
 
-  const entries: { what: string; value: unknown; entry: Entry | undefined; lost?: unknown }[] = []
+  const entries: { what: string; value: unknown; entry: Entry | undefined; lost?: unknown; half?: true }[] = []
   /** The Questions at rest in a Schedule's directory. Their results are carried when no other file could have the title or the place, and none is ever asked. */
   const resting = (entry: Entry): Question[] => all.filter(one => one.entry === entry && one.rests && one.title !== undefined).flatMap(({ path, real, file, topic, question, title, places }) => {
     const own = all.filter(one => one.entry.project === entry.project)
@@ -214,8 +214,13 @@ export async function run(): Promise<number> {
    */
   const unsettled = new Map<string, string | undefined>()
 
-  /** Another base, of an entry or the default branch, whose commits a Topic's branch at `tip` holds and the entry's own base lacks. */
-  const foreign = async (entry: Entry, repository: Repository, branch: string, tip: string, base: string): Promise<string | undefined> => {
+  const title = (topic: string) => `Research results: ${topic}`
+
+  /**
+   * Why a Topic's branch at `tip`, which had no pull request, is not one for the entry's base, at `base`. A commit of the
+   * command names the base it was made for; a person's names none, so the other bases that are known are compared too.
+   */
+  const foreign = async (entry: Entry, repository: Repository, topic: string, branch: string, tip: string, base: string): Promise<string | undefined> => {
     // GitHub takes the name of a repository in either case.
     const named = entries.flatMap(({ entry: one }) => (one?.repository.toLowerCase() === entry.repository.toLowerCase() ? one.base : []))
     for (const other of new Set([...named, await repository.defaultBranch()])) {
@@ -223,7 +228,22 @@ export async function run(): Promise<number> {
       if (other === entry.base || other === branch) continue
       const at = await repository.tip(other)
       const shared = at && await repository.shared(at, tip)
-      if (shared && await repository.shared(base, shared) !== shared) return other
+      if (shared && await repository.shared(base, shared) !== shared) return `holds commits of ${other} that ${entry.base} lacks`
+    }
+    const history = await repository.history(tip)
+    // From the tip down, to the first commit that names a base. What the own base has is no part of the branch.
+    let results = false
+    const seen = new Set([tip])
+    for (const sha of seen) {
+      const one = history.get(sha)
+      const [made, madeFor] = one ? new RegExp(`^${title(topic)}(?:\\n\\nBase: (\\S+))?\\s*$`).exec(one.message) ?? [] : []
+      if ((!one || made !== undefined || results) && await repository.shared(base, sha) === sha) continue
+      if (!one) return `has more commits that ${entry.base} lacks than can be looked at`
+      if (madeFor !== undefined) return madeFor === entry.base ? undefined : `was started from ${madeFor}`
+      // A commit of a release that named no base: below the first of them is nothing but the base.
+      if (made !== undefined) results = true
+      else if (results) return `was not started from ${entry.base}`
+      for (const parent of one.parents) seen.add(parent)
     }
     return undefined
   }
@@ -328,8 +348,8 @@ export async function run(): Promise<number> {
       const fresh = await newest(some => unheld(some, base))
       if (!fresh.due.length) return
       // A branch no pull request had is a run that stopped half way, or a person's work: it goes on, unless it would bring the commits of another base along.
-      const other = tip && await foreign(entry, repository, branch, tip, base)
-      if (other) throw new Error(`the branch ${branch} has no pull request and holds commits of ${other} that ${entry.base} lacks, so ${entry.project}/${entry.schedule} does not continue it for ${entry.base}`)
+      const cause = tip && await foreign(entry, repository, topic, branch, tip, base)
+      if (cause) throw new Error(`the branch ${branch} has no pull request and ${cause}, so ${entry.project}/${entry.schedule} does not continue it for ${entry.base}`)
       from = tip ?? base
     }
 
@@ -362,7 +382,7 @@ export async function run(): Promise<number> {
       for (let one of answers.filter(answer => answer.doubt === undefined).toReversed() as (Answer | undefined)[]) while (one && !await put(parts, one)) one = one.older
       for (const { work } of [...kept, ...due]) works.add(work)
       writes.set(pagePath, place(present, topic, parts, works))
-      const commit = await repository.commit(from, writes, `Research results: ${topic}`)
+      const commit = await repository.commit(from, writes, `${title(topic)}\n\nBase: ${entry.base}`)
       if (open && !await repository.isOpen(open)) throw new Error(`${open.html_url} was closed during the run, and the next run opens another`)
       try {
         await repository.move(branch, commit, tip !== undefined)
@@ -370,7 +390,7 @@ export async function run(): Promise<number> {
         throw new Error(`the branch ${branch} was not moved, and the next run tries again: ${message(error)}`)
       }
     }
-    const url = open?.html_url ?? await repository.open(branch, entry.base, `Research results: ${topic}`, `The results of the research Topic ${topic}, as the Host stored them. A new result is one more commit here while this pull request is open.`)
+    const url = open?.html_url ?? await repository.open(branch, entry.base, title(topic), `The results of the research Topic ${topic}, as the Host stored them. A new result is one more commit here while this pull request is open.`)
     if (due.length || !open) stdout(`wrote ${topic}: ${url}`)
   }
 
@@ -388,6 +408,7 @@ export async function run(): Promise<number> {
       if (half) {
         const [shared, lost] = half.entry!.page === data.page ? ['page', 'other reports, so one of the two directories of reports'] : ['reports', 'another page, so one of the two pages']
         fail(what, `has the Questions and the ${shared} of ${half.what.replace('reports.yml, ', '')} and ${lost} would never be written`)
+        entries.push({ what, value, entry: undefined, half: true })
         continue
       }
       entries.push({ what, value, entry: data })
@@ -399,6 +420,8 @@ export async function run(): Promise<number> {
   }
   for (const one of entries) {
     const { what, value, entry } = one
+    // Its files are those of the entry it shares them with, so nothing is unread.
+    if (one.half) continue
     if (!entry) {
       gap ??= what
       // One without the valid name of a Project could be of any.
@@ -441,7 +464,7 @@ export async function run(): Promise<number> {
     if (!entry) continue
     const own = `${entry.project}/${entry.schedule}`
     if (first) {
-      fail(own, `not asked and not written in this run: its place is held while ${first.what} cannot be read`)
+      fail(own, `not asked and not written in this run: its place is held while ${first.what} is refused or cannot be read`)
       continue
     }
     try {

@@ -63,7 +63,12 @@ function carryOut(): never {
       if (type(base) !== 'commit' || type(head) !== 'commit') refuse(404, 'Not Found')
       let shared = ''
       try { shared = git(remote, ['merge-base', base, head]).trim() } catch { refuse(404, `No common ancestor between ${base} and ${head}.`) }
-      answer({ merge_base_commit: { sha: shared } })
+      // The first page lists the files that differ, with their text.
+      answer({ merge_base_commit: { sha: shared }, ...(Number(address.searchParams.get('page') ?? 1) === 1 ? { files: [{ patch: git(remote, ['diff', shared, head]) }] } : {}) })
+    }
+    if (rest === 'commits') {
+      const listed = git(remote, ['log', '-z', `--max-count=${address.searchParams.get('per_page')}`, '--format=%H%n%P%n%B', address.searchParams.get('sha')!])
+      answer(listed.split('\0').filter(Boolean).map(one => { const [sha, parents, ...message] = one.split('\n'); return { sha, parents: parents!.split(' ').filter(Boolean).map(sha => ({ sha })), commit: { message: message.join('\n').trimEnd() } } }))
     }
     found = /^git\/blobs\/([0-9a-f]{40})$/.exec(rest)
     if (found) answer(type(found[1]!) === 'blob' ? blob(found[1]!) : refuse(404, 'Not Found'))
