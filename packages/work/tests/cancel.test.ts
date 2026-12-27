@@ -181,12 +181,12 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
   let gives: WorkerResult['change']
   let asked = 0
   let told: unknown
-  const register = () => work.registerWorker({
+  const register = (answers = async () => left) => work.registerWorker({
     ref: 'far/1', runtime: 'fake', capabilities: ['develop.implement'],
     run: async request => { seen.worker.push(request); await aborted(request); return { status: 'cancelled', reason: 'it did not answer', log: 'its output', ...(gives && { change: gives }) } },
-    settle: async (_, ended) => { asked++; told = ended; return left },
+    settle: async (_, ended) => { asked++; told = ended; return answers() },
   })
-  register()
+  let remove = register()
   const begun = async () => {
     const { work: id } = await submit()
     await until(() => seen.worker.some(request => request.work === id))
@@ -210,6 +210,14 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
     assert.deepEqual(told, { work: id, step: 'implement', base: record(id).events[0].base, answered: true })
   }
   gives = undefined
+
+  // Its Account leaves the settings before the cancel: the Worker that ran it is asked.
+  const removed = await begun()
+  remove()
+  await work.cancel(removed)
+  await soon(() => work.show(removed)!.status !== 'running', 30)
+  assert.deepEqual([work.show(removed)!.status, work.capacity().unconfirmed], ['cancelled', []])
+  remove = register()
   left = false
   asked = 0
 
@@ -222,7 +230,10 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
   assert.deepEqual([work.show(id)!.waiting, work.show(next)!.waiting], [unstopped, `a slot: 1 of 1 taken; ${unstopped}`])
   failWrites(t, { observed: 1 })
   const half = await change(base, 'half.txt')
-  left = { change: half, reason: 'it ran far away' }
+  // An edit of the settings, as of the address of the machine: the Worker that is listed now is asked.
+  remove()
+  remove = register(async () => ({ change: half, reason: 'it ran far away' }))
+  assert.ok(await soon(() => work.show(id)!.status !== 'running', 30), 'the Worker that is listed now is asked')
   const view = await finished(id)
   const [attempt] = view.steps[0]!.attempts
   assert.deepEqual([view.status, attempt!.status, attempt!.reason, attempt!.change?.commit], ['cancelled', 'cancelled', 'it did not answer; the Work was being cancelled; it ran far away', half.commit])
@@ -231,7 +242,8 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
 
   // The next Work has the Slot now. Its Host stops before anybody said that its Attempt ended.
   await until(() => seen.worker.some(request => request.work === next))
-  left = false
+  remove()
+  register()
   asked = 0
   await work.cancel(next)
   assert.ok(await soon(() => asked >= 1))
@@ -251,15 +263,18 @@ test('a Work that publishes and reviews its change ends without its next step, w
   await gitHost(t, false)
   await ctx.fiber.dispose()
   await start(8, [], true, 4, 'none/1', ['other'])
-  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const [slowRead, slowWrite] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  t.after(async () => { slowRead.resolve(); slowWrite.resolve(); await ctx.fiber.dispose(); await start() })
   let important = 0
   let reads = Promise.resolve()
+  let writes = Promise.resolve()
   const reading = Promise.withResolvers<void>()
   const asked: WorkerRequest[] = []
   for (const [ref, capabilities] of [['writer/1', ['develop.implement', 'tier.economy']], ['reader/1', ['review.finding']]] as const) work.registerWorker({ ref, runtime: 'fake', capabilities, concurrency: 3, run: async request => {
     asked.push(request)
     if (request.produces === 'text') { await reads; return { status: 'succeeded', text: verdict(important) } }
     if (request.step !== 'implement') return { status: 'failed', reason: 'overloaded', unavailable: 'overloaded' }
+    await writes
     return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report }
   } })
   const publishes = () => submit({ tier: 'economy' }).then(({ work: id }) => id)
@@ -291,6 +306,25 @@ test('a Work that publishes and reviews its change ends without its next step, w
   setGithub(s => { delete s.mode })
   await assert.rejects(work.publish(between), refused(/was cancelled, and nothing more of it is published$/))
   assert.equal(work.show(between)!.publication!.attempts.length, 1)
+
+  // The writer's last place is kept while its change is read, in the Work and by a review Work, and no longer once both are cancelled.
+  reads = slowRead.promise
+  const read = await publishes()
+  await until(() => stepsOf(read).includes('review'))
+  const { work: beside } = await work.submit({ workflow: 'review', task: { title: 'Read it beside', reviews: read } })
+  await until(() => stepsOf(beside).length === 1)
+  writes = slowWrite.promise
+  const writing = [await publishes(), await publishes()]
+  await until(() => writing.every(id => stepsOf(id).length === 1))
+  const last = await publishes()
+  await until(() => /^an Account: writer\/1 runs 2 of 3 Attempts, and keeps its last place/.test(work.show(last)!.waiting ?? ''))
+  for (const id of [read, beside]) assert.equal((await work.cancel(id)).status, 'running')
+  await soon(() => stepsOf(last).length === 1, 30)
+  assert.deepEqual([work.show(last)!.waiting, work.show(read)!.status, work.show(beside)!.status], ['the Worker writer/1 on step implement', 'running', 'running'])
+  slowRead.resolve()
+  slowWrite.resolve()
+  for (const id of [read, beside]) assert.equal((await finished(id)).status, 'cancelled')
+  for (const id of [...writing, last]) assert.equal((await finished(id)).status, 'succeeded')
 
   // A repair that waits for the login that wrote the change, while a review Work of the same pull request runs.
   important = 1

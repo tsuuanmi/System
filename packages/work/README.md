@@ -307,7 +307,7 @@ that head is not the one the repair starts from, the Work ends as `failed` with 
 Check runs: submit a new repair if the pull request is still open. An answer that does not come does not stop the repair. A
 move that comes later, as from another repair that has still to push, is found by the push.
 
-**A place kept.** While a `review` has not ended, and from when a `development` Work that [reviews its change](#review-and-repairs-inside-a-work) has its pull request until its last repair succeeded, the login that changed its pull request last keeps its last place: only a
+**A place kept.** While a `review` has not ended, and from when a `development` Work that [reviews its change](#review-and-repairs-inside-a-work) has its pull request until its last repair succeeded, and neither is being [cancelled](#cancelling), the login that changed its pull request last keeps its last place: only a
 repair of a pull request which that login changed last takes it. Every other step sees the login as busy, and `waiting` says
 `<login> runs 2 of 3 Attempts, and keeps its last place for a repair of pull request #7`. It is one place for a login,
 however many reviews there are. A login with a limit of 1 keeps none, so every login has a place that any step may take, and
@@ -633,12 +633,14 @@ A Worker can answer while its Attempt may still run, as on
 [another machine that is silent](../runtime/README.md#where-an-attempt-runs). So the end that a Worker gives after a cancel is recorded only
 once its `settle` says that nothing is left, asked as for [an Attempt of an earlier Host](#slots-ownership-and-restart). Until then the Attempt is
 `unconfirmed`, keeps its Slot and its Account, and `waiting` says `Attempt <ID> of a cancelled Work is not confirmed stopped`. Where the
-Worker gave no change, one that `settle` gives is recorded with that end, and so is its reason, such as why a change stayed on the other machine; a change that the Worker gave stands. When the Host stops before, nothing is recorded, and the next Host settles the Attempt as `lost`. A Worker
+Worker gave no change, one that `settle` gives is recorded with that end, and so is its reason, such as why a change stayed on the other machine; a change that the Worker gave stands. The Worker that is listed under the `ref` is asked, or, when its [Account was removed](#replacing-workers) meanwhile, the one that ran the Attempt. When the Host stops before, nothing is recorded, and the next Host settles the Attempt as `lost`. A Worker
 without `settle` is taken at its word. So are a Check and [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability),
 whose run on a silent machine can outlast the Work.
 
 A publication that has begun is not cut off, because the git host may have done it already: its outcome is recorded, and
-then the Work ends. A try that waits for its next time is not made. `work.publish` refuses a
+then the Work ends. A try that waits for its next time is not made. A Host that is killed can leave something that its record does not
+name: a branch it made, a commit it pushed, a pull request it opened or a comment it posted. For a Work that is being cancelled no later Host looks for
+it: the Work ends without naming it, and whoever cancelled looks for the [branch](#branch-names) in the repository and on the git host. `work.publish` refuses a
 cancelled Work. The candidate, the branch, the pull request and a kept change stay, and a
 review or repair that is a Work of its own goes on.
 

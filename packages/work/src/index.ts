@@ -308,11 +308,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** By Attempt of `executing`, what asks that one to stop because its Work was cancelled. */
   const cancels = new Map<string, AbortController>()
   /**
-   * By Attempt, the end that its Worker gave after its Work was cancelled, until the Worker's `settle` says that nothing of
+   * By Attempt, the end that its Worker gave after its Work was cancelled, and that Worker, until a `settle` says that nothing of
    * it is left: it can run on, as on another machine that does not answer. Until then it is unconfirmed like one of an
    * earlier Host. A stop of the Host drops this, and the next Host asks.
    */
-  const ending = new Map<string, Extract<WorkEvent, { type: 'observed' }>>()
+  const ending = new Map<string, { event: Extract<WorkEvent, { type: 'observed' }>; worker: Worker }>()
   const settling = new Set<string>()
   /** Each stays in the queue until it is written. */
   const outcomes: (() => Promise<unknown>)[] = []
@@ -1054,6 +1054,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const places = new Map<string, number>()
     const first = new Set<WorkState>()
     for (const work of works) {
+      // No repair follows for it.
+      if (work.cancelled) continue
       const { repair } = work.admitted
       // No repair waits for a reading of the diff, so it keeps no place.
       const review = readsDiff(work.admitted) ? undefined : work.admitted.review
@@ -1181,14 +1183,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       await append(id, { type: 'observed', at: now(), step, attempt, status: 'failed', reason: `the outcome of the Attempt could not be recorded: ${message(error)}` })
     }
   }
-  /** Executions return outcomes to the lane. Only the lane writes events. `settles`: the Worker can be asked whether anything of an Attempt is left. */
-  const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: (signal: AbortSignal) => Promise<Exclude<WorkEvent, Admitted>>, settles = false) => {
+  /** Executions return outcomes to the lane. Only the lane writes events. `worker` runs a Worker's Attempt. */
+  const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: (signal: AbortSignal) => Promise<Exclude<WorkEvent, Admitted>>, worker?: Worker) => {
     const { id } = work.view
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
     const cancel = new AbortController()
     const task = Promise.resolve(AbortSignal.any([stopping.signal, cancel.signal])).then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => stoppedOr(event, move.kind === 'worker' ? baseOf(work, move) : undefined, cancel.signal.aborted)).then(event => {
-      if (settles && cancel.signal.aborted && event.type === 'observed') {
-        ending.set(move.attempt, event)
+      if (worker?.settle && cancel.signal.aborted && event.type === 'observed') {
+        ending.set(move.attempt, { event, worker })
         executing.delete(move.attempt)
         cancels.delete(move.attempt)
         settleRequested = true
@@ -1212,7 +1214,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const definition = work.admitted.workflow.steps.find(({ id }) => id === step.id)!
       const text = definition.kind === 'worker' && definition.produces === 'text'
       const base = definition.kind === 'worker' ? baseOf(work, definition) : undefined
-      const worker = workers.find(worker => worker.ref === attempt.worker)
+      // The listed one knows the settings of now, as a new address of a machine. One whose Account was removed is still asked about what it ran.
+      const worker = workers.find(worker => worker.ref === attempt.worker) ?? ending.get(attempt.id)?.worker
       const ask = definition.kind === 'check'
         ? checkRunner?.settle && (() => checkRunner!.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository))
         : worker?.settle && (() => worker.settle!(attempt.id, { work: work.view.id, step: step.id, ...(text ? { produces: 'text' as const } : {}), ...(base === undefined ? {} : { base }), ...(ending.has(attempt.id) ? { answered: true as const } : {}) }))
@@ -1225,7 +1228,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         // Not asked again before this is written, or it would be recorded twice.
         if (confirmed && !stopping.signal.aborted) outcomes.push(async () => {
           const { change, reason } = answer === true ? {} as Left : fitLeft(answer)
-          const end = ending.get(attempt.id)
+          const end = ending.get(attempt.id)?.event
           const left = { ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) }
           // A change that the Worker gave stands. Without one, this answer says what was kept, or why nothing was.
           const late = end?.change === undefined ? { ...left, ...(end?.reason && reason ? { reason: `${end.reason}; ${reason}` } : {}) } : {}
@@ -1335,7 +1338,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             const last = writer && changeBefore(work, move)
-            launch(work, move, signal => runWorker(work, move, worker, signal, last && (last.tier ?? 'standard') === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined), worker.settle !== undefined)
+            launch(work, move, signal => runWorker(work, move, worker, signal, last && (last.tier ?? 'standard') === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined), worker)
             return true
           }
           stalled.delete(id)
