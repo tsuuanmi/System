@@ -858,6 +858,64 @@ for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'de
   })
 }
 
+test('a result in doubt that a closed pull request held is not named, with or without a later one open, and any other is', async t => {
+  const s = await site(t)
+  await s.push('main', { 'README.md': 'Mine.\n' })
+  s.ask('beans--soil.yml', question('Which soil?'))
+  s.ask('beans--net.yml', question('Which net?'))
+  s.ask('retired/beans--deep.yml', question('How deep?'))
+  const held = [s.work(question('How deep?'), '2026-12-10T01:00:00.000Z', 'Two deep.'), s.work(question('Which net?'), '2026-12-10T01:00:00.000Z', 'A wide one.')]
+  s.keys.set(held[1]!, 'reports/garden/beans--net.yml/1')
+  s.work(question('Which soil?'), '2026-12-10T01:00:00.000Z', 'Loam.')
+  assert.equal((await s.run()).status, 0)
+  // A person emptied the page before the close, so that only the day's report says what was held.
+  const sha = await s.push('research/beans', { 'notes/topics/beans/known.md': 'Mine.\n' })
+  s.change(state => { Object.assign(state.repositories[REPOSITORY].pulls[0], { state: 'closed', sha }) })
+  // Now one title has two files at rest and the other has none.
+  s.ask('retired/beans--seed.yml', question('How deep?'))
+  rmSync(join(s.home, 'projects', 'garden', 'schedules', 'weekly', 'beans--net.yml'))
+  s.work(question('Which soil?'), '2026-12-11T01:00:00.000Z', 'Sand.')
+  const opening = await s.run()
+  assert.deepEqual([opening.status, opening.stderr], [0, ''])
+  assert.deepEqual(pulls(s).map(pr => [pr.head, pr.state]), [['research/beans', 'closed'], ['research/beans.2', 'open']])
+  const next = await s.run()
+  assert.deepEqual([next.status, next.stderr, next.writes], [0, '', []])
+
+  // The next result of the title was in no pull request. One that is open again is not closed, and what only it holds is named.
+  const named = async (...works: string[]) => {
+    const run = await s.run()
+    assert.deepEqual([run.status, run.stderr.match(/w-\d{16}/g)?.toSorted()], [1, works.toSorted()], run.stderr)
+  }
+  const later = s.work(question('How deep?'), '2026-12-12T01:00:00.000Z', 'Three deep.')
+  await named(later)
+  s.change(state => { state.repositories[REPOSITORY].pulls[0].state = 'open' })
+  await named(later, ...held)
+})
+
+test('a base that is a branch of the results of its own Topic is refused by name with no write, and that of another Topic is a base', async t => {
+  const s = await site(t)
+  s.ask('beans--water.yml', question('How much water?'))
+  s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
+  const settle = (...entries: object[]) => writeFileSync(join(s.home, 'reports.yml'), JSON.stringify(entries.map(entry => ({ ...SETTINGS, ...entry }))))
+  const refusal = (base: string) => `${REPOSITORY}, Topic beans: the base ${base} is a branch of the results of this Topic, so no pull request can target it\n`
+  for (const base of ['research/beans', 'research/beans.2', 'research/beans.10']) {
+    await s.push(base, { 'README.md': 'Mine.\n' })
+    settle({ base })
+    const run = await s.run()
+    assert.deepEqual([run.status, run.stderr, run.writes], [1, refusal(base), []])
+  }
+  // The series has no `.1`, so that is a branch of a person.
+  await s.push('research/corn.1', { 'README.md': 'Mine.\n' })
+  settle({ base: 'research/beans' }, { schedule: 'monthly', base: 'research/corn.1' })
+  s.ask('peas--water.yml', question('Do peas climb?'))
+  s.work(question('Do peas climb?'), '2026-12-10T01:00:00.000Z', 'They do.')
+  s.ask('corn--water.yml', question('How tall?'), 'garden/monthly')
+  s.work(question('How tall?'), '2026-12-10T01:00:00.000Z', 'Two metres.')
+  const run = await s.run()
+  assert.deepEqual([run.status, run.stderr], [1, refusal('research/beans')])
+  assert.deepEqual(pulls(s).map(pr => [pr.head, pr.base]), [['research/peas', 'research/beans'], ['research/corn', 'research/corn.1']])
+})
+
 test('nothing is written to a repository that is not known to be private, nor read outside the directory of a Topic', async t => {
   const entry = (name: string) => ({ ...SETTINGS, repository: `example/${name}` })
   const s = await site(t, [null, entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, SETTINGS, { ...SETTINGS, base: 'next' }, { ...SETTINGS, page: '../known.md' }, { ...SETTINGS, schedule: '..', reports: '..' }, { ...SETTINGS, page: SETTINGS.reports }, { ...SETTINGS, branch: 'research' }])
