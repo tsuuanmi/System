@@ -152,16 +152,19 @@ main{padding:28px 24px 24px}
 #view .it:not(.new)>span:first-of-type:not(.t){display:flex;gap:12px;align-items:baseline}
 #view .it:not(.new) .t{display:block;white-space:nowrap;text-overflow:ellipsis}#view .it .t+.d{flex:none;max-width:40%;margin-left:auto}#view .look .t{flex:none}#view .look .t+.d{flex:0 1 auto;max-width:none;margin:0}
 .it>.st{max-width:50%;overflow:hidden;text-overflow:ellipsis}
+/* A question has half of its row or more. At its right the Project is cut first, then the age, then what became of its pull request. */
+#view .home .it{gap:8px}#view [data-wait]>span:first-of-type{flex:1 0 50%}#view [data-wait]>.st{flex:0 1000000000 auto}#view [data-wait]>.st:last-of-type{flex-shrink:10000}#view .now[data-wait]>.st:nth-of-type(2){flex-shrink:1}
+@media(max-width:1300px){#view [data-wait] .t+.d{flex:0 1000000 auto}}
 /* The board scrolls sideways by itself where its columns do not fit, and each column by itself. */
 .board{display:flex;gap:12px;overflow:auto hidden;max-height:max(320px,calc(100dvh - 190px))}
 .col{flex:1 0 208px;padding:0 10px 10px;overflow:hidden auto;background:var(--side);border:1px solid var(--line);border-radius:12px}.col .ch{position:sticky;top:0;padding:10px 0;background:var(--side)}.col .card{margin:0 0 8px}
 .stack{table-layout:fixed}.stack :is(th,td){padding-right:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stack th:nth-child(1){width:28%}.stack th:nth-child(2){width:7.25rem}.stack th:nth-child(3){width:11%}.stack th:nth-child(5){width:12%}.stack th:nth-child(6){width:8rem}
-#view .stack :is(.text,.task){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#view .stack .task{padding:11px 0}.stack td:first-child{padding:0 16px 0 0}.stack .tag{margin:0 4px 0 0}.stack .word{display:inline;max-width:none}
+.stack th:nth-child(1){width:26%}.stack th:nth-child(2){width:8rem}.stack th:nth-child(3){width:11%}.stack th:nth-child(5){width:11%}.stack th:nth-child(6){width:8.75rem}
+#view .stack :is(.text,.task){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#view .stack .task{padding:11px 0}#view .stack .task:not(:hover,:focus-visible){text-decoration:none}.stack td:nth-child(4){color:var(--dim)}.stack td:first-child{padding:0 16px 0 0}.stack .tag{margin:0 4px 0 0}.stack .word{display:inline;max-width:none}
 .stack .dot{display:inline-block;margin-right:8px;background:var(--mid)}.stack .progress{background:var(--blue)}.stack .stalled{background:var(--amber)}.stack .waiting{background:var(--clay)}.stack .done{background:var(--green)}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:14px}.pair h2{margin-top:10px}.pair h2:not(:first-child){margin-top:26px}
 /* A fold that is closed is one line, and one for its trouble; open, it says all. */
-.turns summary>.d{display:inline;padding-left:12px}.turns details{margin-top:0}.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}
+.turns .head{display:inline-flex;justify-content:space-between;align-items:baseline;gap:12px;width:calc(100% - 1.5em);vertical-align:bottom}.head>.d{flex:none}.turns summary>.d,.head>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns details{margin-top:0}.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}
 .parts{display:grid;grid-template-columns:minmax(300px,2fr) minmax(0,3fr);gap:16px;align-items:start;margin-top:14px}.pane .in{padding:8px 0}
 .parts .it{padding:0 10px}.part [aria-expanded=true]{background:var(--on);font-weight:600}.part [aria-expanded=true]>svg:last-child{transform:none}
 #pulls-in .li{flex-wrap:nowrap;padding:7px 0}#pulls-in .li>*{flex:none}#pulls-in .li>div:first-child{flex:1}
@@ -325,17 +328,19 @@ const short=(t,most=85)=>t.length<=most?t:t.slice(0,most+1).replace(/[\s,;:]+\S*
 // Two that begin alike differ in the rest, and two that are the same in their place.
 const askId=a=>{const k=x=>`ask ${x.project} ${[x.at||x.said,x.recommend,x.rest,x.question||x.note].join(' ')}`,nth=D.asked.filter(x=>k(x)===k(a)).indexOf(a);return k(a)+(nth>0?` ${nth+1}`:'')};
 // A row that opens something: an icon, one text of at most two lines, or one line and a second below it, and what goes on. In the wide
-// layout all of it is one line, with `at` at its right.
-const item=(id,data,icon,first,second,now,at)=>`<button class="it${now?' now':''}" id="${e(id)}" data-${data}>${svg(icon)}<span><span data-fit="" class="t">${e(first)}</span>${second?`<span class="d">${e(second)}</span>`:''}</span>${now?`<span class="st${now.bad?' bad':''}">${e(now.says)}</span>`:''}${at?`<span class="st">${e(at)}</span>`:''}${svg('go')}</button>`;
+// layout all of it is one line, with each of `at` at its right.
+const item=(id,data,icon,first,second,now,at=[])=>`<button class="it${now?' now':''}" id="${e(id)}" data-${data}>${svg(icon)}<span><span data-fit="" class="t">${e(first)}</span>${second?`<span class="d">${e(second)}</span>`:''}</span>${now?`<span class="st${now.bad?' bad':''}">${e(now.says)}</span>`:''}${at.filter(Boolean).map(x=>`<span class="st">${e(x)}</span>`).join('')}${svg('go')}</button>`;
 // A note reads from its first word. Only one that is nothing else than the question to merge its one linked pull request is "Merge PR 41?" and the title.
 const askRow=a=>{const says=[a.question||a.note,a.recommend&&'Recommend: '+a.recommend,a.options,a.rest].filter(Boolean).join(' ').replace(/\s+/g,' '),y=a.linked?.length===1&&a.linked[0],
 m=!a.cut&&y&&ours(y.repository)&&/^(?:Merge (?!.* be merged)|May (?=.* be merged))(?:PR |pull request |([\w.-]+\/[\w.-]+)#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/)(\d+)(?: be merged)?\?(?: Recommend: \p{L}+\.?)?$/u.exec(says),r=m&&(m[1]||m[2]),k=askId(a),
 one=m&&+m[3]===y.number&&(!r||r.toLowerCase()===y.repository.toLowerCase()),now=rowFate(a);
 // In the wide layout a question stands alone, and a title is in the dialog; what went wrong is said here too.
-if(wide())return item(k,`wait="${e(k)}"`,y?'merge':'ask',one?`Merge PR ${y.number}?`:short(flat(a.question||[a.note,a.rest].filter(Boolean).join(' ')).replace(/\s+/g,' ')+(a.cut?' …':''),300),now?.why,now,[a.project,askedAt(a).replace(/^asked /,'')].filter(Boolean).join(' · '));
+if(wide())return item(k,`wait="${e(k)}"`,y?'merge':'ask',one?`Merge PR ${y.number}?`:short(flat(a.question||[a.note,a.rest].filter(Boolean).join(' ')).replace(/\s+/g,' ')+(a.cut?' …':''),300),now?.why,now,[a.project,ageOf(a)]);
 return item(k,`wait="${e(k)}"`,y?'merge':'ask',one?`Merge PR ${y.number}?`:short(flat(says)+(a.cut&&!says.endsWith('…')?' …':'')),now?.why||one&&bare(D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)?.title),now)};
-// When it was asked. A date without a time that can be read is also said as it is written.
-const askedAt=a=>{if(a.at)return `asked ${ago(a.at)} ago`;if(!a.said)return a.changedAt?`notes changed ${ago(a.changedAt)} ago`:'';const day=a.said.slice(0,10),d=new Date(day),c=isNaN(d)||d.toISOString().slice(0,10)!==day?-1:Math.floor((clock()-d)/864e5);return `asked ${c<0?'':c?n(c,'day')+' ago, ':'today, '}on ${a.said}`};
+// How long ago it was asked, or else its notes changed; nothing for a date that is no day or is still to come.
+const ageOf=a=>{const t=a.at||!a.said&&a.changedAt;if(t)return ago(t)+' ago';if(!a.said)return '';const day=a.said.slice(0,10),d=new Date(day),c=isNaN(d)||d.toISOString().slice(0,10)!==day?-1:Math.floor((clock()-d)/864e5);return c<0?'':c?n(c,'day')+' ago':'today'};
+// The same in a dialog, which says what the age is of, and a date without a time that can be read as it is written.
+const askedAt=a=>{const age=ageOf(a);return a.at?'asked '+age:a.said?`asked ${age&&age+', '}on ${a.said}`:age&&'notes changed '+age};
 // What became of each pull request of a question, and Review of one that may be open.
 const reviews=a=>fates(a).map(([n,f,y])=>{const b=!done(f)&&a.linked?.includes(y)&&review(y,'q','Review PR '+n,' class="main"'),why=f&&fateWhy(f);return (f?`<p class="gap ${wrong(f)?'bad':'d'}">PR ${n}: ${fateSays(f)}${why?'. '+e(why):''}</p>`:'')+(b?`<p class="gap">${b}</p>`:'')}).join('');
 const askHtml=a=>{const L=a.linked||[],advice=short(a.recommend||'',200),say=t=>prose(t,L),note=t=>t?`<div class="note gap say">${say(t)}</div>`:'',listed=L.map(y=>D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)).filter(Boolean),
@@ -381,9 +386,9 @@ const resets=(a,sub)=>{const alike=new Map();for(const r of unexpired(a)){const 
 const readAt=(more='')=>`<p class="d gap">Read at ${till(D.at)}${more}.</p>`;
 // The dialog of an Account. One that only `status` names, as signed out, has no more than that.
 const accHtml=r=>{const a=D.accounts.find(x=>x.ref===r),sub=t=>`<h2>${t}</h2>`,works=sub('Running')+(busy(r).map(x=>work(x)).join('')+left()||none('Nothing is running.'));
-if(!a)return `${sub(e(title(r)))}${dim(ids({ref:r}))}<p class="bad">${gone(r)}</p>${D.accountsUnknown||lacks('worker.list')?`<p class="d gap">The Accounts are not known. ${WHY}</p>`:''}${works}${readAt()}`;
+if(!a)return `${sub(e(title(r)))}${dim(ids({ref:r}))}<p class="bad">${gone(r)}</p>${twinHtml(r)}${D.accountsUnknown||lacks('worker.list')?`<p class="d gap">The Accounts are not known. ${WHY}</p>`:''}${works}${readAt()}`;
 const who=ids(a),top=fuller(a),old=dated(a),L=a.windows.filter(live).sort((x,y)=>(y===top)-(x===top));
-return `${sub(e(title(r)))}<p class="d" id="who"${who?'':' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${ready(a)?'d':'bad'}">${e(a.state==='blind'&&L.length?'Quota read at '+till(L[0].readAt):state(a))}</p>${dim(!L.length&&ready(a)&&(a.windows.length?'Reset since the last reading':'Gives no number'))}${L.length?sub('Usage limits')+L.map(w=>meter({...w,blind:old,ceiling:a.ceiling})).join(''):''}${resets(a,sub)}${works}${readAt()}`};
+return `${sub(e(title(r)))}<p class="d" id="who"${who?'':' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${ready(a)?'d':'bad'}">${e(a.state==='blind'&&L.length?'Quota read at '+till(L[0].readAt):state(a))}</p>${twinHtml(r)}${dim(!L.length&&ready(a)&&(a.windows.length?'Reset since the last reading':'Gives no number'))}${L.length?sub('Usage limits')+L.map(w=>meter({...w,blind:old,ceiling:a.ceiling})).join(''):''}${resets(a,sub)}${works}${readAt()}`};
 // The Accounts that no command signs in, by the place where they sign in.
 const others=()=>D.accounts.filter(a=>!COMMAND.test(a.ref)),othersName=()=>{const L=others();return n(L.length,(L.every(a=>/-website\//.test(a.ref))?'website':'other')+' account')};
 const othersHtml=()=>{const L=others(),known=GR.map(g=>g[0]),at=a=>a.ref.split('/')[0],row=a=>{const b=busy(a.ref).length,ends=expiring(a),who=[ids(a),b&&running0(b),ends&&'reset expires '+again(ends)].filter(Boolean).join(', ');return `<button class="acc" data-acc="${e(a.ref)}"><span>${e(called(a.ref))}${who?`<br><span class="d">${e(who)}</span>`:''}${ready(a)?'':`<br><span class="bad">${e(state(a))}</span>`}</span></button>`};
@@ -435,8 +440,11 @@ const wasAsked=(s,q)=>q.title&&[...D.results.filter(r=>r.project===s.project&&r.
 // the others, so their times are "about".
 const sch=s=>{const t=s.turn,L=t?.questions,held=trouble(s),read=!s.unread,asks=s.last==='running';
 const row=(q,i)=>{const at=wasAsked(s,q);return `<li>${e(q.title||q.file)}${q.why?` <span class="bad">${e(q.why)}</span>`:''}<br><span class="d">${[at&&`asked ${ago(at)} ago`,q.at&&read&&`next ${i?'about ':''}${again(q.at)}`].filter(Boolean).join(' · ')}</span></li>`};
-return fold('schedule '+s.name,`${e(s.name)}<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${nextSays(s)}${asks&&!held?', asking now':''}</span><span class="d">${[e(s.project||'No project known'),L&&n(L.length+(t.more||0),'question')+(t.resting?`, ${t.resting} resting`:''),t?.every&&`each about every ${lasts(t.every)}`].filter(Boolean).join(' · ')}</span>${held?`<span class="bad">${asks?'Asking now · ':''}${e(held)}</span>`:''}`,
-`<p class="gap"><button data-sch="${e(s.name)}" aria-label="Open the Schedule ${e(s.name)}">Open the Schedule</button></p>${t?.failed?bad(`The questions are not shown: ${t.failed}.`):''}${L?.length?`<ol class="sum">${L.map(row).join('')}</ol>`:''}${qmore(t?.more)}${(t?.refused||[]).map(x=>bad(`${x.file} is not asked: ${x.why}`)).join('')}`)};
+// In the wide layout two short lines, and what else there is to say once it is unfolded.
+const w=wide(),often=t?.every&&`each about every ${lasts(t.every)}`,count=L&&n(L.length+(t.more||0),'question'),line=L=>L.filter(Boolean).join(' · ');
+const due=asks?'asking now':s.unread&&!D.schedulesUnknown||!s.nextAt?nextSays(s).replace(/^N/,'n'):(ahead(s)?'':'was due ')+soon(s.nextAt);
+return fold('schedule '+s.name,w?`<span class="head"><span>${e(s.name)}</span><span class="d">${due}</span></span><span class="d">${line([t?.failed?'questions not read':count,often])}</span>${held?`<span class="bad">${e(held)}</span>`:''}`:`${e(s.name)}<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${nextSays(s)}${asks&&!held?', asking now':''}</span><span class="d">${line([e(s.project||'No project known'),L&&count+(t.resting?`, ${t.resting} resting`:''),often])}</span>${held?`<span class="bad">${asks?'Asking now · ':''}${e(held)}</span>`:''}`,
+`${w?`<p class="d gap">${e(line([s.entry&&cap1(cadence(s.entry.at)),s.project||'No project known',t?.resting&&t.resting+' resting']))}</p>`:''}<p class="gap"><button data-sch="${e(s.name)}" aria-label="Open the Schedule ${e(s.name)}">Open the Schedule</button></p>${t?.failed?bad(`The questions are not shown: ${t.failed}.`):''}${L?.length?`<ol class="sum">${L.map(row).join('')}</ol>`:''}${qmore(t?.more)}${(t?.refused||[]).map(x=>bad(`${x.file} is not asked: ${x.why}`)).join('')}`)};
 const schedules=()=>{if(lacks('host.status'))return newer(['host.status']);const L=ofBy(plans()).sort((a,b)=>new Date(a.nextAt??8e15)-new Date(b.nextAt??8e15)),paused=aside('paused'),gone=aside('deleted'),
 rest=(k,L,word,button)=>L.length?fold(k,`${L.length} ${k}`,L.map(x=>off(x,word,button)).join('')):'';
 return (D.schedulesUnknown?`<p class="d">The schedules are not known. ${WHY}</p>`:L.length||paused.length||gone.length?'':none('No schedule yet.'))+`<div class="turns">${L.map(sch).join('')}</div>`+rest('paused',paused,'Paused since','Take up again')+rest('deleted',gone,'Deleted','Put back')};
@@ -555,14 +563,16 @@ const well=()=>{const c=looks().length,some=unreadParts().length,trouble=late()?
 const sign=()=>{const[says,trouble]=well();return `<p class="sign"><a id="how" class="${trouble?'bad':'d'}" href="#system"><i class="dot${says?'':' ok'}"></i>${says||'System is well'}${svg('go')}</a></p>`};
 // What may hide a question or a sign-in: what was left out or not read, and what came since a view that is old.
 const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.askedMore?.length||D.asked.some(a=>a.cut)||D.signedOutLeft||D.error||late();
-const waits=()=>{const c=D.asked.filter(a=>!settled(a)&&!twin(a)).length+out().length;return c?`${c}${hidden()?'+':''} ${c===1&&!hidden()?'thing':'things'} for you`:hidden()?'Not known what waits':'All quiet'};
+const waits=()=>{const c=D.asked.filter(a=>!settled(a)&&!twins(a).length).length+out().length;return c?`${c}${hidden()?'+':''} ${c===1&&!hidden()?'thing':'things'} for you`:hidden()?'Not known what waits':'All quiet'};
 // That an Account is signed out, and since when that is known.
 const gone=r=>{const since=D.signedOut.find(x=>x.account===r)?.since??D.accounts.find(a=>a.ref===r)?.signedOutSince;return since?`Signed out, seen ${ago(since)} ago`:'Signed out'};
-const signRow=r=>item('signin-'+r,`acc="${e(r)}"`,'account',`Sign in ${title(r)}`,wide()?'':gone(r),undefined,wide()&&gone(r));
+const signRow=r=>item('signin-'+r,`acc="${e(r)}"`,'account',`Sign in ${title(r)}`,wide()?'':gone(r),undefined,[wide()&&gone(r)]);
 // What a question may call an Account: its ref, "Muse 1" for muse-website/1, and its label, which may be that of another one too where the Accounts were not read.
 const calls=(r,name)=>[r,r.replace(/(-(website|code))?\//,' '),!D.accountsUnknown&&!lacks('worker.list')&&own(D.labels,r)||''].some(x=>x.toLowerCase()===name.toLowerCase());
-// Whether a question asks nothing but to sign in an Account again whose own row asks that: every Account that it may mean has one.
-const twin=a=>{const name=!a.options&&!a.cut&&!a.linked&&!/\?/.test([a.recommend,a.rest].join(' '))&&/^Sign in to (.+) again\?$/i.exec(a.question||'')?.[1],rows=out(),L=name?[...new Set([...rows,...D.accounts.map(x=>x.ref)])].filter(r=>calls(r,name)):[];return L.length>0&&L.every(r=>rows.includes(r))};
+// The Accounts that an entry asks to sign in again where it asks nothing else, in its first sentence, and the row of each asks that: every
+// Account that it may mean has one. What follows that sentence is in the dialog of each. Options, a pull request and what was cut keep its row.
+const twins=a=>{const words=[a.question||a.note,a.recommend,a.rest].join(' '),name=!a.options&&!a.cut&&!a.linked&&words.split('?').length===2&&/^Sign in to ([^?]+) again\?(?=\s)/i.exec(words)?.[1],rows=out(),L=name?[...new Set([...rows,...D.accounts.map(x=>x.ref)])].filter(r=>calls(r,name)):[];return L.every(r=>rows.includes(r))?L:[]};
+const twinHtml=r=>D.asked.filter(a=>twins(a).includes(r)).map(a=>`<p class="d gap">${e([a.project,askedAt(a)].filter(Boolean).join(', '))}</p><div class="note say">${prose([a.question||a.note,a.recommend&&'Recommend: '+a.recommend,a.rest].filter(Boolean).join('\n'))}</div>`).join('');
 const WINDOWS=[['five_hour','5 h'],['seven_day','Week']],OLD=36e5,DEFAULT=80;
 // At the ceiling of System by its own reading, also where the Host does not say so yet; and whether it can take work.
 const full=a=>a.ceiling!==undefined&&a.windows.some(w=>live(w)&&w.used>=a.ceiling),able=a=>ready(a)&&!full(a);
@@ -572,6 +582,8 @@ const dated=a=>{const t=a.windows.find(live)?.readAt;return t&&(a.state==='blind
 const fuller=a=>{const L=a.windows.filter(live),two=L.filter(w=>WINDOWS.some(([k])=>k===w.name));return L.filter(w=>!two.includes(w)&&two.every(x=>x.used<w.used)).sort((x,y)=>y.used-x.used)[0]};
 // A time today, a day at most six days away, else a date.
 const again=t=>dm(t)===dm(clock())?hm(t):Math.abs(new Date(t)-clock())<5184e5?z({weekday:'short'}).format(new Date(t))+' '+hm(t):dm(t);
+// The same, always with the time of day.
+const soon=t=>{const day=again(t),time=hm(t);return day.endsWith(time)?day:day+' '+time};
 // One line: the name with its signs, then its windows, or in their place why there are none. A ceiling that is the Host's own
 // default has no mark, and "~" stands before a number that is old.
 const quotaRow=a=>{const b=busy(a.ref).length,W=a.windows.filter(live),old=dated(a),ends=expiring(a),top=fuller(a),pct=w=>Math.round(w.used)+'%',
@@ -608,7 +620,7 @@ return `<div class="found"><p class="d">${c?`System found ${unsure?'at least ':'
 L.slice(0,most).map(t=>{const[says,p]=stands(t);return `<a class="it now" id="found-${e(t.project)}-${e(t.id)}" href="${link(p?.url)?e(p.url):to0(t)}">${svg(p?'merge':'tasks')}<span class="t">${e(bare(t.title))}</span> <span class="st">${e(says)}</span>${svg('go')}</a>`}).join('')}${
 L.length>most?`<p class="d"><a href="#tasks">${L.length-most} more in Tasks</a></p>`:''}</div>`};
 const V={
-home:()=>{const rows=D.asked.filter(a=>!leaves(a)&&!twin(a)).map(askRow).join('')+out().map(signRow).join('');return `<h1>${waits()}</h1>${sign()}<div class="home">${sec(rows+faults())}<section id="quota" tabindex="-1">${quota()}</section></div>`},
+home:()=>{const rows=D.asked.filter(a=>!leaves(a)&&!twins(a).length).map(askRow).join('')+out().map(signRow).join('');return `<h1>${waits()}</h1>${sign()}<div class="home">${sec(rows+faults())}<section id="quota" tabindex="-1">${quota()}</section></div>`},
 tasks:()=>{const p=chosen();return `<h1>Tasks</h1>${tasks(p).whole}${running(p)}${changed(p)}`},
 research:()=>`<div class="top"><h1>Research</h1>${askable().length?`<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>`:''}</div>${said()}<div class="one">${byProject()}${wide()?`<div class="pair"><section>${learned()}<h2>Answers</h2>${answers()}</section><section><h2>Questions</h2>${schedules()}</section></div>`:`${learned()}<h2>Questions</h2>${schedules()}<h2>Answers</h2>${answers()}`}</div>`,
 changelog,

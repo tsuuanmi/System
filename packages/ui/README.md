@@ -83,10 +83,11 @@ A press on a question shows it whole: the Project, how long ago it was asked, th
 names, "I recommend: …", its options, "Review PR 41" where the page can [approve](#approve-a-merge-on-the-page), and the
 rest under "Why". You answer it in the chat with the Coordinator.
 
-A question "Sign in to Muse 1 again?" is left out, of the heading too, while the row "Sign in" of that Account stands there.
-It may name the Account by its ref, its label, or "Muse 1" for `muse-website/1`. It stays when it asks anything else: when it has
-options, a pull request or a question in what follows it, was cut, or has a name that an Account without such a row has too. A
-label does not count while the Accounts are not read, since another one may have it.
+A question or note that begins "Sign in to Muse 1 again?" is left out, of the heading too, while the row "Sign in" of that
+Account stands there; the dialog of the Account then has its whole text, with its Project and when it was asked. It may name the
+Account by its ref, its label, or "Muse 1" for `muse-website/1`. It stays when it has a second question mark, options or an open
+pull request, was cut, or has a name that an Account without such a row has too. A sentence after the question that asks for
+more without a question mark does not keep it. A label does not count while the Accounts are not read, since another one may have it.
 
 How a text of the notes is read:
 
@@ -227,8 +228,8 @@ footnotes as a numbered list at the end; a wider table stands as it is written, 
 its last cell. A quotation that begins with `[!word] Title` begins with the title in bold, or without one with the word. A file
 that cannot be used is named with why.
 
-**Questions**: one fold for each Schedule in use, by its own name, the one that asks next first. Its line has the cadence, the
-next time, the Project, how many Questions it asks, how many rest, about how often each comes back, and what troubles
+**Questions**: one fold for each Schedule in use, by its own name, the one that asks next first. Its line has,
+[on a computer](#on-a-computer) in part only once it is unfolded, the cadence, the next time, the Project, how many Questions it asks, how many rest, about how often each comes back, and what troubles
 it. How often is the number of its Questions times the average gap of the cadence over whole weeks, as many as the next 2,017
 times of the calendar hold and at most 52. It is left out where they hold no whole week, as at every minute, or less than a year
 of weeks that differ much. A cadence is said in words where they are true of the expression (`every 6 hours`, `daily at
@@ -307,12 +308,16 @@ has the wide one: it takes the width of the window beside the side list, says ea
 not hold with "…"; a press shows the whole. A window that changes from one to the other is drawn anew.
 
 - **Home** is a card of what waits and a card of the quota. A question stands alone, without what is recommended, with its
-  Project and age at the right, and with why where an approval of its pull request went wrong.
+  Project and one short age at the right: since it was asked, or for an item without a date since its notes changed. A date
+  is only in the dialog. Where an approval of its pull request went wrong the row says so, with why where there is room. The
+  question has at least half of the row, less what the why takes in a window over 1300 px.
 - **Tasks**: each column of the board is at least 208 px wide and scrolls by itself, and the board scrolls sideways where they do
-  not fit. A read leaves both where they were. The table has a column for the Project and a dot at the status. The dialog of a
-  task also has its Workers and when it is due.
-- **Research**: "Insight and Learning" and "Answers" at the left, "Questions" at the right. A Schedule in trouble has a second line,
-  which says why.
+  not fit. A read leaves both where they were. The table has a column for the Project and a dot at the status, and
+  underlines a title only under the pointer or the keyboard. The dialog of a task also has its Workers and when it is due.
+- **Research**: "Insight and Learning" and "Answers" at the left, "Questions" at the right. The line of a
+  Schedule is its name with the next time at the right, or "asking now", and below it how many Questions it asks and about how
+  often each comes back. One in trouble has a line more, which says why. The cadence, the Project and how many rest are said
+  once it is unfolded.
 - **System**: the rows at the left and one open part at the right, the open pull requests until another is opened. A press on
   the open one leaves it open. A part that was opened is open in the other layout too, where several can be.
 - **A dialog** is a sheet at the right, as high as the window.
