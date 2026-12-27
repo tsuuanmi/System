@@ -1644,17 +1644,22 @@ A store with a
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution` and `ui`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution`, `ui` and `mcp`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
+A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-a-device) still in the settings, but serves
+no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
+only the Host's log does.
 
 **An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
 release does not ask the machine, and begins the step again while the first still runs. Go back once
 `elsewhere/` in the Host home is empty.
 
-Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow.
+Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before going back to a release without that Workflow:
+it runs an unfinished one without the diff. One that succeeded it can take for a review, in what a repair is given and when it
+writes the comment of the pull request again, the state of the head included; its gate does not count it.
 
 A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
