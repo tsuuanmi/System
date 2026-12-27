@@ -1470,6 +1470,15 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal((await viaMcp('todo_change', { id: 'three', waiting: 'Why?', before: 'one' })).item.state, 'waiting')
   assert.deepEqual(await listed(), ['three: waiting', 'one: to do', 'two: done'])
   await viaCommand('change', '--id', 'three', '--waiting', '', '--after', 'two')
+  // The day a program found it: given by both writes, in the file as it was given, and given back by the list until it is taken out.
+  const foundOf = async () => (await viaCommand('list')).items.map(({ id, found }: { id: string; found?: string }) => [id, found])
+  assert.equal((await viaMcp('todo_add', { id: 'fault', title: 'Fault', when: 'later', found: '2026-01-14' })).item.found, '2026-01-14')
+  assert.equal((await viaCommand('change', '--id', 'one', '--found', '2026-01-15')).item.found, '2026-01-15')
+  assert.deepEqual([...readFileSync(file, 'utf8').matchAll(/^    found: (.*)$/gm)].map(([, day]) => day).sort(), ['2026-01-14', '2026-01-15'])
+  assert.deepEqual(Object.fromEntries(await foundOf()), { one: '2026-01-15', two: undefined, three: undefined, fault: '2026-01-14' })
+  await viaCommand('change', '--id', 'one', '--found', '')
+  await viaCommand('change', '--id', 'fault', '--remove', 'true')
+  assert.deepEqual(Object.fromEntries(await foundOf()), { one: undefined, two: undefined, three: undefined })
   assert.deepEqual(await listed(), ['one: to do', 'three: to do', 'two: done'], 'what is done stands last')
   assert.equal((await viaMcp('todo_change', { id: 'two', remove: true })).removed, true)
   await viaCommand('change', '--id', 'one', '--remove', 'true')
@@ -1524,6 +1533,8 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
     ['todo.add', { ...item, before: 'three', after: 'three' }, 'invalid_params', /at after/],
     ['todo.add', { ...item, when: 'Not a slug' }, 'invalid_params', /at when/],
     ['todo.add', { ...item, state: 'done' }, 'invalid_params', /"state"/],
+    ['todo.add', { ...item, found: 'today' }, 'invalid_params', /at found/],
+    ['todo.change', { id: 'three', found: '2026-02-30' }, 'invalid_params', /at found/],
     ['todo.change', { id: 'nowhere', title: 'T' }, 'not_found', /^id: .*nowhere/],
     ['todo.change', { id: 'three', before: 'three' }, 'not_found', /^before: /],
     ['todo.change', { id: 'three', title: '' }, 'invalid_params', /at title/],
