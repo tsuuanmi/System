@@ -1288,7 +1288,7 @@ when it is (a window without a reset time, a refused login, which only a person 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again; [a program](#slots-ownership-and-restart) that was stopped is.
 
-A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the end of an Attempt that reached the time limit with a change, the Attempts that count against a second try, and
+A restart keeps the wait, but for one that lasts past the hour because of the [time in a queue](#time-in-a-queue), in whatever order the Workers register, and what the record says: the time the step became ready, the end of an Attempt that reached the time limit with a change, the Attempts that count against a second try, and
 what [Routing](#routing) reads back from them. The Claude
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:

@@ -518,10 +518,11 @@ test('a repair that queued past its hour for the login that wrote the change doe
   t.after(() => free())
   const writes = ['develop.implement', 'tier.frontier']
   let resting = false
+  let looks = 0
   register('first/1', { capabilities: writes, quota: async () => resting ? { unavailable: 'overloaded' } : {} })
   const id = await send({ reviews: [async () => {
     // Its login is taken and another Account could make the repair: it waits for a place of its own login all the same.
-    work.registerWorker({ ref: 'holder/1', login: 'first/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
+    work.registerWorker({ ref: 'holder/1', login: 'first/1', runtime: 'fake', get concurrency() { looks += 1; return 1 }, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
     const { work: held } = await work.submit({ task: { title: 'Idea', goal: 'Hold the login that wrote the change.' }, workflow: 'brainstorm' })
     await soon(() => work.show(held)!.steps[0]!.state === 'running')
     register('second/1', { capabilities: writes })
@@ -530,8 +531,10 @@ test('a repair that queued past its hour for the login that wrote the change doe
   const said = 'an Account: first/1 runs 1 of 1 Attempts, and wrote the change'
   await soon(() => work.show(id)!.waiting === said || work.show(id)!.status !== 'running')
   assert.equal(work.show(id)!.waiting, said, work.show(id)!.reason)
+  // The clock moves only once the controller has looked at the taken login, and so has seen the repair queue.
+  const before = looks
   wakeLane()
-  await new Promise(done => setTimeout(done, 100))
+  assert.ok(await soon(() => looks > before, 10), 'the controller looked at the login')
   t.mock.timers.tick(61 * 60_000)
   resting = true
   free()

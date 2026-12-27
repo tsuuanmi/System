@@ -2389,24 +2389,27 @@ test('the hour for a return counts no time a step queued for a busy Account or a
   const reading = (percentUsed: number, resetsAt = inMs(60_000)) => ({ observedAt: inMs(0), windows: { five_hour: { percentUsed, resetsAt } } })
   let quota = reading(5)
   let looks = 0
-  /** A Host with one Account that can take the step, `one/1`, asked its quota again whenever what is known of it is old. */
+  const one = () => work.registerWorker({ ref: 'one/1', runtime: 'fake', capabilities: ['develop.implement'], quota: async () => ({ quota }), run: (request) => behave.worker(request, 'one/1').then((result) => ({ ...result, report })) })
+  /** A Host with one Account that can take the step, `one/1`, asked its quota again whenever what is known of it is old; the function given back takes it out. */
   const host = async (slots: number) => {
     release()
     await ctx.fiber.dispose()
     await start(slots, [], false, undefined, 'idle/1', ['other'], false)
-    work.registerWorker({ ref: 'one/1', runtime: 'fake', get concurrency() { looks += 1; return 1 }, capabilities: ['develop.implement'], quota: async () => ({ quota }), run: (request) => behave.worker(request, 'one/1').then((result) => ({ ...result, report })) })
+    work.registerWorker({ ref: 'seen/1', runtime: 'fake', get capabilities() { looks += 1; return ['other'] }, run: async () => ({ status: 'cancelled' }) })
+    const gone = one()
     work.rowsMounted()
+    return gone
   }
   const says = async (id: string, said: string) => {
     await soon(() => work.show(id)!.status !== 'running' || work.show(id)!.waiting === said, 5)
     const { status, waiting, reason } = work.show(id)!
     assert.deepEqual({ status, waiting, reason }, { status: 'running', waiting: said, reason: undefined })
   }
-  /** A pass of the controller that looked at `one/1`, begun by `begin`. Nothing else looks at it meanwhile. */
+  /** A pass of the controller that looked for a Worker for the step, begun by `begin`. Nothing else looks at the Workers meanwhile. */
   const pass = async (begin: () => void) => {
     const before = looks
     begin()
-    assert.ok(await soon(() => looks > before, 5), 'the controller looked at the Account')
+    assert.ok(await soon(() => looks > before, 5), 'the controller looked for a Worker')
   }
   /** The clock moves only once the controller has seen the step queue. */
   const queues = async (id: string, said: string) => { await says(id, said); await pass(wakeLane) }
@@ -2473,15 +2476,20 @@ test('the hour for a return counts no time a step queued for a busy Account or a
     await succeedsAt(id, reset)
   })
 
-  for (const [hold, slots, login, said] of [...holds, ['a full Slot that the Account itself takes', 1, 'one/1', 'a slot: 1 of 1 taken']] as const) await t.test(`a wait for a return, then queued for ${hold}`, async () => {
-    // 50 minutes of the hour went to the return, so 10 are left after the queue, however long that was.
+  for (const [hold, slots, login, said] of [...holds, ['a full Slot that the Account itself takes', 1, 'one/1', 'a slot: 1 of 1 taken']] as const) await t.test(`queued, a wait for a return, then queued for ${hold}`, async () => {
+    // 50 minutes of the hour went to the return, so 10 are left after the second queue, however long both were.
     for (const [left, waits] of [[10, true], [11, false]] as const) {
+      quota = reading(5)
+      await host(slots)
+      let free = await occupy(login)
+      const { work: id } = await submit()
+      await queues(id, said)
+      minutes(40)
       let reset = inMs(50 * 60_000)
       quota = reading(85, reset)
-      await host(slots)
-      const { work: id } = await submit()
+      await free()
       await waitsFor(id, reset)
-      const free = await occupy(login)
+      free = await occupy(login)
       await waitsFor(id, reset)
       // The return passes while the place is taken: the queue starts there, by the controller's own timer.
       t.mock.timers.tick(50 * 60_000 - 300)
@@ -2519,6 +2527,26 @@ test('the hour for a return counts no time a step queued for a busy Account or a
       await soon(() => reset !== '')
       await (waits ? succeedsAt : failsUntil)(id, reset)
       behave.worker = succeed
+    }
+  })
+
+  await t.test('no Worker registered for the step', async () => {
+    // With every Slot taken `waiting` names the Slot, and the step queues; with a free one it names the missing Worker, and it does not.
+    for (const full of [true, false]) {
+      let reset = inMs(30 * 60_000)
+      quota = full ? reading(5) : reading(85, reset)
+      const gone = await host(1)
+      const free = full ? await occupy('holder/1') : undefined
+      const { work: id } = await submit()
+      await (full ? queues(id, holds[1][3]) : waitsFor(id, reset))
+      gone()
+      await queues(id, full ? holds[1][3] : 'a Worker with develop.implement: none is registered')
+      minutes(61)
+      reset = inMs(5 * 60_000)
+      quota = reading(85, reset)
+      one()
+      await free?.()
+      await (full ? succeedsAt : failsUntil)(id, reset)
     }
   })
 

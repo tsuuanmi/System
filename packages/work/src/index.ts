@@ -1086,31 +1086,31 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { failed, since } = (work.admitted.repair && lastChanges.get(work.view.id)) || {}
     return failed === undefined || at >= since! + RETURN_MS ? undefined : `the Host to read which Account wrote the change: ${failed}`
   }
-  /** Why no Worker or Check could take a move now, whatever quota the Accounts have. */
-  const closed = (work: WorkState, move: Move, at: number): string | undefined => {
+  /** Why no Worker or Check could take a move now, whatever quota the Accounts have. `queues`: a busy Account or a full Slot holds a Worker step up. */
+  const closed = (work: WorkState, move: Move, at: number): { why: string; queues?: true } | undefined => {
     if (move.kind !== 'worker' && move.kind !== 'check') return undefined
     const active = attempts()
     if (move.kind === 'check') {
       const checks = active.filter(one => one.step.kind === 'check')
       const most = config.checks + (checkRunner?.elsewhere ?? 0)
-      if (checks.length >= most) return `a Check: ${checks.length} of ${most} running${checks.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}`
-      if (!checkRunner) return 'the Check runner: none is ready'
+      if (checks.length >= most) return { why: `a Check: ${checks.length} of ${most} running${checks.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}` }
+      if (!checkRunner) return { why: 'the Check runner: none is ready' }
       return undefined
     }
-    if (staged) return 'the Workers: an edit of their settings is being applied'
+    if (staged) return { why: 'the Workers: an edit of their settings is being applied' }
     const unsure = unread(work, at)
-    if (unsure !== undefined) return unsure
+    if (unsure !== undefined) return { why: unsure }
     const own = writerFor(work, move, at)
     // Named before a full Slot: the step could not use one yet.
-    if (own && own.back === undefined && busy(own.worker, work)) return `an Account: ${load(own.worker)}, and wrote the change`
+    if (own && own.back === undefined && busy(own.worker, work)) return { why: `an Account: ${load(own.worker)}, and wrote the change`, queues: true }
     const taken = active.filter(one => one.step.kind === 'worker').length
-    if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
-    if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
+    if (taken >= config.slots) return { why: `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`, queues: true }
+    if (capable(move.capabilities).length === 0) return { why: `a Worker with ${move.capabilities.join(', ')}: none is registered` }
     return undefined
   }
-  const blocked = (work: WorkState, move: Move, at: number): string | undefined => {
-    const why = closed(work, move, at)
-    if (why !== undefined || move.kind !== 'worker' || writerFor(work, move, at)) return why
+  const blocked = (work: WorkState, move: Move, at: number): ReturnType<typeof closed> => {
+    const shut = closed(work, move, at)
+    if (shut || move.kind !== 'worker' || writerFor(work, move, at)) return shut
     const barred = barredFor(work, move)
     const passed = passedOver(work, move, at)
     const eligible = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref))
@@ -1118,10 +1118,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const full = (worker: Worker) => busy(worker, work)
     if (eligible.some(full) && best.every(full) && (best.length > 0 || !awaited(work, move, at))) {
       const each = new Map((best.length > 0 ? best : eligible.filter(full)).map(worker => [login(worker), worker]))
-      return `an Account: ${[...each.values()].map(worker => {
+      return { queues: true, why: `an Account: ${[...each.values()].map(worker => {
         const pull = loginAttempts(worker).length < concurrency(worker) ? keptFrom(worker, work) : undefined
         return `${load(worker)}${pull === undefined ? '' : `, and keeps its last place for a repair of pull request #${pull}`}`
-      }).join(', ')}`
+      }).join(', ')}` }
     }
     return undefined
   }
@@ -1233,12 +1233,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           else void publishStep(work, move.step)
           continue
         }
-        const held = blocked(work, move, at) !== undefined
+        const held = blocked(work, move, at)
         if (move.kind === 'worker') {
           const back = held ? awaited(work, move, at) : undefined
           // A step that waits for a return does not queue, whatever else is taken. It may from that return on, also of a busy Account.
           if (back) nextReturn = Math.min(nextReturn, back.at)
-          noteHold(work, move.step, held && !back && !staged && unread(work, at) === undefined && capable(move.capabilities).length > 0, at)
+          noteHold(work, move.step, held?.queues === true && !back, at)
         }
         if (held) {
           // Not tried for another reason: the time the move kept failing ends here.
@@ -1449,7 +1449,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     // Named before a full Slot: the step could not use one yet.
     const back = move.kind === 'worker' && !staged && unread(work, at) === undefined ? awaited(work, move, at) : undefined
     if (back) return `the Worker ${back.ref} for step ${back.step}, until ${new Date(back.at).toISOString()}${back.wrote ? ', and wrote the change' : ''}`
-    return blocked(work, move, at) ?? stalled.get(work.view.id)?.why ?? 'the Host to carry out its next move'
+    return blocked(work, move, at)?.why ?? stalled.get(work.view.id)?.why ?? 'the Host to carry out its next move'
   }
 
   const workspace = (repository: string) => {
