@@ -59,10 +59,10 @@ const FILES: [string, { test(path: string): boolean }][] = [
   [UNRUN, { test: path => SCRIPTS.includes(path) }],
   [CI, { test: path => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/.test(path) }],
   [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
-  // `publish.ts` keeps a login value out of what is published.
-  [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts|mcp\/(?:bin\/http|src\/(?:http|row))\.ts)$/],
-  // The three files of the runtime hold the settings of a sandbox beside those of a login.
-  [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/src\/(?:claude-code|codex|index)\.ts$)/],
+  // `publish.ts` keeps a login value out of what is published, and `transport.ts` makes the connection that a website's login is sent over.
+  [LOGINS, /^packages\/(?:runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|transport|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts|mcp\/(?:bin\/http|src\/(?:http|row))\.ts)$/],
+  // The files of the runtime hold the settings of a sandbox beside those of a login, or pass both to another machine. The README has the reason for each one left out.
+  [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.

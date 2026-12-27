@@ -1,9 +1,9 @@
 /** The rules that only read the change, asked of `asks()`; and the command as a child process, against a stand-in Host on a real socket, a stand-in `gh`, and real git repositories. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, relative } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
@@ -252,17 +252,19 @@ const UNRUN = 'a script that neither CI nor `pnpm check` runs'
 const JUDGES = 'what judges Research or Engineering, or a skill'
 /** The kinds that need reviews by two Accounts. The operator is asked about each other one but `JUDGES`, which needs one review. */
 const TWICE = [CHECK, LOGINS, PERMISSIONS, UNRUN]
+/** The files of the runtime that hold the settings of a sandbox beside those of a login, or pass both on. */
+const RUNTIME = ['bin/worker-machine', 'src/antigravity', 'src/claude-code', 'src/codex', 'src/index', 'src/machine-protocol', 'src/remote'].map(name => `packages/runtime/${name}.ts`)
 /** Every listed file, by what it holds. */
 const FILES: Record<string, string[]> = {
   [CI]: ['.github/workflows/check.yml', '.nvmrc', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
   [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
   [CHECK]: ['packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/elsewhere.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/src/ssh.ts', 'packages/work/src/workflows.ts', 'packages/work/workflows/development.yml'],
   [LOGINS]: [
-    'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts',
+    'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts', ...RUNTIME,
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
-    'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
+    'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/website/src/transport.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
-  [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts'],
+  [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', ...RUNTIME],
   [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/merge/README.md', 'packages/merge/bin/merge.ts', 'packages/merge/package.json', 'packages/merge/src/index.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
   // Some are listed above too, or in part below, and lead to that as well.
@@ -347,6 +349,19 @@ describe('what the change itself asks', () => {
       for (const [, imported] of source(path).matchAll(/\b(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) reached.add(join(dirname(path), imported!))
     }
     assert.deepEqual([...reached].filter(path => !touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))[CHECK]?.includes(path)), [])
+  })
+
+  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the README says why not', () => {
+    const files = ['packages/runtime/src', 'packages/runtime/bin'].flatMap(directory =>
+      readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => relative(ROOT, join(entry.parentPath, entry.name))))
+    const unlisted = files.filter(path => {
+      const kinds = touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))
+      return !kinds[LOGINS] && !kinds[PERMISSIONS]
+    })
+    const reasoned = [...source('packages/gate/README.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
+    const without = (paths: string[], others: string[]) => paths.filter(path => !others.includes(path))
+    assert.deepEqual(without(unlisted, reasoned), [], 'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the table of packages/gate/README.md and FILES of this test; any other gets a line with its reason under that table')
+    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/README.md the reason for a file that is listed or is not there')
   })
 
   test('another part of such a file, and an edited test, give no reason', () => {
