@@ -448,19 +448,23 @@ and never more than `checks` of them run on the Host's own machine.
 ### Set up a machine
 
 1. [Add the machine](../../docs/operations/add-a-machine.md): an account of its own, its key, the pinned host key and the test
-   of the connection. Below, `checks@builder.example` stands for the name it has in `~/.ssh/config`, `system-builder` there. Keep every login out of it: with the
+   of the connection. Below, `checks@builder.example` stands for the name it has in `~/.ssh/config`, `system-builder` there,
+   and `/home/checks` for the account's home, `/home/system` there. Keep every login out of it: with the
    sandbox off a Check can read that user's home.
 2. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
    the Host, and there those on the path below.
-3. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
+3. Clone System there, and in the clone run `PATH=<directory>:$PATH corepack pnpm install --frozen-lockfile`, with the directory
+   of the real Node that `node` names, where its `corepack` is too. Move the
    checkout when the Host moves to a release with another protocol; until then its Checks run on the Host's machine and the
    record says so. `PROTOCOL` in `src/protocol.ts` is raised by each change to a request or an answer, to what one means, or to
    how the program runs a Check.
 4. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run
    `loginctl enable-linger <user>`: a Check goes on after the call that started it.
 5. Try it from the Host's user. The answer names the protocol, the platform and the versions of git and Node, and has `unable` when no Check can run there.
+   It does not compare them with the Host's machine: hold them against what step 2 asks yourself, with `git --version` and
+   `node --version` on the Host's `PATH`.
    With the sandbox on, ask with it, and with the machine's `readable`; leave `sandbox` out otherwise:
 
    ```sh
@@ -468,6 +472,9 @@ and never more than `checks` of them run on the Host's own machine.
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```
+
+6. Put the entry on the `checks` row and restart the Host. When a Check has next gone there, its Verdict in
+   `system work show --work <id>` has `machine` with the name of the entry, or `returned` [with the reason](#when-it-comes-back).
 
 The Check finds the `PATH` of a command over SSH there, with the real directory of the running Node before it: where `node`
 is a symlink, the directory of the file it leads to. So `git` is taken from beside the real `node`, else from the `PATH` of a

@@ -128,7 +128,8 @@ whoever merges does.
 
 ## Starting
 
-`evolution.start` is refused while the row is off and while three runs are open. The same finding with the same Task finds its run,
+`evolution.start` is refused while the row is off, while three runs are open and when a new run's Task does not fit `investigate`:
+the message names each field, such as `constraints` that are not a list. The same finding with the same Task finds its run,
 also one that ended. The row does not count pull requests dropped in a row.
 
 A run that stopped leaves its pull request open and gives its place free. The three places

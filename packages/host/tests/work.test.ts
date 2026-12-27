@@ -143,7 +143,7 @@ const [COMMON, ...SKILLS] = ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills
 const times = (text: string, part: string) => text.split(part).length - 1
 
 const RUN = randomInt(1e7, 1e8)
-/** The key with its number made one of this run alone: the ID of a Work follows from its key, and two Hosts of one machine, as in two runs of these tests, must not run Works of one ID. */
+/** The key with its number made one of this run alone: the ID of a Work follows from its key, and two Hosts of one machine, as in two runs of these tests, must not run Works of one ID. The tests of this file run at once, each with a Host of its own, so no two of them use one key. */
 const numbered = (key: string) => key.replace(/\/(?=\d)/, `/${RUN}`)
 
 /** A Task for the stand-in CLI: the line it acts on rides in the instructions. */
@@ -1304,7 +1304,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   for (const work of failed) assert.equal((await finished(home, work)).check?.verdict, 'fail')
   const scheduled = await submit('Fire.', { mode: 'write', files: {}, criteria: [{ ...criteria[0], status: 'unmet' }] }, 'schedule/watch/1')
   assert.equal((await finished(home, scheduled)).status, 'failed')
-  const opened = await finished(home, await submit('Publish sum.', adds, 'sum/1'))
+  const opened = await finished(home, await submit('Publish sum.', adds, 'sum/7'))
   assert.equal(opened.status, 'succeeded', opened.reason)
   setGithub(home, (state) => {
     // `check` failed first and passed when it was run again; another run of its workflow, which a newer one replaced, was cancelled. `lint` still runs in the second pull request. In the third `check` failed in another run of its workflow, as for another event. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
@@ -1612,6 +1612,61 @@ test('a machine the settings name submits Works for items of the work list throu
   allow({ names: ['another'] })
   assert.match(await refusal('work_list', {}), /do not list the machine laptop-7q/, 'a name taken out')
   assert.equal((await call(socketPath(home), 'host.status', {})).pid, child.pid)
+})
+
+test('a device that only the `mcp` row names submits a Work over the HTTP address, up to the limit of its entry; an entry that gives no right to submit refuses the next call of a client that is connected', { timeout: 300_000 }, async t => {
+  const machine = 'laptop-8r'
+  const token = 'invented-token-of-the-laptop'
+  const { dir, home, repo } = site(t)
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: device, title: Have a sum, when: now }\n')
+  const path = join(home, 'cordis.patch.yml')
+  const boot = JSON.parse(readFileSync(path, 'utf8'))
+  const record = join(dir, 'starts')
+  const entry = { name: machine, mode: 'submit', token: `sha256:${createHash('sha256').update(token).digest('hex')}`, until: '2999-12-31', works: 1 }
+  const row = (...devices: object[]) => ({ id: 'mcp', config: { serve: { https: 8444, command: [process.execPath, resolve(import.meta.dirname, '../../ui/tests/support/tailscale.ts'), record, 'stay'] }, devices } })
+  const write = (...rows: object[]) => writeFileSync(path, JSON.stringify([...boot, ...rows]))
+  write(row(entry))
+  await serve(t, home)
+  for (let waited = 0; !(existsSync(record) && readFileSync(record, 'utf8').includes('\n')) && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  const address = JSON.parse(readFileSync(record, 'utf8').split('\n')[0]!).args.at(-1) as string
+  const submit = async (key: string) => {
+    const response = await fetch(`${address}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'work_submit', arguments: { repository: repo, task: task('Add sum.', { ...adds, until: join(dir, 'release') }), key: numbered(key) } } }),
+    })
+    const text = await response.text()
+    return JSON.parse(text.split('\n').find((line) => line.startsWith('data: '))?.slice(6) ?? text).result
+  }
+  const first = await submit('device/1')
+  assert.equal(first.isError, undefined, JSON.stringify(first.content))
+  const { work } = first.structuredContent
+  assert.equal((await call(socketPath(home), 'work.show', { work })).submittedFrom, machine)
+  assert.match((await submit('device/2')).content[0].text, new RegExp(`has 1 Works that have not ended, and may have 1: ${work}`))
+
+  // A client that stays connected while the settings change. Each edit holds for its next call, with no wait for the Host to follow the file.
+  const client = await connect(t, home, ['--submit', machine])
+  const none = /settings of this Host do not list the machine laptop-8r/
+  for (const [what, rows, why] of [
+    ['read-only', [row({ ...entry, mode: 'read-only' })], none],
+    ['past its last day', [row({ ...entry, until: '2026-01-01' })], none],
+    ['taken out', [row()], none],
+    ['a disabled row', [{ ...row(entry), disabled: true }], none],
+    ['another name', [row({ ...entry, name: 'another' })], none],
+    ['the machines row disabled', [row(entry), { id: 'machines', disabled: true }], none],
+    ['an entry that does not fit', [row({ ...entry, works: 0 }), { id: 'machines', config: { names: [machine] } }], /settings of this Host cannot be read/],
+  ] as const) {
+    write(row(entry))
+    assert.equal((await client.call('work_list', {})).isError, undefined, `before: ${what}`)
+    write(...rows)
+    const { isError, content, _meta } = await client.call('work_list', {})
+    assert.deepEqual([isError, _meta?.['system/errorCode']], [true, 'refused'], what)
+    assert.match(content[0].text, why, what)
+    assert.ok(!content[0].text.includes(token) && !content[0].text.includes(entry.token.slice('sha256:'.length)), what)
+  }
+  writeFileSync(join(dir, 'release'), '')
+  await finished(home, work)
 })
 
 test('an Account whose last Attempts were signed out stays named for the operator when its state has expired, until an Attempt succeeds', { timeout: 300_000 }, async t => {
@@ -1968,6 +2023,12 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   mkdirSync(join(dir, 'outside'))
   writeFileSync(join(dir, 'outside', 'auth.json'), 'made-up-login-two')
   symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo', 'outside'))
+  // What a boot trial and a turn of Muse have in the home while they run.
+  for (const [name, login] of [['system-trial-AbC123', '.credentials.yaml'], ['system-muse-0123-AbC123', 'cookies.txt']] as const) {
+    mkdirSync(join(home, name))
+    writeFileSync(join(home, name, login), 'made-up-login-three')
+    symlinkSync(join(home, name), join(home, 'projects', 'repo', name))
+  }
   // Links within what is copied stay links: following `data/again` would never end.
   mkdirSync(join(home, 'projects', 'repo', 'data'))
   writeFileSync(join(home, 'projects', 'repo', 'data', 'note.txt'), 'a note')
@@ -2015,13 +2076,13 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.equal((JSON.parse(serving.stdout) as { works: number }).works, (await everyWork(params => call(socketPath(home), 'work.list', params))).length, 'the copy has the Works the Host lists')
 
   const copied = tree(report.path)
-  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
+  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself|system-|cookies/.test(entry)), [])
   const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
   assert.deepEqual(files.filter((path) => /token-one|made-up-login/.test(readFileSync(path, 'utf8'))), [])
   const scheduled = join(report.path, 'projects', 'repo', 'scheduled-watch')
   assert.ok(existsSync(scheduled) && lstatSync(scheduled).isSymbolicLink(), 'a target copied through schedules keeps its link')
   assert.equal(realpathSync(scheduled), join(realpathSync(report.path), 'schedules', 'watch.json'))
-  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-login', 'same-token', 'token'].map((name) => `projects/repo/${name}`))
+  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-login', 'same-token', 'system-muse-0123-AbC123', 'system-trial-AbC123', 'token'].map((name) => `projects/repo/${name}`))
   for (const link of ['alias', 'data/again']) {
     const made = join(report.path, 'projects', 'repo', link)
     assert.ok(lstatSync(made).isSymbolicLink() && !isAbsolute(readlinkSync(made)), link)
