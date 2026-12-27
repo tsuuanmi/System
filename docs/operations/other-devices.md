@@ -119,14 +119,14 @@ other accounts with `chmod 700 ~`. To check, `ls <owner's home>` from that accou
 a `+` after the mode in `ls -ld ~` marks an access list, which `ls -led ~` shows;
 the entry `group:everyone deny delete` opens nothing.
 
-1. The Coordinator, on the Host's machine, adds the question as an item (`todo add`), worded so that
-   it gives nothing private away. `todo_list` gives another device the title of an item and not its
-   note, so the whole question is in the title: at most 120 bytes of UTF-8, beyond which the title
+1. The Coordinator, on the Host's machine, adds the question as an item (`todo add`) of a Project that
+   [has its `TODO.yml`](coordinator-notes.md#change-the-list), worded so that it gives nothing private away.
+   `todo_list` gives another device the title of an item and not its note, so the whole question is in the title: at most 120 bytes of UTF-8, beyond which the title
    [arrives cut](../../packages/api/README.md#the-work-list), and with no email address, which is
    taken out. This does not hide the note: `todo_change`, which a submit key may call, answers with
    the whole item. Keep nothing in a note that the device may not read.
-2. On the machine with the data, a person or a small program reads the open items over that
-   machine's submit key (`todo_list`). The list comes
+2. On the machine with the data, a person or a small program reads the items over that
+   machine's submit key (`todo_list`) and skips each whose `state` is `done`. The list comes
    [in pages](../../packages/api/README.md#lists-in-pages): while an answer has `next`, pass it as
    `after`.
 3. Claude answers inside the data's directory and only reads files, with the question on standard

@@ -283,6 +283,7 @@ export const todoFields = {
   doing: line.optional(),
   more: z.boolean().optional(),
   done: z.iso.date().optional(),
+  found: z.iso.date().optional(),
   note: z.string().optional(),
 }
 const todoState = z.enum(['to do', 'in progress', 'waiting', 'done', 'unknown'])
@@ -293,6 +294,7 @@ const todoParams = {
   waiting: z.string().trim().optional().describe('The question or the cause it waits for; empty for none.'),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
   more: todoFields.more.describe('true when a merge does not finish the item; false for not.'),
+  found: z.union([z.iso.date(), z.literal('')]).optional().describe('Only for a program that adds a fault System found in itself: the day it was found, such as 2026-12-23. The dashboard tells of such items on Home. Leave it out of what a person asked for; empty for none.'),
   note: todoFields.note.describe('Free text, which status does not show; empty for none.'),
 }
 const place = (more: string) => ({
@@ -494,8 +496,8 @@ export const operations = {
   }),
   'todo.list': operation({
     summary:
-      'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
-      'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page, so a page can hold fewer items than limit, or none, and still have next. ' +
+      'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
+      'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
       'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
     params: z.object({
@@ -510,6 +512,10 @@ export const operations = {
       items: z.array(z.object({
         id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional(),
         byHand: z.enum(['waiting', 'doing', 'done']).optional(),
+        /** The day System found it by itself, as the list has it. */
+        found: todoFields.found,
+        /** When a done item was done: the time of its last merge or its last Work that stopped, or the day in the list, the latest of them. */
+        doneAt: z.string().optional(),
         /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read. A result that is still being published is `running`, as in `status`. */
         works: z.array(z.object({ id, workflow: z.string(), status: workStatus, repairs: id.optional(), reviews: id.optional() }).strict()),
         /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
@@ -517,6 +523,8 @@ export const operations = {
       }).strict()).optional(),
       next: id.optional(),
       doneEarlier: count.optional(),
+      /** How many of `doneEarlier` have `found`; absent for none. */
+      foundEarlier: count.optional(),
       none: z.literal(true).optional(),
       unknown: z.string().optional(),
     }).strict(),
