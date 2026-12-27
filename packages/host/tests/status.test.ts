@@ -182,7 +182,7 @@ test('an Account tells whether its sign-in works by the newest that is known, ho
     'w/4': { cannotAskQuota: true },
     'w/5': { machine: 'studio', restReason: 'ops@example.com is overloaded' },
     // Its Attempt succeeded after the website was asked.
-    'w/6': { signedInAt: at(4 * HOUR), endsAt: at(-47 * HOUR), restReason: 'a rest that a reading ended' },
+    'w/6': { machine: ['studio', 'laptop'], signedInAt: at(4 * HOUR), endsAt: at(-47 * HOUR), restReason: 'a rest that a reading ended' },
     // What the questions said: refused first, and last.
     'w/7': { signedInAt: at(9 * HOUR), signedOutAt: at(7 * HOUR), refusedAt: at(HOUR) },
     'w/8': { signedInAt: at(4 * HOUR), endsAt: at(-HOUR) },
@@ -200,7 +200,7 @@ test('an Account tells whether its sign-in works by the newest that is known, ho
     'w/3': { signIn: { state: 'replaced', at: at(10 * HOUR) }, failures: { items: [{ reason: out, count: 1, lastAt: at(20 * HOUR) }], omitted: 0 } },
     'w/4': { cannotAskQuota: true, failures: { items: [{ reason: '[email] [email] [email] [email]', count: 1, lastAt: at(HOUR) }, { reason: 'a reason that is one long word', count: 1, lastAt: at(2 * HOUR) }], omitted: 0 } },
     'w/5': { signIn: { state: 'signed-in', at: at(8 * HOUR) }, lastSuccessAt: at(8 * HOUR), restReason: '[email] is overloaded', machine: 'studio', failures: { items: ['five', 'four', 'three'].map((reason, k) => ({ reason, count: 1, lastAt: at((k + 1) * HOUR) })), omitted: 2 } },
-    'w/6': { signIn: { state: 'signed-in', at: at(HOUR), endsAt: at(-47 * HOUR) }, lastSuccessAt: at(HOUR), quota: { observedAt: at(HOUR), resetsAt: { five_hour: at(-HOUR) } } },
+    'w/6': { signIn: { state: 'signed-in', at: at(HOUR), endsAt: at(-47 * HOUR) }, lastSuccessAt: at(HOUR), quota: { observedAt: at(HOUR), resetsAt: { five_hour: at(-HOUR) } }, machine: ['studio', 'laptop'] },
     'w/7': { signIn: { state: 'signed-out', at: at(HOUR) }, signedOutSince: at(7 * HOUR) },
     'w/8': { signIn: { state: 'signed-out', at: at(HOUR) }, signedOutSince: at(HOUR), failures: { items: [{ reason: out, count: 1, lastAt: at(HOUR) }, { reason: 'no reason was recorded', count: 1, lastAt: at(2 * HOUR) }], omitted: 0 } },
   })

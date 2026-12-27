@@ -143,8 +143,8 @@ export interface Worker {
    * enters a result, log or reason: those can be published.
    */
   account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean; endsAt?: string }> }
-  /** The name of the other machine the settings give this Account. */
-  machine?: string
+  /** The name of the other machine the settings give this Account, or several in the order they are tried. */
+  machine?: string | string[]
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
   /**

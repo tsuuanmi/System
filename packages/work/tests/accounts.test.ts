@@ -171,7 +171,7 @@ test('the Host asks each website once after its start and once for each login th
   let answer: Promise<Said> = new Promise(() => {})
   const never = answer
   const site = account('site/1', { secrets: async () => { const read = login; await slow; return [read] }, account: { ask: () => { asked++; return answer } } })
-  work.registerWorker(site)
+  const remove = work.registerWorker(site)
   let silent = 0
   let other = 'the first login of site/2'
   work.registerWorker(account('site/2', { capabilities: [], secrets: async () => [other], account: { ask: async () => { silent++; return {} } } }))
@@ -256,16 +256,44 @@ test('the Host asks each website once after its start and once for each login th
   await asking
   assert.deepEqual([asked, (await seen('site/1')).signIn], [11, { state: 'signed-out', at: newer }])
 
+  // The settings name another credential while the website is asked: its answer is of the one before.
+  late = Promise.withResolvers<Said>()
+  answer = late.promise
+  asking = work.accounts()
+  await settled()
+  await work.replaceWorkers(async () => { remove(); work.registerWorker({ ...site, login: 'another credential' }) })
+  late.resolve({ email: 'one@example.org' })
+  await asking
+  assert.deepEqual([asked, (await seen('site/1')).signIn], [12, { state: 'signed-out', at: newer }])
+
+  // The website still names the email of a login that the provider blocked. Another login is asked about, and counts before a step looks at the block.
+  const shut = await step({ ...refusal, blocked: true })
+  await minutes(1)
+  answer = Promise.resolve({ email: 'one@example.org' })
+  await work.accounts()
+  assert.deepEqual([asked, (await seen('site/1')).signIn, (await seen('site/1')).named], [13, { state: 'signed-out', at: shut }, newer])
+  login = 'the sixth login of site/1'
+  await minutes(1)
+  await settled()
+  assert.deepEqual([asked, (await seen('site/1')).signIn, (await seen('site/1')).named], [14, { state: 'signed-in', at: new Date().toISOString() }, undefined])
+
   // A boot that does not serve sends no login to a website, whatever it finds in the records.
   await restart(site)
   await minutes(1)
-  login = 'the sixth login of site/1'
+  login = 'the seventh login of site/1'
   await minutes(1)
-  assert.equal(asked, 11)
+  assert.equal(asked, 14)
+  // The block is read back, and the first answer comes before the Host has looked at the login.
+  work.rowsMounted()
+  await settled()
+  assert.deepEqual([asked, (await seen('site/1')).named], [15, newer])
+  await minutes(1)
+  await work.accounts()
+  assert.deepEqual([asked, (await seen('site/1')).signIn, (await seen('site/1')).named], [16, { state: 'signed-out', at: shut }, newer])
 })
 
 test('an Account whose settings name another credential, or that an Attempt with the login before last is refused on, is told by the login it holds', { timeout: 300_000 }, async (t) => {
-  const { minutes, settled, seen, step, account, succeed } = await clocked(t)
+  const { restart, minutes, settled, seen, step, account, succeed } = await clocked(t)
   let login = 'the first login of moved/1'
   /** What the store of the credentials waits for before it gives the login that it read. */
   let slow: Promise<void> | undefined
@@ -310,7 +338,6 @@ test('an Account whose settings name another credential, or that an Attempt with
       await settled()
     }
     const last = new Date().toISOString()
-    if (how === 'works') await until(async () => (await seen('moved/1')).signIn!.at === last)
     slow = undefined
     resolve()
     for (const id of works.slice(n)) await finished(id)
@@ -321,10 +348,13 @@ test('an Account whose settings name another credential, or that an Attempt with
   assert.deepEqual((await seen('moved/1')).signIn, { state: 'signed-out', at: beside }, 'the renewed login is the refused one')
   login = 'the fourth login of moved/1'
   await minutes(1)
-  await whileRead('works')
+  const worked = await whileRead('works')
+  const shut = new Date(Date.parse(worked) - 1000).toISOString()
+  const stays = async () => { const { signIn, named, lastSuccessAt } = await seen('moved/1'); assert.deepEqual([signIn, named, lastSuccessAt], [{ state: 'signed-out', at: shut }, shut, worked], 'an Attempt that began before the block does not end it') }
+  await stays()
   login = 'the fifth login of moved/1'
   await minutes(1)
-  assert.equal((await seen('moved/1')).signIn!.state, 'signed-in', 'it worked after the block')
+  assert.equal((await seen('moved/1')).signIn!.state, 'replaced')
 
   // Two Attempts are blocked on one login, the second after the operator stored another: that one is not the refused one.
   await minutes(21)
@@ -334,6 +364,17 @@ test('an Account whose settings name another credential, or that an Attempt with
   await end(n, 'blocked')
   login = 'the sixth login of moved/1'
   await end(n + 1, 'blocked')
+  await minutes(1)
+  assert.equal((await seen('moved/1')).signIn!.state, 'replaced')
+
+  // The same is read back from the records.
+  await whileRead('works')
+  const read = await seen('moved/1')
+  await restart(account('moved/1', { secrets }))
+  work.rowsMounted()
+  await minutes(1)
+  assert.deepEqual([(await seen('moved/1')).signIn, (await seen('moved/1')).named], [read.signIn, read.named])
+  login = 'the seventh login of moved/1'
   await minutes(1)
   assert.equal((await seen('moved/1')).signIn!.state, 'replaced')
   await step()
@@ -415,9 +456,11 @@ test('an Account that rests says why, by the failure that began the rest, also a
   await step()
   assert.deepEqual(await why('asked/1'), ['over', undefined], 'a full window that no failure came with is no rest')
 
-  await restart(spare)
-  work.registerWorker(account('shut/1', { concurrency: 2 }))
+  await restart(spare, account('shut/2', {}))
   work.rowsMounted()
+  await step({ reason: 'HTTP 503', unavailable: 'overloaded' })
+  assert.deepEqual(await why('shut/2'), ['resting', 'HTTP 503'])
+  work.registerWorker(account('shut/1', { concurrency: 2 }))
   // Two Attempts at once: what the second is refused for does not hide the block.
   const ends: ((result: WorkerResult) => void)[] = []
   behave.worker = () => new Promise((done) => ends.push(done))
@@ -427,6 +470,5 @@ test('an Account that rests says why, by the failure that began the rest, also a
   await finished(works[0]!)
   ends[1]!({ status: 'failed', ...refusal })
   await finished(works[1]!)
-  work.registerWorker(account('shut/2', {}))
   assert.deepEqual([await why('shut/1'), await why('shut/2')], [['signed-out', 'the organization is disabled'], ['paused', 'the provider blocked shut/1: the organization is disabled']])
 })

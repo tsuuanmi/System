@@ -437,12 +437,20 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   asked by `account.list`, or when a login of it was refused and replaced.
 - **`signedOutSince`** is the first refusal since the last sign that was none, so it is there only
   while `signIn` is `signed-out`; `operator.signedOut` names the same Accounts. The state
-  `signed-out` of `worker.list` is the rest of the Account, which ends by itself, and can stand
-  beside a `signIn` that is `signed-in`.
+  `signed-out` of `worker.list` is the rest of the Account, which ends by itself, unless the provider
+  blocked the Account, and can stand beside a `signIn` that is `signed-in`.
+- **A blocked Account** has a `signIn` that is `signed-out`, and is named under `operator.signedOut`, until
+  [the block ends](../work/README.md#when-a-provider-blocks-an-account) or the Host finds another login:
+  time does not end it, nor does an email that the website names for the blocked login or a success of an
+  Attempt that began before the block. After such a success `signedOutSince` is the time of the block.
+- **One login or credential, two answers.** Of two Accounts that share a login each is told by its own Attempts
+  and questions, so one can be `signed-in` while the other is `signed-out`. An Account whose settings name
+  another credential loses what the websites, the probes and the logins showed, so a refusal in the records
+  can count again until the new login is seen to work or is replaced.
 - **After a restart** the ends of the Attempts are read from the records; what the probes, the
   websites and the logins showed is lost. An Account whose last Attempts were refused is then
-  named, since the first of these refusals, until its website says that it is signed in, an
-  Attempt or a probe succeeds, or the Host finds another login than the one it held at the first look, or any login when it could read none then.
+  named, since the first of these refusals, until its website says that it is signed in (which ends
+  no block), an Attempt or a probe succeeds, or the Host finds another login than the one it held at the first look, or any login when it could read none then.
 - <a id="ends-soon"></a>**`endsAt`** in `signIn` is the end date of the access token that the
   ChatGPT website gave with its last answer; no other website is known to tell one. It is absent
   while the Account is signed out, for a token without a date that can be read, until the
@@ -462,7 +470,8 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   with `cannotAskQuota` has no way to be asked, so only an Attempt can bring a reading; one that
   was asked and gave none has [`noReadingSince`](#no-reading-since).
 - **`machine`** is the name of the other machine that the settings give the Account, for a website
-  Account its `machine` or, for Muse, `machineName`. Without it the Account runs on the machine
+  Account its `machine` or, for Muse, `machineName`. Where the settings of a Claude Code Account list
+  machines, it is that list, in the order they are tried. Without it the Account runs on the machine
   of the Host, with one exception: a `command` in the settings can be a program that reaches
   another machine, as for a Muse Account without a `machineName`, which the Host cannot see. An
   Attempt of a Claude Code Account can also
@@ -487,8 +496,9 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   part keeps at least half of the room and the parts before it are cut. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - <a id="the-size"></a>**The size.** These bounds keep the answer, as the command
-  line prints it, under 68 KB with every list full of long Vietnamese texts and
-  every field filled (`packages/host/tests/status.test.ts`). The Accounts have
+  line prints it, under 68 KB (`packages/host/tests/status.test.ts`: one test fills the lists with long
+  Vietnamese texts, but has 7 of at most 15 Accounts under `operator.signedOut` and none of 15 under
+  `operator.endingSoon`; another has 45 Accounts that each have a reading, a machine and long reasons). The Accounts have
   half of the room that the other parts leave, and the items of `todo` the rest, so a very full
   answer shows fewer of both. An Account whose `failures` have no room shows only their number.
 - It stores nothing, and asks no Account and no website.

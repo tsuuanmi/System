@@ -144,12 +144,12 @@ function attemptsOf(works: Facts['works']): Map<string, Ended> {
   return all
 }
 
-/** The newest that is known of a sign-in, and the first refusal since it last was none. */
-function signInOf({ signedInAt = '', replaced, signedOutAt, refusedAt = signedOutAt, endsAt }: Facts['accounts'][number], { succeededAt = '', refused }: Ended): Pick<Status['accounts']['items'][number], 'signIn' | 'signedOutSince'> {
+/** The newest that is known of a sign-in, and the first refusal since it last was none. After a success that did not end a block, that of the block still counts. */
+function signInOf({ signedInAt = '', replaced, signedOutAt, refusedAt = signedOutAt, endsAt, blockedAt }: Facts['accounts'][number], { succeededAt = '', refused }: Ended): Pick<Status['accounts']['items'][number], 'signIn' | 'signedOutSince'> {
   const good = succeededAt > signedInAt ? { state: 'signed-in' as const, at: succeededAt } : { state: replaced ? 'replaced' as const : 'signed-in' as const, at: signedInAt }
   let [first, last] = ['', '']
   for (const at of [...refused, signedOutAt, refusedAt]) {
-    if (at === undefined || at <= good.at) continue
+    if (at === undefined || (at <= good.at && !(blockedAt !== undefined && at >= blockedAt))) continue
     if (first === '' || at < first) first = at
     if (at > last) last = at
   }
@@ -202,7 +202,7 @@ async function accountsOf(sources: Sources, facts: Facts, now: number): Promise<
       ...(cannotAskQuota ? { cannotAskQuota } : {}),
       used: Object.fromEntries(windows.map(({ name, percentUsed }) => [name, percentUsed])),
       ...(windows.length === 0 ? {} : { quota: { observedAt: quota!.observedAt, resetsAt: Object.fromEntries(windows.flatMap(({ name, resetsAt }) => (resetsAt === undefined ? [] : [[name, resetsAt]]))) } }),
-      ...(machine === undefined ? {} : { machine: line(machine, SLUG) }),
+      ...(machine === undefined ? {} : { machine: typeof machine === 'string' ? line(machine, SLUG) : machine.map((name) => line(name, SLUG)) }),
     })
   }
   return items.sort((a, b) => attention(a) - attention(b))

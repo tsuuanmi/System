@@ -52,9 +52,11 @@ it is signed in, as its section says.
 7. **Look.** The Coordinator reads `worker list` and, for a website, `account list`,
    which also
    [finds a shared login](../../packages/website/README.md#two-accounts-with-one-login).
-   `status` then shows the new sign-in in [`signIn`](../../packages/api/README.md#the-accounts) of
-   the Account: `signed-in`, or, where it was not yet seen to work, `replaced` within about 10 seconds
-   of the store when the Host had seen the old login refused.
+   [`signIn`](../../packages/api/README.md#the-accounts) of the Account in `status` is `replaced` within
+   about 10 seconds of the store when the Host had seen the old login refused, and `signed-in` once the
+   login is seen to work: by the answer to `account list` where the website names an email, for any other
+   Account only by an Attempt or a quota probe. Until then it says nothing of a new Account, and of a
+   login renewed in time what was seen of the one before.
 
 ## Your own Claude Code login
 

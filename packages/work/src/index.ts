@@ -88,9 +88,10 @@ export interface Facts {
   /**
    * The Workers that spend an Account, with its login and what the Host learned of it since it started. A Worker without a login
    * is a program. `noReadingSince` is when the first probe was made that brought neither a reading nor a refusal, since the last
-   * reading of a probe or an Attempt; `restReason` the reason of the failure that began its rest, while it rests.
+   * reading of a probe or an Attempt; `restReason` the reason of the failure that began its rest, while it rests, or of the
+   * block that pauses its provider; `blockedAt` when its provider blocked it, until the block ends or another login is found.
    */
-  accounts: ({ ref: string; login: string; noReadingSince?: string; cannotAskQuota?: true; restReason?: string; machine?: string } & SignIn)[]
+  accounts: ({ ref: string; login: string; noReadingSince?: string; cannotAskQuota?: true; restReason?: string; blockedAt?: string; machine?: string | string[] } & SignIn)[]
   projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
 }
 
@@ -455,8 +456,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The reason of the failure that began the rest of an Account, or of the block that pauses its provider, while that lasts. */
   const whyRests = (ref: string): string | undefined => {
     const [last, by] = [rests.get(ref), blockedBeside(ref)[0]]
-    if (last && (last.until > Date.now() || (last.ends ?? 0) > Date.now())) return last.reason
-    return by === undefined || by === ref ? undefined : `the provider blocked ${by}: ${rests.get(by)!.reason}`
+    if (by !== undefined && !last?.blocked) return `the provider blocked ${by}: ${rests.get(by)!.reason}`
+    return last && (last.until > Date.now() || (last.ends ?? 0) > Date.now()) ? last.reason : undefined
   }
   const used = new Map<string, number>()
   let turn = 0
@@ -764,6 +765,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** The sign-in of a Worker worked, or its login is another than the refused one, which its website is then asked about. What was known of its end goes with the login. */
   const worked = (ref: string, at: string, more: Pick<SignIn, 'replaced' | 'endsAt'> = {}): void => void signIns.set(ref, { signedInAt: at, ...more })
+  /** When the provider blocked an Account, until the block ends or the Host found another login: the lane ends the block only when it looks next. */
+  const blockedAt = (ref: string): number | undefined => (heard.get(ref)?.refused ? rests.get(ref)?.blocked : undefined)
   /** Whether a Worker was refused as signed out after `at`: a question asked then is older, and says nothing. */
   const refusedSince = (ref: string, at: number): boolean => {
     const last = heard.get(ref)
@@ -791,8 +794,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const seen = new Date(at).toISOString()
     if (asked) signIns.set(ref, { ...before, signedOutAt: signedOutAt ?? seen, refusedAt: seen })
   }
-  /** An Attempt or a quota probe of a Worker succeeded. */
+  /** An Attempt or a quota probe of a Worker succeeded. One that began before a block does not end it. */
   const signedIn = (ref: string, begun: { at: number }): void => {
+    if (begun.at <= (blockedAt(ref) ?? -Infinity)) return
     const [last, endsAt] = [heard.get(ref), signIns.get(ref)?.endsAt]
     // A login that what began after that end finds working was renewed, on this machine or another, and has a later one.
     worked(ref, now(), endsAt === undefined || Date.parse(endsAt) <= begun.at ? {} : { endsAt })
@@ -806,8 +810,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const said = await worker.account.ask(stopping.signal).catch((): Said => ({}))
     if (!registered(worker) || stopping.signal.aborted) return said
     const { ref } = worker
+    const last = heard.get(ref)
+    // A website can name the email of a login that the provider blocked.
+    const barred = blockedAt(ref) !== undefined && (last!.login === null || last!.login === begun.login)
     if (said.signedOut) refused(ref, begun, Date.now(), true)
-    else if (said.email !== undefined && !refusedSince(ref, begun.at)) {
+    else if (said.email !== undefined && !barred && !refusedSince(ref, begun.at)) {
       worked(ref, now(), said.endsAt === undefined ? {} : { endsAt: said.endsAt })
       heard.set(ref, { login: begun.login, refused: false, at: begun.at })
     }
@@ -2463,10 +2470,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }),
         accounts: workers.flatMap(({ ref, login, quota, machine }) => {
           const since = unanswered.get(ref)?.since
-          const restReason = whyRests(ref)
+          const [restReason, blocked] = [whyRests(ref), blockedAt(ref)]
           return login === undefined ? [] : [{
             ref, login, ...signIns.get(ref), ...(since === undefined ? {} : { noReadingSince: since }), ...(quota === undefined ? { cannotAskQuota: true as const } : {}),
-            ...(restReason === undefined ? {} : { restReason }), ...(machine === undefined ? {} : { machine }),
+            ...(restReason === undefined ? {} : { restReason }), ...(blocked === undefined ? {} : { blockedAt: new Date(blocked).toISOString() }), ...(machine === undefined ? {} : { machine }),
           }]
         }),
         projects: config.workspaces.map((workspace) => ({ name: projectName(workspace), path: workspace.path, pullRequest: workspace.pullRequest })),
@@ -2523,9 +2530,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
   })
   for (const { ref, begun, at, status, unavailable, blocked, reason } of ended.filter(({ at }) => at <= Date.now()).sort((a, b) => a.at - b.at)) {
-    if (status === 'succeeded') heard.delete(ref)
     if (unavailable === 'signed-out') heard.set(ref, { login: null, refused: true, at })
-    if (status === 'succeeded') succeeded(ref, begun, at)
+    if (status === 'succeeded') {
+      succeeded(ref, begun, at)
+      if (!rests.get(ref)?.blocked) heard.delete(ref)
+    }
     // The record does not say whether a quota failure had a named end, so it counts and rests nobody.
     else if (ofAccount(unavailable)) rest(ref, unavailable, blocked ? { ...begun, login: null } : begun, at, reason, unavailable === 'quota', blocked)
   }
