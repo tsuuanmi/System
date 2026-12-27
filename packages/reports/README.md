@@ -26,6 +26,8 @@ one is refused:
 ```
 
 A name in a path holds letters, digits, `.`, `_` and `-`, and starts with no dot.
+A `base` that is a [branch of the results](#what-it-writes) of a Topic is refused by name for that Topic, before anything
+is written for it, and is a base for any other Topic.
 
 ## Questions
 
@@ -100,7 +102,8 @@ carry many Topics. The command does not need the Schedule to exist.
   Renaming, retitling or removing one of the files ends the first two. A result that the entry's
   `directory` in the repository already holds, for this Question or the other of its title, is not
   named, nor is one that a newer result of the same day replaces. One that only another entry's
-  `directory` holds is still named, until one of the two files is removed. A result goes with its
+  `directory` holds is still named, until one of the two files is removed. Neither a result in doubt nor one whose title
+  is gone is named while a closed pull request of its Topic's [series](#what-it-writes) holds it in that `directory`. A result goes with its
   Question's title: when the file whose Topic holds it is removed or renamed to another Topic, the
   file that then has the title carries it once more, to its own Topic. A file at rest that links reach by
   two paths is one file, of the first entry that has it.

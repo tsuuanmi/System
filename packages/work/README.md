@@ -1101,7 +1101,9 @@ The reading that routes is the newest by `observedAt`, whichever Attempt or answ
 time is as old as the start of its Attempt or question, and one that names a later time than now is of now. An older
 one is kept in the [history](#quota-readings) and changes nothing else. A failure sets this order aside where
 [How long an Account rests](#how-long-an-account-rests) says so: a return that a `quota` failure names is kept against a
-reading taken before the failure, and the reading of a refused login is dropped.
+reading taken before the failure, and the reading of a refused login is dropped, as is a full one that names no return at a
+`quota` failure. Where that leaves no reading known, an older one than the dropped does not take its place, unless a `quota`
+failure brings it and it names a return, or another login has ended the rest since.
 
 The age of what is known counts from the latest of three times: when that reading was taken, when the Worker last
 answered a question, also with an old reading or none (an `overloaded` answer rests it instead), and its last `quota`
@@ -1188,7 +1190,8 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
   and a reading then says its state. So does the reading an Attempt brings, when it was taken after the failure. An answer that
   it is still out of quota is a further failure. A reading older than the last failure changes nothing of its rest.
   While what is known names a return, a full window with a reset in the future, such a reading is also left out of what is
-  known, whether the Attempt that brings it ended well, `too-long` or `overloaded`; after `signed-out` it is kept.
+  known, whether the Attempt that brings it ended well, `too-long` or `overloaded`; after `signed-out` it is kept, unless it is older
+  than the reading that was dropped.
 - **Another login ends a rest after `signed-out`**, and so does an Attempt that ended well after it. Before each pass of the lane the login values of such a Worker
   (`secrets` on the Worker port) are compared with those the refused Attempt began with, by a digest kept in memory only.
   Values that cannot be read are no other login; when those the Attempt began with could not be read, any that can be are another.
