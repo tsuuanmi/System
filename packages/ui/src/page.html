@@ -195,7 +195,7 @@ const plain=t=>{const parts=t.because.split('; ');for(let i=0;i<parts.length;i++
 const why=t=>plain(t).split(/(?<![\w./#-])((?:[\w.-]+\/[\w.-]+)?#\d+)(?![\d…])/).map((s,i)=>{const p=i%2&&t.pulls.find(x=>x.ref===s&&link(x.url));return p?`<a href="${e(p.url)}">${e(s)}</a>`:e(s)}).join('');
 const reason=t=>`${t.column==='unknown'?'Could not be checked: ':''}${why(t)}${t.byHand?' <span class="tag">Written by hand</span>':''}`;
 const ST={headroom:'Quota left',blind:'Quota not known',over:'Out of quota',resting:'Resting','signed-out':'Sign-in needed'},QN={five_hour:'5-hour limit',seven_day:'Weekly limit'},
-COL=[['waiting','Waiting'],['progress','In progress'],['stalled','Stalled'],['todo','To do'],['done','Done'],['unknown','Not known']],
+COL=[['waiting','Waiting'],['progress','In progress'],['stalled','Stalled'],['todo','To do'],['later','Later'],['done','Done'],['unknown','Not known']],
 GR=[['gemini-website','Gemini'],['chatgpt-website','ChatGPT'],['deepseek-website','DeepSeek'],['kimi-website','Kimi'],['muse-website','Muse']],
 CI={passed:'CI passed',failing:'CI failed',pending:'CI running',none:'No CI'},
 SETTLED=['succeeded','repaired','done'];
@@ -251,10 +251,10 @@ return `<div class="li"><div>${opens?opening(r.id,h):h}</div><div>${tags(r.worke
 const left=()=>D.runningLeft?`<p class="d gap">${n(D.runningLeft,'running Work')} not shown.</p>`:'';
 // The running Works, newest first, and the published changes that no task shown here names: folds of Tasks, that say what they leave out.
 const running=p=>{const L=D.running.filter(r=>!p||r.project===p).sort((a,b)=>b.since.localeCompare(a.since));return L.length?fold('running',cap1(running0(L.length)),box(L.map(r=>work(r,true)).join(''))+left()):left()};
-// With only the words of `status` a task tells its pull requests by their numbers; `unsure` is where a task may have more than it tells.
+// With only the words of `status` a task tells its pull requests by their numbers; `unsure` is where a task may have more than it tells; of those under Later, only one that waits, whose words are by hand.
 const changed=p=>{const held=new Set(D.tasks.flatMap(t=>[...(t.works||[]).map(w=>w.id),...[...t.prs||[],...t.pulls].map(x=>x.url)])),urls=new Set(),at=w=>/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(w.url)||[],
 worded=w=>D.tasks.filter(t=>(!w.project||t.project===w.project)&&!t.works),its=w=>worded(w).some(t=>t.because.includes(w.id)||t.pulls.some(x=>x.ref==='#'+at(w)[2]||x.ref===at(w)[1]+'#'+at(w)[2])),
-unsure=w=>!(w.project?D.tasksWhole.includes(w.project):!D.listsLeft&&!D.listsUnknown&&!Object.keys({...D.tasksLeft,...D.tasksUnknown}).length)||worded(w).some(t=>t.column!=='todo'&&(!t.pulls.length||/\d more\b|…/.test(t.because))),
+unsure=w=>!(w.project?D.tasksWhole.includes(w.project):!D.listsLeft&&!D.listsUnknown&&!Object.keys({...D.tasksLeft,...D.tasksUnknown}).length)||worded(w).some(t=>t.column!=='todo'&&(t.column!=='later'||t.byHand)&&(!t.pulls.length||/\d more\b|…/.test(t.because))),
 L=D.ended.done.filter(w=>w.workflow==='development'&&link(w.url)&&(!p||w.project===p)&&!held.has(w.id)&&!held.has(w.url)&&!its(w)&&!urls.has(w.url)&&urls.add(w.url)),some=L.some(unsure),
 notes=[some&&'Some may belong to a task: not every task tells its Works here.',D.ended.cutAt&&'More Works ended than the Host lists.',D.ended.scheduled&&`A change that a Work of a Schedule published is not listed: ${n(D.ended.scheduled,'Work')} of Schedules that succeeded since ${till(D.ended.since)} may have published one.`].filter(Boolean).map(x=>`<p class="d gap">${x}</p>`).join('');
 return L.length||notes?fold('changes',L.length?n(L.length,'published change')+(some?'':' beside the tasks'):'Published changes beside the tasks',(L.length?box(L.map(w=>`<div class="li"><div>${opening(w.id,`${e(bare(w.title||w.id))}<br><span class="d">Published, ${e(w.project||'no project')}, ended ${till(w.at)}</span>`)}</div>${pr({url:w.url,number:at(w)[2]??''})}</div>`).join('')):'')+notes):''};
@@ -321,7 +321,7 @@ const filters=[['status','Status','All statuses',COL.filter(([k])=>all.some(t=>t
 const on=filters.filter(([id,,,options])=>options.some(([v])=>v===S[id])),L=all.filter(t=>on.every(([id,,,,is])=>is(t,S[id]))&&has(t,typed)),held=on.length>0||!!p||typed.length>0;
 // What the one button of a phone says is set, in place of the filters it folds away.
 const folded=on.length+(p?1:0);
-const cols=(phone&&S.mode==='board'?['progress','stalled','todo','waiting','done','unknown'].map(k=>COL.find(x=>x[0]===k)):COL).map(([k,h])=>[k,h,L.filter(t=>t.column===k)]).filter(([k,,c])=>k!=='unknown'||c.length),names=p?[p]:D.projects,left=names.reduce((s,x)=>s+(own(D.tasksLeft,x)||0),0),bad=names.filter(x=>own(D.tasksUnknown,x)).map(x=>`<p class="bad">${e(x)}: ${e(own(D.tasksUnknown,x))}</p>`).join(''),lists=D.listsLeft?`<p class="d gap">The task lists of ${D.listsLeft} more ${D.listsLeft===1?'Project':'Projects'} are not shown.</p>`:'';
+const cols=(phone&&S.mode==='board'?['progress','stalled','todo','waiting','later','done','unknown'].map(k=>COL.find(x=>x[0]===k)):COL).map(([k,h])=>[k,h,L.filter(t=>t.column===k)]).filter(([k,,c])=>k!=='unknown'||c.length),names=p?[p]:D.projects,left=names.reduce((s,x)=>s+(own(D.tasksLeft,x)||0),0),bad=names.filter(x=>own(D.tasksUnknown,x)).map(x=>`<p class="bad">${e(x)}: ${e(own(D.tasksUnknown,x))}</p>`).join(''),lists=D.listsLeft?`<p class="d gap">The task lists of ${D.listsLeft} more ${D.listsLeft===1?'Project':'Projects'} are not shown.</p>`:'';
 const early=names.reduce((s,x)=>s+(own(D.doneEarlier||{},x)||0),0),gone=more(left,'tasks')+(early?`<p class="d gap">${n(early,'task')} done over 7 days ago ${early===1?'is':'are'} not shown.</p>`:'')+(p&&all.length?'':lists),others=all.length&&D.listsUnknown?`<p class="d gap">Other task lists are not known. ${WHY}</p>`:'';
 const unread=!all.length&&D.listsUnknown&&`The task lists are not known. ${WHY}`;
 const most=phone?10:30,count=!total?'':held?`${L.length} of ${n(total,'task')} shown`:n(total,'task'),unset=total&&held?'<button data-clear="1">Clear filters</button>':'';
