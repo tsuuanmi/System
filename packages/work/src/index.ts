@@ -450,11 +450,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** Whether a Worker offers something the step asks for only as a stand-by. */
   const standsBy = (worker: Worker, required: readonly string[]): boolean => required.some((capability) => !worker.capabilities.includes(capability))
   /**
-   * The Workers with every capability, less those barred by their login or their ref (a review never goes to an Account that
-   * wrote the change, and one keeps its ref when the operator changes its login setting) and those of a passed-over provider.
+   * The Workers with every capability, less those of a passed-over provider and those whose login is barred, or is the one that
+   * a barred ref has now: a review never goes to an Account that wrote the change, nor to one that shares its login, and an
+   * Account keeps its ref when the operator changes its login setting.
    */
-  const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] =>
-    workers.filter((worker) => offers(worker, required) && !barred.includes(login(worker)) && !barred.includes(worker.ref) && !passed.has(providerOf(worker.ref)))
+  const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
+    const logins = new Set([...barred, ...workers.filter((worker) => barred.includes(worker.ref)).map(login)])
+    return workers.filter((worker) => offers(worker, required) && !logins.has(login(worker)) && !passed.has(providerOf(worker.ref)))
+  }
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once

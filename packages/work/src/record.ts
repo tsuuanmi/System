@@ -97,7 +97,7 @@ const admitted = z
     destination: pullRequestDestination.optional(),
     /** The label of a replay. */
     replay: z.string().optional(),
-    /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, and the logins that wrote the change. */
+    /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, and the logins and refs that wrote the change. */
     review: z
       .object({ work: id, number: z.number().int().positive(), url: z.string(), repository: z.string(), head: gitTree, mergeBase: sha, evidence: id, writers: z.array(z.string()) })
       .strict()

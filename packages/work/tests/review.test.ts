@@ -378,7 +378,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   })
 })
 
-test('a review goes to no Account that wrote a commit of the change, under its ref with another login or its login with another ref, and to one whose commits are only in the base', { timeout: 300_000 }, async t => {
+test('a review goes to no Account that wrote a commit of the change, under its ref with another login, its login with another ref or a login that its ref has now, and to one whose commits are only in the base', { timeout: 300_000 }, async t => {
   await gitHost(t)
   unregister.worker()
   const both = ['develop.implement', 'review.finding']
@@ -406,10 +406,11 @@ test('a review goes to no Account that wrote a commit of the change, under its r
   behave.worker = async () => ({ status: 'succeeded', text: short(), model: 'm' })
   const review = async (title: string) => finished((await work.submit({ workflow: 'review', task: { title, reviews: later.id } })).work)
   t.after(register('earlier/1', 'another login'))
+  t.after(register('beside/1', 'another login'))
   t.after(register('twin/1', 'login of later/1'))
   const barred = await review('Only writers.')
   assert.equal(barred.reviews!.mergeBase, merged.candidate!.commit)
-  assert.deepEqual([barred.status, barred.reason], ['failed', 'step review failed: no Worker is left for review.finding: earlier/1 (wrote the change under review), twin/1 (wrote the change under review)'])
+  assert.deepEqual([barred.status, barred.reason], ['failed', 'step review failed: no Worker is left for review.finding: earlier/1 (wrote the change under review), beside/1 (wrote the change under review), twin/1 (wrote the change under review)'])
   t.after(registerWorker('merged/1', both))
   const read = await review('One whose commit is in the base.')
   assert.deepEqual([read.status, read.steps[0]!.attempts[0]?.worker], ['succeeded', 'merged/1'], read.reason)

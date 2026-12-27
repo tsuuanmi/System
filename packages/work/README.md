@@ -970,7 +970,7 @@ step of such a Work, unless each such Attempt is recorded to have left nothing: 
 change in its record is the commit it was given: the Work's base or, in a repair inside a Work, the candidate before it. A report or a partial answer alone is not
 writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
 whose record names no change (also one whose change could not be captured) makes its
-login a writer, whatever its status, and the `ref` of its Worker with it: an Account keeps its `ref`, so it stays barred when the operator changes its login setting. When no Worker is left, the Work fails and
+login a writer, whatever its status, and the `ref` of its Worker with it: an Account keeps its `ref`, so it stays barred when the operator changes its login setting, and so is each Account that shares the login it has now. When no Worker is left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **Its publication.** When the Work ended `succeeded`, the Host brings the comment below up to date. The whole text stays the
@@ -992,7 +992,7 @@ It has one pool, `readings`, of the step `read` with the capability `review.diff
 has one [lane](#lanes) for each provider of a regular Account that offers it, and it goes on with one reading when the others fail; the reason of the Work then names
 the lanes that are missing. It has no `result`: each reading is the `output` of its Attempt.
 
-**Admission** is that of a [`review`](#review), with the same head, merge base and logins that may not read. It is refused as well:
+**Admission** is that of a [`review`](#review), with the same head, merge base and Accounts that may not read. It is refused as well:
 
 - when the git host does not say that the repository of the pull request is public, or does not answer;
 - when a [login value](#repairs-and-publication-safety) of 20 characters or more, or something of the form of a token, a private key or a password
@@ -1105,7 +1105,7 @@ A Worker may offer a capability only as a **stand-by** (`standby` on the Worker 
 [website rows](../website/README.md#the-rows) have the setting). A stand-by Worker takes a step only when every regular Worker for it is `over`, `signed-out`,
 `resting` or `paused` with its provider, is not asked again for this step, or is busy and already had an Attempt of it. A regular
 Worker never asked for the step that is merely busy is waited for. One already asked that may be asked
-[once more](#waiting-for-a-worker-to-be-back) comes before a stand-by only while it is idle. A regular Worker the step may not go to (its login
+[once more](#waiting-for-a-worker-to-be-back) comes before a stand-by only while it is idle. A regular Worker the step may not go to (its Account, or one that shares its login,
 wrote the change under review, or its provider answered another step with the same
 capability, as below) is not waited for. When only stand-by Workers offer a capability they
 are used, and admission accepts the Work. What a pool does with them is under [Lanes](#lanes).
