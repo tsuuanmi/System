@@ -267,10 +267,12 @@ of the [daily backup](setup.md#on-macos), a list cut short and an `n` stopped or
 27.0.1 `plutil -extract UserName raw -expect string` refused a missing name and an integer. A `UserName` that is the number of
 an account, written as a string, passes the check, since `id` takes a number; launchd did not run such a job on 15.8.3 or 26.7.3.
 
-The commands of those runs had no `chmod -N` of the copy, did not stop at a look that failed, did not empty `answer` before the
-question and did not name the account in it: none of that has run on macOS. On macOS 27.0.1, as an ordinary user, `install`
-carried an access list entry of a file to its copy, the entry stayed through `mv`, and `chmod -N` takes such entries away; it
-was not tried with `sudo`.
+On 2026-12-28, on the same two releases with the real launchd, zsh and `sudo`, of the commands with `chmod -N` of the copy,
+an `answer` emptied before the question, a stop at a failed look and the account named in the question: with an entry
+`allow write` for the Host's account on the list in the home, `sudo install` alone kept it on the copy, and after the printed
+line and after both guide blocks the list in its place had none. With `answer=y` set before, a read that timed out loaded
+nothing, in bash 3.2 and zsh. A look that failed asked nothing, and the question named the account. Of two `UserName` or
+`ProgramArguments` keys in one list, `plutil` and launchd both took the last.
 
 Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, an
 x86_64 Mac, a time of the backup that the Mac slept through, and a `--to` on another disk.

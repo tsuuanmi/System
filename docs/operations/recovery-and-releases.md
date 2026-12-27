@@ -47,8 +47,24 @@ To restore one:
 1. **A Host to restore.** On a new machine, [install the
    Host](setup.md#install-the-host) first, with the repositories of the approved
    workspaces at the paths the settings name. Stop it:
-   `systemctl --user stop system-host`, on a Mac
-   `sudo launchctl bootout system/system-host`. Stop the backup timer too
+   `systemctl --user stop system-host`. On a Mac `launchctl bootout` can return
+   while the Host still ends, so run this block and begin step 2 only after it
+   says that the job is gone:
+
+   ```sh
+   (
+     sudo launchctl bootout system/system-host
+     tries=0
+     while launchctl print system/system-host >/dev/null 2>&1; do
+       tries=$((tries + 1))
+       [ "$tries" -le 60 ] || { echo 'system-host is still loaded after a minute: do not begin step 2' >&2; exit 1; }
+       sleep 1
+     done
+     echo 'the job system-host is gone'
+   )
+   ```
+
+   Stop the backup timer too
    (`systemctl --user stop system-backup.timer`), so that the backups you choose
    from are not pruned meanwhile; on a Mac stop its [job](setup.md#on-macos) with
    `sudo launchctl bootout system/system-backup`, which fails when none is loaded. Do not

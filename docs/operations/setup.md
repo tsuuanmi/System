@@ -1135,12 +1135,13 @@ its own. Type `y` only when:
 - `ProgramArguments` starts programs of that Host: for `system-host` a Node and `current/packages/host/bin/host.ts` in the
   Host home, for `system-backup` `bin/system` there with `backup`.
 - `StandardOutPath` and `StandardErrorPath` are in `logs/` of the Host home.
+- `EnvironmentVariables`, which the list of `system-host` has, holds `PATH` and `SYSTEM_HOME`, the Host home.
 - There is no other key than those that the [Host's list](../../packages/host/README.md#under-launchd-on-macos) or the
   [backup's](#on-macos) has, such as a `GroupName`.
 
 Control characters show as signs such as `^[`, so that they cannot rewrite the screen, and a letter that is not ASCII may show as
-a sequence such as `M-CM-)`. Answer `n` to a list with a `^[` or with a value that goes over several lines, and scroll back to the
-`{` that begins a long one. Run these commands for one Host at a time: a second run makes the same copy in `/var/root` anew.
+a sequence such as `M-CM-)`. Answer `n` to a list with a `^[` or with a key or a value that goes over several lines, and scroll
+back to the `{` that begins a long one. Run these commands for one Host at a time: a second run makes the same copy in `/var/root` anew.
 
 The programs themselves stay files of that account, which it can change later; they run with its rights, not with root's.
 
@@ -1195,6 +1196,9 @@ end, so the block waits up to a minute for that:
   sudo rm "$list"
 )
 ```
+
+When only the last `launchctl bootstrap` fails, the new list is in its place and the Host stays stopped. Mend what it
+named, then start the Host: `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist`.
 
 [What was tried on a Mac, and what was not](add-a-machine.md#what-has-been-tried).
 
