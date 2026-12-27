@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row, of the `ui` and `mcp` rows and of the Worker rows, and check that of the `machines` row, which is read at each call, of the `work` row, and of each of the first ones that waits for a restart; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row, of the `ui` and `mcp` rows and of the Worker rows, and check that of the `machines` row, which is read at each call of a machine, as the entries of the `mcp` row are, of the `work` row, and of each of the first ones that waits for a restart; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -188,10 +188,13 @@ const MISSING_READS = 20
 /** The patches last read from each file that is followed, which hold while it is missing and does not count as removed. */
 const kept = new Map<string, Patches>()
 
-/** The config a row has in the settings file as it is now, whatever the row runs with; undefined for one that is disabled or not there. */
-export function configNow(ctx: Context, profile: string, path: string, id: string): unknown {
-  const row = composition(profile, loadPatches(path, undefined) ?? kept.get(path) ?? []).get(id)
-  return row === undefined || row.disabled ? undefined : interpolate(ctx, row.config)
+/** The config that each of these rows has in the settings file as it is now, all from one read, whatever the row runs with; undefined for one that is disabled or not there, and only for that. */
+export function configNow<Id extends string>(ctx: Context, profile: string, path: string, ...ids: Id[]): Record<Id, unknown> {
+  const rows = composition(profile, loadPatches(path, undefined) ?? kept.get(path) ?? [])
+  return Object.fromEntries(ids.map((id) => {
+    const row = rows.get(id)
+    return [id, row === undefined || row.disabled ? undefined : interpolate(ctx, row.config ?? {})]
+  })) as Record<Id, unknown>
 }
 
 /** Poll file contents so atomic replacements and a removed settings file are observed too. `written` is a copy of `bootPatches` from before the boot, which gives the rows without an id one. A file that is missing changes nothing until it counts as removed. */

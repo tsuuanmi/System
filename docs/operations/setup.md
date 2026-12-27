@@ -38,15 +38,16 @@ Run from the repository root.
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # no dependency install script runs
-pnpm check                        # the Check: documentation check, typecheck, then every test
+pnpm check                        # the Check: documentation check, typecheck, then the tests
 SYSTEM_HOME=$(mktemp -d) pnpm host check    # boot the Host's Profile on a home of its own and print its readiness
 ```
 
 ## Expected result
 
-`pnpm check` ends with `fail 0` after some minutes
+`pnpm check` exits 0 after some minutes
 ([measured](recovery-and-releases.md#move-the-host-to-another-machine): 130 s on 8 threads,
-210 s on 4); its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
+210 s on 4), with `fail 0` in the summary of the tests and a last line that begins with
+`tests: every test:`; its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
 
 ```json
 {
@@ -1518,14 +1519,17 @@ or in place of it. The steps there hold here, with these differences:
 
 #### Take back a key that submits
 
-1. **Remove the name** from `names` and save. The Host refuses the next call of that
-   machine, over open connections too. Its Works go on. Settings that cannot be read
+1. **Remove the name** from `names`, and a `submit` entry of that name from the
+   [`mcp` row](mcp-over-tailnet.md#take-a-device-back), and save. With the name in neither, the Host refuses the next
+   call of that machine, over open connections too. Its Works go on. Settings that cannot be read
    refuse every machine; `settings.reason` of `system host status` says why.
+
+   To keep the entry, because the device goes on with its token, remove the name from `names` only. The entry still lets
+   the key in, so nothing is refused yet: leave out step 2, and in step 3 also end the open connections.
 2. **See it refused:** a call from the device answers that the settings do not list the
    machine.
 3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
-   without letting the old key in. Where the [`mcp` row](mcp-over-tailnet.md#take-a-device-back) has a `submit`
-   entry of that name, take the entry out too before the name is used again.
+   without letting the old key in.
 
 [What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
 
@@ -1742,7 +1746,9 @@ before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
 A release without the `mcp` row starts with [its entry](mcp-over-tailnet.md#add-a-device) still in the settings, but serves
 no device. Until you take the entry out, `settings.reason` of `system host status` names it; without commit `3ce7d27`
-only the Host's log does.
+only the Host's log does. Take `works` out of each entry before going back to a release whose `packages/mcp/src/row.ts`
+does not name it: that release refuses the row. It also refuses a device that submits until `names` of the `machines` row
+lists it.
 
 **A cancelled Work** closes it for a release whose `packages/work/src/record.ts` does not name `cancel-requested`:
 once a client has [cancelled a Work](work-and-clients.md#cancel-a-work), also one that has not ended yet, that release cannot read its
@@ -1758,6 +1764,11 @@ writes the comment of the pull request again, the state of the head included; it
 
 A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
+
+**An item with `found`** in a [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) does not keep an older release from
+starting, but one whose `todoFields` in `packages/api/src/index.ts` does not name `found` refuses the whole list: `status` and
+`todo.list` give it as `unknown`, and `todo.add`, `todo.change` and a Work from another machine for that Project are refused.
+Before going back to one, stop the program that writes the field and take the `found` lines out.
 
 Three settings close it without an unknown key:
 

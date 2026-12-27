@@ -21,7 +21,7 @@ only the plugins the Profile names are installed.
 | `src/status.ts` | The answers of [`status`](../api/README.md#the-status), from the rows' services, the notes in the Host home and the git host, and of [`todo.list`](../api/README.md#the-whole-work-list). |
 | `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status` and `todo.list`, finds what belongs to each item and gives it its state. |
 | `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
-| `src/machines.ts` | The `machines` row, and what the Host allows a [machine](#other-machines) at each of its calls. |
+| `src/machines.ts` | The `machines` row, and what the Host allows, by it and the entries of the `mcp` row, a [machine](#other-machines) at each of its calls. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host check`, `Host update` and `Host backup`. |
@@ -31,7 +31,7 @@ only the plugins the Profile names are installed.
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
 | `src/settings.ts` | Reads `cordis.patch.yml` again [while the Host serves](#edits-while-the-host-serves), applies the live rows and says which edits wait for a restart. |
-| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds most tests of `host backup`, `host scratch` and the settings applied live. `layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../scripts/tests.ts). `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
+| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds most tests of `host backup`, `host scratch` and the settings applied live. `layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../scripts/tests.ts), with the [tests that `pnpm check` runs by it](../../docs/architecture/component-boundaries.md#tests-of-documents). `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
 
 ## Locks
 
@@ -72,7 +72,7 @@ package that needs it.
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
 | `evolution` | [`@system/evolution`](../evolution/README.md) | Carries a finding that a client started through its check and its change; mounted and off, with `on: false`, by default. |
-| `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
+| `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works with an SSH key; none by default. |
 | `ui` | [`@system/ui/row`](../ui/README.md#the-row-of-the-host) | Runs the dashboard as a process beside the Host, once the Host serves; none without `allow` and a `port` or `serve`. A change of its config in `cordis.patch.yml` is applied by the running Host. |
 | `mcp` | [`@system/mcp/row`](../mcp/README.md#over-http) | Serves the MCP tools to other devices of the tailnet, a process beside the Host; none without `devices`. A change of its config, or `disabled` on it, is applied by the running Host. |
 
@@ -283,7 +283,7 @@ row are alike:
 | The config of the `schedule` row | Live. Schedule additions, removals and cadence changes; removed state files stay. |
 | The config of a Worker row: `claude-code`, `codex` and the website rows | Live. Accounts added or removed, and their capabilities, stand-by, limits, models, time limits and every other field of the row. |
 | The config of the `ui` row | Live. The page, and with `serve` its command, are ended and started with the new config. |
-| The config of the `mcp` row | Live. The server and its command are ended and started with the new config. |
+| The config of the `mcp` row | Live. The server and its command are ended and started with the new config. What a `submit` entry allows is read at each call, as for the `machines` row. |
 | The config of the `machines` row | At the next call of a machine, which reads the file itself. |
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
 | A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart, except that `disabled` on the `machines` row itself holds [from the next request](#other-machines), and on the `mcp` row [at once](../mcp/README.md#over-http), although `pendingRestart` names the row. |
@@ -370,23 +370,25 @@ the `schedule` row. The Workers of a Worker row are
 The `machines` row lists the machines whose sessions may submit Works through
 [`system mcp --submit <machine>`](../mcp/README.md#submit-mode)
 ([steps](../../docs/operations/setup.md#submit-from-another-device)). A `submit` entry of the
-[`mcp` row](../mcp/README.md#over-http) is the second way in, under the same `names` and the same cap. The fields of
-the `machines` row:
+[`mcp` row](../mcp/README.md#over-http) is the second way in, and one entry is enough: until the end of its last day it
+allows its name what `names` allows. The Host sees the name and not the way it came, so an SSH key with the name of an
+entry is let in too. The fields of the `machines` row:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `names` | `[]` | The names, each of lower-case letters, digits and single hyphens, at most 40 characters. |
-| `works` | `3` | The most Works of one machine that have not ended, a whole number of at least 1. |
+| `works` | `3` | The most Works of one machine that have not ended, a whole number of at least 1. `works` of an entry takes its place for that device; for a name that `names` lists too, the smaller of the two holds. |
 
-The Host reads the row from the settings file at each request that
+The Host reads both rows from the settings file at each request that
 [names a machine](../api/README.md#a-session-on-another-machine), so an edit holds from
 the next request on, also over a connection that is open. It refuses every machine when
-the file cannot be read as patches, when the row's config does not fit, and while the row
-has `disabled: true`; `settings.reason` says what is wrong. A config that does not fit
-stops a boot, as that of any row does. What the row does not limit is a request without a
+the file cannot be read as patches, when the config of either row does not fit, and while the `machines` row
+has `disabled: true`; `settings.reason` says what does not fit. The entries of an `mcp` row with
+`disabled: true` allow nothing. A config that does not fit
+stops a boot, as that of any row does. What the rows do not limit is a request without a
 name: whoever reaches the socket is the Host's own user.
 
-From a listed machine the Host refuses a Workflow with a program step that gets a checkout, a
+From another machine the Host refuses a Workflow with a program step that gets a checkout, a
 worker step without `instructions` that reads or changes a repository: it runs commands of the
 repository outside every sandbox. Of the bundled Workflows that is `engineering`, for the
 [commands of its case](../verification/README.md#engineering-workers); submit it on the Host's own machine.

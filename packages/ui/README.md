@@ -29,7 +29,7 @@ how to turn on the rest, move the page and take it away. On an iPhone, Share and
 
 | Page | Shows |
 | --- | --- |
-| [Home](#home) | What waits for you, and what quota is left |
+| [Home](#home) | What waits for you, what System found in itself, and what quota is left |
 | [Tasks](#tasks) | The work list of each Project, and what was done for each task |
 | [Research](#research) | What was learned, the questions in use, and the answers of research |
 | [System](#system) | Whether System is well, what needs a look, open pull requests and failed Works |
@@ -62,7 +62,7 @@ and the rules that a change of the code must keep.
 
 ### Home
 
-Home holds what waits for the operator and what quota is left, and nothing else. With three questions, a signed-out Account
+Home holds what waits for the operator, what System found in itself and what quota is left, and nothing else. With three questions, a signed-out Account
 and six Accounts it is to be at most 850 points high at 402 x 714; no test measures that.
 
 **What waits.** The heading counts it: "3 things for you", or "3+" where more may wait, because notes or sign-ins were left
@@ -101,6 +101,27 @@ A question leaves Home by itself only when that is sure: one of its pull request
 closed by a read, no other it names may be open or an issue, and nothing else in it could name one, such as a digit or a
 `github.com` in another form. One still in the notes 30 minutes later is shown again. What a row says after a press
 is [below](#what-the-rows-say-of-a-press).
+
+**What System found in itself.** Below what waits, one quiet line for the items of the work lists that have
+[`found`](../../docs/operations/coordinator-notes.md#the-list-of-the-work), the day on which System found a fault in itself. It asks
+nothing and does not count in the heading. Without such an item in any Project there is no line.
+
+| Line | When |
+| --- | --- |
+| "System found 2 faults in itself today" | So many items have today as `found`. "At least" is said where a list was not read or left out, the last read failed or the view is old |
+| "Nothing found in System today" | No item has today, and none of these holds |
+| "It is not known whether System found a fault in itself today." | No item has today, and one of these holds. For a list this is said also when no item with `found` is known |
+
+Under it is a row for each such item that is not done or was done today: at most three, the open ones first, then the newest
+found; "2 more in Tasks" counts the rest. Today is a day in the time zone of the device, as every time of the page is. A row
+has the title and where the repair stands, and leads to the pull request, or without one to the task:
+
+| Words | When |
+| --- | --- |
+| "draft #41", "open #41" | A pull request is open; "draft" where `status` lists it as one |
+| "merged", "done" | It is done, with a merged pull request or without one |
+| "being repaired" | It is in progress and no pull request is open |
+| "to do", "waiting", "stalled", "not known" | As on [Tasks](#tasks). ", #41 closed" follows where one was closed and none merged |
 
 **Quota.** One line for each Account that a command signs in, Claude Code or Codex; those that can work first. It is called
 by its label, else "Claude 2" for `claude-code/2`. A dot says that a Work runs on it. Then come the 5-hour and the weekly
@@ -866,6 +887,6 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 Each file of `tests/` has the name of what it holds: `view`, `names`, `schedules`, `questions`, `peer` (the guard),
 `row`, `socket`, `server`, `approve-button` (the server's side of an approval), `approve` (the command, with a stand-in
 `gh` and gate) and `changelog`. `page.test.ts` runs the script of the page against a stand-in DOM; it also holds that a
-usual Home has at most 110 words and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a
+usual Home, with one fault that System found, has at most 110 words and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a
 real Host with the row. No test calls GitHub or uses a browser: how the page looks is checked by hand in WebKit at 402 x
 714 and 874 x 340 with touch, and at 1470 x 820 and 1710 x 976.
