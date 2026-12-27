@@ -3,9 +3,11 @@
 The MCP route to a Host: a server that offers one tool per operation of the
 client contract in `packages/api`, and nothing else
 ([read-only mode](#read-only-mode) and [submit mode](#submit-mode) serve fewer), on stdio and, for
-other devices, [over HTTP](#over-http). Built on the official MCP SDK
-(`@modelcontextprotocol/server`), which owns the protocol and the transport. A Coordinator (a Claude Code
-session, for example) uses it to submit a Work and to reopen it by ID.
+other devices, [over HTTP](#over-http). A Coordinator (a Claude Code
+session, for example) uses it to submit a Work and to reopen it by ID. Beside it stands one program for a
+machine without a Host, which offers no operation of a Host but
+[one question to the model of that machine](#a-question-to-the-model-of-a-machine-without-a-host).
+Both are built on the official MCP SDK (`@modelcontextprotocol/server`), which owns the protocol and the transport.
 
 ## What is here
 
@@ -13,13 +15,14 @@ session, for example) uses it to submit a Work and to reopen it by ID.
 | --- | --- |
 | `src/index.ts` | `createServer(callHost, mode)`: loops over the operation table, or over the part of it a mode serves, and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. The server advertises the input schema and leaves validating to the Host. The output schema it advertises, and checks each answer against, allows, at every depth, further fields and an unknown text in a field of fixed texts, such as the `state` of a Worker: a session keeps its server while the Host is updated, and passes on what a newer Host adds. A missing field or a wrong type is an error. Answers and errors are those of the [client contract](../api/README.md#the-contract); when the Host cannot be reached the text adds that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
 | `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). It takes `--read-only` or `--submit <machine>`, not both; anything else, and a name that does not fit, ends it with a usage error (exit 2). |
-| `src/row.ts` | The `mcp` row of the Host (`@system/mcp/row`): checks its config, and runs `bin/http.ts` and `tailscale serve` for it, both kept by [`ui/beside`](../ui/src/beside.ts). It loads no code of the MCP SDK. |
-| `src/http.ts`, `bin/http.ts` | The server of [streamable HTTP](#over-http) and the process of the row that runs it. |
+| `src/row.ts` | The `mcp` row of the Host (`@system/mcp/row`): checks its config, and runs `bin/http.ts` and `tailscale serve` for it, both kept by [`ui/beside`](../ui/src/beside.ts). It loads no code of the MCP SDK. The rules of a name, a token and a last day are here, for the row and for `bin/gateway.ts`. |
+| `src/http.ts`, `bin/http.ts` | The server of [streamable HTTP](#over-http), which judges each token, and the process of the row that runs it. |
+| `src/gateway.ts`, `bin/gateway.ts` | The program that answers [`model_ask`](#a-question-to-the-model-of-a-machine-without-a-host) on a machine without a Host. It runs the same HTTP server. |
 | `skills/system/SKILL.md` | The skill `system`, for a Coordinator session of any repository on the machine of the Host: what every session needs before it can choose, such as when to ask the operator, and for each job the document that says how. A session on another device it leads to [the guide of the token](../../docs/operations/mcp-over-tailnet.md). It refers to the `instructions` for the choice of a Workflow. It ships with each release, and [Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator) says how each client reaches it; it is not in `.agents/skills`, so a Worker in this repository is not offered it. |
 | `skills/intent/SKILL.md` | The skill `intent`, for the same session, from what the operator said to a Task they recognise: what to look up, which few questions are theirs, and the comparison of the Task with their words and with the repository before it is submitted. `system` sends a Coordinator to it by its path, so a client without a link to it reaches it too. Its section "Before a Task is submitted" is for every Task that changes a repository, whatever it began with. Its method of rounds of questions with a recommended answer, and of looking facts up instead of asking them, is learned from the skill [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); its text is System's own. |
 
-No tool asks for a confirmation or an Approval. Nothing but protocol messages is
-written to stdout; problems go to stderr.
+No tool asks for a confirmation or an Approval. `bin/mcp.ts` writes nothing but protocol
+messages to stdout; problems go to stderr.
 
 ## Use
 
@@ -108,11 +111,77 @@ the server of the entry's mode, made for it by `createMcpHandler` of the SDK, wh
 the 2025 handshake without a session and refuses a body over 4 MiB. It reaches the Host by its socket
 as `bin/mcp.ts` does, in `submit` mode under the entry's name.
 
+## A question to the model of a machine without a Host
+
+`bin/gateway.ts` is for a machine that runs a language model and no Host. A device that holds private
+notes asks that model about them over MCP, straight from the one machine to the other: the question
+does not pass through the Host's machine. The program offers one tool, `model_ask`. It needs a checkout
+with its packages installed and Node 24, but no Host and no Host home, and it does not start, stop or
+configure the model server, which is `llama-server` of llama.cpp or one that answers
+`POST /v1/chat/completions` in the same way.
+
+```sh
+node packages/mcp/bin/gateway.ts settings.json
+```
+
+```json
+{
+  "listen": { "address": "192.0.2.10", "port": 8445 },
+  "model": "http://127.0.0.1:8080",
+  "devices": [
+    { "name": "laptop", "tools": ["model_ask"], "token": "sha256:<the 64 hex digits>", "until": "2027-01-26" }
+  ]
+}
+```
+
+| Setting | What it is |
+| --- | --- |
+| `listen.address` | The one IP address of the machine to listen on. One that listens for everybody, such as `0.0.0.0` or `::`, is refused, and so is a name. |
+| `listen.port` | The port; 0 takes a free one, which the first line on stderr says. |
+| `model` | The address of the model server: `http://`, an IP address of loopback and the port. A name is refused, `localhost` too. |
+| `devices` | The entries, one for each device. `name`, `token` and `until` have the rules of the [row's entries](#over-http); the last day is one of the program's time zone. |
+| `devices[].tools` | What the entry may use: a list of `model_ask`, the one value there is. |
+
+The file is read once, at the start. One that is not JSON or does not fit, has a setting the program does not
+know, or two entries with one name or one token ends the program with exit code 2 and a reason that
+repeats no value of it. An address that cannot be listened on ends it with exit code 1.
+
+**The tool** takes `system`, `prompt` and `max_tokens`, from 1 to 8192, and gives `text`, `model` and `finish` as
+the model server gave them. `finish` is `stop` for a whole answer and `length` for one cut at `max_tokens`. One
+question is worked on at a time, whichever device asks. The request to the model server ends when the
+client closes its connection, or after 10 minutes. A client of the 2025 handshake that cancels a call and keeps the
+connection does not end it.
+
+**A fault** is a tool error with a fixed text, which repeats nothing of the question or of the model server:
+
+| Begins with | When |
+| --- | --- |
+| `busy` | The model server does not answer at its address, answers 503 (it loads its model) or 429, or works on another question that came through the program. |
+| `too_long` | The text does not fit the context of the model: the model server answers 400 with `exceed_context_size_error`. |
+| `failed` | Any other fault, such as arguments that do not fit the schema, the time limit, or an answer of the model server that is over 4 MiB or has no text. |
+
+A message that is no call by the protocol, such as one whose `arguments` are not an object, gets a protocol error in place of
+a fault and does not reach the tool.
+
+**The log** is one line of JSON on stdout for each call that reaches the tool: `time`, the `name` of the entry, `tool`, the
+characters of `system`, `prompt` and `answer`, `seconds`, and `outcome`, which is `answered`, `busy`, `too_long`,
+`failed`, or `gone` for a client that went away. No text of a question or an answer, no token and no hash is in it, and
+the program writes no file. A request that is refused with 401 leaves no line. When what reads stdout goes away,
+the program goes on answering, without a log. What the model server
+logs or keeps is its own matter.
+
+**Who can reach the address:** every account of the machine itself, and every device that the network lets
+through to it. The token is what refuses them: a request without the token of an entry, or past its last day, gets 401
+before its body is read, under any path. A body over 4 MiB is refused with 413. The program speaks plain
+HTTP: use an address of the tailnet, where Tailscale encrypts the traffic between machines; on another
+network the token and the notes can be read on the way. The model server has no such guard: accounts of its machine
+can ask it directly, and a program that takes its port while it is not running gets the questions.
+
 ## Generated from `packages/api`
 
-The command line (`packages/cli`) and this server are both generated from the table
+The command line (`packages/cli`) and the server of the Host's operations are both generated from the table
 in `packages/api/src/index.ts`. Neither names an operation, so they cannot drift: an
-operation added to the table appears in both. `tests/mcp.test.ts` fails if this server
+operation added to the table appears in both. `tests/mcp.test.ts` fails if that server
 misses one, and `packages/cli/tests/cli.test.ts` if the command line does.
 
 ## Tests
@@ -128,5 +197,8 @@ with the command line, of answers and errors, is
 answers with the stdio server, and [`packages/host/tests/mcp.test.ts`](../host/tests/mcp.test.ts)
 changes the settings of a running Host under it.
 
-Only the 2025 `initialize` handshake is driven by the tests, not the newer
-stateless form.
+`tests/gateway.test.ts` runs `bin/gateway.ts` as its own process beside a stand-in for
+`llama-server` on loopback. No test runs the real `llama-server`.
+
+The tests drive the 2025 `initialize` handshake. The newer stateless form, 2026-07-28, is driven only over
+HTTP, by the test of `tests/gateway.test.ts` on a client that goes away and on the time limit.

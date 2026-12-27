@@ -84,7 +84,7 @@ function failure(error: unknown) {
  * The schema a tool advertises, which lets every value through: the Host is the one that validates, so parameters that do
  * not fit are refused as `invalid_params` in the words the command line gets, not in the SDK's own.
  */
-function advertised(params: z.ZodObject) {
+export function advertised(params: z.ZodObject) {
   return { '~standard': { ...params['~standard'], validate: (value: unknown) => ({ value }) } }
 }
 
