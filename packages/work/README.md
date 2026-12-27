@@ -1258,7 +1258,8 @@ the same home and leaves the domain alone. Routing does not read the kept readin
 ### Waiting for a Worker to be back
 
 When no Worker a step may go to can take it now, regular or stand-by, and one of them is known to be back within
-60 minutes of the time the step became ready, or of the end of its Attempt that reached the time limit with a change, the Work stays `running` and waits for the first one back. An `over`
+60 minutes of the time the step became ready, or of the end of its Attempt that reached the time limit with a change, the Work stays `running` and waits for the first one back.
+The time the step [queued](#time-in-a-queue) since then is not counted in the 60 minutes. An `over`
 Worker is back when its windows have reset or, when no reset is known, when its rest has ended; a `resting` one when its
 rest has ended, and one that is both when both have. A [repair](#repairs-and-publication-safety) waits so for the `resting` login that
 wrote the change also when others can take it now, and counts the 60 minutes by a rule of its own. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
@@ -1270,7 +1271,7 @@ A step that a busy Account holds up, the step of a [lane](#lanes) included, wait
 While a step waits for a busy Account or a return, or has no Worker left while another step of its Work runs, the timer wakes the
 controller at the first of these times, so whichever Worker is free first takes the step:
 
-- the known return of an idle Worker the step may go to;
+- the known return of an idle Worker the step may go to, and the return that `waiting` names, also of a busy one;
 - the time an idle one that is `over` or `resting` is to be asked its quota again, by the ages under [Routing](#routing):
   an `over` one at the latest 30 minutes after it was last asked, though its window resets later. With room in the answer it gets the step.
 
@@ -1279,7 +1280,7 @@ A time that has passed sets no timer.
 
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
-starts no new hour, and no step but a repair's waits for a return past that hour. Only an Attempt that
+starts no new hour, and no step but a repair's waits for a return past that hour and the time it queued. Only an Attempt that
 [reached the time limit](#an-attempt-that-reached-the-time-limit) with a change, and so opened the step again, moves the time, to its own end:
 one such Attempt can last the whole hour. When the first return is later, or nobody can say
 when it is (a window without a reset time, a refused login, which only a person renews), the Work fails at once.
@@ -1287,7 +1288,7 @@ when it is (a window without a reset time, a refused login, which only a person 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again; [a program](#slots-ownership-and-restart) that was stopped is.
 
-A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the end of an Attempt that reached the time limit with a change, the Attempts that count against a second try, and
+A restart keeps the wait, but for one that lasts past the hour because of the [time in a queue](#time-in-a-queue), in whatever order the Workers register, and what the record says: the time the step became ready, the end of an Attempt that reached the time limit with a change, the Attempts that count against a second try, and
 what [Routing](#routing) reads back from them. The Claude
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:
@@ -1303,6 +1304,21 @@ Worker on the operator's own login and the website Workers cannot. After the sta
   can fail before the time it waited for.
 
 A step of a pool never asks a Worker again whose Attempt of it was unavailable. When no busy Account holds it up and no other step of the Work runs, it does not wait for a return: its [lane](#lanes) drops out, and the pool goes on with the other reports.
+
+#### Time in a queue
+
+A step queues while `waiting` names a busy Account or a full Slot. The 60 minutes in which it may wait for a return leave
+that time out. So for a step that only queued since it was ready they count from the end of the queue: after two hours in it, the step
+still waits for an Account that is back 5 minutes later, and the Work fails at once when the first return is more than 60 minutes later.
+
+Time in which `waiting` names a return is no queue, also while that Account is busy or every Slot is taken, and neither is the
+time the step's own Attempts run: a step that waited 50 minutes for a return and then queued has 10 minutes left after the queue.
+For how long a repair waits for the login that wrote the change, the queue is not left out: that has
+[its own rule](#repairs-and-publication-safety).
+
+The Host keeps this time in memory only. A restart forgets the queue before it: the 60 minutes count again from the time the step
+became ready, or from the end of its Attempt that reached the time limit with a change, and leave out only what the step queues after
+the restart. So a step that waits for a return after a long queue can fail its Work at a restart.
 
 ### Lanes
 
