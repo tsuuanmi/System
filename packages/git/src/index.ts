@@ -1,7 +1,7 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
  * ref, a detached worktree added and removed, a worktree captured as one exact commit, and a branch created once.
- * Callers also use git() for explicit remote fetches and plain pushes.
+ * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -169,9 +169,12 @@ export async function snapshot(path: string, ref = 'HEAD'): Promise<GitTree> {
   return { repository, commit, tree }
 }
 
+/** How long `pin` waits for the lock of its ref. Git's own 100 ms can pass while another call flushes the same ref on a slow disk. */
+const REF_LOCK_MS = 10_000
+
 /** Keep a commit reachable so garbage collection never drops the subject of a record. */
 export async function pin(repository: string, commit: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<void> {
-  await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env, { signal })
+  await git(repository, ['-c', `core.filesRefLockTimeout=${REF_LOCK_MS}`, 'update-ref', `refs/system/artifacts/${commit}`, commit], env, { signal })
 }
 
 /** What `git worktree add` says when its registration went after it made the directory and before it locked it. */

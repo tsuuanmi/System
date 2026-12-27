@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -67,6 +67,9 @@ test('the flock lock refuses a second process, and its holder\'s death by SIGKIL
 
 test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other; a start looks again for a check that has just ended', { timeout: 300_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
   const home = temporaryHome(t)
+  // A home reached by a link has the locks of the directory it leads to.
+  const link = join(temporaryHome(t), 'link')
+  symlinkSync(home, link)
   // The names are what Hosts of earlier releases bind, so they never change.
   for (const [name, , socket] of names) {
     const path = `\0${socket}:${createHash('sha256').update(realpathSync(home)).digest('hex')}`
@@ -77,7 +80,7 @@ test('on Linux each lock is the abstract socket an older Host binds, and each re
       return server
     }
     // A lock that is taken although it must not be is given back, or its socket would keep a failing test running.
-    const take = () => acquireLock(home, name).then((lock) => lock.release())
+    const take = () => acquireLock(link, name).then((lock) => lock.release())
     const theirs = await bind()
     t.after(() => theirs.close())
     await assert.rejects(take(), LockHeld)

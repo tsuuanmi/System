@@ -121,7 +121,7 @@ has the title and where the repair stands, and leads to the pull request, or wit
 | "draft #41", "open #41" | A pull request is open; "draft" where `status` lists it as one |
 | "merged", "done" | It is done, with a merged pull request or without one |
 | "being repaired" | It is in progress and no pull request is open |
-| "to do", "waiting", "stalled", "not known" | As on [Tasks](#tasks). ", #41 closed" follows where one was closed and none merged |
+| "to do", "waiting", "later", "stalled", "not known" | As on [Tasks](#tasks). ", #41 closed" follows where one was closed and none merged |
 
 **Quota.** One line for each Account that a command signs in, Claude Code or Codex; those that can work first. It is called
 by its label, else "Claude 2" for `claude-code/2`. A dot says that a Work runs on it. Then come the 5-hour and the weekly
@@ -159,6 +159,8 @@ how many are left out. Items done over 7 days ago are only counted.
 - **Find a task** looks for each word typed in title, ID and Project, without regard to case or accents. Filters for
   Project, status, Worker and due date hold for board and table and stay over a read. One whose value no task has any more
   is set back. "Nobody" leaves out a task whose Worker is only not known.
+- **Later** holds the tasks that are put off: those waiting or to do whose
+  [`when`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-`.
 - **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed, was cancelled or was not
   published while nothing runs, no pull request is open or of unknown state and nobody wrote `doing`.
 - **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request. A number in a reason
@@ -473,7 +475,9 @@ From a press on, nothing of the read before it is shown but its lines in the fol
 - The server takes a press only for a number and head that a read of the last 30 minutes answered with `merge` or `ask`, and
   only from a page that showed that answer with those reasons. It sends the command what it read itself.
 - When the gate now gives what was not shown, nothing is merged, and the dialog shows the new answer.
-- Two presses for one head, also from two devices, are one approval. One merge runs at a time; the others wait, and the one
+- Two presses for one head on one page, also when two devices have it open, are one approval. A second page,
+  [run by hand on another device](#approve-from-another-device), keeps its approvals in the Host home of that device: a press
+  there is an approval of its own, and neither page shows that of the other. One merge runs at a time; the others wait, and the one
   due longest goes next.
 - One press is enough: no time ends it. It ends when the pull request is merged or closed or has another head or base, the gate
   gives an `ask:` line that was not shown, it was ready when it was read for the approval, or at a try since, and is a draft
@@ -482,7 +486,8 @@ From a press on, nothing of the read before it is shown but its lines in the fol
 - While the gate answers `not-yet`, `dev` is red, the checkout or the evidence cannot be read, the lock of the merges cannot be
   taken (`later: true`) or the command cannot start, it is tried again: a minute after each of the first ten tries, then every
   10 minutes.
-- **Take the approval back** stands in the dialog while it waits. Then nothing more is sent. The outcome of a merge
+- **Take the approval back** stands in the dialog while it waits. Then this page sends nothing more for it. An
+  approval pressed on a second page, run by hand on another device, goes on until it is taken back there. The outcome of a merge
   that a stop had cut off is then said to be not known.
 - Closing the page stops nothing. The command is ended after 11 minutes for a read and 35 for a merge.
 - A stop of the page ends what runs. Approvals without an end are in `ui/approvals.json` of the Host home, mode 0600, and go on

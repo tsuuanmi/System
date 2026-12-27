@@ -2,18 +2,14 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { test, type TestContext } from 'node:test'
 import { createSchedules } from '../src/schedules.ts'
-import { createUi, type Options } from '../src/server.ts'
-import { hostStatus, researchList, status, workerList, workList, workShow } from './support/answers.ts'
+import { answered, ask, linux, LOGIN, nowhere, READER, refusals, served, WRITER } from './support/press.ts'
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
-const LOGIN = 'a@example.com'
 
 const SETTINGS = `# Mine, see a@example.com
 - id: work
@@ -42,6 +38,9 @@ const SETTINGS = `# Mine, see a@example.com
   config: {}
 `
 
+const ENTRY = (name: string, more = '') => `      - name: ${name}\n        project: p\n        workflow: research\n        at: daily\n${more}`
+const LIST = '- id: schedule\n  config:\n    schedules:\n'
+
 /** A home of its own with these settings. The calendar answers as systemd does, and takes a text that says "wrong" as one it cannot read. */
 function site(t: TestContext, settings = SETTINGS, step?: (name: string) => void) {
   const home = mkdtempSync(join(tmpdir(), 'system-ui-s-'))
@@ -64,17 +63,23 @@ function site(t: TestContext, settings = SETTINGS, step?: (name: string) => void
 const idOf = (schedules: ReturnType<typeof createSchedules>, name: string) => schedules.view().aside.find((one: any) => one.name === name)!.id
 const names = (schedules: ReturnType<typeof createSchedules>) => [schedules.view().entries.map((one: any) => one.name), schedules.view().aside.map((one: any) => `${one.name} ${one.as}`)]
 
-test('a change of at and reports rewrites those values alone, in every form of an entry', async (t) => {
-  const { schedules, text } = site(t)
-  await schedules.change('daily-look', '*-*-* 0/3:00:00', 1)
-  await schedules.change('often', '*:0/30', null)
-  await schedules.change('braces', 'hourly')
-  assert.equal(text(), SETTINGS
-    .replace("'*-*-* 08:00:00'", "'*-*-* 0/3:00:00'")
-    .replace('        tier: standard\n', '        tier: standard\n        reports: 1\n')
-    .replace('"*:0/15"', '"*:0/30"')
-    .replace('        reports: 4   # few\n', '')
-    .replace('at: daily }', 'at: "hourly" }'))
+test('a change of at and reports rewrites those values alone, in every form of an entry, and loses no comment', async (t) => {
+  const open = (LIST + ENTRY('a')).slice(0, -1)
+  for (const [what, settings, changes, expected] of [
+    ['each form', SETTINGS, [['daily-look', '*-*-* 0/3:00:00', 1], ['often', '*:0/30', null], ['braces', 'hourly']], SETTINGS
+      .replace("'*-*-* 08:00:00'", "'*-*-* 0/3:00:00'")
+      .replace('        tier: standard\n', '        tier: standard\n        reports: 1\n')
+      .replace('"*:0/15"', '"*:0/30"')
+      .replace('        reports: 4   # few\n', '')
+      .replace('at: daily }', 'at: "hourly" }')],
+    ['no end of line at the end', open, [['a', 'daily', 3]], `${open}\n        reports: 3`],
+    ['a comment beside the first field', `${LIST}      - reports: 4   # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`, [['a', 'daily', null]], `${LIST}      - # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`],
+    ['the first field in braces', `${LIST}      - { reports: 4, name: a, workflow: research, at: daily }\n`, [['a', 'daily', null]], `${LIST}      - { name: a, workflow: research, at: daily }\n`],
+  ] as const) {
+    const { schedules, text } = site(t, settings)
+    for (const [name, at, reports] of changes) await schedules.change(name, at, reports)
+    assert.equal(text(), expected, what)
+  }
 })
 
 test('a paused Schedule tells the time the Host stored for it, only where the Host would fire it then', async (t) => {
@@ -121,54 +126,91 @@ test('a paused Schedule tells the time the Host stored for it, only where the Ho
   assert.deepEqual([due(), (schedules.view().aside[0] as { retry?: true }).retry], ['2026-01-15T07:45:00.000Z', true])
 })
 
-test('a change is refused when the entry is no longer as the dialog showed it', async (t) => {
-  const { schedules, text } = site(t)
-  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since the page read what this dialog shows/)
-  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/15' }), /changed in the settings since the page read what this dialog shows/)
-  assert.equal(text(), SETTINGS)
+test('a change is refused before a write where at is not valid or never elapses, or the entry is no longer as the dialog showed it; a check gives the next three times', async (t) => {
+  const { schedules, text, asked } = site(t)
+  assert.deepEqual(await schedules.check('daily'), ['2026-01-15T09:00:00.000Z', '2026-01-16T09:00:00.000Z', '2026-01-17T09:00:00.000Z'])
+  for (const [at, why] of [['wrong', /Failed to parse/], ['never', /never elapses/], ['--help', /not a calendar expression/], ['a\nb', /not a calendar expression/], ['x'.repeat(201), /not a calendar expression/], [7, /not a calendar expression/]] as const) {
+    await assert.rejects(schedules.change('often', at), why, `a change to ${at}`)
+    await assert.rejects(schedules.check(at), why, `a check of ${at}`)
+  }
+  assert.ok(!asked.includes('--help'), 'an option is not given to the calendar')
+  for (const [name, reports, why] of [['often', 0, /from 1 to 100/], ['often', 101, /from 1 to 100/], ['often', 2.5, /whole number/], ['often', '3', /whole number/], ['braces', 3, /only a research/]] as const) await assert.rejects(schedules.change(name, 'daily', reports), why, `${reports} reports of ${name}`)
+  await assert.rejects(schedules.change('none', 'daily'), /no Schedule of this name/, 'a change of none')
+  for (const was of [{ at: '*:0/30', reports: 4 }, { at: '*:0/15' }]) await assert.rejects(schedules.change('often', 'hourly', 4, was), /changed in the settings since the page read what this dialog shows/, JSON.stringify(was))
+  assert.equal(text(), SETTINGS, 'a refused change writes nothing')
   await schedules.change('often', 'hourly', 4, { at: '*:0/15', reports: 4 })
   await schedules.change('braces', 'hourly', undefined, { at: 'daily' })
-  assert.equal(text().match(/"hourly"/g)?.length, 2)
+  assert.equal(text().match(/"hourly"/g)?.length, 2, 'an entry that is as the dialog showed it is changed')
 })
 
 test('pausing or deleting an entry and putting it back gives the file it was, byte by byte', (t) => {
   // Comments that belong to no entry, set off by an empty line or by a tab.
   const headed = SETTINGS.replace('\n      # Often.\n', '\n      # The frequent ones.\n\n').replace('      - { name: braces', '\t# In one line.\n\n      - { name: braces').replace('schedules:\n', 'schedules:\n      # Ours.\n\n')
-  for (const settings of [SETTINGS, SETTINGS.replaceAll('\n', '\r\n'), SETTINGS.replace(/- id: ui[\s\S]*/, '').slice(0, -1), headed]) {
-    for (const name of ['daily-look', 'often', 'braces']) {
+  const three = ['daily-look', 'often', 'braces']
+  const kept = () => /# Mine[\s\S]*workspaces: \[\]   # none yet/
+  for (const [what, settings, entries, without] of [
+    ['as it is', SETTINGS, three, kept],
+    ['other line ends', SETTINGS.replaceAll('\n', '\r\n'), three, kept],
+    ['no end of line at the end', SETTINGS.replace(/- id: ui[\s\S]*/, '').slice(0, -1), three, kept],
+    ['comments of no entry', headed, three, kept],
+    ['a byte order mark', `\uFEFF${LIST}${ENTRY('a')}${ENTRY('b')}`, ['a', 'b'], (name: string) => new RegExp(`^\uFEFF${LIST}${ENTRY(name === 'a' ? 'b' : 'a')}$`)],
+    ['lines of its own above the only entry', `${LIST}      # Ours.\n\n${ENTRY('a')}`, ['a'], () => /# Ours\.\n\n {6}\[\]\n/],
+  ] as const) {
+    for (const name of entries) {
       const { schedules, text, aside } = site(t, settings)
+      assert.deepEqual(names(schedules), [entries, []], what)
       schedules.setAside(name, 'paused')
-      assert.doesNotMatch(text(), new RegExp(`name: ${name}`))
-      assert.match(text(), /# Mine[\s\S]*workspaces: \[\]   # none yet/)
-      assert.equal(statSync(aside).mode & 0o777, 0o600)
-      assert.deepEqual(names(schedules)[1], [`${name} paused`])
+      assert.doesNotMatch(text(), new RegExp(`name: ${name}`), what)
+      assert.match(text(), without(name), what)
+      assert.equal(statSync(aside).mode & 0o777, 0o600, 'only its owner reads the file aside')
+      assert.deepEqual(names(schedules)[1], [`${name} paused`], what)
       schedules.restore(idOf(schedules, name))
-      assert.equal(text(), settings, name)
-      assert.deepEqual(names(schedules)[1], [])
+      assert.equal(text(), settings, `${what}: ${name}`)
+      assert.deepEqual(names(schedules)[1], [], what)
     }
   }
 })
 
-test('the last entry leaves an empty list, and entries are put back into it, in any order', (t) => {
-  const { schedules, text } = site(t)
-  for (const name of ['braces', 'daily-look', 'often']) schedules.setAside(name, 'deleted')
-  assert.match(text(), /\n    schedules: \[\]\n- id: ui/)
-  assert.deepEqual(names(schedules), [[], ['braces deleted', 'daily-look deleted', 'often deleted']])
-  for (const name of ['often', 'daily-look', 'braces']) schedules.restore(idOf(schedules, name))
-  assert.equal(text(), SETTINGS)
-})
+test('entries are put back into a list that was emptied or changed meanwhile, with no comment lost and no entry of the name overwritten', (t) => {
+  const emptied = site(t)
+  for (const name of ['braces', 'daily-look', 'often']) emptied.schedules.setAside(name, 'deleted')
+  assert.match(emptied.text(), /\n    schedules: \[\]\n- id: ui/, 'the last entry leaves an empty list')
+  assert.deepEqual(names(emptied.schedules), [[], ['braces deleted', 'daily-look deleted', 'often deleted']], 'all entries are kept aside')
+  for (const name of ['often', 'daily-look', 'braces']) emptied.schedules.restore(idOf(emptied.schedules, name))
+  assert.equal(emptied.text(), SETTINGS, 'in any order')
 
-test('a file without an end of line at its end, and a list with lines of its own above the only entry, are kept so', async (t) => {
-  const open = '- id: schedule\n  config:\n    schedules:\n      - name: a\n        project: p\n        workflow: research\n        at: daily'
-  const last = site(t, open)
-  await last.schedules.change('a', 'daily', 3)
-  assert.equal(last.text(), `${open}\n        reports: 3`)
-  const apart = `${open.replace('schedules:\n', 'schedules:\n      # Ours.\n\n')}\n`
-  const only = site(t, apart)
-  only.schedules.setAside('a', 'paused')
-  assert.match(only.text(), /# Ours\.\n\n {6}\[\]\n/)
-  only.schedules.restore(idOf(only.schedules, 'a'))
-  assert.equal(only.text(), apart)
+  const moved = site(t, LIST + ENTRY('a') + ENTRY('b'))
+  moved.schedules.setAside('a', 'paused')
+  const shallow = (entry: string) => entry.replace(/^ {2}/gm, '')
+  writeFileSync(moved.file, LIST + shallow(ENTRY('b')))
+  moved.schedules.restore(idOf(moved.schedules, 'a'))
+  assert.equal(moved.text(), LIST + shallow(ENTRY('a') + ENTRY('b')), 'as far in as the list')
+
+  const own = site(t, `${LIST}      # Ours.\n\n${ENTRY('a')}`)
+  own.schedules.setAside('a', 'paused')
+  writeFileSync(own.file, own.text().replace('[]', '[]   # mine'))
+  own.hooks.step = (name) => { if (name === 'aside') throw new Error('stopped') }
+  assert.throws(() => own.schedules.restore(idOf(own.schedules, 'a')), /could not be written/, 'the stop is told')
+  assert.match(own.text(), /\n {6}# mine\n {6}- name: a\n/, 'the comment of the empty list stays')
+  // Stopped before the copy was dropped, and the comment now stands on the entry: it is still the same entry.
+  assert.deepEqual(names(own.schedules), [['a'], []], 'the entry is not shown twice')
+
+  // Nothing is written where a comment stands inside the brackets, or the name has an entry again.
+  const inside = site(t, LIST + ENTRY('a'))
+  inside.schedules.setAside('a', 'paused')
+  const again = site(t)
+  again.schedules.setAside('often', 'deleted')
+  for (const [{ schedules, file, text }, name, from, to, why] of [
+    [inside, 'a', '[]', '[ # mine\n    ]', /by hand/],
+    [again, 'often', '- { name: braces', '- { name: often, project: new, workflow: sort, at: daily }\n      - { name: braces', /has an entry again/],
+  ] as const) {
+    const typed = text().replace(from, to)
+    writeFileSync(file, typed)
+    assert.throws(() => schedules.restore(idOf(schedules, name)), why, why.source)
+    assert.equal(text(), typed, why.source)
+  }
+  again.schedules.setAside('often', 'paused')
+  assert.deepEqual(names(again.schedules)[1], ['often deleted', 'often paused'], 'both entries kept aside stay')
 })
 
 test('the mode of the file stays and a link stays a link; a new copy is not left behind', (t) => {
@@ -185,25 +227,34 @@ test('the mode of the file stays and a link stays a link; a new copy is not left
   assert.deepEqual(readdirSync(home).sort(), ['cordis.patch.yml', 'real.yml', 'ui'])
 })
 
-test('settings that are not one row schedule with a list are not written, and no reason quotes them', async (t) => {
-  for (const [settings, why] of [
-    ['- id: work\n  config: a@example.com\n', /one row schedule/],
-    [`${SETTINGS}- id: schedule\n  config: { schedules: [] }\n`, /one row schedule/],
-    ['- id: schedule\n  config: { schedules: a@example.com }\n', /no list/],
-    ['- id: schedule\n  config: [a@example.com\n', /not YAML.* line \d/],
-    ['[{"id":"schedule","config":{"schedules":[{"name":"often","project":"a@example.com","workflow":"research","at":"daily"}]}}]\n', /brackets/],
-    [SETTINGS.replace('- name: often', '- name: daily-look'), /twice/],
-    [SETTINGS.replace("at: '*-*-* 08:00:00'", "at: &when '*-*-* 08:00:00'").replace('at: daily', 'at: *when'), /by hand/],
+test('settings that are not one row schedule with a list, or that a change would break, are not written, and no reason quotes them', async (t) => {
+  type Edit = (schedules: ReturnType<typeof createSchedules>) => unknown
+  const pause = (name: string): Edit => (schedules) => schedules.setAside(name, 'paused')
+  const change = (name: string, reports?: null): Edit => (schedules) => schedules.change(name, 'hourly', reports)
+  // The page cannot show such a `reports`, so its empty field does not mean that it is to go.
+  const shown: Edit = (schedules) => {
+    const { at, reports } = schedules.view().entries[0]!
+    return schedules.change('a', 'hourly', null, JSON.parse(JSON.stringify({ at, reports })))
+  }
+  for (const [settings, why, edit] of [
+    ['- id: work\n  config: a@example.com\n', /one row schedule/, change('daily-look')],
+    [`${SETTINGS}- id: schedule\n  config: { schedules: [] }\n`, /one row schedule/, change('daily-look')],
+    ['- id: schedule\n  config: { schedules: a@example.com }\n', /no list/, change('daily-look')],
+    ['- id: schedule\n  config: [a@example.com\n', /not YAML.* line \d/, change('daily-look')],
+    ['[{"id":"schedule","config":{"schedules":[{"name":"often","project":"a@example.com","workflow":"research","at":"daily"}]}}]\n', /brackets/, pause('often')],
+    [SETTINGS.replace('- name: often', '- name: daily-look'), /twice/, change('daily-look')],
+    [SETTINGS.replace("at: '*-*-* 08:00:00'", "at: &when '*-*-* 08:00:00'").replace('at: daily', 'at: *when'), /by hand/, pause('daily-look')],
+    [LIST + ENTRY('a', '        tier: &t standard\n') + ENTRY('b', '        tier: *t\n'), /by hand/, pause('b')],
+    // An `at` in a form whose change would lose something or mean another thing.
+    ...['|-\n          daily\n\n', '!!js "daily"\n'].map((at) => [LIST + ENTRY('a').replace('daily\n', at), /by hand/, change('a')] as const),
+    ...['!!js 4', '"4"', '.nan'].map((reports) => [LIST + ENTRY('a', `        reports: ${reports}\n`), /reports of this entry .* by hand/, shown] as const),
+    [`${LIST}      - { name: a, workflow: research, at: daily, # why\n          reports: 4 }\n`, /by hand/, change('a', null)],
   ] as const) {
     const { schedules, text, aside } = site(t, settings)
-    const run = async () => {
-      if (why.source === 'by hand') schedules.setAside('daily-look', 'paused')
-      else if (why.source === 'brackets') schedules.setAside('often', 'paused')
-      else await schedules.change('daily-look', 'hourly')
-    }
-    await assert.rejects(run, (error: Error) => why.test(error.message) && !error.message.includes('example.com'), why.source)
-    assert.equal(text(), settings)
-    assert.equal(existsSync(aside), false, why.source)
+    const what = `${why.source}: …${settings.slice(-90)}`
+    await assert.rejects(async () => edit(schedules), (error: Error) => why.test(error.message) && !error.message.includes('example.com'), what)
+    assert.equal(text(), settings, what)
+    assert.equal(existsSync(aside), false, what)
   }
 })
 
@@ -242,141 +293,36 @@ test('a stop between the two writes loses no entry, and the next press works', a
   assert.deepEqual(names(schedules)[1], [])
 })
 
-test('a name that has an entry again is not overwritten, and both entries kept aside stay', (t) => {
-  const { schedules, file, text } = site(t)
-  schedules.setAside('often', 'deleted')
-  const again = text().replace('- { name: braces', '- { name: often, project: new, workflow: sort, at: daily }\n      - { name: braces')
-  writeFileSync(file, again)
-  assert.throws(() => schedules.restore(idOf(schedules, 'often')), /has an entry again/)
-  assert.equal(text(), again)
-  schedules.setAside('often', 'paused')
-  assert.deepEqual(names(schedules)[1], ['often deleted', 'often paused'])
-})
-
-test('an at that is not valid or never elapses is refused before a write; a check gives the next three times', async (t) => {
-  const { schedules, text, asked } = site(t)
-  assert.deepEqual(await schedules.check('daily'), ['2026-01-15T09:00:00.000Z', '2026-01-16T09:00:00.000Z', '2026-01-17T09:00:00.000Z'])
-  for (const [at, why] of [['wrong', /Failed to parse/], ['never', /never elapses/], ['--help', /not a calendar expression/], ['a\nb', /not a calendar expression/], ['x'.repeat(201), /not a calendar expression/], [7, /not a calendar expression/]] as const) {
-    await assert.rejects(schedules.change('often', at), why)
-    await assert.rejects(schedules.check(at), why)
-  }
-  assert.ok(!asked.includes('--help'))
-  for (const [name, reports, why] of [['often', 0, /from 1 to 100/], ['often', 101, /from 1 to 100/], ['often', 2.5, /whole number/], ['often', '3', /whole number/], ['braces', 3, /only a research/]] as const) await assert.rejects(schedules.change(name, 'daily', reports), why)
-  await assert.rejects(schedules.change('none', 'daily'), /no Schedule of this name/)
-  assert.equal(text(), SETTINGS)
-})
-
-test('nothing is written that could not be read again', (t) => {
-  const { schedules, aside, text } = site(t)
+test('a file that could not be read again is not written, and one that is a link to nothing, no file, no UTF-8 or not of the dashboard is not taken', (t) => {
+  const { home, schedules, file, aside, text } = site(t)
   mkdirSync(join(aside, '..'))
+  symlinkSync(join(home, 'gone', 'x'), aside)
+  assert.throws(() => schedules.setAside('often', 'paused'), /link to nothing/, 'a file aside that is a link to nothing')
+  assert.equal(lstatSync(aside).isSymbolicLink(), true, 'the link is not replaced')
+  assert.equal(text(), SETTINGS, 'beside a link to nothing the settings stay')
+  rmSync(aside)
+
   const one = { id: 'i', name: 'big', as: 'deleted', since: '2026-01-15T08:00:00.000Z', after: null, lead: '', trail: '', above: '', below: '', indent: 0, block: `- { name: big, at: ${'x'.repeat(1024 * 1024 - 300)} }\n` }
   writeFileSync(aside, JSON.stringify({ aside: [one] }))
-  assert.throws(() => schedules.setAside('often', 'deleted'), /would be over 1 MiB/)
-  assert.equal(text(), SETTINGS)
-  assert.equal(schedules.view().failed, undefined)
-})
+  assert.throws(() => schedules.setAside('often', 'deleted'), /would be over 1 MiB/, 'a file aside that would be too large')
+  assert.equal(text(), SETTINGS, 'beside a file aside that would be too large the settings stay')
+  assert.equal(schedules.view().failed, undefined, 'what is there can still be read')
+  rmSync(aside)
 
-test('a file that is no file or no UTF-8, and a file aside that the dashboard did not write, are not taken', (t) => {
-  const { schedules, file, aside, text } = site(t)
   schedules.setAside('often', 'paused')
   const without = text()
   writeFileSync(aside, '{"aside":[{"id":1}]}')
-  assert.match(schedules.view().failed!, /not as the dashboard wrote it/)
-  assert.equal(text(), without)
+  assert.match(schedules.view().failed!, /not as the dashboard wrote it/, 'a file aside of somebody else')
+  assert.equal(text(), without, 'reading writes nothing')
   writeFileSync(aside, ' '.repeat(1024 * 1024 + 1))
-  assert.match(schedules.view().failed!, /over 1 MiB/)
+  assert.match(schedules.view().failed!, /over 1 MiB/, 'a file aside that is too large')
 
   writeFileSync(file, Buffer.concat([Buffer.from(without), Buffer.from([0x23, 0xff, 0x0a])]))
-  assert.throws(() => schedules.setAside('braces', 'paused'), /not UTF-8/)
+  assert.throws(() => schedules.setAside('braces', 'paused'), /not UTF-8/, 'settings that are no UTF-8')
   rmSync(file)
   // A named pipe, which would hold a reader that waits for its writer.
   assert.equal(spawnSync('mkfifo', [file]).status, 0)
-  assert.match(schedules.view().failed!, /not a file/)
-})
-
-const ENTRY = (name: string, more = '') => `      - name: ${name}\n        project: p\n        workflow: research\n        at: daily\n${more}`
-const LIST = '- id: schedule\n  config:\n    schedules:\n'
-
-test('an entry whose lines do not stand alone, such as with an alias of another, is not taken out', (t) => {
-  const { schedules, text, aside } = site(t, LIST + ENTRY('a', '        tier: &t standard\n') + ENTRY('b', '        tier: *t\n'))
-  const before = text()
-  assert.throws(() => schedules.setAside('b', 'paused'), /by hand/)
-  assert.equal(text(), before)
-  assert.equal(existsSync(aside), false)
-})
-
-test('an at in a form whose change would lose something or mean another thing is changed by hand', async (t) => {
-  for (const at of ['|-\n          daily\n\n', '!!js "daily"\n']) {
-    const settings = LIST + ENTRY('a').replace('daily\n', at)
-    const { schedules, text } = site(t, settings)
-    await assert.rejects(schedules.change('a', 'hourly'), /by hand/)
-    assert.equal(text(), settings)
-  }
-  // The page cannot show such a `reports`, so its empty field does not mean that it is to go.
-  for (const reports of ['!!js 4', '"4"', '.nan']) {
-    const settings = `${LIST}${ENTRY('a')}        reports: ${reports}\n`
-    const { schedules, text } = site(t, settings)
-    const { at, reports: seen } = schedules.view().entries[0]!
-    await assert.rejects(schedules.change('a', 'hourly', null, JSON.parse(JSON.stringify({ at, reports: seen }))), /reports of this entry .* by hand/)
-    assert.equal(text(), settings)
-  }
-})
-
-test('an entry goes back as far in as the list is by then', (t) => {
-  const { schedules, file, text } = site(t, LIST + ENTRY('a') + ENTRY('b'))
-  schedules.setAside('a', 'paused')
-  const shallow = (entry: string) => entry.replace(/^ {2}/gm, '')
-  writeFileSync(file, LIST + shallow(ENTRY('b')))
-  schedules.restore(idOf(schedules, 'a'))
-  assert.equal(text(), LIST + shallow(ENTRY('a') + ENTRY('b')))
-})
-
-test('a comment of a list in brackets, and one beside or between the fields that are left, is not lost', async (t) => {
-  const own = site(t, `${LIST}      # Ours.\n\n${ENTRY('a')}`)
-  own.schedules.setAside('a', 'paused')
-  writeFileSync(own.file, own.text().replace('[]', '[]   # mine'))
-  own.hooks.step = (name) => { if (name === 'aside') throw new Error('stopped') }
-  assert.throws(() => own.schedules.restore(idOf(own.schedules, 'a')))
-  assert.match(own.text(), /\n {6}# mine\n {6}- name: a\n/)
-  // Stopped before the copy was dropped, and the comment now stands on the entry: it is still the same entry.
-  assert.deepEqual(names(own.schedules), [['a'], []])
-
-  const inside = site(t, LIST + ENTRY('a'))
-  inside.schedules.setAside('a', 'paused')
-  const typed = inside.text().replace('[]', '[ # mine\n    ]')
-  writeFileSync(inside.file, typed)
-  assert.throws(() => inside.schedules.restore(idOf(inside.schedules, 'a')), /by hand/)
-  assert.equal(inside.text(), typed)
-
-  const first = site(t, `${LIST}      - reports: 4   # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`)
-  await first.schedules.change('a', 'daily', null)
-  assert.equal(first.text(), `${LIST}      - # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`)
-  const braced = site(t, `${LIST}      - { reports: 4, name: a, workflow: research, at: daily }\n`)
-  await braced.schedules.change('a', 'daily', null)
-  assert.equal(braced.text(), `${LIST}      - { name: a, workflow: research, at: daily }\n`)
-  const between = `${LIST}      - { name: a, workflow: research, at: daily, # why\n          reports: 4 }\n`
-  const later = site(t, between)
-  await assert.rejects(later.schedules.change('a', 'daily', null), /by hand/)
-  assert.equal(later.text(), between)
-})
-
-test('a file that begins with a byte order mark is edited, and keeps it', (t) => {
-  const settings = `\uFEFF${LIST}${ENTRY('a')}${ENTRY('b')}`
-  const { schedules, text } = site(t, settings)
-  assert.deepEqual(names(schedules)[0], ['a', 'b'])
-  schedules.setAside('a', 'paused')
-  assert.equal(text(), `\uFEFF${LIST}${ENTRY('b')}`)
-  schedules.restore(idOf(schedules, 'a'))
-  assert.equal(text(), settings)
-})
-
-test('a file aside that is a link to nothing is not replaced', (t) => {
-  const { home, aside, schedules, text } = site(t)
-  mkdirSync(join(aside, '..'))
-  symlinkSync(join(home, 'gone', 'x'), aside)
-  assert.throws(() => schedules.setAside('often', 'paused'), /link to nothing/)
-  assert.equal(lstatSync(aside).isSymbolicLink(), true)
-  assert.equal(text(), SETTINGS)
+  assert.match(schedules.view().failed!, /not a file/, 'settings that are a pipe')
 })
 
 test('long runs of spaces in the file do not hold the page', (t) => {
@@ -387,42 +333,15 @@ test('long runs of spaces in the file do not hold the page', (t) => {
   assert.ok(performance.now() - start < 5_000, `${performance.now() - start} ms`)
 })
 
-/** One request of the page over TCP. */
-const ask = (port: number, path: string, headers: OutgoingHttpHeaders, body?: string) => new Promise<{ status: number; body: any }>((resolve, reject) => {
-  httpRequest({ host: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST', headers, agent: false }, (answer) => {
-    let text = ''
-    answer.setEncoding('utf8').on('data', (chunk) => (text += chunk)).on('end', () => resolve({ status: answer.statusCode!, body: text.startsWith('{') ? JSON.parse(text) : text }))
-  }).on('error', reject).end(body)
-})
-
-async function served(t: TestContext, options: Partial<Options>) {
-  const ui = createUi({ open: () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} }), ...options })
-  await new Promise<void>((resolve) => ui.listen(0, '127.0.0.1', resolve))
-  t.after(() => void ui.close())
-  return (ui.address() as AddressInfo).port
-}
-
-const PAGE = 'machine.example.ts.net'
-const READER = { 'Tailscale-User-Login': LOGIN, Host: PAGE }
-const WRITER = { ...READER, 'X-Forwarded-Host': PAGE, Origin: `https://${PAGE}`, 'content-type': 'application/json' }
-
-test('the server writes only with the setting, the login, the origin and the token; two presses at once both hold', { skip: process.platform !== 'linux' && 'a port writes on Linux alone' }, async (t) => {
+test('the server writes only with the setting, the login, the origin and the token; two presses at once both hold', linux, async (t) => {
   const { schedules, text } = site(t)
   let reads = 0
-  const port = await served(t, { allow: LOGIN, schedules, open: () => (reads++, { ask: async () => { throw new Error('no Host') }, close: async () => {} }) })
+  const { port, token, press } = await served(t, { schedules, open: () => (reads++, nowhere()) })
   const view = (await ask(port, '/view.json', READER)).body
   assert.deepEqual(view.settings.entries.map((one: any) => [one.name, one.project, one.at]), [['daily-look', 'System', '*-*-* 08:00:00'], ['often', 'shop', '*:0/15'], ['braces', 'shop', 'daily']])
-  const token = view.settings.token
-  const press = (body: object, headers: OutgoingHttpHeaders = WRITER) => ask(port, '/schedule', headers, JSON.stringify({ token, ...body }))
   const pause = { do: 'pause', name: 'often' }
 
-  for (const [body, headers, status] of [
-    [pause, { ...WRITER, 'Tailscale-User-Login': 'b@example.com' }, 403],
-    [pause, { ...WRITER, Origin: 'https://other.example.ts.net' }, 403],
-    [pause, { ...WRITER, 'content-type': 'text/plain' }, 400],
-    [{ ...pause, token: 'x'.repeat(token.length) }, WRITER, 403],
-    [{ do: 'forget', name: 'often' }, WRITER, 400],
-  ] as const) assert.equal((await press(body, headers)).status, status)
+  for (const [headers, status, more] of [...refusals(token), [WRITER, 400, { do: 'forget' }]] as const) assert.equal((await press({ ...pause, ...more }, headers)).status, status, JSON.stringify([headers, more]))
   assert.equal(text(), SETTINGS)
 
   const bad = await press({ do: 'change', name: 'often', at: 'never' })
@@ -451,8 +370,8 @@ test('the server writes only with the setting, the login, the origin and the tok
   assert.equal((await press({ do: 'restore', id })).status, 200)
   assert.match(text(), /name: braces/)
 
-  for (const options of [{ allow: LOGIN }, { allow: LOGIN, schedules, platform: 'darwin' as const }]) {
-    const off = await served(t, options)
+  for (const options of [{}, { schedules, platform: 'darwin' as const }]) {
+    const { port: off } = await served(t, options)
     const shown = (await ask(off, '/view.json', READER)).body
     assert.equal(shown.settings?.token, undefined)
     assert.equal(shown.settings === undefined, options.schedules === undefined)
@@ -462,16 +381,15 @@ test('the server writes only with the setting, the login, the origin and the tok
   }
 })
 
-test('a view asked for after a write is of a read that began after it', { skip: process.platform !== 'linux' && 'a port writes on Linux alone' }, async (t) => {
+test('a view asked for after a write is of a read that began after it', linux, async (t) => {
   const { schedules } = site(t)
-  // A read that succeeds, since a failed one keeps no view.
-  const answers: Record<string, () => unknown> = { status, 'host.status': hostStatus, 'worker.list': workerList, 'research.list': researchList, 'work.list': workList, 'work.show': () => workShow('w', []), 'todo.list': () => ({ project: 'shop', items: [], doneEarlier: 0 }) }
   let reads = 0
   let time = 0
   let held: Promise<void> | undefined
   let fails = false
-  const port = await served(t, { allow: LOGIN, schedules, now: () => time, open: () => (reads++, { ask: async (op: string) => { await held; if (fails) throw new Error('gone'); return answers[op]!() as never }, close: async () => {} }) })
-  const token = (await ask(port, '/view.json', READER)).body.settings.token
+  // A read that succeeds, since a failed one keeps no view.
+  const { port, press } = await served(t, { schedules, now: () => time, open: () => (reads++, { ask: async (op) => { await held; if (fails) throw new Error('gone'); return answered(op) }, close: async () => {} }) })
+  const pause = async (name: string) => assert.equal((await press({ do: 'pause', name })).status, 200)
   let release!: () => void
   held = new Promise<void>((resolve) => (release = resolve))
   time = 60_000
@@ -481,7 +399,7 @@ test('a view asked for after a write is of a read that began after it', { skip: 
   assert.equal((await view('/view.json?refresh')).reading, true)
   assert.equal(reads, 2)
   const { tag } = await view()
-  assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'often' }))).status, 200)
+  await pause('often')
   // The change itself makes the view another one to a page that holds it.
   const changed = await view(`/view.json?have=${tag}`)
   assert.deepEqual([changed.reading, changed.tag === tag, !!changed.settings], [true, false, true])
@@ -492,7 +410,7 @@ test('a view asked for after a write is of a read that began after it', { skip: 
   held = new Promise<void>((resolve) => (release = resolve))
   time = 120_000
   await view('/view.json?refresh')
-  assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'braces' }))).status, 200)
+  await pause('braces')
   fails = true
   release()
   await new Promise((done) => setTimeout(done, 50))
@@ -505,7 +423,7 @@ test('a view asked for after a write is of a read that began after it', { skip: 
   await view('/view.json?refresh')
   await settled()
   fails = false
-  assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'daily-look' }))).status, 200)
+  await pause('daily-look')
   await settled()
   assert.equal(reads, 7)
 })

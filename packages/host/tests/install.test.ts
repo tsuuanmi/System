@@ -633,13 +633,17 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.doesNotMatch(m.called(), /^curl.*\n[^]*^curl/m)
   assert.doesNotMatch(m.called(), absentCalled)
   const named = removed.stderr.split('\n').filter((line) => line.startsWith('  ')).join('\n')
-  const paste = () => spawnSync('/bin/bash', ['-c', named], { env: m.env, encoding: 'utf8', timeout: 60_000 })
+  const forRoot = named.split('\n').filter((line) => line.includes('sudo ')).join('\n')
+  const paste = (text = named) => spawnSync('/bin/bash', ['-c', text], { env: m.env, encoding: 'utf8', timeout: 60_000 })
   // Another Host's list came there in the meantime.
   writeFileSync(m.daemon, 'of another Host')
-  const late = paste()
-  assert.equal(late.status, 1, late.stderr)
-  assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')
-  assert.equal(existsSync(m.job), false, 'nothing is loaded')
+  for (const text of [named, forRoot]) {
+    const late = paste(text)
+    assert.equal(late.status, 1, late.stderr)
+    assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')
+    assert.equal(existsSync(m.job), false, 'nothing is loaded')
+    assert.doesNotMatch(m.called().slice(before), loads)
+  }
   rmSync(m.daemon)
   const pasted = paste()
   assert.equal(pasted.status, 0, pasted.stderr)
@@ -666,7 +670,7 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.equal(silent.status, 1, silent.stderr)
   assert.match(silent.stderr, /installed and not started\. An administrator can run them from any account and directory; then run this command again/)
   const commands = rootCommands(silent.stderr)
-  assert.equal(commands.length, 2, silent.stderr)
+  assert.equal(commands.length, 1, silent.stderr)
   for (const answer of ['n', '']) {
     const refused = await onTerminal(m, answer)
     assert.equal(refused.status, 1, refused.output)
@@ -682,18 +686,28 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.deepEqual(rootCommands(failed.output.replaceAll('\r', '').split('not in the sudoers file.')[1]!), commands)
   assert.equal(m.called().match(/^sudo/gm)?.length, 1, 'nothing runs after the command that failed')
   assert.equal(existsSync(m.daemon), false)
+
+  // The list got to its place and launchd refused it: the printed install would now refuse its own list.
+  m.standIn('sudo', `[ "$1" != launchctl ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5; }\n${sudo.split('\n').slice(2).join('\n')}`)
+  const unloaded = await onTerminal(m, 'y')
+  assert.equal(unloaded.status, 1, unloaded.output)
+  const left = unloaded.output.replaceAll('\r', '').split('Input/output error')[1]!
+  assert.deepEqual(rootCommands(left), [`sudo launchctl bootstrap system ${m.daemon}`])
+  assert.doesNotMatch(left, /sudo install/)
+  assert.equal(readFileSync(m.daemon, 'utf8'), readFileSync(join(m.home, 'system-host.plist'), 'utf8'))
+  rmSync(m.daemon)
   writeFileSync(join(m.bin, 'sudo'), sudo)
 
-  // Another account's Host got its list there after this run looked: neither a y nor the printed command replaces it.
+  // Another account's Host got its list there after this run looked: neither a y nor what is printed, pasted whole, replaces it or loads a job.
   const theirs = join(m.dir, 'theirs.plist')
   writeFileSync(theirs, 'of another Host')
   writeFileSync(launcher(m), whole.replace('\n', `\n[ "$1" != unit ] || cp '${theirs}' '${m.daemon}'\n`))
   const asking = m.called().length
   const late = await onTerminal(m, 'y')
   assert.equal(late.status, 1, late.output)
-  const [place] = rootCommands(late.output.replaceAll('\r', ''))
-  assert.equal(place, commands[0])
-  const printed = spawnSync('/bin/bash', ['-c', place!], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', encoding: 'utf8', timeout: 60_000 })
+  const again = rootCommands(late.output.replaceAll('\r', '').split('was not replaced\n').at(-1)!)
+  assert.deepEqual(again, commands)
+  const printed = spawnSync('/bin/bash', ['-c', again.join('\n')], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', encoding: 'utf8', timeout: 60_000 })
   assert.notEqual(printed.status, 0)
   for (const said of [late.output, printed.stderr]) assert.ok(said.includes(`${m.daemon} is there already: it was not replaced`), said)
   assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')

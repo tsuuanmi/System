@@ -755,15 +755,17 @@ typed on a command line or pasted into a chat.
    computer. For Muse Account 2:
 
    ```sh
-   N=2; ssh <host> "rm -f ~/muse$N-login.txt"
-   pbpaste | ssh <host> "umask 077; cat > ~/muse$N-login.txt; grep -c hatch_sess ~/muse$N-login.txt"
+   N=2; ssh <host> "mkdir -p -m 700 ~/.system/accounts; rm -f ~/.system/accounts/muse$N-login.txt"
+   pbpaste | ssh <host> "umask 077; cat > ~/.system/accounts/muse$N-login.txt; grep -c hatch_sess ~/.system/accounts/muse$N-login.txt"
    ```
 
    The clipboard goes through the pipe. The first line removes an old file, because
    `umask` does not change the mode of a file that is there. The last command
    prints only a count: `1` says that a value of the right kind arrived. The file
-   is in the home directory and not in the Host home, which can be a git
-   repository.
+   is in `accounts/` of the Host home (for another Host home, put its path for `~/.system` in
+   each command): the sandbox, where it is on, hides that from Workers and Checks, and the
+   [`.gitignore` of the Host home](#keep-the-host-home-under-version-control) keeps it out of
+   commits. Where yours lacks the line `/accounts/`, add it first.
 
    | Kind | Instead of `grep -c hatch_sess` |
    | --- | --- |
@@ -786,7 +788,7 @@ typed on a command line or pasted into a chat.
    it without the list's indentation, or the shell waits for its `EOF`.
 
    ```sh
-   node - ~/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
+   node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
    const fs = require('node:fs'), path = require('node:path')
    const [file, name] = process.argv.slice(2)
    const home = process.env.SYSTEM_HOME || path.join(require('node:os').homedir(), '.system')
@@ -808,10 +810,9 @@ typed on a command line or pasted into a chat.
    EOF
    ```
 
-3. **Delete the file**, `rm ~/muse2-login.txt`, once the Account is seen to work:
-   `system account list` says that it is signed in, `muse-cli` accepts it, or an
-   Attempt of it succeeds. The list has website Accounts only, so for a Claude Code
-   token wait for the Attempt.
+3. **Delete the file**, `rm ~/.system/accounts/muse2-login.txt`, as soon as step 2 has printed
+   `added` or `replaced`, or when you decide not to store the login. Do not wait for an Attempt:
+   a login that is refused later is sent again.
 
 ## Give a Project its Memory
 
@@ -1007,6 +1008,9 @@ systemd; a Mac has [its own](#the-host-on-macos). To bring an
 existing Host's store to this machine, follow
 [Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine).
 
+First stop a `pnpm host serve` that still runs from [Run a Work](#run-a-work), with Ctrl-C in its terminal
+once its Works have ended. One Host runs per home: beside it the unit exits 3, and systemd does not start it again.
+
 1. **Make the install.** Run the first update from a checkout whose `origin` is
    the repository to follow. It clones `origin` into the Host home, installs the
    release of `origin/main` there and writes the launcher, `bin/system`.
@@ -1098,10 +1102,14 @@ There launchd keeps it, by the job `system-host`, which
 [`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
 Host home and asks once to run the two `sudo` commands that copy it to
 `/Library/LaunchDaemons`, unless a list is there by then, and load it. Without a terminal, after any answer but `y`, or when `sudo`
-fails, as for an account that may not use it, the script stops and names them. An
+fails, as for an account that may not use it, the script stops and names them in one line, which loads nothing
+when a list was there; when only the load failed, it names the load alone. An
 administrator then runs them from any account and directory, after a look at the file: its
 `UserName` is the account the Host runs as. Run `install.sh` again afterwards: it waits
 for the Host and prints what is left.
+
+The interactive zsh of macOS takes the `#` that begins a line of a pasted block for a command and prints
+`command not found: #`; the lines after it run, and `setopt interactive_comments` first avoids it (seen on macOS 27).
 
 | To | Do |
 | --- | --- |
@@ -1110,14 +1118,13 @@ for the Host and prints what is left.
 | Stop | `sudo launchctl bootout system/system-host`. The next start of the Mac loads the job again while its property list is there. |
 | Start | `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist` |
 | Change the property list, as after a change of `PATH` | [Write it again](#write-the-property-list-again). A new Node goes into the launcher first, [as on Linux](#write-the-unit-again). |
-| Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The install in the Host home is the same as on Linux. |
+| Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The [daily backup](#on-macos) is a job of its own, removed there. The install in the Host home is the same as on Linux. |
 
 ##### Write the property list again
 
-With no Work running, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24. The block
-writes the list of the install, stops the Host, puts the list in the place of the one that is there and loads it. A list that
-is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to end, so the block waits up to a
-minute for that:
+Two blocks, because a dedicated account, as [Add another machine](add-a-machine.md#2-make-the-account) makes one, has no `sudo`.
+First, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24, write the list of the
+install and check it. This changes nothing for the Host, and prints the full path of the list:
 
 ```sh
 (
@@ -1126,6 +1133,21 @@ minute for that:
   list=$home/system-host.plist
   "$home/bin/system" unit > "$list"
   tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list was not written whole; nothing was changed' >&2; exit 1; }
+  echo "$list"
+)
+```
+
+Then, with no Work running, an administrator runs the second block from any account and directory, with that path in its
+line `list=`, between the quotes, after a look at the file (`sudo cat <path>`): its `UserName` is the account the
+Host runs as. A user who may use `sudo` runs both. The block stops the Host, puts the list in the place of the one that is
+there and loads it. A list that is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to
+end, so the block waits up to a minute for that:
+
+```sh
+(
+  set -e
+  list='<the path that the first block printed>'
+  sudo tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
   if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
   tries=0
   while launchctl print system/system-host >/dev/null 2>&1; do
@@ -1135,11 +1157,11 @@ minute for that:
   done
   sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-host.plist
   sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
-  rm "$list"
+  sudo rm "$list"
 )
 ```
 
-[Tried](add-a-machine.md#what-has-been-tried) with bash on macOS, with the real launchd.
+The two blocks were [tried](add-a-machine.md#what-has-been-tried) on macOS, with the real launchd.
 
 ### Connect a Coordinator
 
@@ -1315,7 +1337,16 @@ speaks of a D-Bus session and a keyring daemon. On a Host's machine without a
 desktop, version 1.6.3 has a login file,
 `~/.gemini/antigravity-cli/antigravity-oauth-token`: a secret like the others.
 
+### Reach the tools over HTTPS
+
+A session on another device reads this Host and submits to it at an HTTPS address inside your tailnet, with a token of
+its own: [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md). The next two
+sections are the way with an SSH key, and say when that is still needed.
+
 ### Read from another device
+
+**Choose the [token](mcp-over-tailnet.md).** The SSH key of this section is for a Host's machine without Tailscale, and
+for a [dashboard that runs on the device itself](../../packages/ui/README.md).
 
 A session on another machine of yours can read this Host over SSH, with a key
 that sshd ties to one command,
@@ -1422,6 +1453,9 @@ runs as root, and the `pkill` line.
 
 ### Submit from another device
 
+**Choose the [token](mcp-over-tailnet.md)**, whose guide sends you here for step 1 only. The SSH key of this
+section is for a Host's machine without Tailscale.
+
 A second kind of key lets a session on another device also submit Works and keep
 the work list, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
@@ -1513,11 +1547,6 @@ or in place of it. The steps there hold here, with these differences:
    without letting the old key in.
 
 [What has been tried](other-devices.md#what-has-been-tried) of such a key. Not tried: the three registrations.
-
-### Reach the tools over HTTPS
-
-A client on another device can also use the tools of System at an HTTPS address inside your tailnet, with a token
-in place of an SSH key: [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md).
 
 ## Open the dashboard
 
@@ -1690,8 +1719,8 @@ and the exit statuses; what to do when an update fails is [below](#when-somethin
 machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines) or of the
 [`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts).
 After each update, and after going back, move each to the release the Host now runs;
-until then its Checks and Attempts go on with the old code, or on the Host's machine when the two
-no longer understand each other. Move the `machine` of a
+until then its Checks and Attempts go on with the old code. When the two no longer understand each other,
+the Host tries the next machine that may have them, and after the last one its own. Move the `machine` of a
 [website Account](../../packages/website/README.md#turns-on-another-machine) too; its turns then fail, and do not run
 on the Host. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
 
@@ -1751,7 +1780,7 @@ starting, but one whose `todoFields` in `packages/api/src/index.ts` does not nam
 `todo.list` give it as `unknown`, and `todo.add`, `todo.change` and a Work from another machine for that Project are refused.
 Before going back to one, stop the program that writes the field and take the `found` lines out.
 
-Three settings close it without an unknown key:
+Four settings close it without an unknown key:
 
 - **`disabled: true` on the `schedule` row**, for a release without commit `bad4929`: it
   passes the boot trial and then stops at its start. Before going back, take that
@@ -1759,6 +1788,10 @@ Three settings close it without an unknown key:
   comment: that also fires nothing.
 - **`sandbox: true` together with `machines` on the `checks` row**, for a release
   without commit `e2edf62`: it refuses the row, so the boot trial fails. Take out one of the two.
+- **A list in `accounts[].machine` of the `claude-code` row**, for a release whose `workerMachineSchema` in
+  `packages/runtime/src/remote.ts` does not name `attempts`: it refuses the row, so the boot trial fails. Write one
+  name in place of the list, or take `machine` out. Take `attempts` out of each entry of `machines` too: that release
+  does not know the key.
 - **`reports: 1` on a Schedule**, for a release whose `packages/work/workflows/research.yml` has a
   `version` below 13: it refuses the `schedule` row, so the boot trial fails. Take `reports` out;
   a release with version 8 to 12 also takes 2 or more, and one below 8 knows no `reports` and refuses any number.
@@ -1810,13 +1843,17 @@ write each finding whole into the repair Task; naming the review,
 Only when the older release, `<commit>` below, does not come up because it cannot read the
 store, whether you went back to it or a failed update did so by itself. The Host's log says so
 (`journalctl --user -u system-host`); a release that reads the store needs no restore.
-This gives up every Work that came after a backup that the older release made or reads. The
+A Host that the unit `system-host` does not run is stopped and started, wherever the steps say so, the way
+it was started, and its log is where that way writes it: on a Mac, see [its table](#the-host-on-macos).
+Going back this way gives up every Work that came after a backup that the older release made or reads. The
 settings with the Schedules, the notes with the work list, and the Questions go back to that
 backup too, being [in it](../../packages/host/README.md#backup). Copy nothing away first: step 3
 sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until the last step is done. The steps of a restore are those of
 [Back up and restore](recovery-and-releases.md#back-up-and-restore):
 
-1. Stop the Host and the backup timer, as in step 1 of a restore.
+1. Stop each timer or program of yours that submits, as in
+   [step 2 of a move](recovery-and-releases.md#move-the-host-to-another-machine); it stays off until step 6.
+   Then stop the Host and the backup timer, as in step 1 of a restore.
 2. Run `system update --to <commit>`: with no Host serving, it only switches `current`.
 3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
@@ -1854,7 +1891,8 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
    as in its step 5.
 6. In this order: move the [machines that run Checks or Attempts](#update-and-go-back) to this release,
    connect the `system` MCP server again in each open session (`/mcp` in Claude Code), put
-   the Schedules back, and submit again.
+   the Schedules back, start again what submits (`systemctl --user enable --now` on each timer you
+   disabled in step 1), and submit again.
 
 ## Back up every day
 
@@ -1869,7 +1907,7 @@ Give each Host a directory of its own there. Where two machines back up into one
 other is making, whatever the paths of their homes; a backup names its home by the path alone, so with homes of one path
 each also prunes the other's backups.
 
-A systemd user timer runs it every day. Write
+On Linux a systemd user timer runs it every day; [on macOS](#on-macos) launchd does. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
 on the `ExecStart` line when you want others than the defaults, and with the full path of
 your Host home there when it is not `~/.system`, since a unit does not see your shell's `SYSTEM_HOME`:
@@ -1912,6 +1950,84 @@ systemctl --user list-timers system-backup.timer
 run without a login. A failed backup leaves the unit `failed`
 (`systemctl --user status system-backup`) and every older copy in place.
 
+### On macOS
+
+The LaunchDaemon `system-backup` runs the backup every day at midnight, without a login. launchd runs a time that the Mac slept through after
+it wakes, and does not make up one missed while the Mac was off. As the user the Host is for, write its property list and check it. This block
+prints the full path of the list:
+
+```sh
+(
+  set -e
+  home=${SYSTEM_HOME:-$HOME/.system}
+  list=$home/system-backup.plist
+  xml=$(printf '%s\n' "$home" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+  mkdir -p -m 700 "$home/logs"
+  cat > "$list" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>system-backup</string>
+  <key>UserName</key>
+  <string>$(id -un)</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$xml/bin/system</string>
+    <string>backup</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>0</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>$xml/logs/backup.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>$xml/logs/backup.err.log</string>
+</dict>
+</plist>
+EOF
+  plutil -lint "$list"
+  echo "$list"
+)
+```
+
+For your `--to` or `--keep`, add each word as a `<string>` line of its own after `backup` before you paste the block, with a full path.
+In such a word write `&amp;`, `&lt;` and `&gt;` for `&`, `<` and `>`, and put a `\` before each `$`, backquote and `\`: the
+block is XML, and the shell expands what is in it.
+
+An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between the quotes,
+after a look at the file (`sudo cat <path>`): its `UserName` is the account the Host runs as. The block replaces no list that is there:
+
+```sh
+(
+  set -e
+  list='<the path that the block printed>'
+  [ ! -e /Library/LaunchDaemons/system-backup.plist ] || { echo 'a system-backup.plist is there already: it was not replaced' >&2; exit 1; }
+  sudo tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
+  sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-backup.plist
+  sudo launchctl bootstrap system /Library/LaunchDaemons/system-backup.plist
+  sudo rm "$list"
+)
+```
+
+When its `bootstrap` line failed, the list is in place, and the block refuses to run over it. Mend what `launchctl` named, remove
+that list with `sudo rm /Library/LaunchDaemons/system-backup.plist`, and run the block again: the copy at its `list=` is still
+there. Where `launchctl print system/system-backup` finds the job loaded, run `sudo launchctl bootout system/system-backup` first.
+
+| To | Do |
+| --- | --- |
+| Run one backup now | `sudo launchctl kickstart system/system-backup`. It returns before the backup ends. |
+| See whether the last one failed | `launchctl print system/system-backup`: `last exit code` is 0 after a backup that was made, and another number after one that failed, which leaves every older copy in place. `logs/backup.err.log` in the Host home has the reason. |
+| See whether it is still running | The same command: `state = running` |
+| Read its line of JSON | As the user the Host is for, with `SYSTEM_HOME` set as for the first block when the Host home is another: `tail -n 1 "${SYSTEM_HOME:-$HOME/.system}/logs/backup.out.log"` |
+| Remove it, also before you write a changed list | `sudo launchctl bootout system/system-backup`, then `sudo rm /Library/LaunchDaemons/system-backup.plist`. The copies stay. |
+
+[What was tried on a Mac, and what was not](add-a-machine.md#what-has-been-tried).
+
 ## Keep the Host home under version control
 
 Keep settings and Project files, including Questions, in a private local Git
@@ -1934,6 +2050,8 @@ cat > .gitignore <<'EOF'
 /host.sock
 /state.sqlite*
 /schedules/
+/system-trial-*/
+/system-muse-*/
 __pycache__/
 EOF
 for f in .gitignore cordis.patch.yml reports.yml projects; do
@@ -1948,7 +2066,9 @@ git commit -m "Track Host settings and Project files"
 
 Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
 Project. When the dashboard keeps paused or deleted Schedules, stage `ui/schedules-aside.yml`
-too. The ignored top-level `schedules/` holds runtime state. A value from
+too. The ignored top-level `schedules/` holds runtime state. The ignored `system-trial-*/` (the boot trial of an
+update) and `system-muse-*/` (a turn of the Muse website) can hold a copy of a login: in a repository whose
+`.gitignore` lacks these two lines, add them. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.
 

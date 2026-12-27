@@ -40,10 +40,13 @@ export async function ghRun(args: string[], input?: string, limitMs?: number): P
   }
 }
 
+/** How long a call of `remoteGit` that names no limit may take, so that a remote that never answers leaves no publication open. A test shortens it. */
+export const REMOTE_LIMIT = { timeoutMs: 60_000 }
+
 /** Keep the Host's transport/login environment, excluding inherited repository selectors. */
 function remoteGit(repository: string, args: string[], options: GitOptions = {}): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && (!key.startsWith('GIT_') || ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_SSL_CAINFO'].includes(key)))) as Record<string, string>
-  return git(repository, args, env, { timeoutMs: 60_000, ...options })
+  return git(repository, args, env, { ...REMOTE_LIMIT, ...options })
 }
 
 /**
@@ -286,11 +289,11 @@ async function roundPosting(repository: string, line: string, body: string, usua
   return safe
 }
 
-/** Post the result of a research round as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
+/** Post the result of a research round as one comment, unless the pull request already holds it from the login of `gh`: the answer of an earlier post may have been lost. */
 export async function postRound(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
   let pr: PullRequest | undefined
   try {
-    const found = (current: PullRequest) => current.comments?.find(comment => comment.body.split('\n')[0] === line)
+    const found = (current: PullRequest) => current.comments?.find(comment => comment.viewerDidAuthor && comment.body.split('\n')[0] === line)
     pr = await readPullRequest(repository, number, true)
     const earlier = found(pr)
     if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
@@ -749,20 +752,26 @@ export async function publicationGuard(workers: readonly Worker[]): Promise<(tex
 
 /**
  * The commits among the tips of the branches and tags that the push URL has now. A tip this repository lacks is
- * fetched, without moving or removing a ref, so the commits behind it are known to be held. The user's prune settings
- * are turned off: with them a fetch deletes each tag that only the local repository has.
+ * fetched, without moving or removing a ref, so the commits behind it are known to be held. All are when a commit behind
+ * one is lacking: a fetch of another Work that is halfway can have put a tip in place before them, and git takes what it
+ * cannot reach from there for not held. When that fetch fails and every tip is here, as with a local ref to a missing
+ * object, the look goes on: it then reads too much at most, never too little. The user's prune settings are turned off:
+ * with them a fetch deletes each tag that only the local repository has.
  */
 async function heldCommits(repository: string, url: string): Promise<string[]> {
   const tips = (await remoteGit(repository, ['ls-remote', '--heads', '--tags', '--', url])).split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])
   const types = async () => (await git(repository, ['cat-file', '--batch-check=%(objecttype)'], asPushed, { input: tips.map(([oid]) => `${oid}\n`).join('') })).split('\n')
   let found = await types()
-  const lacking = tips.filter(([, ref], index) => found[index]!.endsWith(' missing') && !ref.endsWith('^{}')).map(([, ref]) => `${ref}\n`)
+  const commits = () => tips.filter((_, index) => found[index] === 'commit').map(([oid]) => oid)
+  // Only commits are walked, and none behind a local ref: git moves a ref once all behind it is there.
+  const whole = await git(repository, ['rev-list', '--quiet', '--stdin', '--not', '--all'], asPushed, { input: commits().map(oid => `${oid}\n`).join('') }).then(() => true, () => false)
+  const lacking = tips.filter(([, ref], index) => (!whole || found[index]!.endsWith(' missing')) && !ref.endsWith('^{}')).map(([, ref]) => `${ref}\n`)
   if (lacking.length) {
-    await remoteGit(repository, ['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') })
+    await remoteGit(repository, ['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') }).catch(() => undefined)
     found = await types()
     if (found.some(type => type.endsWith(' missing'))) throw new Error('a tip of the destination is missing')
   }
-  return tips.filter((_, index) => found[index] === 'commit').map(([oid]) => oid)
+  return commits()
 }
 
 /** The most the look before a push reads of one answer of git. Taking twice as much apart, in very short lines, holds the Host for 20 seconds and needs more than 3 GB of memory. */
@@ -903,14 +912,19 @@ export async function publishCandidate(work: WorkState, repository: string, body
       if (current.state !== 'OPEN') throw new Refused(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
     }
     try {
-      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
+      // The branch must still be at the commit the repair started from. The candidate is that commit or one commit on it, so what the lease allows is a fast-forward.
+      const lease = into ? [`--force-with-lease=refs/heads/${branch}:${view.candidate!.parent ?? view.candidate!.commit}`] : []
+      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', ...lease, '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
       const said = error instanceof GitError ? error.stderr : ''
       // git says `[rejected]` of a branch at another commit, and `[remote rejected]` of a git host that fails too.
       const failure = (why: string) => new (said.includes('[rejected]') ? Refused : Error)(why)
       if (!into || !/\[rejected\]|non-fast-forward|fetch first/.test(said)) throw failure(message(error))
       // An earlier try may have pushed it, and others may have added to it since.
-      const tip = await fetchBranch(admitted.repository!, destination.remote, branch)
+      const tip = await fetchBranch(admitted.repository!, destination.remote, branch).catch((gone: unknown) => {
+        // A branch that was deleted has moved too.
+        throw gone instanceof GitError && gone.stderr.includes("couldn't find remote ref") ? failure(branchMoved) : gone
+      })
       const held = await git(admitted.repository!, ['merge-base', '--is-ancestor', view.candidate!.commit, tip]).then(() => true, () => false)
       if (!held) throw failure(branchMoved)
     }

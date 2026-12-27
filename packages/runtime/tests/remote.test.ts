@@ -214,6 +214,92 @@ describe('an Account that names a machine', LINUX, () => {
     assert.equal(s.leaks(), '', 'the token is in a file after a refused start')
   })
 
+  test('goes to the first machine of its Account with a free place, passes over one that is full, away, unable or refuses the start, and else runs here', async (t) => {
+    const one = await site(t, { entry: { name: 'one', attempts: 1 } })
+    const two = await site(t, { entry: { name: 'two', attempts: 2, repositories: [one.repo] } })
+    // The order is that of the Account.
+    const machines = [two.entry, one.entry]
+    const names = ['one', 'two']
+    // Two Accounts, as the places are those of the machine.
+    const workers = [1, 2].map((number) => one.workerOf({ machines }, { ref: `claude-code/${number}`, configDir: join(one.dir, `login-${number}`), machine: names }))
+    const full = (name: string, places: number) => `the machine ${name} did not take it: all its places (${places}) are taken`
+    const release = join(one.out, 'release')
+    const waits = { mode: 'write', files: { 'new.txt': 'new\n' } }
+    const running: Promise<WorkerResult>[] = []
+    // Two at once: a place is taken from the choice on, before anything is written down. Then two that find what these wrote.
+    for (const _ of [1, 2]) {
+      const requests = await Promise.all([1, 2].map(() => one.request({ ...waits, until: release })))
+      running.push(...requests.map((request, index) => workers[index]!.run(request)))
+      await until(() => one.ran().length === running.length, 'the start of both')
+    }
+    assert.deepEqual([one.asked('hello'), two.asked('hello')], [1, 2], 'a full machine was asked')
+    writeFileSync(release, '')
+    assert.deepEqual((await Promise.all(running)).map(firstLine), [
+      '[this Attempt ran on the machine one]',
+      `[this Attempt ran on the machine two, because ${full('one', 1)}]`,
+      `[this Attempt ran on the machine two, because ${full('one', 1)}]`,
+      `[this Attempt ran on the Host's machine, because ${full('one', 1)}; ${full('two', 2)}]`,
+    ])
+
+    const next = async () => {
+      const result = await workers[0]!.run(await one.request({ mode: 'edit' }))
+      assert.equal(result.status, 'succeeded', result.reason)
+      return firstLine(result)
+    }
+    // One that was passed over keeps no place, or the next would find it full.
+    const passed: [object, string][] = [
+      [{ hello: 'down' }, 'it could not be reached'],
+      [{ hello: { patch: { unable: 'no namespace' } } }, 'it cannot run an Attempt: no namespace'],
+      [{ start: { answer: '{"refused":"the disk is full"}' } }, 'it refused start: the disk is full'],
+    ]
+    for (const [planned, why] of passed) {
+      one.faults(planned)
+      assert.equal(await next(), `[this Attempt ran on the machine two, because the machine one did not take it: ${why}]`)
+    }
+    one.faults({ hello: 'down' })
+    two.faults({ hello: 'down' })
+    assert.equal(await next(), "[this Attempt ran on the Host's machine, because the machine one did not take it: it could not be reached; the machine two did not take it: it could not be reached]")
+
+    // Cancelled while the first machine is asked, and before any is: no other is asked, and the log names none and no run on the Host's machine.
+    one.faults({ hello: 'hang' })
+    two.faults()
+    const stopper = new AbortController()
+    const cut = workers[0]!.run(await one.request({ mode: 'edit' }, { signal: stopper.signal }))
+    await until(() => one.asked('hello') === 1, 'the question')
+    stopper.abort()
+    const early = new AbortController()
+    const never = workers[0]!.run(await one.request({ mode: 'edit' }, { signal: early.signal }))
+    early.abort()
+    for (const { status, log } of await Promise.all([cut, never])) assert.deepEqual([status, log ?? ''], ['cancelled', ''])
+    assert.deepEqual([one.asked('hello'), two.calls()], [1, []])
+
+    // What an earlier Host wrote down fills the three places of `two`: its entry had another name then, or another address, and what cannot be read can be there.
+    const at = { name: 'two', ssh: two.entry.ssh, checkout, node: process.execPath, id: 'x' }
+    const files = [JSON.stringify({ ...at, name: 'before' }), JSON.stringify({ ...at, ssh: 'before' }), 'no JSON'].map((text) => {
+      const path = file(`w-${RUN}.implement.${++count}`)
+      writeFileSync(path, text)
+      return path
+    })
+    const later = one.workerOf({ machines: [{ ...two.entry, attempts: 3 }] }, { machine: 'two' })
+    const beside = await later.run(await one.request({ mode: 'edit' }))
+    assert.equal(firstLine(beside), `[this Attempt ran on the Host's machine, because ${full('two', 3)}]`)
+    for (const path of files) rmSync(path)
+    assert.deepEqual([one.left(), two.left()], [[], []])
+  })
+
+  test('sends nothing to a machine that its Account does not name or that does not list its repository', async (t) => {
+    const named = await site(t, { entry: { name: 'named' } })
+    const unlisted = await site(t, { entry: { name: 'unlisted' } })
+    const unnamed = await site(t, { entry: { name: 'unnamed', repositories: [named.repo] } })
+    const machines = [unnamed.entry, unlisted.entry, named.entry]
+    const run = async (machine: unknown) => firstLine(await named.workerOf({ machines }, { machine }).run(await named.request({ mode: 'edit' })))
+    assert.equal(await run(['unlisted', 'named']), '[this Attempt ran on the machine named]')
+    named.faults({ hello: 'down' })
+    assert.equal(await run(['unlisted', 'named']), "[this Attempt ran on the Host's machine, because the machine named did not take it: it could not be reached]")
+    for (const none of [['unlisted'], [], undefined]) assert.match((await run(none))!, /^\{/)
+    assert.deepEqual([unlisted.calls(), unnamed.calls()], [[], []])
+  })
+
   test('waits for the machine through lost calls, lost answers and a change it cannot give yet, runs the CLI once and says once for what it waits', async (t) => {
     const s = await site(t, { entry: { name: 'lossy' }, clocks: { callMs: 15_000 } })
     s.faults({ start: ['lost', 'down', { answer: '{"refused":"another call for Attempt a is still under way"}' }], status: [null, null, null, null, 'hang', 'down', 'down', 'lost'], fetch: ['lost', 'down', ...Array(5).fill({ answer: 'no program of System' }), NOT_NOW, { patch: { bundle: 'AAAA' } }] })
@@ -568,6 +654,8 @@ test('a mistake in the machines of the claude-code row is refused with the name 
   const entry = { name: 'other', ssh: 'workers@nowhere', checkout, node: process.execPath, repositories: ['/repo'] }
   const bad: [object, RegExp][] = [
     [{ accounts: [{ ...account, machine: 'another' }], machines: [entry] }, /the Account claude-code\/1 names the machine another, which machines does not list\s+→ at accounts\[0\]\.machine/],
+    [{ accounts: [{ ...account, machine: ['other', 'another'] }], machines: [entry] }, /names the machine another, which machines does not list\s+→ at accounts\[0\]\.machine/],
+    [{ machines: [{ ...entry, attempts: 0 }] }, /at machines\[0\]\.attempts/],
     [{ machines: [entry, entry] }, /must have distinct names\s+→ at machines/],
     [{ machines: [{ ...entry, repositories: [] }] }, /at machines\[0\]\.repositories/],
     [{ machines: [{ ...entry, repositories: undefined }] }, /at machines\[0\]\.repositories/],

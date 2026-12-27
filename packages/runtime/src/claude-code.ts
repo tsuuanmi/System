@@ -15,7 +15,7 @@ import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { absolute, accountDirectory, accountFields, asWritten, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, lastLine, listeningDirectories, loginNames, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
-import { withMachine, workerMachineSchema, type CLOCKS } from './remote.ts'
+import { namesOf, withMachine, workerMachineSchema, type CLOCKS } from './remote.ts'
 import { saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -48,8 +48,8 @@ const accountSchema = z
     maxConcurrentAttempts,
     /** The CLI removes files of sessions in `configDir` that are older than this many days. Absent: it is not told to. */
     sessionDays: z.number().int().min(1).optional(),
-    /** The name of the entry in `machines` where its Attempts run. Absent: on the Host's machine. */
-    machine: z.string().optional(),
+    /** The name of the entry in `machines` where its Attempts run, or several in the order they are tried. Absent: on the Host's machine. */
+    machine: z.union([z.string(), z.array(z.string())]).optional(),
     ...otherAccountFields,
   })
   .strict()
@@ -95,7 +95,7 @@ const configOn = (machine: Machine) => configSchema.superRefine((config, ctx) =>
   if (onMac && config.allowNestedNamespaces) refuse(['allowNestedNamespaces'], 'macOS has no user namespaces: leave it false')
   if ((machine.platform ?? process.platform) === 'darwin' && config.machines.length > 0) refuse(['machines'], 'other machines run Attempts for a Host on Linux only: leave it out on macOS')
   for (const [index, { ref, tokenRef, configDir, machine: named }] of config.accounts.entries()) {
-    if (named !== undefined && !config.machines.some(({ name }) => name === named)) refuse(['accounts', index, 'machine'], `the Account ${ref} names the machine ${named}, which machines does not list`)
+    for (const one of namesOf(named)) if (!config.machines.some(({ name }) => name === one)) refuse(['accounts', index, 'machine'], `the Account ${ref} names the machine ${one}, which machines does not list`)
     const at = ['accounts', index, 'tokenRef']
     if (onMac && tokenRef !== undefined) refuse(at, `on macOS any command can read the environment of the CLI, a token in it too: leave tokenRef out of the Account ${ref}, and sign it in with ${signInWith(accountDirectory(configDir ?? ref))}`)
     if (!onMac && tokenRef === undefined) refuse(at, `the Account ${ref} needs the name of the credential that holds its token`)

@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
-import { destinationRepository, findingsOf, ghRun, postRound, postSummary, rendersMention, SUMMARY, summaryBody } from '../src/publish.ts'
+import { destinationRepository, findingsOf, ghRun, postRound, postSummary, REMOTE_LIMIT, rendersMention, SUMMARY, summaryBody } from '../src/publish.ts'
 import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, registerWorker, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
 
 test('a remote names its GitHub repository by an HTTPS or an SSH address, and no other address does', async () => {
@@ -131,6 +131,46 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
   })
+  await t.test('does not read a commit again that the destination holds behind a tip whose fetch by another Work is halfway', async t => {
+    const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const held = await change(dev, 'halfway.txt', credential)
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/halfway`])
+    const between = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'between'])).trim()
+    const tip = (await git(remote, ['commit-tree', held.tree, '-p', between, '-m', 'tip'])).trim()
+    await git(remote, ['update-ref', 'refs/heads/halfway', tip])
+    // Its object and the commit it names are two lines of what the destination lists, and only the first can be fetched. The held commit is not behind it.
+    await git(remote, ['tag', '-a', '-m', 'note', 'halfway-note', dev.commit])
+    // The tip is in place, and the commit behind it is not yet.
+    await git(repo, ['hash-object', '-w', '-t', 'commit', '--stdin'], {}, { input: await git(remote, ['cat-file', 'commit', tip]) })
+    assert.deepEqual([await resolve(repo, tip), await resolve(repo, between)], [tip, undefined])
+    const before = github().prs
+    t.after(async () => {
+      // The tests after this one count the pull requests.
+      setGithub(s => { s.prs = before })
+      await git(remote, ['update-ref', '-d', 'refs/heads/halfway'])
+      await git(remote, ['update-ref', '-d', 'refs/tags/halfway-note'])
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const published = await publication((await work.submit({ workflow: 'development', repository: repo, ref: held.commit, task: taskObject('Start behind a tip that is halfway.') })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
+  })
+  await t.test('publishes from a repository with a local ref to an object that is missing', async t => {
+    const broken = join(repo, '.git', 'refs', 'heads', 'broken')
+    const before = github().prs
+    const checks = behave.check
+    t.after(() => {
+      rmSync(broken, { force: true })
+      behave.check = checks
+      // The tests after this one count the pull requests.
+      setGithub(s => { s.prs = before })
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    behave.check = async request => { writeFileSync(broken, `${'1'.repeat(40)}\n`); return passing(request) }
+    const published = await publication((await submit({ ref: (await resolve(remote, 'refs/heads/dev'))! })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
+  })
   await t.test('refuses a credential in a commit that one of the push addresses lacks, though the fetch address holds it', async t => {
     const lacking = join(scratch, 'lacking.git')
     await git(repo, ['init', '--bare', lacking])
@@ -159,6 +199,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   for (const [unreadable, argument, reason, partial] of [
     ['an unreadable candidate diff', '-p', unread, false],
     ['an unreadable list of what the destination holds', 'ls-remote', /destination holds could not be read/, false],
+    ['a tip of the destination that is lacking', 'fetch', /destination holds could not be read/, false],
     ['a candidate diff over the bound', '-p', /larger than the 32 MiB.*publication refused/, 'large'],
     ['a partial candidate diff', '-p', unread, true],
     ['a partial list of file names', '--name-status', unread, true],
@@ -171,6 +212,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     const checks = behave.check
     const calls = github().calls.length
     const ref = await crafted((await resolve(remote, 'refs/heads/dev'))!, ['first.txt'])
+    if (argument === 'fetch') await git(remote, ['update-ref', 'refs/heads/lacking', (await git(remote, ['commit-tree', 'refs/heads/dev^{tree}', '-m', 'lacking'])).trim()])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
     behave.check = async request => {
       writeFileSync(answer, `import { spawnSync } from 'node:child_process'
@@ -198,7 +240,11 @@ exec '${realGit}' "$@"
         assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
       }
       assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
-    } finally { rmSync(executable, { force: true }); behave.check = checks }
+    } finally {
+      rmSync(executable, { force: true })
+      behave.check = checks
+      if (argument === 'fetch') await git(remote, ['update-ref', '-d', 'refs/heads/lacking'])
+    }
   })
   // A table cell holds a requirement on one line with its pipes escaped: the value is looked for in the requirement itself.
   const split = 'made-up|login\nvalue-1234567890'
@@ -423,21 +469,29 @@ exec '${realGit}' "$@"
   assert.equal(rendered(), askedRepair, 'a comment that says all already is not rendered again')
   setGithub(s => { delete s.users })
   const normalWorker = behave.worker
-  let release!: () => void
-  const gate = new Promise<void>(done => { release = done })
+  let release = () => {}
   t.after(() => release())
-  behave.worker = async (request, ref) => { await gate; return normalWorker(request, ref) }
-  const moving = await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Repair while branch moves.' } })
-  await until(() => seen.worker.some(request => request.work === moving.work))
-  const moved = await change(naming2.candidate!, 'moved.txt', 'remote moved')
-  await git(repo, ['push', 'origin', `${moved.commit}:system/${original.id}`])
-  release()
-  const refusedPush = await publication(moving.work)
-  assert.equal(refusedPush.status, 'succeeded')
-  assert.equal(refusedPush.check?.verdict, 'pass')
-  assert.match(refusedPush.publication!.attempts[0]!.reason!, /branch moved.*new repair is needed/)
-  assert.equal(await git(repo, ['ls-remote', 'origin', `refs/heads/system/${original.id}`]).then(s => s.split(/\s/)[0]), moved.commit)
-  assert.ok(comments().length === 1 && !comments()[0].body.includes(refusedPush.id), 'a repair that was not pushed is not named')
+  // Somebody adds a commit, or takes the last one off.
+  for (const [goal, to] of [
+    ['Repair while branch moves.', (await change(naming2.candidate!, 'moved.txt', 'remote moved')).commit],
+    ['Repair while branch moves back.', naming2.candidate!.commit],
+  ] as const) {
+    const gate = new Promise<void>(done => { release = done })
+    behave.worker = async (request, ref) => { await gate; return normalWorker(request, ref) }
+    const moving = await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal } })
+    await until(() => seen.worker.some(request => request.work === moving.work))
+    assert.notEqual(moving.base!.commit, to)
+    await git(repo, ['push', '--force', 'origin', `${to}:system/${original.id}`])
+    release()
+    const refusedPush = await publication(moving.work)
+    assert.equal(refusedPush.status, 'succeeded')
+    assert.equal(refusedPush.check?.verdict, 'pass')
+    const { outcome, reason } = refusedPush.publication!.attempts[0]!
+    assert.equal(outcome, 'failed', goal)
+    assert.match(reason!, /branch moved.*new repair is needed/)
+    assert.equal(await git(repo, ['ls-remote', 'origin', `refs/heads/system/${original.id}`]).then(s => s.split(/\s/)[0]), to)
+    assert.ok(comments().length === 1 && !comments()[0].body.includes(refusedPush.id), 'a repair that was not pushed is not named')
+  }
   // A line of the Memory in a Worker's report is not posted in a body; a Task field is posted as written. A title is mapped like the body.
   const memoryFile = join(home, 'projects', 'named', 'memory.md')
   mkdirSync(join(home, 'projects', 'named'), { recursive: true })
@@ -545,6 +599,33 @@ updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p =>
     assert.match(first!.reason!, /a rule refuses this[^]*pre-receive hook declined/)
   })
 
+  // A push whose answer is lost leaves no commit in the record, so the next try pushes again.
+  await t.test('a push of a repair that arrived and never answers ends at the time limit, and the next try finds it behind a commit added since', async t => {
+    const original = await published(taskObject('Push without an answer.'))
+    const executable = join(home, 'bin', 'git')
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+    const limit = REMOTE_LIMIT.timeoutMs
+    t.after(() => { rmSync(executable, { force: true }); REMOTE_LIMIT.timeoutMs = limit })
+    writeFileSync(executable, `#!/bin/sh
+case " $* " in *' push '*) '${realGit}' "$@" || exit; exec sleep 30;; esac
+exec '${realGit}' "$@"
+`, { mode: 0o755 })
+    REMOTE_LIMIT.timeoutMs = 4_000
+    const repaired = await repairOf(original.id)
+    rmSync(executable)
+    REMOTE_LIMIT.timeoutMs = limit
+    const [first] = repaired.publication!.attempts
+    assert.deepEqual([first!.outcome, first!.commit], ['failed', undefined])
+    assert.match(first!.reason!, /git push .* took longer than 4 s/)
+    const { commit } = repaired.candidate!
+    assert.equal(await resolve(remote, `refs/heads/system/${original.id}`), commit, 'the push arrived')
+    const tip = (await change(repaired.candidate!, 'added-since.txt')).commit
+    await git(repo, ['push', 'origin', `${tip}:refs/heads/system/${original.id}`])
+    const last = (await work.publish(repaired.id)).publication!.attempts.at(-1)!
+    assert.deepEqual([last.outcome, last.commit], ['found', commit], last.reason)
+    assert.equal(await resolve(remote, `refs/heads/system/${original.id}`), tip)
+  })
+
   // The branch is gone, and only the git host has what others added to it.
   for (const held of [true, false]) await t.test(`a first publication asked for again after a merge ${held ? 'with' : 'without'} its commit`, async () => {
     setGithub(s => { s.mode = 'fail-create' })
@@ -610,8 +691,14 @@ updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p =>
   // The mentions alone make the first too long; the second only once its addresses are in code spans too.
   for (const text of ['@a\n'.repeat(19_000), '@a https://github.com/o/p/issues/1\n'.repeat(1_700)]) await t.test('a round whose code spans make it too long is shown as written', async () => {
     const { number } = github().prs.find((pr: any) => pr.state === 'OPEN')
-    const posted = await postRound('test/project', number, `System Host: a long round of ${text.length}`, text, () => {})
+    const line = `System Host: a long round of ${text.length}`
+    // A comment of another login with that line is not the Host's.
+    const other = `https://github.com/test/project/pull/${number}#issuecomment-of-another-login-${text.length}`
+    setGithub(s => { s.prs.find((pr: any) => pr.number === number).comments.push({ body: `${line}\n\nnot the Host`, url: other, viewerDidAuthor: false }) })
+    const posted = await postRound('test/project', number, line, text, () => {})
     assert.equal(posted.outcome, 'opened', posted.reason)
+    assert.notEqual(posted.comment, other)
+    assert.deepEqual(await postRound('test/project', number, line, text, () => {}), { ...posted, outcome: 'found' })
   })
 
   await t.test('a finding that refers to an issue is shown as written', async () => {

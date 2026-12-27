@@ -8,7 +8,8 @@ import { git, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, endProcesses, exitStatus, inNamespace, probeNamespace } from '@system/work/processes'
 import { mkdirSync } from 'node:fs'
-import { join, sep } from 'node:path'
+import { mkdir, readdir, realpath, symlink } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { checkOut, discardScratch, gitEnv, makeScratch, settleScratch } from './scratch.ts'
@@ -124,11 +125,47 @@ function measurements(limits: Case['limits'], stdout: string, failure: string | 
 }
 
 /**
+ * The Host's PATH without the serving Host's own commands: without a directory in its home, also by a link, and without
+ * one that cannot be listed. In place of a directory that holds links into that home stands one in `scratch` with a link
+ * to each of its other entries. A relative directory is one of the checkout. A copy of a command, or a script that calls
+ * one, is not recognized.
+ */
+async function pathWithoutHost(path: string, serving: string, scratch: string, worktree: string, signal: AbortSignal): Promise<string> {
+  const homes = [serving, await realpath(serving).catch(() => serving)]
+  const inHome = (file: string) => homes.some(home => `${file}${sep}`.startsWith(`${home}${sep}`))
+  const kept: string[] = []
+  for (const [index, entry] of path.split(':').entries()) {
+    const directory = resolve(worktree, entry)
+    if (inHome(directory) || inHome(await realpath(directory).catch(() => directory))) continue
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => undefined)
+    if (!entries) continue
+    const own = new Set<string>()
+    for (const { name } of entries.filter(one => one.isSymbolicLink())) {
+      signal.throwIfAborted()
+      // A link to nothing is no command.
+      if (inHome(await realpath(join(directory, name)).catch(() => ''))) own.add(name)
+    }
+    if (!own.size) {
+      kept.push(entry)
+      continue
+    }
+    const others = join(scratch, 'path', String(index))
+    await mkdir(others, { recursive: true })
+    for (const { name } of entries.filter(one => !own.has(one.name))) {
+      signal.throwIfAborted()
+      await symlink(join(directory, name), join(others, name))
+    }
+    kept.push(others)
+  }
+  return kept.join(':')
+}
+
+/**
  * The environment of a command: the window, and nothing of the Host's but what a program needs to start. `measure` gets
  * the home of the serving Host. `faults` gets no way to it: an empty HOME, under which a Host started without a home
  * named makes its own, and a PATH without the serving Host's own commands.
  */
-function environment(step: 'measure' | 'faults', scratch: string, since: string, until: string, attempt: string): Record<string, string | undefined> {
+async function environment(step: 'measure' | 'faults', scratch: string, worktree: string, since: string, until: string, { attempt, signal }: WorkerRequest): Promise<Record<string, string | undefined>> {
   const serving = process.env.DSH_HOME
   const path = process.env.PATH ?? '/usr/bin:/bin'
   return {
@@ -142,7 +179,7 @@ function environment(step: 'measure' | 'faults', scratch: string, since: string,
     GIT_NO_REPLACE_OBJECTS: '1',
     ...(step === 'measure'
       ? { PATH: path, HOME: process.env.HOME, SYSTEM_HOME: serving }
-      : { PATH: path.split(':').filter(entry => serving === undefined || !`${entry}${sep}`.startsWith(`${serving}${sep}`)).join(':'), HOME: join(scratch, 'home') }),
+      : { PATH: serving === undefined ? path : await pathWithoutHost(path, serving, scratch, worktree, signal), HOME: join(scratch, 'home') }),
     [ATTEMPT_ENV]: attempt,
   }
 }
@@ -168,12 +205,13 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
     await checkOut(base.repository, worktree, base.commit, request.attempt, request.signal)
     // Without it bubblewrap itself would fail as the command, and its exit status would be read as the command's.
     await probeNamespace({ [ATTEMPT_ENV]: request.attempt })
+    const env = await environment(step, scratch, worktree, since, until, request)
     request.signal.throwIfAborted()
     const limit = AbortSignal.timeout(limitMs)
     const handle = subprocess.spawn({
       argv: inNamespace(['/bin/sh', '-c', found[step]]),
       cwd: worktree,
-      env: environment(step, scratch, since, until, request.attempt),
+      env,
       signal: AbortSignal.any([limit, request.signal]),
       graceMs: GRACE_MS,
       stdio: { stdin: 'ignore', stdout: { maxBytes: STDOUT_BYTES }, stderr: { maxBytes: STDOUT_BYTES } },

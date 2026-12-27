@@ -18,7 +18,7 @@ const BASE = 'dev'
 const LARGE = 200
 /** At most this many need no review, when nothing listed is touched. */
 const SMALL = 20
-/** The first version of the Workflow `review` whose line tells the merge rule from `permissions` and CI from `check`. */
+/** The first version of the Workflow `review` whose line tells CI from `check`. */
 const APART = 6
 /** The first version whose instructions say when a change of a login is named and which lines that name a skip are counted, so that a line without them says there is none. */
 const TELLS = 8

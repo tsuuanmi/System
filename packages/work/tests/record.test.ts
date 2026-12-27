@@ -291,6 +291,9 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
   assert.deepEqual(moves(1, abandoned), [{ step: 'end', tried: [] }])
   assert.deepEqual(movesOf(1, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1', 'failed')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 1 report and has 0` }])
   assert.deepEqual(moves(2, abandoned), [{ kind: 'finish', status: 'failed', reason: 'step lanes-1.quotes failed: no Worker is left; the pool lanes needs 2 reports and has 1' }])
+  // The Attempt of another lane that still runs is waited for before the Work ends.
+  const runs: Later = { type: 'dispatched', at, step: 'lanes-2.report', attempt: 'w.lanes-2.report.1', worker: 'b/1' }
+  assert.deepEqual(movesOf(2, [...ran('lanes-1.report', 1, 'a/1', 'failed'), runs]), [{ kind: 'wait', step: 'lanes-2.report' }])
   // A report whose check has not run is not one the pool has.
   assert.deepEqual(movesOf(2, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 2 reports and has 0` }])
 

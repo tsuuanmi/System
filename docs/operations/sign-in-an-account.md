@@ -46,16 +46,15 @@ it is signed in, as its section says.
    and Codex which login it is.
 6. **Store and list.** The Coordinator
    [stores](setup.md#send-a-login-to-the-hosts-machine) a
-   sent login (the operator, where the client may not read the file) and lists a new
-   Account as its section says.
+   sent login (the operator, where the client may not read the file),
+   [deletes its file](setup.md#send-a-login-to-the-hosts-machine) at once, also when the login
+   is not kept, and lists a new Account as its section says.
 7. **Look.** The Coordinator reads `worker list` and, for a website, `account list`,
    which also
    [finds a shared login](../../packages/website/README.md#two-accounts-with-one-login).
    `status` then shows the new sign-in in [`signIn`](../../packages/api/README.md#the-accounts) of
    the Account: `signed-in`, or, where it was not yet seen to work, `replaced` within about 10 seconds
    of the store when the Host had seen the old login refused.
-8. **Delete the login file.** The Coordinator, once the Account is seen to work
-   ([when](setup.md#send-a-login-to-the-hosts-machine)).
 
 ## Your own Claude Code login
 

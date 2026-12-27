@@ -96,6 +96,20 @@ const pushOn = async (request: WorkerRequest) => {
   await git(repo, ['push', 'origin', `${human.commit}:refs/heads/system/${request.work}`])
   return human.commit
 }
+/**
+ * The clock the Host reads. It stands still until `ahead` lets it run, so many milliseconds ahead of the real one, and again from
+ * `hold`, at the present or less than the 60 s to a second try after it.
+ * The record of a try has the real time, so none that fails while it stands is made again, however long the test takes. It
+ * is not set to the past, where the Host would pass over what earlier tests recorded since.
+ */
+function heldClock(t: TestContext) {
+  const now = Date.now
+  let read = now
+  t.mock.method(Date, 'now', () => read())
+  const hold = (after = 0) => { const at = now() + after; read = () => at }
+  hold()
+  return { hold, ahead: (ms: number) => { read = () => now() + ms } }
+}
 /** The failed tries to publish what a step gave. */
 const failedTries = (id: string, step: string) => (work.show(id)!.publication?.attempts ?? []).filter(attempt => attempt.step === step && attempt.outcome === 'failed').length
 
@@ -208,20 +222,23 @@ test('a development Work ends with a clean review, is repaired by its writer, en
   })
 })
 
-test('a result that did not reach the pull request is published again by the Host itself, in 3 tries, and a branch that somebody else moved is refused at once', { timeout: 300_000 }, async t => {
+test('a result that did not reach the pull request is published again by the Host itself, in 3 tries, and a branch that somebody else moved or deleted is refused at once', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
-  // The time of a try is written by the real clock and read by this one, so the 60 s to the next one take 6 s.
-  let shift = 54_000
-  const now = Date.now
-  t.mock.method(Date, 'now', () => now() + shift)
+  const clock = heldClock(t)
   const id = await send({
     reviews: [verdictOf(1), verdictOf(1)],
     repairs: [
-      async request => { setGithub(s => { s.mode = 'unreachable' }); return { status: 'succeeded', change: await change(request.base!, 'away.txt'), report } },
+      async request => {
+        setGithub(s => { s.mode = 'unreachable' })
+        const made = await change(request.base!, 'away.txt')
+        // The timer the Host sets when the try has failed is then 2 s long, and as much longer as the way there takes. Each time it runs out before the clock goes on, it is set again.
+        clock.hold(58_000)
+        return { status: 'succeeded', change: made, report }
+      },
       async request => {
         await pushOn(request)
         // Past the time of every further try.
-        shift += 10 * 60_000
+        clock.ahead(10 * 60_000)
         return { status: 'succeeded', change: await change(request.base!, 'late.txt'), report }
       },
     ],
@@ -229,8 +246,10 @@ test('a result that did not reach the pull request is published again by the Hos
   await soon(() => failedTries(id, 'repair-1') > 0 || work.show(id)!.status !== 'running', 120)
   assert.match(work.show(id)!.waiting ?? '', /Z, to publish again what step repair-1 gave: could not reach github\.com$/)
   setGithub(s => { delete s.mode })
+  // Past the time of the second try and not of a third.
+  clock.ahead(60_000)
   // Nothing else is open and nobody asks: only the lane's own timer goes on with the Work.
-  assert.ok(await soon(() => requests(id, 'review-1').length > 0, 45), `the Host did not try again: ${work.show(id)!.waiting}`)
+  assert.ok(await soon(() => requests(id, 'review-1').length > 0, 120), `the Host did not try again: ${work.show(id)!.waiting}`)
   assert.equal(failedTries(id, 'repair-1'), 1)
 
   await soon(() => work.show(id)!.status !== 'running' || failedTries(id, 'repair-2') > 3, 120)
@@ -238,6 +257,18 @@ test('a result that did not reach the pull request is published again by the Hos
   assert.deepEqual([view.status, failedTries(id, 'repair-2')], ['failed', 1])
   assert.match(view.reason!, /pull request: the pull request branch moved.*1 important finding is open/)
   assert.equal(told(view).parts.length, 3)
+
+  // Somebody takes the last commit off the branch, or deletes it, while the repair runs.
+  for (const [how, put] of [['moved back', (head: string) => resolve(repo, `${head}^`)], ['deleted', async () => undefined]] as const) {
+    let to: string | undefined
+    const gone = await finished(await send({ reviews: [verdictOf(1)], repairs: [async request => {
+      to = await put(request.base!.commit)
+      await git(repo, ['push', '--force', 'origin', `${to ?? ''}:refs/heads/system/${request.work}`])
+      return { status: 'succeeded', change: await change(request.base!, 'back.txt'), report }
+    }] }))
+    assert.deepEqual([gone.status, failedTries(gone.id, 'repair-1'), await remoteHead(gone)], ['failed', 1, to], `${how}: ${gone.reason}`)
+    assert.match(gone.reason!, /pull request: the pull request branch moved; a new repair is needed/)
+  }
 
   const out = await finished(await send({ reviews: [verdictOf(1)], repairs: [async request => { setGithub(s => { s.mode = 'unreachable' }); return { status: 'succeeded', change: await change(request.base!, 'out.txt'), report } }] }))
   assert.deepEqual([out.status, failedTries(out.id, 'repair-1')], ['failed', 3])
@@ -579,9 +610,7 @@ test('each branch of a Work waits out a fault of its repository, and nothing of 
 
 test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged and its branch deleted, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
-  let shift = 0
-  const now = Date.now
-  t.mock.method(Date, 'now', () => now() + shift)
+  const clock = heldClock(t)
   const all = Promise.withResolvers<void>()
   let waiting = 3
   const pushed = async (request: WorkerRequest): Promise<WorkerResult> => {
@@ -600,7 +629,7 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   await git(github().remote, ['update-ref', `refs/heads/system/${reset}`, before])
   setGithub(s => { delete s.mode })
   // Past the time of the second try and not of a third: the first one that meets what happened has to settle each Work.
-  shift = 61_000
+  clock.ahead(61_000)
   wakeLane()
   const views = await Promise.all(ids.map(finished))
   assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'failed', 'failed'], JSON.stringify(views.map(({ reason }) => reason)))
@@ -610,20 +639,20 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   assert.match(views[2]!.reason!, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/)
 
   // Past the time of every further try: one that is made is made at once.
-  shift = 10 * 60_000
+  clock.ahead(10 * 60_000)
   const large = await finished(await send({ reviews: [verdictOf(1)], repairs: [async request => ({ status: 'succeeded', change: await change(request.base!, 'large.txt', 'x'.repeat(33 * 1024 * 1024)), report })] }))
   assert.deepEqual([large.status, failedTries(large.id, 'repair-1')], ['failed', 1])
   assert.match(large.reason!, /larger than the 32 MiB/)
 
   // Merged with a commit that only the git host has, and its branch deleted.
-  shift = 0
+  clock.hold()
   const withMore = await send({ reviews: [verdictOf(1)], repairs: [async request => { setGithub(s => { s.mode = 'fail-render' }); return { status: 'succeeded', change: await change(request.base!, 'more.txt'), report } }] })
   await soon(() => failedTries(withMore, 'repair-1') === 1, 90)
   const { commit, tree } = work.show(withMore)!.candidate!
   const more = (await git(github().remote, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit-tree', tree, '-p', commit, '-m', 'more'])).trim()
   await mergeAndDelete(withMore, more)
   setGithub(s => { delete s.mode })
-  shift = 10 * 60_000
+  clock.ahead(10 * 60_000)
   wakeLane()
   const outside = await finished(withMore)
   assert.deepEqual([outside.status, failedTries(withMore, 'repair-1')], ['failed', 2])
@@ -632,9 +661,7 @@ test('a repair that was pushed is not pushed again when only its comment failed,
 
 test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, one merged by a merge commit ends without a review of nothing, and one whose pull request is open without its branch fails', { timeout: 300_000 }, async t => {
   const { send } = await rounds(t)
-  let shift = 0
-  const now = Date.now
-  t.mock.method(Date, 'now', () => now() + shift)
+  const clock = heldClock(t)
   const first = async (request: WorkerRequest, file = 'first.txt'): Promise<WorkerResult> => { setGithub(s => { s.mode = 'lost-create' }); return { status: 'succeeded', change: await change(request.base!, file), report } }
   // A file of its own: two Works that make the same change can have one commit, and the merge of one would hold the head of the other.
   const own = (request: WorkerRequest) => first(request, `${request.work}.txt`)
@@ -645,7 +672,7 @@ test('a change whose pull request was opened and merged, and whose branch was de
   await merge(there, undefined, 'merge commit')
   await git(github().remote, ['update-ref', '-d', `refs/heads/system/${open}`])
   setGithub(s => { delete s.mode })
-  shift = 10 * 60_000
+  clock.ahead(10 * 60_000)
   wakeLane()
   const [one, other] = [await finished(taken), await finished(open)]
   assert.deepEqual([one.status, failedTries(taken, 'implement'), requests(taken, 'review').length], ['succeeded', 1, 1], one.reason)
