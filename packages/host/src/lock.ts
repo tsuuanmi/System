@@ -1,7 +1,7 @@
 /**
  * A lock of a Host home. Whoever holds `Host` is the Host of that home, whoever holds `Host update` is its one running
- * update, and whoever holds `Host backup` is the one running backup of a home or into a destination, or a
- * cleaning of that home that removes texts. The kernel releases it when the process dies. The platform chooses how it is held:
+ * update, whoever holds `Host check` is a `host check` of that home or a start that looks for one, and whoever holds
+ * `Host backup` is the one running backup of a home or into a destination, or a cleaning of that home that removes texts. The kernel releases it when the process dies. The platform chooses how it is held:
  *
  * - Linux: an abstract Unix socket named after the lock and the canonical home, so no lock file exists.
  * - macOS, which has no abstract sockets: an exclusive flock on a file in the home, one for each name. The file stays
@@ -14,9 +14,16 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock'
 
-export class LockHeld extends Error {}
+type Name = 'Host' | 'Host check' | 'Host update' | 'Host backup'
 
-type Name = 'Host' | 'Host update' | 'Host backup'
+export class LockHeld extends Error {
+  readonly lock: Name
+  constructor(lock: Name, canonical: string) {
+    super(`a ${lock} is already running on ${canonical}`)
+    this.lock = lock
+  }
+}
+
 interface Lock { release(): Promise<void> }
 /** Take the lock `name` of the canonical home; `undefined` when another holder has it. */
 type Take = (canonical: string, name: Name) => Promise<Lock | undefined>
@@ -66,6 +73,25 @@ export async function acquireLock(home: string, name: Name, platform: NodeJS.Pla
   if (!take) throw new Error(`the ${name} lock needs Linux or macOS; this is ${platform}`)
   const canonical = realpathSync(home)
   const lock = await take(canonical, name)
-  if (!lock) throw new LockHeld(`a ${name} is already running on ${canonical}`)
+  if (!lock) throw new LockHeld(name, canonical)
   return lock
+}
+
+/**
+ * Take `Host` for a Host that is to serve. A check takes `Host check` before `Host`, so while this process holds
+ * `Host check`, no check has `Host`. Rejects with LockHeld, whose `lock` is `Host check` when a check is in the way.
+ */
+export async function acquireToServe(home: string): Promise<Lock> {
+  try {
+    return await acquireLock(home, 'Host')
+  } catch (error) {
+    if (!(error instanceof LockHeld)) throw error
+  }
+  const noCheck = await acquireLock(home, 'Host check')
+  try {
+    // The check that had it may have ended since.
+    return await acquireLock(home, 'Host')
+  } finally {
+    await noCheck.release()
+  }
 }

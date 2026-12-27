@@ -147,7 +147,7 @@ test('a first update installs a release and writes a launcher that runs it; one 
   assert.ok(existsSync(fallbackRelease), 'the release before it is kept')
 })
 
-test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned, --to goes back, waits alike and is followed by an update forward, and an update that knows no release before, or finds no Host, removes none', { timeout: 300_000, skip: systemd }, async (t) => {
+test('an update waits for the running Works, then restarts the Host on the new release, also one that went away and came back meanwhile, and fails when it stays away; older releases are pruned, --to goes back, waits alike and is followed by an update forward, and an update that knows no release before, or finds no Host, removes none', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const spawnHost = () => spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -190,8 +190,24 @@ test('an update waits for the running Works, then restarts the Host on the new r
   writeFileSync(join(s.home, 'running'), '1')
   rmSync(join(s.home, 'current'))
   symlinkSync(join('releases', s.first), join(s.home, 'current'))
+
+  // A Host that goes away during the wait and stays away ends the update before it switches. A second of the wait passes in 5 ms.
+  const hurry = 'const real = setTimeout; globalThis.setTimeout = (act, ms, ...rest) => real(act, ms === 1000 ? 5 : ms, ...rest)'
+  const left = update({ ...s, env: { ...s.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(hurry)}` } })
+  await until('the update to wait', () => left.stderr().includes('waiting for 1 running Work'))
+  process.kill(firstPid, 'SIGKILL')
+  const away = await left.done
+  assert.equal(away.status, 1, away.stderr)
+  assert.match(away.stderr, /stopped answering[^\n]*\n.*no Host has answered.*nothing was changed/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+
+  // One that the unit starts again meanwhile is waited for, and restarted on the new release as if it had never gone.
+  const again = await startHost(s, true)
   const afterwards = update(s)
   await until('the update to wait', () => afterwards.stderr().includes('waiting for 1 running Work'))
+  process.kill(again, 'SIGKILL')
+  await Promise.race([afterwards.done, until('the update to miss the Host', () => afterwards.stderr().includes('stopped answering'))])
+  const returned = await startHost(s, true)
 
   // One status the Host leaves unanswered does not end the wait.
   writeFileSync(join(s.home, 'silent'), '1')
@@ -200,7 +216,7 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.equal(done.status, 0, done.stderr)
   assert.deepEqual(JSON.parse(done.stdout), { release: second, previous: s.first, restarted: true })
   assert.equal((await ask(s.home)).root, root(second), 'the Host answers from the new release')
-  assert.notEqual(pid(s.home), firstPid)
+  assert.notEqual(pid(s.home), returned)
   const secondLauncher = readFileSync(join(s.home, 'bin', 'system'), 'utf8')
 
   const third = commit(s.origin)
@@ -260,10 +276,10 @@ syncBuiltinESMExports()`
   assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [second, third].sort(), 'the other release is kept')
 
   // The Host runs the target and `current` names it: which release was before is not known.
-  const again = await update(s, '--to', second).done
-  assert.deepEqual(JSON.parse(again.stdout), { release: second, previous: null, restarted: false }, again.stderr)
+  const repeated = await update(s, '--to', second).done
+  assert.deepEqual(JSON.parse(repeated.stdout), { release: second, previous: null, restarted: false }, repeated.stderr)
   assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [second, third].sort(), 'the same update again keeps the way back')
-  assert.doesNotMatch(again.stderr, /no Host answers/)
+  assert.doesNotMatch(repeated.stderr, /no Host answers/)
 
   // Killed after its restart onto a release that never listens, then run again.
   const servingPid = pid(s.home)

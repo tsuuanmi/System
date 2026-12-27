@@ -24,27 +24,29 @@ only the plugins the Profile names are installed.
 | `src/machines.ts` | The `machines` row, and what the Host allows a [machine](#other-machines) at each of its calls. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
-| `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
+| `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host check`, `Host update` and `Host backup`. |
 | `src/home.ts` | Opens the [Host home](#the-host-home), closed to other users. |
 | `src/awake.ts` | Keeps a [Mac awake](#a-mac-stays-awake) while `serve` runs. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
 | `src/settings.ts` | Reads `cordis.patch.yml` again [while the Host serves](#edits-while-the-host-serves), applies the live rows and says which edits wait for a restart. |
-| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds the tests of `host backup`, `host scratch` and the settings applied live. `layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../scripts/tests.ts). `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
+| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds most tests of `host backup`, `host scratch` and the settings applied live. `layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../scripts/tests.ts). `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
 
 ## Locks
 
 One Host per home (`Host`), one update per home (`Host update`), and one backup of
 a home and into a destination (`Host backup`), which a [cleaning](../research/README.md#what-cleaning-removes)
 that removes texts holds too: neither starts beside the other, and a backup refused for a
-cleaning also says that a `Host backup` is running. The kernel holds each and releases it
+cleaning also says that a `Host backup` is running. `host check` holds `Host` while it boots,
+and `Host check` before and beside it, by which a `serve` that is refused `Host` tells a check from a
+Host that serves ([exit 1, not 3](#use)). The kernel holds each and releases it
 when the process dies, however it dies; a child of that process does not keep it.
 
 | Platform | The lock |
 | --- | --- |
 | Linux | An abstract Unix socket named after the lock and the canonical home. No file exists. |
-| macOS | An exclusive `flock` on `host.lock`, `host-update.lock` or `host-backup.lock` in the home, or in the destination of a backup; mode 0600. The file stays and blocks nothing. Deleting it by hand while the lock is held defeats the lock: the next process locks a new file. |
+| macOS | An exclusive `flock` on `host.lock`, `host-check.lock`, `host-update.lock` or `host-backup.lock` in the home, or in the destination of a backup; mode 0600. The file stays and blocks nothing. Deleting it by hand while the lock is held defeats the lock: the next process locks a new file. |
 
 ## Rows
 
@@ -91,9 +93,9 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `unit`, `update` and `backup`: done. |
-| 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`, `serve`, `scratch`: no process namespace can be made, or on macOS no [launchd job](../runtime/README.md#in-place-of-the-namespace-on-macos) for a command. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `serve`, `scratch`: the stop took over 10 seconds. `update`: the update failed and `current` names what it named before, with two exceptions, in which the message says what it names: after a restart that failed, the release the Host ran before, also when `current` named another; and the new release, when only the launcher could not be written. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. An older one that cannot be removed is no failure: [Kept](#backup). |
+| 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`, `serve`, `scratch`: no process namespace can be made, or on macOS no [launchd job](../runtime/README.md#in-place-of-the-namespace-on-macos) for a command. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `serve`: a `host check` holds the home, as stderr says; start it again when that has ended, as the unit does by itself. `serve`, `scratch`: the stop took over 10 seconds. `update`: the update failed and `current` names what it named before, with two exceptions, in which the message says what it names: after a restart that failed, the release the Host ran before, also when `current` named another; and the new release, when only the launcher could not be written. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. An older one that cannot be removed is no failure: [Kept](#backup). |
 | 2 | Usage, an empty `--to` included. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
-| 3 | `check` and `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
+| 3 | `check` and `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `check`: or another `host check` of this home is running. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
 
 `unit` prints a systemd user unit that runs `host serve`, with the Node it was run
 with and the `PATH` of the shell that asked, and boots nothing. Run from a release
@@ -210,7 +212,8 @@ It reads the settings of the Host home and boots with these differences:
 
 Its one line of output adds `home`, `repository` and `attempts`, the directory of its
 Attempts, to that of `serve`. Ask it with
-`SYSTEM_HOME=<home> pnpm --silent system ...`. When it stops, it removes the home,
+`SYSTEM_HOME=<home> pnpm --silent system ...`. SIGTERM, SIGINT and SIGHUP stop it; the last comes when its
+terminal is closed, and `nohup` does not keep it from that. When it stops, it removes the home,
 the repository and the worktrees; the installed logins stay. It tries both directories,
 and names each that it cannot remove on stderr, `host scratch: removing <path>: <error>`,
 with the exit status unchanged. A SIGKILL leaves them:
@@ -297,7 +300,8 @@ enables, is held to the same rules at once: the restart would fail on a config t
 does not fit. So is the `work` row at each edit of its config, which always waits for the
 restart. The config of any other row is first read at the restart. A row that is
 disabled in the file, itself or by a group around it, is neither checked nor applied,
-because a start does not load it. Two things to know of the check:
+because a start does not load it. While a Worker row waits for the restart, an Account that two
+Worker rows of the file list is told too, with the names of both: a start fails on it. Two things to know of the check:
 
 - For `claude-code` and `codex` it makes the login directory of each Account that the
   row lists, as a start does, also when the edit is taken back before the restart.
@@ -413,10 +417,10 @@ changes the store, the attachments and `accounts/`, and never writes a unit file
 | Fetch | The clone may take 30 minutes and the fetch 5; each says so on stderr before it starts. A clone that fails, or passes its limit, leaves no `source/`. What git started for either is ended with it; when that cannot be confirmed, stderr says so. When the fetch fails or passes its limit, the update goes on, and says so, only for a `--to` that is a full commit id `source/` holds: the way back needs no remote. For any other `<rev>` it exits 1 with the words of git and switches to no release; a `source/` cloned just before stays. `<rev>`, `origin/main` when absent, is a branch of `origin` first, also when a tag has that name, then whatever git reads it as in `source/`. One that names no commit fails. |
 | Release | A directory `releases/<commit>` that is there already is used only when it is a worktree of `source/` at that commit with its tracked files unchanged. Otherwise it is replaced, unless `current` names it: a Host may run from it, so the update exits 1 and changes nothing. When `source/` lacks a tree or a file of the commit, the update exits 1 with the words of git and switches to no release. The install from the lockfile runs also in a release that is used again, so running a killed update again finishes it. One killed after it restarted the Host is not taken back by the next run, also when that goes to a newer commit. |
 | Trial | `host check` of the release in a temporary home with copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards, also on SIGINT, SIGTERM or SIGHUP. Any exit but 0 fails the update. Of the report the reason quotes only the `id` of each row `not mounted`, because the trial runs on the operator's settings; before them stands the end of what `check` wrote on stderr, which can cut the fault of a row. `host check`, run from that commit with the same settings, shows there the field of each refused row and the repair. |
-| Host | A Host that listens and leaves 3 asks in a row for `host.status` unanswered, here or during the wait, fails the update before it switches. With no Host listening, the update only switches. |
+| Host | A Host that listens and leaves 3 asks in a row for `host.status` unanswered, here or during the wait, fails the update before it switches. With no Host listening when it is first asked, after the trial, the update only switches. |
 | Checkout | A Host that runs from a checkout is never restarted, also when the unit runs it: the update switches and says so. That Host moves to the install when the unit that `system unit` prints is installed and restarted. |
 | Main process | A Host that is ready on the target is left as it is. Any other is restarted only when its `pid` is the main process of the unit, asked before and after the wait. No `systemctl`, a unit that runs nothing, or a Host that reports no `pid` counts as a Host that is not the unit's: the update switches, and says that whoever started that Host restarts it. When systemd cannot be asked, the update exits 1 before it switches. |
-| Wait | Without a time limit, until `works.running` of `host.status` is 0, which counts a Work whose publication try is in flight. |
+| Wait | Without a time limit, until `works.running` of `host.status` is 0, which counts a Work whose publication try is in flight. A Host that stops listening meanwhile is waited for: the unit starts one that failed again after 60 seconds. Once it answers, the update goes on as before. After 300 s without a Host, as when a person stopped it, the update exits 1 before it switches. |
 | Switch | `current` is replaced atomically, by a rename. |
 | Restart | The Host is up when it answers ready from the new release and its `pid` is the unit's main process. An error or an unreadable answer is asked again, for 300 s in all, the time the asks take included; a unit without a main process, or a ready answer from another release, fails at once. |
 | Going back | When the restart fails or the Host does not come up, `current` names `previous` again and the Host is restarted by the same rule. Without a `previous` release nothing is restarted again. The message names the commits and says whether the Host answers. |
