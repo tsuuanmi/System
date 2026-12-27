@@ -228,6 +228,8 @@ test('findings and the marks of the results they came from are written together:
     const refused = { code: 'refused', message: /^this request was not accepted and changed nothing: an earlier write is unfinished .*: disk full$/ }
     await assert.rejects(research.record({ project: 'garden', entries: { findings: [finding] } }), refused)
     await assert.rejects(research.change({ works: ['w-1'], handled: 'dropped' }), refused)
+    // A start that cannot finish it either still mounts the row, and what is stored can be read.
+    if (then === 'start') assert.deepEqual((await row(t, works, [], {}, tables)).research.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id), ['soil/F1'])
     tables.handled.put = put
     const { research: next } = then === 'start' ? await row(t, works, [], {}, tables) : { research }
     if (then === 'mark') await next.change({ works: ['w-1'], handled: 'dropped' })

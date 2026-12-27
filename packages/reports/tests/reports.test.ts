@@ -784,6 +784,11 @@ test('what a person wrote outside the markers stays, and a file whose markers ar
   await s.push('main', { 'notes/topics/beans/known.md': mine })
   s.ask('beans--water.yml', question('How much water?'))
   s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
+  // A page that GitHub fails to give is not a page that is not there.
+  s.change(state => { state.before = { call: 'GET contents/notes/topics/beans/known.md', fail: true } })
+  const unread = await s.run()
+  assert.deepEqual([unread.status, unread.writes], [1, []], unread.stderr)
+  assert.match(unread.stderr, /known\.md.*\(HTTP 502\)/)
   await s.clean()
   const written = await s.read('research/beans', 'beans/known.md')
   assert.ok(written.startsWith(`${mine}\n\n`) && written.includes('Two litres.'))
