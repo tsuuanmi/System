@@ -914,13 +914,15 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
   writable path of the sandbox is, and then ignores the default one and downloads. A read-only
   store fails the same way.
 - A package that is not in the store needs `allowedDomains: [registry.npmjs.org]` (Claude Code
-  only), or a new install by you.
+  only), or that you make the home anew, as step 2 of the
+  [setup guide](../../docs/operations/setup.md#turn-the-sandbox-on-or-off) says.
 - **A changed lockfile needs the registry even when every package is in the store.** pnpm checks a
   lockfile it has not verified yet against the registry, and remembers those it has in
   `.cache/pnpm/lockfile-verified.jsonl` of the command home. Without the registry
   the install fails after minutes with `ERR_PNPM_META_FETCH_FAIL`.
   So a Claude Code row for a repository whose lockfile can change needs that domain too. A Codex row has
-  no such field: after each change of the lockfile, run the install above again yourself, with the new lockfile.
+  no such field: after each change of the lockfile, make the home
+  anew by that same step, with the new lockfile: never install again in a home that Workers have written.
 - The home is shared by the Attempts and the Accounts of the rows that name it: what one Worker
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 

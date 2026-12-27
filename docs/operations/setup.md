@@ -755,15 +755,17 @@ typed on a command line or pasted into a chat.
    computer. For Muse Account 2:
 
    ```sh
-   N=2; ssh <host> "rm -f ~/muse$N-login.txt"
-   pbpaste | ssh <host> "umask 077; cat > ~/muse$N-login.txt; grep -c hatch_sess ~/muse$N-login.txt"
+   N=2; ssh <host> "mkdir -p -m 700 ~/.system/accounts; rm -f ~/.system/accounts/muse$N-login.txt"
+   pbpaste | ssh <host> "umask 077; cat > ~/.system/accounts/muse$N-login.txt; grep -c hatch_sess ~/.system/accounts/muse$N-login.txt"
    ```
 
    The clipboard goes through the pipe. The first line removes an old file, because
    `umask` does not change the mode of a file that is there. The last command
    prints only a count: `1` says that a value of the right kind arrived. The file
-   is in the home directory and not in the Host home, which can be a git
-   repository.
+   is in `accounts/` of the Host home (for another Host home, put its path for `~/.system` in
+   each command): the sandbox, where it is on, hides that from Workers and Checks, and the
+   [`.gitignore` of the Host home](#keep-the-host-home-under-version-control) keeps it out of
+   commits. Where yours lacks the line `/accounts/`, add it first.
 
    | Kind | Instead of `grep -c hatch_sess` |
    | --- | --- |
@@ -786,7 +788,7 @@ typed on a command line or pasted into a chat.
    it without the list's indentation, or the shell waits for its `EOF`.
 
    ```sh
-   node - ~/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
+   node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
    const fs = require('node:fs'), path = require('node:path')
    const [file, name] = process.argv.slice(2)
    const home = process.env.SYSTEM_HOME || path.join(require('node:os').homedir(), '.system')
@@ -808,10 +810,9 @@ typed on a command line or pasted into a chat.
    EOF
    ```
 
-3. **Delete the file**, `rm ~/muse2-login.txt`, once the Account is seen to work:
-   `system account list` says that it is signed in, `muse-cli` accepts it, or an
-   Attempt of it succeeds. The list has website Accounts only, so for a Claude Code
-   token wait for the Attempt.
+3. **Delete the file**, `rm ~/.system/accounts/muse2-login.txt`, as soon as step 2 has printed
+   `added` or `replaced`, or when you decide not to store the login. Do not wait for an Attempt:
+   a login that is refused later is sent again.
 
 ## Give a Project its Memory
 
@@ -1006,6 +1007,9 @@ branch without changing what the Host runs. The steps and the table are for Linu
 systemd; a Mac has [its own](#the-host-on-macos). To bring an
 existing Host's store to this machine, follow
 [Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine).
+
+First stop a `pnpm host serve` that still runs from [Run a Work](#run-a-work), with Ctrl-C in its terminal
+once its Works have ended. One Host runs per home: beside it the unit exits 3, and systemd does not start it again.
 
 1. **Make the install.** Run the first update from a checkout whose `origin` is
    the repository to follow. It clones `origin` into the Host home, installs the

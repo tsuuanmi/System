@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -29,7 +29,7 @@ const lives = (pid: number) => {
   }
 }
 
-test('an entry or the row taken out is refused without a restart of the Host, the others go on, and the server ends with the Host', { timeout: 300_000 }, async (t) => {
+test('a device that writes the work list gets no email back; an entry or the row taken out is refused without a restart of the Host, the others go on, and the server ends with the Host', { timeout: 300_000 }, async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-host-mcp-'))
   const record = join(home, 'starts')
   const starts = () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { pid: number; args: string[] }) : [])
@@ -80,6 +80,23 @@ test('an entry or the row taken out is refused without a restart of the Host, th
   const first = await address(0)
   assert.match((await first.ask('phone', 'status')).text, /"isError":true|servingSince/)
   assert.match((await first.ask('laptop', 'work_list')).text, /"works":\[\]/)
+
+  // The answers of the writes of the work list hold no email, also one that the file held before; the file keeps each.
+  const list = join(home, 'projects', 'shop', 'TODO.yml')
+  mkdirSync(join(home, 'projects', 'shop'), { recursive: true })
+  const held = '  - id: held\n    title: Ask title@example.com\n    when: soon\n    waiting: waiting@example.com?\n    doing: doing@example.com\n    note: |\n      Two lines,\n      note@example.com\n'
+  writeFileSync(list, `items:\n${held}`)
+  const written = async (tool: string, args: object) => {
+    const { text } = await first.ask('laptop', tool, { project: 'shop', ...args })
+    assert.doesNotMatch(text, /@example/)
+    return JSON.parse(text.replace(/^[^{]*/, '')).result.structuredContent.item
+  }
+  const added = { id: 'added', title: 'T', when: 'soon' }
+  assert.deepEqual(await written('todo_add', { ...added, waiting: 'sent@example.com?' }), { ...added, waiting: '[email]?', state: 'waiting', because: '[email]?' })
+  assert.deepEqual(await written('todo_change', { id: 'held', when: 'later' }), {
+    id: 'held', title: 'Ask [email]', when: 'later', waiting: '[email]?', doing: '[email]', note: 'Two lines,\n[email]\n', state: 'waiting', because: '[email]?',
+  })
+  assert.equal(readFileSync(list, 'utf8'), `items:\n${held.replace('when: soon', 'when: later')}  - id: added\n    title: T\n    when: soon\n    waiting: sent@example.com?\n`)
 
   // An entry is taken out: its token is refused, the other goes on.
   row.config = { ...row.config, devices: [phone] }
