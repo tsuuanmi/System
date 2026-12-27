@@ -1210,7 +1210,8 @@ the lines around them nothing else is looked at: they do count on the line below
 start of a line of a page's text without a tag. A failure whose words do not count is read as without the block. A step goes
 to another provider, or fails as when no Worker is left. An Attempt that already runs on another Account is not stopped. An
 HTTP status, a redirect or a sign-in page alone is no block, and neither is an answer to a question for the quota. The rows
-`claude-code`, `codex` and `chatgpt-website` read such words; a block of an Account whose Attempts run on another machine
+`claude-code`, `codex` and `chatgpt-website` read such words, and `chatgpt-website` takes an account stopped
+[for a limit alone](../website/README.md#one-attempt) for no block; a block of an Account whose Attempts run on another machine
 counts as signed out.
 
 Time does not end the pause. It ends when the blocked Account
