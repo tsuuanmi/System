@@ -347,13 +347,20 @@ test('a worktree is detached at the commit, survives a prune while its directory
 test('no hook of the repository runs, nor one that its configuration names, nothing is signed, and nothing of the caller\'s git environment reaches a call', async (t) => {
   const { repo, base } = await repository(t)
   const marker = join(scratch(t), 'hook-ran')
-  const hook = join(repo, '.git', 'hooks', 'post-checkout')
-  writeFileSync(hook, `#!/bin/sh\ntouch ${marker}\n`)
-  chmodSync(hook, 0o755)
-  // A git before 2.54 knows no hook of the configuration.
-  await git(repo, ['config', 'hook.named.command', `touch '${marker}'; true`])
-  await git(repo, ['config', 'hook.named.enabled', 'true'])
-  for (const event of ['post-checkout', 'reference-transaction', 'post-index-change', 'pre-push', 'pre-commit', 'post-commit']) await git(repo, ['config', '--add', 'hook.named.event', event])
+  // A git before 2.54 knows no hook of the configuration, and 2.54.0 runs one in spite of `hook.<event>.enabled`: a known limit
+  // (README, "Hooks and signing"). This git is asked itself, with settings of the test's own, so a setting that `git()` lacks still fails.
+  const probe = join(scratch(t), 'probe-ran')
+  execFileSync('git', ['-C', repo, ...[`hook.probe.command=touch '${probe}'; true`, 'hook.probe.event=reference-transaction', 'hook.reference-transaction.enabled=false'].flatMap((setting) => ['-c', setting]), 'update-ref', 'refs/heads/probe', base])
+  const unstoppable = existsSync(probe)
+  if (unstoppable) t.diagnostic('not proven here: that no hook of a configuration runs; this git runs them in spite of hook.<event>.enabled')
+  else {
+    await git(repo, ['config', 'hook.named.command', `touch '${marker}'; true`])
+    await git(repo, ['config', 'hook.named.enabled', 'true'])
+  }
+  for (const event of ['post-checkout', 'reference-transaction', 'post-index-change', 'pre-push', 'pre-commit', 'post-commit']) {
+    writeFileSync(join(repo, '.git', 'hooks', event), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 })
+    if (!unstoppable) await git(repo, ['config', '--add', 'hook.named.event', event])
+  }
   for (const name of ['tag.gpgSign', 'tag.forceSignAnnotated', 'commit.gpgSign', 'push.gpgSign']) await git(repo, ['config', name, 'true'])
   await git(repo, ['config', 'gpg.program', 'false'])
   const saved = { dir: process.env.GIT_DIR, index: process.env.GIT_INDEX_FILE }

@@ -10,7 +10,7 @@ import { addWorktree, git, inTurn, type GitTree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
 import { crowdedGit } from '../../git/tests/support/crowded-git.ts'
 import { engineeringWorkers } from '../src/engineering.ts'
-import { bootTree, makeRepo, type Tree } from './support/index.ts'
+import { bootTree, hangingFilter, makeRepo, type Tree } from './support/index.ts'
 
 const tmp = mkdtempSync(join(tmpdir(), 'system-engineering-tests-'))
 process.env.TMPDIR = tmp
@@ -192,13 +192,28 @@ test('a Task that names the path of a case file has that file read at the pinned
   assert.match(text, /^The case holds: 1 met, 0 broken, 0 not measured\.$/m)
 })
 
-test('neither command sees a process of the machine', { skip: process.platform === 'darwin' && 'a process namespace needs Linux' }, async t => {
+test('neither command sees a process of the machine, and faults gets no way to the serving Host', { skip: process.platform === 'darwin' && 'a process namespace needs Linux' }, async t => {
   // A sleep no other process has, written so that the pattern does not match the shell that looks for it.
   const outside = spawn('sleep', [`95${RUN}`])
   t.after(() => outside.kill())
   assert.ok(exists(`sleep 95${RUN}`))
   const look = `pgrep -f 'sleep [9]5${RUN}' > /dev/null; printf '{"delay":{"value":%s,"source":"pgrep"}}' $?`
   for (const command of ['measure', 'faults']) assert.deepEqual((await judge(t, { [command]: look })).rows, [['delay: delay stays in bounds (max 5 ms)', '1 ms', `${command}: pgrep`, 'met']])
+
+  const [operator, serving] = ['operator-', 'serving-'].map(name => mkdtempSync(join(tmp, name))) as [string, string]
+  writeFileSync(join(operator, 'file'), '')
+  mkdirSync(join(serving, 'bin'))
+  writeFileSync(join(serving, 'bin', `host-${RUN}`), '#!/bin/sh\n', { mode: 0o755 })
+  const given = { HOME: operator, DSH_HOME: serving, SYSTEM_HOME: serving, PATH: `${join(serving, 'bin')}:${process.env.PATH}` }
+  const saved = Object.keys(given).map(name => [name, process.env[name]] as const)
+  t.after(() => saved.forEach(([name, value]) => value === undefined ? delete process.env[name] : (process.env[name] = value)))
+  Object.assign(process.env, given)
+  // How many entries HOME has, whether SYSTEM_HOME is set, and whether a command of the serving Host is found. `measure` gets all three.
+  const ways = `cd "\${HOME:?}"; printf '{"home":{"value":%s,"source":"ls"},"host":{"value":%s,"source":"printenv"},"path":{"value":%s,"source":"command"}}' $(ls -A | wc -l) $(printenv SYSTEM_HOME | wc -l) $(command -v host-${RUN} | wc -l)`
+  for (const [command, value] of [['measure', '1 ms'], ['faults', '0 ms']] as const) {
+    const { rows } = await judge(t, { limits: [limit('home'), limit('host'), limit('path')], [command]: ways })
+    assert.deepEqual(rows.map(row => row.slice(1, 3)), [[value, `${command}: ls`], [value, `${command}: printenv`], [value, `${command}: command`]])
+  }
 })
 
 test('when no process namespace can be made while the Host serves, neither command step succeeds, and the reason says why', { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }, async t => {
@@ -305,10 +320,10 @@ test('a command step keeps its result when its checkout cannot be deleted, which
   rmSync(join(tmp, scratch!), { recursive: true })
   await assertCleaned(repository)
 
-  const hang = `sleep 100.${RUN}`
+  const { hang, command } = hangingFilter(t, RUN)
   t.after(() => matching(hang).forEach(pid => process.kill(pid, 'SIGKILL')))
   writeFileSync(join(repository, '.git', 'info', 'attributes'), '* filter=hang\n')
-  await git(repository, ['config', 'filter.hang.smudge', `${hang}; cat`])
+  await git(repository, ['config', 'filter.hang.smudge', command])
   const abort = new AbortController()
   const pending = run('measure', trees[0]!, { signal: abort.signal })
   for (; !exists(hang); await new Promise(wake => setTimeout(wake, 20))) t.signal.throwIfAborted()

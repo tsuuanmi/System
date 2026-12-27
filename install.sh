@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs a System Host on this Linux machine and starts it: docs/operations/setup.md#install-with-one-command.
+# Installs a System Host on this Linux machine or Mac and starts it: docs/operations/setup.md#install-with-one-command.
+# It runs under the bash 3.2 of macOS too.
 # Everything is in functions and the last line runs them, so a download that is cut short runs nothing.
 
 REPOSITORY=https://github.com/tsuuanmi/System.git
@@ -7,9 +8,16 @@ SETUP=https://github.com/tsuuanmi/System/blob/main/docs/operations/setup.md
 NODE_VERSION=24.24.0
 NODE_SHA256_x64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 NODE_SHA256_arm64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
+NODE_SHA256_darwin_x64=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272
+NODE_SHA256_darwin_arm64=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
+# The least macOS that Node runs on, by its BUILDING.md.
+MACOS_LEAST=13.5
 APPARMOR_BWRAP=/usr/bin/bwrap
-# The last line of a unit: a file without it was cut short, as on a full disk.
+DAEMON=/Library/LaunchDaemons/system-host.plist
+# The last line of a unit or a property list: a file without it was cut short, as on a full disk.
 UNIT_END=WantedBy=default.target
+PLIST_END='</plist>'
+MOVED="Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
 TEMPORARY=()
 
 say() { printf 'install: %s\n' "$*" >&2; }
@@ -20,17 +28,18 @@ usage() {
   cat <<'EOF'
 usage: install.sh [--to <commit>]
        curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash [-s -- --to <commit>]
-Installs a System Host in SYSTEM_HOME (~/.system) and starts the user unit system-host.
+Installs a System Host in SYSTEM_HOME (~/.system) and starts the user unit system-host,
+or on macOS the launchd job system-host.
 --to installs that commit in place of the head of main.
 EOF
 }
 
 # Step 1: what this machine must be. Nothing is changed.
 check_machine() {
-  local os version
-  os=$(uname -s)
-  [[ $os != Darwin ]] || die "this is macOS, which is not supported yet: the Host needs Linux."
-  [[ $os == Linux ]] || die "this is $os, and the Host needs Linux: run this on a Linux machine."
+  local version
+  OS=$(uname -s)
+  [[ $OS != Darwin ]] || { check_mac; return; }
+  [[ $OS == Linux ]] || die "this is $OS, and the Host needs Linux or macOS: run this on such a machine."
   case $(uname -m) in
     x86_64) ARCH=x64 ;;
     aarch64) ARCH=arm64; say "aarch64 has not been tried; going on." ;;
@@ -45,6 +54,27 @@ check_machine() {
     die "the Host needs systemd 236 or later with systemd-analyze, which Schedules ask for times: use a newer distribution."
   command -v curl >/dev/null && command -v tar >/dev/null && command -v xz >/dev/null ||
     die "curl, and tar with xz, are needed to fetch Node: install them and run this again."
+}
+
+check_mac() {
+  local version major minor
+  say "a Host on macOS is a trial, not supported: $SETUP#install-with-one-command says what was tried."
+  case $(uname -m) in
+    arm64) ARCH=arm64 ;;
+    x86_64)
+      ARCH=x64
+      # Under Rosetta an Apple silicon Mac says x86_64 too.
+      [[ $(sysctl -n hw.optional.arm64 2>/dev/null) != 1 ]] || ARCH=arm64 ;;
+    *) die "the architecture $(uname -m) is not supported: use an arm64 or x86_64 Mac." ;;
+  esac
+  version=$(sw_vers -productVersion 2>/dev/null) || version=''
+  IFS=. read -r major minor _ <<<"$version"
+  ((${major:-0} > ${MACOS_LEAST%.*} || (${major:-0} == ${MACOS_LEAST%.*} && ${minor:-0} >= ${MACOS_LEAST#*.}))) ||
+    die "this is macOS ${version:-of an unknown version}, and the Host's Node needs macOS $MACOS_LEAST or later: update macOS and run this again."
+  [[ $(id -u) != 0 ]] || die "this runs as root, and the Host runs as an ordinary user: log in as one and run this again, without sudo."
+  # Until they are there, git is a stub that opens a dialog.
+  xcode-select -p >/dev/null 2>&1 ||
+    die "Apple's Command Line Tools, which hold git, are not installed: run xcode-select --install at the desktop of this Mac, where it opens a dialog, and then this command again."
 }
 
 # Run the commands given, which need sudo, only after a y from the terminal. Standard input is the script itself.
@@ -104,15 +134,17 @@ need_packages() {
 need_node() {
   NODE_DIR=$HOME_DIR/node/v$NODE_VERSION
   [[ ! -x $NODE_DIR/bin/node ]] || return 0
-  local name=node-v$NODE_VERSION-linux-$ARCH sum=NODE_SHA256_$ARCH unpack
+  local name=node-v$NODE_VERSION-linux-$ARCH sum=NODE_SHA256_$ARCH type=tar.xz check=sha256sum unpack
+  # A Mac may have neither xz nor sha256sum.
+  [[ $OS != Darwin ]] || { name=node-v$NODE_VERSION-darwin-$ARCH sum=NODE_SHA256_darwin_$ARCH type=tar.gz check='shasum -a 256'; }
   (umask 077 && mkdir -p "$HOME_DIR/node")
   unpack=$(mktemp -d "$HOME_DIR/node/.unpack.XXXXXX")
   TEMPORARY+=("$unpack")
   say "downloading Node $NODE_VERSION"
-  curl -fsSL -o "$unpack/$name.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz" </dev/null || die "Node could not be downloaded: run this again."
-  printf '%s  %s\n' "${!sum}" "$unpack/$name.tar.xz" | sha256sum --check --status ||
+  curl -fsSL -o "$unpack/$name.$type" "https://nodejs.org/dist/v$NODE_VERSION/$name.$type" </dev/null || die "Node could not be downloaded: run this again."
+  printf '%s  %s\n' "${!sum}" "$unpack/$name.$type" | $check --check --status ||
     die "the checksum of the downloaded Node differs from the one this script names, so nothing was unpacked: run this again."
-  tar -xJf "$unpack/$name.tar.xz" -C "$unpack"
+  tar -xf "$unpack/$name.$type" -C "$unpack"
   rm -rf -- "$NODE_DIR"
   mv "$unpack/$name" "$NODE_DIR"
 }
@@ -166,10 +198,17 @@ install_release() {
   TEMPORARY+=("$clone")
   git clone --quiet --depth 1 "$REPOSITORY" "$clone/System" </dev/null
   (cd "$clone/System" && corepack pnpm install --frozen-lockfile --prod </dev/null >&2)
-  node "$clone/System/packages/host/bin/host.ts" update "${args[@]}" </dev/null >&2
+  node "$clone/System/packages/host/bin/host.ts" update ${args[@]+"${args[@]}"} </dev/null >&2
 }
 
-host_answers() { timeout 10 "$HOME_DIR/bin/system" host status >/dev/null 2>&1 </dev/null; }
+# What the Host says of itself, asked for 10 seconds at most. macOS has no timeout: there an alarm ends the command.
+host_status() {
+  local limit=(timeout 10)
+  [[ $OS != Darwin ]] || limit=(/usr/bin/perl -e 'alarm 10; exec @ARGV or exit 127')
+  { "${limit[@]}" "$HOME_DIR/bin/system" host status </dev/null; } 2>/dev/null
+}
+
+host_answers() { host_status >/dev/null; }
 
 # The unit system-host: the file, or one that systemd knows from another directory. UNIT is its path, empty when there
 # is none, and UNIT_TEXT is what it says.
@@ -186,11 +225,65 @@ find_unit() {
   fi
 }
 
+job_loaded() { launchctl print system/system-host >/dev/null 2>&1 </dev/null; }
+
+# A property list that was cut short in its place, as on a full disk: launchd loads no job from it. $1 is the job that
+# launchd still has from before, if any.
+refuse_cut_list() {
+  local first=''
+  [[ -z $1 ]] || first="  sudo launchctl bootout system/system-host
+"
+  die "$DAEMON is not whole: it has no $PLIST_END, so launchd cannot load it. Nothing was changed.${1:+
+The job of this install is still loaded. The first command stops its Host, which cancels the running Attempts.}
+Free space on the disk, remove the file with this, and run this command again:
+$first  sudo rm $DAEMON"
+}
+
+# The same as find_unit on macOS: the property list, or a job that launchd was given from another file or whose file is
+# gone. A list that is not whole ends the script here: whose it is, only a loaded job can say.
+find_job() {
+  local job path='' cut=''
+  UNIT=''
+  job=$(launchctl print system/system-host 2>/dev/null </dev/null) || job=''
+  [[ -z $job ]] || path=$(LC_ALL=C sed -n '/^[[:space:]]*path = /{s///p;q;}' <<<"$job")
+  if [[ -e $DAEMON || -L $DAEMON ]]; then
+    UNIT=$DAEMON
+    # One that cannot be read or has the binary form is not known to be cut.
+    if UNIT_TEXT=$(cat "$DAEMON" 2>/dev/null) && [[ $UNIT_TEXT != bplist* && $UNIT_TEXT != *"$PLIST_END"* ]]; then cut=1; fi
+  fi
+  if [[ -n $job ]] && { [[ -n $cut || ! -e $DAEMON ]] || [[ -n $path && $path != "$DAEMON" ]]; }; then
+    UNIT="the launchd job system/system-host (loaded from ${path:-a file it does not name})"
+    UNIT_TEXT=$job
+  fi
+  if [[ -n $cut ]]; then
+    [[ -z $job ]] || refuse_another_host
+    refuse_cut_list "$job"
+  fi
+}
+
+# Whether what find_job found runs the install in the directory given: as launchctl prints an argument, or as a property
+# list writes it.
+job_runs() {
+  local escaped
+  escaped=$(LC_ALL=C sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&apos;/g" <<<"$1")
+  [[ $UNIT_TEXT == *$'\t'"$1/current/"* || $UNIT_TEXT == *"<string>$escaped/current/"* ]]
+}
+
+# The command of what find_job found, on one line.
+job_command() {
+  LC_ALL=C sed -n -e '/<key>ProgramArguments</,/<\/array>/s/^[[:space:]]*<string>\(.*\)<\/string>.*/\1/p' \
+    -e '/^[[:space:]]*arguments = {/,/^[[:space:]]*}/{/[{}]$/!s/^[[:space:]]*//p;}' <<<"$UNIT_TEXT" | tr '\n' ' '
+}
+
 # A unit of another home or of a checkout: waiting for its Host or starting it would help nobody.
 refuse_another_host() {
   local dir real line runs='it names no command'
   real=$(cd "$HOME_DIR" 2>/dev/null && pwd -P) || real=$HOME_DIR
   for dir in "${HOME_DIR%/}" "$real"; do
+    if [[ $OS == Darwin ]]; then
+      ! job_runs "$dir" || return 0
+      continue
+    fi
     # As a unit line writes it.
     dir=${dir//\\/\\\\}
     dir=${dir//\"/\\\"}
@@ -199,7 +292,8 @@ refuse_another_host() {
     [[ $UNIT_TEXT != *"$dir/current/"* ]] || return 0
   done
   while IFS= read -r line; do [[ $line != ExecStart=* ]] || runs=$line; done <<<"$UNIT_TEXT"
-  die "$UNIT is there and runs another Host, not the install in $HOME_DIR: $runs
+  [[ $OS != Darwin ]] || runs=$(job_command)
+  die "$UNIT is there and runs another Host, not the install in $HOME_DIR: ${runs:-it names no command}
 Nothing was changed. That Host is left to whoever installed it: see $SETUP#install-the-host."
 }
 
@@ -222,10 +316,70 @@ To write the unit and start it, in a shell whose PATH finds claude, git and Node
 Do not run these if the Host was moved to another machine: two Hosts would then run on copies of one store."
 }
 
+# The commands that put the property list in its place and load it. An administrator may run them from another account
+# and directory, and long after this run looked for another Host: the first replaces no list that is there by then.
+root_commands() {
+  ROOT_COMMANDS=("if [ -e $DAEMON ]; then echo '$DAEMON is there already: it was not replaced' >&2; false; else sudo install -o root -g wheel -m 0644 $(printf %q "$HOME_DIR/system-host.plist") $DAEMON; fi"
+    "sudo launchctl bootstrap system $DAEMON")
+}
+
+# refuse_to_start_again on macOS.
+refuse_to_load_again() {
+  local list
+  list=$(printf %q "$HOME_DIR/system-host.plist")
+  root_commands
+  die "$HOME_DIR has served before (it holds a state.sqlite) and has no launchd job system-host, so nothing was changed.
+To write the property list and load it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host; an administrator can run the two lines with sudo from another account):
+  (
+    set -e
+    umask 077
+    mkdir -p $(printf %q "$HOME_DIR/logs")
+    $(printf %q "$HOME_DIR/bin/system") unit > $list
+    tail -n 1 $list | grep -qx '$PLIST_END' || { echo 'the property list was not written whole: free space on the disk' >&2; exit 1; }
+    ${ROOT_COMMANDS[0]}
+    ${ROOT_COMMANDS[1]}
+  )
+Do not run these if the Host was moved to another machine: two Hosts would then run on copies of one store."
+}
+
+# Write what `system unit` prints to the file $1, whose last line is $2: whole, or not at all.
+write_unit() {
+  local path=$PATH new
+  [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
+  new=$(mktemp "$1.XXXXXX")
+  TEMPORARY+=("$new")
+  PATH=$path "$HOME_DIR/bin/system" unit >"$new" && [[ $(tail -n 1 "$new") == "$2" ]] ||
+    die "the unit could not be written whole, so $1 was not made and nothing was started: free space on the disk, or mend what is said above, and run this again."
+  mv "$new" "$1"
+}
+
+# Step 7 on macOS. A property list or a job that is there is left as it is: its Host may have been stopped on purpose.
+# Else the list is written in the Host home, where it waits for whoever may run the root commands.
+start_job() {
+  local status=0
+  LINGER_OFF=''
+  if [[ -n $UNIT ]]; then
+    say "$UNIT is there; it is left as it is, and nothing is loaded or started."
+    # launchd starts the Host of a loaded job by itself: await_host waits for it.
+    host_answers || job_loaded || die "the Host does not answer, and its job is not loaded. To start it: sudo launchctl bootstrap system $DAEMON
+$MOVED"
+    return
+  fi
+  # launchd makes no directory for the output.
+  (umask 077 && mkdir -p "$HOME_DIR/logs")
+  write_unit "$HOME_DIR/system-host.plist" "$PLIST_END"
+  root_commands
+  ask_root "${ROOT_COMMANDS[@]}" || status=$?
+  [[ $status != 1 ]] || die "the Host is installed and not started. An administrator can run them from any account and directory; then run this command again."
+  [[ $status == 0 ]] || die "the Host is installed and not started. An administrator can run these from any account and directory; then run this command again:
+  ${ROOT_COMMANDS[0]}
+  ${ROOT_COMMANDS[1]}"
+}
+
 # Step 7: the service. A unit that is there means enable, start and reload nothing: its Host may have been stopped
 # on purpose. Else linger, then the unit file, written last so that a run cut short before it is finished by the next.
 start_unit() {
-  local unit=$HOME/.config/systemd/user/system-host.service path=$PATH user new state
+  local unit=$HOME/.config/systemd/user/system-host.service user state
   user=$(id -un)
   LINGER_OFF=''
   if [[ -n $UNIT ]]; then
@@ -233,7 +387,7 @@ start_unit() {
     # The Host of an active unit is still starting, and systemd starts that of an activating one by itself, after the
     # pause that follows a crash: await_host waits for both.
     host_answers || state=$(systemctl --user is-active system-host) || [[ $state == activating ]] || die "the Host does not answer. To start it: systemctl --user enable --now system-host
-Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
+$MOVED"
     [[ $(loginctl show-user "$user" --property=Linger --value </dev/null) == yes ]] || LINGER_OFF=$user
     return
   fi
@@ -241,14 +395,9 @@ Do not run that if the Host was moved to another machine: two Hosts would then r
   if loginctl --no-ask-password enable-linger "$user" </dev/null; then say "linger is on for $user, so the Host goes on when you log out."
   else ask_root "sudo loginctl enable-linger $user" || LINGER_OFF=$user
   fi
-  [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
   mkdir -p "${unit%/*}"
   chmod go-w "${unit%/*}"
-  new=$(mktemp "$unit.XXXXXX")
-  TEMPORARY+=("$new")
-  PATH=$path "$HOME_DIR/bin/system" unit >"$new" && [[ $(tail -n 1 "$new") == "$UNIT_END" ]] ||
-    die "the unit could not be written whole, so $unit was not made and nothing was started: free space on the disk, or mend what is said above, and run this again."
-  mv "$new" "$unit"
+  write_unit "$unit" "$UNIT_END"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host
 }
@@ -258,11 +407,13 @@ await_host() {
   local release status end=$((SECONDS + 60))
   release=$(cd "$HOME_DIR/current" && pwd -P)
   while ((SECONDS < end)); do
-    status=$(timeout 10 "$HOME_DIR/bin/system" host status 2>/dev/null </dev/null) &&
+    status=$(host_status) &&
       node -e 'const s = JSON.parse(process.argv[1]); process.exit(s.ready === true && s.root === process.argv[2] ? 0 : 1)' "$status" "$release" 2>/dev/null &&
       return
     sleep 1
   done
+  [[ $OS != Darwin ]] || die "the Host does not answer as ready from $release after a minute: $HOME_DIR/logs/host.err.log has the reason of a crash.
+While launchctl print system/system-host finds the job, launchd starts a crashed Host again by itself: start nothing, wait and ask again: $(printf %q "$HOME_DIR/bin/system") host status"
   die "the Host does not answer as ready from $release after a minute: journalctl --user -u system-host has the reason of a crash.
 While systemctl --user is-active system-host prints active or activating, systemd starts a crashed Host again by itself: start nothing, wait and ask again: $(printf %q "$HOME_DIR/bin/system") host status"
 }
@@ -270,7 +421,10 @@ While systemctl --user is-active system-host prints active or activating, system
 # Step 9: what only the person can do.
 list_what_is_left() {
   local zone
-  zone=$(readlink -f /etc/localtime || true)
+  # Followed to its end, the link of a Mac need not pass a directory zoneinfo.
+  if [[ $OS == Darwin ]]; then zone=$(readlink /etc/localtime || true)
+  else zone=$(readlink -f /etc/localtime || true)
+  fi
   [[ $zone != */zoneinfo/* ]] || zone="${zone#*/zoneinfo/}, "
   [[ $zone != /* ]] || zone=''
   [[ -z $LINGER_OFF ]] || printf '\nThe Host stops when you log out until this has been run: sudo loginctl enable-linger %s\n' "$LINGER_OFF"
@@ -316,11 +470,12 @@ main() {
 If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If not, move $HOME_DIR/state.sqlite away and run this again."
   fi
 
-  find_unit
+  if [[ $OS == Darwin ]]; then find_job; else find_unit; fi
   [[ -z $UNIT ]] || refuse_another_host
-  [[ -z $installed || -n $UNIT || ! -e $HOME_DIR/state.sqlite || ! -x $HOME_DIR/bin/system ]] || refuse_to_start_again
+  [[ -z $installed || -n $UNIT || ! -e $HOME_DIR/state.sqlite || ! -x $HOME_DIR/bin/system ]] ||
+    if [[ $OS == Darwin ]]; then refuse_to_load_again; else refuse_to_start_again; fi
 
-  need_packages
+  [[ $OS == Darwin ]] || need_packages
   # Step 4: a complete install runs on a Node of its own, so nothing is fetched for it.
   if [[ -n $installed && -x $HOME_DIR/bin/system ]]; then launcher_node
   else
@@ -342,8 +497,10 @@ If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If no
     ln -s "$HOME_DIR/bin/system" "$link"
   fi
 
-  start_unit
+  if [[ $OS == Darwin ]]; then start_job; else start_unit; fi
   await_host
+  # The copy in the Host home has done its work once the same text is in place.
+  [[ $OS != Darwin ]] || ! cmp -s "$HOME_DIR/system-host.plist" "$DAEMON" || rm -f -- "$HOME_DIR/system-host.plist"
   list_what_is_left
 }
 

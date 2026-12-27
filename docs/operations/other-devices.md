@@ -77,7 +77,7 @@ Every later `tailscale` command takes that `--socket`. To reach another device o
 | --- | --- | --- |
 | The Host | [`host.sock` in the Host home](../../packages/host/README.md#use), no port | Who can open the Host home: keep it 0700. |
 | The dashboard | A port of 127.0.0.1 only, never beyond; or [a socket](../../packages/ui/README.md) | A port of 127.0.0.1 is open to every account of the machine unless the program itself refuses them ([its README](../../packages/ui/README.md)), and in userspace networking to your devices. |
-| [The tools over HTTP](mcp-over-tailnet.md), where the `mcp` row lists a device | A port of 127.0.0.1 only, never beyond | [Who can reach it](mcp-over-tailnet.md#what-is-left-open) |
+| [The tools over HTTP](mcp-over-tailnet.md), where the `mcp` row lists a device | A port of 127.0.0.1 only, never beyond | [Who can reach it](mcp-over-tailnet.md#what-is-left-open), and how another account of the machine can keep your devices out |
 
 Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`, which
 [serves the public internet](https://tailscale.com/docs/features/tailscale-funnel).

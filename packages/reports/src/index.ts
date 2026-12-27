@@ -10,7 +10,7 @@ import { ApiError, everyWork, type Input, type OperationName, type Result } from
 import { questionEntries, type QuestionEntry } from '@system/api/questions'
 import { call, hostHome, socketPath } from '@system/api/socket'
 import { Repository, type PullRequest } from './github.ts'
-import { named, partOf, place, read, type Held } from './page.ts'
+import { dayIn, named, partOf, place, read, type Held } from './page.ts'
 
 const home = hostHome()
 const askHost = <N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>> => call(socketPath(home), name, params)
@@ -196,7 +196,7 @@ export async function run(): Promise<number> {
   /** The Projects of which an entry, a directory or a file could not be read, so that a title no file has could be there. */
   const unreadProjects = new Set<unknown>()
 
-  const entries: { what: string; value: unknown; entry: Entry | undefined; lost?: unknown }[] = []
+  const entries: { what: string; value: unknown; entry: Entry | undefined; lost?: unknown; half?: true }[] = []
   /** The Questions at rest in a Schedule's directory. Their results are carried when no other file could have the title or the place, and none is ever asked. */
   const resting = (entry: Entry): Question[] => all.filter(one => one.entry === entry && one.rests && one.title !== undefined).flatMap(({ path, real, file, topic, question, title, places }) => {
     const own = all.filter(one => one.entry.project === entry.project)
@@ -319,9 +319,13 @@ export async function run(): Promise<number> {
 
     /** Show an answer, unless it or a newer one is shown already. False when its result cannot be read. */
     const put = async (parts: Held['parts'], answer: Answer): Promise<boolean> => {
-      const shown = parts.get(answer.question)?.work ?? ''
-      const at = past.unsure.get(shown)?.at ?? past.works.find(one => one.id === shown && one.task.title === answer.title)?.at
+      const part = parts.get(answer.question)
+      const shown = part?.work ?? ''
+      const known = past.works.find(one => one.id === shown)
+      const at = past.unsure.get(shown)?.at ?? (known?.task.title === answer.title ? known.at : undefined)
       if (shown === answer.work || (at !== undefined && Date.parse(at) > Date.parse(answer.at))) return true
+      // A Host restored from an older backup does not know the Work, and the part gives its day.
+      if (part && !known && (dayIn(part) ?? '') > answer.day) return true
       const text = await textOf(answer)
       if (text !== undefined) parts.set(answer.question, partOf(answer.question, answer.work, answer.title, answer.day, text))
       return text !== undefined
@@ -363,6 +367,14 @@ export async function run(): Promise<number> {
     for (const [index, value] of settings.entries()) {
       const { data, error } = entrySchema.safeParse(value)
       const what = `reports.yml, entry ${index + 1}`
+      // What is written is known by either file, so of two that share one the other would stay without its results.
+      const half = data && entries.find(({ entry }) => entry?.project === data.project && entry.schedule === data.schedule && samePlace(data, entry) && (entry.page !== data.page || entry.reports !== data.reports))
+      if (half) {
+        const [shared, lost] = half.entry!.page === data.page ? ['page', 'other reports, so one of the two directories of reports'] : ['reports', 'another page, so one of the two pages']
+        fail(what, `has the Questions and the ${shared} of ${half.what.replace('reports.yml, ', '')} and ${lost} would never be written`)
+        entries.push({ what, value, entry: undefined, half: true })
+        continue
+      }
       entries.push({ what, value, entry: data })
       if (error) fail(what, error)
     }
@@ -372,6 +384,8 @@ export async function run(): Promise<number> {
   }
   for (const one of entries) {
     const { what, value, entry } = one
+    // Its files are those of the entry it shares them with, so nothing is unread.
+    if (one.half) continue
     if (!entry) {
       gap ??= what
       // One without the valid name of a Project could be of any.
@@ -414,7 +428,7 @@ export async function run(): Promise<number> {
     if (!entry) continue
     const own = `${entry.project}/${entry.schedule}`
     if (first) {
-      fail(own, `not asked and not written in this run: its place is held while ${first.what} cannot be read`)
+      fail(own, `not asked and not written in this run: its place is held while ${first.what} is refused or cannot be read`)
       continue
     }
     try {

@@ -590,7 +590,8 @@ A page run by hand on another device reaches the command with an SSH key for thi
 
 On the Host's machine itself `command` can name `node`, `approve.ts` and the checkout, with no SSH. It is started without a
 shell; a time limit here ends `ssh`, not what already runs on the Host's machine. Update the
-Host first, then the dashboard: an older command refuses a request it does not know, and merges nothing.
+Host first, then the dashboard. On a way back, first move the dashboard to the release the Host goes back to, then the
+Host: an older command refuses a request it does not know, and merges nothing.
 
 ### What can still reach it
 

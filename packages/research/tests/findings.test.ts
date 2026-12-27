@@ -54,6 +54,25 @@ test('nothing is written when one entry is refused, and the refusal names it and
   await assert.rejects(write({ findings: [{ id: 'soil/F1', reason: null }] }), /not valid with this change: reason/)
 })
 
+test('a seen that leaves out a result of the kept finding is refused, and one that holds them all is kept, also when it is sent again', async () => {
+  const { write, findings } = store()
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((end) => `w-000000000000000${end}`)
+  const send = (...sent: (string | undefined)[][]) => write({ findings: sent.map((seen) => ({ ...finding, id: 'soil/F1', seen })) })
+  const seen = () => findings().findings.map((one) => one.seen)
+  // Also within one call, whose entries are made one on the other.
+  await assert.rejects(send([a], [b]), { code: 'refused', message: /^the seen of finding soil\/F1 leaves out w-000000000000000a, / })
+  assert.deepEqual(seen(), [])
+  await send([a])
+  // The second sending is that of a caller who lost the answer.
+  for (const _ of ['first', 'again']) await send([a, b], [c, b, a])
+  assert.deepEqual(seen(), [[c, b, a]])
+  await assert.rejects(send([a, d]), { code: 'refused', message: /^the seen of finding soil\/F1 leaves out w-000000000000000c, w-000000000000000b, .*read it again with research\.findings: .*same matter, send the whole seen with yours added; .*another matter, .*an ID that is not used/ })
+  await assert.rejects(write({ findings: [{ id: 'soil/F1', seen: [], state: 'closed' }] }), /leaves out/)
+  assert.deepEqual(findings().findings, [{ ...finding, id: 'soil/F1', seen: [c, b, a] }])
+  await write({ findings: [{ id: 'soil/F1', state: 'closed' }] })
+  assert.deepEqual(findings().findings, [{ ...finding, id: 'soil/F1', seen: [c, b, a], state: 'closed' }])
+})
+
 test('findings are listed by Topic, state and words, in pages that go on after a finding whose state has changed', async () => {
   const { write, findings } = store()
   await write({ findings: [...Array.from({ length: 4 }, () => ({ ...finding, topic: 'soil' })), { ...finding, topic: 'air', passage: 'Docs/Wind.md' }] })
