@@ -439,16 +439,18 @@ test('a Due filter that no task of the shown set has does not hide its tasks', a
   assert.match(text(at('#project-shop')), /Sell the stock/)
 })
 
-test('Answers come last on Research, each a title and a line with its Project and when, a sign where one failed or found nothing, and those that run as one line', async () => {
+test('Answers come last on Research, each a title and a line with its Project and when, a sign where one failed, was cancelled or found nothing, and those that run as one line', async () => {
   const research = researchList()
   const [first] = research.results
   const { evidence: _evidence, ...plainOne } = first!
   const one = (n: number, change: object = {}) => ({ ...plainOne, work: ref(n), title: `Question ${n}`, ...change })
-  research.results = [one(20, { status: 'running' }), one(21, { status: 'running', project: 'library' }), one(22, { title: 'Which `format`?' }), one(23, { status: 'failed', project: 'library' }), one(24, { points: { found: 0, asked: 2, missing: ['a', 'b'] } }), one(25, { evidence: 'not found' }), one(26, { points: { found: 1, asked: 2, missing: ['a'] } }), ...Array.from({ length: 7 }, (_, n) => one(30 + n))]
+  research.results = [one(20, { status: 'running' }), one(21, { status: 'running', project: 'library' }), one(22, { title: 'Which `format`?' }), one(23, { status: 'failed', project: 'library' }), one(24, { points: { found: 0, asked: 2, missing: ['a', 'b'] } }), one(25, { evidence: 'not found' }), one(26, { points: { found: 1, asked: 2, missing: ['a'] } }), one(27, { status: 'cancelled' }), ...Array.from({ length: 6 }, (_, n) => one(30 + n))]
   const at = await page(made(undefined, { research: { result: research } }))
   const rows = () => [...at('#research').matchAll(/<button class="it an" id="answer-(w-\d+)" data-answer="\1">([\s\S]*?)<\/button>/g)].map(([, , row]) => text(row!))
   assert.match(text(at('#research')), /^Research All projects shop library Questions .* Answers 2 still running Question 20 Question 21 Which format\? shop · 4 h ago /)
-  assert.deepEqual(rows().slice(0, 5), ['Which format? shop · 4 h ago', 'Question 23 library · 4 h ago Failed', 'Question 24 shop · 4 h ago Found nothing', 'Question 25 shop · 4 h ago Found nothing', 'Question 26 shop · 4 h ago'])
+  assert.deepEqual(rows().slice(0, 6), ['Which format? shop · 4 h ago', 'Question 23 library · 4 h ago Failed', 'Question 24 shop · 4 h ago Found nothing', 'Question 25 shop · 4 h ago Found nothing', 'Question 26 shop · 4 h ago', 'Question 27 shop · 4 h ago Cancelled'])
+  // The words of a sign are hidden from sight, so each kind has a picture of its own.
+  assert.deepEqual([...at('#research').matchAll(/<span class="sig (\w+)">/g)].map(([, kind]) => kind), ['failed', 'nothing', 'nothing', 'stalled'])
   // Its conclusion is in the dialog.
   assert.doesNotMatch(at('#research'), /Once, on the total/)
   assert.equal(rows().length, 10)
