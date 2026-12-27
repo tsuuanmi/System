@@ -199,7 +199,7 @@ export function view(answers: Answers) {
   const lists = new Map((answers.lists ?? []).flatMap(([project, answer]) => {
     const list = got(`todo.list ${project}`, answer)
     if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
-    return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0 }] as const] : []
+    return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0, foundEarlier: list.foundEarlier ?? 0 }] as const] : []
   }))
   const left = status.running.omitted > 0
 
@@ -232,8 +232,8 @@ export function view(answers: Answers) {
     const foreign = new Set(items.flatMap(({ because }) => because.match(/(?<![\w./#-])[\w.-]+\/[\w.-]+(?=#\d)/g) ?? []))
     return items.map((item) => {
     const { id, title, when, state, because } = item
-    // Only `todo.list` gives these; an item of `status` has neither.
-    const { works: made, pulls: own, byHand } = item as Partial<ListItem>
+    // Only `todo.list` gives these; an item of `status` has none.
+    const { works: made, pulls: own, byHand, found, doneAt } = item as Partial<ListItem>
     const named = because.match(/w-[0-9a-f]{16}/g) ?? []
     const busy = made ? made.filter((work) => work.status === 'running').map((work) => work.id) : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(because)))
     // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
@@ -251,7 +251,7 @@ export function view(answers: Answers) {
     const held = on?.every((urls) => urls !== undefined) ? on.flat() : busy.length ? (own?.map(prOf) ?? pullsIn(because)).map(({ url }) => url) : []
     for (const url of held) if (url !== undefined) inWork.add(url)
     return {
-      project, id, title, when, because,
+      project, id, title, when, because, found, doneAt,
       // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
       byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
       column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
@@ -335,6 +335,11 @@ export function view(answers: Answers) {
       const count = (lists.get(project) ?? list)?.doneEarlier
       return count ? [[project, count]] : []
     })),
+    /** Set when an item that is only counted, being done long ago, is one that System found by itself. */
+    foundEarlier: [...lists.values()].some((list) => list.foundEarlier > 0) || undefined,
+    /** Set when a list was left out or not read, which may hold such an item. A Host without `todo.list` refuses one that does. */
+    foundUnknown: status.todo.unknown !== undefined || status.todo.omitted > 0 || status.todo.items.some((one) => one.unknown !== undefined)
+      || (answers.lists ?? []).some(([project, answer]) => !lists.has(project) && !('missing' in answer)) || undefined,
     /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
     tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
     /** Where `work.list` has more than the page that was read, what to ask it for after. */

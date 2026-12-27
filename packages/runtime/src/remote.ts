@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { clip, hostHome, keepChange, resolved, setEarlierAside } from './index.ts'
+import { clip, FILES_STAY, filesStayAt, hostHome, keepChange, resolved, setEarlierAside } from './index.ts'
 import { ANOTHER_MACHINE, answers, CHANGE_BYTES, type Outcome, PROTOCOL, type Request, type Start, TEXT_BYTES } from './machine-protocol.ts'
 
 /** What the row says of paths and the sandbox, for that machine. Absent, the default of the row there: nothing is taken from the Host's machine. */
@@ -262,8 +262,12 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       return { ...said, status: said.status === 'cancelled' ? 'cancelled' : 'failed', reason: clip([why, said.reason].filter(Boolean).join('; ')) }
     }
     const { change: _, ...said } = outcome!.result
-    // A change that is too large for an answer is only there. One removal that fails is told on stderr; a later `hello` there removes what is left.
-    if (!tooLarge(said.reason)) await about(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
+    // The path is one there.
+    const from = change ? -1 : filesStayAt(said.reason ?? '', attempt)
+    const stays = from >= 0
+    if (stays) said.reason = `${said.reason!.slice(0, from)}${FILES_STAY.replace(/in $/, `on the machine ${at.name} in `)}${said.reason!.slice(from + FILES_STAY.length)}`
+    // A change that is too large for an answer, or that could not be captured, is only there. One removal that fails is told on stderr; a later `hello` there removes what is left.
+    if (!stays && !tooLarge(said.reason)) await about(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
     forget(attempt)
     return { ...said, ...(change && { change }) }
   }
@@ -305,8 +309,8 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       forget(attempt)
       return message(error)
     }
-    /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. */
-    const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: clip([reason, left.reason].filter(Boolean).join(': ')) })
+    /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. What the Attempt itself says is not cut: it can name files that stay. */
+    const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: [clip(reason), left.reason].filter(Boolean).join(': ') })
     try {
       try {
         await ask(at, start, signal, {

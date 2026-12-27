@@ -4994,7 +4994,77 @@ test('Home begins with how many things wait for the operator, one row each, and 
   assert.equal(await heading((answer) => { answer.operator.signedOut.items = [{ account: 'codex/1', since: AT }] }), '1 1 thing for you')
 })
 
-test('Home with three questions, a sign-in and six Accounts has at most 110 words', async () => {
+/** What Home says of the faults System found in itself: its line, its rows with where each leads, and what follows them. */
+const foundOn = (html: string) => {
+  const part = /<div class="found">([\s\S]*?)<\/div>/.exec(html)?.[1]
+  if (part === undefined) return undefined
+  const [line, ...after] = [...part.matchAll(/<p class=[^>]*>([\s\S]*?)<\/p>/g)].map(([, one]) => one!)
+  return { line: text(line!), rows: [...part.matchAll(/<a class="it now" id="found-[^"]*" href="([^"]*)">([\s\S]*?)<\/a>/g)].map(([, to, row]) => [text(row!), plain(to!)]), after: after.map((one) => [text(one), /href="([^"]*)"/.exec(one)?.[1]]) }
+}
+
+test('Home says what System found in itself today and where each repair stands, nothing where no item was found by it, and not known where a list was not read', async () => {
+  const pr = (number: number, state: string) => ({ pulls: [{ repository: 'example/shop', number, state }] })
+  const to = (number: number) => `https://github.com/example/shop/pull/${number}`
+  const ran = (status: string) => ({ works: [{ id: ref(9), workflow: 'development', status }] })
+  const shown = (items: object[], more: object = {}, change: (answer: any) => void = () => {}) => page({ ...lists(items, noAccounts, (answer) => { quiet(answer); answer.pullRequests.items[0].open.items = [pullOf(41, { draft: true }), pullOf(42)]; change(answer) }), ...more })
+  const home = async (...given: Parameters<typeof shown>) => foundOn((await shown(...given))())
+  const today = '2026-01-15'
+  const early = (id: string, more: object = {}) => item(id, { found: '2026-01-10', ...more })
+  const doneAt = (at: string) => ({ state: 'done', because: 'x', doneAt: at })
+
+  // Found today; earlier and still open; earlier and done today, by a merge or by the list; earlier and done before.
+  const at = await shown([item('asked'), early('over', { ...doneAt('2026-01-14T23:59:00.000Z'), ...pr(30, 'merged') }), early('open', pr(42, 'open')), item('new', { title: 'A `cut` list <b>', found: today, ...pr(41, 'open') })])
+  assert.deepEqual(foundOn(at()), { line: 'System found 1 fault in itself today', rows: [['A cut list <b> draft #41', to(41)], ['open open #42', to(42)]], after: [] })
+  // It asks nothing, and stands after what waits and before the quota.
+  assert.match(at(), /^<h1>All quiet<\/h1>[\s\S]*class="found"[\s\S]*id="quota"/)
+  assert.deepEqual((await home([early('merge', { ...doneAt('2026-01-15T00:01:00.000Z'), ...pr(31, 'merged') }), early('hand', doneAt(today)), early('before', doneAt('2026-01-14'))])),
+    { line: 'Nothing found in System today', rows: [['merge merged', to(31)], ['hand done', '#home?task=shop/hand']], after: [] })
+
+  // Where each stands.
+  const stands: [object, string, string?][] = [
+    [{}, 'to do'], [{ state: 'in progress', because: `${ref(9)} runs`, ...ran('running') }, 'being repaired'], [{ state: 'waiting', because: 'Which?' }, 'waiting'],
+    [{ state: 'in progress', because: `${ref(9)} succeeded without a pull request; nothing further is linked`, ...ran('succeeded') }, 'stalled'],
+    [{ state: 'unknown', because: 'gh', pulls: [{ repository: 'example/shop', number: 50, unknown: 'gh' }] }, 'not known'],
+    [pr(33, 'closed'), 'to do, #33 closed', to(33)],
+    // The open one tells, also where a Work runs on it.
+    [{ state: 'in progress', because: `${ref(9)} runs`, ...ran('running'), pulls: [...pr(41, 'open').pulls, ...pr(33, 'closed').pulls] }, 'draft #41', to(41)],
+  ]
+  for (const [more, says, leads = '#home?task=shop/x'] of stands) assert.deepEqual((await home([item('x', { found: today, ...more })]))!.rows, [[`x ${says}`, leads]])
+
+  // At most three rows: what is open before what is done, the newest first; the rest is counted.
+  const many = await home([item('done', { found: today, ...doneAt(today) }), early('b'), early('c', { found: '2026-01-11' }), item('d', { found: today }), early('e', { found: '2026-01-09' })])
+  assert.deepEqual([many!.line, many!.rows.map(([row]) => row), many!.after], ['System found 2 faults in itself today', ['d to do', 'c to do', 'b to do'], [['2 more in Tasks', '#tasks']]])
+
+  // Without such an item nothing; one that is only counted for its age is still one.
+  assert.equal(await home([item('asked')]), undefined)
+  assert.equal(await home([item('asked')], { error: 'the Host is gone' }), undefined)
+  assert.deepEqual(await home([item('asked')], { foundEarlier: true }), { line: 'Nothing found in System today', rows: [], after: [] })
+  // A page of the server of a release that does not tell this.
+  assert.equal(await home([item('asked')], { foundEarlier: undefined, foundUnknown: undefined }), undefined)
+
+  // A list that was not read, a read that failed and an old view hide what was found.
+  const bad = (answer: any) => { answer.todo.items.push({ project: 'garden', unknown: 'TODO.yml is not YAML' }) }
+  const left = (answer: any) => { answer.todo.omitted = 1 }
+  const unsure = 'It is not known whether System found a fault in itself today.'
+  for (const change of [bad, left]) {
+    for (const items of [[item('asked')], [early('open')]]) assert.equal((await home(items, {}, change))!.line, `${unsure} System says why.`)
+    assert.equal((await home([item('new', { found: today })], {}, change))!.line, 'System found at least 1 fault in itself today')
+  }
+  for (const more of [{ error: 'the Host is gone' }, { at: '2026-01-15T06:00:00.000Z' }]) {
+    assert.equal((await home([early('open')], more))!.line, unsure)
+    assert.equal((await home([item('new', { found: today })], more))!.line, 'System found at least 1 fault in itself today')
+  }
+
+  // The day is that of the times of the page: in Honolulu it is still the 14th.
+  process.env.TZ = 'Pacific/Honolulu'
+  try {
+    assert.deepEqual(await home([item('new', { found: '2026-01-14' }), early('late', doneAt('2026-01-14T10:30:00.000Z')), early('before', doneAt('2026-01-14T09:30:00.000Z'))]), { line: 'System found 1 fault in itself today', rows: [['new to do', '#home?task=shop/new'], ['late done', '#home?task=shop/late']], after: [] })
+  } finally {
+    process.env.TZ = 'UTC'
+  }
+})
+
+test('Home with three questions, a sign-in, six Accounts and a fault that System found in itself has at most 110 words', async () => {
   const windows = usual(45, 62)
   const until = '2026-01-17T12:39:00.000Z'
   const workers = [
@@ -5007,11 +5077,11 @@ test('Home with three questions, a sign-in and six Accounts has at most 110 word
     answer.pullRequests.items[0].open.items = [pullOf(41, { title: 'Home says only what waits and what quota is left, and four pages hold each fact once' })]
     answer.operator.asked.items = [{ project: 'shop', omitted: 0, text: ['Merge pull request 41?', 'May the nightly export run on the second machine as well, so that both shops have their files before eight in the morning?', 'Which of the two search engines should the library keep once the comparison of this month has ended?']
       .map((one) => `- 2026-01-15 07:00 UTC: ${one} Recommend: yes, both reviews found nothing.\n\n  ${'A long note. '.repeat(30)}`).join('\n') }]
-  }, { workers: { result: { workers } as any } }))
+  }, { workers: { result: { workers } as any }, lists: [['shop', { result: { project: 'shop', items: [{ ...item('fault'), title: 'A list that was cut reads as whole', found: '2026-01-15', works: [], pulls: [] }] } as any }]] }))
   // What only a screen reader has takes no room.
   const seen = text(at().replace(/<span class="rw">[^<]*<\/span>/g, ' ')).split(' ')
   assert.ok(seen.length <= 110, `${seen.length} words: ${seen.join(' ')}`)
-  assert.match(seen.join(' '), /^4 things for you .* 13 website accounts$/)
+  assert.match(seen.join(' '), /^4 things for you .* System found 1 fault in itself today .* 13 website accounts$/)
 })
 
 test('System with four things to look at, eight open pull requests and the row of the Changelog has at most 120 words, each row one link or button whose name has its sign, and its lists behind a press', async () => {

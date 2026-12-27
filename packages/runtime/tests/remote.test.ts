@@ -13,6 +13,7 @@ import { captureTree } from '@system/git'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { WorkerRequest, WorkerResult } from '@system/work'
 import { claudeCodeWorkers, type Deps } from '../src/claude-code.ts'
+import { TEXT_BYTES } from '../src/machine-protocol.ts'
 import { bootTree, fakeClaude, git, holding, makeRepo, makeRequest, marked, scratch, shortRoot, told, until } from './support/index.ts'
 
 const checkout = resolve(import.meta.dirname, '..', '..', '..')
@@ -462,6 +463,54 @@ describe('an Account that names a machine', LINUX, () => {
       assert.match(result!.reason!, /did not say in time/)
       await until(() => !holding('cmdline', 'sleep').includes(pid), 'the end of git')
       for (const path of [hold, held]) rmSync(path)
+    }
+  })
+
+  test('leaves the files of a change that could not be captured on the machine, names both in the reason, and removes nothing there', async (t) => {
+    const s = await site(t)
+    const request = await s.request({ mode: 'edit', says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] })
+    const result = await s.worker.run(request)
+    const files = join(s.root, request.attempt, 'work')
+    assert.deepEqual([result.status, result.change], ['failed', undefined])
+    assert.ok(result.reason!.startsWith(`could not capture the change, its files stay on the machine other in ${files}: `), result.reason)
+    assert.equal(readFileSync(join(files, 'new.txt'), 'utf8'), 'a new file\n')
+    assert.deepEqual([s.asked('remove'), existsSync(file(request.attempt))], [0, false])
+
+    // A result that no answer can hold, because a filter says so much, of a Worker whose own words name files that stay elsewhere.
+    const loud = `git config filter.loud.clean 'head -c ${TEXT_BYTES} /dev/zero | tr "\\0" x >&2; exit 1'; git config filter.loud.required true; echo 'half.txt filter=loud' > .gitattributes`
+    const wordy = await s.request({ mode: 'blocked', reason: 'could not capture the change, its files stay in /elsewhere/work: a word', says: ['sh', '-c', loud] })
+    const large = await s.worker.run(wordy)
+    const place = join(s.root, wordy.attempt, 'work')
+    assert.ok(large.reason!.startsWith(`could not capture the change, its files stay on the machine other in ${place}: git add `), large.reason!.slice(0, 300))
+    assert.match(large.reason!, /; the result has \d+ bytes besides its log, [^;]*$/)
+    assert.ok(large.reason!.length < 6_000, `${large.reason!.length} characters`)
+    assert.equal(readFileSync(join(place, 'half.txt'), 'utf8'), 'half done\n')
+
+    // The start is refused at length though the Attempt began, and the stop arrives once its capture has failed.
+    const why = 'x'.repeat(600)
+    s.faults({ start: { patch: { refused: why } }, stop: 'down' })
+    const begun = await s.request({ mode: 'edit', says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] })
+    const running = s.worker.run(begun)
+    await until(() => existsSync(join(s.kept, 'attempts', begun.attempt, 'result.json')), 'the end of the Attempt there')
+    s.faults()
+    const refused = await running
+    assert.deepEqual([refused.status, refused.unavailable], ['failed', 'overloaded'])
+    assert.match(refused.reason!, /^the start on the machine other failed: it refused start: x+…: could not capture the change, /)
+    assert.ok(refused.reason!.includes(`its files stay on the machine other in ${join(s.root, begun.attempt, 'work')}: `), refused.reason)
+  })
+
+  test('takes the words of a Worker about files that stay for no more than words', async (t) => {
+    const s = await site(t)
+    const phrase = 'could not capture the change, its files stay in '
+    // One is captured and names even its own directory. Of the other, which exits with an error, nothing is.
+    for (const [exit, words] of [[0, (own: string) => `${phrase}${own}: a word`], [2, () => `${phrase}/elsewhere/work: a word`]] as const) {
+      s.faults()
+      const request = await s.request({})
+      const reason = words(join(s.root, request.attempt, 'work'))
+      const result = await s.worker.run({ ...request, ...told({ mode: 'blocked', reason, exit }) })
+      assert.deepEqual([result.status, result.change !== undefined], ['failed', exit === 0], result.reason)
+      assert.ok(result.reason!.includes(reason), result.reason)
+      assert.deepEqual([s.asked('remove'), s.left()], [1, []])
     }
   })
 
