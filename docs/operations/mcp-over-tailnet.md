@@ -264,7 +264,8 @@ Host's machine included. Tailscale's login is not checked, since every such prog
 decides. The process itself listens on 127.0.0.1, on a free port at each start, which other accounts of the Host's
 machine can connect to, and in [userspace networking](other-devices.md#on-a-shared-machine) your devices. Without the
 random path, which only the row and its command of `tailscale serve` are given, it answers them 403, so they cannot even
-try a token. On Linux they can read that path from the arguments of the command unless `/proc` hides other users'
+try a token. One of them can still keep the devices out while it holds very many connections open. On Linux they can
+read that path from the arguments of the command unless `/proc` hides other users'
 processes ([as for the dashboard](../../packages/ui/README.md#the-path-of-the-row)); a token is still needed. There is
 no limit on how often one is tried: make each with `openssl rand -hex 32`, not by hand. Root on either machine can read
 what passes there.
