@@ -52,16 +52,20 @@ async function rounds(t: TestContext) {
     },
   })
   const readers = new Map<string, () => void>()
+  let writer: () => void
+  const registerWriter = (login?: string) => { writer = register('writer/1', { capabilities: ['develop.implement', 'review.finding', 'tier.economy'], concurrency: 3, ...(login === undefined ? {} : { login }) }) }
+  /** The operator gives the Account that writes another login. */
+  const changeLogin = () => { writer(); registerWriter('another login') }
   const restart = async () => {
     await ctx.fiber.dispose()
     await start(8, [], true, 4, 'none/1', ['other'], false)
-    register('writer/1', { capabilities: ['develop.implement', 'review.finding', 'tier.economy'], concurrency: 3 })
+    registerWriter()
     for (const ref of ['reader/1', 'reader/2']) readers.set(ref, register(ref, { capabilities: ['review.finding'], concurrency: 3 }))
     work.rowsMounted()
   }
   await restart()
   t.after(async () => { await ctx.fiber.dispose(); await start() })
-  return { send, register, readers, restart }
+  return { send, register, readers, restart, changeLogin }
 }
 
 const steps = (view: WorkView) => view.steps.map(step => [step.id, step.state, step.attempts.map(attempt => attempt.worker ?? 'check')])
@@ -466,8 +470,8 @@ test('a repair that ran out of time goes on once from its kept files, one that l
   assert.deepEqual([after.status, after.steps[3]!.attempts.length], ['succeeded', 2], after.reason)
 })
 
-test('a second review of one head goes to another Account, whichever of the two is inside its Work, and a review inside goes to no writer of an earlier Work its change goes on from', { timeout: 300_000 }, async t => {
-  const { send, register, readers } = await rounds(t)
+test('a second review of one head goes to another Account, whichever of the two is inside its Work, and a review inside goes neither to the writer, also with another login, nor to one of an earlier Work its change goes on from', { timeout: 300_000 }, async t => {
+  const { send, register, readers, changeLogin } = await rounds(t)
   const review = async (of: string) => (await submit({ repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it too', reviews: of } })).work
   const readBy = (view: WorkView, step = 0) => view.steps[step]!.attempts.map(({ worker }) => worker)
   // By its quota the first is preferred to the second, and that to the third.
@@ -492,7 +496,7 @@ test('a second review of one head goes to another Account, whichever of the two 
   const earlier = await finished(await send({ first: signed('earlier.txt') }, { tier: 'frontier' }))
   assert.deepEqual([earlier.status, readBy(earlier)], ['succeeded', ['earlier/1']])
   for (const remove of left) remove()
-  const barred = await finished(await send({ first: signed('later.txt') }, { ref: earlier.candidate!.commit }))
+  const barred = await finished(await send({ first: async request => { changeLogin(); return signed('later.txt')(request) } }, { ref: earlier.candidate!.commit }))
   assert.equal(barred.status, 'failed')
   assert.match(barred.reason!, /writer\/1 \(wrote the change under review\)/)
   assert.match(barred.reason!, /earlier\/1 \(wrote the change under review\)/)

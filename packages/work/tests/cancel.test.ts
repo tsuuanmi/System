@@ -165,7 +165,7 @@ test('a Host that was killed between the request and the end of a Work ends it c
   await start(1, [], false, undefined, 'another/1')
   t.after(async () => { await ctx.fiber.dispose(); await start() })
   assert.equal((await finished('cut-waiting')).status, 'cancelled')
-  assert.match(work.show('cut-running')!.waiting!, /is not confirmed stopped$/)
+  assert.match(work.show('cut-running')!.waiting!, / is not confirmed stopped: its Account fake\/1 is not in the settings$/)
   work.registerWorker({ ref: 'fake/1', runtime: 'fake', capabilities: ['develop.implement'], run: async request => { seen.worker.push(request); return { status: 'cancelled' } }, settle: async () => true })
   const view = await finished('cut-running')
   await settled()
@@ -214,7 +214,12 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
   // Its Account leaves the settings before the cancel: the Worker that ran it is asked.
   const removed = await begun()
   remove()
+  left = false
+  asked = 0
   await work.cancel(removed)
+  await until(() => asked >= 1)
+  assert.equal(work.show(removed)!.waiting, `Attempt ${removed}.implement.1 of a cancelled Work is not confirmed stopped: its Account far/1 is not in the settings`)
+  left = true
   await soon(() => work.show(removed)!.status !== 'running', 30)
   assert.deepEqual([work.show(removed)!.status, work.capacity().unconfirmed], ['cancelled', []])
   remove = register()

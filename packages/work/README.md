@@ -132,7 +132,8 @@ was stopping (the Attempt is then `cancelled`), the Worker was `unavailable` or 
 the step then opens again by the rule of that end, and goes on from the kept change. A criterion that is `unmet` or `blocked` blocks the step, even with
 `status: done`; no candidate or Check follows. If the Worker itself ends blocked,
 the Attempt keeps its reason followed by the IDs of those criteria. `work.show` returns
-the report on the Attempt, including a blocked one. System checks presence and IDs, never the
+the report on the Attempt, including a blocked one. When git fails as the Host looks at the commit that a successful Worker returned, the
+Attempt fails with `the change of the Worker could not be checked` and what git said, and keeps its report, log, usage and that commit. System checks presence and IDs, never the
 truth of evidence. Text steps report no criteria.
 
 `check` says that the change is complete for the criterion as far as the Worker could see, and that what is
@@ -172,7 +173,7 @@ when it stopped. Both are read off the events of the record.
 
 A row of `work.list` names the Work's Workflow and, when it has one, its Project, and the title of its
 Task, read from the Task Artifact; for a record without a Task declaration, which stays readable
-and need not run, that is the first line of its text. The row of a `review` Work also names the pull
+and need not run, that is the first line of its text. Of a long `reason` it holds [the start](../api/README.md#lists-in-pages), and `work.show` the whole. The row of a `review` Work also names the pull
 request it was admitted to read, from the record alone.
 
 `ctx.work.wait` returns only ID, status and optional reason, listening for the
@@ -547,7 +548,8 @@ what the unfinished Works cost, however many ended Works are stored. `waiting` n
 what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`, or
 `a Check: k of k running`; or the Worker a step waits for to be
 [back](#waiting-for-a-worker-to-be-back): `the Worker fake/2 for step implement, until <time>`.
-An earlier Host's unconfirmed Attempt is named when it prevents progress.
+An unconfirmed Attempt is named when it prevents progress. While no Worker is registered under the `ref` that ran it, once every
+row is mounted, `: its Account <ref> is not in the settings` follows. One of an earlier Host keeps its Slot until a Worker of that `ref` is there again and settles it.
 
 No free Slot, full untried capable Accounts, a missing capable Worker, or the full
 Check count means waiting. When every Worker is over the quota ceiling, resting, signed out, paused
@@ -797,8 +799,8 @@ lists the steps of a repair once a review asked for it. As for any step, the sub
 1. When a Check passed, the Host integrates the candidate and publishes it: the first time it opens the draft pull request, and
    after a repair it pushes to that branch and brings the [one comment](#the-comment-on-reviews-and-repairs) up to date, as for a
    [repair](#repairs-and-publication-safety) that is a Work of its own. The local branch of a repair is `<branch>-repair-<n>`.
-2. The review step is given what a [`review`](#review) Work is given and goes by the same rule to a login that wrote no part: the
-   Host reads the [logins that may not take it](#review) from the Work and the commits when it publishes the change, and records them with that. Of the others one that has
+2. The review step is given what a [`review`](#review) Work is given and goes by the same rule to an Account that wrote no part: the
+   Host reads the [logins and refs that may not take it](#review) from the Work and the commits when it publishes the change, and records them with that. Of the others one that has
    not read this head [comes first](#routing); a repair makes a new head, so the login that read the one before may read it. The same
    comment then names it, by the ID of its Attempt. Its text is the `output` of that Attempt in `work show`.
 3. The Host reads the end of that text (`evidenceOf` in `@system/api/evidence`, which the [`gate`](../gate/README.md) uses too): its last line
@@ -960,7 +962,7 @@ of the workspace. This evidence is an Artifact pinned at admission
 and named, and the Tasks, reports and Check Verdicts together have the bound of `works`, as in that record. The evidence tells the reviewer to
 report a criterion it cannot read there, because its Task is cut or left out, as one that cannot be told.
 
-**Independence.** The step goes only to a Worker whose login is no writer of the
+**Independence.** The step goes only to a Worker whose login and `ref` are both of no writer of the
 reviewed Work, of its repairs, or of any other Work of this Host that an `Attempt:` line names in the message of a
 commit between the merge base and the head, such as an earlier Work whose commit the reviewed one started from. A
 commit that names no Work this Host holds bars nobody, and neither does one that is only in the base. A login is a writer when it made an Attempt of a Worker
@@ -968,7 +970,7 @@ step of such a Work, unless each such Attempt is recorded to have left nothing: 
 change in its record is the commit it was given: the Work's base or, in a repair inside a Work, the candidate before it. A report or a partial answer alone is not
 writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
 whose record names no change (also one whose change could not be captured) makes its
-login a writer, whatever its status. When no Worker is left, the Work fails and
+login a writer, whatever its status, and the `ref` of its Worker with it: an Account keeps its `ref`, so it stays barred when the operator changes its login setting. When no Worker is left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **Its publication.** When the Work ended `succeeded`, the Host brings the comment below up to date. The whole text stays the
