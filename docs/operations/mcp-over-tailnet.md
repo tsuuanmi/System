@@ -126,6 +126,8 @@ Have each client ask before a tool that writes, as in [Connect a Coordinator](se
 
 The server tells the client how to use its tools. To have the skills `system` and `intent` too, make a checkout of
 System on the device and link them as in that section, with the path of the checkout in place of `~/.system/current`.
+The links do not follow the Host's updates there: check out the commit that the Host runs, at the end of `root` in the
+answer of `host_status` for an installed Host, and do so again after each update of the Host.
 
 ## Try it
 
@@ -180,7 +182,7 @@ A repository is a full path on the Host's machine, and the Worker sees no file o
 | With the tools | [`read-only`](../../packages/mcp/README.md#read-only-mode) | [`submit`](../../packages/mcp/README.md#submit-mode) |
 | --- | --- | --- |
 | Read `status`, the Works with their Tasks, logs and results, the research and the work lists | Yes | Yes |
-| Submit a Work; add and change items of a work list | No | Yes |
+| Submit a Work; add and change items of a work list | No | Yes, but no Work of the Workflow `engineering` ([why](../../packages/host/README.md#other-machines)) |
 | Publish a Work again, cancel one, list the Accounts, change settings, merge, release | No | No |
 
 What a session reads goes to the provider of its client. A Work given with `submit` can itself
