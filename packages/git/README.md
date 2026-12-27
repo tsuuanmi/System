@@ -11,7 +11,7 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 | --- | --- |
 | `git(dir, args, env?, options?)` | Runs git in `dir` with no hooks, no signing ([how](#hooks-and-signing)) and no prompt, in an environment built from `PATH` and `HOME` alone, as the author `System`. The objects and refs it writes are [flushed to the disk](#what-is-flushed-to-the-disk), but not with `flush: false`. It reads a commit as it is: `refs/replace` is not followed. A failure is a `GitError` with the exit status and output. |
 | `snapshot(path, ref)` | The exact commit and tree `ref` names in the repository holding `path`. |
-| `pin(repository, commit, env?, signal?)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. |
+| `pin(repository, commit, env?, signal?)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. While another process holds the lock of that ref, as one that keeps the same commit does, it waits up to 10 seconds, then fails; an aborted `signal` ends the wait. |
 | `addWorktree(repository, path, commit, env?, { signal, timeoutMs, whole }?)` | A detached, locked worktree at a commit: registered [in turn](#calls-that-read-every-registration), then its files checked out. Git gives it the patterns of the repository's sparse checkout; with `whole` it gets none, so every file of the commit is there and stays when git runs in it later. A checkout that fails, is aborted or takes longer than `timeoutMs` leaves nothing, and neither does a registration that takes longer, [but for two cases](#calls-that-read-every-registration). |
 | `removeWorktree(repository, path, env?, timeoutMs?)` | Removes a worktree with its registration, also one whose checkout was cut short. Git is ended after `timeoutMs`. What git cannot remove is not reported. |
 | `hasWorktree(repository, path, env?, signal?)` | Whether the path is registered as a linked worktree of the repository, its directory present or not. |
@@ -70,7 +70,11 @@ What is not covered:
 - A git older than `core.fsync` (2.36), which ignores both settings.
 - The name of the last ref, until a later flush: git flushes what is in a file, not the directory that names it. For the
   files before it that relies on the file system keeping a new name once a later flush has returned, as ext4 does with its
-  journal in order. A real power cut was not tried.
+  journal in order.
+
+**What was tried** (2026-12-27): a virtual machine was cut off at random 40 times while a Host committed. None of 261 commits
+was lost, and `git fsck` was clean each time; with git without the flushes every commit was lost, so the trial can see a loss.
+The machine was emulated (QEMU) and its disk was a file. A real disk whose cache loses what it said it kept was not tried.
 
 ## Calls that read every registration
 

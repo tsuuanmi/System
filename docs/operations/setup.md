@@ -1843,13 +1843,17 @@ write each finding whole into the repair Task; naming the review,
 Only when the older release, `<commit>` below, does not come up because it cannot read the
 store, whether you went back to it or a failed update did so by itself. The Host's log says so
 (`journalctl --user -u system-host`); a release that reads the store needs no restore.
-This gives up every Work that came after a backup that the older release made or reads. The
+A Host that the unit `system-host` does not run is stopped and started, wherever the steps say so, the way
+it was started, and its log is where that way writes it: on a Mac, see [its table](#the-host-on-macos).
+Going back this way gives up every Work that came after a backup that the older release made or reads. The
 settings with the Schedules, the notes with the work list, and the Questions go back to that
 backup too, being [in it](../../packages/host/README.md#backup). Copy nothing away first: step 3
 sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until the last step is done. The steps of a restore are those of
 [Back up and restore](recovery-and-releases.md#back-up-and-restore):
 
-1. Stop the Host and the backup timer, as in step 1 of a restore.
+1. Stop each timer or program of yours that submits, as in
+   [step 2 of a move](recovery-and-releases.md#move-the-host-to-another-machine); it stays off until step 6.
+   Then stop the Host and the backup timer, as in step 1 of a restore.
 2. Run `system update --to <commit>`: with no Host serving, it only switches `current`.
 3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
@@ -1887,7 +1891,8 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
    as in its step 5.
 6. In this order: move the [machines that run Checks or Attempts](#update-and-go-back) to this release,
    connect the `system` MCP server again in each open session (`/mcp` in Claude Code), put
-   the Schedules back, and submit again.
+   the Schedules back, start again what submits (`systemctl --user enable --now` on each timer you
+   disabled in step 1), and submit again.
 
 ## Back up every day
 
