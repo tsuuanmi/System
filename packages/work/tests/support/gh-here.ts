@@ -1,21 +1,23 @@
 /**
  * The stand-in git host answered in the process of the test: `gh` is a small shell script that hands each call over to
  * [gh.mjs](../fixtures/gh.mjs), so a call starts no Node program. While this process is held, no call is answered.
+ * The modes `hang` and `crash-create`, which hold a call or end its parent, are for the program itself: here the call fails and says so.
  */
 import { execFileSync } from 'node:child_process'
 import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { Socket } from 'node:net'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createInterface } from 'node:readline'
 // @ts-expect-error: a program of plain JavaScript.
 import { gh } from '../fixtures/gh.mjs'
+import { readState } from '../fixtures/ghstate.ts'
 import { home, scratch } from './work-host.ts'
 
 /** The files of a call are named by its process, whose ID an earlier call may have had. Its pipe is held open for both ends, so that no answer comes before its reader. */
 const script = (calls: string) => `#!/bin/sh
 call='${calls}'/$$
 rm -f "$call" && mkfifo "$call" && exec 3<>"$call" || exit 1
-printf '%s\\0' "$PATH" "$FAKE_GH_STATE" "$@" > "$call.args"
+printf '%s\\0' "$PATH" "$HOME" "$FAKE_GH_STATE" "$@" > "$call.args"
 case " $* " in *' - '*) cat > "$call.in";; *) : > "$call.in";; esac
 echo "$$" > '${calls}/new'
 read -r status <&3
@@ -25,9 +27,14 @@ exit "$status"
 `
 
 async function answer(call: string): Promise<void> {
-  const [path, state, ...args] = readFileSync(`${call}.args`, 'utf8').split('\0').slice(0, -1)
-  const { out, err, status } = await gh(args, { ...process.env, PATH: path, FAKE_GH_STATE: state }, () => readFileSync(`${call}.in`, 'utf8'))
-    .catch((error: Error) => ({ out: '', err: `${error.stack}\n`, status: 1 }))
+  // One that the Host ended before its turn changes nothing any more.
+  try { process.kill(Number(basename(call)), 0) } catch { return }
+  const [path, own, state, ...args] = readFileSync(`${call}.args`, 'utf8').split('\0').slice(0, -1)
+  const { mode } = readState(state!)
+  const { out, err, status } = ['hang', 'crash-create'].includes(mode)
+    ? { out: '', err: `the mode ${mode} of the stand-in gh needs the program: leave out answerHere\n`, status: 1 }
+    : await gh(args, { ...process.env, PATH: path, HOME: own, FAKE_GH_STATE: state }, () => readFileSync(`${call}.in`, 'utf8'))
+      .catch((error: Error) => ({ out: '', err: `${error.stack}\n`, status: 1 }))
   writeFileSync(`${call}.out`, out)
   writeFileSync(`${call}.err`, err)
   // The caller can have been ended meanwhile: then nobody reads, and the pipe has no other end.

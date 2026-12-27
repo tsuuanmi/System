@@ -179,9 +179,13 @@ test('a change larger than the limit is cut to it, each file that is not shown i
 
   // Many files of middle size, whose characters grow when they are escaped, and small documents after them fill the room to its end.
   const full = await opened({ 'src/base.ts': 'of the change\n', ...Object.fromEntries(Array.from({ length: 60 }, (_, at) => [[`src/middle-${at}.ts`, `${quoted}\n`], [`docs/small-${at}.md`, 'small\n']]).flat()) })
+  // The base goes on after the change was made: what it brought since is no part of the diff.
+  const later = await changing(moved, { 'src/later.ts': 'of the base later\n' })
+  await git(repo, ['push', 'origin', `${later.commit}:dev`])
   answers({ 'muse-website/1': found() })
   const filled = await posted((await reading(full.id)).work)
-  assert.ok(asked(filled.id)[0]!.evidence!.includes('\n-of the base\n+of the change'), 'the diff is that from the merge base')
+  const { evidence } = asked(filled.id)[0]!
+  assert.deepEqual([evidence!.includes('\n-of the base\n+of the change'), evidence!.includes('src/later.ts')], [true, false], 'the diff is that from the merge base')
   // As Muse counts what muse-cli sends: JSON of printable ASCII.
   const sent = JSON.stringify(websitePrompt(asked(filled.id)[0]!)).replace(/[^ -~]/g, '\\u0000').length - 2
   assert.ok(sent > 63_000 && sent <= 64_511, `${sent}`)
@@ -279,6 +283,9 @@ test('an assignment of a value to a name of a secret is refused whatever surroun
   const refusal = (text: string) => { try { refuseSecrets(text, where, () => {}) } catch (error) { return (error as Error).message } return undefined }
   for (const [form, value, kind = ''] of [
     ['const t = f(VALUE)', TOKEN, 'a token'], [`${'-----BEGIN'} RSA PRIVATE KEY-----\nVALUE`, 'MIIEvQIBADANBg', 'a private key'],
+    ['authorization: Bearer VALUE', 'd4'.repeat(12), 'a token'], ['f(VALUE)', `github_pat_${'a1'.repeat(11)}`, 'a token'], ['f(VALUE)', `glpat-${'a1'.repeat(10)}`, 'a token'],
+    ['f(VALUE)', `npm_${'a1'.repeat(18)}`, 'a token'], ['f(VALUE)', `sk-${'a1'.repeat(10)}`, 'a token'], ['f(VALUE)', `xoxb-${'a1'.repeat(5)}`, 'a token'],
+    ['f(VALUE)', `AKIA${'A1'.repeat(8)}`, 'a token'], ['f(VALUE)', `AIza${'a1'.repeat(17)}b`, 'a token'],
     ["const password = 'VALUE'", 'hunter2hunter2', 'a password assignment'], ['DB_PASSWORD=VALUE', 'hunter3hunter3', 'a password assignment'],
     ['password = VALUE', 'hunter2hunter2'], ['DB_PASSWORD_PROD="VALUE"', 'hunter3hunter3'], ['OTHER_PASSWORD=VALUE # prod', 'hunter4hunter4'],
     ['DB_PASSWORD=VALUE', 'Tr0ub4dor.3xyz'], ['DB_PASSWORD=VALUE', 'correcthorse'], ['password: VALUE', 'hunter2!hunter2'], ['password = "VALUE"', 'correct horse battery'],

@@ -359,19 +359,21 @@ exec ${realGit} "$@"
   const now = Date.now
   const clock = t.mock.method(Date, 'now', () => now() + shift)
   const overloaded = (_: WorkerRequest, ref: string): WorkerResult | undefined => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : undefined
-  /** It rests, or was given to another one, which the assertion behind it names. */
-  const rested = (id: string, attempts: number) => until(() => by(id).length > attempts || /^the Worker writer\/1 for step implement, until .*Z, and wrote the change$/.test(work.show(id)!.waiting ?? ''))
+  /** The writer was asked once, and the repair waits for the end of its rest. */
+  const rests = async (id: string) => {
+    await until(() => by(id).length > 1 || /^the Worker writer\/1 for step implement, until .*Z, and wrote the change$/.test(work.show(id)!.waiting ?? ''))
+    assert.deepEqual(by(id), ['writer/1'], 'nobody is asked while the writer rests')
+  }
   /** Past the rest of 10 minutes. */
   const pass = () => { shift += 11 * 60_000; wakeLane() }
   const [soon, never, twice] = [await written(), await written(), await written()]
   ends = overloaded
-  const rests = await repair(soon)
-  await rested(rests, 1)
-  assert.deepEqual(by(rests), ['writer/1'])
+  const early = await repair(soon)
+  await rests(early)
   ends = undefined
   pass()
-  await publication(rests)
-  assert.deepEqual(by(rests), ['writer/1', 'writer/1'], 'it is asked again when it is back')
+  await publication(early)
+  assert.deepEqual(by(early), ['writer/1', 'writer/1'], 'it is asked again when it is back')
   // The hour counts from the writer's own Attempt: the wait for its place, here of 61 minutes, uses none of it.
   const occupied = await add('HOLD', 'economy')
   await runs(occupied)
@@ -381,8 +383,7 @@ exec ${realGit} "$@"
   await table().put(patient, { ...queued, events: [{ ...queued.events[0], at: new Date(Date.parse(queued.events[0].at) - 61 * 60_000).toISOString() }] })
   ends = overloaded
   release(occupied)
-  await rested(patient, 1)
-  assert.deepEqual(by(patient), ['writer/1'])
+  await rests(patient)
   ends = undefined
   pass()
   await publication(patient)
@@ -403,14 +404,12 @@ exec ${realGit} "$@"
   service = { unavailable: 'overloaded' }
   outcome.set(limit, { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: half })
   release(limit)
-  await rested(limit, 1)
-  assert.deepEqual(by(limit), ['writer/1'])
+  await rests(limit)
   await restart(false)
   removeWriter = writer(1, asksQuota)
   removeOther = other()
   work.rowsMounted()
-  await rested(limit, 1)
-  assert.deepEqual(by(limit), ['writer/1'])
+  await rests(limit)
   service = {}
   pass()
   await runs(limit)
@@ -421,7 +420,7 @@ exec ${realGit} "$@"
   removeWriter = writer()
   ends = overloaded
   const spent = await repair(twice, 'Repair', 'standard')
-  await rested(spent, 1)
+  await rests(spent)
   pass()
   await publication(spent)
   assert.deepEqual(by(spent), ['writer/1', 'writer/1', 'other/1'], 'a second failure is the last')
