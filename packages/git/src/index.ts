@@ -169,8 +169,11 @@ export async function snapshot(path: string, ref = 'HEAD'): Promise<GitTree> {
   return { repository, commit, tree }
 }
 
-/** How long `pin` waits for the lock of its ref. Git's own 100 ms can pass while another call flushes the same ref on a slow disk. */
-const REF_LOCK_MS = 10_000
+/**
+ * About how long `pin` waits for the lock of its ref. Git's own 100 ms can pass while another call flushes the same ref on a slow
+ * disk, and a lock that was left behind may not take the 10 seconds that the Host has for its whole stop.
+ */
+const REF_LOCK_MS = 3_000
 
 /** Keep a commit reachable so garbage collection never drops the subject of a record. */
 export async function pin(repository: string, commit: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<void> {

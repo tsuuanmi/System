@@ -142,6 +142,7 @@ merge or a join names the pull request in its last line; look at that one.
 
 ## Tests
 
-`tests/merge.test.ts` runs the command as a child process against a stand-in `gh` and a stand-in gate,
-with a checkout in a temporary directory; two tests run the real entry with the real gate, one of them
-to a line that makes a join. No test calls GitHub. The lock is tested beside the real `approve.ts`.
+`tests/merge.test.ts` runs the command as a child process, with a checkout in a temporary directory. The
+test's own process stands in for GitHub: `tests/support/github.ts` answers a small shell `gh`, and the
+stand-in gate through it. One test runs the real entry with the real gate, to a line that makes a join.
+No test calls GitHub. The lock is tested beside the real `approve.ts`.
