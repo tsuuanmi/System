@@ -598,9 +598,10 @@ taken out of `cordis.patch.yml`, with its number kept.
    restart and without interrupting an Attempt; a change or a removal of an Account
    applies the same way. An Attempt that ran on an Account when its Host was killed is settled only while the settings
    list that Account: without it the Work stays `running` and keeps its Slot, and `unconfirmed` in `system host status`
-   names the Attempt. Put the Account back, and the Host settles the Attempt and frees the Slot.
-   When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the `claude-code` row puts its
-   Worker back on your own login. `pnpm --silent system worker list` names each
+   names the Attempt. Put the Account back, and the Host settles the Attempt and frees the Slot. The same holds for one on
+   your own login once the `claude-code` row lists Accounts, unless one of them is `claude-code/1`: take them out until it is settled.
+   When an edit does not show, `system host status` says why in `settings.reason`. Removing the last Account of the
+   `claude-code` row puts its Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
    asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
    because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
@@ -1772,8 +1773,9 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
 places. A copy on the same disk does not survive the loss of that disk: add
 `--to <directory>` on another one, a directory of yours in which nobody else may write
 ([what is refused](../../packages/host/README.md#backup)). It holds no login.
-Give each Host a directory of its own there. A backup names its home by the path alone, so where two machines
-back up homes of one path into one directory, each prunes the other's backups and can remove a copy the other is making.
+Give each Host a directory of its own there. Where two machines back up into one directory, each can remove a copy the
+other is making, whatever the paths of their homes; a backup names its home by the path alone, so with homes of one path
+each also prunes the other's backups.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
