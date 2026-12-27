@@ -461,8 +461,12 @@ test('an update that is ended during its boot trial leaves no copy of the settin
   await killed.done
   await until('the killed trial to end', () => !alive(killed.check))
   assert.deepEqual(trials(home), [killed.name])
+  // A killed update can leave its boot running: only the lock of that Host is on the trial.
+  const left = mkdtempSync(join(home, 'system-trial-'))
+  const boot = await acquireLock(left, 'Host')
   const running = await begun()
-  assert.deepEqual(trials(home), [running.name], 'the next update removed it')
+  assert.deepEqual(trials(home), [left.slice(home.length + 1), running.name].sort(), 'the next update removed the one nobody uses, and only that')
+  await boot.release()
   assert.ok(existsSync(join(home, running.name, '.credentials.yaml')), 'the trial has its files')
   assert.deepEqual(readdirSync(tmp), [], 'and none of them is outside the home')
 
