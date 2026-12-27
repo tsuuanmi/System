@@ -59,10 +59,11 @@ const FILES: [string, { test(path: string): boolean }][] = [
   [UNRUN, { test: path => SCRIPTS.includes(path) }],
   [CI, { test: path => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/.test(path) }],
   [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
-  // `publish.ts` keeps a login value out of what is published.
-  [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts|mcp\/(?:bin\/http|src\/(?:http|row))\.ts)$/],
-  // The three files of the runtime hold the settings of a sandbox beside those of a login.
-  [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/src\/(?:claude-code|codex|index)\.ts$)/],
+  // `publish.ts` keeps a login value out of what is published, `home.ts` closes the directory of the logins to other users, and
+  // `transport.ts` gives the requests that carry a website login their connection.
+  [LOGINS, /^packages\/(?:runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|transport|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|home|release|scratch|settings)\.ts|mcp\/(?:bin\/http|src\/(?:http|row))\.ts)$/],
+  // The files of the runtime and `scratch.ts` hold the settings of a sandbox beside a login; the others, what another device may ask.
+  [PERMISSIONS, /^(?:\.claude\/|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:http|mcp)|src\/(?:http|row))\.ts)$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
@@ -79,11 +80,26 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf', 'evidenceFor', 'readingTask', 'publishStep']],
   // The Check a Work pins, and what a failed one blocks.
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'movesOf', 'toPublish', 'nextMove']],
+  // What closes the Host home before anything is kept there.
+  [LOGINS, 'packages/host/bin/host.ts', ['closedHome', 'home']],
+  // Which file is the code that holds a login.
+  [LOGINS, 'packages/mcp/package.json', ['exports']],
+  [LOGINS, 'packages/runtime/package.json', ['exports']],
+  [LOGINS, 'packages/website/package.json', ['exports']],
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
   [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
+  // What another device may ask, and what holds a request to it.
+  [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations']],
+  [PERMISSIONS, 'packages/host/bin/host.ts', ['machines', 'served']],
+  [PERMISSIONS, 'packages/mcp/src/index.ts', ['MODES', 'createServer']],
+  // Which file is the code that holds a permission.
+  [PERMISSIONS, 'packages/api/package.json', ['exports']],
+  [PERMISSIONS, 'packages/host/package.json', ['exports']],
+  [PERMISSIONS, 'packages/mcp/package.json', ['exports']],
+  [PERMISSIONS, 'packages/runtime/package.json', ['exports']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
