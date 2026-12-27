@@ -2117,6 +2117,12 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   mkdirSync(join(dir, 'outside'))
   writeFileSync(join(dir, 'outside', 'auth.json'), 'made-up-login-two')
   symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo', 'outside'))
+  // What a boot trial and a turn of Muse have in the home while they run.
+  for (const [name, login] of [['system-trial-AbC123', '.credentials.yaml'], ['system-muse-0123-AbC123', 'cookies.txt']] as const) {
+    mkdirSync(join(home, name))
+    writeFileSync(join(home, name, login), 'made-up-login-three')
+    symlinkSync(join(home, name), join(home, 'projects', 'repo', name))
+  }
   // Links within what is copied stay links: following `data/again` would never end.
   mkdirSync(join(home, 'projects', 'repo', 'data'))
   writeFileSync(join(home, 'projects', 'repo', 'data', 'note.txt'), 'a note')
@@ -2164,13 +2170,13 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.equal((JSON.parse(serving.stdout) as { works: number }).works, (await everyWork(params => call(socketPath(home), 'work.list', params))).length, 'the copy has the Works the Host lists')
 
   const copied = tree(report.path)
-  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
+  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself|system-|cookies/.test(entry)), [])
   const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
   assert.deepEqual(files.filter((path) => /token-one|made-up-login/.test(readFileSync(path, 'utf8'))), [])
   const scheduled = join(report.path, 'projects', 'repo', 'scheduled-watch')
   assert.ok(existsSync(scheduled) && lstatSync(scheduled).isSymbolicLink(), 'a target copied through schedules keeps its link')
   assert.equal(realpathSync(scheduled), join(realpathSync(report.path), 'schedules', 'watch.json'))
-  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-login', 'same-token', 'token'].map((name) => `projects/repo/${name}`))
+  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-login', 'same-token', 'system-muse-0123-AbC123', 'system-trial-AbC123', 'token'].map((name) => `projects/repo/${name}`))
   for (const link of ['alias', 'data/again']) {
     const made = join(report.path, 'projects', 'repo', link)
     assert.ok(lstatSync(made).isSymbolicLink() && !isAbsolute(readlinkSync(made)), link)

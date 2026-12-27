@@ -200,14 +200,12 @@ async function hold(dir: string, name: 'Host' | 'Host update') {
 }
 
 /**
- * Remove the trials that killed updates of this user left in the temporary directory. One in use is locked: by the update
- * that made it, whichever home that is of, and by the Host that boots in it, which is all that an update of an older
- * release locks.
+ * Remove the trials that killed updates of this user left: those of this home in it, those of an older release, whichever
+ * home they are of, in the temporary directory. One in use there is locked by the update that made it, or only by the Host
+ * that boots in it. In the home that Host alone locks it: no other update of the home runs beside this one.
  */
-async function removeOldTrials(): Promise<void> {
-  for (const name of readdirSync(tmpdir())) {
-    if (!TRIAL_NAME.test(name)) continue
-    const dir = join(tmpdir(), name)
+async function removeOldTrials(home: string): Promise<void> {
+  for (const dir of [home, tmpdir()].flatMap((parent) => readdirSync(parent).filter((name) => TRIAL_NAME.test(name)).map((name) => join(parent, name)))) {
     const locks = []
     try {
       const stat = lstatSync(dir)
@@ -230,7 +228,7 @@ async function removeOldTrials(): Promise<void> {
 /** One whole turn of the event loop, after which a signal that came during a synchronous call has been told. */
 const turn = () => new Promise((done) => setImmediate(() => setImmediate(done)))
 
-/** Boot `release` once on a copy of the settings. A signal that ends the update ends the boot and removes the copy first. */
+/** Boot `release` once on a copy of the settings, which stays inside the home. A signal that ends the update ends the boot and removes the copy first. */
 async function trial(home: string, release: string): Promise<void> {
   let ended: NodeJS.Signals | undefined
   let child: ChildProcess | undefined
@@ -242,15 +240,8 @@ async function trial(home: string, release: string): Promise<void> {
     child?.stderr?.destroy()
   }
   for (const signal of ENDS) process.on(signal, end)
-  const make = () => mkdtempSync(join(tmpdir(), TRIAL))
-  let dir = make()
-  let lock: Awaited<ReturnType<typeof hold>>
+  const dir = mkdtempSync(join(home, TRIAL))
   try {
-    // Before it is locked, another update may take the new directory for one that was left, and remove it.
-    while (!(lock = await hold(dir, 'Host update')) || !existsSync(dir)) {
-      await lock?.release()
-      dir = make()
-    }
     await turn()
     if (ended) return
     for (const [name, mode] of TRIAL_FILES) {
@@ -266,7 +257,6 @@ async function trial(home: string, release: string): Promise<void> {
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
-    await lock?.release()
     await turn()
     for (const signal of ENDS) process.off(signal, end)
     if (ended) {
@@ -365,7 +355,7 @@ export async function update({ home, root, to, platform = process.platform, slee
   })
   const lock = await acquireLock(home, 'Host update')
   try {
-    await removeOldTrials()
+    await removeOldTrials(home)
     return await run(service, wait, home, root, to, limits ?? LIMITS)
   } finally {
     await lock.release()

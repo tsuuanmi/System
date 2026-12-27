@@ -565,7 +565,7 @@ sign-in, then a Noise-XX WebSocket to the Account's own VM. The package runs it 
 process and takes none of its code. Installing it is in the
 [setup guide](../../docs/operations/setup.md#a-muse-account).
 
-A turn makes a home of its own in the system's temporary directory, writes the
+A turn makes a home of its own in the [Host home](../host/README.md#the-host-home), writes the
 credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG`, the `MUSE_*` variables and the Attempt's mark `SYSTEM_ATTEMPT` only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
@@ -636,15 +636,17 @@ the Account has connected, so an Account for System has none.
 
 ### The private home
 
-The home of a turn is `system-muse-<hash of the Attempt's ID>-<six random characters>` in the temporary directory of the
-Host (`TMPDIR`, else `/tmp`), readable by the Host's user alone. The turn removes it at its end, the login first. What cannot be removed costs no answer and
+The home of a turn is `system-muse-<hash of the Attempt's ID>-<six random characters>` in the
+[Host home](../host/README.md#the-host-home), readable by the Host's user alone. The turn removes it at its end, the login first. What cannot be removed costs no answer and
 is named on the Host's stderr.
 
 A killed Host leaves the home, with the login. The next Host settles the Attempt: the row's `settle` ends what
 still carries the Attempt's mark, and while such a process is left it answers `false` and touches no home. Then it
-removes the homes of that Attempt, answers `true` and says on stderr what it could not remove. It waits at most 10 seconds
+removes the homes of that Attempt, in the Host home and in the temporary directory of the Host (`TMPDIR`, else `/tmp`), where older
+releases make them, answers `true` and says on stderr what it could not remove. It waits at most 10 seconds
 for the removal, which goes on after the answer. A link, a directory of another user and the home of
-another Attempt are left alone. A home is found only while both Hosts have the same temporary directory.
+another Attempt are left alone. One in the temporary directory is found only while both Hosts have the same one, and an
+older release that settles the Attempt does not look in the Host home: what it leaves there is removed by hand.
 
 ### The text is not on a command line
 
