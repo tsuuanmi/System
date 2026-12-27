@@ -1,9 +1,9 @@
 /** The rules that only read the change, asked of `asks()`; and the command as a child process, against a stand-in Host on a real socket, a stand-in `gh`, and real git repositories. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, relative } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
@@ -162,7 +162,13 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   /** When `hold` is set, `work.show` answers nothing until that many calls wait, and a moment more, so that any further call joins them. */
   const reading = { hold: 0, now: 0, most: 0, gate: Promise.withResolvers<void>() }
   const handlers = {
-    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow?.id, ...(unnamed.has(id) || !reviews ? {} : { reviews: { number: reviews.number, url: reviews.url } }) })) }),
+    // Two Works a page, so that a list of more is read only by a command that follows `next`.
+    'work.list': ({ after }) => {
+      const all = [...works.values()]
+      const from = after === undefined ? 0 : all.findIndex(({ id }) => id === after) + 1
+      const page = all.slice(from, from + 2)
+      return { works: page.map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow?.id, ...(unnamed.has(id) || !reviews ? {} : { reviews: { number: reviews.number, url: reviews.url } }) })), ...(from + 2 < all.length ? { next: page.at(-1)!.id } : {}) }
+    },
     'work.show': async ({ work }) => {
       shown.push(work)
       reading.most = Math.max(reading.most, ++reading.now)
@@ -303,6 +309,7 @@ const PARTS: [string, string, string[]][] = [
   [PERMISSIONS, 'packages/mcp/package.json', ['exports']],
   [PERMISSIONS, 'packages/mcp/src/index.ts', ['MODES', 'createServer']],
   [PERMISSIONS, 'packages/runtime/package.json', ['exports']],
+  [PERMISSIONS, 'packages/work/src/index.ts', ['admit']],
   [PERMISSIONS, 'packages/work/src/report.ts', ['withoutEmails']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
@@ -366,6 +373,19 @@ describe('what the change itself asks', () => {
       for (const [, imported] of source(path).matchAll(/\b(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) reached.add(join(dirname(path), imported!))
     }
     assert.deepEqual([...reached].filter(path => !touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))[CHECK]?.includes(path)), [])
+  })
+
+  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the README says why not', () => {
+    const files = ['packages/runtime/src', 'packages/runtime/bin'].flatMap(directory =>
+      readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => relative(ROOT, join(entry.parentPath, entry.name))))
+    const unlisted = files.filter(path => {
+      const kinds = touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))
+      return !kinds[LOGINS] && !kinds[PERMISSIONS]
+    })
+    const reasoned = [...source('packages/gate/README.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
+    const without = (paths: string[], others: string[]) => paths.filter(path => !others.includes(path))
+    assert.deepEqual(without(unlisted, reasoned), [], 'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the table of packages/gate/README.md and FILES of this test; any other gets a line with its reason under that table')
+    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/README.md the reason for a file that is listed or is not there')
   })
 
   test('another part of such a file, and an edited test, give no reason', () => {
@@ -443,6 +463,7 @@ describe('what the change itself asks', () => {
     assert.deepEqual(both(whole, undefined), [[`a test file is removed: ${path}`], []])
     assert.deepEqual(both(whole, whole.replace("test('b'", "// test('b'")), [[], [`fewer tests are in ${path}`]])
     assert.deepEqual(both(whole, whole.replace('  assert(2)\n', '')), [[], [`fewer assertions are in ${path}`]])
+    for (const subtest of ["t.test('d', () => {})", "context.test('d', () => {})", "await parent.test('d', () => {})"]) assert.deepEqual(both(`${whole}  ${subtest}\n`, whole), [[], [`fewer tests are in ${path}`]], subtest)
     // One under another name than `*.test.ts` that holds tests is a test file too, and one that holds none only has a lower count.
     const shared = 'packages/api/tests/shared.ts'
     assert.deepEqual(asksOf({ [shared]: whole }, { [shared]: undefined }), [`a test file is removed: ${shared}`])
@@ -486,6 +507,7 @@ describe('what the change itself asks', () => {
     ['an `allowBuilds` answer that is changed', { 'pnpm-workspace.yaml': catalog().replace('koffi: false', 'koffi: true') }, /allowBuilds changes$/],
     ['an `allowBuilds` answer that is removed', { 'pnpm-workspace.yaml': catalog().replace('allowBuilds:\n  koffi: false\n', '') }, /allowBuilds changes$/],
     ['a package added to the lock file', { 'pnpm-lock.yaml': lock({ packages: ['left-pad@1.0.0'] }) }, /^pnpm-lock\.yaml.*left-pad@1\.0\.0/],
+    ['another content of a package that was there', { 'pnpm-lock.yaml': lock().replace('sha512-yaml@2.9.1', 'sha512-other') }, /^pnpm-lock\.yaml: adds or changes yaml@2\.9\.1/],
     ['a version a package moves to', { 'pnpm-lock.yaml': lock({ zod: '2.9.1' }) }, /^pnpm-lock\.yaml: moves zod of packages\/api/],
     ['another version for a package to take', { 'pnpm-lock.yaml': lock({ takes: '{dependencies: {yaml: 2.9.1}}' }) }, /^pnpm-lock\.yaml: changes what zod@4\.6\.6 takes/],
     ['a catalog of the lock file', { 'pnpm-lock.yaml': lock({ catalog: '~4.7.0' }) }, /^pnpm-lock\.yaml: changes the catalog default/],
@@ -644,11 +666,11 @@ describe('the command', () => {
         github.pull.state = 'closed'
         // The last run and the open conversation are past the first page.
         github.checks = [ran(500, 'check', 'failure'), ran(499, 'docs\u001b[2J\u202e', null), ...Array.from({ length: 100 }, (_, at) => ran(400 - at, `more ${at}`, at === 99 ? 'cancelled' : 'success'))]
-        github.statuses.push({ context: 'deploy', state: 'pending' })
+        github.statuses.push({ context: 'deploy', state: 'pending' }, { context: 'scan', state: 'failure' })
         github.threads.push(...Array.from({ length: 100 }, () => ({ isResolved: true, path: 'a' })), { isResolved: false, path: 'packages/api/src/a.ts' })
         here.advance({ 'other.md': 'x\n' })
       },
-      /missing: .*closed/, /missing: .*`check` ended failure/, /missing: .*`docs.*` is in_progress/, /missing: .*`more 99` ended cancelled/, /missing: .*`deploy` is pending/,
+      /missing: .*closed/, /missing: .*`check` ended failure/, /missing: .*`docs.*` is in_progress/, /missing: .*`more 99` ended cancelled/, /missing: .*`deploy` is pending/, /missing: .*`scan` is failure/,
       /missing: .*does not hold the newest dev [0-9a-f]{40}, and no run of `check` that succeeded/, /missing: .*conversation .*packages\/api\/src\/a\.ts/, /missing: no review Work/, /ask: .*CI or what `pnpm check` runs/,
     ],
     [
@@ -996,6 +1018,13 @@ describe('the command', () => {
     published(URL.replace('/7', '/8'))
     development(here, repair, 'codex/3', { ...unmade, status: 'running' })
     await answers(here, 'merge', ...four)
+    // A later repair is the head, and the first one, admitted before it, has still to push.
+    published(URL)
+    development(here, repair, 'codex/3', pushing([]))
+    const later = `w-${'e'.repeat(16)}`
+    const next = repaired(here, later, { 'packages/api/src/a.ts': 'export const a = 4\n' }, head)
+    development(here, later, 'codex/3', { ...pushing([{ at, outcome: 'found', commit: next }]), admittedAt: '2026-12-02T00:00:00.000Z' })
+    await answers(here, 'not-yet', new RegExp(`missing: the repair Work ${repair} succeeded and has still to push its commit$`))
   })
 
   test('in a line written for a Workflow before version 6 `permissions` and `check` can mean the merge rule and CI, so they are `ask`', { timeout: LIMIT }, async t => {

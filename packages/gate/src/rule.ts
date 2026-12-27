@@ -97,6 +97,8 @@ const PARTS: [string, string, string[]][] = [
   // What holds its parameters to the contract, and with that the Project it names inside `projects/`; and the list that its Works must have an item of.
   [PERMISSIONS, 'packages/api/src/index.ts', ['perform', 'projectName', 'project']],
   [PERMISSIONS, 'packages/host/src/todo.ts', ['readList']],
+  // What refuses a repository that is no approved workspace, and holds a Work from another machine to an item of the work list and to the machine's number of open Works.
+  [PERMISSIONS, 'packages/work/src/index.ts', ['admit']],
   // What takes emails and the names of logins out of texts of `status`.
   [PERMISSIONS, 'packages/host/src/status.ts', ['line', 'askedOf', 'waiting']],
   [PERMISSIONS, 'packages/work/src/report.ts', ['withoutEmails']],

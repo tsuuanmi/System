@@ -208,7 +208,9 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     const id = `e-${hashDomain('system.evolution.run/v1', { project, finding, task }).slice('sha256:'.length, 'sha256:'.length + 16)}`
     if (table.get(id)) return { run: id, duplicate: true }
     if (!work.facts().projects.find((one) => one.name === project)?.pullRequest) refuse(`project: ${project} is no workspace of this Host with a pull request destination`)
-    const wrong = taskErrors(checkTask(task), workflows.investigate!.task)
+    const { constraints = [] } = task
+    // `checkTask` keeps only a list: any other value is judged as it was sent, or it would be lost in silence.
+    const wrong = taskErrors(Array.isArray(constraints) ? checkTask(task) : task, workflows.investigate!.task)
     if (wrong.length) refuse(`task: it does not fit investigate: ${wrong.join('; ')}`)
     if (proposedBy !== undefined) {
       const proposal = work.show(proposedBy)
