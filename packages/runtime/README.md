@@ -75,12 +75,16 @@ written too. No process that carries its mark may be left before the files are r
 Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
 remove the worktree and record the Attempt. So the capture of a stopped Attempt
-[asks for no flush to the disk](../git/README.md#what-is-flushed-to-the-disk). After a capture that failed or ran out of time, at a cancel
-or at the end of a turn, the processes of the Attempt are ended once more, before the answer and the
-removal; where one cannot be ended, the reason says that it may still run. A capture that fails or takes longer leaves
+[asks for no flush to the disk](../git/README.md#what-is-flushed-to-the-disk). A capture that fails or takes longer leaves
 the Attempt cancelled with no change, and its reason ends with
 `nothing was kept: <why>`. One that is not whole is kept, and the reason ends with what was left out. What a killed Host left is
 [settled after the restart](#settlement-after-a-restart).
+
+A git filter can leave **a process in the background**, whether its checkout or capture succeeds or fails. So the processes of the Attempt
+([those that carry its mark](../work/README.md#slots-ownership-and-restart)) are ended before the answer and the removal: after a checkout
+that failed, after a capture, and at the end of an Attempt that captures nothing. The result stays what it was when all are ended. Where one
+cannot be, the reason says that it may still run: a change that was captured is still given, but an Attempt that would have succeeded with it
+is `failed`. A text that succeeded is returned as it is, without a word of that process.
 
 The capture **at the end of a turn** has 10 minutes (`CAPTURE_LIMIT_MS`), because the Attempt holds its Slot and its Account's place
 meanwhile: more is a hang, such as that of a filter. The capture is then given up, its processes are ended as above and the Attempt is
@@ -1358,8 +1362,8 @@ text step without a repository). The directory, the registration of its worktree
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
 repository on a busy machine, and more is a hang. The removal's 30 seconds include its wait for
-[a turn](../git/README.md#calls-that-read-every-registration). After a capture that failed or took too
-long, the processes are ended again: where one cannot be, the answer is false and the files stay. Nothing
+[a turn](../git/README.md#calls-that-read-every-registration). After the capture, also one that
+succeeded, the processes are ended again: where one cannot be, the answer is false and the files stay. Nothing
 else here makes the answer false. A change that could not be kept is a `reason`, `nothing was kept: <why>`:
 
 - the capture failed or took longer than its limit;

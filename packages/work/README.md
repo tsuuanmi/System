@@ -563,8 +563,8 @@ Attempt remains. There is no manual release but that of [an Attempt whose machin
 its resources: `true`, or what the Attempt left, which a Worker captures and removes once
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
 why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.
-Both Runtimes [limit the time](../runtime/README.md#settlement-after-a-restart) of the capture and of the removal, 30 seconds each, then answer without a change;
-the capture at the end of a turn [is given up after 10 minutes](../runtime/README.md#the-attempt), and the removal after it has no limit. An answer that comes
+Both Runtimes [limit the time](../runtime/README.md#settlement-after-a-restart) of the capture and of the removal, 30 seconds each. A capture that takes longer
+gives no change. Where a process that the capture left cannot be ended, the answer is `false`, and the Attempt keeps its Slot as above. The capture at the end of a turn [is given up after 10 minutes](../runtime/README.md#the-attempt), and the removal after it has no limit. An answer that comes
 while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
 is confirmed stopped, of [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) only what is on the Host's machine.
 
