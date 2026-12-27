@@ -647,12 +647,11 @@ export function repositoryPaths(text: string, prompts: string[], repository?: st
   return [...shown, text.slice(from)].join(OUTSIDE)
 }
 
-/** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. With `anySpaces` it counts also with other spaces between its words. */
-export function withoutMemory(text: string, memory?: string, anySpaces = false): string {
-  if (!memory) return text
-  const lines = [...new Set(memory.split('\n').map(line => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()).filter(line => line.length >= 20))].sort((a, b) => b.length - a.length)
-  for (const line of lines) text = text.replaceAll(anySpaces ? new RegExp(line.split(/\s+/).map(escaped).join('\\s+'), 'g') : line, '[line of the Memory]')
-  return text
+/** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. With `anySpaces` it counts also with other spaces between its words. The lines are made ready once for every text given to what it returns. */
+export function withoutMemory(memory?: string, anySpaces = false): (text: string) => string {
+  if (!memory) return text => text
+  const lines = [...new Set(memory.split('\n').map(line => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()).filter(line => line.length >= 20))].sort((a, b) => b.length - a.length).map(line => anySpaces ? new RegExp(line.split(/\s+/).map(escaped).join('\\s+'), 'g') : line)
+  return text => lines.reduce<string>((shown, line) => shown.replaceAll(line, '[line of the Memory]'), text)
 }
 
 /**
@@ -661,7 +660,7 @@ export function withoutMemory(text: string, memory?: string, anySpaces = false):
  * its place, may hold a heading or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
  */
 export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
-  const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository)))
+  const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(memory)(text), prompts, admitted.repository)))
   const asWritten = (text: string): boolean => fieldsFenced || !contained(text)
   const fields = Object.entries(admitted.workflow.task ?? {}).filter(([name]) => Object.hasOwn(task, name))
   const field = ([name, { kind }]: (typeof fields)[number]): string => {
@@ -891,7 +890,7 @@ async function mergedWith(repository: string, remote: string, pr: PullRequest, c
 }
 
 /** Push the candidate, then open its draft pull request. That of a repair goes `into` the pull request it repairs, where `comment` names it. */
-export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, comment: () => Promise<{ comment: string }>, into?: { branch: string; number: number }): Promise<Omit<Outcome, 'at'> & { refused?: boolean }> {
+export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, comment: () => Promise<{ comment: string; reason?: string }>, into?: { branch: string; number: number }): Promise<Omit<Outcome, 'at'> & { refused?: boolean }> {
   const { view, admitted } = work
   const destination = admitted.destination!
   const branch = into?.branch ?? view.integration.branch!
@@ -933,7 +932,8 @@ export async function publishCandidate(work: WorkState, repository: string, body
       const now = await readPullRequest(repository, pr!.number)
       if (now.state === 'CLOSED') throw new Refused(`pull request ${now.url} is closed, not merged; the commit ${pushed} was pushed to its branch`)
       if (now.state !== 'OPEN' && !await mergedWith(admitted.repository!, destination.remote, now, pushed)) throw new Refused(`pull request ${now.url} is merged, and the pushed commit ${pushed} is not in it; a new Work is needed`)
-      return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: (await comment()).comment }
+      const { comment: posted, reason } = await comment()
+      return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: posted, ...(reason === undefined ? {} : { reason }) }
     }
     const opening = `System Host: Work ${view.id}`
     const note = `This text is longer than a pull request holds: what follows is its beginning, and the whole is in the record: \`system work show --work ${view.id}\`.`
@@ -964,7 +964,7 @@ function shortened(head: string, text: string, note: string): string {
 /** The comment of a research Work on its round's pull request: the first line that finds it again, then a note when all reports are by one provider, the Artifact IDs that lead back to the store, then the result as stored, with the lines of the Memory and then the machine's paths replaced: a line that holds a path is found only as it was written. */
 export function roundComment(state: WorkState, title: string, result: { id: string; text: string }, memory?: string): { line: string; text: string } {
   const { view } = state
-  const clean = (text: string) => machinePaths(withoutMemory(text, memory))
+  const clean = (text: string) => machinePaths(withoutMemory(memory)(text))
   const line = `System Host: research Work ${view.id} (research version ${view.workflow.version})`
   const outputs = view.steps.flatMap(step => {
     const attempt = step.attempts.findLast(one => one.status === 'succeeded' && one.output !== undefined)
