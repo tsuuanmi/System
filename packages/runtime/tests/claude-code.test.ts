@@ -1500,9 +1500,12 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
 })
 
 test('what a git filter left in the background is ended before `run` or `settle` answers, and costs the result nothing unless it cannot be ended', BOUND, async (t) => {
+  unprovenOnMac(t)
   const { repo, root, worker } = await setup(t)
   const pids = join(scratch(t), 'pids')
-  const filter = (name: 'clean' | 'smudge', then: string) => git(repo, 'config', `filter.behind.${name}`, `sleep 60 >/dev/null 2>&1 & echo $! >> '${pids}'; ${then}`)
+  // The filter goes on only once what it leaves is Node: until then that is a shell, whose environment macOS hides.
+  const behind = `'${process.execPath}' -e 'fs.appendFileSync(process.argv[1], process.pid + " "); setTimeout(() => {}, 60_000)' '${pids}'`
+  const filter = (name: 'clean' | 'smudge', then: string) => git(repo, 'config', `filter.behind.${name}`, `${behind} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; ${then}`)
   t.after(() => alive(pids).forEach((pid) => process.kill(pid, 'SIGKILL')))
   git(repo, 'config', 'filter.behind.required', 'true')
   const filtered = (file: string) => writeFileSync(join(repo, '.git', 'info', 'attributes'), `${file} filter=behind\n`)
