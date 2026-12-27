@@ -142,8 +142,8 @@ export interface Worker {
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
   /**
-   * End processes left by an earlier Host; false while one may remain. Once none does, `true` or what the Attempt left:
-   * the Worker then also removes its files. That takes a bounded time and never makes the answer false.
+   * End processes left by an earlier Host, or by an Attempt whose Work was cancelled, after `run` answered; false while one
+   * may remain. Once none does, `true` or what the Attempt left: the Worker then also removes its files. That takes a bounded time and never makes the answer false.
    */
   settle?(attempt: string, ended: EndedAttempt): Promise<boolean | Left>
   /** Current login values, read when asked. Never throws; unreadable values are omitted. */

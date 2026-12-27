@@ -467,7 +467,7 @@ nothing of it.
 
 A Slot is room for one Worker's Attempt, taken at dispatch and held until its outcome is
 recorded; the `work` row [sets](#config) how many there are. `host.status` reports `slots` and the IDs of
-`unconfirmed` Attempts from an earlier Host.
+`unconfirmed` Attempts, those of an earlier Host and [of a cancelled Work](#cancelling).
 
 The controller's lane starts every move that can start now; a blocked Work waits and
 the lane goes on. Direct Works come before Works of Schedules, oldest first in each
@@ -625,9 +625,17 @@ refuses, since it writes no end.
 
 Each Attempt has a signal of its own beside that of the Host. The cancel gives it once the request is recorded, to the
 Attempts of that Work alone, and the Runtime or the Check runner does with it what it does
-[when the Host stops](#slots-ownership-and-restart): it keeps the change where it can and leaves no process. What is recorded follows
+[when the Host stops](#slots-ownership-and-restart): it keeps the change where it can and ends the processes. What is recorded follows
 the same rules: an Attempt that fails and a Check that does not pass are `cancelled`, with a reason that says the Work was being
 cancelled, and a success or a pass is recorded as it is and begins nothing. An Attempt that an earlier Host left is settled first, as after any restart.
+
+A Worker can answer while its Attempt may still run, as on
+[another machine that is silent](../runtime/README.md#where-an-attempt-runs). So the end that a Worker gives after a cancel is recorded only
+once its `settle` says that nothing is left, asked as for [an Attempt of an earlier Host](#slots-ownership-and-restart). Until then the Attempt is
+`unconfirmed`, keeps its Slot and its Account, and `waiting` says `Attempt <ID> of a cancelled Work is not confirmed stopped`. A change that only
+`settle` could give is recorded with that end. When the Host stops before, nothing is recorded, and the next Host settles the Attempt as `lost`. A Worker
+without `settle` is taken at its word. So are a Check and [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability),
+whose run on a silent machine can outlast the Work.
 
 A publication that has begun is not cut off, because the git host may have done it already: its outcome is recorded, and
 then the Work ends. A try that waits for its next time is not made. `work.publish` refuses a

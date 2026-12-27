@@ -434,7 +434,7 @@ export const operations = {
         /** When the Host's process started: a restart moves it, also one of the same release. Absent from a Host that does not report it. */
         servingSince: z.iso.datetime().optional(),
         slots: z.number().int().min(1),
-        /** Attempts of an earlier Host not confirmed stopped. */
+        /** Attempts of an earlier Host or of a cancelled Work, not confirmed stopped. */
         unconfirmed: cutList(z.string()),
         notMounted: cutList(z.string()),
         /** Whether each of these rows that is mounted runs with its sandbox on now; unknown where another plugin has its place. */

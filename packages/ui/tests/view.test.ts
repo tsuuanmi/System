@@ -145,7 +145,7 @@ test('what the Host cannot tell is shown: its problems, a cut note, and pull req
   })
   assert.equal(all.host.release, '/made/up')
   assert.deepEqual(all.host.problems, [
-    '3 Attempts of an earlier Host are not confirmed stopped',
+    '3 Attempts are not confirmed stopped',
     'not mounted: verifiers',
     'the sandbox of codex is off',
     'whether the sandbox of checks is on is not known',
@@ -517,12 +517,12 @@ test('a task whose last Work stopped is stalled when nothing runs, no pull reque
   assert.deepEqual(older.tasks.map((task: any) => task.column), expected, 'from status')
 })
 
-test('an Attempt of an earlier Host keeps what the Work waits for and is no Worker at work, and a step that has ended takes its waiting text along', () => {
+test('an Attempt of an earlier Host or of a cancelled Work keeps what the Work waits for and is no Worker at work, and a step that has ended takes its waiting text along', () => {
   const stuck = 'Attempt implement-1 of an earlier Host is not confirmed stopped'
   const run = (waiting: string, steps: Parameters<typeof workShow>[1]) => made({ shown: [[RUNNING, { result: workShow(RUNNING, steps) }]] }, (answer) => { answer.running.items[0].waiting = waiting }).running[0]
   const earlier = run(stuck, [['implement', 'running', [['failed', 'codex/1'], ['running', 'claude-code/1']]]])
   assert.deepEqual([earlier.waiting, earlier.workers], [stuck, []])
-  const beside = run(`a free Slot; Attempt report-0-0 of an earlier Host is not confirmed stopped`, [['report-0', 'running', [['running', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]]])
+  const beside = run(`a free Slot; Attempt report-0-0 of a cancelled Work is not confirmed stopped`, [['report-0', 'running', [['running', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]]])
   assert.deepEqual(beside.workers, ['muse-website/1'])
   assert.equal(run('the Worker codex/1 on step implement', [['implement', 'succeeded', [['succeeded', 'codex/1']]], ['check', 'pending', []]]).waiting, undefined)
   assert.equal(run('the Worker codex/1 on step implement', [['implement', 'pending', []]]).waiting, 'the Worker codex/1 on step implement')

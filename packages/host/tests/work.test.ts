@@ -351,6 +351,26 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   for (const token of tokens) assert.equal(spawnSync('grep', ['-rlaF', '-e', token, there, root, repo, join(home, 'bin')], { encoding: 'utf8' }).stdout, '', 'a token is in a file')
 })
 
+test('a cancelled Work whose Attempt runs on a machine that does not answer ends only once that machine says that nothing is left there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, pids, tokens, reach, until } = builder(t)
+  await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('No longer wanted.', { ...adds, hangTokens: [tokens[0]], pids }) })
+  await until(() => existsSync(pids), 'the start of the CLI')
+  reach({ stop: 'down', status: 'down' })
+  await call(socketPath(home), 'work.cancel', { work })
+  // The row gives an answer after 25 s without its machine.
+  let view = await call(socketPath(home), 'work.show', { work })
+  for (const end = Date.now() + 60_000; view.status === 'running' && !/of a cancelled Work is not confirmed stopped/.test(view.waiting ?? '') && Date.now() < end; view = await call(socketPath(home), 'work.show', { work })) await new Promise((wake) => setTimeout(wake, 200))
+  assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
+  assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.status], ['running', 'running'])
+  reach()
+  view = await finished(home, work)
+  const [attempt, ...more] = view.steps[0]!.attempts
+  assert.deepEqual([view.status, attempt!.status, more.length], ['cancelled', 'cancelled', 0])
+  assert.equal(git(repo, 'show', `${attempt!.change?.commit}:half.txt`), 'interrupted edit', attempt!.reason)
+  assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []])
+})
+
 test('a stopped Host keeps the files of its Attempt on another machine, and when the runner there ends another Worker goes on from them', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
   const { home, repo, there, pids, tokens, until } = builder(t)
   const submit = async (words: string) => {

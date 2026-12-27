@@ -28,7 +28,7 @@ export interface Answers {
 type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
 
 /** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
-const UNSTOPPED = /Attempt (\S+) of an earlier Host is not confirmed stopped/
+const UNSTOPPED = /Attempt (\S+) of (?:an earlier Host|a cancelled Work) is not confirmed stopped/
 /** What a reason begins with when the last Work of its item stopped short of its result. */
 const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the result of its last Work w-[0-9a-f]{16} was not published)$/
 /** A further part of such a reason that tells of nothing that goes on. */
@@ -860,7 +860,7 @@ function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'stat
   const names = ({ items, omitted }: { items: string[]; omitted: number }) => `${items.join(', ')}${omitted ? ` and ${omitted} more` : ''}`
   const earlier = unconfirmed.items.length + unconfirmed.omitted
   return [
-    ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt of an earlier Host is' : 'Attempts of an earlier Host are'} not confirmed stopped`] : []),
+    ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt is' : 'Attempts are'} not confirmed stopped`] : []),
     ...(notMounted.items.length ? [`not mounted: ${names(notMounted)}`] : []),
     ...Object.entries(sandbox).flatMap(([row, state]) => (state === 'off' ? [`the sandbox of ${row} is off`] : state === 'unknown' ? [`whether the sandbox of ${row} is on is not known`] : [])),
     ...(settings.pendingRestart.items.length ? [`settings wait for a restart: ${names(settings.pendingRestart)}`] : []),

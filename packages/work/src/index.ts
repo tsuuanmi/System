@@ -307,6 +307,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const executing = new Map<string, Promise<void>>()
   /** By Attempt of `executing`, what asks that one to stop because its Work was cancelled. */
   const cancels = new Map<string, AbortController>()
+  /**
+   * By Attempt, the end that its Worker gave after its Work was cancelled, until the Worker's `settle` says that nothing of
+   * it is left: it can run on, as on another machine that does not answer. Until then it is unconfirmed like one of an
+   * earlier Host. A stop of the Host drops this, and the next Host asks.
+   */
+  const ending = new Map<string, Extract<WorkEvent, { type: 'observed' }>>()
   const settling = new Set<string>()
   /** Each stays in the queue until it is written. */
   const outcomes: (() => Promise<unknown>)[] = []
@@ -1086,8 +1092,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   const earlier = (work: WorkState) => {
     const old = unconfirmed().find(one => one.work.view.id === work.view.id)
-    return old ? `; Attempt ${old.attempt.id} of an earlier Host is not confirmed stopped` : ''
+    return old ? `; ${unstopped(old.attempt.id)}` : ''
   }
+  const unstopped = (attempt: string) => `Attempt ${attempt} of ${ending.has(attempt) ? 'a cancelled Work' : 'an earlier Host'} is not confirmed stopped`
   /** Why a repair is given to nobody yet: git failed when the Host asked who wrote the change, and has for less than RETURN_MS. */
   const unread = (work: WorkState, at: number): string | undefined => {
     const { failed, since } = (work.admitted.repair && lastChanges.get(work.view.id)) || {}
@@ -1165,20 +1172,31 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .flatMap(([artifact, stream]) => (artifact === undefined ? [] : [`${artifact} (${stream})`])).join(', ')
     return { type: 'observed', at: event.at, step: event.step, attempt: event.attempt, status: 'cancelled', reason: `the Check ended with ${event.signal ?? `exit status ${event.exitCode}`} while ${stop}${output && `; its output: ${output}`}` }
   }
-  /** Executions return outcomes to the lane. Only the lane writes events. */
-  const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: (signal: AbortSignal) => Promise<Exclude<WorkEvent, Admitted>>) => {
+  /** Write how an Attempt ended. What does not fit the ledger never will, so the Attempt then failed. */
+  const recordEnd = async (id: string, { step, attempt }: { step: string; attempt: string }, event: Exclude<WorkEvent, Admitted>) => {
+    try {
+      await append(id, event)
+    } catch (error) {
+      if (error instanceof WriteFailed) throw error
+      await append(id, { type: 'observed', at: now(), step, attempt, status: 'failed', reason: `the outcome of the Attempt could not be recorded: ${message(error)}` })
+    }
+  }
+  /** Executions return outcomes to the lane. Only the lane writes events. `settles`: the Worker can be asked whether anything of an Attempt is left. */
+  const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: (signal: AbortSignal) => Promise<Exclude<WorkEvent, Admitted>>, settles = false) => {
     const { id } = work.view
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
     const cancel = new AbortController()
     const task = Promise.resolve(AbortSignal.any([stopping.signal, cancel.signal])).then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => stoppedOr(event, move.kind === 'worker' ? baseOf(work, move) : undefined, cancel.signal.aborted)).then(event => {
+      if (settles && cancel.signal.aborted && event.type === 'observed') {
+        ending.set(move.attempt, event)
+        executing.delete(move.attempt)
+        cancels.delete(move.attempt)
+        settleRequested = true
+        kick()
+        return
+      }
       outcomes.push(async () => {
-        try {
-          await append(id, event)
-        } catch (error) {
-          if (error instanceof WriteFailed) throw error
-          // What does not fit the ledger never will.
-          await append(id, failed(`the outcome of the Attempt could not be recorded: ${message(error)}`))
-        }
+        await recordEnd(id, move, event)
         executing.delete(move.attempt)
         cancels.delete(move.attempt)
       })
@@ -1207,7 +1225,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         // Not asked again before this is written, or it would be recorded twice.
         if (confirmed && !stopping.signal.aborted) outcomes.push(async () => {
           const { change, reason } = answer === true ? {} as Left : fitLeft(answer)
-          await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
+          const end = ending.get(attempt.id)
+          // What the Worker gave stands. A change it could not give then comes with the reason of this answer.
+          const late = end && !text && end.change === undefined && change !== undefined ? { change, reason: [end.reason, reason].filter(Boolean).join('; ') } : {}
+          if (end) await recordEnd(work.view.id, end, { ...end, ...late, at: now() })
+          else await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
+          ending.delete(attempt.id)
           settling.delete(attempt.id)
         })
         else settling.delete(attempt.id)
@@ -1311,7 +1334,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             const last = writer && changeBefore(work, move)
-            launch(work, move, signal => runWorker(work, move, worker, signal, last && (last.tier ?? 'standard') === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined))
+            launch(work, move, signal => runWorker(work, move, worker, signal, last && (last.tier ?? 'standard') === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit, ...(work.rounds ? { say: lineOf(move.instructions!) } : {}) } : undefined), worker.settle !== undefined)
             return true
           }
           stalled.delete(id)
@@ -1452,7 +1475,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (move.kind === 'wait') {
       const step = work.view.steps.find(candidate => candidate.id === move.step)!
       const attempt = step.attempts.at(-1)!
-      if (!executing.has(attempt.id)) return `Attempt ${attempt.id} of an earlier Host is not confirmed stopped`
+      if (!executing.has(attempt.id)) return unstopped(attempt.id)
       if (work.cancelled) return `Attempt ${attempt.id} to stop: the Work is being cancelled`
       return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check!.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
     }

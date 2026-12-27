@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { WorkView } from '@system/api'
 import { fold, type WorkRecord } from '../src/record.ts'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
-import { behave, branch, change, ctx, eventsOf, failWrites, finished, gitHost, github, listPage, passing, read, refused, registerWorker, report, seen, setGithub, soon, start, stranger, submit, taskObject, until, work } from './support/work-host.ts'
+import { behave, branch, change, ctx, eventsOf, failWrites, finished, gitHost, github, listPage, passing, read, refused, registerCheck, registerWorker, report, seen, setGithub, soon, start, stranger, submit, taskObject, unregister, until, work } from './support/work-host.ts'
 
 const REASON = 'a client cancelled the Work'
 const record = (id: string) => ctx.storageDomain.get('system_work')!.table('work').get(id) as WorkRecord
@@ -110,6 +110,30 @@ test('a running Work is asked to stop once its request is recorded, whatever its
     if (name === 'is killed') assert.equal(await read(/^the Check ended with SIGTERM while the Work was being cancelled; its output: (\S+) \(stdout\)/.exec(reason!)?.[1]), 'cut\n', reason)
   }
 
+  // A Check that waits for a place on the Host's machine leaves the queue and never begins.
+  let began = 0
+  const place = Promise.withResolvers<void>()
+  behave.check = async request => {
+    const leave = await request.hostPlace!(request.signal)
+    began++
+    await place.promise
+    leave()
+    return passing(request)
+  }
+  unregister.check()
+  const elsewhere = work.registerCheck({ elsewhere: 1, run: request => { seen.check.push(request); return behave.check(request) } })
+  seen.check = []
+  const { work: first } = await submit()
+  await until(() => began === 1)
+  const { work: queued } = await submit()
+  await until(() => seen.check.length === 2)
+  await work.cancel(queued)
+  assert.deepEqual([(await finished(queued)).status, attempts(work.show(queued)!), began], ['cancelled', [['succeeded'], ['cancelled']], 1])
+  place.resolve()
+  assert.equal((await finished(first)).status, 'succeeded')
+  elsewhere()
+  registerCheck()
+
   // Steps that run at once are all asked.
   const stopped: string[] = []
   for (const ref of ['prose/1', 'prose/2']) work.registerWorker({ ref, runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async request => { await aborted(request); stopped.push(request.step); return { status: 'cancelled' } } })
@@ -146,6 +170,52 @@ test('a Host that was killed between the request and the end of a Work ends it c
   const view = await finished('cut-running')
   await settled()
   assert.deepEqual([view.status, attempts(view), seen.worker], ['cancelled', [['lost'], []], []])
+})
+
+test('a cancelled Attempt that may still run holds its Work, its Slot and its Account until its Worker says that nothing is left, also over a stop of the Host', { timeout: 120_000 }, async t => {
+  await ctx.fiber.dispose()
+  await start(1, [], false, undefined, 'another/1', ['other'])
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  let left: boolean | { change: Awaited<ReturnType<typeof change>>; reason: string } = false
+  let asked = 0
+  const register = () => work.registerWorker({
+    ref: 'far/1', runtime: 'fake', capabilities: ['develop.implement'],
+    run: async request => { seen.worker.push(request); await aborted(request); return { status: 'cancelled', reason: 'it did not answer', log: 'its output' } },
+    settle: async () => { asked++; return left },
+  })
+  register()
+  const begun = async () => {
+    const { work: id } = await submit()
+    await until(() => seen.worker.some(request => request.work === id))
+    return id
+  }
+  const id = await begun()
+  const { work: next } = await submit()
+  await work.cancel(id)
+  assert.ok(await soon(() => asked >= 2, 10), 'the Worker is asked until it says so')
+  assert.deepEqual([eventsOf(id), work.capacity().unconfirmed], [['admitted', 'dispatched', 'cancel-requested'], [`${id}.implement.1`]])
+  const unstopped = `Attempt ${id}.implement.1 of a cancelled Work is not confirmed stopped`
+  assert.deepEqual([work.show(id)!.waiting, work.show(next)!.waiting], [unstopped, `a slot: 1 of 1 taken; ${unstopped}`])
+  failWrites(t, { observed: 1 })
+  left = { change: await change(record(id).events[0].base!, 'half.txt'), reason: 'it ran far away' }
+  const view = await finished(id)
+  const [attempt] = view.steps[0]!.attempts
+  assert.deepEqual([view.status, attempt!.status, attempt!.reason, attempt!.change?.commit], ['cancelled', 'cancelled', 'it did not answer; the Work was being cancelled; it ran far away', left.change.commit])
+  assert.equal(await read(attempt!.log), 'its output')
+  assert.deepEqual(eventsOf(id), ['admitted', 'dispatched', 'cancel-requested', 'observed', 'terminal'])
+
+  // The next Work has the Slot now. Its Host stops before anybody said that its Attempt ended.
+  await until(() => seen.worker.some(request => request.work === next))
+  left = false
+  asked = 0
+  await work.cancel(next)
+  assert.ok(await soon(() => asked >= 1, 10))
+  await ctx.fiber.dispose()
+  left = true
+  await start(1, [], false, undefined, 'another/1', ['other'])
+  assert.deepEqual(eventsOf(next), ['admitted', 'dispatched', 'cancel-requested'], 'no end that nobody proved')
+  register()
+  assert.deepEqual([(await finished(next)).status, attempts(work.show(next)!)], ['cancelled', [['lost'], []]])
 })
 
 /** A review with as many important findings. */

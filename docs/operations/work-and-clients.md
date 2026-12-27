@@ -245,7 +245,8 @@ or something else did it meanwhile. The answer gives its `status`:
 - **`cancelled`**: the Work has ended. A Work of which nothing runs ends so at once.
 - **`running`**: an Attempt or a Check has still to stop, or a publication that had begun goes on to its end;
   `waiting` says which. No other step, branch or publication of the Work begins. [Wait for it](#wait-for-a-work): it ends `cancelled`, also
-  when the Worker still succeeded or the Check still passed.
+  when the Worker still succeeded or the Check still passed. An Attempt on another machine that is silent keeps the Work running
+  until that machine answers; one that [never comes back](../../packages/runtime/README.md#set-up-a-machine-for-attempts) needs the operator.
 
 **To start the same Task again, give a new `key`**: the item's next number. The old `key`, or the same request at the
 same commit without one, finds the cancelled Work and starts nothing.

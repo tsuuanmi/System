@@ -71,7 +71,7 @@ out, the Attempt starts from the base and its prompt says nothing of earlier fil
 A session of a CLI is continued only by a repair
 that goes back to the login that wrote the change ([Going on in a session](#going-on-in-a-session)).
 
-A **cancelled** change Attempt, stopped because the Host stops, keeps what it had
+A **cancelled** change Attempt, stopped because the Host stops or its Work is cancelled, keeps what it had
 written too. No process that carries its mark may be left before the files are read.
 Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
@@ -1310,8 +1310,9 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 - **The runner there ended** without a result, as when it was killed or the machine started again: the Host sends `stop`, takes the files, and the Attempt is `failed` with
   `its runner on the machine <name> ended: ...`. It is `unavailable` as `overloaded`, because the Task is not at fault: the step goes to another Worker, or to this one
   [after a rest](../work/README.md#waiting-for-a-worker-to-be-back), and starts from those files. The Account rests, also for repositories that are not listed.
-- **The Host stops**: it sends `stop` and waits at most 25 s for the files. That is longer than the 10 s after which a
-  stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again. The files have 12 s there (`STOPPED_LIMIT_MS`) and not
+- **The Host stops, or the Work is cancelled**: it sends `stop` and waits at most 25 s for the files. That is longer than the 10 s after which a
+  stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again. After a cancel the Host goes on, and
+  [settles the Attempt](../work/README.md#cancelling) before it records the end. The files have 12 s there (`STOPPED_LIMIT_MS`) and not
   [the 3 s](#the-attempt) of an Attempt here, because the runner does not exit with the Host. With the 5 s that a Worker may use to end, that leaves the calls 8 of the 25. A Host that exited
   before the files came finds them at its next start. The stop ends the git that takes a change here too, but not a process that this git started, as the one that
   unpacks a bundle, which ends by itself. Before the first `start`, it waits for the git calls that move [an earlier change under the same ID](#settlement-after-a-restart) aside.
@@ -1365,7 +1366,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 **When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work.
 The same holds while its program answers any request about the Attempt, `fetch` too, in a wrong shape or ends with an error: nothing tells that from another machine, so the Host asks on. Put the checkout there right first. Once you know that nothing runs there any more, or
 never will be read: stop the Host, delete `elsewhere/<Attempt ID>.json` in the Host home, and start the Host. It settles the Attempt as lost with nothing kept, and the step begins
-again. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
+again, or a [cancelled Work](../work/README.md#cancelling) ends. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
 
 ### The requests
 

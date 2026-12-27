@@ -161,7 +161,7 @@ switch (mode) {
   case 'hang': {
     writeFileSync('half.txt', 'interrupted edit\n')
     // A process of the CLI's own, so the test can see it die too.
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', plan.pids], { stdio: 'ignore' })
+    const child = spawn(process.execPath, ['-e', `${plan.ignoresTerm ? 'process.on("SIGTERM", () => {}); ' : ''}setInterval(() => {}, 1000)`, plan.pids], { stdio: 'ignore' })
     await new Promise((started) => child.once('spawn', started))
     if (plan.session) {
       process.once('SIGTERM', () => {
