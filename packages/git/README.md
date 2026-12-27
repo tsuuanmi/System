@@ -30,7 +30,7 @@ during preparation, capture and cleanup.
 Every call sets `core.hooksPath` to `/dev/null`, which stops the hooks in the hooks directory, and `hook.<event>.enabled` to
 `false` for each event that git has a hook for. That stops a hook that a configuration names (`hook.<name>.event`
 with `hook.<name>.command`), whatever its name; seen with git 2.55. **A git that runs such hooks and does not know
-`hook.<event>.enabled` still runs them**: there each could be turned off only by its own name. Hooks of git's Perforce and
+`hook.<event>.enabled` still runs them**, as git 2.54.0 was seen to do on macOS: there each could be turned off only by its own name. Hooks of git's Perforce and
 mail commands, which System does not run, are not turned off. A push to a repository on this machine runs the hooks that the receiving
 repository has, as one on a server does.
 
