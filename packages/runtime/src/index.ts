@@ -484,7 +484,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       if (timedOut && !(await settleAttempt(request.attempt))) throw new Error(MAY_RUN)
       await limited(CAPTURE_LIMIT_MS, async (signal) => {
         captured = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv, signal)
-        await pin(repository, captured.commit, attemptEnv, signal)
+        await pin(repository, captured.commit, attemptEnv)
         if (captured.commit !== commit) await keepChange(request.attempt, captured, attemptEnv, signal)
       })
       // A capture that succeeds can leave a process of a filter too.
