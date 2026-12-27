@@ -25,6 +25,10 @@ function handlers(seen: unknown[]): Handlers {
       seen.push(params)
       return { id: params.artifact, kind: 'text', bytes: 0, offset: params.offset, text: '', more: false }
     },
+    'todo.list': (params) => {
+      seen.push(params)
+      return { project: params.project }
+    },
   } as Partial<Handlers> as Handlers
 }
 
@@ -76,6 +80,8 @@ test('flags reach the Host with the types its parameters have, a value of - come
   assert.equal(read.status, 0, read.stderr)
   const piped = await system(home, ['artifact.read', '--artifact', '-'], 'x\n\n')
   assert.equal(piped.status, 0, piped.stderr)
+  const listed = await system(home, ['todo.list', '--project', 'p', '--earlier', 'false'])
+  assert.equal(listed.status, 0, listed.stderr)
   assert.deepEqual(seen, [
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
@@ -83,6 +89,7 @@ test('flags reach the Host with the types its parameters have, a value of - come
     { artifact: 'x', offset: 10, maxBytes: 20 },
     // Only the final newline goes.
     { artifact: 'x\n', offset: 0, maxBytes: 65536 },
+    { project: 'p', limit: 50, earlier: false },
   ])
 })
 

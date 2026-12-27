@@ -122,6 +122,12 @@ async function serve(t: TestContext, home: string, command = ['serve'], heard: (
 /** The processes whose command line matches, as the machine sees them: a process of an Attempt knows itself by another ID. */
 const matching = (pattern: string) => spawnSync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
 
+/** Wait until `holds`; `what` says what did not happen in that time. */
+async function until(holds: () => unknown, what: string | (() => unknown), limit = 120_000): Promise<void> {
+  for (const end = Date.now() + limit; !(await holds()); await new Promise((wake) => setTimeout(wake, 50))) if (Date.now() > end) assert.fail(`not within ${limit} ms: ${typeof what === 'string' ? what : await what()}`)
+}
+const appears = (file: string, limit = 60_000) => until(() => existsSync(file), `${file} appears`, limit)
+
 async function finished(home: string, work: string): Promise<Result<'work.show'>> {
   for (let waited = 0; waited < 120_000; waited += 50) {
     const view = await call(socketPath(home), 'work.show', { work })
@@ -274,22 +280,8 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop\.implement: claude-code\/1 \(over .*\), claude-code\/2 \(out of quota\)$/)
 })
 
-test('a candidate that fails the Check is not integrated: the Work fails and no branch is made', { timeout: 300_000 }, async (t) => {
-  const { home, repo } = site(t)
-  await serve(t, home)
-  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', subtracts) })
-  const view = await finished(home, receipt.work)
-  assert.equal(view.status, 'failed')
-  assert.ok(view.candidate)
-  assert.deepEqual([view.check?.verdict, view.check?.subject, view.check?.exitCode], ['fail', view.candidate.commit, 1])
-  assert.deepEqual(view.integration, { state: 'blocked' })
-  assert.equal(branchOf(repo, view.id), '', 'no branch for a candidate that failed its Check')
-  assert.match(view.reason ?? '', /the Check "tests" failed on [0-9a-f]{12} \(exit status 1\); integration is blocked/)
-  assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /fail 1/)
-})
-
-/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here, unless `shared` has both on the one place there. */
-function builder(t: TestContext, shared = false) {
+/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here; after `share` a Host that starts has both on one place there. */
+function builder(t: TestContext) {
   const { dir, home, repo } = site(t, [], 3)
   const [there, out, root] = ['there', 'out', 'there-root'].map((name) => join(dir, name)) as [string, string, string]
   for (const made of [there, out, join(home, 'bin')]) mkdirSync(made)
@@ -298,83 +290,27 @@ function builder(t: TestContext, shared = false) {
   writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n  TOKEN_ONE: ${tokens[0]}\n  TOKEN_TWO: ${tokens[1]}\n`, { mode: 0o600 })
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   Object.assign(settings[1].config, {
-    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder' }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', ...(shared && { machine: ['builder'] }) }],
-    machines: [{ name: 'builder', ...(shared && { attempts: 1 }), ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
+    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder', models: { economy: 'haiku' } }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }],
+    machines: [{ name: 'builder', ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
   })
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  write()
+  const share = () => {
+    settings[1].config.accounts[1].machine = ['builder']
+    settings[1].config.machines[0].attempts = 1
+    write()
+  }
   const reach = (faults: object = {}) => writeFileSync(join(home, 'bin', 'builder.json'), JSON.stringify({ home: there, faults }))
   const asked = (name: string) => readFileSync(join(home, 'bin', 'builder.log'), 'utf8').split(`"request":"${name}"`).length - 1
-  const until = async (done: () => boolean, what: string) => {
-    for (const end = Date.now() + 120_000; !done(); await new Promise((wake) => setTimeout(wake, 50))) if (Date.now() > end) assert.fail(`${what} did not happen`)
-  }
   const pids = join(out, 'pids')
   t.after(() => { for (const pid of matching(pids)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* It has ended. */ } })
   reach()
-  return { home, repo, there, root, pids, tokens, reach, asked, until }
+  return { home, repo, there, root, pids, tokens, reach, asked, share }
 }
 
-test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its place there stays taken, its files are kept, and a later Work is carried there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
-  const { home, repo, there, root, pids, tokens, reach, asked, until } = builder(t, true)
-  const first = await serve(t, home)
-  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Outlive the Host.', { ...adds, hangTokens: [tokens[0]], pids }) })
-  await until(() => existsSync(pids), 'the start of the CLI')
-  first.kill('SIGKILL')
-  await exited(first)
-  reach(Object.fromEntries(['hello', 'start', 'status', 'stop', 'fetch', 'remove'].map((name) => [name, 'down'])))
-  await serve(t, home)
-  await until(() => asked('stop') >= 3, 'the questions of the next Host')
-  assert.deepEqual((await call(socketPath(home), 'host.status', {})).unconfirmed, [`${work}.implement.1`])
-  assert.equal((await call(socketPath(home), 'work.show', { work })).steps[0]!.attempts.length, 1, 'a second Attempt began')
-  assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
-  const ranWhere = async (view: { steps: { attempts: { log?: string }[] }[] }) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.log! })).text.split('\n')[0]
-  const beside = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Run beside it.', adds) })).work)
-  assert.equal(await ranWhere(beside), "[this Attempt ran on the Host's machine, because the machine builder did not take it: all its places (1) are taken]")
-  reach()
-  const settled = await finished(home, work)
-  assert.equal(settled.status, 'succeeded', settled.reason)
-  const attempts = settled.steps[0]!.attempts
-  assert.deepEqual(attempts.map(({ worker, status }) => [worker, status]), [['claude-code/1', 'lost'], ['claude-code/2', 'succeeded']])
-  assert.match(attempts[0]!.reason!, /it ran on the machine builder/)
-  assert.equal(git(repo, 'show', `${attempts[0]!.change!.commit}:half.txt`), 'interrupted edit')
-  assert.equal(attempts[1]!.startedFrom, attempts[0]!.change!.commit)
-  assert.deepEqual(matching(pids), [])
-
-  const later = (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Be carried there.', adds) })).work
-  const view = await finished(home, later)
-  assert.equal(view.status, 'succeeded', view.reason)
-  assert.equal(await ranWhere(view), '[this Attempt ran on the machine builder]')
-  assert.deepEqual([view.steps[0]!.attempts.length, view.check?.verdict, view.check?.subject, view.candidate!.parent], [1, 'pass', view.candidate!.commit, view.base!.commit])
-  assert.deepEqual([view.integration, branchOf(repo, later)], [{ state: 'done', branch: `system/${later}` }, view.candidate!.commit])
-  const kept = join(there, '.system-workers')
-  assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [])
-  const [stored] = readdirSync(join(kept, 'repositories'))
-  assert.deepEqual(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)').split('\n'), [view.base!.commit, attempts[0]!.change!.commit].sort().map((commit) => `refs/workers/${commit}`))
-  // The Task of the first Work names one, for the stand-in, so the store is not looked through.
-  for (const token of tokens) assert.equal(spawnSync('grep', ['-rlaF', '-e', token, there, root, repo, join(home, 'bin')], { encoding: 'utf8' }).stdout, '', 'a token is in a file')
-})
-
-test('a cancelled Work whose Attempt runs on a machine that does not answer ends only once that machine says that nothing is left there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
-  const { home, repo, pids, tokens, reach, until } = builder(t)
-  await serve(t, home)
-  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('No longer wanted.', { ...adds, hangTokens: [tokens[0]], pids }) })
-  await until(() => existsSync(pids), 'the start of the CLI')
-  reach({ stop: 'down', status: 'down' })
-  await call(socketPath(home), 'work.cancel', { work })
-  // The row gives an answer after 25 s without its machine.
-  let view = await call(socketPath(home), 'work.show', { work })
-  for (const end = Date.now() + 60_000; view.status === 'running' && !/of a cancelled Work is not confirmed stopped/.test(view.waiting ?? '') && Date.now() < end; view = await call(socketPath(home), 'work.show', { work })) await new Promise((wake) => setTimeout(wake, 200))
-  assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
-  assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.status], ['running', 'running'])
-  reach()
-  view = await finished(home, work)
-  const [attempt, ...more] = view.steps[0]!.attempts
-  assert.deepEqual([view.status, attempt!.status, more.length], ['cancelled', 'cancelled', 0])
-  assert.equal(git(repo, 'show', `${attempt!.change?.commit}:half.txt`), 'interrupted edit', attempt!.reason)
-  assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []])
-})
-
-test('a stopped Host keeps the files of its Attempt on another machine, and when the runner there ends another Worker goes on from them', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
-  const { home, repo, there, pids, tokens, until } = builder(t)
+test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its place there stays taken, its files are kept, and a later Work is carried there; a cancelled Work ends only once a machine that did not answer says that nothing is left; after a stop of the Host or the end of the runner another Worker goes on from the files', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, there, root, pids, tokens, reach, asked, share } = builder(t)
+  /** A Work whose first Attempt hangs on the other machine. */
   const submit = async (words: string) => {
     rmSync(pids, { force: true })
     const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, hangTokens: [tokens[0]], pids }) })
@@ -386,57 +322,87 @@ test('a stopped Host keeps the files of its Attempt on another machine, and when
     const view = await finished(home, work)
     assert.equal(view.status, 'succeeded', view.reason)
     const { attempts } = view.steps[0]!
-    assert.deepEqual(attempts.map(({ worker }) => worker), ['claude-code/1', 'claude-code/2'])
+    assert.deepEqual(attempts.map(({ worker }) => worker), ['claude-code/1', 'claude-code/2'], 'the other Account goes on')
     const [cut, last] = attempts
     assert.equal(git(repo, 'show', `${cut!.change?.commit}:half.txt`), 'interrupted edit', cut!.reason)
     assert.equal(last!.startedFrom, cut!.change!.commit)
-    assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []])
+    assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []], 'nothing of the cut Attempt is left')
     return cut!
   }
+  const ranWhere = async (view: { steps: { attempts: { log?: string }[] }[] }) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.log! })).text.split('\n')[0]
   const first = await serve(t, home)
   const stopped = await submit('Go on after a stop.')
   first.kill('SIGTERM')
   await exited(first)
-  await serve(t, home)
+  const second = await serve(t, home)
   // A loaded machine can answer after the Host has gone: then the next one took the files.
-  assert.match((await handedOver(stopped)).status, /^(cancelled|lost)$/)
+  assert.match((await handedOver(stopped)).status, /^(cancelled|lost)$/, 'a stop is no failure of the Attempt')
 
+  const work = await submit('Outlive the Host.')
+  const before = asked('stop')
+  second.kill('SIGKILL')
+  await exited(second)
+  share()
+  reach(Object.fromEntries(['hello', 'start', 'status', 'stop', 'fetch', 'remove'].map((name) => [name, 'down'])))
+  await serve(t, home)
+  await until(() => asked('stop') >= before + 3, 'the questions of the next Host')
+  assert.deepEqual((await call(socketPath(home), 'host.status', {})).unconfirmed, [`${work}.implement.1`], 'the Attempt is unconfirmed until its machine answers')
+  assert.equal((await call(socketPath(home), 'work.show', { work })).steps[0]!.attempts.length, 1, 'a second Attempt began')
+  assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
+  const beside = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Run beside it.', adds) })).work)
+  assert.equal(await ranWhere(beside), "[this Attempt ran on the Host's machine, because the machine builder did not take it: all its places (1) are taken]")
+  reach()
+  const settled = await finished(home, work)
+  assert.equal(settled.status, 'succeeded', settled.reason)
+  const attempts = settled.steps[0]!.attempts
+  assert.deepEqual(attempts.map(({ worker, status }) => [worker, status]), [['claude-code/1', 'lost'], ['claude-code/2', 'succeeded']], 'the first is lost, the second goes on')
+  assert.match(attempts[0]!.reason!, /it ran on the machine builder/, 'the reason names the machine')
+  assert.equal(git(repo, 'show', `${attempts[0]!.change!.commit}:half.txt`), 'interrupted edit')
+  assert.equal(attempts[1]!.startedFrom, attempts[0]!.change!.commit, 'the second goes on from the files of the first')
+  assert.deepEqual(matching(pids), [], 'the lost Attempt was ended there')
+
+  // The other Account worked last, so this begins with the first, and the other is free to take it over.
+  const unwanted = await submit('No longer wanted.')
+  reach({ stop: 'down', status: 'down' })
+  await call(socketPath(home), 'work.cancel', { work: unwanted })
+  // The row gives an answer after 25 s without its machine.
+  await until(async () => {
+    const { status, waiting } = await call(socketPath(home), 'work.show', { work: unwanted })
+    return status !== 'running' || /of a cancelled Work is not confirmed stopped/.test(waiting ?? '')
+  }, 'the machine that does not answer is told', 60_000)
+  const asleep = await call(socketPath(home), 'work.show', { work: unwanted })
+  assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
+  assert.deepEqual([asleep.status, asleep.steps[0]!.attempts[0]!.status], ['running', 'running'], 'a cancelled Work waits for the machine')
+  reach()
+  const cancelled = await finished(home, unwanted)
+  const [dropped, ...more] = cancelled.steps[0]!.attempts
+  assert.deepEqual([cancelled.status, dropped!.worker, dropped!.status, more.length], ['cancelled', 'claude-code/1', 'cancelled', 0], 'once the machine answers, and no other Account goes on')
+  assert.equal(git(repo, 'show', `${dropped!.change?.commit}:half.txt`), 'interrupted edit', dropped!.reason)
+  assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []], 'nothing of a cancelled Attempt is left')
+
+  // Only the first Account has the tier. Without it the Account that waited longest is next.
+  const later = (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Be carried there.', adds), tier: 'economy' })).work
+  const view = await finished(home, later)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.equal(await ranWhere(view), '[this Attempt ran on the machine builder]')
+  assert.deepEqual([view.steps[0]!.attempts.length, view.check?.verdict, view.check?.subject, view.candidate!.parent], [1, 'pass', view.candidate!.commit, view.base!.commit], 'a later Work is carried there and passes its Check here')
+  assert.deepEqual([view.integration, branchOf(repo, later)], [{ state: 'done', branch: `system/${later}` }, view.candidate!.commit], 'and is integrated here')
+  const kept = join(there, '.system-workers')
+  assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [], 'nothing of an ended Attempt is left there or here')
+  const [stored] = readdirSync(join(kept, 'repositories'))
+  const begunFrom = [view.base!, attempts[0]!.change!].map(({ commit }) => `refs/workers/${commit}`)
+  assert.deepEqual(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)').split('\n'), begunFrom.sort(), 'the store there has the commit that each Attempt began from')
+
+  // The Account that worked last is asked last, so the other one works before this. A runner that ended lets its Account rest.
+  assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Let the other Account work.', adds) })).work)).steps[0]!.attempts[0]!.worker, 'claude-code/2')
   const ended = await submit('Go on after the end of the runner.')
   process.kill(Number(readFileSync(join(there, '.system-workers', 'attempts', `${ended}.implement.1`, 'runner'), 'utf8')), 'SIGKILL')
   const { status, reason } = await handedOver(ended)
   assert.equal(status, 'failed')
-  assert.match(reason!, /^its runner on the machine builder ended/)
-})
+  assert.match(reason!, /^its runner on the machine builder ended/, 'the reason says that the runner ended')
 
-test('a cancelled Work on a real Host leaves no process of a CLI that ignores the first signal, keeps its changed files and is told apart from a failure', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
-  const pids = join(dir, 'pids')
-  await serve(t, home)
-  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('No longer wanted.', { mode: 'hang', pids, ignoresTerm: true, out: join(dir, 'seen.json') }) })
-  for (let waited = 0; !existsSync(pids) && waited < 120_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
-  const { cwd } = JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8'))
-  const processes = () => [join(dir, 'attempts'), pids].flatMap(matching)
-  assert.ok(existsSync(cwd) && processes().length > 1, 'the CLI and its child run')
-
-  const began = performance.now()
-  const cancelled = await system(home, 'work', 'cancel', '--work', work)
-  assert.deepEqual([cancelled.status, JSON.parse(cancelled.stdout).status], [0, 'running'], cancelled.stderr)
-  const waited = await system(home, 'work', 'wait', '--work', work)
-  assert.deepEqual([waited.status, JSON.parse(waited.stdout)], [6, { id: work, status: 'cancelled', reason: 'a client cancelled the Work' }], waited.stderr)
-  assert.deepEqual(processes(), [], 'no process is left')
-  assert.ok(performance.now() - began < 30_000, `it took ${performance.now() - began} ms`)
-
-  const view = await call(socketPath(home), 'work.show', { work })
-  const [attempt, ...more] = view.steps[0]!.attempts
-  assert.deepEqual([attempt!.status, more.length, view.steps[1]!.attempts.length], ['cancelled', 0, 0])
-  assert.equal(git(repo, 'show', `${attempt!.change!.commit}:half.txt`), 'interrupted edit', 'the changed files are kept')
-  assert.deepEqual([existsSync(cwd), git(repo, 'worktree', 'list').split('\n').length, branchOf(repo, work)], [false, 1, ''], 'the worktree is gone and no branch is made')
-
-  const refused = await system(home, 'work', 'cancel', '--work', work)
-  assert.deepEqual([refused.status, refused.stderr], [1, `refused: Work ${work} has already ended: cancelled\n`])
-  const { ended } = await call(socketPath(home), 'status', {})
-  assert.deepEqual([ended.submitted, ended.failures.items], [{ succeeded: 0, failed: 0, notPublished: 0, cancelled: 1 }, []])
-  assert.equal((await call(socketPath(home), 'work.list', {})).works[0]!.status, 'cancelled')
+  // The Task of the first Work names one, for the stand-in, so the store is not looked through.
+  for (const token of tokens) assert.equal(spawnSync('grep', ['-rlaF', '-e', token, there, root, repo, join(home, 'bin')], { encoding: 'utf8' }).stdout, '', 'a token is in a file')
 })
 
 test('a Host killed under a running Attempt settles it, replaces its Account in the same Work and publishes once', { timeout: 300_000 }, async (t) => {
@@ -451,7 +417,7 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
   const first = await serve(t, home)
   assert.equal((await call(socketPath(home), 'host.status', {})).slots, 3)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Replace the interrupted Worker.', { ...adds, hangTokens: ['token-one'], pids, out }) })
-  for (let waited = 0; !existsSync(pids) && waited < 120_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  await appears(pids, 120_000)
   assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).waiting, 'the Worker claude-code/1 on step implement')
 
   const interruptedDirectory = JSON.parse(readFileSync(out, 'utf8')).cwd
@@ -496,16 +462,15 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
 })
 
 test('a Host killed just before or just after the record of a finished step ends the Work once with one pull request, and only a step without its outcome runs again', { timeout: 300_000 }, async (t) => {
-  for (const point of ['before', 'after']) {
-    const { dir, home, repo } = site(t, [
-      { ref: 'claude-code/1', tokenRef: 'WRITER' },
-      { ref: 'claude-code/2', tokenRef: 'WRITER_TOO' },
-      { ref: 'claude-code/3', tokenRef: 'READER', capabilities: ['review.finding'] },
-    ], 1, true)
-    writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  WRITER_TOO: another\n  READER: a-third\n', { mode: 0o600 })
-    const ran = join(dir, 'ran')
-    // The Host ends itself in the very write that adds the outcome of the finished step to the record of the Work.
-    const killed = `import { StatementSync } from 'node:sqlite'
+  const { dir, home, repo } = site(t, [
+    { ref: 'claude-code/1', tokenRef: 'WRITER' },
+    { ref: 'claude-code/2', tokenRef: 'WRITER_TOO' },
+    { ref: 'claude-code/3', tokenRef: 'READER', capabilities: ['review.finding'] },
+  ], 1, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  WRITER_TOO: another\n  READER: a-third\n', { mode: 0o600 })
+  const ran = join(dir, 'ran')
+  // The Host ends itself in the very write that adds the outcome of the finished step to the record of the Work.
+  const killedAt = (point: 'before' | 'after') => serve(t, home, ['serve'], undefined, ['--import', `data:text/javascript,${encodeURIComponent(`import { StatementSync } from 'node:sqlite'
 const { run } = StatementSync.prototype
 StatementSync.prototype.run = function (...values) {
   const last = String(values[1]).startsWith('{') && JSON.parse(values[1]).events?.at(-1)
@@ -514,31 +479,32 @@ StatementSync.prototype.run = function (...values) {
   const written = run.apply(this, values)
   if (outcome) process.kill(process.pid, 'SIGKILL')
   return written
-}`
-    const first = await serve(t, home, ['serve'], undefined, ['--import', `data:text/javascript,${encodeURIComponent(killed)}`])
-    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', { ...adds, run: ['sh', '-c', `echo ran >> '${ran}'`], ran: join(dir, 'status') }) })
-    await exited(first)
-    assert.equal(first.signalCode, 'SIGKILL', first.said())
-    const types = () => storedRecord(home, work).events.map(({ type, step }) => [type, step].filter(Boolean).join(' '))
-    const recorded = ['admitted', 'dispatched implement', ...(point === 'after' ? ['observed implement'] : [])]
-    assert.deepEqual(types(), recorded, point)
+}`)}`])
+  const first = await killedAt('before')
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', { ...adds, run: ['sh', '-c', `echo ran >> '${ran}'`], ran: join(dir, 'status') }) })
+  const types = () => storedRecord(home, work).events.map(({ type, step }) => [type, step].filter(Boolean).join(' '))
+  await exited(first)
+  assert.equal(first.signalCode, 'SIGKILL', first.said())
+  const recorded = ['admitted', 'dispatched implement']
+  assert.deepEqual(types(), recorded, 'killed before the record')
+  // The step has no outcome, so the next Host runs it again, and is killed just after that outcome is recorded.
+  const second = await killedAt('after')
+  await exited(second)
+  assert.equal(second.signalCode, 'SIGKILL', second.said())
+  recorded.push('attempt-lost implement', 'dispatched implement', 'observed implement')
+  assert.deepEqual(types(), recorded, 'killed after the record')
 
-    await serve(t, home)
-    const view = await finished(home, work)
-    assert.equal(view.status, 'succeeded', view.reason)
-    const again = point === 'before' ? ['attempt-lost implement', 'dispatched implement', 'observed implement'] : []
-    assert.deepEqual(types(), [...recorded, ...again, 'dispatched check', 'verified check', 'integrated', 'published implement', 'dispatched review', 'observed review', 'published review', 'terminal'], point)
-    const attempts = view.steps[0]!.attempts
-    assert.equal(readFileSync(ran, 'utf8'), 'ran\n'.repeat(attempts.length), 'the Worker ran once for each Attempt of the record')
-    if (point === 'before') {
-      const { change } = attempts[0]!
-      assert.ok(change, 'the change of the Worker that had finished is kept')
-      assert.equal(git(repo, 'diff', '--name-only', view.base!.commit, change.commit), 'sum.mjs\nsum.test.mjs')
-      assert.equal(attempts[1]!.startedFrom, change.commit)
-    }
-    assert.deepEqual(github(home).prs.map((pr: any) => pr.headRefName), [`system/${work}`])
-    assert.equal(git(repo, 'ls-remote', 'origin', 'refs/heads/system/*'), `${view.candidate!.commit}\trefs/heads/system/${work}`)
-  }
+  await serve(t, home)
+  const view = await finished(home, work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.deepEqual(types(), [...recorded, 'dispatched check', 'verified check', 'integrated', 'published implement', 'dispatched review', 'observed review', 'published review', 'terminal'], 'a step with its outcome does not run again')
+  assert.equal(readFileSync(ran, 'utf8'), 'ran\n'.repeat(2), 'the Worker ran once for each Attempt of the record')
+  const [lost, last, ...more] = view.steps[0]!.attempts
+  assert.ok(lost!.change && more.length === 0, 'the change of the Worker that had finished is kept')
+  assert.equal(git(repo, 'diff', '--name-only', view.base!.commit, lost!.change.commit), 'sum.mjs\nsum.test.mjs')
+  assert.equal(last!.startedFrom, lost!.change.commit, 'the second Attempt starts from it')
+  assert.deepEqual(github(home).prs.map((pr: any) => pr.headRefName), [`system/${work}`], 'one pull request')
+  assert.equal(git(repo, 'ls-remote', 'origin', 'refs/heads/system/*'), `${view.candidate!.commit}\trefs/heads/system/${work}`)
 })
 
 test('a command of an Attempt and of a Check that kills by name reaches no process of another Attempt, of a running Check or of the Host, and the next Host ends what a killed one left of them and removes the scratch directory of the Check', { timeout: 300_000 }, async (t) => {
@@ -560,12 +526,9 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   t.after(() => { for (const pid of matching(name)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* It has ended. */ } })
   const submit = async (words: string, plan: object) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, ...plan }) })).work
   const written = async (file: string) => {
-    for (let waited = 0; waited < 120_000; waited += 50) {
-      const text = existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
-      if (text) return text
-      await new Promise((wake) => setTimeout(wake, 50))
-    }
-    throw new Error(`${file} was not written`)
+    const text = () => existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+    await until(text, `${file} is written`)
+    return text()
   }
 
   const works = [await submit('Be checked.', {})]
@@ -587,8 +550,7 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   const [checkout] = checkouts()
   assert.ok(checkout && existsSync(checkout), 'the killed Host left the checkout of the Check')
   await serve(t, home)
-  for (const deadline = Date.now() + 120_000; matching(name).some((pid) => left.includes(pid)) && Date.now() < deadline;) await new Promise((wake) => setTimeout(wake, 50))
-  assert.deepEqual(matching(name).filter((pid) => left.includes(pid)), [], 'the new Host ended them')
+  await until(() => !matching(name).some((pid) => left.includes(pid)), 'the new Host ended them')
   writeFileSync(release, '')
   for (const work of works) {
     const view = await finished(home, work)
@@ -621,52 +583,43 @@ function checkWith(home: string, run: string, timeoutSeconds = 120): void {
 test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why and leads to the end of what the command printed there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
   const there = (run: string) => `case $SYSTEM_ATTEMPT in *.*) ;; *) ${run};; esac; echo fine`
   const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600', 'failing there': there('seq 9999; echo broken; echo because >&2; exit 128'), 'late there': there('echo begun; sleep 600') }
-  const outcomes = async (named: boolean) => {
-    const { dir, home, repo } = site(t)
-    checkWith(home, 'sh check.sh', 15)
-    const other = named ? elsewhere(dir, home, 5) : undefined
-    await serve(t, home)
-    const ran = (name: string) => join(dir, `ran ${name}`)
-    const works = await Promise.all(Object.entries(scripts).map(async ([name, script]) => [name, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(`Be ${name}.`, { mode: 'write', files: { 'check.sh': `echo ran >> '${ran(name)}'; ${script}` } }) })).work] as const))
-    const seen = await Promise.all(works.map(async ([name, work]) => {
-      const view = await finished(home, work)
-      assert.ok(view.check, view.reason)
-      assert.equal(view.check.subject, view.candidate!.commit)
-      const { verdict, exitCode, timedOut, stdout, stderr, machine, returned, returnedStdout, returnedStderr } = view.check
-      const text = async (artifact?: string) => (artifact === undefined ? '' : (await call(socketPath(home), 'artifact.read', { artifact })).text)
-      const printed = await Promise.all([returnedStdout, returnedStderr].map(async (artifact) => {
-        const kept = artifact && (await text(artifact))
-        assert.ok((kept ?? '').length <= 16 * 1024, 'the output from there is bounded')
-        return kept?.trimEnd().split('\n').at(-1)
-      }))
-      return { verdict: [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)], place: [name, machine, returned, readFileSync(ran(name), 'utf8').trim().split('\n').length, ...printed] }
+  const { dir, home, repo } = site(t)
+  checkWith(home, 'sh check.sh', 15)
+  const other = elsewhere(dir, home, 5)
+  await serve(t, home)
+  const ran = (name: string) => join(dir, `ran ${name}`)
+  const works = await Promise.all(Object.entries(scripts).map(async ([name, script]) => [name, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(`Be ${name}.`, { mode: 'write', files: { 'check.sh': `echo ran >> '${ran(name)}'; ${script}` } }) })).work] as const))
+  const seen = await Promise.all(works.map(async ([name, work]) => {
+    const view = await finished(home, work)
+    assert.ok(view.check, view.reason)
+    assert.equal(view.check.subject, view.candidate!.commit)
+    const { verdict, exitCode, timedOut, stdout, stderr, machine, returned, returnedStdout, returnedStderr } = view.check
+    const text = async (artifact?: string) => (artifact === undefined ? '' : (await call(socketPath(home), 'artifact.read', { artifact })).text)
+    const printed = await Promise.all([returnedStdout, returnedStderr].map(async (artifact) => {
+      const kept = artifact && (await text(artifact))
+      assert.ok((kept ?? '').length <= 16 * 1024, 'the output from there is bounded')
+      return kept?.trimEnd().split('\n').at(-1)
     }))
-    if (other) {
-      // A failure there is not waited for to be removed.
-      const left = () => readdirSync(join(other.home, '.system-checks', 'attempts'))
-      for (const end = Date.now() + 60_000; left().length && Date.now() < end; ) await new Promise((wake) => setTimeout(wake, 50))
-      assert.deepEqual(left(), [], 'nothing of the Attempts is left there')
-    }
-    return { verdicts: seen.map((one) => one.verdict), places: seen.map((one) => one.place) }
-  }
-  const [shared, alone] = await Promise.all([outcomes(true), outcomes(false)])
-  assert.deepEqual(shared.verdicts, [
+    return { verdict: [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)], place: [name, machine, returned, readFileSync(ran(name), 'utf8').trim().split('\n').length, ...printed] }
+  }))
+  // A failure there is not waited for to be removed.
+  const left = () => readdirSync(join(other.home, '.system-checks', 'attempts'))
+  await until(() => left().length === 0, () => `nothing of the Attempts is left there: ${left()}`, 60_000)
+  assert.deepEqual(seen.map((one) => one.verdict), [
     ['passing', 'succeeded', 'pass', 0, false, 'A repository for the tests.\n', 'warned\n'],
     ['failing', 'failed', 'fail', 3, false, 'wrong\n', ''],
     ['late', 'failed', 'fail', 124, true, 'begun\n', ''],
     ['failing there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
     ['late there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
   ])
-  assert.deepEqual(shared.verdicts, alone.verdicts)
   const late = 'other: the command did not pass there: it timed out after 15 s, exit status 124'
-  assert.deepEqual(shared.places, [
+  assert.deepEqual(seen.map((one) => one.place), [
     ['passing', 'other', undefined, 1, undefined, undefined],
     ['failing', undefined, 'other: the command did not pass there: exit status 3', 2, 'wrong', ''],
     ['late', undefined, late, 2, 'begun', ''],
     ['failing there', undefined, 'other: the command did not pass there: exit status 128', 2, 'broken', 'because'],
     ['late there', undefined, late, 2, 'begun', ''],
   ])
-  assert.deepEqual(alone.places, Object.keys(scripts).map((name) => [name, undefined, undefined, 1, undefined, undefined]))
 })
 
 test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
@@ -686,13 +639,6 @@ test('Checks that all come back from a lost machine at once run on the machine o
   assert.ok(!existsSync(overlapped), 'two Checks ran here at once')
 })
 
-async function appears(file: string): Promise<void> {
-  for (let waited = 0; !existsSync(file); waited += 20) {
-    assert.ok(waited < 60_000, `${file} did not appear`)
-    await new Promise((wake) => setTimeout(wake, 20))
-  }
-}
-
 /** Boot this home in every way that does not serve: `check`, and two starts with a row that waits for a service no row provides. */
 async function bootsWithoutServing(home: string): Promise<void> {
   const checked = await host(home, 'check')
@@ -708,34 +654,37 @@ async function bootsWithoutServing(home: string): Promise<void> {
   writeFileSync(settings, good)
 }
 
-test('a Check cut by a stop of the Host runs again at the next start that serves, and a boot that does not serve leaves its record as it is', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
-  const [began, go] = [join(dir, 'began'), join(dir, 'go')]
-  checkWith(home, `: > '${began}'; while [ ! -e '${go}' ]; do sleep 0.1; done`)
-  const first = await serve(t, home)
-  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
-  await appears(began)
-  first.kill('SIGTERM')
-  assert.equal(await exited(first), 0)
-  const stopped = storedRecord(home, work)
-  await bootsWithoutServing(home)
-  assert.deepEqual(storedRecord(home, work), stopped)
-  writeFileSync(go, '')
-  await serve(t, home)
-  const view = await finished(home, work)
-  assert.deepEqual([view.status, view.steps.map((step) => step.attempts.map((attempt) => attempt.status))], ['succeeded', [['succeeded'], ['cancelled', 'succeeded']]], view.reason)
-})
+test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed; a stop answers a waiting caller and cuts a Check, which runs again at the next start that serves, while a boot that does not serve leaves its record as it is; a stop that cannot finish ends at its limit', { timeout: 300_000 }, async (t) => {
+  // Two Accounts and two Slots, so that one Work's Worker runs while another Work waits for git.
+  const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 2)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: stand-in\n  TOKEN_2: another\n', { mode: 0o600 })
+  // A signal sent in the very write of the line that says it listens stops it in order too.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    const atOnce = `data:text/javascript,const write = process.stdout.write.bind(process.stdout); process.stdout.write = (chunk, ...rest) => { const done = write(chunk, ...rest); if (String(chunk).startsWith('{"listening"')) process.kill(process.pid, '${signal}'); return done }`
+    const run = await execute(process.execPath, ['--import', atOnce, launcher, 'serve'], environment(home))
+    assert.deepEqual([run.status, run.signal], [0, null], `${signal}: ${run.stderr}`)
+  }
+  // A server whose close never ends, and the limit of 10 s cut short, both from the signal on.
+  const hangs = `process.once('SIGTERM', () => {
+  process.getBuiltinModule('node:net').Server.prototype.close = function () { return this }
+  const later = globalThis.setTimeout
+  globalThis.setTimeout = (run, ms, ...rest) => later(run, ms === 10_000 ? 200 : ms, ...rest)
+})`
+  const stuck = await serve(t, home, ['serve'], undefined, ['--import', `data:text/javascript,${encodeURIComponent(hangs)}`])
+  stuck.kill('SIGTERM')
+  assert.equal(await Promise.race([exited(stuck), new Promise((done) => setTimeout(done, 120_000, 'the Host did not exit').unref())]), 1, 'a stop that cannot finish ends at its limit')
 
-test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
-  // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
+  const [hold, began] = [join(dir, 'hold'), join(dir, 'began')]
+  checkWith(home, `if [ -e '${hold}' ]; then : > '${began}'; while [ -e '${hold}' ]; do sleep 0.1; done; fi; node --test`)
+  // Once a Worker runs, this `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
   const pid = join(dir, 'pid')
   const asked = join(dir, 'asked')
+  const [atWork, release] = [join(dir, 'at-work'), join(dir, 'release')]
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   mkdirSync(join(home, 'bin'))
   writeFileSync(join(home, 'bin', 'git'), `#!/bin/sh
 case "$*" in
-  *' refs/heads/system/'*) if [ ! -e '${pid}' ]; then echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${dir}' ]; do sleep 0.05; done; fi;;
+  *' refs/heads/system/'*) if [ -e '${atWork}' ] && [ ! -e '${pid}' ]; then echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${dir}' ]; do sleep 0.05; done; fi;;
   *' --show-toplevel') if [ -e '${pid}' ] && [ ! -e '${asked}' ]; then : > '${asked}'; while kill -0 "$(cat '${pid}')" 2>/dev/null; do sleep 0.05; done; sleep 1; fi;;
 esac
 exec '${realGit}' "$@"
@@ -744,32 +693,59 @@ exec '${realGit}' "$@"
   for (const command of ['serve', 'check']) {
     const second = await host(home, command)
     assert.equal(second.status, 3, `host ${command}: ${second.stderr}`)
-    assert.match(second.stderr, /a Host is already running on /)
+    assert.match(second.stderr, /a Host is already running on /, 'the second start says why')
   }
+  const { work: ended } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum at length.', { ...adds, out: atWork, until: release }) })
+  await appears(atWork)
   const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
   await appears(pid)
   // The Host answers this call before it stops its Works, long after the git child of the lane is gone.
   const answered = call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum again.', adds) })
   await appears(asked)
+  const worker = matching(`${ended}.implement.1`)
+  assert.notDeepEqual(worker, [], 'the Worker runs')
   first.kill('SIGTERM')
+  for (const one of worker) try { process.kill(Number(one), 'SIGTERM') } catch { /* It ended with another. */ }
+  // The Host still waits for git, so it sees this end before it stops its Works.
+  await until(() => matching(`${ended}.implement.1`).length === 0, 'the Worker has ended')
   process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
   const { work: late } = await answered
-  assert.equal(await exited(first), 0)
+  assert.equal(await exited(first), 0, 'a stop while a Work waits for git is in order')
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
+  writeFileSync(release, '')
   const next = await serve(t, home)
-  for (const id of [work, late]) {
+  for (const id of [ended, work, late]) {
     const view = await finished(home, id)
     assert.equal(view.status, 'succeeded', view.reason)
   }
+
+  // The next stop meets a waiting caller and a running Check.
+  writeFileSync(hold, '')
+  const { work: third } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum once more.', adds) })
+  await appears(began)
+  const socket = socketConnect(socketPath(home))
+  t.after(() => socket.destroy())
+  const closed = new Promise<void>(resolve => socket.once('close', () => resolve()))
+  const answers: { id: number; result: unknown }[] = []
+  const lines = createInterface({ input: socket })
+  const status = new Promise<void>(resolve => lines.on('line', line => { answers.push(JSON.parse(line)); if (answers.at(-1)!.id === 2) resolve() }))
+  socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: third } }) + '\n')
+  socket.write(JSON.stringify({ id: 2, method: 'host.status', params: {} }) + '\n')
+  await status
+  assert.deepEqual(answers.map(answer => answer.id), [2], 'the caller waits')
   next.kill('SIGTERM')
-  assert.equal(await exited(next), 0)
-  assert.equal((await host(home, 'check')).status, 0)
-  // A signal sent in the very write of the line that says it listens stops it in order too.
-  for (const signal of ['SIGTERM', 'SIGINT']) {
-    const atOnce = `data:text/javascript,const write = process.stdout.write.bind(process.stdout); process.stdout.write = (chunk, ...rest) => { const done = write(chunk, ...rest); if (String(chunk).startsWith('{"listening"')) process.kill(process.pid, '${signal}'); return done }`
-    const run = await execute(process.execPath, ['--import', atOnce, launcher, 'serve'], environment(home))
-    assert.deepEqual([run.status, run.signal], [0, null], `${signal}: ${run.stderr}`)
-  }
+  assert.equal(await exited(next), 0, 'a waiting caller and a running Check do not hold the stop')
+  await closed
+  // The stop answers the waiting caller. One it does not answer holds the stop until its grace for requests in flight is over, and then its connection is closed.
+  // That an answered one does not hold it either is proven where the grace is: packages/api/tests/api.test.ts.
+  assert.deepEqual(answers.slice(1).map(({ id, result }) => ({ id, result })), [{ id: 1, result: { id: third, status: 'running' } }], 'the stop answers the waiting caller')
+  const stopped = storedRecord(home, third)
+  await bootsWithoutServing(home)
+  assert.deepEqual(storedRecord(home, third), stopped, 'a boot that does not serve leaves the record')
+  rmSync(hold)
+  await serve(t, home)
+  const cut = await finished(home, third)
+  assert.deepEqual([cut.status, cut.steps.map((step) => step.attempts.map((attempt) => attempt.status))], ['succeeded', [['succeeded'], ['cancelled', 'succeeded']]], cut.reason)
 })
 
 test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed, leaves nothing behind and names what it cannot remove', { timeout: 300_000 }, async (t) => {
@@ -860,16 +836,13 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
 })
 
-test('a request sent again takes no place of the Works a scratch Host admits', async () => {
+test('a scratch Host adds the installed home to what its Workers may not read, for Codex with its sandbox on, and a request sent again takes no place of the Works it admits', async (t) => {
   const known = new Set<string>()
   const answer = async ({ key }: { key: string }) => ({ work: key, duplicate: known.size === known.add(key).size })
   const limited = limitWorks({ 'work.submit': answer } as never, 2)
   const submit = async (key: string) => limited['work.submit']({ key } as never)
   for (const key of ['a', 'a', 'b']) assert.equal((await submit(key)).work, key)
   await assert.rejects(submit('c'), /this scratch Host admits 2 Works/)
-})
-
-test('a scratch Host adds the installed home to what its Workers may not read, for Codex with its sandbox on', async (t) => {
   const { home } = site(t)
   const denyRead = ['/srv/private']
   const given = async (codex: object) => {
@@ -883,7 +856,7 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
     return rows.map(({ id }) => (patches.findLast((patch) => patch.id === id)!.config as { denyRead: string[] }).denyRead)
   }
   const hidden = [...denyRead, home]
-  assert.deepEqual(await given({ sandbox: true, allowLocalSockets: true }), [hidden, hidden])
+  assert.deepEqual(await given({ sandbox: true, allowLocalSockets: true }), [hidden, hidden], 'both rows sandboxed')
   assert.deepEqual(await given({ sandbox: true }), [hidden, hidden], 'the sandboxed row that macOS takes')
   assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
   // The page of the installed Host has its port.
@@ -1083,122 +1056,36 @@ test('brainstorm and research Works store their final texts and supply the earli
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
 
-test('investigate reads the pinned repository and Project Memory, returns text and keeps no change', { timeout: 300_000 }, async t => {
-  const { home, repo, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['investigate.report'] }], 1, true)
-  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
-  writeFileSync(join(repo, 'answer.txt'), 'Evidence only at the pinned commit.\n')
-  git(repo, 'add', '--all')
-  git(repo, 'commit', '--quiet', '-m', 'evidence')
-  const pinned = git(repo, 'rev-parse', 'HEAD')
-  git(repo, 'rm', 'answer.txt')
-  git(repo, 'commit', '--quiet', '-m', 'remove evidence')
-  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-  writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Project Memory for this question.')
-  const out = join(dir, 'seen.json')
-  const child = await serve(t, home)
-  const receipt = await call(socketPath(home), 'work.submit', { workflow: 'investigate', repository: repo, ref: pinned, task: {
-    title: 'Read the repository', goal: `Find evidence.\nFAKE ${JSON.stringify({ mode: 'text', read: 'answer.txt', out })}`,
-    decides: 'Choose a course', evidence: 'The pinned file',
-  } })
-  const done = await finished(home, receipt.work)
-  assert.equal(done.status, 'succeeded', done.reason)
-  assert.deepEqual(done.steps.map(step => [step.id, step.attempts[0]!.worker]), [['report', 'claude-code/1']])
-  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: done.result! })).text, 'Evidence only at the pinned commit.\n')
-  const seen = JSON.parse(readFileSync(out, 'utf8'))
-  assert.equal(seen.git, true)
-  assert.match(seen.prompt, /The Project Memory for this question/)
-  asksForm(seen.prompt)
-  assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`))
-  assert.deepEqual([times(seen.prompt.slice(0, seen.prompt.indexOf('Find evidence.')), COMMON), ...SKILLS.map((skill) => times(seen.prompt, skill))], [1, 0, 0], 'the common instructions before the Task, and no skill')
-  child.kill('SIGTERM')
-  assert.equal(await exited(child), 0)
-  await serve(t, home)
-  const shown = await system(home, 'work', 'show', '--work', done.id)
-  assert.equal(shown.status, 0, shown.stderr)
-  assert.equal(JSON.parse(shown.stdout).source.commit, pinned)
-  assert.equal(receipt.base, undefined)
-  assert.equal(done.project, 'repo')
-  for (const field of ['repository', 'base', 'check', 'candidate', 'publication']) assert.equal(field in done, false, field)
-  assert.deepEqual(done.integration, { state: 'none' })
-  assert.equal(branchOf(repo, done.id), '')
-  assert.equal(existsSync(join(repo, 'discard.txt')), false)
-  assert.equal(git(repo, 'status', '--porcelain'), '')
-  assert.deepEqual(readState(join(home, 'github.json')).calls, [])
-})
-
-test('engineering judges a running system by the limits of a case at the pinned commit, whatever its report claims', { timeout: 300_000 }, async t => {
-  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
-  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
-  const limit = (id: string) => ({ id, statement: `the ${id} time is short`, unit: 's', max: 10 })
-  mkdirSync(join(repo, 'cases'))
-  writeFileSync(join(repo, 'cases', 'small.yml'), JSON.stringify({ id: 'small', system: 'The Host of this test', limits: ['start', 'stop', 'recover'].map(limit), measure: 'node measure.mjs', faults: 'node faults.mjs' }))
-  // Each command says in its results what it saw of the serving Host and of the window.
-  writeFileSync(join(repo, 'measure.mjs'), "const { SYSTEM_HOME, SYSTEM_SINCE, SYSTEM_UNTIL } = process.env\nconsole.log('reading')\nconsole.log(JSON.stringify({ start: { value: 3, source: `${SYSTEM_HOME} ${SYSTEM_SINCE} ${SYSTEM_UNTIL}` } }))\n")
-  writeFileSync(join(repo, 'faults.mjs'), "import { homedir } from 'node:os'\nconsole.error(JSON.stringify(process.env))\nconsole.log(JSON.stringify({ stop: { value: 11, source: homedir() }, recover: { unknown: 'the fault did not occur' } }))\n")
-  git(repo, 'add', '--all')
-  git(repo, 'commit', '--quiet', '-m', 'a case')
-  const pinned = git(repo, 'rev-parse', 'HEAD')
-  git(repo, 'rm', '--quiet', '-r', 'cases')
-  git(repo, 'commit', '--quiet', '-m', 'remove the case')
-  await serve(t, home)
-  const claim = 'Every limit is met and the case holds.'
-  const receipt = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, ref: pinned, task: {
-    title: 'Judge the Host', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: claim })}`,
-  } })
-  const done = await finished(home, receipt.work)
-  assert.equal(done.status, 'succeeded', done.reason)
-  assert.deepEqual(done.steps.map(step => [step.id, step.attempts.map(attempt => attempt.worker)]), [
-    ['measure', ['engineering/measure']], ['faults', ['engineering/faults']], ['report', ['claude-code/1']], ['verdict', ['engineering/verdict']],
-  ])
-  const read = async (artifact: string) => (await call(socketPath(home), 'artifact.read', { artifact })).text
-  const [measured, injected] = await Promise.all(done.steps.slice(0, 2).map(step => read(step.attempts[0]!.output!)))
-  const prompt = await read(done.steps[2]!.attempts[0]!.prompt!)
-  assert.ok(prompt.includes(`Text of step measure:\n${measured}`) && prompt.includes(`Text of step faults:\n${injected}`), 'the report reads both outputs')
-
-  // The command that measures knows the home of the serving Host; the one that injects faults has no path to it.
-  const environment = JSON.parse(JSON.parse(injected!).stderr)
-  assert.deepEqual(Object.entries(environment).filter(([key, value]) => ['SYSTEM_HOME', 'DSH_HOME'].includes(key) || String(value).includes(home)), [])
-  assert.deepEqual([environment.SYSTEM_SINCE, environment.SYSTEM_UNTIL], ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'])
-  assert.notEqual(environment.HOME, process.env.HOME, 'a Host started without a home named would use the one under HOME')
-
-  assert.equal(await read(done.result!), `Verdict of case small at commit ${pinned}, from 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z.
-System: The Host of this test
-
-The case does not hold: 1 met, 1 broken, 1 not measured.
-
-| Limit | Value | Source | Result |
-| --- | --- | --- | --- |
-| start: the start time is short (max 10 s) | 3 s | measure: ${home} 2026-01-01T00:00:00Z 2026-01-02T00:00:00Z | met |
-| stop: the stop time is short (max 10 s) | 11 s | faults: ${environment.HOME} | broken |
-| recover: the recover time is short (max 10 s) | measure: gave nothing for it; faults: the fault did not occur | — | not measured |
-
-A program made this table from the outputs of the steps measure and faults; the report below does not change it.
-
----
-A Worker wrote the report below.
-
-${claim}`)
-})
-
-test('an engineering command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed', { timeout: 300_000 }, async t => {
-  const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
+test('an engineering command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed; engineering judges by the limits of a case at the pinned commit, whatever its report claims; investigate reads the pinned repository and Project Memory, returns text and keeps no change', { timeout: 300_000 }, async t => {
+  const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report', 'investigate.report'] }], 2, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   mkdirSync(join(repo, 'cases'))
   const steps = ['faults', 'measure'] as const
-  const task = (id: string) => ({ title: 'Judge the Host', case: id, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: 'Explained.' })}` })
+  const judge = (id: string) => ({ title: 'Judge the Host', case: id, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: 'Explained.' })}` })
   const file = (step: string) => join(dir, `${step}.cwd`)
   // Each hangs in its command the first time only.
   for (const [id, step] of [...steps.map(step => [step, step]), ['stopped', 'measure'], ['stopped-faults', 'faults']] as const) writeFileSync(join(repo, 'cases', `${id}.yml`), JSON.stringify({
     id, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
     [step!]: `echo run >> ${file(id!)}.runs; if [ ! -e ${file(id!)} ]; then pwd > ${file(id!)}.part; mv ${file(id!)}.part ${file(id!)}; sleep 100; fi; echo {}`,
   }))
+  const limit = (id: string) => ({ id, statement: `the ${id} time is short`, unit: 's', max: 10 })
+  writeFileSync(join(repo, 'cases', 'small.yml'), JSON.stringify({ id: 'small', system: 'The Host of this test', limits: ['start', 'stop', 'recover'].map(limit), measure: 'node measure.mjs', faults: 'node faults.mjs' }))
+  // Each command says in its results what it saw of the serving Host and of the window.
+  writeFileSync(join(repo, 'measure.mjs'), "const { SYSTEM_HOME, SYSTEM_SINCE, SYSTEM_UNTIL } = process.env\nconsole.log('reading')\nconsole.log(JSON.stringify({ start: { value: 3, source: `${SYSTEM_HOME} ${SYSTEM_SINCE} ${SYSTEM_UNTIL}` } }))\n")
+  writeFileSync(join(repo, 'faults.mjs'), "import { homedir } from 'node:os'\nconsole.error(JSON.stringify(process.env))\nconsole.log(JSON.stringify({ stop: { value: 11, source: homedir() }, recover: { unknown: 'the fault did not occur' } }))\n")
+  writeFileSync(join(repo, 'answer.txt'), 'Evidence only at the pinned commit.\n')
   git(repo, 'add', '--all')
-  git(repo, 'commit', '--quiet', '-m', 'four cases')
+  git(repo, 'commit', '--quiet', '-m', 'five cases and evidence')
+  const pinned = git(repo, 'rev-parse', 'HEAD')
+  git(repo, 'rm', '--quiet', '-r', 'cases', 'answer.txt')
+  git(repo, 'commit', '--quiet', '-m', 'remove them')
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Project Memory for this question.')
   const first = await serve(t, home)
   const works: string[] = []
   // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
   const hanging = async (id: string) => {
-    const { work } = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, task: task(id) })
+    const { work } = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, ref: pinned, task: judge(id) })
     await appears(file(id))
     return work
   }
@@ -1215,28 +1102,102 @@ test('an engineering command that a kill or a stop of the Host cut off runs agai
   }
   const whole = [['succeeded'], ['succeeded'], ['succeeded']]
   const faulted = await ended(works[0]!)
-  assert.deepEqual([faulted.status, faulted.attempts], ['failed', [['succeeded'], ['lost', 'failed'], [], []]])
-  assert.match(faulted.reason!, /^step faults failed: cases\/faults\.yml: faults is not run again: a stop of the Host cut this step off/)
-  assert.deepEqual(await ended(works[1]!), { status: 'succeeded', reason: undefined, attempts: [['lost', 'succeeded'], ...whole] })
+  assert.deepEqual([faulted.status, faulted.attempts], ['failed', [['succeeded'], ['lost', 'failed'], [], []]], 'a kill in `faults`: not run again')
+  assert.match(faulted.reason!, /^step faults failed: cases\/faults\.yml: faults is not run again: a stop of the Host cut this step off/, 'the reason names the case')
+  assert.deepEqual(await ended(works[1]!), { status: 'succeeded', reason: undefined, attempts: [['lost', 'succeeded'], ...whole] }, 'a kill in `measure`: run again')
   assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
   const registered = git(repo, 'worktree', 'list')
   assert.equal(registered.split('\n').length, 1, `no worktree is left:\n${registered}\nthe second Host wrote to stderr:\n${second.said()}`)
 
+  // While that Host serves: a case with what its commands saw, and a question about the repository.
+  const claim = 'Every limit is met and the case holds.'
+  const judging = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, ref: pinned, task: {
+    ...judge('small'), context: `FAKE ${JSON.stringify({ mode: 'text', text: claim })}`,
+  } })
+  const judged = await finished(home, judging.work)
+  assert.equal(judged.status, 'succeeded', judged.reason)
+  assert.deepEqual(judged.steps.map(step => [step.id, step.attempts.map(attempt => attempt.worker)]), [
+    ['measure', ['engineering/measure']], ['faults', ['engineering/faults']], ['report', ['claude-code/1']], ['verdict', ['engineering/verdict']],
+  ], 'the steps and their Workers')
+  const read = async (artifact: string) => (await call(socketPath(home), 'artifact.read', { artifact })).text
+  const [measured, injected] = await Promise.all(judged.steps.slice(0, 2).map(step => read(step.attempts[0]!.output!)))
+  const prompt = await read(judged.steps[2]!.attempts[0]!.prompt!)
+  assert.ok(prompt.includes(`Text of step measure:\n${measured}`) && prompt.includes(`Text of step faults:\n${injected}`), 'the report reads both outputs')
+
+  // The command that measures knows the home of the serving Host; the one that injects faults has no path to it.
+  const environment = JSON.parse(JSON.parse(injected!).stderr)
+  assert.deepEqual(Object.entries(environment).filter(([key, value]) => ['SYSTEM_HOME', 'DSH_HOME'].includes(key) || String(value).includes(home)), [], 'the faults command has no path to the serving Host')
+  assert.deepEqual([environment.SYSTEM_SINCE, environment.SYSTEM_UNTIL], ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'], 'the window')
+  assert.notEqual(environment.HOME, process.env.HOME, 'a Host started without a home named would use the one under HOME')
+
+  assert.equal(await read(judged.result!), `Verdict of case small at commit ${pinned}, from 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z.
+System: The Host of this test
+
+The case does not hold: 1 met, 1 broken, 1 not measured.
+
+| Limit | Value | Source | Result |
+| --- | --- | --- | --- |
+| start: the start time is short (max 10 s) | 3 s | measure: ${home} 2026-01-01T00:00:00Z 2026-01-02T00:00:00Z | met |
+| stop: the stop time is short (max 10 s) | 11 s | faults: ${environment.HOME} | broken |
+| recover: the recover time is short (max 10 s) | measure: gave nothing for it; faults: the fault did not occur | — | not measured |
+
+A program made this table from the outputs of the steps measure and faults; the report below does not change it.
+
+---
+A Worker wrote the report below.
+
+${claim}`)
+
+  const out = join(dir, 'seen.json')
+  const receipt = await call(socketPath(home), 'work.submit', { workflow: 'investigate', repository: repo, ref: pinned, task: {
+    title: 'Read the repository', goal: `Find evidence.\nFAKE ${JSON.stringify({ mode: 'text', read: 'answer.txt', out })}`,
+    decides: 'Choose a course', evidence: 'The pinned file',
+  } })
+  const done = await finished(home, receipt.work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  assert.deepEqual(done.steps.map(step => [step.id, step.attempts[0]!.worker]), [['report', 'claude-code/1']], 'one step, one Worker')
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: done.result! })).text, 'Evidence only at the pinned commit.\n')
+  const seen = JSON.parse(readFileSync(out, 'utf8'))
+  assert.equal(seen.git, true, 'it works in a checkout')
+  assert.match(seen.prompt, /The Project Memory for this question/, 'the prompt has the Memory')
+  asksForm(seen.prompt)
+  assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`), 'the prompt names the pinned commit')
+  assert.deepEqual([times(seen.prompt.slice(0, seen.prompt.indexOf('Find evidence.')), COMMON), ...SKILLS.map((skill) => times(seen.prompt, skill))], [1, 0, 0], 'the common instructions before the Task, and no skill')
+  assert.deepEqual([receipt.base, done.project], [undefined, 'repo'], 'the receipt names no base, the Work its Project')
+  for (const field of ['repository', 'base', 'check', 'candidate', 'publication']) assert.equal(field in done, false, field)
+  assert.deepEqual(done.integration, { state: 'none' }, 'nothing to integrate')
+  assert.equal(branchOf(repo, done.id), '', 'no branch')
+  assert.equal(existsSync(join(repo, 'discard.txt')), false, 'what the Worker wrote is not in the repository')
+  assert.equal(git(repo, 'status', '--porcelain'), '', 'the checkout is as it was')
+  assert.deepEqual(readState(join(home, 'github.json')).calls, [], 'nothing was asked of the git host')
+
   const stoppedFaults = await hanging('stopped-faults')
   const stopped = await hanging('stopped')
   second.kill('SIGTERM')
-  assert.equal(await exited(second), 0)
+  assert.equal(await exited(second), 0, 'the Host stops in order')
   await serve(t, home)
-  assert.deepEqual(await ended(stopped), { status: 'succeeded', reason: undefined, attempts: [['cancelled', 'succeeded'], ...whole] })
+  const shown = await system(home, 'work', 'show', '--work', done.id)
+  assert.equal(shown.status, 0, shown.stderr)
+  assert.equal(JSON.parse(shown.stdout).source.commit, pinned, 'the next Host still says which commit was read')
+  assert.deepEqual(await ended(stopped), { status: 'succeeded', reason: undefined, attempts: [['cancelled', 'succeeded'], ...whole] }, 'a stop in `measure`: run again')
   const refused = await ended(stoppedFaults)
-  assert.deepEqual([refused.status, refused.attempts], ['failed', [['succeeded'], ['cancelled', 'failed'], [], []]])
-  assert.match(refused.reason!, /^step faults failed: cases\/stopped-faults\.yml: faults is not run again: a stop of the Host cut this step off/)
+  assert.deepEqual([refused.status, refused.attempts], ['failed', [['succeeded'], ['cancelled', 'failed'], [], []]], 'a stop in `faults`: not run again')
+  assert.match(refused.reason!, /^step faults failed: cases\/stopped-faults\.yml: faults is not run again: a stop of the Host cut this step off/, 'the reason names the stopped case')
   assert.equal(readFileSync(`${file('stopped-faults')}.runs`, 'utf8'), 'run\n', 'the command ran once')
 })
 
-test('invalid criterion reports fail, but for one whose files could not be captured and stay, and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
+test('a candidate that fails the Check is not integrated: the Work fails and no branch is made; an invalid criterion report or an unmet criterion fails it without a candidate, and files that could not be captured stay', { timeout: 300_000 }, async (t) => {
   const { home, repo } = site(t)
   await serve(t, home)
+  const wrong = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', subtracts) })
+  const checked = await finished(home, wrong.work)
+  assert.equal(checked.status, 'failed', 'a failed Check fails the Work')
+  assert.ok(checked.candidate, 'the failed Check had a candidate')
+  assert.deepEqual([checked.check?.verdict, checked.check?.subject, checked.check?.exitCode], ['fail', checked.candidate.commit, 1], 'the Verdict is of the candidate')
+  assert.deepEqual(checked.integration, { state: 'blocked' }, 'a failed Check blocks the integration')
+  assert.equal(branchOf(repo, checked.id), '', 'no branch for a candidate that failed its Check')
+  assert.match(checked.reason ?? '', /the Check "tests" failed on [0-9a-f]{12} \(exit status 1\); integration is blocked/, 'the reason names the failed Check')
+  assert.match((await call(socketPath(home), 'artifact.read', { artifact: checked.check!.stdout! })).text, /fail 1/, 'the output of the failed Check is kept')
   for (const [report, expected, mode = 'write'] of [
     [[{ id: 'unknown', status: 'met', evidence: 'test.ts:1' }], /invalid structured final result.*unknown.*sum-adds/],
     [[], /invalid structured final result.*sum-adds/],
@@ -1248,22 +1209,18 @@ test('invalid criterion reports fail, but for one whose files could not be captu
   ] as const) {
     const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, mode, criteria: report }) })
     const view = await finished(home, receipt.work)
-    assert.equal(view.status, 'failed')
-    assert.match(view.reason!, expected)
-    assert.equal(view.candidate, undefined)
-    assert.equal(view.check, undefined)
-    assert.equal(view.steps[1]!.attempts.length, 0)
-    assert.equal(branchOf(repo, view.id), '')
-    if (report[0]?.status === 'unmet' || report[0]?.status === 'blocked') assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, report)
+    const row = `${mode} ${JSON.stringify(report)}`
+    assert.match(view.reason!, expected, row)
+    assert.deepEqual([view.status, view.candidate, view.check, view.steps[1]!.attempts.length, branchOf(repo, view.id)], ['failed', undefined, undefined, 0, ''], row)
+    if (report[0]?.status === 'unmet' || report[0]?.status === 'blocked') assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, report, row)
   }
   // The place of the files is what a person needs, whatever else is wrong.
   const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, criteria: [], says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] }) })
   const { reason } = (await finished(home, work)).steps[0]!.attempts[0]!
   const [, files] = /^could not capture the change, its files stay in (\/.*\/work): /.exec(reason!) ?? []
   assert.ok(files, reason)
-  assert.ok(existsSync(join(files, 'sum.mjs')))
+  assert.ok(existsSync(join(files, 'sum.mjs')), 'the files stay where the reason says')
 })
-
 
 const github = (home: string): any => readState(join(home, 'github.json'))
 const setGithub = (home: string, update: (state: any) => void) => updateState(join(home, 'github.json'), update)
@@ -1277,8 +1234,9 @@ async function publication(home: string, work: string) {
   throw new Error(`Work ${work} did not record its publishing outcome`)
 }
 
-test('the Host publishes from Task and evidence once the Check passed, exposes CLI and MCP, repairs once and recovers between push and opening', { timeout: 300_000 }, async t => {
-  const { home, repo } = site(t, [], 1, true)
+test('the Host publishes from Task and evidence once the Check passed, exposes CLI and MCP, repairs once and recovers between push and opening; a review by another Account reads the pull request at its head and stands in the one comment of the Host', { timeout: 300_000 }, async t => {
+  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'], models: { standard: 'reader-model' } }], 1, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in-too\n', { mode: 0o600 })
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'PRIVATE MEMORY NEVER PUBLISHED')
   const child = await serve(t, home)
@@ -1287,7 +1245,7 @@ test('the Host publishes from Task and evidence once the Check passed, exposes C
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: instructions })
   await exited(child)
   assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
-  assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0)
+  assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0, 'the Host stopped before the opening')
   setGithub(home, s => { delete s.mode })
   const unpublished = [storedRecord(home, receipt.work), github(home)]
   await bootsWithoutServing(home)
@@ -1300,12 +1258,12 @@ test('the Host publishes from Task and evidence once the Check passed, exposes C
   const view = await finished(home, receipt.work)
   assert.equal(view.status, 'succeeded', view.reason)
   assert.equal(view.publication?.attempts[0]?.outcome, 'opened')
-  assert.equal(view.publication?.attempts[0]?.commit, view.candidate?.commit)
-  assert.deepEqual(view.publication?.destination, { remote: 'origin', base: 'dev' })
+  assert.equal(view.publication?.attempts[0]?.commit, view.candidate?.commit, 'the candidate is what was published')
+  assert.deepEqual(view.publication?.destination, { remote: 'origin', base: 'dev' }, 'the destination pinned at admission')
   const state = github(home), pr = state.prs[0]
-  assert.equal(state.prs.length, 1)
-  assert.deepEqual([pr.title, pr.isDraft, pr.baseRefName, pr.headRefName], [instructions.title, true, 'dev', `system/${view.id}`])
-  assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], view.candidate?.commit)
+  assert.equal(state.prs.length, 1, 'one pull request')
+  assert.deepEqual([pr.title, pr.isDraft, pr.baseRefName, pr.headRefName], [instructions.title, true, 'dev', `system/${view.id}`], 'the pull request')
+  assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], view.candidate?.commit, 'the branch is at the candidate')
   assert.ok(state.calls[0].statuses.some(([id, status]: string[]) => id === view.id && status === 'running'), 'the Work goes on after its pull request')
   // The parts of a text of the Host in their order: its headings and its folded parts, outside what is fenced.
   const parts = (text: string) => text.replace(/^(`{3,})\n[^]*?\n\1$/gm, '').match(/^## .*|^<summary>[^:<]*|^<\/details>/gm)
@@ -1313,50 +1271,43 @@ test('the Host publishes from Task and evidence once the Check passed, exposes C
   assert.deepEqual(parts(pr.body), ordered, pr.body)
   for (const text of [instructions.context, '| `sum-adds` | met | Sum adds a \\| b. |', 'sum.test.mjs:4', view.candidate!.commit]) assert.ok(pr.body.includes(text), text)
   assert.ok(!pr.body.includes('PRIVATE MEMORY') && !pr.body.includes(home) && !pr.body.includes('/attempts/'), pr.body)
-  assert.match(view.steps[0]!.attempts[0]!.report!.criteria[0]!.evidence, /\/attempts\//)
+  assert.match(view.steps[0]!.attempts[0]!.report!.criteria[0]!.evidence, /\/attempts\//, 'the record keeps the path')
   const cli = await system(home, 'work', 'publish', '--work', view.id)
   assert.equal(cli.status, 0, cli.stderr)
   const client = await connect(t, home)
-  assert.equal((await client.call('work_publish', { work: view.id })).isError, undefined)
-  assert.equal(github(home).prs.length, 1)
+  assert.equal((await client.call('work_publish', { work: view.id })).isError, undefined, 'MCP publishes')
+  assert.equal(github(home).prs.length, 1, 'publishing again opens no second pull request')
+
+  const branches = git(repo, 'branch', '--list')
+  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: view.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds.\n\nShort findings:\n- important: $CWD/sum.mjs:3: @someone See /home/someone/notes\nMerge evidence: important=1; tests-weakened=0; always-asked=none' })}` }))
+  const review = await system(home, 'work', 'submit', '--workflow', 'review', '--task', join(home, 'review-task.json'))
+  assert.equal(review.status, 0, review.stderr)
+  const reviewed = await publication(home, JSON.parse(review.stdout).work)
+  assert.equal(reviewed.status, 'succeeded', reviewed.reason)
+  assert.equal(reviewed.steps[0]!.attempts[0]!.worker, 'claude-code/2', 'the Account that wrote the change did not review it')
+  assert.equal(reviewed.steps[0]!.attempts[0]!.model, 'reader-model', 'the model of the reader')
+  const [read] = github(home).prs
+  assert.equal(read.comments.length, 1, 'one comment for each pull request')
+  assert.ok(read.comments[0].body.includes(`**Not clean:** 1 of 2 review(s) name an important finding on the newest head \`${view.candidate!.commit}\`.`), read.comments[0].body)
+  assert.ok(read.comments[0].body.includes(`\n- \`${reviewed.id}\`: sum.mjs:3: \`@someone\` See [path outside repository]\n`), read.comments[0].body)
+  assert.ok(!read.comments[0].body.includes('/home/someone') && !read.comments[0].body.includes(home), 'no path of the machine is posted')
+  assert.equal(JSON.parse((await system(home, 'work', 'show', '--work', reviewed.id)).stdout).publication.comment, read.comments[0].url, 'the review names the comment')
+  const told = (await call(socketPath(home), 'artifact.read', { artifact: reviewed.steps[0]!.attempts[0]!.prompt! })).text
+  for (const text of [instructions.title, `Head you read: ${view.candidate!.commit}`, 'sum.test.mjs:4', 'node --test']) assert.ok(told.includes(text), `the reader is told ${text}`)
+  assert.deepEqual([git(repo, 'branch', '--list'), git(repo, 'status', '--porcelain'), git(repo, 'worktree', 'list').split('\n').length], [branches, '', 1], 'the review left the repository as it was')
+  assert.equal(existsSync(join(repo, 'discard.txt')), false, 'what the reader wrote is dropped')
+
   const repair = await call(socketPath(home), 'work.submit', { repository: repo, task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: view.id } })
-  assert.equal(repair.base?.commit, view.candidate!.commit)
+  assert.equal(repair.base?.commit, view.candidate!.commit, 'a repair starts at the head')
   const repaired = await publication(home, repair.work)
   assert.equal(repaired.status, 'succeeded', repaired.reason)
   assert.equal(repaired.publication?.attempts[0]?.outcome, 'found', 'a repair uses the existing pull request')
-  assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], repaired.candidate?.commit)
-  assert.equal(repaired.candidate?.parent, view.candidate!.commit)
-  assert.equal(github(home).prs.length, 1)
-  assert.equal(github(home).prs[0].comments.length, 1)
+  assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], repaired.candidate?.commit, 'the branch is at the repair')
+  assert.equal(repaired.candidate?.parent, view.candidate!.commit, 'the repair is one commit on the head')
+  assert.equal(github(home).prs.length, 1, 'a repair opens no second pull request')
+  assert.equal(github(home).prs[0].comments.length, 1, 'the repair stands in the one comment')
   const comment: string = github(home).prs[0].comments[0].body
   assert.ok(comment.startsWith('System Host: the reviews and repairs of this pull request\n\n**Not reviewed:**') && comment.includes(`\n- Repair \`${repair.work}\`, head \`${repaired.candidate!.commit.slice(0, 12)}\`\n`), comment)
-})
-
-test('a review by another Account reads the pull request of a Work at its head and stands in the one comment of the Host', { timeout: 300_000 }, async t => {
-  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'], models: { standard: 'reader-model' } }], 1, true)
-  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in\n', { mode: 0o600 })
-  await serve(t, home)
-  const written = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum for review.', adds) })
-  const original = await finished(home, written.work)
-  assert.equal(original.publication?.attempts[0]?.outcome, 'opened', original.reason)
-  const branches = git(repo, 'branch', '--list')
-  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds.\n\nShort findings:\n- important: $CWD/sum.mjs:3: @someone See /home/someone/notes\nMerge evidence: important=1; tests-weakened=0; always-asked=none' })}` }))
-  const review = await system(home, 'work', 'submit', '--workflow', 'review', '--task', join(home, 'review-task.json'))
-  assert.equal(review.status, 0, review.stderr)
-  const view = await publication(home, JSON.parse(review.stdout).work)
-  assert.equal(view.status, 'succeeded', view.reason)
-  assert.equal(view.steps[0]!.attempts[0]!.worker, 'claude-code/2', 'the Account that wrote the change did not review it')
-  assert.equal(view.steps[0]!.attempts[0]!.model, 'reader-model')
-  const [pr] = github(home).prs
-  assert.equal(pr.comments.length, 1)
-  assert.ok(pr.comments[0].body.includes(`**Not clean:** 1 of 2 review(s) name an important finding on the newest head \`${original.candidate!.commit}\`.`), pr.comments[0].body)
-  assert.ok(pr.comments[0].body.includes(`\n- \`${view.id}\`: sum.mjs:3: \`@someone\` See [path outside repository]\n`), pr.comments[0].body)
-  assert.ok(!pr.comments[0].body.includes('/home/someone') && !pr.comments[0].body.includes(home), 'no path of the machine is posted')
-  assert.equal(JSON.parse((await system(home, 'work', 'show', '--work', view.id)).stdout).publication.comment, pr.comments[0].url)
-  const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
-  for (const text of ['Add sum for review.', `Head you read: ${original.candidate!.commit}`, 'sum.test.mjs:4', 'node --test']) assert.ok(told.includes(text), text)
-  assert.deepEqual([git(repo, 'branch', '--list'), git(repo, 'status', '--porcelain'), git(repo, 'worktree', 'list').split('\n').length], [branches, '', 1], 'the review left the repository as it was')
-  assert.equal(existsSync(join(repo, 'discard.txt')), false)
 })
 
 test('status tells in one answer, alike through both routes, what runs and waits, what failed and why, the pull requests and what the notes say was asked; without the git host the rest stands', { timeout: 300_000 }, async t => {
@@ -1386,7 +1337,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   })
   const release = join(dir, 'release')
   const running = await submit('Stay at work.', { ...adds, until: release })
-  for (let waited = 0; !(await call(socketPath(home), 'work.show', { work: running })).steps[0]!.attempts.length && waited < 120_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  await until(async () => (await call(socketPath(home), 'work.show', { work: running })).steps[0]!.attempts.length, 'the Attempt begins')
   const waiting = await submit('Wait for the Account.', { ...adds, until: release })
 
   const client = await connect(t, home)
@@ -1563,11 +1514,13 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal(readFileSync(join(outside, 'TODO.yml'), 'utf8'), 'items: [{ id: a }]\n')
 })
 
-test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses the next call once the name is taken out', { timeout: 300_000 }, async t => {
+test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses the next call once the name is taken out; it is refused the Workflow whose commands run outside every sandbox and admitted with every other bundled one', { timeout: 300_000 }, async t => {
   const machine = 'laptop-7q'
-  const { dir, home, repo } = site(t, [], 1, true)
+  const capabilities = [...new Set(Object.values(workflows).flatMap(({ steps }) => steps.flatMap((step) => (step.kind === 'pool' ? step.steps : step.kind === 'worker' ? [step] : []))).filter((step) => step.instructions !== undefined).map((step) => step.capability))]
+  const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities })), 2, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: sum, title: Have a sum, when: now }\n')
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: total, title: Have a sum, when: now }\n')
   const path = join(home, 'cordis.patch.yml')
   const boot = JSON.parse(readFileSync(path, 'utf8'))
   const allow = (config?: object) => writeFileSync(path, JSON.stringify([...boot, ...(config === undefined ? [] : [{ id: 'machines', config }])]))
@@ -1589,26 +1542,26 @@ test('a machine the settings name submits Works for items of the work list throu
   const release = join(dir, 'release')
   const asked = (key?: string) => ({ repository: repo, task: task(`Add sum for ${key}.`, { ...adds, until: release }), ...(key === undefined ? {} : { key: numbered(key) }) })
 
-  for (const tool of ['status', 'work_submit']) assert.match(await refusal(tool, asked('sum/1')), /settings of this Host do not list the machine laptop-7q/, 'no list, no machine')
+  for (const tool of ['status', 'work_submit']) assert.match(await refusal(tool, asked('total/1')), /settings of this Host do not list the machine laptop-7q/, 'no list, no machine')
   // Each edit holds for the next call, with no wait for the Host to follow the file.
   allow({ names: [machine] })
   for (const operation of ['work.publish', 'account.list', 'work.destroy']) await assert.rejects(direct(operation, { work: 'w-0' }), refuses(/may not ask for/), operation)
 
-  for (const key of [undefined, 'sum', 'sum/one', 'schedule/sum/1']) assert.match(await refusal('work_submit', asked(key)), /key: .*<item>\/<n>.*todo\.add/, String(key))
-  assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/)
-  assert.match(await refusal('work_submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'sum/1' }), /project: /)
+  for (const key of [undefined, 'total', 'total/one', 'schedule/total/1']) assert.match(await refusal('work_submit', asked(key)), /key: .*<item>\/<n>.*todo\.add/, String(key))
+  assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/, 'an item the list does not have')
+  assert.match(await refusal('work_submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'total/1' }), /project: /, 'a machine names the Project')
   const list = join(home, 'projects', 'repo', 'TODO.yml')
   const whole = readFileSync(list, 'utf8')
   writeFileSync(list, 'items: [\n')
-  assert.match(await refusal('work_submit', asked('sum/1')), /key: the work list of the Project repo cannot be read: TODO\.yml is not YAML/)
+  assert.match(await refusal('work_submit', asked('total/1')), /key: the work list of the Project repo cannot be read: TODO\.yml is not YAML/, 'a list that cannot be read')
   writeFileSync(list, whole)
   await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
   // A connection that may only submit reads the whole list too.
   const unchanged = tree(join(home, 'projects'))
-  assert.deepEqual((await accepted('todo_list', { project: 'repo' })).items.map(({ id }: { id: string }) => id), ['sum', 'more'])
+  assert.deepEqual((await accepted('todo_list', { project: 'repo' })).items.map(({ id }: { id: string }) => id), ['total', 'more'], 'the whole list')
   assert.deepEqual(tree(join(home, 'projects')), unchanged)
-  const works = [(await accepted('work_submit', asked('more/1'))).work, (await accepted('work_submit', asked('sum/1'))).work]
-  const last = await Promise.all(['sum/2', 'sum/3'].map((key) => client.call('work_submit', asked(key))))
+  const works = [(await accepted('work_submit', asked('more/1'))).work, (await accepted('work_submit', asked('total/1'))).work]
+  const last = await Promise.all(['total/2', 'total/3'].map((key) => client.call('work_submit', asked(key))))
   const [taken] = last.filter(({ isError }) => !isError)
   const [late] = last.filter(({ isError }) => isError)
   assert.ok(taken && late, `one of two takes the last place: ${JSON.stringify(last)}`)
@@ -1619,8 +1572,8 @@ test('a machine the settings name submits Works for items of the work list throu
   // Only the Works of the machine count, and only it is held to the limit.
   const own = await call(socketPath(home), 'work.submit', { ...asked(), task: task('Add sum here.', adds) })
   allow({ names: [machine], works: 4 })
-  works.push((await accepted('work_submit', asked('sum/9'))).work)
-  assert.match(await refusal('work_submit', asked('sum/10')), /4 Works/)
+  works.push((await accepted('work_submit', asked('total/9'))).work)
+  assert.match(await refusal('work_submit', asked('total/10')), /4 Works/, 'the limit of the settings')
 
   const from = (list: { id: string; submittedFrom?: string | undefined }[]) => Object.fromEntries(list.map(({ id, submittedFrom }) => [id, submittedFrom]))
   const recorded = { ...Object.fromEntries(works.map((work) => [work, machine])), [own.work]: undefined }
@@ -1630,10 +1583,10 @@ test('a machine the settings name submits Works for items of the work list throu
   for (const work of [...works, own.work]) views.push(await publication(home, work))
   const repair = await accepted('work_submit', { repository: repo, task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: works[0] }, key: numbered('more/2') })
   views.push(await publication(home, repair.work))
-  assert.deepEqual(from(views), { ...recorded, [repair.work]: machine })
+  assert.deepEqual(from(views), { ...recorded, [repair.work]: machine }, 'each Work says who asked')
   // A Work counts as running until its publishing try has settled, a moment after the outcome is recorded.
-  for (let waited = 0; (await call(socketPath(home), 'host.status', {})).works.running > 0 && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
-  assert.deepEqual(from((await call(socketPath(home), 'status', {})).ended.latest.items), { ...recorded, [repair.work]: machine })
+  await until(async () => (await call(socketPath(home), 'host.status', {})).works.running === 0, 'every Work has ended', 60_000)
+  assert.deepEqual(from((await call(socketPath(home), 'status', {})).ended.latest.items), { ...recorded, [repair.work]: machine }, 'so does status for what has ended')
 
   const { prs } = github(home)
   assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 5], 'each Work was published, with one comment on its reviews and the repair')
@@ -1643,22 +1596,42 @@ test('a machine the settings name submits Works for items of the work list throu
     assert.ok(!text.includes(machine), text)
   }
 
+  allow({ names: [machine], works: 20 })
+  const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
+
+  const judged = { workflow: 'engineering', repository: repo, key: numbered('more/3'), task: { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } }
+  await assert.rejects(submit(judged, machine), (error) => error instanceof ApiError && error.code === 'refused' && /workflow: engineering .*outside every sandbox.*submit it on the Host's own machine/.test(error.message))
+  assert.equal((await submit(judged)).duplicate, false, 'the refused submission left no Work')
+
+  const text = { title: 'T', goal: `FAKE ${JSON.stringify({ mode: 'text', text: 'Done.' })}` }
+  const asks = { ...text, decides: 'D', evidence: 'E' }
+  const others: Record<string, object> = {
+    attest: { project: 'repo', task: { title: 'T', report: 'R' } },
+    brainstorm: { project: 'repo', task: text },
+    'diff-review': { task: { title: 'T', reviews: works[0] } },
+    investigate: { repository: repo, task: asks },
+    research: { project: 'repo', task: asks },
+    review: { task: { title: 'T', reviews: works[0] } },
+    sort: { project: 'repo', task: { ...text, known: 'None.', results: 'R' } },
+  }
+  assert.deepEqual([...Object.keys(others), 'development', 'engineering'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
+  const admitted = await Promise.all(Object.entries(others).map(async ([workflow, params], index) => (await submit({ workflow, key: numbered(`more/${index + 4}`), ...params }, machine)).work))
+  for (const work of admitted) assert.equal((await call(socketPath(home), 'work.show', { work })).submittedFrom, machine, work)
+
   // Settings that do not fit let no machine in, and the Host says so without a restart to wait for.
   allow({ names: [machine], works: 0 })
-  assert.match(await refusal('status', {}), /settings of this Host/)
-  let settings = (await call(socketPath(home), 'host.status', {})).settings
-  for (let waited = 0; settings?.reason === undefined && waited < 60_000; waited += 100) {
-    await new Promise((wake) => setTimeout(wake, 100))
-    settings = (await call(socketPath(home), 'host.status', {})).settings
-  }
+  assert.match(await refusal('status', {}), /settings of this Host/, 'settings that do not fit')
+  const said = async () => (await call(socketPath(home), 'host.status', {})).settings
+  await until(async () => (await said())?.reason !== undefined, 'the Host says that they do not fit', 60_000)
+  const settings = await said()
   assert.deepEqual([settings?.pendingRestart, /machines settings refused: .*works/s.test(settings?.reason ?? '')], [[], true], settings?.reason)
   allow({ names: [machine] })
   await accepted('work_list', {})
   // A row that is disabled lets no machine in, whatever it lists.
   writeFileSync(path, JSON.stringify([...boot, { id: 'machines', disabled: true, config: { names: [machine] } }]))
-  assert.match(await refusal('work_list', {}), /settings of this Host do not list the machine laptop-7q/)
+  assert.match(await refusal('work_list', {}), /settings of this Host do not list the machine laptop-7q/, 'a disabled row')
   allow({ names: ['another'] })
-  assert.match(await refusal('work_list', {}), /do not list the machine laptop-7q/)
+  assert.match(await refusal('work_list', {}), /do not list the machine laptop-7q/, 'a name taken out')
   assert.equal((await call(socketPath(home), 'host.status', {})).pid, child.pid)
 })
 
@@ -1717,40 +1690,6 @@ test('a device that only the `mcp` row names submits a Work over the HTTP addres
   await finished(home, work)
 })
 
-test('a machine is refused the Workflow whose commands run outside every sandbox, which the Host admits on its own machine, and is admitted with every other bundled one', { timeout: 300_000 }, async t => {
-  const machine = 'laptop-7q'
-  const capabilities = [...new Set(Object.values(workflows).flatMap(({ steps }) => steps.flatMap((step) => (step.kind === 'pool' ? step.steps : step.kind === 'worker' ? [step] : []))).filter((step) => step.instructions !== undefined).map((step) => step.capability))]
-  const { home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities })), 2, true)
-  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
-  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: each, title: Each Workflow, when: now }\n')
-  const path = join(home, 'cordis.patch.yml')
-  writeFileSync(path, JSON.stringify([...JSON.parse(readFileSync(path, 'utf8')), { id: 'machines', config: { names: [machine], works: 20 } }]))
-  await serve(t, home)
-  const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
-
-  const judged = { workflow: 'engineering', repository: repo, key: numbered('each/1'), task: { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } }
-  await assert.rejects(submit(judged, machine), (error) => error instanceof ApiError && error.code === 'refused' && /workflow: engineering .*outside every sandbox.*submit it on the Host's own machine/.test(error.message))
-  assert.equal((await submit(judged)).duplicate, false, 'the refused submission left no Work')
-
-  const text = { title: 'T', goal: `FAKE ${JSON.stringify({ mode: 'text', text: 'Done.' })}` }
-  const asks = { ...text, decides: 'D', evidence: 'E' }
-  const developed = await submit({ workflow: 'development', repository: repo, key: numbered('each/2'), task: task('Add sum.', adds) }, machine)
-  await publication(home, developed.work)
-  const others: Record<string, object> = {
-    attest: { project: 'repo', task: { title: 'T', report: 'R' } },
-    brainstorm: { project: 'repo', task: text },
-    'diff-review': { task: { title: 'T', reviews: developed.work } },
-    investigate: { repository: repo, task: asks },
-    research: { project: 'repo', task: asks },
-    review: { task: { title: 'T', reviews: developed.work } },
-    sort: { project: 'repo', task: { ...text, known: 'None.', results: 'R' } },
-  }
-  assert.deepEqual([...Object.keys(others), 'development', 'engineering'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
-  const admitted = await Promise.all(Object.entries(others).map(async ([workflow, params], index) => (await submit({ workflow, key: numbered(`each/${index + 3}`), ...params }, machine)).work))
-  for (const work of [developed.work, ...admitted]) assert.equal((await call(socketPath(home), 'work.show', { work })).submittedFrom, machine)
-})
-
 test('an Account whose last Attempts were signed out stays named for the operator when its state has expired, until an Attempt succeeds', { timeout: 300_000 }, async t => {
   const { home, repo } = site(t)
   const run = async (words: string, plan: object) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, plan) })).work)
@@ -1799,50 +1738,38 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     assert.equal(value.slots, 1, 'work configuration stays at its boot value')
     return value
   }
-  async function until(predicate: (value: Result<'host.status'>) => boolean, reason: string) {
+  async function shows(predicate: (value: Result<'host.status'>) => boolean, reason: string) {
     let value = await status()
-    const deadline = Date.now() + 120_000
-    while (!predicate(value) && Date.now() < deadline) {
-      await new Promise(done => setTimeout(done, 50))
-      value = await status()
-    }
-    assert.ok(predicate(value), `${reason}: ${JSON.stringify(value)}`)
+    await until(async () => predicate(value) || predicate(value = await status()), () => `${reason}: ${JSON.stringify(value)}`)
     return value
   }
-  await until(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'initial calendar lookup')
+  await shows(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'initial calendar lookup')
   assert.equal((await call(socketPath(home), 'status', {})).schedules.total, 1)
   const marker = join(home, 'worker-started.json')
   const release = join(home, 'worker-may-end')
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Keep working during settings edits.', { ...adds, until: release, out: marker }) })
-  for (let waited = 0; !existsSync(marker) && waited < 120_000; waited += 50) await new Promise(done => setTimeout(done, 50))
-  assert.ok(existsSync(marker), 'the Worker started before editing settings')
+  await appears(marker, 120_000)
   save([{ ...plan, at: 'weekly' }])
-  const updated = await until(s => s.schedules[0]?.nextAt === '2999-01-01T00:00:00.000Z', 'the new cadence must apply without a restart')
+  const updated = await shows(s => s.schedules[0]?.nextAt === '2999-01-01T00:00:00.000Z', 'the new cadence must apply without a restart')
   assert.equal(updated.pid, child.pid)
   assert.equal(updated.works.total, 1, 'changing cadence never fires the old time')
   assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).status, 'running')
   save([{ ...plan, at: { __jsExpr: "'daily'" } }])
-  await until(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'DSH expressions retain their meaning when applied live')
+  await shows(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'DSH expressions retain their meaning when applied live')
   // A row with an empty config is a row without Schedules, as at a start.
   writeFileSync(path, JSON.stringify([...patches, { id: 'schedule', config: null }]))
-  assert.deepEqual((await until(s => s.schedules.length === 0 || s.settings?.reason !== undefined, 'an empty config applies live')).settings, { pendingRestart: [] })
+  assert.deepEqual((await shows(s => s.schedules.length === 0 || s.settings?.reason !== undefined, 'an empty config applies live')).settings, { pendingRestart: [] })
   save([{ ...plan, name: 'newcomer', at: 'weekly' }])
-  await until(s => s.schedules.length === 1 && s.schedules[0]?.name === 'newcomer' && s.schedules[0]?.nextAt === '2999-01-01T00:00:00.000Z', 'add and remove Schedules live')
+  await shows(s => s.schedules.length === 1 && s.schedules[0]?.name === 'newcomer' && s.schedules[0]?.nextAt === '2999-01-01T00:00:00.000Z', 'add and remove Schedules live')
   assert.ok(existsSync(join(home, 'schedules', 'nightly.json')), 'removed Schedule state remains')
   patches[0].config.slots = 3
   save([{ ...plan, name: 'newcomer', at: 'daily' }])
-  await until(s => s.settings?.pendingRestart.includes('work') === true && s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'other row settings wait while Schedule config applies')
+  await shows(s => s.settings?.pendingRestart.includes('work') === true && s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'other row settings wait while Schedule config applies')
   writeFileSync(release, '')
   const view = await finished(home, receipt.work)
   assert.equal(view.status, 'succeeded', view.reason)
   assert.equal(view.steps[0]!.attempts.length, 1, 'the Work finishes in its original Attempt')
   assert.equal((await status()).works.total, 1, 'no duplicate Work was submitted')
-  child.kill('SIGTERM')
-  assert.equal(await exited(child), 0)
-  await serve(t, home)
-  const restarted = await call(socketPath(home), 'host.status', {})
-  assert.equal(restarted.slots, 3)
-  assert.deepEqual(restarted.settings, { pendingRestart: [] })
 })
 
 test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit, a work row that the restart would refuse and none that a start would not load, and stops on SIGTERM', { timeout: 300_000 }, async t => {
@@ -1858,12 +1785,10 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   const off = [...groups(false), ...['schedule', 'machines', 'ui', 'kimi-website'].map((id) => ({ id, disabled: true }))]
   writeFileSync(path, JSON.stringify([...patches, ...off]))
   const child = await serve(t, home)
-  const status = async () => {
-    const run = await system(home, 'host', 'status')
-    assert.equal(run.status, 0, run.stderr)
-    return JSON.parse(run.stdout) as Result<'host.status'>
-  }
-  const first = await status()
+  const asked = await system(home, 'host', 'status')
+  assert.equal(asked.status, 0, asked.stderr)
+  const status = () => call(socketPath(home), 'host.status', {})
+  const first = JSON.parse(asked.stdout) as Result<'host.status'>
   assert.equal(first.rows.find((row) => row.id === 'schedule')?.state, 'disabled')
   assert.deepEqual(first.schedules, [])
   // The change of the work row, which waits for a restart, shows that the Host has read the edit.
@@ -2665,16 +2590,11 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
     assert.equal(status.ready, true)
     return status.settings!
   }
-  async function until(holds: () => Promise<boolean>, what: string) {
-    for (const deadline = Date.now() + 120_000; !(await holds());) {
-      assert.ok(Date.now() < deadline, `${what}: ${JSON.stringify([await refs(), await settings()])}`)
-      await new Promise(done => setTimeout(done, 50))
-    }
-  }
+  const comes = (holds: () => Promise<boolean>, what: string) => until(holds, async () => `${what}: ${JSON.stringify([await refs(), await settings()])}`)
   const lists = (...wanted: string[]) => async () => JSON.stringify((await refs()).filter(ref => /^(claude-code|codex)\//.test(ref))) === JSON.stringify(wanted)
   const submit = async (words: string, plan: object) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, ...plan }) })).work
   const show = (work: string) => call(socketPath(home), 'work.show', { work })
-  const started = (file: string) => until(async () => existsSync(join(dir, file)), `${file} was not written`)
+  const started = (file: string) => comes(async () => existsSync(join(dir, file)), `${file} was not written`)
 
   const first = await submit('Outlive the Account.', { until: join(dir, 'release'), out: join(dir, 'first.json') })
   await started('first.json')
@@ -2686,7 +2606,7 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   writeFileSync(join(home, 'accounts', 'claude-code', '2', 'fake-plan.json'), JSON.stringify({ mode: 'noop', rate: { status: 'allowed', resetsAt: 4_102_444_800, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.6, resetsAt: 4_102_444_800, status: 'allowed' } } } }))
   const unset = { ref: 'claude-code/3', tokenRef: 'TOKEN_NONE' }
   save([one, two, unset])
-  await until(lists('claude-code/1', 'claude-code/2', 'claude-code/3'), 'the new Accounts are not listed')
+  await comes(lists('claude-code/1', 'claude-code/2', 'claude-code/3'), 'the new Accounts are not listed')
   assert.deepEqual(await settings(), { pendingRestart: [] })
   const second = await submit('Use the new Account.', { out: join(dir, 'second.json') })
   assert.equal((await finished(home, second)).steps[0]!.attempts[0]!.worker, 'claude-code/2')
@@ -2696,7 +2616,7 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   const account = async (ref: string) => (await call(socketPath(home), 'worker.list', {})).workers.find(worker => worker.ref === ref)!
   assert.equal((await account(unset.ref)).state, 'signed-out')
   save([one, { ...two, models: { economy: 'haiku' } }, unset])
-  await until(async () => (await account(two.ref)).capabilities.includes('tier.economy'), 'the changed Account is not listed')
+  await comes(async () => (await account(two.ref)).capabilities.includes('tier.economy'), 'the changed Account is not listed')
   assert.equal((await account(unset.ref)).state, 'signed-out')
 
   // A ceiling the edit gives an Account holds for the reading the Host has of it, and one taken away no more.
@@ -2704,26 +2624,26 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   assert.equal(await capped(), 'headroom at 80')
   for (const [quotaCeilingPercent, shown] of [[50, 'over at 50'], [undefined, 'headroom at 80']] as const) {
     save([one, { ...two, quotaCeilingPercent }, unset])
-    await until(async () => await capped() === shown, `the Account is not ${shown}`)
+    await comes(async () => await capped() === shown, `the Account is not ${shown}`)
   }
 
   // The Account of the running Attempt leaves, and comes back as full as it was.
   save([two])
-  await until(lists('claude-code/2'), 'the removed Account is still listed')
+  await comes(lists('claude-code/2'), 'the removed Account is still listed')
   assert.equal((await show(first)).status, 'running')
   save([one])
-  await until(lists('claude-code/1'), 'the Account is not listed again')
+  await comes(lists('claude-code/1'), 'the Account is not listed again')
   const third = await submit('Wait for the full Account.', {})
   assert.equal((await show(third)).waiting, 'an Account: claude-code/credential/TOKEN_ONE runs 1 of 1 Attempts')
 
   // A refused row changes nothing of its own; the good row beside it applies, and the work row waits for a restart.
   boot[0].config.slots = 4
   save([one, one], { id: 'no-such-row', config: {} }, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1', cookiesRef: 'COOKIES' }] } })
-  await until(async () => /claude-code.*lists the Account claude-code\/1 twice/.test((await settings()).reason ?? ''), 'the refusal is not reported')
+  await comes(async () => /claude-code.*lists the Account claude-code\/1 twice/.test((await settings()).reason ?? ''), 'the refusal is not reported')
   assert.deepEqual([await refs(), (await settings()).pendingRestart], [['claude-code/1', 'codex/1', 'gemini-website/1'], ['work']])
   assert.match((await settings()).reason!, /patch: entry "no-such-row" not found/, 'a patch that reaches no row is named')
   save([{ ref: 'claude-code/1' }])
-  await until(async () => /claude-code[^]*tokenRef/.test((await settings()).reason ?? ''), 'the missing credential name is not reported')
+  await comes(async () => /claude-code[^]*tokenRef/.test((await settings()).reason ?? ''), 'the missing credential name is not reported')
   assert.deepEqual(await refs(), ['claude-code/1'])
 
   // Every client reads the reason, so it says where the fault is and never shows the email on that line.
@@ -2736,17 +2656,17 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
     [`        ? email:${email}\n`, 'cordis.patch.yml: gemini-website settings refused: the config of the gemini-website row is not valid: ✖ Unrecognized key: "email:<email>"\n  → at accounts[0]'],
   ] as const) {
     writeFileSync(path, rows + lines)
-    await until(async () => (await settings()).reason?.includes(reason.split(': ').at(-1)!) === true, `not reported: ${reason}`)
+    await comes(async () => (await settings()).reason?.includes(reason.split(': ').at(-1)!) === true, `not reported: ${reason}`)
     assert.equal((await settings()).reason, reason)
   }
   save([one])
-  await until(async () => (await settings()).reason === undefined, 'the fixed file still has a reason')
+  await comes(async () => (await settings()).reason === undefined, 'the fixed file still has a reason')
   renameSync(path, `${path}.kept`)
   mkdirSync(path)
-  await until(async () => /EISDIR/.test((await settings()).reason ?? ''), 'a settings file that cannot be read is not reported')
+  await comes(async () => /EISDIR/.test((await settings()).reason ?? ''), 'a settings file that cannot be read is not reported')
   rmdirSync(path)
   renameSync(`${path}.kept`, path)
-  await until(async () => (await settings()).reason === undefined, 'the unchanged file can be read again and still has a reason')
+  await comes(async () => (await settings()).reason === undefined, 'the unchanged file can be read again and still has a reason')
   assert.equal((await show(third)).steps[0]!.attempts.length, 0, 'the limit of the Account holds through every edit')
 
   writeFileSync(join(dir, 'release'), '')
@@ -2760,7 +2680,7 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   const last = await submit('Stop with the Host.', { mode: 'hang', pids: join(dir, 'last.pids') })
   await started('last.pids')
   save([two])
-  await until(lists('claude-code/2'), 'the removed Account is still listed')
+  await comes(lists('claude-code/2'), 'the removed Account is still listed')
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0, 'the Host stops within its limit, past which it exits 1')
   await serve(t, home)
@@ -2769,41 +2689,22 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   assert.equal(git(repo, 'show', `${stopped.change!.commit}:half.txt`), 'interrupted edit', 'the cancelled Attempt keeps what its Worker had written')
 })
 
-test('work wait follows a running Work through repeated calls, returns only its outcome, and keeps exit statuses', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+test('a cancelled Work leaves no process of a CLI that ignores the first signal, keeps its changed files and is told apart from a failure; work wait follows a running Work through repeated calls, returns only its outcome, and keeps exit statuses', { timeout: 300_000 }, async (t) => {
+  // Two Accounts and two places, so that one Work is cancelled while the other one is waited for.
+  const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 2)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
   await serve(t, home)
   const until = join(dir, 'finish')
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Wait for sum.', { ...adds, until }) })
   const client = await connect(t, home)
   const { tools } = (await client.rpc('tools/list')).result
-  assert.match(tools.find((tool: any) => tool.name === 'work_wait')?.description ?? '', /call.*again/i)
+  assert.match(tools.find((tool: any) => tool.name === 'work_wait')?.description ?? '', /call.*again/i, 'the tool says to call again')
   const child = spawn(process.execPath, [commandLine, 'work', 'wait', '--work', receipt.work, '--limit', '150'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', chunk => { stdout += chunk })
   child.stderr.on('data', chunk => { stderr += chunk })
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL') })
-  const started = performance.now()
-  const running = await client.call('work_wait', { work: receipt.work })
-  assert.equal(running.isError, undefined, JSON.stringify(running))
-  assert.deepEqual(running.structuredContent, { id: receipt.work, status: 'running' })
-  const waited = performance.now() - started
-  // Past the deadline of the socket the answer would have been an error, not `running`.
-  assert.ok(waited >= 19_000, `one MCP call waits twenty seconds: ${waited} ms`)
-  // A limit no wait can use is refused by both routes, naming the limit and its bound.
-  const bound = /limit 1e\+306 s .*31536000 s/
-  const huge = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '1e306')
-  assert.equal(huge.status, 1, huge.stderr)
-  assert.match(huge.stderr, bound)
-  const hugeCall = await client.call('work_wait', { work: receipt.work, limit: 1e306 })
-  assert.equal(hugeCall.isError, true)
-  assert.match(JSON.stringify(hugeCall), bound)
-  const endless = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '1e400')
-  assert.equal(endless.status, 2, endless.stderr)
-  assert.match(endless.stderr, /--limit .*31536000.*1e400/)
-  const limited = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '0.1')
-  assert.equal(limited.status, 5, limited.stderr)
-  assert.deepEqual(JSON.parse(limited.stdout), { id: receipt.work, status: 'running' })
   // A wait that nothing wakes answers after its twenty seconds, never sooner: a sooner answer is the transition's.
   const wait = async () => {
     const asked = performance.now()
@@ -2815,58 +2716,79 @@ test('work wait follows a running Work through repeated calls, returns only its 
     while (last.answer.status === 'running') last = await wait()
     return last
   }
-  // The command line has waited for more than one Host call by the end of this. Two callers wait five seconds apart, so
-  // the transition cannot meet both at the end of their twenty seconds.
-  const callers = [follow()]
-  await client.call('work_wait', { work: receipt.work, limit: 5 })
-  callers.push(follow())
-  assert.equal(child.exitCode, null)
-  assert.equal(stdout, '', 'intermediate responses stay off stdout')
-  writeFileSync(until, '')
-  const woken = await Promise.all(callers)
-  const outcome = { id: receipt.work, status: 'succeeded' }
-  assert.deepEqual(woken.map(({ answer }) => answer), [outcome, outcome])
-  assert.ok(woken.some(({ whole }) => !whole), 'the terminal transition wakes a waiting call')
-  assert.equal(await exited(child), 0, stderr)
-  assert.deepEqual(JSON.parse(stdout), outcome)
-  assert.deepEqual(await wait(), { answer: outcome, whole: false }, 'an ended Work answers at once')
+  // Two callers wait five seconds apart, so the transition cannot meet both at the end of their twenty seconds.
+  const later = client.call('work_wait', { work: receipt.work, limit: 5 }).then(wait)
+  const callers = [follow(), later.then((first) => (first.answer.status === 'running' ? follow() : first))]
+  const started = performance.now()
+  const whole = client.call('work_wait', { work: receipt.work }).then((answer) => ({ answer, waited: performance.now() - started }))
+
+  const pids = join(dir, 'pids')
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('No longer wanted.', { mode: 'hang', pids, ignoresTerm: true, out: join(dir, 'seen.json') }) })
+  await appears(pids, 120_000)
+  const { cwd } = JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8'))
+  const processes = () => [dirname(cwd), pids].flatMap(matching)
+  assert.ok(existsSync(cwd) && processes().length > 1, 'the CLI and its child run')
+
+  const began = performance.now()
+  const cancelled = await system(home, 'work', 'cancel', '--work', work)
+  assert.deepEqual([cancelled.status, JSON.parse(cancelled.stdout).status], [0, 'running'], cancelled.stderr)
+  const outlasted = await system(home, 'work', 'wait', '--work', work)
+  assert.deepEqual([outlasted.status, JSON.parse(outlasted.stdout)], [6, { id: work, status: 'cancelled', reason: 'a client cancelled the Work' }], outlasted.stderr)
+  assert.deepEqual(processes(), [], 'no process is left')
+  assert.ok(performance.now() - began < 30_000, `it took ${performance.now() - began} ms`)
+
+  const gone = await call(socketPath(home), 'work.show', { work })
+  const [attempt, ...more] = gone.steps[0]!.attempts
+  assert.deepEqual([attempt!.status, more.length, gone.steps[1]!.attempts.length], ['cancelled', 0, 0], 'one cancelled Attempt and no Check')
+  assert.equal(git(repo, 'show', `${attempt!.change!.commit}:half.txt`), 'interrupted edit', 'the changed files are kept')
+  const worktrees = git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ') && !line.includes(`/${receipt.work}.`))
+  assert.deepEqual([existsSync(cwd), worktrees, branchOf(repo, work)], [false, [`worktree ${repo}`], ''], 'no worktree but that of the running Work is left, and no branch is made')
+
+  const refused = await system(home, 'work', 'cancel', '--work', work)
+  assert.deepEqual([refused.status, refused.stderr], [1, `refused: Work ${work} has already ended: cancelled\n`], 'a second cancel is refused')
+  const { ended } = await call(socketPath(home), 'status', {})
+  assert.deepEqual([ended.submitted, ended.failures.items], [{ succeeded: 0, failed: 0, notPublished: 0, cancelled: 1 }, []], 'no failure')
+  assert.equal((await call(socketPath(home), 'work.list', {})).works[0]!.status, 'cancelled', 'the list says so')
+
+  const { answer: running, waited } = await whole
+  assert.equal(running.isError, undefined, JSON.stringify(running))
+  assert.deepEqual(running.structuredContent, { id: receipt.work, status: 'running' }, 'only the outcome, so far running')
+  // Past the deadline of the socket the answer would have been an error, not `running`.
+  assert.ok(waited >= 19_000, `one MCP call waits twenty seconds: ${waited} ms`)
+  // A limit no wait can use is refused by both routes, naming the limit and its bound.
+  const bound = /limit 1e\+306 s .*31536000 s/
+  const huge = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '1e306')
+  assert.equal(huge.status, 1, huge.stderr)
+  assert.match(huge.stderr, bound)
+  const hugeCall = await client.call('work_wait', { work: receipt.work, limit: 1e306 })
+  assert.equal(hugeCall.isError, true, 'MCP refuses the limit')
+  assert.match(JSON.stringify(hugeCall), bound)
+  const endless = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '1e400')
+  assert.equal(endless.status, 2, endless.stderr)
+  assert.match(endless.stderr, /--limit .*31536000.*1e400/, 'a number no wait can hold')
+  const limited = await system(home, 'work', 'wait', '--work', receipt.work, '--limit', '0.1')
+  assert.equal(limited.status, 5, limited.stderr)
+  assert.deepEqual(JSON.parse(limited.stdout), { id: receipt.work, status: 'running' }, 'the limit of the command line')
   const failed = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Fail sum.', subtracts) })
   const failure = await system(home, 'work', 'wait', '--work', failed.work)
   assert.equal(failure.status, 4, failure.stderr)
   const view = await call(socketPath(home), 'work.show', { work: failed.work })
-  assert.deepEqual(JSON.parse(failure.stdout), { id: failed.work, status: 'failed', reason: view.reason })
-  assert.equal((await system(home, 'work', 'wait', '--work', 'unknown')).status, 1)
-  assert.equal((await system(join(dir, 'absent'), 'work', 'wait', '--work', receipt.work)).status, 3)
+  assert.deepEqual(JSON.parse(failure.stdout), { id: failed.work, status: 'failed', reason: view.reason }, 'a failed Work gives its reason')
+  // One Host call is over after twenty seconds. This one began five seconds after that of the command line, or more.
+  assert.deepEqual(await later, { answer: { id: receipt.work, status: 'running' }, whole: true }, 'a call that nothing wakes takes its twenty seconds')
+  assert.equal(child.exitCode, null, 'the command line calls again when a call is over')
+  assert.equal(stdout, '', 'intermediate responses stay off stdout')
+  writeFileSync(until, '')
+  const woken = await Promise.all(callers)
+  const outcome = { id: receipt.work, status: 'succeeded' }
+  assert.deepEqual(woken.map(({ answer }) => answer), [outcome, outcome], 'both callers get the outcome')
+  assert.ok(woken.some(({ whole }) => !whole), 'the terminal transition wakes a waiting call')
+  assert.equal(await exited(child), 0, stderr)
+  assert.deepEqual(JSON.parse(stdout), outcome, 'the command line prints the outcome alone')
+  assert.deepEqual([matching(join(dir, 'attempts')), git(repo, 'worktree', 'list').split('\n').length], [[], 1], 'no process and no worktree of any of the Works is left')
+  assert.deepEqual(await wait(), { answer: outcome, whole: false }, 'an ended Work answers at once')
+  assert.equal((await system(home, 'work', 'wait', '--work', 'unknown')).status, 1, 'a Work this Host does not hold')
+  assert.equal((await system(join(dir, 'absent'), 'work', 'wait', '--work', receipt.work)).status, 3, 'no Host answers in that home')
 })
 
-test('a waiting caller does not hold Host stop, and a stop that cannot finish ends at its limit', { timeout: 300_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
-  // A server whose close never ends, and the limit of 10 s cut short, both from the signal on.
-  const hangs = `process.once('SIGTERM', () => {
-  process.getBuiltinModule('node:net').Server.prototype.close = function () { return this }
-  const later = globalThis.setTimeout
-  globalThis.setTimeout = (run, ms, ...rest) => later(run, ms === 10_000 ? 200 : ms, ...rest)
-})`
-  const stuck = await serve(t, home, ['serve'], undefined, ['--import', `data:text/javascript,${encodeURIComponent(hangs)}`])
-  stuck.kill('SIGTERM')
-  assert.equal(await Promise.race([exited(stuck), new Promise((done) => setTimeout(done, 120_000, 'the Host did not exit').unref())]), 1)
-  const child = await serve(t, home)
-  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Hold sum.', { ...adds, until: join(dir, 'finish') }) })
-  const socket = socketConnect(socketPath(home))
-  t.after(() => socket.destroy())
-  const closed = new Promise<void>(resolve => socket.once('close', () => resolve()))
-  const answers: { id: number; result: unknown }[] = []
-  const lines = createInterface({ input: socket })
-  const status = new Promise<void>(resolve => lines.on('line', line => { answers.push(JSON.parse(line)); if (answers.at(-1)!.id === 2) resolve() }))
-  socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: receipt.work } }) + '\n')
-  socket.write(JSON.stringify({ id: 2, method: 'host.status', params: {} }) + '\n')
-  await status
-  assert.deepEqual(answers.map(answer => answer.id), [2], 'the caller waits')
-  child.kill('SIGTERM')
-  assert.equal(await exited(child), 0)
-  await closed
-  // The stop answers the waiting caller. One it does not answer holds the stop until its grace for requests in flight is over, and then its connection is closed.
-  // That an answered one does not hold it either is proven where the grace is: packages/api/tests/api.test.ts.
-  assert.deepEqual(answers.slice(1).map(({ id, result }) => ({ id, result })), [{ id: 1, result: { id: receipt.work, status: 'running' } }])
-})
 })

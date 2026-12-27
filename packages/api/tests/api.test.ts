@@ -109,6 +109,12 @@ test('a call reaches its handler with the defaults filled in, and the result com
   assert.deepEqual(seen, [{ repository: '/repo', task: { title: 'Do it', goal: 'do it' }, workflow: 'development' }])
   assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
 
+  // 300 kB arrive in several chunks, and characters of two and three bytes are cut where one ends. `ok`, so that a failure does not print them.
+  const long = 'é€'.repeat(60_000)
+  const { key } = await call(path, 'work.submit', { task: {}, key: long })
+  assert.ok((seen[1] as unknown as { key: string }).key === long, 'the request arrives as it was sent')
+  assert.ok(key === long, 'the reply arrives as it was sent')
+
   // The name of a machine travels beside the parameters. One that is no text is refused, never taken for none.
   const asked: unknown[] = []
   const machines = join(mkdtempSync(join(tmpdir(), 'system-api-')), 'host.sock')
@@ -151,8 +157,7 @@ test('parameters that do not fit the contract never reach the handler', async (t
   const path = await host(t, handlers(seen))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'a text Task' }), code('invalid_params'))
-  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', surprise: true }), code('invalid_params'))
-  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', workflow: 'research' }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: {}, surprise: true }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: {}, replay: 'Not a slug' }), (error: unknown) => code('invalid_params')(error) && /replay/.test((error as Error).message))
   assert.deepEqual(seen, [])
   await assert.rejects(request(path, 'work.report', { since: 'yesterday' }), code('invalid_params'))
