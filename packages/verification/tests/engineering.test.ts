@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
@@ -200,19 +200,34 @@ test('neither command sees a process of the machine, and faults gets no way to t
   const look = `pgrep -f 'sleep [9]5${RUN}' > /dev/null; printf '{"delay":{"value":%s,"source":"pgrep"}}' $?`
   for (const command of ['measure', 'faults']) assert.deepEqual((await judge(t, { [command]: look })).rows, [['delay: delay stays in bounds (max 5 ms)', '1 ms', `${command}: pgrep`, 'met']])
 
-  const [operator, serving] = ['operator-', 'serving-'].map(name => mkdtempSync(join(tmp, name))) as [string, string]
+  const [operator, serving, linked, unlisted, away] = ['operator-', 'serving-', 'linked-', 'unlisted-', 'away-'].map(name => mkdtempSync(join(tmp, name))) as [string, string, string, string, string]
   writeFileSync(join(operator, 'file'), '')
   mkdirSync(join(serving, 'bin'))
-  writeFileSync(join(serving, 'bin', `host-${RUN}`), '#!/bin/sh\n', { mode: 0o755 })
-  const given = { HOME: operator, DSH_HOME: serving, SYSTEM_HOME: serving, PATH: `${join(serving, 'bin')}:${process.env.PATH}` }
+  const [host, other] = [`host-${RUN}`, `other ${RUN}`]
+  const command = join(serving, 'bin', host)
+  for (const file of [command, join(away, host)]) writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 })
+  // A home and directories of the PATH as an operator may link them; `linked` is as the setup guide links the launcher.
+  const [home, alias] = [join(operator, '..', `home-${RUN}`), join(operator, '..', `alias-${RUN}`)]
+  symlinkSync(serving, home)
+  symlinkSync(join(serving, 'bin'), alias)
+  symlinkSync(away, join(serving, 'away'))
+  symlinkSync(command, join(linked, host))
+  symlinkSync(join(linked, 'nothing'), join(linked, 'broken'))
+  writeFileSync(join(linked, other), '#!/bin/sh\necho ran\n', { mode: 0o755 })
+  symlinkSync(command, join(unlisted, host))
+  chmodSync(unlisted, 0o311)
+  t.after(() => chmodSync(unlisted, 0o700))
+  const directories = [join(serving, 'bin'), join(home, 'away'), alias, unlisted, 'cases', linked]
+  const given = { HOME: operator, DSH_HOME: home, SYSTEM_HOME: home, PATH: [...directories, process.env.PATH].join(':') }
   const saved = Object.keys(given).map(name => [name, process.env[name]] as const)
   t.after(() => saved.forEach(([name, value]) => value === undefined ? delete process.env[name] : (process.env[name] = value)))
   Object.assign(process.env, given)
-  // How many entries HOME has, whether SYSTEM_HOME is set, and whether a command of the serving Host is found. `measure` gets all three.
-  const ways = `cd "\${HOME:?}"; printf '{"home":{"value":%s,"source":"ls"},"host":{"value":%s,"source":"printenv"},"path":{"value":%s,"source":"command"}}' $(ls -A | wc -l) $(printenv SYSTEM_HOME | wc -l) $(command -v host-${RUN} | wc -l)`
-  for (const [command, value] of [['measure', '1 ms'], ['faults', '0 ms']] as const) {
-    const { rows } = await judge(t, { limits: [limit('home'), limit('host'), limit('path')], [command]: ways })
-    assert.deepEqual(rows.map(row => row.slice(1, 3)), [[value, `${command}: ls`], [value, `${command}: printenv`], [value, `${command}: command`]])
+  // How many entries HOME has, whether SYSTEM_HOME is set, whether a command of the serving Host is found, and whether another
+  // program beside a link to it runs and a directory of the checkout stays on the PATH. `measure` gets all five.
+  const ways = `cd "\${HOME:?}"; printf '{"home":{"value":%s,"source":"ls"},"host":{"value":%s,"source":"printenv"},"path":{"value":%s,"source":"command"},"other":{"value":%s,"source":"other"},"checkout":{"value":%s,"source":"PATH"}}' $(ls -A | wc -l) $(printenv SYSTEM_HOME | wc -l) $(command -v ${host} | wc -l) $('${other}' | wc -l) $(printenv PATH | grep -cE '(^|:)cases:')`
+  for (const [step, value] of [['measure', '1 ms'], ['faults', '0 ms']] as const) {
+    const { rows } = await judge(t, { limits: ['home', 'host', 'path', 'other', 'checkout'].map(id => limit(id)), [step]: ways })
+    assert.deepEqual(rows.map(row => row.slice(1, 3)), [[value, `${step}: ls`], [value, `${step}: printenv`], [value, `${step}: command`], ['1 ms', `${step}: other`], ['1 ms', `${step}: PATH`]])
   }
 })
 
