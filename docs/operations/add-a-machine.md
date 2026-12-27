@@ -234,14 +234,15 @@ the offered host key, comparing it and the whole of step 5. A Host with a scratc
 Mac's owner had typed their password over SSH. The app of Tailscale does
 [not run before a login](https://tailscale.com/kb/1065/macos-variants).
 
-On 2026-12-27 [`install.sh`](setup.md#the-host-on-macos) ran on GitHub's macOS 15.8.3 and 26.7.3 (Apple silicon, System Integrity
-Protection off) with the real launchd. An install without a terminal stopped with the two `sudo` commands, which loaded the job
-when run from another directory with another `HOME`; the next run found the Host serving, downloaded nothing, and one more kept
-its process. `system update` moved the Host and back. With the job unloaded, and with its property list removed, a run started
-nothing. On 15.8.3 also a `y` at the terminal ended with a serving Host, and an install in a second home was refused. The tests
-of the script passed on both, and on a Mac with macOS 27.0.1 and System Integrity Protection on. These runs used `install.sh`
-without its checks of the macOS version and of a property list that is not whole, and without the check that its command
-replaces no list: those have run on Linux only, with stand-ins.
+On 2026-12-27 [`install.sh`](setup.md#the-host-on-macos) ran on GitHub's macOS 15.8.3 and 26.7.3 (Apple silicon, System
+Integrity Protection off) with the real launchd. An install without a terminal stopped with the two `sudo` commands, which
+loaded the job when run from another directory with another `HOME`; the next run found the Host serving, downloaded nothing,
+and one more kept its process. `system update` moved the Host and back. With the job unloaded, and with its property list
+removed, a run started nothing. A `y` at the terminal ended with a serving Host, and an install in a second home was refused.
+The tests of the script passed on both, and on a Mac with macOS 27.0.1 and System Integrity Protection on. A second run of
+the printed commands replaced no list, a property list that is not whole was named, and the block that [writes the list
+again](setup.md#write-the-property-list-again) ended with a serving Host. That the script refuses an older macOS was tried on
+Linux only, with stand-ins.
 
 With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
 at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.

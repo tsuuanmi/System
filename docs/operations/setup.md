@@ -1107,7 +1107,8 @@ for the Host and prints what is left.
 
 With no Work running, as the user the Host is for and in a shell whose `PATH` finds `claude`, `git` and Node 24. The block
 writes the list of the install, stops the Host, puts the list in the place of the one that is there and loads it. A list that
-is not whole, as on a full disk, stops nothing and replaces nothing:
+is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to end, so the block waits up to a
+minute for that:
 
 ```sh
 (
@@ -1117,7 +1118,7 @@ is not whole, as on a full disk, stops nothing and replaces nothing:
   "$home/bin/system" unit > "$list"
   tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list was not written whole; nothing was changed' >&2; exit 1; }
   if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
-  tries=0    # the Host has 30 seconds to end
+  tries=0
   while launchctl print system/system-host >/dev/null 2>&1; do
     tries=$((tries + 1))
     [ "$tries" -le 60 ] || { echo 'the job is still loaded; the property list was not replaced' >&2; exit 1; }
@@ -1129,7 +1130,7 @@ is not whole, as on a full disk, stops nothing and replaces nothing:
 )
 ```
 
-This block was tried on Linux only, with stand-ins for `launchctl` and `sudo`.
+[Tried](add-a-machine.md#what-has-been-tried) with bash on macOS, with the real launchd.
 
 ### Connect a Coordinator
 
