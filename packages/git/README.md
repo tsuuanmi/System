@@ -70,7 +70,11 @@ What is not covered:
 - A git older than `core.fsync` (2.36), which ignores both settings.
 - The name of the last ref, until a later flush: git flushes what is in a file, not the directory that names it. For the
   files before it that relies on the file system keeping a new name once a later flush has returned, as ext4 does with its
-  journal in order. A real power cut was not tried.
+  journal in order.
+
+**What was tried** (2026-12-27): a virtual machine was cut off at random 40 times while a Host committed. None of 261 commits
+was lost, and `git fsck` was clean each time; with git without the flushes every commit was lost, so the trial can see a loss.
+The machine was emulated (QEMU) and its disk was a file. A real disk whose cache loses what it said it kept was not tried.
 
 ## Calls that read every registration
 
