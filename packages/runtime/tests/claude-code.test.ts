@@ -2123,7 +2123,8 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
     assert.match(result.reason!, /^attempt timed out after 1\.8 s$/)
     assert.equal(result.timedOut, true)
     assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
-    assert.deepEqual([runs(root), runs(pids)], [false, false])
+    // An answered run starts no CLI that could be left.
+    if (by === program) assert.deepEqual([runs(root), runs(pids)], [false, false], 'the CLI and what it started are ended')
     assert.deepEqual(readdirSync(root), [])
     const { durationMs, ...used } = result.usage!
     assert.ok(durationMs! > 0)

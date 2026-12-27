@@ -20,14 +20,20 @@
  * It prints stream-json events like the real CLI, ending with a `result` event.
  * It takes its command line, environment, working directory, `input` (gives the prompt), and `out` and `err` (take what it prints) from
  * its caller, and gives the status it exits with, or nothing where it just comes to its end. The mode `hang` and `stays` keep the program
- * alive until a signal. A caller that is no program of its own gives `stopped`, a promise that settles when it is to end.
+ * alive until a signal. A caller that is no program of its own gives `stopped`, a promise that settles when it is to end,
+ * and `commandMs`, after which a command of the plan is killed and the run fails: the commands hold the thread of the caller.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-export async function claude({ argv, env, cwd, input, out, err, stopped }) {
+export async function claude({ argv, env, cwd, input, out, err, stopped, commandMs }) {
   const at = (path) => resolve(cwd, path)
+  const start = ([file, ...args], options) => {
+    const ended = spawnSync(file, args, { cwd, env, timeout: commandMs, killSignal: 'SIGKILL', ...options })
+    if (ended.error?.code === 'ETIMEDOUT') throw new Error(`${file} did not end in ${commandMs} ms`)
+    return ended
+  }
   if (argv[0] === '--version') {
     out('2.1.354 (Claude Code)\n')
     return 0
@@ -64,7 +70,7 @@ export async function claude({ argv, env, cwd, input, out, err, stopped }) {
       settings = undefined
     }
     const envFile = env.CLAUDE_ENV_FILE ? readFileSync(env.CLAUDE_ENV_FILE, 'utf8') : undefined
-    writeFileSync(plan.out, JSON.stringify({ argv, env, prompt, cwd, entries: readdirSync(cwd), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd, env, encoding: 'utf8' }).status === 0, settings, envFile }))
+    writeFileSync(plan.out, JSON.stringify({ argv, env, prompt, cwd, entries: readdirSync(cwd), git: start(['git', 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, settings, envFile }))
   }
   if (plan.refuseResume && argv.includes('--resume')) {
     // What CLI 2.1.354 printed for a session it does not keep (run 2026-12-23).
@@ -96,12 +102,12 @@ export async function claude({ argv, env, cwd, input, out, err, stopped }) {
     })
   }
 
-  if (plan.says) say({ type: 'user', said: spawnSync(plan.says[0], plan.says.slice(1), { cwd, env, encoding: 'utf8', maxBuffer: Infinity }).stdout })
+  if (plan.says) say({ type: 'user', said: start(plan.says, { encoding: 'utf8', maxBuffer: Infinity }).stdout })
 
   const mode = (plan.quotaTokens ?? []).includes(env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota'
     : (plan.hangTokens ?? []).includes(env.CLAUDE_CODE_OAUTH_TOKEN) ? 'hang' : plan.mode
   if (plan.run) {
-    const { status } = spawnSync(plan.run[0], plan.run.slice(1), { cwd, env, stdio: 'ignore' })
+    const { status } = start(plan.run, { stdio: 'ignore' })
     writeFileSync(plan.ran, String(status))
   }
   timed()

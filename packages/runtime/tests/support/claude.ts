@@ -11,6 +11,9 @@ import { fakeClaude, makeRepo, scratch } from './index.ts'
 
 type Spec = Parameters<SubprocessRuntime['spawn']>[0]
 
+/** Shorter than the limit of a test: while a command of an answered run holds this thread, neither that limit nor an abort can come. */
+const COMMAND_MS = 120_000
+
 /** The plan of a run that has none in its prompt. */
 const planFile = (directory?: string) => {
   try { return readFileSync(`${directory}/fake-plan.json`, 'utf8') } catch { return '' }
@@ -38,6 +41,7 @@ export function answering(subprocess: SubprocessRuntime, { stops = false } = {})
       input: async () => stdin.data,
       out: print('stdout'),
       err: print('stderr'),
+      commandMs: COMMAND_MS,
       ...(stops ? { stopped: once(spec.signal!, 'abort') } : {}),
     }).then((status: number | undefined) => ({ exitCode: status ?? 0, signal: null }), (error: Error) => (print('stderr')(`${error.stack}\n`), { exitCode: 1, signal: null }))
     return { stdin: undefined, stdout: undefined, stderr: undefined, control: undefined, collected: { stdout: read('stdout'), stderr: read('stderr') }, done, terminate() {}, waitForExit: async () => true }
