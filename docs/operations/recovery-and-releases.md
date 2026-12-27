@@ -47,10 +47,12 @@ To restore one:
 1. **A Host to restore.** On a new machine, [install the
    Host](setup.md#install-the-host) first, with the repositories of the approved
    workspaces at the paths the settings name. Stop it:
-   `systemctl --user stop system-host`. Stop the backup timer too
+   `systemctl --user stop system-host`, on a Mac
+   `sudo launchctl bootout system/system-host`. Stop the backup timer too
    (`systemctl --user stop system-backup.timer`), so that the backups you choose
    from are not pruned meanwhile; on a Mac stop its [job](setup.md#on-macos) with
-   `sudo launchctl bootout system/system-backup`, which fails when none is loaded. For a
+   `sudo launchctl bootout system/system-backup`, which fails when none is loaded. Do not
+   restart a Mac before step 5: its next start loads both jobs again. For a
    restore into another home, stop the Host of the old one too: [only one may serve the store](#move-the-host-to-another-machine).
 2. **Move aside and copy.** Never leave an old `state.sqlite-wal` or
    `state.sqlite-shm` beside a restored store. Run this whole block: it sets the
@@ -109,7 +111,8 @@ To restore one:
    runs there before you start: the store does not know one that began after the backup.
    To read the records first with no Worker able to run, follow
    [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
-5. **Start and look.** `systemctl --user start system-host`, then
+5. **Start and look.** `systemctl --user start system-host`, on a Mac
+   `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist`, then
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
    again. `ready` does not show a missing login: `system worker list` says `signed-out` for its Account
@@ -178,7 +181,9 @@ Schedules.
     `system host status` names them and no `settings.reason` refuses the edit. A
     Schedule whose time has passed fires once.
 
-To give the move up, stop and disable the new Host and its timers. On the old
+To give the move up, stop and disable the new Host and its timers
+(`systemctl --user disable --now system-host system-backup.timer`; on a Mac the four
+`sudo` commands of step 5, there). On the old
 one, replace `schedules: []` with the commented list as in step 10, run
 `systemctl --user enable --now` on `system-host`, `system-backup.timer` and each
 other timer you disabled, then check the status as there. On a Mac

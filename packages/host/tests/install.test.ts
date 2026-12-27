@@ -22,6 +22,7 @@ const onMac = process.platform === 'darwin'
 /** For a test of what only Linux has. */
 const linux = onMac && 'Linux: a Mac has no systemd, loginctl, bubblewrap or AppArmor'
 const DAEMON = '/Library/LaunchDaemons/system-host.plist'
+const ROOT_COPY = '/var/root/system-host.plist'
 const NODE_VERSION = /NODE_VERSION=(\S+)/.exec(script)![1]!
 
 /** Programs of Linux that a Mac may not have. */
@@ -54,6 +55,8 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     chmodSync(join(bin, name), 0o755)
   }
   const daemon = join(dir, 'system-host.plist')
+  // Where only root can write on a Mac.
+  const copy = join(dir, 'root-copy.plist')
   const job = join(dir, 'job')
   if (mac) {
     const launchd = `exec '${process.execPath}' '${join(fixtures, '..', 'launchd.ts')}'`
@@ -95,8 +98,8 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  const text = script.replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`)
-  return { dir, user, home, origin, bin, first, env, text, daemon, job, mac, standIn, systemctl, called: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : '') }
+  const text = script.replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`).replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
+  return { dir, user, home, origin, bin, first, env, text, daemon, copy, job, mac, standIn, systemctl, called: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : '') }
 }
 
 type Machine = ReturnType<typeof machine>
@@ -128,13 +131,13 @@ async function finish(m: Machine, args: string[] = [], text = m.text) {
   const run = await install(m, args, text)
   const commands = rootCommands(run.stderr)
   if (!m.mac || run.status !== 1 || commands.length === 0) return run
-  const administrator = spawnSync('/bin/bash', ['-ec', commands.join('\n')], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', encoding: 'utf8', timeout: 60_000 })
+  const administrator = spawnSync('/bin/bash', ['-ec', commands.join('\n')], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', input: 'y\n', encoding: 'utf8', timeout: 60_000 })
   assert.equal(administrator.status, 0, administrator.stderr)
   const last = await install(m, args, text)
   return { ...last, stderr: run.stderr + last.stderr }
 }
 
-/** Python: bash reads the script of the second argument, on a terminal of its own where the first is typed at the first question. */
+/** Python: bash reads the script of the second argument, on a terminal of its own where the first is typed at the first question, and a y at the look of a Mac. */
 const TERMINAL = `
 import os, pty, sys
 answer, script = sys.argv[1:]
@@ -142,7 +145,7 @@ pid, terminal = pty.fork()
 if pid == 0:
     os.dup2(os.open(script, os.O_RDONLY), 0)
     os.execv('/bin/bash', ['/bin/bash', '-s'])
-seen = b''
+seen = looked = b''
 while True:
     try:
         chunk = os.read(terminal, 4096)
@@ -156,6 +159,12 @@ while True:
         if b'[y/N] ' in seen:
             os.write(terminal, answer.encode() + b'\\n')
             seen = None
+        continue
+    looked += chunk
+    # The printed commands hold these words too, before the first answer.
+    if b'Type y: ' in looked:
+        os.write(terminal, b'y\\n')
+        looked = b''
 status = os.waitpid(pid, 0)[1]
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 `
@@ -558,7 +567,13 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.equal(run.status, 0, run.output)
   assert.match(run.output, /a trial, not supported/)
   assert.equal(run.output.split('[y/N]').length, 2, 'one question')
-  assert.deepEqual(m.called().match(/^sudo .*$/gm), [`sudo install -o root -g wheel -m 0644 ${m.home}/system-host.plist ${m.daemon}`, `sudo launchctl bootstrap system ${m.daemon}`])
+  assert.deepEqual(m.called().match(/^sudo .*$/gm), [
+    `sudo install -o root -g wheel -m 0644 ${m.home}/system-host.plist ${m.copy}`,
+    `sudo plutil -p ${m.copy}`,
+    `sudo plutil -extract UserName raw ${m.copy}`,
+    `sudo mv ${m.copy} ${m.daemon}`,
+    `sudo launchctl bootstrap system ${m.daemon}`,
+  ])
   assert.equal(readFileSync(m.daemon, 'utf8'), listOf(m))
   assert.equal(existsSync(join(m.home, 'system-host.plist')), false, 'the copy in the home is removed')
   assert.equal(statSync(join(m.home, 'logs')).mode & 0o777, 0o700)
@@ -634,7 +649,7 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.doesNotMatch(m.called(), absentCalled)
   const named = removed.stderr.split('\n').filter((line) => line.startsWith('  ')).join('\n')
   const forRoot = named.split('\n').filter((line) => line.includes('sudo ')).join('\n')
-  const paste = (text = named) => spawnSync('/bin/bash', ['-c', text], { env: m.env, encoding: 'utf8', timeout: 60_000 })
+  const paste = (text = named) => spawnSync('/bin/bash', ['-c', text], { env: m.env, input: 'y\n', encoding: 'utf8', timeout: 60_000 })
   // Another Host's list came there in the meantime.
   writeFileSync(m.daemon, 'of another Host')
   for (const text of [named, forRoot]) {
@@ -734,6 +749,49 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.equal(installs(m).length, 2, 'the clone and the one release')
   assert.doesNotMatch(m.called(), /^curl/m)
   assert.equal(existsSync(join(m.home, 'system-host.plist')), false)
+})
+
+test('on macOS launchd loads the list that was shown, and none that was refused, names no account or names root', { timeout: 300_000 }, async (t) => {
+  const m = machine(t, { mac: true })
+  const line = rootCommands((await install(m)).stderr)[0]!
+  const file = join(m.home, 'system-host.plist')
+  const list = readFileSync(file, 'utf8')
+  const administrator = (input: string) => spawnSync('/bin/bash', ['-c', line], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', input, encoding: 'utf8', timeout: 60_000 })
+  const user = `<string>${userInfo().username}</string>`
+  for (const [text, input, said] of [
+    [list.replace(`<key>UserName</key>\n  ${user}`, ''), 'y\n', /names no ordinary account/],
+    [list.replace(user, '<string>root</string>'), 'y\n', /names no ordinary account/],
+    // An option of `id`, which would answer for the administrator.
+    [list.replace(user, '<string>-r</string>'), 'y\n', /names no ordinary account/],
+    [list, 'n\n', /Type y: /],
+    [list, '', /Type y: /],
+  ] as const) {
+    writeFileSync(file, text)
+    const refused = administrator(input)
+    assert.notEqual(refused.status, 0)
+    assert.match(refused.stdout + refused.stderr, said)
+    assert.equal(existsSync(m.daemon), false, 'no list stays where the next start of the Mac loads it')
+    assert.equal(existsSync(m.job), false, 'nothing is loaded')
+  }
+
+  // Another Host's list came there during the look.
+  writeFileSync(file, list)
+  writeFileSync(`${m.job}.after-copy`, `echo 'of another Host' > '${m.daemon}'\n`)
+  const late = administrator('y\n')
+  assert.notEqual(late.status, 0)
+  assert.ok(late.stderr.includes('is there already: it was not replaced'), late.stderr)
+  assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host\n')
+  assert.equal(existsSync(m.job), false)
+  rmSync(m.daemon)
+
+  // The account of the Host puts another list in its home once the copy is made.
+  writeFileSync(`${m.job}.after-copy`, `echo swapped > '${file}'\n`)
+  const loaded = administrator('y\n')
+  assert.equal(loaded.status, 0, loaded.stderr)
+  assert.equal(readFileSync(file, 'utf8'), 'swapped\n')
+  assert.ok(loaded.stdout.includes(list), 'the copy is shown')
+  assert.equal(readFileSync(m.daemon, 'utf8'), list)
+  assert.ok(readFileSync(m.job, 'utf8').includes(launcher(m).replace('bin/system', 'current/packages/host/bin/host.ts')))
 })
 
 test('on macOS a property list or a job of another Host is left alone and named', { timeout: 300_000 }, async (t) => {

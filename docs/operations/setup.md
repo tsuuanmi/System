@@ -1096,12 +1096,12 @@ There launchd keeps it, by the job `system-host`, which
 [the host package](../../packages/host/README.md#under-launchd-on-macos) describes with the steps to install it by hand.
 
 [`install.sh`](#install-with-one-command) writes the property list to `system-host.plist` in the
-Host home and asks once to run the two `sudo` commands that copy it to
-`/Library/LaunchDaemons`, unless a list is there by then, and load it. Without a terminal, after any answer but `y`, or when `sudo`
+Host home and asks to run the `sudo` commands that load it. They copy it to `/var/root`, where only root can change it,
+show that copy and, after a `y`, move it to `/Library/LaunchDaemons`, unless a list is there by then, and load it. They
+refuse a list whose `UserName` is missing, is root or is no account, since launchd would run it as root or not at all. Without a terminal, after any answer but `y`, or when `sudo`
 fails, as for an account that may not use it, the script stops and names them in one line, which loads nothing
 when a list was there; when only the load failed, it names the load alone. An
-administrator then runs them from any account and directory, after a look at the file: its
-`UserName` is the account the Host runs as. Run `install.sh` again afterwards: it waits
+administrator then runs them from any account and directory and [judges what they show](#what-to-look-for-in-a-property-list). Run `install.sh` again afterwards: it waits
 for the Host and prints what is left.
 
 The interactive zsh of macOS takes the `#` that begins a line of a pasted block for a command and prints
@@ -1115,6 +1115,20 @@ The interactive zsh of macOS takes the `#` that begins a line of a pasted block 
 | Start | `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist` |
 | Change the property list, as after a change of `PATH` | [Write it again](#write-the-property-list-again). A new Node goes into the launcher first, [as on Linux](#write-the-unit-again). |
 | Remove | Stop, then `sudo rm /Library/LaunchDaemons/system-host.plist`. The [daily backup](#on-macos) is a job of its own, removed there. The install in the Host home is the same as on Linux. |
+
+##### What to look for in a property list
+
+The Host home belongs to the account the Host runs as, so that account, and what its Workers run, can change a list there at
+any time. Judge the copy that the commands show before their question, not the file, and type `y` only when:
+
+- `UserName` is the account the Host runs as. The commands refuse root and a missing name, but not another person's account.
+- `ProgramArguments` starts programs of that Host: for `system-host` a Node and `current/packages/host/bin/host.ts` in the
+  Host home, for `system-backup` `bin/system` there with `backup`.
+- `StandardOutPath` and `StandardErrorPath` are in `logs/` of the Host home.
+- There is no other key than those that the [Host's list](../../packages/host/README.md#under-launchd-on-macos) or the
+  [backup's](#on-macos) has, such as a `GroupName`.
+
+The programs themselves stay files of that account, which it can change later; they run with its rights, not with root's.
 
 ##### Write the property list again
 
@@ -1134,16 +1148,25 @@ install and check it. This changes nothing for the Host, and prints the full pat
 ```
 
 Then, with no Work running, an administrator runs the second block from any account and directory, with that path in its
-line `list=`, between the quotes, after a look at the file (`sudo cat <path>`): its `UserName` is the account the
-Host runs as. A user who may use `sudo` runs both. The block stops the Host, puts the list in the place of the one that is
-there and loads it. A list that is not whole, as on a full disk, stops nothing and replaces nothing. The Host has 30 seconds to
+line `list=`, between the quotes. A user who may use `sudo` runs both. The block copies the list to where only root can change
+it, shows that copy and asks: [what to look for](#what-to-look-for-in-a-property-list). After a `y` it stops the Host, puts the
+copy in the place of the list that is there and loads it. Any other answer, a list that is not whole, as on a full disk, and
+one that names no ordinary account stop nothing and replace nothing. The Host has 30 seconds to
 end, so the block waits up to a minute for that:
 
 ```sh
 (
   set -e
   list='<the path that the first block printed>'
-  sudo tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
+  copy=/var/root/system-host.plist
+  sudo install -o root -g wheel -m 0644 "$list" "$copy"
+  sudo tail -n 1 "$copy" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
+  sudo plutil -p "$copy" | cat -v
+  user=$(sudo plutil -extract UserName raw "$copy") || user=
+  [ "0$(id -u -- "$user" 2>/dev/null)" -gt 0 ] || { echo 'its UserName names no ordinary account; nothing was changed' >&2; exit 1; }
+  printf 'Load exactly this list? Type y: '
+  read -r answer
+  [ "$answer" = y ] || { echo 'nothing was changed' >&2; exit 1; }
   if launchctl print system/system-host >/dev/null 2>&1; then sudo launchctl bootout system/system-host || true; fi
   tries=0
   while launchctl print system/system-host >/dev/null 2>&1; do
@@ -1151,13 +1174,13 @@ end, so the block waits up to a minute for that:
     [ "$tries" -le 60 ] || { echo 'the job is still loaded; the property list was not replaced' >&2; exit 1; }
     sleep 1
   done
-  sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-host.plist
+  sudo mv "$copy" /Library/LaunchDaemons/system-host.plist
   sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
   sudo rm "$list"
 )
 ```
 
-The two blocks were [tried](add-a-machine.md#what-has-been-tried) on macOS, with the real launchd.
+[What was tried on a Mac, and what was not](add-a-machine.md#what-has-been-tried).
 
 ### Connect a Coordinator
 
@@ -1979,31 +2002,48 @@ For your `--to` or `--keep`, add each word as a `<string>` line of its own after
 In such a word write `&amp;`, `&lt;` and `&gt;` for `&`, `<` and `>`, and put a `\` before each `$`, backquote and `\`: the
 block is XML, and the shell expands what is in it.
 
-An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between the quotes,
-after a look at the file (`sudo cat <path>`): its `UserName` is the account the Host runs as. The block replaces no list that is there:
+An administrator then installs and loads it from any account and directory, with that path in its line `list=`, between the quotes.
+The block copies the list to where only root can change it, shows that copy and asks: [what to look
+for](#what-to-look-for-in-a-property-list). Only after a `y` does it put the copy in its place and load it. It stops at once when a list is
+there already:
 
 ```sh
 (
   set -e
   list='<the path that the block printed>'
   [ ! -e /Library/LaunchDaemons/system-backup.plist ] || { echo 'a system-backup.plist is there already: it was not replaced' >&2; exit 1; }
-  sudo tail -n 1 "$list" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
-  sudo install -o root -g wheel -m 0644 "$list" /Library/LaunchDaemons/system-backup.plist
+  copy=/var/root/system-backup.plist
+  sudo install -o root -g wheel -m 0644 "$list" "$copy"
+  sudo tail -n 1 "$copy" | grep -qx '</plist>' || { echo 'the property list is not whole or cannot be read; nothing was changed' >&2; exit 1; }
+  sudo plutil -p "$copy" | cat -v
+  user=$(sudo plutil -extract UserName raw "$copy") || user=
+  [ "0$(id -u -- "$user" 2>/dev/null)" -gt 0 ] || { echo 'its UserName names no ordinary account; nothing was changed' >&2; exit 1; }
+  printf 'Load exactly this list? Type y: '
+  read -r answer
+  [ "$answer" = y ] || { echo 'nothing was changed' >&2; exit 1; }
+  sudo mv "$copy" /Library/LaunchDaemons/system-backup.plist
   sudo launchctl bootstrap system /Library/LaunchDaemons/system-backup.plist
   sudo rm "$list"
 )
 ```
 
-When its `bootstrap` line failed, the list is in place, and the block refuses to run over it. Mend what `launchctl` named, remove
-that list with `sudo rm /Library/LaunchDaemons/system-backup.plist`, and run the block again: the copy at its `list=` is still
-there. Where `launchctl print system/system-backup` finds the job loaded, run `sudo launchctl bootout system/system-backup` first.
+When the block failed, mend what the failed command named, such as a full disk, and go on by what is there:
+
+- **It says that a list is there already**, or its `bootstrap` line failed. The list in place may be loaded, not loaded or not
+  whole. When `launchctl print system/system-backup` finds the job, it is loaded: leave it, or to replace it run
+  `sudo launchctl bootout system/system-backup` first. Then remove the list with
+  `sudo rm /Library/LaunchDaemons/system-backup.plist` and run the block again.
+- **It stopped before that**, as when `install` failed, the list was refused or you did not type `y`: nothing was put in place. Run
+  the block again; it makes the copy in `/var/root` anew.
+
+The block removes the list at its `list=` only at its end. When that is gone or not whole, run the first block again.
 
 | To | Do |
 | --- | --- |
 | Run one backup now | `sudo launchctl kickstart system/system-backup`. It returns before the backup ends. |
 | See whether the last one failed | `launchctl print system/system-backup`: `last exit code` is 0 after a backup that was made, and another number after one that failed, which leaves every older copy in place. `logs/backup.err.log` in the Host home has the reason. |
 | See whether it is still running | The same command: `state = running` |
-| Read its line of JSON | As the user the Host is for, with `SYSTEM_HOME` set as for the first block when the Host home is another: `tail -n 1 "${SYSTEM_HOME:-$HOME/.system}/logs/backup.out.log"` |
+| Read its line of JSON | As the user the Host is for, with `SYSTEM_HOME` set as for the first block when the Host home is another: `tail -n 1 "${SYSTEM_HOME:-$HOME/.system}/logs/backup.out.log"`. A backup that failed writes no line there, so this is then the line of an older one: first see that the last one did not fail, and compare the time in its `path`, which is in UTC, with the one you expect. |
 | Remove it, also before you write a changed list | `sudo launchctl bootout system/system-backup`, then `sudo rm /Library/LaunchDaemons/system-backup.plist`. The copies stay. |
 
 [What was tried on a Mac, and what was not](add-a-machine.md#what-has-been-tried).

@@ -1,11 +1,11 @@
 /**
  * Stands in for `sudo` and `launchctl` on a Mac, for the tests of `install.sh`: `launchd.ts <sudo|launchctl> <args>`.
- * `sudo` runs the two commands of an install and the `rm` of its list, and refuses any other: `install` copies without the owner, which needs a real
- * root. launchd keeps the job in the file `FAKE_JOB`; it loads one only for root, from a list that others cannot write and
+ * `sudo` runs the commands of an install and the `rm` of its list, and refuses any other: `install` copies without the owner, which needs a real
+ * root, and `plutil` prints the text of a list and its `UserName`. When the file `FAKE_JOB`.after-copy is there, a shell runs it after the copy. launchd keeps the job in the file `FAKE_JOB`; it loads one only for root, from a list that others cannot write and
  * with the directory of its output there, and starts its Host once, whose pid goes to `host.pid` in the home.
  */
-import { spawn } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 const job = process.env.FAKE_JOB!
@@ -42,9 +42,21 @@ function launchctl(args: string[], root: boolean): void {
 if (program === 'launchctl') launchctl(given, false)
 else if (given[0] === 'launchctl') launchctl(given.slice(1), true)
 else if (given[0] === 'rm' && given.length === 2) rmSync(given[1]!)
+else if (given[0] === 'mv' && given.length === 3) renameSync(given[1]!, given[2]!)
+else if (given[0] === 'plutil' && given[1] === '-p' && given.length === 3) process.stdout.write(readFileSync(given[2]!))
+else if (given.slice(0, 4).join(' ') === 'plutil -extract UserName raw' && given.length === 5) {
+  const user = /<key>UserName<\/key>\s*<string>(.*)<\/string>/.exec(readFileSync(given[4]!, 'utf8'))
+  // The real one says this on standard output too.
+  if (!user) {
+    process.stdout.write(`${given[4]}: Could not extract value, error: No value at that key path or invalid key path: UserName\n`)
+    process.exit(1)
+  }
+  process.stdout.write(`${user[1]}\n`)
+}
 else {
   const [from, to, ...more] = given.slice(7)
   if (given.slice(0, 7).join(' ') !== 'install -o root -g wheel -m 0644' || !from || !to || more.length > 0) refuse(1, `sudo: not a command of an install: ${given.join(' ')}`)
   copyFileSync(from, to)
   chmodSync(to, 0o644)
+  if (existsSync(`${job}.after-copy`)) execFileSync('/bin/sh', [`${job}.after-copy`])
 }

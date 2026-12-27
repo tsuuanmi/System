@@ -253,6 +253,9 @@ zsh and in bash 3.2 of macOS 27.0.1.
 With a job installed by hand, on macOS 15 and 26: an update and the way back, a Host killed with SIGKILL, a release that exits
 at start (the update went back by itself after 5 minutes 15 seconds), and a backup and a restore of the store.
 
+In these runs the commands for root loaded a list without the copy in `/var/root`, the look and the question that
+[they have](setup.md#what-to-look-for-in-a-property-list): those are not tried on macOS in any of the three places.
+
 Not tried on macOS: a real Account, a Host that serves through a night, a start of the Mac with a job that `install.sh` made, an
 x86_64 Mac, a time of the backup that the Mac slept through, and a `--to` on another disk.
 
