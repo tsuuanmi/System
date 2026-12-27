@@ -173,7 +173,7 @@ const CANCELLED = 'cancelled; the Worker was stopped'
 const MAY_RUN = 'a process of the Attempt may still run'
 /**
  * How long the change of a cancelled Attempt may take. The Host gives its whole stop 10 seconds, and a Worker may use 5 of
- * them to end: this leaves 2 to end what a failed capture left, remove the worktree and record the Attempt.
+ * them to end: this leaves 2 to end what the capture left, remove the worktree and record the Attempt.
  */
 const CANCELLED_LIMIT_MS = 3_000
 /**
@@ -315,7 +315,7 @@ async function clear(place: Place, attempt: string, base: GitTree | undefined): 
 
 /**
  * End what a killed Host left of an Attempt in `root`: its processes, then its files. False while a process may remain, also
- * one that a failed capture left; nothing else makes it wait or fail: a change that cannot be kept in time is a `reason`, and files that cannot be
+ * one that the capture left; nothing else makes it wait or fail: a change that cannot be kept in time is a `reason`, and files that cannot be
  * removed are reported. A `work` directory that is not a worktree of the repository is left alone.
  * `removeBeside` removes what the Runtime made for the Attempt outside its directory; it goes also when the directory is left.
  */
@@ -340,10 +340,10 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
       return captureStopped(attempt, ended, place, signal)
     })
   } catch (error) {
-    // A capture that failed or ran out of time can leave what git started, such as a filter.
-    if (!(await settleAttempt(attempt))) return false
     if (!text) left = { reason: `nothing was kept: ${clip(message(error))}` }
   }
+  // Any capture can leave what git started, such as a process of a filter.
+  if (!(await settleAttempt(attempt))) return false
   try {
     await limited(LOST_LIMIT_MS, async () => {
       await removeBeside?.()
@@ -375,7 +375,7 @@ export function openRoot(root: string): string {
  * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
  * failed result without a change never says that nothing was changed. A cancelled one keeps it when that takes no longer than its limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
- * the Attempt directory that it made are removed whatever happens; one that cannot be removed costs the result nothing. Where
+ * the Attempt directory that it made are removed whatever happens, after a try to end the processes that git left; one that cannot be removed costs the result nothing. Where
  * something has the name of the Attempt directory already, it fails and leaves that as it is.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
@@ -398,15 +398,18 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   let timer: NodeJS.Timeout | undefined
   let outcome: TurnOutcome = {}
   const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: CANCELLED })
+  /** The result, once what a filter of git left is ended. Where that fails, the reason of one that has a reason says so. */
+  const ended = async (result: WorkerResult): Promise<WorkerResult> =>
+    (await settleAttempt(request.attempt)) || result.reason === undefined ? result : { ...result, reason: `${result.reason}; ${MAY_RUN}` }
   const cancelledTurn = async (): Promise<WorkerResult> => {
-    if (text) return cancelled()
+    if (text) return ended(cancelled())
     try {
       const { change, reason } = await limited(o.stoppedLimitMs ?? CANCELLED_LIMIT_MS, async (signal) => {
         if (!(await settleAttempt(request.attempt))) throw new Error(MAY_RUN)
         signal.throwIfAborted()
         return captureStopped(request.attempt, request, place, signal)
       })
-      return { ...cancelled(), ...(change ? { change } : {}), ...(reason === undefined ? {} : { reason: `${CANCELLED}; ${reason}` }) }
+      return await ended({ ...cancelled(), ...(change ? { change } : {}), ...(reason === undefined ? {} : { reason: `${CANCELLED}; ${reason}` }) })
     } catch (error) {
       // As in `settleIn`: end what the capture left, before the answer and the removal of the directory.
       const why = (await settleAttempt(request.attempt)) ? clip(message(error)) : MAY_RUN
@@ -429,7 +432,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       }
       writeFileSync(place.turn, '')
     } catch (error) {
-      return unprepared(error)
+      return await ended(unprepared(error))
     }
     let failure: string | undefined
     if (!stop.aborted) {
@@ -450,15 +453,15 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return await cancelledTurn()
     const timedOut = limiter.signal.aborted
     // The CLI had printed its whole answer, and only its process was still there: a row gives no text while a later turn runs.
-    if (timedOut && text && outcome.text !== undefined) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
+    if (timedOut && text && outcome.text !== undefined) return await ended({ ...carry(outcome), status: 'succeeded', text: outcome.text })
     if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
     else if (failure === undefined && outcome.completed && outcome.report && unmetCriteria(outcome.report.criteria).length) failure = 'the Worker finished without meeting every criterion'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
     const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }
     const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away, ...(timedOut ? { timedOut } : {}) })
     const cutOff = timedOut || outcome.unavailable !== undefined
-    if (failure !== undefined && (text || !(outcome.completed || cutOff))) return failed(failure)
-    if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
+    if (failure !== undefined && (text || !(outcome.completed || cutOff))) return await ended(failed(failure))
+    if (text) return await ended({ ...carry(outcome), status: 'succeeded', text: outcome.text })
     const { repository, commit } = request.base!
     let captured = undefined as Captured | undefined
     let unkept: string | undefined
@@ -470,6 +473,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
         await pin(repository, captured.commit, attemptEnv)
         if (captured.commit !== commit) await keepChange(request.attempt, captured, attemptEnv, signal)
       })
+      // A capture that succeeds can leave a process of a filter too.
+      if (!(await settleAttempt(request.attempt))) throw new Error(MAY_RUN)
     } catch (error) {
       const remains = !(await settleAttempt(request.attempt))
       // The call that ran out of time can have written its ref, the last one, before it was ended.

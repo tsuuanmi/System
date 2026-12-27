@@ -1479,6 +1479,82 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
 })
 
+test('what a git filter left in the background is ended before `run` or `settle` answers, and costs the result nothing unless it cannot be ended', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const pids = join(scratch(t), 'pids')
+  const filter = (name: 'clean' | 'smudge', then: string) => git(repo, 'config', `filter.behind.${name}`, `sleep 60 >/dev/null 2>&1 & echo $! >> '${pids}'; ${then}`)
+  t.after(() => alive(pids).forEach((pid) => process.kill(pid, 'SIGKILL')))
+  git(repo, 'config', 'filter.behind.required', 'true')
+  const filtered = (file: string) => writeFileSync(join(repo, '.git', 'info', 'attributes'), `${file} filter=behind\n`)
+  const MAY_RUN = 'a process of the Attempt may still run'
+  let next = 0
+  /** Runs `act` with a new Attempt ID, with the filter's process one that the Host can end or not, and says whether one was left. */
+  const left = async <T>(stuck: boolean, act: (attempt: string) => Promise<T>): Promise<T> => {
+    rmSync(pids, { force: true })
+    const release = stuck ? unsignallable(t, pids) : () => {}
+    const result = await act(`${WORK}.implement.${++next}`)
+    assert.notDeepEqual(written(pids), [], 'the filter ran')
+    assert.equal(alive(pids).length > 0, stuck, `a process is left: ${JSON.stringify(result)}`)
+    release()
+    return result
+  }
+  /** One turn, which ends as `outcome` says, or is cancelled. */
+  const turn = (stuck: boolean, outcome: 'cancel' | Awaited<ReturnType<Parameters<typeof runAttempt>[0]['turn']>>, { timeoutMs, ...over }: { produces?: 'text'; timeoutMs?: number } = {}) => left(stuck, async (attempt) => {
+    const controller = new AbortController()
+    return runAttempt({ root, request: await makeRequest(repo, { attempt, signal: controller.signal, ...over }), ...(timeoutMs === undefined ? {} : { timeoutMs }), turn: async ({ worktree, signal }) => {
+      writeFileSync(join(worktree, 'half.txt'), 'an edit\n')
+      if (timeoutMs !== undefined && !signal.aborted) await once(signal, 'abort')
+      if (outcome !== 'cancel') return outcome
+      controller.abort()
+      return {}
+    } })
+  })
+  const edit = (change?: { commit: string }) => change && git(repo, 'show', `${change.commit}:half.txt`)
+
+  // The capture.
+  filtered('half.txt')
+  filter('clean', 'cat')
+  const CANCELLED = 'cancelled; the Worker was stopped'
+  for (const [stuck, outcome, status, reason] of [
+    [false, { completed: true }, 'succeeded', undefined],
+    [false, 'cancel', 'cancelled', CANCELLED],
+    [true, { completed: true }, 'failed', MAY_RUN],
+    [true, 'cancel', 'cancelled', `${CANCELLED}; ${MAY_RUN}`],
+  ] as const) {
+    const result = await turn(stuck, outcome)
+    assert.deepEqual([result.status, result.reason, edit(result.change)], [status, reason, 'an edit\n'])
+  }
+  const request = await makeRequest(repo, { attempt: `${WORK}.implement.lost` })
+  const { worktree } = await abandoned(root, request, { 'half.txt': 'an edit\n' })
+  assert.equal(await left(true, () => worker.settle!(request.attempt, request)), false)
+  assert.ok(existsSync(join(worktree, 'half.txt')), 'its files stay for the next settlement')
+  const settled = await left(false, () => worker.settle!(request.attempt, request)) as { change?: { commit: string }; reason?: string }
+  assert.deepEqual([settled.reason, edit(settled.change)], [undefined, 'an edit\n'])
+
+  // A checkout that comes to its end, where nothing is captured after it.
+  filtered('README.md')
+  filter('smudge', 'cat')
+  const text = { produces: 'text' } as const
+  for (const [stuck, outcome, over, status, reason] of [
+    [false, { failure: 'no result' }, {}, 'failed', 'no result'],
+    [false, { text: 'A review.' }, text, 'succeeded', undefined],
+    [false, { text: 'A review.' }, { ...text, timeoutMs: 1 }, 'succeeded', undefined],
+    [false, 'cancel', text, 'cancelled', CANCELLED],
+    [true, { failure: 'no result' }, {}, 'failed', `no result; ${MAY_RUN}`],
+    [true, { text: 'A review.' }, text, 'succeeded', undefined],
+  ] as const) {
+    const result = await turn(stuck, outcome, over)
+    assert.deepEqual([result.status, result.reason], [status, reason])
+  }
+
+  // A checkout that fails.
+  filter('smudge', 'exit 1')
+  const unprepared = await turn(false, {})
+  assert.match(unprepared.reason!, /^could not prepare the worktree: (?!.*may still run)/s)
+  assert.match((await turn(true, {})).reason!, /^could not prepare the worktree: .*; a process of the Attempt may still run$/s)
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+})
+
 test('settling an Attempt of a killed Host keeps its change and removes what it left, and nothing it finds keeps the Attempt', BOUND, async (t) => {
   const { repo, root, worker } = await setup(t)
   /** What a sandboxed Attempt has beside its directory, with a directory that a command closed. */
