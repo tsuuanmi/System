@@ -951,10 +951,10 @@ test('an approval of a pull request that was ready at the read, or at a try afte
   assert.deepEqual([merged, reason, here.writes()], [false, 'the pull request is a draft again', []])
 }))
 
-test('the time limits are those the README says', () => {
-  const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')
-  const [, short, gh, gate] = /(\d+) seconds for the request and for `git`, (\d+) for each call of `gh`, (\d+) minutes for the gate/.exec(readme)!.map(Number)
-  const lock = Number(/gives up after (\d+) minutes of waiting/.exec(readme)![1])
+test('the time limits are those the page of the merge command says', () => {
+  const page = readFileSync(join(import.meta.dirname, '..', 'docs', 'merge-command.md'), 'utf8').replace(/\s+/g, ' ')
+  const [, short, gh, gate] = /(\d+) seconds for the request and for `git`, (\d+) for each call of `gh`, (\d+) minutes for the gate/.exec(page)!.map(Number)
+  const lock = Number(/gives up after (\d+) minutes of waiting/.exec(page)![1])
   assert.deepEqual(SECONDS, { input: short, git: short, gh, gate: gate! * 60, lock: lock * 60 })
   assert.deepEqual([SECONDS.gate, SECONDS.lock], [600, 900])
 })
