@@ -402,9 +402,10 @@ test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was 
   // Both panes now have a shell with a child, as where the person started something of their own; the server is gone.
   process.kill(m.reopened(path), 'SIGKILL')
   const busy = [await m.busy(0), await m.busy(1)]
+  busy.push(...m.panes().map((p) => p.pid))
   assert.equal((await m.run([])).status, 0)
   await until(() => /DONE/.test(m.shown(2)), 'done in a new pane')
-  assert.deepEqual(busy.map(alive), [true, true], 'what runs in the panes')
+  assert.deepEqual(busy.map(alive), busy.map(() => true), 'the shells of the panes and what runs in them')
   assert.deepEqual(m.panes().map((p) => p.window), ['move', 'rc', 'move', 'rc'])
   const before = output().length
   await m.run([], { TMUX_PANE: '%0' })
