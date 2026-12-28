@@ -113,6 +113,7 @@
       display: flex;
       gap: 12px;
       overflow: auto hidden;
+      max-height: max(320px, calc(100vh - 190px));
       max-height: max(320px, calc(100dvh - 190px));
     }
 
@@ -293,6 +294,7 @@
     dialog {
       margin: 0 0 0 auto;
       width: min(720px, calc(100vw - 32px));
+      height: 100vh;
       height: 100dvh;
       max-height: none;
       border-width: 0 0 0 1px;

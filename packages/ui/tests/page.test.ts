@@ -3852,6 +3852,10 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   // Research, Home and System take the width of the window, a row is one line, and a dialog is as high as the window.
   const wideLayout = under(WIDE)
   for (const rule of ['\n.board{display:flex;gap:12px;overflow:auto hidden;max-height:', '\n.col{flex:1 0 208px;', 'overflow:hidden auto;', '.one,.home>section,', '\n#view .it:not(.new) .t{display:block;white-space:nowrap;text-overflow:ellipsis}', '\n.stack{table-layout:fixed}.stack :is(th,td){padding-right:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\ndialog{margin:0 0 0 auto;', 'height:100dvh;max-height:none;']) assert.ok(wideLayout.includes(rule), rule)
+  // An older browser drops a height in `dvh`: without the same in `vh` before it a long dialog or column would not scroll.
+  const heights = [...wideLayout.matchAll(/([\w-]+:[^;{}]*\ddvh[^;{}]*)/g)].map(([, one]) => one!)
+  assert.equal(heights.length, 2)
+  for (const one of heights) assert.ok(wideLayout.includes(`${one.replace('dvh', 'vh')};${one}`), one)
   // A closed fold of Research is one line and one for its trouble, and open it says all; a pull request and a failed Work are cut.
   for (const rule of ['\n.turns .head{display:inline-flex;justify-content:space-between;', '.turns summary>.d,.head>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '.head>.d{flex:none}', '.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}', '\n#pulls-in .li{flex-wrap:nowrap;', '\n#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}']) assert.ok(wideLayout.includes(rule), rule)
   // The narrowest and the usual windows leave room for the name of an Account with a sign, and for some words of "Why".
