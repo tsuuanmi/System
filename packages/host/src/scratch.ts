@@ -59,7 +59,7 @@ export async function prepareScratch(installed: string, profile: string, account
     }
   }
   try {
-    // Beside the base and with a short name: the sandbox of Claude Code takes only a short path here (runtime README).
+    // Beside the base and with a short name: the sandbox of Claude Code takes only a short path here (packages/runtime/docs/sockets-and-temporary-directories.md).
     root = realpathSync(mkdtempSync(join(tmpdir(), 'sysa-')))
     const home = join(base, 'home')
     const repository = join(base, 'repository')

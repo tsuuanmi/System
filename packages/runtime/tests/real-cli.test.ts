@@ -59,7 +59,7 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
   quietHostHomes(t)
   // Of the machine's sockets the row meets only the one this test holds. The directory of another program's socket can go while
-  // the CLI starts a command, which then fails (README, "Sockets in the sandbox"): that is not what this test asks.
+  // the CLI starts a command, which then fails (docs/sockets-and-temporary-directories.md): that is not what this test asks.
   const program = await listening(t)
   interpose(t, 'readFileSync', (real) => (path, ...rest) => {
     const read = real(path, ...rest)
@@ -112,7 +112,7 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   )
   assert.equal(listed.stdout, 'started\nbeside\nworktree\nstore\nhouse\n', listed.stderr)
 
-  // macOS has no mounts, and the README says what is guarded there.
+  // macOS has no mounts, and docs/confinement-on-macos.md says what is guarded there.
   if (process.platform === 'darwin') return
   // The row opens the directory around the repository, so only the mounts of the Attempt keep the git directory.
   const around = scratch(t, undefined, '/var/tmp')

@@ -160,7 +160,7 @@ const SETTINGS_BYTES = 1024 * 1024
  * What takes back settings of the worktree's repository that name a program: the CLI runs it itself, outside the sandbox of
  * its commands. Those taken back are its hooks, its `apiKeyHelper`, and its `env`, which the CLI takes for its own, also for
  * the shell around the sandbox: each variable gets the value it has without them. What else was
- * tried is in the README, "Project settings". The CLI lets the settings of the run win, and
+ * tried is in docs/settings-of-the-repository.md. The CLI lets the settings of the run win, and
  * does not let the repository's loosen the sandbox. A file that cannot be read here throws, because the CLI may read it, and so
  * does one that enables a plugin or names a marketplace.
  */
