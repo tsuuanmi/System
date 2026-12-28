@@ -5,10 +5,10 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 
 const script = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'reopen-remote-control.sh')
@@ -20,8 +20,10 @@ const linux = { timeout: 600_000, skip: process.platform !== 'linux' && 'the scr
  */
 const server = `
 trap 'if [ -e .returns ] && [ -n "$OLD" ]; then ( exec -a claude "$BASH" remote-control ) >/dev/null 2>&1 & echo $! >> "$PIDS"; until [ -e ".up.$!" ]; do /bin/sleep 0.05; done; fi; grep -qF "\\"$PWD\\"" "$HOME"/.local/share/claude-backup/*/*.json 2>/dev/null && echo copied > .signalled || echo uncopied > .signalled; exit 0' INT
+# A server in a pane begins once the script has waited for it once, so it is never there at the first look.
+[ -n "$OLD" ] || until [ -e "$TMPDIR/go" ]; do /bin/sleep 0.01; done
 if [ -z "$OLD" ] && [ ! -e .deaf ]; then
-  [ -e .down ] && exit 1
+  [ -e .down ] && { : > "$TMPDIR/opened"; exit 1; }
   rec=$(cat .record)
   stat=$(< /proc/$$/stat); read -r -a stat <<< "\${stat##*) }"
   # One \`sed -i\` replaces the file once: the script reads the old record or the finished one. The threads stay under
@@ -39,6 +41,7 @@ fi
 [ -n "$OLD" ] && [ -e .stays ] && trap '' INT
 mkfifo ".wait.$$"; exec 7<>".wait.$$"
 : > ".up.$$"
+[ -n "$OLD" ] || : > "$TMPDIR/opened"
 while :; do read -r -t 600 -u 7; done
 `
 
@@ -72,6 +75,7 @@ c=$__{c//'##'/$'\1'} c=$__{c//'#'?/} c=$__{c//$'\1'/'#'}
 shown() { if [ "$utf8" ]; then printf '%s\n' "$1"; else local LC_ALL=C; printf '%s\n' "$__{1//[^[:print:][:space:]]/_}"; fi; }
 pane() { d=$S/$__{t#%}; [[ $t == %* && -d $d ]] || exit 1; }
 start() { # in pane directory $1, run $2
+  case $2 in *' remote-control; '*) rm -f "$TMPDIR/go" "$TMPDIR/opened"; echo > "$TMPDIR/opening" ;; esac
   set -m
   ( cd "$__{c:-.}" && exec env -u SYSTEM_HOME /bin/sh -c "$2" ) </dev/null >>"$1/log" 2>&1 9>&- &
   echo $! > "$1/pid"; echo -$! >> "$PIDS"
@@ -105,6 +109,34 @@ case $command in
 esac
 `.replaceAll('$__{', '${')
 
+/**
+ * The `python3` of the script is one process for each test, since most of the time of a run went into starts of it: it
+ * forks for each call, which runs the program of `-c` in the directory and with the output of its caller.
+ */
+const python = `
+import glob, json, os, re, signal, sys, traceback
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+root = os.environ['TMPDIR'] + '/python'
+calls = os.fdopen(os.open(root, os.O_RDWR), 'r')
+while True:
+    pid = calls.readline().strip()
+    if os.fork(): continue
+    status = 1
+    try:
+        for fd, its in ((1, 3), (2, 2)): os.dup2(os.open('/proc/%s/fd/%d' % (pid, its), os.O_WRONLY | os.O_APPEND), fd)
+        cwd, option, program, *args = map(os.fsdecode, open('%s.%s.args' % (root, pid), 'rb').read().split(b'\\0')[:-1])
+        assert option == '-c', option
+        os.chdir(cwd)
+        sys.argv = ['-c', *args]
+        exec(compile(program, '<string>', 'exec'), {'__name__': '__main__'})
+        status = 0
+    except SystemExit as end: status = end.code or 0
+    except BaseException: traceback.print_exc()
+    for out in (sys.stdout, sys.stderr): out.flush()
+    open('%s.%s' % (root, pid), 'w').write('%s\\n' % status)
+    os._exit(0)
+`
+
 const pose = `
 import ctypes, sys, time
 fields = open('/proc/self/stat').read().rsplit(')', 1)[1].split()
@@ -134,7 +166,7 @@ const startOf = (pid: number) => {
 }
 
 async function until(done: () => boolean, what: string) {
-  for (const end = Date.now() + 120_000; Date.now() < end; await wait(50)) if (done()) return
+  for (const end = Date.now() + 120_000; Date.now() < end; await wait(10)) if (done()) return
   assert.fail(`never ${what}`)
 }
 
@@ -154,24 +186,34 @@ function machine(t: TestContext) {
   symlinkSync(join(versions, '2.0.0'), claude)
   writeFileSync(join(bin, 'tmux'), tmux)
   // The script waits a second at a time. Each wait is counted, and the first one ends what `starting` names,
-  // and returns only once that process is gone: until then its shell still has a child.
+  // and returns only once that process is gone: until then its shell still has a child. The second wait after a pane was
+  // given a server lets it begin, and returns once it is up: the rounds of a run do not depend on the load of the machine.
   writeFileSync(join(bin, 'sleep'), `#!/bin/sh
 echo >> "$TMPDIR/sleeps"
 if [ -f "$TMPDIR/starting" ]; then
   c=$(cat "$TMPDIR/starting"); rm "$TMPDIR/starting"; kill "$c"
   while kill -0 "$c" 2>/dev/null; do /bin/sleep 0.01; done
 fi
+if [ -f "$TMPDIR/opening" ]; then mv "$TMPDIR/opening" "$TMPDIR/waited"
+elif [ -f "$TMPDIR/waited" ]; then
+  rm "$TMPDIR/waited"; : > "$TMPDIR/go"
+  # Not beyond the test: its directory goes with it.
+  while [ -d "$TMPDIR" ] && [ ! -e "$TMPDIR/opened" ]; do /bin/sleep 0.01; done
+fi
 exec /bin/sleep 0.02
 `)
   // The script reads the copy of a record only after it has seen the new server ready.
-  writeFileSync(join(bin, 'python3'), `#!/bin/sh
+  writeFileSync(join(bin, 'python3'), `#!/bin/bash
 case "$*" in *claude-backup*)
   if [ -f "$TMPDIR/ending" ]; then
     p=$(cat "$TMPDIR/ending"); rm "$TMPDIR/ending"; kill -9 "$p"
     while grep -q . "/proc/$p/cmdline" 2>/dev/null; do /bin/sleep 0.05; done
   fi ;;
 esac
-exec /usr/bin/python3 "$@"
+call=$TMPDIR/python.$$
+mkfifo "$call" 2>/dev/null; printf '%s\\0' "$PWD" "$@" > "$call.args"
+# While \`echo\` writes, the output of this shell is the pipe itself: 3 stays that of the caller.
+exec 3>&1; echo $$ > "$TMPDIR/python"; read -r -t 240 status <> "$call"; exit "$status"
 `)
   for (const name of ['tmux', 'sleep', 'python3']) chmodSync(join(bin, name), 0o755)
   writeFileSync(pids, '')
@@ -188,6 +230,8 @@ exec /usr/bin/python3 "$@"
     }
     rmSync(dir, { recursive: true, force: true })
   })
+  assert.equal(spawnSync('mkfifo', [join(dir, 'python')]).status, 0)
+  writeFileSync(pids, `${spawn('/usr/bin/python3', ['-c', python], { cwd: dir, env, stdio: 'ignore' }).pid}\n`)
   const list = (...dirs: string[]) => writeFileSync(join(home, 'remote-control.txt'), dirs.map((path) => `${path}\n`).join(''))
   const record = (path: string) => join(user, '.claude', 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'), 'bridge-pointer.json')
   const project = (name: string) => {
@@ -222,11 +266,13 @@ exec /usr/bin/python3 "$@"
     utimesSync(record(path), then, then)
   }
   const run = (args = ['run'], extra: Record<string, string> = {}): Promise<{ status: number | null; output: string }> => {
-    const child = spawn('/bin/bash', [script, ...args], { cwd: dir, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000, killSignal: 'SIGKILL' })
-    let output = ''
-    child.stdout.on('data', (chunk) => (output += chunk))
-    child.stderr.on('data', (chunk) => (output += chunk))
-    return new Promise((done) => child.on('close', (status) => done({ status, output })))
+    // A file, since what Node makes for a pipe is a socket, which the process of `python` cannot open.
+    const output = join(dir, 'output')
+    writeFileSync(output, '')
+    const to = openSync(output, 'a')
+    const child = spawn('/bin/bash', [script, ...args], { cwd: dir, env: { ...env, ...extra }, stdio: ['ignore', to, to], timeout: 240_000, killSignal: 'SIGKILL' })
+    closeSync(to)
+    return new Promise((done) => child.on('close', (status) => done({ status, output: readFileSync(output, 'utf8') })))
   }
   const file = (pane: number, name: string) => join(state, String(pane), name)
   const panes = () =>
@@ -240,34 +286,36 @@ exec /usr/bin/python3 "$@"
     mkdirSync(join(state, String(n)), { recursive: true })
     for (const [name, text] of Object.entries({ window, rc, pid: String(pid), log })) writeFileSync(file(n, name), `${text}${name === 'log' ? '' : '\n'}`)
   }
-  /** The pane `n` now has a shell that is still starting: it has a child until the script waits, and none after. */
-  const starting = async (n: number) => {
+  const childOf = (pid: number) => spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).stdout.trim()
+  /** The pane `n` now has a shell with a child, whose process ID this gives. */
+  const busy = async (n: number) => {
     const shell = spawn('/bin/sh', ['-c', '/bin/sleep 600; exec /bin/sleep 600'], { detached: true, stdio: 'ignore' })
     writeFileSync(pids, `-${shell.pid}\n`, { flag: 'a' })
-    let child = ''
-    await until(() => (child = spawnSync('pgrep', ['-P', String(shell.pid)], { encoding: 'utf8' }).stdout.trim()) !== '', 'starting')
-    writeFileSync(join(dir, 'starting'), child)
+    await until(() => childOf(shell.pid!) !== '', 'busy')
     writeFileSync(file(n, 'pid'), `${shell.pid}\n`)
+    return Number(childOf(shell.pid!))
   }
+  /** The pane `n` now has a shell that is still starting: it has a child until the script waits, and none after. */
+  const starting = async (n: number) => writeFileSync(join(dir, 'starting'), String(await busy(n)))
   const sleeps = () => (existsSync(join(dir, 'sleeps')) ? readFileSync(join(dir, 'sleeps'), 'utf8').length : 0)
   /** The server in the pane of `path`. */
-  const reopened = (path: string) => {
-    const pane = panes().find((p) => p.rc === path)!
-    return Number(spawnSync('pgrep', ['-P', String(pane.pid)], { encoding: 'utf8' }).stdout.trim())
-  }
+  const reopened = (path: string) => Number(childOf(panes().find((p) => p.rc === path)!.pid))
   const copies = () => {
     const root = join(user, '.local', 'share', 'claude-backup')
     return existsSync(root) ? readdirSync(root).flatMap((run) => readdirSync(join(root, run)).map((name) => readFileSync(join(root, run, name), 'utf8'))) : []
   }
-  return { dir, user, home, versions, claude, env, list, record, project, old, posing, remember, run, panes, reopened, copies, state, shown, seed, starting, sleeps }
+  return { dir, user, home, versions, claude, env, list, record, project, old, posing, remember, run, panes, reopened, copies, state, shown, seed, busy, starting, sleeps }
 }
 
-test('each listed directory has its own server moved, whatever its record leaves out, and no other process is signalled; a second run changes nothing', linux, async (t) => {
+// Each test has a machine of its own and mostly waits for processes.
+// Not indented, so that the texts of several lines in it stay as they are.
+describe('the script that reopens Remote Control', { concurrency: 2 }, () => {
+test('each listed directory has its own server moved, whatever its record leaves out and also when it is too old to wait for, and no other process is signalled; a second run changes nothing', linux, async (t) => {
   const m = machine(t)
   // A space, a `#`, letters outside ASCII; `same/name` and the unlisted `same-name` have one record name.
-  const [spaced, twin, quiet, bare, broken, same, reused] = ['my work/dự án #1', 'other/app', 'quiet/app', 'bare', 'broken', 'same/name', 'reused'].map(m.project) as [string, string, string, string, string, string, string]
+  const [spaced, twin, quiet, bare, broken, same, reused, aged, gone] = ['my work/dự án #1', 'other/app', 'quiet/app', 'bare', 'broken', 'same/name', 'reused', 'aged', 'gone'].map(m.project) as [string, string, string, string, string, string, string, string, string]
   const [current, elsewhere, another] = [m.project('current'), m.project('same-name'), m.project('another')]
-  const pids = [await m.old(spaced), await m.old(twin), await m.old(quiet), await m.old(bare), await m.old(broken)]
+  const pids = [await m.old(spaced), await m.old(twin), await m.old(quiet), await m.old(bare), await m.old(broken), await m.old(aged)]
   const bystanders = [
     await m.posing(spaced, ['claude', '--remote-control']),
     await m.posing(spaced, ['other-tool', 'remote-control']),
@@ -283,26 +331,32 @@ test('each listed directory has its own server moved, whatever its record leaves
   m.remember(broken, pids[4]!)
   writeFileSync(m.record(broken), '[]')
   // `quiet` has no record. An old one names its process ID, which was another process then.
-  m.remember(join(m.dir, 'gone'), pids[2]!, { procStart: '1' })
+  m.remember(join(m.dir, 'nowhere'), pids[2]!, { procStart: '1' })
   // The record that `same/name` has is that of the unlisted directory, and the one of `reused` has an ID now another's.
   m.remember(same, bystanders[4]!, { dir: elsewhere })
   m.remember(reused, bystanders[5]!, { procStart: '1' })
+  // Older than the 3.5 hours: one that names no open thread, and one of no server, whose threads do not come back.
+  m.remember(aged, pids[5]!, { open: [], hours: 5 })
+  m.remember(gone, 0, { hours: 5 })
+  writeFileSync(join(gone, '.drop'), '')
   writeFileSync(join(spaced, '.park'), '')
-  const moved = [same, reused, spaced, twin, quiet, bare, broken]
+  const moved = [same, reused, spaced, twin, quiet, bare, broken, aged, gone]
   m.list(...moved, current)
 
   const first = await m.run()
   assert.deepEqual(bystanders.map(alive), bystanders.map(() => true), first.output)
   assert.match(first.output, /DONE/)
   const counted = (missing: number) => `done, 1 open threads are back; suspended threads missing: ${missing}`
-  for (const [path, said] of [[same, 'done'], [reused, counted(0)], [spaced, counted(1)], [twin, 'done'], [quiet, 'done'], [bare, 'done'], [broken, 'done']]) assert.ok(first.output.includes(`${path}: ${said}\n`), first.output)
+  for (const [path, said] of [[same, 'done'], [reused, counted(0)], [spaced, counted(1)], [twin, 'done'], [quiet, 'done'], [bare, 'done'], [broken, 'done'], [aged, 'done'], [gone, 'done']]) assert.ok(first.output.includes(`${path}: ${said}\n`), first.output)
   assert.ok(first.output.includes(`${broken}: ${m.record(broken)} cannot be read: suspended threads could not be checked\n`), first.output)
   assert.ok(first.output.includes(`${quiet}: no record of this directory at ${m.record(quiet)}: suspended threads could not be checked\n`), first.output)
+  assert.ok(first.output.includes(`${aged}: the record is older than 3.5 hours: suspended threads could not be checked\n`), first.output)
+  assert.ok(first.output.includes(`${gone}: no server runs and its record is older than 3.5 hours`), first.output)
   assert.ok(!first.output.includes(`${same}: no record`), first.output)
   assert.ok(first.output.includes(`${current}: runs the installed version, left alone\n`), first.output)
-  assert.deepEqual(pids.map(alive), pids.map(() => false))
+  assert.deepEqual(pids.map(alive), pids.map(() => false), 'the old servers')
   assert.equal(readFileSync(join(spaced, '.signalled'), 'utf8'), 'copied\n')
-  assert.equal(m.copies().length, 6)
+  assert.equal(m.copies().length, 8, 'copies of records')
   assert.deepEqual(m.panes().map((p) => p.rc), moved)
   const servers = moved.map(m.reopened)
   for (const [i, path] of moved.entries()) {
@@ -312,20 +366,20 @@ test('each listed directory has its own server moved, whatever its record leaves
 
   const second = await m.run()
   assert.match(second.output, /DONE/)
-  assert.equal(second.output.match(/left alone/g)?.length, 8, second.output)
-  assert.equal(m.panes().length, 7)
-  assert.deepEqual([...servers, ...bystanders].map(alive), Array(13).fill(true))
+  assert.equal(second.output.match(/left alone/g)?.length, 10, second.output)
+  assert.equal(m.panes().length, 9, 'one pane for each directory')
+  assert.deepEqual([...servers, ...bystanders].map(alive), Array(15).fill(true), 'the servers and bystanders after a second run')
 
   // Its server gone, as after a run that stopped there: the pane of the project is taken again.
   process.kill(servers[2]!, 'SIGKILL')
   await until(() => !alive(servers[2]!), 'gone')
   await m.starting(m.panes().find((pane) => pane.rc === spaced)!.n)
   assert.match((await m.run()).output, /DONE/)
-  assert.equal(m.panes().length, 7)
+  assert.equal(m.panes().length, 9, 'one pane for each directory')
   assert.equal(alive(m.reopened(spaced)), true)
 })
 
-test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was given; `run` without that session and a second run beside it are refused', linux, async (t) => {
+test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was given, and leaves a pane in which something else runs unless it is typed there; `run` without that session and a second run beside it are refused', linux, async (t) => {
   const m = machine(t)
   const path = m.project('app')
   const pid = await m.old(path)
@@ -346,6 +400,19 @@ test('typed by hand it runs in one pane of its own, with the SYSTEM_HOME it was 
   await until(() => /left alone[^]*DONE/.test(output()), 'done again')
   assert.deepEqual(m.panes().map((p) => p.window), ['move', 'rc'])
 
+  // Both panes now have a shell with a child, as where the person started something of their own; the server is gone.
+  process.kill(m.reopened(path), 'SIGKILL')
+  const busy = [await m.busy(0), await m.busy(1)]
+  busy.push(...m.panes().map((p) => p.pid))
+  assert.equal((await m.run([])).status, 0)
+  await until(() => /DONE/.test(m.shown(2)), 'done in a new pane')
+  assert.deepEqual(busy.map(alive), busy.map(() => true), 'the shells of the panes and what runs in them')
+  assert.deepEqual(m.panes().map((p) => p.window), ['move', 'rc', 'move', 'rc'])
+  const before = output().length
+  await m.run([], { TMUX_PANE: '%0' })
+  await until(() => /DONE/.test(output().slice(before)), 'done in the pane it was typed in')
+  assert.equal(m.panes().length, 4, 'typed in a pane of its own')
+
   const lock = join(m.user, '.local', 'share', 'claude-rc.lock')
   const holder = spawn('flock', [lock, '/bin/sleep', '60'], { detached: true, stdio: 'ignore' })
   writeFileSync(m.env.PIDS, `-${holder.pid}\n`, { flag: 'a' })
@@ -359,14 +426,9 @@ test('the run stops before the next project unless the new server is ready, has 
   const b = await m.old(next)
   m.remember(next, b)
   const lost = 'opened again, but the record does not show every thread that was open'
-  // Fewer rounds than the sixty of a real run, and as few as each case needs: its server has to come up in them.
-  for (const [marker, rounds, message] of [
-    ['.down', '3', 'not ready after 3 seconds'],
-    ['.deaf', '10', 'not ready after 10 seconds'],
-    ['.ends', '20', 'the new server ended'],
-    ['.drop', '20', lost],
-    ['.silent', '20', lost],
-  ] as const) {
+  // Fewer rounds than the sixty of a real run: a new server is up after the second.
+  const unready = 'not ready after 3 seconds'
+  for (const [marker, message] of [['.down', unready], ['.deaf', unready], ['.ends', 'the new server ended'], ['.drop', lost], ['.silent', lost]] as const) {
     const first = m.project(marker.slice(1))
     writeFileSync(join(first, marker), '')
     if (marker === '.deaf') {
@@ -374,10 +436,10 @@ test('the run stops before the next project unless the new server is ready, has 
       m.seed(99, 'rc', first, 4194305, 'Connected · earlier\n')
     } else if (marker !== '.down') m.remember(first, 0)
     m.list(first, next)
-    const { output } = await m.run(['run'], { REOPEN_ROUNDS: rounds })
+    const { output } = await m.run(['run'], { REOPEN_ROUNDS: '3' })
     assert.ok(output.includes(`ERROR: ${first}: ${message}`), output)
-    assert.doesNotMatch(output, /DONE/)
-    assert.equal(alive(b), true)
+    assert.doesNotMatch(output, /DONE/, marker)
+    assert.equal(alive(b), true, marker)
   }
 })
 
@@ -469,47 +531,6 @@ test('a server is not stopped, and none is started beside it, when a guard says 
   }
 })
 
-test('a pane of an earlier run in which something else runs is left as it is, unless the command is typed in it', linux, async (t) => {
-  const m = machine(t)
-  const path = m.project('app')
-  // Shells with a child, as panes where the person started something of their own.
-  const busy = async () => {
-    const shell = spawn('/bin/sh', ['-c', '/bin/sleep 600; :'], { detached: true, stdio: 'ignore' })
-    writeFileSync(m.env.PIDS, `-${shell.pid}\n`, { flag: 'a' })
-    await until(() => spawnSync('pgrep', ['-P', String(shell.pid)]).status === 0, 'busy')
-    return shell.pid!
-  }
-  const [server, move] = [await busy(), await busy()]
-  m.seed(0, 'rc', path, server)
-  m.seed(1, 'move', 'move', move)
-  m.list(path)
-  await m.run([])
-  await until(() => /DONE/.test(m.shown(2)), 'done')
-  assert.deepEqual([server, move].map(alive), [true, true])
-  assert.equal(m.panes().length, 4)
-
-  await m.run([], { TMUX_PANE: '%1' })
-  await until(() => /DONE/.test(m.shown(1)), 'done in the pane it was typed in')
-  assert.equal(m.panes().length, 4)
-})
-
-test('a record older than 3.5 hours is not waited for when it names no open thread or no server runs; a recent one is, also with no server', linux, async (t) => {
-  const m = machine(t)
-  const [quiet, gone, halfway] = [m.project('quiet'), m.project('gone'), m.project('halfway')]
-  const pid = await m.old(quiet)
-  m.remember(quiet, pid, { open: [], hours: 5 })
-  m.remember(gone, 0, { hours: 5 })
-  // As after a run that stopped between the old server and the new one.
-  m.remember(halfway, 0)
-  for (const path of [gone, halfway]) writeFileSync(join(path, '.drop'), '')
-  m.list(quiet, gone, halfway)
-  const { output } = await m.run(['run'], { REOPEN_ROUNDS: '20' })
-  assert.equal(alive(pid), false, output)
-  assert.ok(output.includes(`${quiet}: the record is older than 3.5 hours: suspended threads could not be checked\n`), output)
-  assert.ok(output.includes(`${gone}: no server runs and its record is older than 3.5 hours`), output)
-  assert.ok(output.includes(`ERROR: ${halfway}: opened again, but the record does not show every thread that was open`), output)
-})
-
 test('a plain file or a link to nothing as `claude`, and a file of directories that says nothing usable, stop it before anything changes', linux, async (t) => {
   const m = machine(t)
   const path = m.project('app')
@@ -549,4 +570,5 @@ test('on a system other than Linux it refuses with one line', { timeout: 300_000
   const { status, stdout, stderr } = spawnSync('/bin/bash', [script], { encoding: 'utf8', env: { OSTYPE: 'darwin24', HOME: '/nowhere', PATH: '/usr/bin:/bin' }, timeout: 20_000 })
   assert.equal(status, 1)
   assert.equal(stdout + stderr, 'ERROR: this script reads /proc and runs on Linux alone.\n')
+})
 })
