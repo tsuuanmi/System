@@ -93,7 +93,7 @@ const PARTS: [string, string, string[]][] = [
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
   [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'loginGuard', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
-  [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
+  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off']],
   // What another device may ask, and what holds a request to it.
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations']],
   // What holds its parameters to the contract, and with that the Project it names inside `projects/`; and the list that its Works must have an item of.
@@ -115,7 +115,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
-  [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
+  [RULE, 'docs/architecture/work-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // Who may press the merge button of the dashboard.

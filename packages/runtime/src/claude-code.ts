@@ -62,7 +62,7 @@ const configSchema = z
     model: z.string().min(1).optional(),
     timeoutMinutes,
     root,
-    /** The CLI's own sandbox for the Worker's commands. Off in the Development phase (ADR-0009); true turns it on. */
+    /** The CLI's own sandbox for the Worker's commands. Off in the Development phase; true turns it on. */
     sandbox: z.boolean().default(false),
     /** Paths the Worker may not read, besides the Host home and the CLI's login file; with the sandbox on, besides every login. */
     denyRead: z.array(absolute).default([]),

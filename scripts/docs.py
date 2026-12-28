@@ -19,15 +19,15 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 SECTIONS = ["How it works", "Contract", "Find what you need", "Settings", "Code", "Connected"]
 REQUIRED = ["How it works", "Contract", "Code", "Connected"]
-README_WORDS, PAGE_WORDS = 1000, 1500
+README_WORDS, PAGE_WORDS = 700, 900
 # Records keep their whole reasoning, and `gate` reads the merge rule from sections of the last one.
-ANY_LENGTH = re.compile(r"docs/(decisions|research)/|docs/operations/work-and-clients\.md$")
+ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
-LINK = re.compile(r"\]\((<[^>\n]*>|[^)\n]+?)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)")
-RECORD = re.compile(r"docs/(?:decisions|research)/([A-Z]+-\d+)-")
-# One line, with a page and a reason that is not the `<reason>` of the message below.
-WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+[ \t]+[^\s<]")
+LINK = re.compile(r"\]\((<[^>\n]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)")
+RECORD = re.compile(r"docs/research/([A-Z]+-\d+)-")
+# A page and a reason, which the Host may have wrapped to the next line, and not the `<reason>` of the message below.
+WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+(?:[ \t]+|[ \t]*\n)[^\s<*#-]")
 
 
 def git(*args):
@@ -97,7 +97,7 @@ class Docs:
 
     def check(self, under):
         faults = []
-        chosen = lambda path: not under or any(path == u or path.startswith(u + "/") for u in under)
+        chosen = lambda path: not under or any(u == "." or path == u or path.startswith(u + "/") for u in under)
         known = {}
         for path in filter(chosen, self.markdown):
             for raw in links(split(path)[1]):
@@ -201,7 +201,7 @@ def main(args):
         return 0 if found else 3
     paths = [os.path.relpath(path, ROOT) if os.path.isabs(path) else os.path.normpath(path) for path in rest] if command == "check" else []
     for path in paths:
-        if not any(file == path or file.startswith(path + "/") for file in docs.files):
+        if path != "." and not any(file == path or file.startswith(path + "/") for file in docs.files):
             print(f"no file of the repository: {path}", file=sys.stderr)
             return 2
     faults = docs.check(paths) if command == "check" else list(docs.impact(rest[0]))

@@ -360,7 +360,7 @@ const PARTS: [string, string, string[]][] = [
   [LOGINS, 'packages/website/package.json', ['exports']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'loginGuard', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
-  [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
+  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off']],
   [PERMISSIONS, 'packages/api/package.json', ['exports']],
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations', 'projectName', 'project', 'perform']],
   [PERMISSIONS, 'packages/host/bin/host.ts', ['machines', 'served']],
@@ -376,7 +376,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
-  [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
+  [RULE, 'docs/architecture/work-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'writes', 'gaveNone', 'writersIn', 'chainOf', 'reportsOn', 'admitReview', 'changesOf', 'ownChange', 'changeBefore', 'writerFor', 'landed', 'withoutLogins', 'publishStep', 'admit']],
@@ -870,14 +870,14 @@ describe('the command', () => {
   })
 
   test('a small change of permissions or of the code that runs the Check needs clean reviews of the head by two Accounts, also when a review names `check`, and is `ask` when one names `permissions`', { timeout: LIMIT }, async t => {
-    const record = 'docs/decisions/ADR-0009-development-phase.md'
+    const record = 'docs/architecture/development-phase.md'
     const here = await site(t, {
       base: { [record]: source(record) },
-      change: { [record]: edited(source(record), 'Decision'), 'packages/git/src/new.ts': 'new\n' },
+      change: { [record]: edited(source(record), 'What is on and off'), 'packages/git/src/new.ts': 'new\n' },
       reviews: [],
     })
     here.local('config', 'color.ui', 'always')
-    const what = 'permissions: docs/decisions/ADR-0009-development-phase\\.md \\(Decision\\); the change touches the code that runs or contains the Check: packages/git/src/new\\.ts'
+    const what = 'permissions: docs/architecture/development-phase\\.md \\(What is on and off\\); the change touches the code that runs or contains the Check: packages/git/src/new\\.ts'
     const lacks = (there: string) => new RegExp(`missing: reviews of this head by two Accounts are needed, and there is ${there}: the change touches ${what}$`)
     await answers(here, 'not-yet', /missing: no review Work/, lacks('none'))
     // Neither a second review by one Account nor one of an earlier head is the second.

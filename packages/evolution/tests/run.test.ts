@@ -102,8 +102,8 @@ test('a view says whether a Worker was wanting, who answered and where the answe
   assert.equal(providerOfWork({ ...view('succeeded', 'succeeded', [{ status: 'succeeded', worker: 'codex/2' }, { status: 'succeeded', worker: 'claude-code/1', output: 'o1' }]), base: {} } as unknown as WorkView), 'codex', 'who wrote the change, not who read it')
 })
 
-test('a change is stopped by a decision record and by the limits themselves', () => {
-  for (const path of ['docs/decisions/ADR-0003-host-and-caller.md', 'packages/evolution/src/run.ts']) assert.match(forbidden(['c.ts', path]) ?? '', /decision records or the limits/)
+test('a change is stopped by a recorded decision and by the limits themselves', () => {
+  for (const path of ['docs/architecture/findings-loop.md', 'docs/requirements/philosophy.md', 'packages/evolution/src/run.ts']) assert.match(forbidden(['c.ts', path]) ?? '', /recorded decisions or the limits/)
   assert.equal(forbidden(['c.ts']), undefined)
 })
 

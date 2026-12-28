@@ -5,7 +5,7 @@ import { evidenceOf } from '@system/api/evidence'
 import { failureClass, isProgram, providerOf, taskErrors, workflows } from '@system/work'
 import { z } from 'zod'
 
-// The limits of the findings loop, as ADR-0003 sets them under "The findings loop". A change of one is a change of that decision.
+// The limits of the findings loop, as `docs/architecture/findings-loop.md` sets them. A change of one is a change of that decision.
 export const OPEN_RUNS = 3
 const CHECKS = 4
 
@@ -179,14 +179,14 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
   return run.judged === change.candidate ? { kind: 'ready' } : { kind: 'judge', made: change.candidate! }
 }
 
-/** What ADR-0003 never puts under the grant and the merge rule does not name: the decision records, and these limits. */
-const NEVER = /^(?:docs\/decisions|packages\/evolution)\//
+/** What `docs/architecture/findings-loop.md` never puts under the grant and the merge rule does not name: the pages that hold decisions, and these limits. */
+const NEVER = /^(?:docs\/(?:architecture|requirements)|packages\/evolution)\//
 export interface OpenPull { number: number; files: string[] }
 
 /** The limit that files break by their names: those the check expects, or those the change has. */
 export function forbidden(paths: string[]): string | undefined {
   const never = paths.filter((path) => NEVER.test(path))
-  return never.length ? `the change touches decision records or the limits of a run: ${never.join(', ')}` : undefined
+  return never.length ? `the change touches recorded decisions or the limits of a run: ${never.join(', ')}` : undefined
 }
 
 /**

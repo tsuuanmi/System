@@ -21,7 +21,7 @@
 - id: subprocess
   name: '@deepseek-ai/dsh-subprocess-local'
 
-# Disabled, not removed: enabling it is this one setting (ADR-0009).
+# Disabled, not removed: enabling it is this one setting (docs/architecture/development-phase.md).
 - id: sandbox
   name: '@deepseek-ai/dsh-sandbox-local'
   disabled: true
@@ -64,7 +64,7 @@
   config:
     schedules: []
 
-# Off: a finding is carried through its check, change, review and repairs only once the operator sets `on: true` (ADR-0003).
+# Off: a finding is carried through its check, change, review and repairs only once the operator sets `on: true` (docs/architecture/findings-loop.md).
 - id: evolution
   name: '@system/evolution'
   config:
