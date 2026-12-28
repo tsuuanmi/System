@@ -1,72 +1,54 @@
 ---
-summary: Which steps an Account takes, and how to let it write brainstorms, reviews, engineering reports and findings
-related: ["[[docs/operations/add-an-account]]", "[[docs/operations/work-and-clients]]", "[[packages/work/README]]"]
+summary: Which steps an Account takes, and how the Host carries a finding through
 ---
 # Choose which steps an Account takes
 
-An Account takes only the steps that its `capabilities` name. Without that field a Claude Code or Codex Account takes `develop.implement` alone, and a website Account `brainstorm.idea`, on Gemini also `brainstorm.synthesis`. While no Account offers a step, the Host refuses the Workflow that needs it.
+An Account takes only the steps that its `capabilities` name. The default is `develop.implement` for a coding agent, and `brainstorm.idea` for a website, on Gemini also `brainstorm.synthesis`. While no Account offers a step, the Host refuses the Workflow that needs it.
 
 | For | Capability | Give it to |
 | --- | --- | --- |
-| A change | `develop.implement` | Claude Code, Codex |
+| A change | `develop.implement` | Coding agents |
 | [A review](#reviews) | `review.finding` | At least two Accounts, or one that never writes |
-| [A brainstorm](#ask-for-a-brainstorm) | `brainstorm.idea`, `brainstorm.synthesis` | Claude Code, Codex, a website |
-| [A question about a repository](ask-for-research.md) | `investigate.report` | Claude Code, Codex |
-| [An engineering case](judge-a-running-system.md) | `engineering.report` | Claude Code, Codex: the Worker reads a checkout. The program steps need no setting |
-| [Sorting research results](#sort-research-results) | `findings.sort` | Website Accounts |
+| [A brainstorm](#ask-for-a-brainstorm) | `brainstorm.idea`, `brainstorm.synthesis` | Coding agents, websites |
+| [A question about a repository](ask-for-research.md) | `investigate.report` | Coding agents |
+| [An engineering case](judge-a-running-system.md) | `engineering.report` | Coding agents |
+| [Sorting research results](#sort-research-results) | `findings.sort` | Websites |
 
-Name all that it is to take, those it took by default too, in `cordis.patch.yml`:
-
-```yaml
-- id: claude-code
-  config:
-    accounts:
-      - ref: claude-code/2
-        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
-        models: { economy: haiku, standard: sonnet, frontier: opus }
-        capabilities: [develop.implement, brainstorm.idea, brainstorm.synthesis]
-```
-
-The edit applies without a restart, and `system worker list` shows what each Worker offers.
+Name all that it is to take, the default too, in its entry of `cordis.patch.yml`: `capabilities: [develop.implement, review.finding]`. The edit applies without a restart.
 
 ## Reviews
 
-Every Account of a Host may write, and a review goes only to a login that is no writer of the change it reads. So give `review.finding` to two Accounts, or to one that never writes. For a workspace with [`pullRequest`](add-a-project.md#2-add-the-row):
-
-- While no Account offers it, a `development` Work is refused.
-- When only the Account that wrote the change offers it, the Work fails after its pull request was opened.
-
-[Ask for a review](work-and-clients.md#ask-for-a-review) says how one runs.
+A [review](work-and-clients.md#ask-for-a-review) goes only to a login that is no writer of the change. For a workspace with `pullRequest`, a `development` Work is refused while no Account offers `review.finding`, and fails after its pull request was opened when only the writer does.
 
 ## Ask for a brainstorm
 
-`brainstorm` changes no repository. Two Workers each write one proposal that answers the Task, without seeing the other's. A third reads both and recommends one course.
+Two Workers each write a proposal; a third recommends one course. The Task has `title` and `goal`, and no acceptance criteria. `--project` is optional and adds that Project's Memory:
 
-1. **Write** `brainstorm.yml`. It takes `title` and `goal`, may have `context` and `constraints`, and has no acceptance criteria:
-
-   ```yaml
-   title: Choose the first feature
-   goal: Which feature should we build first, and why?
-   constraints:
-     - Choose one course and explain its cost.
-   ```
-
-2. **Submit it.** `--project` is optional: it names an approved workspace, and every step then gets that [Project's Memory](add-a-project.md#give-it-its-memory). Its repository is not read.
-
-   ```sh
-   pnpm --silent system work submit --workflow brainstorm --project System --task brainstorm.yml
-   ```
-
-3. **Read it.** `work show` names `result`, the Artifact with the recommendation, and the `output` of each Attempt:
-
-   ```sh
-   pnpm --silent system artifact read --artifact <result>
-   ```
-
-A text that is missing, blank or over 256 KiB fails the step and the Work.
-
-The two proposals come from different providers (the part of a `ref` before the slash) when two offer `brainstorm.idea`. To put both on one provider, give the capability to that provider's Accounts only ([routing](../../packages/work/docs/routing.md)). More: [the Workflows](../../packages/work/docs/workflows.md), and [an Attempt of a text step](../../packages/runtime/docs/run-an-attempt.md).
+```sh
+system work submit --workflow brainstorm --project Website --task brainstorm.yml
+system artifact read --artifact <result>    # the `result` that `work show` names
+```
 
 ## Sort research results
 
-The Workflow `sort` merges the research results given in its Task into findings and says which are new. It reads no repository, and no Account offers `findings.sort` by default. **The input is text from outside, so give it to website Accounts and not to a coding agent.** The Task then goes to that website. A Muse Account must be one [with no connected apps](add-a-muse-account.md). Then [submit a Work](ask-for-research.md).
+`sort` merges [research results](ask-for-research.md) into findings. **Its input is text from outside, so give it to website Accounts and not to a coding agent.** The Task then goes to that website. A Muse Account must have [no connected apps](add-an-account.md#a-muse-account).
+
+## Carry findings through
+
+The `evolution` row takes a finding that you or a Coordinator start [up to a reviewed draft pull request](../../packages/evolution/README.md). It is off by default. It needs:
+
+- the Project System, which alone has [the grant](../decisions/ADR-0003-host-and-caller.md#the-findings-loop), with a `pullRequest`;
+- Accounts that offer `investigate.report`, `develop.implement` with a model for `frontier`, and `review.finding`;
+- for a finding with `proposedBy`, an Account of another Provider than the one that proposed it.
+
+Set it, then [restart the Host](add-a-project.md#4-restart):
+
+```yaml
+- id: evolution
+  config:
+    on: true
+```
+
+**While it is on, an open run submits its next Work by itself, at any moment.** Before a backup or a copy that has to hold every Work, see that `system evolution list --limit 100` shows no run as `running` or `waiting`, or turn the row off.
+
+To turn it off, set `on: false` and restart. Open runs rest until it is on again. Close the pull request of a stopped run yourself.

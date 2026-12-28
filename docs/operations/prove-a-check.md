@@ -1,32 +1,19 @@
 ---
-summary: How to run a repository's Check by hand, as nearly as the Host would, before its first Task
-related: ["[[docs/operations/add-a-project]]", "[[packages/verification/docs/run-a-check]]"]
+summary: How to run a repository's Check by hand before its first Task
 ---
 # Run a Project's Check by hand
 
-Do this before the first Task of [a new Project](add-a-project.md), on the commit that Task would start from. A red Check, a missing tool or secret, or a wrong destination then shows before a Worker is paid for.
+Do this on Linux before the first Task of [a new Project](add-a-project.md). **It runs the repository's code with your access**: use it only on a repository you would approve.
 
-**It runs the repository's code with your access**: use it only on a repository you would approve. It needs Linux, for `timeout` of coreutils.
-
-1. Save the block below to a file. Pasted into an interactive shell, history expansion can drop a line that holds `!word`.
-2. Set its first lines to the workspace's row:
-
-   | Line | From |
-   | --- | --- |
-   | `repo` | `path` |
-   | Before `END_OF_CHECK` | `check.run`, as it is |
-   | `name`, `limit` | `check.name`; `check.timeoutSeconds`, or 600 |
-   | `remote`, `base` | `pullRequest.remote` and `.base`, or both empty |
-   | `ref` | The commit to start from |
-
-3. Add each variable of the `env` of the `checks` row to the `env -i` line as `NAME='value'`, each `'` in a value written `'\''`. That `env` reaches the Check of **every** repository, so put no secret there that one of them should not see.
-4. Run the file with `sh`, as the Host's user.
+1. Save the block to a file and set its first lines to the workspace's row. Without `pullRequest`, leave `remote` and `base` empty. `ref` is the commit the Task would start from.
+2. Add each variable of the `env` of the `checks` row to the `env -i` line as `NAME='value'`. That `env` reaches the Check of **every** repository: put no secret there that one of them should not see.
+3. Run the file with `sh`, as the Host's user.
 
 ```sh
 (
-  repo=/home/me/workspaces/Website
+  repo=/home/me/workspaces/website
   run=$(cat <<'END_OF_CHECK'
-corepack pnpm install --frozen-lockfile && node --run check
+npm ci && npm test
 END_OF_CHECK
   )
   name='check'
@@ -53,7 +40,6 @@ END_OF_CHECK
 
   status=0
   cd "$scratch/work" || exit 125
-  # `timeout` leads a process group: what the Check leaves in it is killed.
   timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" GIT_NO_REPLACE_OBJECTS=1 \
     /bin/sh -c "$run" </dev/null & group=$!
   wait "$group" || status=$?
@@ -75,7 +61,6 @@ END_OF_CHECK
     elif ! printf '%s\n' "$url" | grep -Eq '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)[^/[:space:]]+/[^/[:space:]]+/?$'; then
       wrong "the remote $remote is not a github.com URL that the Host accepts"
     else
-      # In the foreground, where ssh can ask for a passphrase.
       timeout --foreground -s KILL 60 env GIT_TERMINAL_PROMPT=0 git -C "$repo" ls-remote --exit-code "$remote" "refs/heads/$base" >/dev/null
       case $? in
         0) ;;
@@ -89,16 +74,6 @@ END_OF_CHECK
 )
 ```
 
-## Read the end
+Exit 0: go on with [the settings](add-a-project.md#3-try-the-settings). Any other is the status of the Check, or 1 when only the destination is wrong. Lines that begin with `??` name what the Check left behind: ignore these files in the repository, or a Worker's change can take them in.
 
-- `the Check passed` and exit 0: go on with [the settings](add-a-project.md#3-try-the-settings).
-- Another exit is the status of the Check, or 1 when only the destination is wrong. The last lines name what is wrong.
-- `no PATH in the Host's unit` means that this shell's `PATH` was used, so a tool that the Host lacks goes unnoticed.
-- Lines such as `?? __pycache__/` name what the Check left behind. A Worker who runs the same tests can leave these files in its change: ignore them in the repository before the first Task.
-
-## This is not the Host's Check
-
-- It has no [process namespace](../../packages/runtime/docs/process-namespace.md): what leaves the command's group, by `setsid` or its own `timeout`, lives on.
-- It has no [sandbox](turn-on-the-sandbox.md) and keeps your `HOME`; the Host's sandboxed Check gets an empty one.
-- It looks up the remote with this shell's login, not the Host's.
-- It runs here, even where the Host's runs on [another machine](../../packages/verification/docs/other-machines.md).
+**This is not the Host's Check.** It has no [process namespace](../../packages/runtime/docs/process-namespace.md) and no [sandbox](turn-on-the-sandbox.md), has your `HOME` and logins, and always runs here.

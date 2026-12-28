@@ -87,12 +87,9 @@ test('the patches of the setup guides and a `disabled` expression give no reason
   t.mock.timers.enable({ apis: ['setInterval'] })
   // Each path is written whole: `scripts/tests.ts` finds by it that a change of the page reaches this test.
   const examples = [
-    '../../../docs/operations/add-a-muse-account.md',
     '../../../docs/operations/add-a-project.md',
     '../../../docs/operations/add-an-account.md',
-    '../../../docs/operations/carry-findings-through.md',
     '../../../docs/operations/connect-with-an-ssh-key.md',
-    '../../../docs/operations/develop.md',
     '../../../docs/operations/give-an-account-work.md',
     '../../../docs/operations/open-the-dashboard.md',
     '../../../docs/operations/turn-on-the-sandbox.md',

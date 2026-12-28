@@ -1,42 +1,32 @@
 ---
-summary: How to stop, restart, change or remove the systemd unit that keeps an installed Host serving
+summary: How to stop, restart, change or remove the systemd unit of a Host
 covers: [packages/host/src/unit.ts]
-related: ["[[docs/operations/install]]", "[[docs/operations/install-on-macos]]", "[[docs/operations/update]]", "[[docs/operations/when-something-fails]]"]
 ---
 # Start, stop and change the Host
 
-For an [installed Host](install.md) on Linux. On a Mac launchd keeps it: [its table](install-on-macos.md#run-it).
+For an [installed Host](install.md) under systemd; [launchd](install-on-macos.md#run-it) differs.
 
 | To | Do |
 | --- | --- |
-| See how it is | `system host status`. `root` is the release it runs from, and `works.running` counts Works, one whose publication try is in flight included |
-| Restart | `systemctl --user restart system-host`, when `works.running` is 0. An [update](update.md) waits for that by itself |
+| See how it is | `system host status`: `root` is the release it runs from. After a start it can take a minute or longer |
+| Restart | `systemctl --user restart system-host`, when `works.running` is 0 |
 | Stop, start | `systemctl --user stop system-host`, `systemctl --user start system-host` |
 | Read its log | `journalctl --user -u system-host` |
-| Remove | `systemctl --user disable --now system-host`, then delete `~/.config/systemd/user/system-host.service`. The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. The [links to the skills](connect-a-coordinator.md#the-skills) then open nothing: delete them too |
-
-After a start the Host can take a minute or longer to answer.
+| Remove | `systemctl --user disable --now system-host`, then delete `~/.config/systemd/user/system-host.service` and the [links to the skills](connect-a-coordinator.md#the-skills). In the Host home, `source`, `releases`, `current`, `bin` and `node` are the install; the rest is your data |
 
 ## What a restart does to running Works
 
-It cancels their Attempts. The Host keeps their changes and records them; systemd kills what is left when it has ended, or after 30 s.
-
-After the start, each such step opens once more for another Worker: a step of a program for the same one, a review or repair inside a `development` Work for any. A Check runs again on the same candidate. The Work fails only when no Worker can take the step, when an engineering case does not let its faults run again, or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)).
+It cancels their Attempts and keeps their changes. Afterwards each such step opens once more. [A second stop, or no other Worker for the step](after-a-host-stop.md), fails the Work.
 
 ## After a failure
 
-systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/docs/run-the-host.md)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`, and the log has the reason of each crash. Once the cause is mended, a restart does not wait for that minute. A stop ends the tries.
-
-systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3).
+systemd starts a crashed Host again a minute later, every time, but not after a usage error (exit 2) or when a Host already serves the home (exit 3).
 
 ## Write the unit again
 
-Nothing else writes the unit file: no update, and no second run of `install.sh`. Write it again:
+No update writes the unit file. Write it after changing `PATH` or Node, or, after an update, when it lacks `KillMode=mixed` or `StartLimitIntervalSec=0`.
 
-- after changing `PATH` or Node;
-- when an older release wrote it and it lacks `KillMode=mixed` or `StartLimitIntervalSec=0`. Without the second line systemd gives up on a Host that keeps failing. Update first, then write it.
-
-**A new Node goes into the launcher first**, because the unit takes it from there, and the launcher names the Node that ran the last update. This runs one with the new Node, to the release that is there. It restarts no Host that is ready on that release:
+**A new Node goes into the launcher first**, because the unit takes it from there:
 
 ```sh
 node=<full path of the new node>
@@ -44,23 +34,19 @@ home=${SYSTEM_HOME:-~/.system}
 PATH="${node%/*}:$PATH" SYSTEM_HOME="$home" "$node" "$home/current/packages/host/bin/host.ts" update --to "$(basename "$(readlink "$home/current")")"
 ```
 
-Then write the unit and restart, with no Work running and in a shell whose `PATH` finds `claude`, `git` and Node 24. A unit that is not whole, as on a full disk, does not replace the one that works:
+Then, with no Work running and in a shell whose `PATH` finds `git`, Node 24 and the CLI of each Worker, since the unit keeps that `PATH`:
 
 ```sh
 (
   set -e
   unit=~/.config/systemd/user/system-host.service
+  mkdir -p ~/.config/systemd/user
   "${SYSTEM_HOME:-$HOME/.system}/bin/system" unit > "$unit.new"
-  tail -n 1 "$unit.new" | grep -qx WantedBy=default.target || { echo "the unit was not written whole; $unit is as it was" >&2; exit 1; }
+  tail -n 1 "$unit.new" | grep -qx WantedBy=default.target || { echo "not written whole; $unit is as it was" >&2; exit 1; }
   mv "$unit.new" "$unit"
   chmod go-w ~/.config/systemd/user "$unit"
   systemctl --user daemon-reload
+  systemctl --user enable system-host
   systemctl --user restart system-host
 )
 ```
-
-It worked when `system host status` answers `"ready": true`.
-
-## What the unit runs
-
-The release that `current` names when it starts. `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on [a scratch home](rehearse-a-release.md).
