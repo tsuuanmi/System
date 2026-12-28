@@ -517,6 +517,55 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.ok(homeless.reason!.includes(`commandHome ${commandHome} is not a directory`), homeless.reason)
 })
 
+/** The rules of `tool` among the denied ones, each as the pattern in it. */
+const patternsOf = (tool: 'Read' | 'Edit', settings: any) => (settings.permissions.deny as string[]).filter((rule) => rule.startsWith(`${tool}(/`)).map((rule) => rule.slice(tool.length + 2, -1))
+/**
+ * What the CLI's sandbox on Linux makes read-only for commands because of the Edit rules: the path of each, a `/**` at its end
+ * taken off, but no rule that is a glob after that (README, "A `commandHome` in the Host home").
+ */
+const readOnly = (settings: any) => patternsOf('Edit', settings).map((pattern) => pattern.replace(/\/\*\*$/, '')).filter((path) => !/[*?[\]]/.test(path))
+
+test("with the sandbox on, a commandHome in a hidden path is no read-only path of the CLI's sandbox, and the tools stay refused all that is beside it, also what is made later", SANDBOXED, async (t) => {
+  const { repo, root, answered, instructions, seen } = await setup(t)
+  const homes = quietHostHomes(t)
+  // A Host home that is a link, as one kept on another disk is; an entry of `denyRead` names the place it leads to.
+  const real = homes[1]!
+  const home = (process.env.SYSTEM_HOME = join(scratch(t, undefined, '/var/tmp'), 'home'))
+  symlinkSync(real, home)
+  const house = join(real, 'workers', 'claude')
+  mkdirSync(house, { recursive: true })
+  const outside = scratch(t, undefined, '/var/tmp')
+  const settingsOf = async (config: ClaudeCodeConfig) => {
+    const [worker] = claudeCodeWorkers({ command: fakeClaude, root: shortRoot(t), sandbox: true, denyRead: [`${real}/`], ...config }, { subprocess: answered })
+    const result = await worker!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    return seen().settings
+  }
+  /** Those of `paths` that the rules of `tool` match, as git reads patterns: none of the files has to be there. */
+  const refusedTo = (tool: 'Read' | 'Edit', settings: any, paths: string[]) => {
+    const rules = join(scratch(t), 'rules')
+    writeFileSync(rules, patternsOf(tool, settings).map((pattern) => `${pattern}\n`).join(''))
+    const { stdout, stderr } = spawnSync('git', ['-c', `core.excludesFile=${rules}`, 'check-ignore', '--no-index', '--stdin'], { cwd: repo, input: paths.map((path) => `${path.slice(1)}\n`).join(''), encoding: 'utf8' })
+    assert.equal(stderr, '')
+    return stdout.split('\n').filter(Boolean).map((path) => `/${path}`)
+  }
+
+  const settings = await settingsOf({ commandHome: join(home, 'workers', 'claude') })
+  assert.ok(settings.sandbox.filesystem.allowWrite.includes(house))
+  assert.deepEqual(readOnly(settings).filter((path) => house === path || house.startsWith(`${path.replace(/\/$/, '')}/`) || path === home), [], 'no rule makes the commandHome read-only')
+  for (const path of [home, `${real}/`, homes[0]!]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `commands are denied ${path}`)
+  const beside = ['state.sqlite', '.credentials.yaml', 'cordis.patch.yml', 'accounts/claude-code/1/.credentials.json', 'made-later', 'made-later/file', 'workers/made-later'].flatMap((name) => [join(home, name), join(real, name)])
+  for (const tool of ['Edit', 'Read'] as const) assert.deepEqual(refusedTo(tool, settings, [...beside, join(outside, 'file')]), beside, `${tool} is refused all that is beside the commandHome, and no file elsewhere`)
+  assert.ok(readOnly(settings).includes(homes[0]!), 'a hidden path that does not hold the commandHome keeps its rules')
+
+  // Where nothing opens a hidden path, each is refused to both tools as it is written.
+  const asWritten = (settings: any) => assert.deepEqual(patternsOf('Edit', settings), patternsOf('Read', settings))
+  asWritten(await settingsOf({ commandHome: outside }))
+  asWritten(await settingsOf({ sandbox: false, commandHome: house }))
+  // A commandHome that is itself an entry stays closed.
+  assert.ok(readOnly(await settingsOf({ denyRead: [house], commandHome: house })).includes(house))
+})
+
 test('a directory its owner may not write costs a good turn nothing: it is removed and no link out of it followed, and an Attempt directory that stays is named', BOUND, async (t) => {
   // Opened again before the directories that hold them are removed.
   const closed: string[] = []
@@ -1103,6 +1152,12 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   writeFileSync(operatorLogins()[0]!, '{}')
   const rejected = await operator!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ mode: 'signedout' })}` }))
   for (const { reason } of [keychain, rejected]) assert.match(reason!, /list an Account/, 'running `claude` there may put the login in the Keychain')
+  // The sandbox there takes globs, so a commandHome in the Host home stays read-only and every rule is as written.
+  const house = join(homes[1]!, 'workers')
+  mkdirSync(house)
+  const [housed] = claudeCodeWorkers({ ...row, commandHome: house }, { subprocess: answered, credentials, ...machine })
+  assert.equal((await run(housed!)).status, 'succeeded')
+  assert.deepEqual(patternsOf('Edit', seen().settings), patternsOf('Read', seen().settings))
   // A socket's path is 4 bytes shorter there than on Linux.
   const long = claudeCodeWorkers({ ...options, sandbox: true, root: scratch(t, 'a-root-that-is-too-long-for-it-') }, { subprocess, ...machine })[0]!
   assert.match((await run(long)).reason!, /the CLI takes at most 40: /)
