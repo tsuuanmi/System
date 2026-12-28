@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 **Danger:** before you start a stopped Host with a command that the script prints, be sure that the Host was not moved to another machine. Two Hosts would run on copies of one store.
 
-Tried on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included: with linger on the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of what the script does when it finds something unexpected (its tests use stand-ins). [On macOS](macos-trials.md).
+Tried on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included: with linger on the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of what the script does when it finds something unexpected (its tests use stand-ins). [On macOS](add-a-machine.md#on-a-mac).
 
 ## By hand
 

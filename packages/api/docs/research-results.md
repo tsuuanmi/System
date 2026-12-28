@@ -19,7 +19,7 @@ Part of [api](../README.md). `research.list` and `research.show` read these fiel
 | `citations` | One for each passage of a quotation: `quote`, `source` and `state` |
 | `handled` | The mark `research.change` or `research.record` made |
 | `overdue` | It succeeded, has no mark, and has waited longer than the row's `overdueDays` |
-| `note` | Why fields are missing ([when](../../research/docs/results.md)) |
+| `note` | Why fields are missing ([when](../../research/docs/findings.md#results)) |
 
 `research.list` cuts the `conclusion`, and gives only the numbers of `findings` and `citations`.
 

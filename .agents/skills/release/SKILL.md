@@ -86,7 +86,7 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 - A change at a boundary with the outside needs its one real run
   ([evidence map](../../project.md#evidence-map)), within the limit the operator
   gave.
-- [Rehearse the way back](../../../docs/operations/rehearse-the-way-back.md):
+- [Rehearse the way back](../../../docs/operations/open-a-copy-of-the-store.md#rehearse-the-way-back):
   the release before opens a store this one wrote. It tries neither every kind of record nor
   the settings: note also whether a new event kind, Workflow or setting
   [closes the way back](../../../docs/operations/what-closes-the-way-back.md).

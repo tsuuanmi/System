@@ -18,7 +18,7 @@ From the repository root.
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Tests on macOS | `gh workflow run macos.yml --ref dev` tests the head of `dev` at that moment; `gh run list --workflow macos.yml` lists the runs: [how to read one](#the-run-on-macos) |
 | Docs checks | `python3 scripts/docs.py check`, which `pnpm check` runs too (`node --run docs`), and `python3 scripts/docs.py impact origin/dev`, which CI runs on every pull request: `.github/workflows/docs.yml` |
-| Stack upgrades | By a Task, when there is a reason: `pnpm outdated -r` lists what is behind, the catalog of `pnpm-workspace.yaml` is where a version is raised, and the Check qualifies the raise. A DSH raise follows [Raising a version](../docs/architecture/dsh-and-cordis.md#raising-a-version). `@types/node` follows the Node major the stack runs |
+| Stack upgrades | By a Task, when there is a reason: `pnpm outdated -r` lists what is behind, the catalog of `pnpm-workspace.yaml` is where a version is raised, and the Check qualifies the raise. A DSH raise follows [Raising a version](../docs/architecture/dsh-and-cordis.md#raise-a-version). `@types/node` follows the Node major the stack runs |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
 | Serve and call a Host | `pnpm host serve`, then `pnpm --silent system <operation>` with the same `SYSTEM_HOME`; `pnpm system help` lists the operations |
 | The installed Host | `system <operation>` calls it from any directory; `system update [--to <commit>]` moves it to a release ([setup guide](../docs/operations/update.md)). Never run an update or a restart to try a change: boot a checkout on its own `SYSTEM_HOME` |

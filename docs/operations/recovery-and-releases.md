@@ -1,6 +1,6 @@
 ---
 summary: What to do first when something was interrupted, what a Host stop does to a running Work, and the steps of a release
-related: ["[[docs/operations/after-a-failure]]", "[[packages/runtime/docs/after-a-restart]]", "[[docs/decisions/ADR-0009-development-phase]]"]
+related: ["[[docs/operations/after-a-failure]]", "[[packages/runtime/docs/after-a-restart]]", "[[docs/architecture/development-phase]]"]
 ---
 # Recovery and releases
 

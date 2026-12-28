@@ -1,6 +1,6 @@
 ---
 summary: Declare a Schedule, write and try its Questions, know what a Firing does, and remove it
-related: ["[[docs/operations/schedule-status]]", "[[docs/decisions/ADR-0003-host-and-caller]]"]
+related: ["[[docs/operations/schedule-status]]", "[[docs/architecture/system-architecture]]"]
 ---
 # Schedules
 
@@ -10,7 +10,7 @@ A Schedule asks Questions, in order, for one Project that is an approved workspa
 
 ### Write Questions
 
-Put `.yml` Task files of the Workflow in `<Host home>/projects/<project>/schedules/<schedule>/` before you declare it. Names give the order ([the rule](../../packages/schedule/docs/questions.md)), and changed files need no restart. When the Schedule has a `round`, its files hold none.
+Put `.yml` Task files of the Workflow in `<Host home>/projects/<project>/schedules/<schedule>/` before you declare it. Names give the order ([the rule](../../packages/schedule/docs/a-firing.md#questions)), and changed files need no restart. When the Schedule has a `round`, its files hold none.
 
 Try one by hand, with the Schedule's own `--tier` and `--reports`, and a new `--key` to try an unchanged file again. Without `--project` no Memory goes to outside websites:
 
@@ -35,7 +35,7 @@ In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
         reports: 2
 ```
 
-`round`, `tier` and `reports` are optional; [the fields and their limits](../../packages/schedule/docs/questions.md).
+`round`, `tier` and `reports` are optional; [the fields and their limits](../../packages/schedule/docs/a-firing.md#questions).
 
 - A `round` needs the Project's pull request destination. `reports` is [how many](ask-for-research.md#how-many-reports).
 - **Give `tier` only where the Accounts for the Workflow's steps map it** under `models` ([coding agents](../../packages/runtime/docs/settings.md#an-account-of-either-row), [websites](../../packages/website/docs/settings.md)). Otherwise each Firing is refused.

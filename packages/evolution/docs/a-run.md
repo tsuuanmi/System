@@ -25,7 +25,7 @@ Then the result is [judged](#the-limits).
 
 **The Host publishes the Task of a change.** So what the check wrote first goes through the redaction of [the comment on reviews](../../work/docs/pull-request-text.md#the-comment-on-reviews-and-repairs). It takes out a line of the Memory quoted verbatim and a path of the machine, not a line in other words.
 
-**A step that failed** for want of a Worker is asked once more, but not a change that opened its pull request. Any other failed step stops the run, as does a Work that a client [cancelled](../../work/docs/cancel-a-work.md).
+**A step that failed** for want of a Worker is asked once more, but not a change that opened its pull request. Any other failed step stops the run, as does a Work that a client [cancelled](../../work/docs/after-a-restart.md#cancel-a-work).
 
 ## The states
 

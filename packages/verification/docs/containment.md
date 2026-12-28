@@ -1,7 +1,7 @@
 ---
 summary: What a contained Check can and cannot reach, and how to open what it needs
 covers: [packages/verification/src/contain.ts]
-related: ["[[packages/verification/docs/containment-on-macos]]", "[[packages/verification/docs/run-a-check]]", "[[docs/decisions/ADR-0009-development-phase]]"]
+related: ["[[packages/verification/docs/containment-on-macos]]", "[[packages/verification/docs/run-a-check]]", "[[docs/architecture/development-phase]]"]
 ---
 # Containment
 

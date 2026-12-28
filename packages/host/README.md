@@ -66,4 +66,4 @@ A source file is held by the test of its name in `tests/`. Otherwise `tests/boot
 
 ## Connected
 
-Called by the [MCP server](../mcp/README.md) and the [command line](../cli/README.md). Built on [DSH and Cordis](../../docs/architecture/dsh-and-cordis.md). Decision: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md). [Install it](../../docs/operations/install.md).
+Called by the [MCP server](../mcp/README.md) and the [command line](../cli/README.md). Built on [DSH and Cordis](../../docs/architecture/dsh-and-cordis.md). Decision: [the Development phase](../../docs/architecture/development-phase.md#what-is-on-and-off). [Install it](../../docs/operations/install.md).

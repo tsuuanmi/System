@@ -1,7 +1,7 @@
 ---
 summary: Answers a text step through a signed-in website - Gemini, ChatGPT, DeepSeek, Kimi or Muse
 covers: []
-related: ["[[packages/work/README]]", "[[docs/decisions/ADR-0006-replaceable-worker-runtimes]]", "[[docs/research/RES-0013-website-workers]]"]
+related: ["[[packages/work/README]]", "[[docs/architecture/workers]]", "[[docs/research/RES-0018-free-research-websites]]"]
 ---
 # website
 
@@ -22,7 +22,7 @@ Gives the Host text Workers that spend the subscription or free quota of a signe
 - No security challenge is answered: no Turnstile, `so`, WAF, JavaScript or attestation. Only the proof-of-work of the web client is computed.
 - A Worker never chooses, creates or signs in an Account.
 - An Account runs at most `maxConcurrentAttempts` Attempts. Only a turn [on another machine](docs/other-machine.md#more-turns-than-the-limit) can outlast its Attempt.
-- Only the websites of these five rows are allowed ([ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)).
+- Only the websites of these five rows are allowed ([why](../../docs/architecture/workers.md#website-workers)).
 
 ## Find what you need
 
@@ -55,4 +55,4 @@ Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.
 
 ## Connected
 
-Called by [work](../work/README.md), which owns routing and records; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk: [RES-0013](../../docs/research/RES-0013-website-workers.md). Clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).
+Called by [work](../work/README.md), which owns routing and records; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk: [RES-0018](../../docs/research/RES-0018-free-research-websites.md). Clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).

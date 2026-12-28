@@ -4,7 +4,7 @@ covers: [scripts/docs.py]
 ---
 # Write documents
 
-The documents are the high-level view of the code. A reader starts at the README of a package and then opens the right file. Say first what a thing does and how, then what must stay true, then where it is. Leave out what a reader gets faster from the code or a test.
+The documents are the high-level view of the code. A reader starts at the README of a package and then opens the right file. Say first what a thing does and how, then what must stay true, then where it is.
 
 ## Where it goes
 

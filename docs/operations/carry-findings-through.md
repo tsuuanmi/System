@@ -1,6 +1,6 @@
 ---
 summary: How to let the Host carry a finding by itself up to a draft pull request, see its runs and stop it
-related: ["[[packages/evolution/README]]", "[[docs/operations/give-an-account-work]]", "[[docs/decisions/ADR-0003-host-and-caller]]"]
+related: ["[[packages/evolution/README]]", "[[docs/operations/give-an-account-work]]", "[[docs/architecture/system-architecture]]"]
 ---
 # Carry findings through as runs
 
@@ -8,7 +8,7 @@ The `evolution` row takes a finding that you or a Coordinator start through its 
 
 ## Before you turn it on
 
-- The Project is System: [the grant](../decisions/ADR-0003-host-and-caller.md#the-findings-loop) covers no other. It needs a [`pullRequest` destination](add-a-project.md#2-add-the-row).
+- The Project is System: [the grant](../architecture/findings-loop.md) covers no other. It needs a [`pullRequest` destination](add-a-project.md#2-add-the-row).
 - [Accounts offer](give-an-account-work.md) `investigate.report`, `develop.implement` with a model for the tier `frontier`, and `review.finding`.
 - A `go` on a finding with `proposedBy` must come from another provider than the one that proposed it, so that needs an Account of one.
 

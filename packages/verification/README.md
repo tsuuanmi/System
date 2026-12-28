@@ -1,7 +1,7 @@
 ---
 summary: Runs a repository's one Check on one exact commit, checks quotations and judges the limits of a case
 covers: [packages/verification/src/index.ts]
-related: ["[[packages/work/README]]", "[[packages/runtime/README]]", "[[docs/decisions/ADR-0009-development-phase]]"]
+related: ["[[packages/work/README]]", "[[packages/runtime/README]]", "[[docs/architecture/development-phase]]"]
 ---
 # verification
 
@@ -65,4 +65,4 @@ Test it: `node --test packages/verification/tests/*.test.ts`.
 
 ## Connected
 
-Called by [work](../work/README.md). Why the containment is off by default: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md).
+Called by [work](../work/README.md). Why the containment is off by default: [the Development phase](../../docs/architecture/development-phase.md#what-is-on-and-off).

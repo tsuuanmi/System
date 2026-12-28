@@ -24,7 +24,7 @@ The last line of stdout is one JSON object: for each limit a `value` and its `so
 | `recovery` | 60 seconds | The longest time from a kill of the Host until it is ready |
 | `lost-or-twice` | 0 | Firings lost or carried out twice after the faults |
 
-The [report](../../api/docs/report-schedules.md) defines what is ended.
+The [report](../../api/docs/report.md#schedules) defines what is ended.
 
 ## Growth
 

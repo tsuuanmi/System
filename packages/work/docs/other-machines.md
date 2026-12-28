@@ -1,7 +1,7 @@
 ---
 summary: How System calls a program of its own on another machine, and how a call fails
 covers: [packages/work/src/ssh.ts, packages/work/src/elsewhere.ts]
-related: ["[[packages/verification/docs/machine-calls]]"]
+related: ["[[packages/verification/docs/other-machines]]"]
 ---
 # Calls to another machine
 

@@ -1,7 +1,7 @@
 ---
 summary: How to put a backup back into a Host home, on the same or another machine
 covers: [packages/host/src/backup.ts]
-related: ["[[packages/host/docs/after-a-restore]]"]
+related: ["[[packages/host/docs/backup]]"]
 ---
 # Restore a backup
 
@@ -62,4 +62,4 @@ To read the records first, [open a copy of the store](open-a-copy-of-the-store.m
 2. `system host status` is `ready`, and `system work list` names the Works. That can take a minute or longer.
 3. `ready` does not show a missing login. `system worker list` says `signed-out` only once the Host has asked the Account.
 
-**Schedules.** One can [stand still until you act](../../packages/host/docs/after-a-restore.md#a-schedule-that-stands-still). Any other counts on from the backup, so its next Works get the IDs of those made after it. [Reports](../../packages/reports/docs/files-it-writes.md) and [Rounds](follow-a-round.md) take those for delivered: read them with `system research show --work <id>`.
+**Schedules.** One can [stand still until you act](../../packages/host/docs/backup.md#a-schedule-that-stands-still). Any other counts on from the backup, so its next Works get the IDs of those made after it. [Reports](../../packages/reports/docs/files-it-writes.md) and [Rounds](ask-for-research.md#follow-a-round) take those for delivered: read them with `system research show --work <id>`.

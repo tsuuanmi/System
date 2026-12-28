@@ -10,7 +10,7 @@ You need an [installed Host](install.md) that serves, its user, and [Node 24 on 
 
 Workers run commands in worktrees of the repository, and the Host runs its Check and opens draft pull requests at the destination you name. **With the sandbox off, the default, those commands have your disk, home and network.** [With it on](turn-on-the-sandbox.md) they have less, and a Worker's can still read most of the disk.
 
-- Approve only a repository that holds nothing sensitive ([ADR-0009](../decisions/ADR-0009-development-phase.md)).
+- Approve only a repository that holds nothing sensitive ([the Development phase](../architecture/development-phase.md#what-is-on-and-off)).
 - Keep secrets out of Tasks and the Memory: they reach every Worker of a Work, website Workers too. Only a `diff-review` is given no Memory.
 - With the sandbox on, a Claude Code Worker's commands reach only the hosts of `allowedDomains`, and a Codex Worker's none. For a repository in another language, fill its package store under `commandHome` before the first Task or, for Claude Code, add its registry to `allowedDomains`.
 

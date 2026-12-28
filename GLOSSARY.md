@@ -16,7 +16,7 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
-| Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine. The Host gives them to every Worker, but for the readers of a [`diff-review`](packages/work/docs/diff-review.md). |
+| Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine. The Host gives them to every Worker, but for the readers of a [`diff-review`](packages/work/docs/review.md#read-a-diff-without-a-checkout). |
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and evidence are read, where it is reviewed, and what is merged. |
 | Research | Asking sources for a decision: `research` asks outside sources, `investigate` the project's own repository at a pinned commit. |
@@ -45,7 +45,7 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Runtime | The tool that executes an Attempt, such as a coding agent's command line. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It goes stale. |
 | Provider | Who answers a Worker's steps: the part of the Worker's ref before the slash. |
-| Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` ([lanes](packages/work/docs/lanes.md)). |
+| Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` ([lanes](packages/work/docs/workflows.md#lanes)). |
 | Headroom | What the fullest window of an Account's Quota reading leaves below the Account's ceiling ([routing](packages/work/docs/routing.md)). |
 | Slot | Room on a Host for one Attempt of a Worker to run. A Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |

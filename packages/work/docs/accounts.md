@@ -45,7 +45,7 @@ Before a step is routed, the idle Workers it may go to are asked their quota whe
 
 `account.list` asks each website [which login](../../website/docs/sign-in.md#see-whose-login-it-is) its Account holds, and warns of one used twice, not declared or signed out.
 
-Every reading is kept 90 days, for [the weeks of the report](../../api/docs/weeks.md).
+Every reading is kept 90 days, for [the weeks of the report](../../api/docs/report.md#weeks).
 
 ## After a restart
 

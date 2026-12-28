@@ -1,6 +1,6 @@
 ---
 summary: Merges the ready pull requests into dev that need no question, one a run, or joins dev into one
-related: ["[[packages/gate/README]]", "[[packages/ui/README]]", "[[docs/decisions/ADR-0010-task-and-pull-request]]"]
+related: ["[[packages/gate/README]]", "[[packages/ui/README]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # merge
 
@@ -43,4 +43,4 @@ Test it: `node --test packages/merge/tests/*.test.ts`.
 
 ## Connected
 
-It locks, comments and merges with the code of the [command of `ui`](../ui/docs/merge-command.md). Why: [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md).
+It locks, comments and merges with the code of the [command of `ui`](../ui/docs/merge-command.md). Why: [why](../../docs/architecture/work-and-pull-request.md).

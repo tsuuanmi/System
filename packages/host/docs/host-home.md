@@ -68,7 +68,7 @@ Of one product or system:
 
 The Host writes only `TODO.yml`, when a client [changes the list](../../api/docs/work-list.md#change-the-list), and keeps no copy of the earlier one. It reads:
 
-- `memory.md` at admission, for every Worker but the readers of a [`diff-review`](../../work/docs/diff-review.md);
+- `memory.md` at admission, for every Worker but the readers of a [`diff-review`](../../work/docs/review.md#read-a-diff-without-a-checkout);
 - the Questions in `schedules/<name>/*.yml` at each Firing; the dashboard [writes them](../../ui/docs/change-schedules.md#ask-a-question) too;
 - `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md).
 

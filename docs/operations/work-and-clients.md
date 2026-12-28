@@ -11,9 +11,9 @@ System owns the durable Work, whatever client organizes the conversation: a new 
 | Can System take it? | [Before you submit](before-you-submit.md) |
 | Write the Task | [Write a Task](write-a-task.md) |
 | Submit once, wait, or find it after a late answer | [Submit and follow a Work](submit-and-follow.md) |
-| Ask for research, and read its quotations | [Ask for research](ask-for-research.md), [Read a citation check](read-a-citation-check.md), [Follow a round](follow-a-round.md) |
+| Ask for research, and read its quotations | [Ask for research](ask-for-research.md), [Read a citation check](read-a-citation-check.md), [Follow a round](ask-for-research.md#follow-a-round) |
 | Judge a running system | [Judge a running system](judge-a-running-system.md) |
-| Act by the record, hand over or take over | [Reopen a Work](reopen-a-work.md) |
+| Act by the record, hand over or take over | [Reopen a Work](submit-and-follow.md#reopen-a-work) |
 | Cancel, or go on after a failure | [Cancel a Work](cancel-a-work.md), [After a failure](after-a-failure.md) |
 
 The [gate](../../packages/gate/README.md) reads the merge rule from the four sections below by their headings. Two more pages hold their details: the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge), and [what the Host publishes](../../packages/work/docs/publish.md).
@@ -85,4 +85,4 @@ A `review` Work changes no repository. A Worker whose login is [no writer of the
 
 A review informs whoever merges. It is no Verdict, merges nothing and blocks nothing. It reads, runs something only for a named doubt or the rule that matters most, and never runs the whole Check. Whether it counts after a later push is in the merge rule. One whose `context` names the last reviewed head reads what changed since, and the whole when more than half is new.
 
-**Further readers without a checkout.** `diff-review` sends the Task and the diff to Accounts that cannot read a repository, those with `review.diff`. It does not count for the merge and replaces no review. Submit `title` and `reviews: <work id>` alone with `--workflow diff-review`. The text goes to outside websites, so only the pull request of a public repository is read, and one that holds a secret is refused ([what exactly](../../packages/work/docs/diff-review.md)). Such readers see only the diff and report faults that are none: check a finding in the code, and put those that hold into the Task of a repair.
+**Further readers without a checkout.** `diff-review` sends the Task and the diff to Accounts that cannot read a repository, those with `review.diff`. It does not count for the merge and replaces no review. Submit `title` and `reviews: <work id>` alone with `--workflow diff-review`. The text goes to outside websites, so only the pull request of a public repository is read, and one that holds a secret is refused ([what exactly](../../packages/work/docs/review.md#read-a-diff-without-a-checkout)). Such readers see only the diff and report faults that are none: check a finding in the code, and put those that hold into the Task of a repair.

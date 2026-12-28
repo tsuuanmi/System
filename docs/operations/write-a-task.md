@@ -1,7 +1,7 @@
 ---
 summary: How to write a Task that a Worker can meet, and which fields each Workflow takes
 covers: [packages/work/src/task.ts]
-related: ["[[docs/operations/submit-and-follow]]", "[[docs/decisions/ADR-0010-task-and-pull-request]]"]
+related: ["[[docs/operations/submit-and-follow]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # Write a Task
 
@@ -24,7 +24,7 @@ acceptance:
 - `goal` says what must be true and why; `constraints` say what must stay and what is out of scope.
 - **Check in the code what the Task says about the code**, and name the file and line.
 - **Do not contradict what the [Host tells every Worker](../../packages/runtime/README.md)**: where it works and what it runs.
-- **Nothing that may not be published:** the Task is published with the pull request ([what that rules out](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request)).
+- **Nothing that may not be published:** the Task is published with the pull request ([what that rules out](../architecture/work-and-pull-request.md#the-task)).
 - **`branch`** [names the purpose](../../packages/work/docs/how-a-work-moves.md#branch-names), such as `feat/csv-export`. A repair gives none.
 - **Quote a YAML text that holds ` #`, or write it as a block with `|`**: the rest is a comment otherwise.
 
@@ -41,7 +41,7 @@ acceptance:
 
 When the operator will see or can do something new, or a fault they met is repaired, the last line of `goal` is `Changelog: <sentence>`, such as `Changelog: You can hide email addresses on the dashboard.` It has at most 80 characters, and no file, package or concept that needs the [glossary](../../GLOSSARY.md). Any other change has no such line. In a Task file, write that `goal` as a block with `|`.
 
-It reaches the [changelog](../../packages/ui/docs/changelog.md) by the text of the pull request, which a repair does not change: add there by hand a line that only the repair brings.
+It reaches the [changelog](../../packages/ui/docs/what-it-shows.md#changelog) by the text of the pull request, which a repair does not change: add there by hand a line that only the repair brings.
 
 ## A repair
 

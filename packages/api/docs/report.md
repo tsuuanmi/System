@@ -5,7 +5,7 @@ related: ["[[packages/work/README]]", "[[packages/schedule/README]]"]
 ---
 # The report
 
-Part of [api](../README.md). `work.report` is computed when asked, from the Work records, the git host and the kept [quota readings](../../work/docs/accounts.md#the-readings-that-are-kept). It is not stored.
+Part of [api](../README.md). `work.report` is computed when asked, from the Work records, the git host and the kept [quota readings](../../work/docs/accounts.md#when-it-is-asked). It is not stored.
 
 - **Period.** A Work is in it when it was admitted at or after `since` and before `until`.
 - **Group.** A pull request, the Work that opened it and each repair that names that Work, whenever admitted. A group is in the period by the Work that opened it.
@@ -59,7 +59,7 @@ A figure that a Runtime did not report is not guessed: `attemptsWithoutUsage` an
 | --- | --- |
 | `due` | The due times in the period up to now |
 | `unreported` | Those with neither a Work nor a record; the first twenty in `unreportedAt` |
-| `gaps` | The newest 100 missed or skipped ones, with `kind`, `since`, `until` and `message`; `gapsOmitted` counts the rest ([what is recorded](../../schedule/docs/due-times.md)) |
+| `gaps` | The newest 100 missed or skipped ones, with `kind`, `since`, `until` and `message`; `gapsOmitted` counts the rest ([what is recorded](../../schedule/docs/failures.md#due-times-without-a-firing)) |
 | `unknown` | In place of the counts, why they cannot be told, as for a period that starts before the record |
 
 ## Weeks
@@ -75,5 +75,5 @@ A figure that a Runtime did not report is not guessed: `attemptsWithoutUsage` an
 
 ## What it cannot know
 
-- Whether the result of a Work without a pull request was used. For a `research` result, see its [mark](../../research/docs/results.md).
+- Whether the result of a Work without a pull request was used. For a `research` result, see its [mark](../../research/docs/findings.md#results).
 - What one Attempt cost of a quota, and what was used after the last reading.

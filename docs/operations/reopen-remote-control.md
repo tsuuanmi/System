@@ -1,7 +1,7 @@
 ---
 summary: Move the `claude remote-control` server of every project on a Linux machine to the installed Claude Code, and act on an ERROR of that run
 covers: [scripts/reopen-remote-control.sh]
-related: ["[[docs/operations/coordinator-clients]]"]
+related: ["[[docs/operations/begin-project-notes]]"]
 ---
 # Reopen Remote Control
 
@@ -64,7 +64,7 @@ ln -sfn ~/.local/share/claude/versions/<version> ~/.local/bin/claude
 
 ## Open a new project directory
 
-1. Make the directory and start plain `claude remote-control` in it, inside the tmux session of the other servers. **A thread there can run commands without asking**: [how to be asked](coordinator-clients.md#a-thread-of-a-claude-project).
+1. Make the directory and start plain `claude remote-control` in it, inside the tmux session of the other servers. **A thread there can run commands without asking**: [how to be asked](begin-project-notes.md#a-thread-of-a-claude-project).
 2. Add its path to [`remote-control.txt`](#once-on-each-machine).
 3. With System's MCP server [registered for the user](connect-a-coordinator.md), have a session there call `status`.
 

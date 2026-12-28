@@ -1,11 +1,11 @@
 ---
 summary: What a Worker and its commands can and cannot reach, with the sandbox off and on
 covers: [packages/runtime/src/index.ts, packages/runtime/src/claude-code.ts]
-related: ["[[packages/runtime/docs/hide-paths]]", "[[packages/runtime/docs/sockets-and-temporary-directories]]", "[[packages/runtime/docs/process-namespace]]", "[[docs/decisions/ADR-0009-development-phase]]"]
+related: ["[[packages/runtime/docs/hide-paths]]", "[[packages/runtime/docs/sockets-and-temporary-directories]]", "[[packages/runtime/docs/process-namespace]]", "[[docs/architecture/development-phase]]"]
 ---
 # Confinement
 
-Part of [runtime](../README.md). The CLI's own sandbox for commands is **off by default** ([ADR-0009](../../../docs/decisions/ADR-0009-development-phase.md)). `sandbox: true` on the row turns it on.
+Part of [runtime](../README.md). The CLI's own sandbox for commands is **off by default** ([the Development phase](../../../docs/architecture/development-phase.md#what-is-on-and-off)). `sandbox: true` on the row turns it on.
 
 **With the sandbox off a command can read and write whatever the operator can**, the Host home and the login files included, and reach the network. Use only approved workspaces that hold nothing sensitive.
 

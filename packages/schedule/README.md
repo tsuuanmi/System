@@ -1,7 +1,7 @@
 ---
 summary: Fires the Schedules of the Host's settings, each asking its next Question as a Work at a due time
 covers: [packages/schedule/src/declaration.ts]
-related: ["[[packages/work/README]]", "[[docs/operations/execution-and-portability]]", "[[docs/decisions/ADR-0003-host-and-caller]]"]
+related: ["[[packages/work/README]]", "[[docs/operations/execution-and-portability]]", "[[docs/architecture/system-architecture]]"]
 ---
 # schedule
 
@@ -65,4 +65,4 @@ Test it: `node --test packages/schedule/tests/<file>`.
 
 ## Connected
 
-Called by the [Host](../host/README.md). It submits through [work](../work/README.md), and [`work.report`](../api/docs/report-schedules.md) reads its record. Its bounds: [ADR-0003](../../docs/decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection).
+Called by the [Host](../host/README.md). It submits through [work](../work/README.md), and [`work.report`](../api/docs/report.md#schedules) reads its record. Its bounds: [why](../../docs/architecture/system-architecture.md#rules-that-hold-everywhere).

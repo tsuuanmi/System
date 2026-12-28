@@ -28,7 +28,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 | Candidate | One commit. Its hash: not recorded. |
 | Use cases | Development, Research from sources, and Engineering for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`. Each with the evidence that [the requirement](../requirements/stability.md) asks for it, which also says that an Engineering result holds only for the system it names. Not Research by analysis. |
 | Allowed Workflows | `development`, `research` and `engineering` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review`, `investigate` or `attest`, belong to the claim: not recorded. |
-| Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/move-the-host.md#what-has-been-tried). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
+| Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
 | Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../requirements/stability.md#the-sandbox)). |
 | Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/stability.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. The Engineering task has [a window of its own](#the-engineering-task), which begins no later than the 48 hours and ends before those 7 days do. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
@@ -121,7 +121,7 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
 | Stop while a Check runs | The same file: the tests of a stop by SIGTERM and of a kill by name |
 | Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/remake-the-previous-store.md) is shown by [opening a copy of the store](../operations/open-a-copy-of-the-store.md) with the candidate |
 | Interrupt an update, or make one fail | `packages/host/tests/update.test.ts` |
-| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/rehearse-the-way-back.md) |
+| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/open-a-copy-of-the-store.md#rehearse-the-way-back) |
 | Deliver the same request twice | `packages/work/tests/work.test.ts` |
 | Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts`. |
 

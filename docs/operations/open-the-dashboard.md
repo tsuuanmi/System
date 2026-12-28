@@ -50,7 +50,7 @@ Each stands beside `allow` in the same `config`:
 
 | Setting | What the page then does | What it needs |
 | --- | --- | --- |
-| `changelog` | Shows [what comes next and what each release brought](../../packages/ui/docs/changelog.md) | `gh` on the Host's `PATH`, signed in under the Host's `HOME` to an account that may read the repository |
+| `changelog` | Shows [what comes next and what each release brought](../../packages/ui/docs/what-it-shows.md#changelog) | `gh` on the Host's `PATH`, signed in under the Host's `HOME` to an account that may read the repository |
 | `schedules` | [Changes, pauses and deletes Schedules](../../packages/ui/docs/change-schedules.md), and [asks and rests their Questions](../../packages/ui/docs/change-schedules.md#ask-a-question), whose text goes to outside websites | `serve` |
 | `approve` | [Merges a pull request](../../packages/ui/docs/approve-a-merge.md) you approve, with no SSH key | Linux, `serve`, a checkout of the repository by its full path, and `git` and `gh` as above, to an account that may merge and comment |
 

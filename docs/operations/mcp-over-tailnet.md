@@ -90,7 +90,7 @@ Then ask for `status` in the client. Anything else: [When a device does not get 
 
 [Private text](private-data.md) goes into no Work. With mode `submit` the client:
 
-1. calls `status` and picks a Project with a work list ([make one](change-the-work-list.md) on the Host's machine);
+1. calls `status` and picks a Project with a work list ([make one](coordinator-notes.md#change-the-list) on the Host's machine);
 2. picks an item of it, or adds one with `todo_add`;
 3. calls `work_submit` once, with the `key` `<item>/<n>` and, without a repository, its `project` ([Submit once](submit-and-follow.md));
 4. follows it with `work_wait` and reads it with `work_show`.

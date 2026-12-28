@@ -27,7 +27,7 @@ Part of [schedule](../README.md). `host.status.schedules` gives each Schedule's 
 
 ## Due times without a Firing
 
-Trouble clears, so the state file also keeps a record. `system work report --since <time> --until <time>` gives it as gaps under [`dueTimes`](../../api/docs/report-schedules.md):
+Trouble clears, so the state file also keeps a record. `system work report --since <time> --until <time>` gives it as gaps under [`dueTimes`](../../api/docs/report.md#schedules):
 
 | Kind | The due times it covers |
 | --- | --- |

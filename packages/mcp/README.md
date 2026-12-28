@@ -58,4 +58,4 @@ Row `mcp`. Without `devices` it starts nothing. With one it needs `serve`.
 
 ## Connected
 
-Called by the clients of a Coordinator and by the devices the row lists. Why no tool asks for an Approval: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md).
+Called by the clients of a Coordinator and by the devices the row lists. Why no tool asks for an Approval: [the Development phase](../../docs/architecture/development-phase.md#what-is-on-and-off).

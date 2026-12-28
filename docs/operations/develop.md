@@ -1,6 +1,6 @@
 ---
 summary: What a checkout of System needs, how to run its Check, and how to boot a Host from it and carry one Work
-related: ["[[docs/operations/setup]]", "[[docs/operations/add-a-project]]", "[[docs/architecture/component-boundaries]]", "[[docs/research/RES-0010-dsh-0-3-stack-qualification]]"]
+related: ["[[docs/operations/setup]]", "[[docs/operations/add-a-project]]", "[[docs/architecture/component-boundaries]]", "[[docs/architecture/dsh-and-cordis]]"]
 ---
 # Work on System itself
 
@@ -10,7 +10,7 @@ Once for each machine that builds System. The Host here runs from the checkout, 
 
 | Need | Version | Note |
 | --- | --- | --- |
-| Linux | | The supported platform. [What has run on a Mac](macos-trials.md) |
+| Linux | | The supported platform. [What has run on a Mac](add-a-machine.md#on-a-mac) |
 | Node.js | 24.22.3 or a later 24 release | The floor DSH declares; `.nvmrc` names the line. Outside the install an older Node only warns: a Host was seen to boot on Node 22, which DSH does not support |
 | Corepack | The one shipped with Node | Gives the pnpm version named in `package.json` |
 | bubblewrap | 0.4.0 or later, with unprivileged user namespaces | A Host does not start without the [process namespace](../../packages/runtime/docs/process-namespace.md) it makes. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0 |

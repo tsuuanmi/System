@@ -70,4 +70,4 @@ Without `allow`, `port` and `serve` the row starts nothing. With a config that d
 
 ## Connected
 
-It calls [api](../api/README.md) and the [gate](../gate/README.md); [merge](../merge/README.md) shares `src/approve.ts`. Its files: [host](../host/docs/host-home.md). Who may approve: [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md).
+It calls [api](../api/README.md) and the [gate](../gate/README.md); [merge](../merge/README.md) shares `src/approve.ts`. Its files: [host](../host/docs/host-home.md). Who may approve: [why](../../docs/architecture/work-and-pull-request.md).

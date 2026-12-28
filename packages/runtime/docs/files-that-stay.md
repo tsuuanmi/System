@@ -21,7 +21,7 @@ They do not stay:
 - after a cancel before the turn was over, after a text step, and after a turn [of which nothing is kept](run-an-attempt.md#the-result);
 - when no Host recorded the Attempt. The next Host [settles it](after-a-restart.md): it tries the capture again, then removes the files.
 
-After a cancel during the capture the Host [tries once more](../../work/docs/cancel-a-work.md). When that succeeds the files go, though the reason still names them.
+After a cancel during the capture the Host [tries once more](../../work/docs/after-a-restart.md#cancel-a-work). When that succeeds the files go, though the reason still names them.
 
 **On another machine** they stay there: `its files stay on the machine <name> in <path>`. They are removed at the first `hello` from 7 days after the limit of the Attempt. After a cancel the capture is tried once more there, and the files go also when it fails again.
 

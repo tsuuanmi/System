@@ -1,7 +1,7 @@
 ---
 summary: Stores immutable text by its content, with who produced it, reads it in parts and removes its bytes for good
 covers: [packages/artifacts/src/index.ts, packages/artifacts/src/canonical.ts]
-related: ["[[packages/work/README]]", "[[packages/research/README]]", "[[docs/decisions/ADR-0002-pin-work-and-evidence]]"]
+related: ["[[packages/work/README]]", "[[packages/research/README]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # artifacts
 
@@ -32,4 +32,4 @@ The Artifact store: immutable text with a kind, addressed by what it is. The row
 
 ## Connected
 
-[work](../work/README.md) stores Tasks, prompts, logs and Check outputs here; a Coordinator reads them with `artifact.read`. [research](../research/docs/cleaning.md) says what is removed. Why evidence is pinned: [ADR-0002](../../docs/decisions/ADR-0002-pin-work-and-evidence.md).
+[work](../work/README.md) stores Tasks, prompts, logs and Check outputs here; a Coordinator reads them with `artifact.read`. [research](../research/docs/cleaning.md) says what is removed. Why evidence is pinned: [why](../../docs/architecture/work-and-pull-request.md#the-evidence).

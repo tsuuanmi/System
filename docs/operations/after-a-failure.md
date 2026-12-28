@@ -14,7 +14,7 @@ Once a Work has ended `failed`, not while it is `running`:
 
 An Attempt of a change step that did not succeed can leave a kept commit ([which keep nothing](../../packages/runtime/docs/run-an-attempt.md)). It is never the Work's candidate.
 
-The Work has failed when the Attempt reported `blocked`, a criterion `unmet` or `blocked`, or wrong criterion IDs, or when its capture was [not whole](../../packages/runtime/docs/what-a-capture-takes.md). It goes on from the change with a Worker when the Attempt was cut off by an unavailable Worker, once after [a stop of the Host](after-a-host-stop.md), and [once for the step](../../packages/work/docs/run-an-attempt.md#the-time-limit) after the time limit (`timedOut`).
+The Work has failed when the Attempt reported `blocked`, a criterion `unmet` or `blocked`, or wrong criterion IDs, or when its capture was [not whole](../../packages/runtime/docs/what-a-capture-takes.md). It goes on from the change with a Worker when the Attempt was cut off by an unavailable Worker, once after [a stop of the Host](recovery-and-releases.md#after-a-host-stop), and [once for the step](../../packages/work/docs/run-an-attempt.md#the-time-limit) after the time limit (`timedOut`).
 
 ## Read a kept change
 

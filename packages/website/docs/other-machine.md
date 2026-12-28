@@ -1,7 +1,7 @@
 ---
 summary: Run the turns of a website Account on another machine - set it up, keep it in step, read its failures
 covers: [packages/website/src/remote.ts, packages/website/bin/website-machine.ts]
-related: ["[[docs/operations/add-a-machine]]", "[[packages/work/README]]", "[[docs/decisions/ADR-0004-authorization-and-isolation]]"]
+related: ["[[docs/operations/add-a-machine]]", "[[packages/work/README]]", "[[docs/architecture/authority]]"]
 ---
 # Turns on another machine
 
@@ -42,4 +42,4 @@ An Attempt can end while its turn there goes on: when the connection is lost, on
 - for at most 15 seconds after a closed connection;
 - for up to `timeoutMinutes` and 15 seconds when the network was cut without a word.
 
-Each such Attempt can cost the quota of a turn whose answer is lost ([ADR-0004](../../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability)).
+Each such Attempt can cost the quota of a turn whose answer is lost ([why](../../../docs/architecture/authority.md#other-machines)).

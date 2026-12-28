@@ -35,7 +35,7 @@ After an uncertain receipt or a failed calendar lookup the next try waits a minu
 
 ## The retry
 
-A failed Work is submitted once more at once, with the same Task, under `schedule/<name>/<firing>/retry`. When that fails too or is refused, the next Firing asks the next Question. A [cancelled](../../work/docs/cancel-a-work.md) Work is not submitted again.
+A failed Work is submitted once more at once, with the same Task, under `schedule/<name>/<firing>/retry`. When that fails too or is refused, the next Firing asks the next Question. A [cancelled](../../work/docs/after-a-restart.md#cancel-a-work) Work is not submitted again.
 
 ## An edit of the settings
 

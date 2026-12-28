@@ -52,7 +52,7 @@ After 30 seconds `work.submit` fails with `not_answering`, or with `not_connecte
 
 Read `work_show` with the Work ID.
 
-- Running or waiting: follow this ID, also [after a Host stop](after-a-host-stop.md), or [cancel it](cancel-a-work.md). Do not submit the Task again.
+- Running or waiting: follow this ID, also [after a Host stop](recovery-and-releases.md#after-a-host-stop), or [cancel it](cancel-a-work.md). Do not submit the Task again.
 - `succeeded`: [prove the result](work-and-clients.md#prove-the-result). A Verdict covers only the candidate and Check it names.
 - `failed`: [find the cause](after-a-failure.md). `cancelled`: submit it again only when it is wanted after all.
 - The Host cannot be reached: say **not connected**. Do not infer the state or start a new Work to recover the old one.

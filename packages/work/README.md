@@ -65,7 +65,7 @@ Row `work`, in `cordis.patch.yml` of the Host home. An edit waits for the next r
 | `slots` | 1 | Attempts of Workers at once |
 | `checks` | 1 | Checks at once on this machine |
 | `quotaCeilingPercent` | 80 | Percent used, 1 to 100, from which an Account takes no step |
-| `workspaces` | none | The approved repositories, [without sensitive data](../../docs/decisions/ADR-0009-development-phase.md). Any other is refused |
+| `workspaces` | none | The approved repositories, [without sensitive data](../../docs/architecture/development-phase.md#what-is-on-and-off). Any other is refused |
 | `path` | required | Of a workspace: absolute |
 | `name` | last segment of `path` | Its Project: letters, digits, `.`, `_`, `-`, no dot first. No two alike |
 | `pullRequest` | none | `remote` and `base`, both. Without it the branch stays local |
@@ -82,7 +82,7 @@ A test in `tests/` has the name of its file, or is given here.
 - `src/task.ts`, `src/workflows.ts`, `src/shared.ts`, `src/step-text.ts`, `src/log.ts`, `src/places.ts`: `tests/work.test.ts`
 - `src/headroom.ts`, `src/readings.ts`, `src/accounts.ts`: Accounts
 - `src/publish.ts`, `src/diff-text.ts`: every published text. `tests/publishing.test.ts`, `tests/diff-review.test.ts`
-- `src/report.ts`, `src/pull-requests.ts`: [`work.report`](../../docs/operations/read-the-work-report.md)
+- `src/report.ts`, `src/pull-requests.ts`: [`work.report`](../../docs/operations/answer-how-system-is-doing.md#read-the-work-report)
 - `src/processes.ts`, `src/macos.ts`: namespaces, and the end of processes
 - `src/ssh.ts`, `src/elsewhere.ts`: other machines
 
@@ -90,4 +90,4 @@ Test one: `node --test packages/work/tests/record.test.ts`.
 
 ## Connected
 
-Called by [api](../api/README.md). Workers come from [runtime](../runtime/README.md) and [website](../website/README.md), programs and the Check from [verification](../verification/README.md). Decisions: [control plane](../../docs/decisions/ADR-0001-control-plane-boundaries.md), [Task and pull request](../../docs/decisions/ADR-0010-task-and-pull-request.md).
+Called by [api](../api/README.md). Workers come from [runtime](../runtime/README.md) and [website](../website/README.md), programs and the Check from [verification](../verification/README.md). Decisions: [control plane](../../docs/architecture/system-architecture.md#built-on-others), [Task and pull request](../../docs/architecture/work-and-pull-request.md).

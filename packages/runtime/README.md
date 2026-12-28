@@ -1,6 +1,6 @@
 ---
 summary: Runs one Attempt of a Worker with an agent CLI and returns its change or its text
-related: ["[[packages/work/README]]", "[[packages/verification/README]]", "[[docs/decisions/ADR-0009-development-phase]]"]
+related: ["[[packages/work/README]]", "[[packages/verification/README]]", "[[docs/architecture/development-phase]]"]
 ---
 # runtime
 
@@ -75,4 +75,4 @@ SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # costs
 
 ## Connected
 
-Called by [work](../work/README.md). Captures are made by [git](../git/README.md). [What it is built on](../../docs/architecture/built-on.md). [Why the sandbox is off by default](../../docs/decisions/ADR-0009-development-phase.md).
+Called by [work](../work/README.md). Captures are made by [git](../git/README.md). [What it is built on](../../docs/architecture/built-on.md). [Why the sandbox is off by default](../../docs/architecture/development-phase.md#what-is-on-and-off).

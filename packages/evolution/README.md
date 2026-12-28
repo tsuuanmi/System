@@ -1,6 +1,6 @@
 ---
 summary: Carries one finding through its check and its change to a reviewed draft pull request, as one run
-related: ["[[packages/gate/README]]", "[[packages/work/README]]", "[[docs/decisions/ADR-0003-host-and-caller]]"]
+related: ["[[packages/gate/README]]", "[[packages/work/README]]", "[[docs/architecture/system-architecture]]"]
 ---
 # evolution
 
@@ -17,7 +17,7 @@ Carries one finding through the existing Workflows as one run: `investigate` che
 
 ## Contract
 
-- The row acts only within the grant of [the findings loop](../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop).
+- The row acts only within the grant of [the findings loop](../../docs/architecture/findings-loop.md).
 - While `on` is `false`, no run starts or goes on.
 - At most three runs are open.
 - Each step is an ordinary Work whose key follows from the run, so a stop at any point submits none twice.

@@ -1,7 +1,7 @@
 ---
 summary: How a Gemini, ChatGPT, DeepSeek or Kimi turn goes, and which text is the answer
 covers: [packages/website/src/providers/gemini/index.ts, packages/website/src/providers/gemini/http.ts, packages/website/src/providers/gemini/protocol.ts, packages/website/src/providers/chatgpt/index.ts, packages/website/src/providers/chatgpt/http.ts, packages/website/src/providers/chatgpt/protocol.ts, packages/website/src/providers/deepseek/index.ts, packages/website/src/providers/deepseek/protocol.ts, packages/website/src/providers/kimi/index.ts, packages/website/src/providers/kimi/protocol.ts]
-related: ["[[packages/website/docs/failures]]", "[[docs/research/RES-0013-website-workers]]"]
+related: ["[[packages/website/docs/failures]]", "[[docs/research/RES-0018-free-research-websites]]"]
 ---
 # Providers
 

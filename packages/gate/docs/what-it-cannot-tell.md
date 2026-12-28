@@ -11,7 +11,7 @@ Part of [gate](../README.md). What to do about each is in [step 6 of the `orches
 
 - Whether the operator gave a standing yes, refused this pull request, or has a correction noted in `HANDOFF.md`. Without a recorded yes every merge is asked.
 - Whether a release or a step on the installed Host goes with the merge. Those are asked.
-- Whether it is a pull request of the [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop), and whether the trial of small changes without a review has ended.
+- Whether it is a pull request of the [findings loop](../../../docs/architecture/findings-loop.md), and whether the trial of small changes without a review has ended.
 
 ## GitHub and `dev`
 

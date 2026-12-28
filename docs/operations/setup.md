@@ -14,7 +14,7 @@ On a new Linux machine, or as a trial on a Mac:
 curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
 ```
 
-[Install the Host](install.md) says what it needs, does and asks. On a Mac, a trial, also read [The Host on macOS](install-on-macos.md) and [what was tried there](macos-trials.md).
+[Install the Host](install.md) says what it needs, does and asks. On a Mac, a trial, also read [The Host on macOS](install-on-macos.md) and [what was tried there](add-a-machine.md#on-a-mac).
 
 ## Install the Host
 
@@ -53,7 +53,7 @@ A Host that carries Works runs from an install in the Host home, `~/.system`, an
 
 ## Back up every day
 
-[A timer on Linux](back-up.md) or [a job on macOS](back-up-on-macos.md). [Keep the settings in Git](keep-the-host-home-in-git.md) as well.
+[A timer on Linux](back-up.md) or [a job on macOS](back-up.md#a-job-on-a-mac). [Keep the settings in Git](keep-the-host-home-in-git.md) as well.
 
 ## Update and go back
 

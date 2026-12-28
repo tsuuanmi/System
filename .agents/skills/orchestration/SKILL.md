@@ -16,7 +16,7 @@ disagrees.
 
 As `system` says in [First, the project's notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects-notes).
 The live state wins over the notes.
-When a takeover is complete is in [Reopen and decide](../../../docs/operations/reopen-a-work.md).
+When a takeover is complete is in [Reopen and decide](../../../docs/operations/submit-and-follow.md#reopen-a-work).
 
 ## 2. Choose who does it
 
@@ -30,7 +30,7 @@ Outside a Work, every kind of work with a fitting Workflow goes to System as a W
 a repair too: you write the Task, prove the result and ask the operator for the approvals
 that are theirs.
 Work with sensitive data is not given to System in the Development phase
-([the limit](../../../docs/decisions/ADR-0009-development-phase.md#decision)).
+([the limit](../../../docs/architecture/development-phase.md#what-is-on-and-off)).
 What you do to carry this loop is not such work: reading the live state, a diff or a
 file to write a Task or prove a result, running one aimed test in a scratch
 worktree to prove a result,
@@ -73,7 +73,7 @@ Worker has only the first two, or, as a reader of a `diff-review`, the Task and 
 
 ## 4. Follow it
 
-Act by [what the record says](../../../docs/operations/reopen-a-work.md), and after a failure
+Act by [what the record says](../../../docs/operations/submit-and-follow.md#reopen-a-work), and after a failure
 [find the cause first](../../../docs/operations/after-a-failure.md). An Account that was unavailable or a Host that stopped is not
 a failure of the Task. After two failures of the same Task for the same cause, stop
 submitting it, record the cause in `HANDOFF.md` and tell the operator with a
@@ -279,7 +279,7 @@ Always asked, whatever the size:
   a skip, is none once a review says so, as above;
 - every release and every step on the installed Host;
 - a pull request of the
-  [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)
+  [findings loop](../../../docs/architecture/findings-loop.md)
   while that grant says it waits for the operator.
 
 What a review of an earlier head names of these is asked too, also when the reviews of the
@@ -296,7 +296,7 @@ when it is given, and read there what a refusal holds.
 ## 7. Hand over
 
 Write the notes and record each answer as `system` says, and tell the operator what
-[a handover](../../../docs/operations/reopen-a-work.md) tells.
+[a handover](../../../docs/operations/submit-and-follow.md#reopen-a-work) tells.
 A correction that was needed twice goes into the repository by a pull request.
 
 Done when a new session could continue from [the notes](../../../docs/operations/coordinator-notes.md) alone.
