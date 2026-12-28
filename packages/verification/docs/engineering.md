@@ -1,11 +1,11 @@
 ---
-summary: Write an engineering case, what its commands get, and how the verdict is made
+summary: How to write an engineering case, and how it is judged
 covers: [packages/verification/src/engineering.ts, packages/verification/src/index.ts]
 related: ["[[packages/work/README]]", "[[packages/runtime/README]]"]
 ---
 # Engineering cases
 
-Part of [verification](../README.md). Code: `src/engineering.ts`. A case says which limits a running system must keep, and how they are measured. Three program Workers carry the steps of the Workflow [`engineering`](../../work/docs/workflows.md#engineering): `measure`, `faults` and `verdict`.
+Part of [verification](../README.md). A case says which limits a running system must keep, and how they are measured. The Workflow [`engineering`](../../work/docs/workflows.md#engineering) runs it.
 
 ## The case
 
@@ -22,32 +22,24 @@ faults: node faults.mjs         # one command, which breaks something and watche
 faultsRepeatable: true          # optional: faults may run again after a stop of the Host
 ```
 
-The Task names it by its ID, for `cases/<id>.yml`, or by its path, `<directories>/cases/<id>.yml`. No directory is searched. The case and the checkout come from the commit the Work pinned. A faulty case, or a window that is not two ISO times with a zone in their order, fails the step before any command runs and names the field.
+The Task names it by its ID, for `cases/<id>.yml`, or by its path, `<directories>/cases/<id>.yml`. The case and the checkout come from the commit the Work pinned. A faulty case or window fails the step before any command runs.
 
 ## What a command gets
 
-It runs with `/bin/sh -c` in a checkout of that commit, in a [process namespace](../../runtime/docs/process-namespace.md) of its own, for at most 30 minutes.
+It runs with `/bin/sh -c` in a checkout of that commit, in a [process namespace](../../runtime/docs/process-namespace.md) of its own, for at most 30 minutes. **Nothing else contains it.** That `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
 
-| Variable | `measure` | `faults` |
-| --- | --- | --- |
-| `SYSTEM_SINCE`, `SYSTEM_UNTIL` | The window of the Task | The same |
-| `SYSTEM_HOME` | The home of the serving Host | Unset |
-| `HOME` | The operator's | An empty directory, so a Host started there makes its own home |
-| `PATH` | The Host's | The Host's, without the commands of the serving Host |
-| `TMPDIR` | A directory that is removed after the run | The same |
-
-`GIT_NO_REPLACE_OBJECTS`, `LANG` and the mark of the Attempt are the only others. **Nothing contains the command.** That `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
-
-`faults` does not find `system` through its `PATH`: a directory in the home of the serving Host is left out, and one that holds links into it, as `~/.local/bin` does, is replaced by a directory of links to its other entries. A Python environment linked so does not find its `pyvenv.cfg`. A copy of a command of that home, or a script that calls one, is not recognized.
+- Both get the window of the Task in `SYSTEM_SINCE` and `SYSTEM_UNTIL`, and a `TMPDIR` that is removed after the run.
+- `measure` gets the home of the serving Host in `SYSTEM_HOME`, and the operator's `HOME`.
+- `faults` gets no `SYSTEM_HOME`, and an empty `HOME`, so a Host started there makes its own home. Its `PATH` leaves out the commands of the serving Host, but not a copy of one or a script that calls one.
 
 ## What a command answers
 
-The last line of stdout is one JSON object: for each limit `{"value": <number>, "source": "<where it was read>"}` or `{"unknown": "<why it was not measured>"}`. A limit is `unknown`, with the reason, when the command left it out or gave no finite number with a source. All are when the command failed, ran out of time, left processes that could not be ended, named a limit the case does not have, or wrote no such last line in the last 64 KiB. None of this fails the step.
+The last line of stdout is one JSON object: for each limit `{"value": <number>, "source": "<where it was read>"}` or `{"unknown": "<why it was not measured>"}`. A limit without a finite number and a source is `unknown`. All are when the command failed, ran out of time, left processes that could not be ended, named a limit the case does not have, or wrote no such line. None of this fails the step.
 
 ## The verdict
 
-`verdict` gives each limit with its value, its source and `met`, `broken` or `not measured`. A value equal to its bound is met. When both commands measured a limit, the value that breaks it counts. The case holds only when every limit is met and neither command failed. The Work succeeds whatever the table says. The `report` of a Worker follows as written, under a line that says so.
+`verdict` gives each limit with its value, its source and `met`, `broken` or `not measured`. A value equal to its bound is met. When both commands measured a limit, the value that breaks it counts. The case holds only when every limit is met and neither command failed. **The Work succeeds whatever the table says.**
 
 ## After a stop of the Host
 
-A step that was cut off runs once more. `faults` may have been cut off with a fault in place, so it runs again only with `faultsRepeatable: true`: say it only when a second run is safe wherever the first one ended. Without it the second Attempt fails before the command. A release that does not know the field refuses the case. The checkout and `system-case-<attempt>` are removed as [those of a Check](after-a-restart.md).
+A step that was cut off runs once more. `faults` may have been cut off with a fault in place, so it runs again only with `faultsRepeatable: true`: say it only when a second run is safe wherever the first one ended. Without it the second Attempt fails before the command.
