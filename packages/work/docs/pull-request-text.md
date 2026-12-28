@@ -1,67 +1,41 @@
 ---
-summary: What the Host writes on a pull request - the body, the one comment on reviews and repairs - and what it takes out
+summary: What the Host writes on a pull request, and what it takes out
 covers: [packages/work/src/publish.ts]
-related: ["[[packages/work/docs/publish]]", "[[packages/work/docs/review]]", "[[packages/gate/README]]"]
+related: ["[[packages/work/docs/publish]]"]
 ---
 # The text on a pull request
 
-Part of [work](../README.md). Code: `publicationBody`, `summaryBody` and `repositoryPaths` in `src/publish.ts`.
+Code: `publicationBody` and `summaryBody` in `src/publish.ts`.
 
 ## The body
 
-It begins with `System Host: Work <id>`. A section with nothing in it is left out.
-
-| Section | Holds |
-| --- | --- |
-| What changes | The goal of the Task, then the Worker's summary, marked as its own statement and not a Verdict |
-| Acceptance criteria | For each: its ID, the status the Worker reported last, and the requirement |
-| Check | Its name, Verdict, commit and minutes |
-| Details | Folded: the other fields of the Task, the Worker's evidence, and the record of the Work with its usage |
-
-**The Task is posted as you wrote it, so it must be fit to publish.** A field stands in a fenced block, and a requirement in a code span, when it could reach past its place, as with an open fence or an HTML tag; a field also when it holds a heading of its own. The Worker's words are always fenced, so markup, mentions and issue numbers in them do nothing.
-
-A body over 60,000 characters is cut at the end of a line, and a note at the top names the Work that holds the rest.
+It holds the Task, the Worker's report, the Verdict and the record of the Work. **The Task is posted as you wrote it, so it must be fit to publish.** The Worker's words are fenced, so mentions in them notify nobody. A body over 60,000 characters is cut.
 
 ## Paths and the Memory
 
 This holds for the words of a Worker, a review, the command of a Check and the title of a pull request. The other fields of the Task stay as written.
 
-| In the text | Becomes |
-| --- | --- |
-| A path under the repository (not in a review) or under the directory of an Attempt | The path in the repository |
-| A path beside such a directory, as `<repository>-feat`, and any under the home or the temporary directory | `[path outside repository]` |
-| Another absolute path at the start of a line, or behind a space, a quote, a bracket, a mark of emphasis or most punctuation | `[path outside repository]` |
-| A whole line of the Memory, of 20 characters or more | `[line of the Memory]`. A paraphrase is not caught |
+- A path under the repository (not in a review) or the directory of an Attempt becomes the path in the repository.
+- Another absolute path becomes `[path outside repository]`; `tests/work.test.ts` holds where one is seen.
+- A whole line of the Memory, of 20 characters or more, becomes `[line of the Memory]`. **A paraphrase is not caught**.
 
-What stays: `src/a.ts`, `~/x`, `packages/{work,host}/src`, `2>/dev/null`, `</details>`, an address with `//`, and a glob such as `**/*.ts`. One such as `**/tests/a.ts` stays only at the start of a code span; elsewhere, as in a fenced block, it is replaced. `tests/work.test.ts` holds the exact rule.
-
-Only whole lines of the Memory are taken out, so the instructions of a step whose text is published tell the Worker to say nothing of it. In a [research comment](research.md#a-round) only the rules on the home, the temporary directory and the Memory hold.
+In a [research comment](research.md#a-round) only the rules on the home, the temporary directory and the Memory hold.
 
 ## The rendering check
 
-Before it posts, the Host asks the git host how the text renders. If that would notify a user or a team, and in the comment also if it would link an issue, a pull request or a discussion, the text is posted with its markup shown and not rendered, under a sentence that says why. When the request fails nothing is posted, though the branch may be pushed already: `work.publish` tries again.
+Before it posts, the Host asks the git host how the text renders. If that would notify somebody, or in the comment link an issue, a pull request or a discussion, the markup is shown and not rendered. When the request fails nothing is posted, though the branch may be pushed already: `work.publish` tries again.
 
 ## The comment on reviews and repairs
 
-A pull request has one, of at most 2,500 characters, and up to 1,200 more once a [`diff-review`](diff-review.md) read it. The Host makes it anew from its records each time a review is published or a repair was pushed. It holds, in this order:
+A pull request has one, made anew when a review is published or a repair was pushed. It holds each review and repair, the important findings on the newest head, and its state, for which a [`diff-review`](review.md#read-a-diff-without-a-checkout) does not count:
 
-1. The fixed line `System Host: the reviews and repairs of this pull request`, by which the Host finds it.
-2. The state of the newest head, with that head in full:
+- `Not reviewed`: no review that succeeded read this head. One of an earlier head does not count, also where only a merge of the base came after it: the [gate](../../gate/README.md) judges that.
+- `Not clean`: a review of this head names an important finding.
+- `Not known`: none does, but the numbers of one are unknown, or the remote did not say which head is the newest.
+- `Clean`: the numbers of every review of this head are known, and none has an important finding. Weakened tests do not change this.
 
-   | State | When |
-   | --- | --- |
-   | `Not reviewed` | No review that succeeded read this head. One of an earlier head does not count, also where only a merge of the base came after it: the [gate](../../gate/README.md) judges that |
-   | `Not clean` | A review of this head names an important finding, in its short part or its last line |
-   | `Not known` | None does, but the numbers of one are unknown, or the remote did not say which head is the newest |
-   | `Clean` | The numbers of every review of this head are known, and none has an important finding. Weakened tests do not change this |
+**It can be out of date.** The Host does not notice a push by others: the state holds for the head it names.
 
-3. A line for each review that succeeded and each repair that was pushed: the Work, or inside one the Attempt, the head and the numbers. These are `numbers unknown` when the short part or the last line is missing or not in its form, or the two disagree. Without room the oldest are only counted.
-4. The important findings on the newest head, each cut at 300 characters. What does not fit, and those of a review that holds a login value or cannot be cleaned, are counted, with the IDs of up to four reviews.
-5. A line for each reading of a `diff-review`, that it does not count and whether a part was not shown to it, then its important findings where there is room.
-6. The commands that open the whole texts.
+When the comment holds a login value it is written without any finding, and `publication.reason` says so. If it still holds one, nothing is written.
 
-**It can be out of date.** The Host does not notice a push by others: the state holds for the head it names, until the next review, repair or `work publish` of one. Of one inside a Work, `work publish` writes only what did not reach the pull request yet.
-
-**What it takes out.** Paths and lines of the Memory as above, these also with other spaces between the words. A mention stands in a code span and notifies nobody. When the comment holds a login value it is written without any finding, and `publication.reason` says so though the try did not fail. If it still holds one, nothing is written.
-
-**One, and the Host's own.** It changes only a comment that begins with the fixed line and that the login of `gh` wrote, one call at a time for a pull request, so two reviews that end together leave one comment that names both. One that somebody deleted is posted anew. Other comments are not touched. The outcome is `opened` when it was posted and `found` when it was there, for a repair always `found`.
+The Host changes only a comment that begins with its fixed line and that its own login on the git host wrote.
