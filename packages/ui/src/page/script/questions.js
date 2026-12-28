@@ -56,6 +56,8 @@ const askRow = (a) => {
       ),
     r = m && (m[1] || m[2]),
     k = askId(a),
+    // The server has ended most cut texts with "…" already.
+    goes = (t) => t + (a.cut && !t.endsWith('…') ? ' …' : ''),
     one = m && +m[3] === y.number && (!r || r.toLowerCase() === y.repository.toLowerCase()),
     now = rowFate(a)
   // In the wide layout a question stands alone, and a title is in the dialog; what went wrong is said here too.
@@ -64,9 +66,7 @@ const askRow = (a) => {
       k,
       `wait="${e(k)}"`,
       y ? 'merge' : 'ask',
-      one
-        ? `Merge PR ${y.number}?`
-        : short(flat(a.question || [a.note, a.rest].filter(Boolean).join(' ')).replace(/\s+/g, ' ') + (a.cut ? ' …' : ''), 300),
+      one ? `Merge PR ${y.number}?` : short(goes(flat(a.question || [a.note, a.rest].filter(Boolean).join(' ')).replace(/\s+/g, ' ')), 300),
       now?.why,
       now,
       [a.project, ageOf(a)],
@@ -75,7 +75,7 @@ const askRow = (a) => {
     k,
     `wait="${e(k)}"`,
     y ? 'merge' : 'ask',
-    one ? `Merge PR ${y.number}?` : short(flat(says) + (a.cut && !says.endsWith('…') ? ' …' : '')),
+    one ? `Merge PR ${y.number}?` : short(goes(flat(says))),
     now?.why || (one && bare(D.pulls.find((x) => x.repository === y.repository && x.number === y.number)?.title)),
     now,
   )

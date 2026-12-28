@@ -28,16 +28,17 @@ const signRow = (r) =>
   item('signin-' + r, `acc="${e(r)}"`, 'account', `Sign in ${title(r)}`, wide() ? '' : gone(r), undefined, [wide() && gone(r)])
 
 // What a question may call an Account: its ref, "Muse 1" for muse-website/1, and its label, which may be that of another one
-// too where the Accounts were not read.
+// too where the Accounts were not read. It is the label as it was read: hidden ones are all the same word.
 const calls = (r, name) =>
-  [r, r.replace(/(-(website|code))?\//, ' '), (!D.accountsUnknown && !lacks('worker.list') && own(D.labels, r)) || ''].some(
+  [r, r.replace(/(-(website|code))?\//, ' '), (!D.accountsUnknown && !lacks('worker.list') && own(R.labels, r)) || ''].some(
     (x) => x.toLowerCase() === name.toLowerCase(),
   )
 
 // The Accounts that an entry asks to sign in again where it asks nothing else, in its first sentence, and the row of each asks that: every
 // Account that it may mean has one. What follows that sentence is in the dialog of each. Options, a pull request and what was cut keep its row.
-const twins = (a) => {
-  const words = [a.question || a.note, a.recommend, a.rest].join(' '),
+const twins = (shown) => {
+  const a = R.asked[D.asked.indexOf(shown)],
+    words = [a.question || a.note, a.recommend, a.rest].join(' '),
     name = !a.options && !a.cut && !a.linked && words.split('?').length === 2 && /^Sign in to ([^?]+) again\?(?=\s)/i.exec(words)?.[1],
     rows = out(),
     L = name ? [...new Set([...rows, ...D.accounts.map((x) => x.ref)])].filter((r) => calls(r, name)) : []

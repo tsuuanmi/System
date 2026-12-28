@@ -7,7 +7,7 @@ const dateOf = (t) => {
 
 // Where the repair of a fault stands, and its pull request: the open one, else the last that was merged, else closed.
 const stands = (t) => {
-  const of = (s) => t.prs?.findLast((p) => p.state === s),
+  const of = (s) => t.prs?.filter((p) => p.state === s).pop(),
     o = of('open'),
     m = of('merged'),
     c = of('closed'),
