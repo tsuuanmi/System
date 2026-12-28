@@ -8,7 +8,7 @@ An Attempt or a conversation can end while the Work goes on. So a Work has its o
 
 ## The Task
 
-- **A Task exists only as the pinned request of a Work, and never changes.** A changed intent is a new Task and a new Work. The Host stores no plan: what was not submitted is in the [Plan](../../PLAN.md) and in a Coordinator's notes.
+- **A Task exists only as the pinned request of a Work, and never changes.** A changed intent is a new Work. The Host stores no plan: what was not submitted is in the [Plan](../../PLAN.md) and in a Coordinator's notes.
 - **One Task carries a whole step**, unless there is a [reason to split it](../requirements/philosophy.md#whole-tasks-first).
 - **A Task is an object that fits the schema of its Workflow.** The Host refuses one that does not, and names the path of each fault. It checks the form, not what the text says.
 - **A Task holds nothing that may not be published**: the pull request shows all of it. The Memory of a Project is never put in one.
@@ -30,7 +30,7 @@ The tier, Workflow, repository, ref and Project are parameters of the submission
 ## The evidence
 
 - A Worker reports every criterion as `met`, `unmet`, `blocked` or `check`, with evidence to open. A step is done only when each is `met` or `check`. The report is the Worker's statement, not a Verdict.
-- `check` leaves a criterion to the Check: the change is complete as far as the Worker could see, and only what the Check runs is left. It is not for a test the Worker could have run. Nothing verifies that the Check runs a test the criterion names.
+- `check` leaves a criterion to the Check: the change is complete as far as the Worker could see. It is not for a test the Worker could have run. Nothing verifies that the Check runs a test the criterion names.
 - An Artifact is immutable and names its kind and producer. Its ID is no permission to read or export. What is derived from it stays under the restrictions of its inputs.
 - A Verdict holds for the exact subject, criteria and version. Failures are not retried until green.
 - **A quotation that is found is not a claim that is proven**, and a finished Work is not an accepted one ([what a pass is](../requirements/pass.md)).
