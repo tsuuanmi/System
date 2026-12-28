@@ -1,0 +1,34 @@
+work	packages/work/README.md	
+what-is-here	packages/work/README.md#code	Names of exported functions and import paths: the source and packages/work/package.json
+config	packages/work/README.md#settings	
+projects-and-memory	packages/work/docs/submit-a-work.md#project-and-memory	
+works-from-another-machine	packages/work/docs/submit-a-work.md#from-another-machine	
+the-task-and-criterion-report	packages/work/docs/run-an-attempt.md#the-report	The Task: submit-a-work.md#the-task. The kept change: run-an-attempt.md#a-change-that-is-kept. The rows of work.list and work.wait: how-a-work-moves.md#what-a-client-sees. That the listeners of a wait are removed: wait in src/index.ts. That a base commit recorded as the change means no change: writersOf in src/index.ts
+how-a-work-moves	packages/work/docs/how-a-work-moves.md	The key and the replay: submit-a-work.md#the-key. Publishing: publish.md
+branch-names	packages/work/docs/how-a-work-moves.md#branch-names	
+repairs-and-publication-safety	packages/work/docs/repairs.md	What refuses a publication, and the forms it cannot find: publish.md#what-refuses-it. The body and the rendering check: pull-request-text.md. The bounds of a text step and of a log: run-an-attempt.md. The parts that turn a field into a fenced block, the lines broken at 100 characters, the indented lines of a report: contained, headed and wrapped in src/publish.ts, reportsOn in src/index.ts. A repair whose record pins no Artifact: src/record.ts
+paths-in-published-text	packages/work/docs/pull-request-text.md#paths-and-the-memory	Every character that may stand before a path, and the rare globs: PATHS in src/publish.ts, tests/work.test.ts
+slots-ownership-and-restart	packages/work/docs/how-a-work-moves.md#what-runs-at-once	A restart and a stop: after-a-restart.md. A write or a move that fails: failures.md. The number of scans, and that an answer of settle during a stop is not recorded: src/processes.ts, settle in src/index.ts. How the turns in a pause are counted: advance in src/index.ts, tests/work.test.ts. The limit of the capture at the end of a turn: packages/runtime/README.md#the-attempt
+cancelling	packages/work/docs/cancel-a-work.md	That a change found by settle is recorded, and that a removed Account is still asked: settle in src/index.ts
+an-attempt-that-reached-the-time-limit	packages/work/docs/run-an-attempt.md#the-time-limit	
+what-a-port-returns-is-checked	packages/work/docs/run-an-attempt.md#what-is-checked-before-it-is-stored	How the fields are read, and that a fraction of a millisecond is rounded: src/fit.ts, runCheck in src/index.ts
+replacing-workers	packages/work/docs/run-an-attempt.md#edit-the-accounts-while-the-host-runs	
+workflows	packages/work/docs/workflows.md	Why the files are YAML, which nobody has to know to write one: the files themselves, whose instructions run over several lines and whose comments say why a step is there. That JSON is read too: parse in src/workflows.ts
+what-system-gives-every-worker	packages/work/docs/run-an-attempt.md#what-the-worker-is-given	The line before each part, and that a skill the release lacks is passed over: src/shared.ts
+review-and-repairs-inside-a-work	packages/work/docs/development.md	brainstorm: workflows.md
+investigate-and-research	packages/work/docs/research.md	How a comment that still links an issue is posted: roundPosting in src/publish.ts, tests/work.test.ts
+the-opening-of-a-result	packages/work/docs/research.md#the-opening-of-a-result	
+engineering	packages/work/docs/workflows.md#engineering	
+review	packages/work/docs/review.md	
+diff-review	packages/work/docs/diff-review.md	The exact forms of a secret, and the lines of context: src/diff-text.ts, tests/diff-review.test.ts
+the-comment-on-reviews-and-repairs	packages/work/docs/pull-request-text.md#the-comment-on-reviews-and-repairs	The rooms of its parts, that a line over 1,000 characters is only counted, and the 10 seconds for the newest head: summaryBody and newestHead in src/publish.ts, tests/review.test.ts. The mapping for another row: redaction in src/index.ts
+routing	packages/work/docs/routing.md	The states, and when an Account is asked its quota: accounts.md. How the age of what is known is counted, and which older reading counts: learn in src/index.ts, tests/work.test.ts. The tier: submit-a-work.md#the-tier
+how-long-an-account-rests	packages/work/docs/accounts.md#how-long-an-account-rests	Attempts that ran at once, one of them with a named end or after the rest has ended: rest in src/index.ts, tests/work.test.ts
+when-a-provider-blocks-an-account	packages/work/docs/accounts.md#when-a-provider-blocks-an-account	Which login a block is said of when a CLI renews it meanwhile, and which failures leave a try open: rest and endRenewed in src/index.ts, tests/work.test.ts
+quota-readings	packages/work/docs/accounts.md#the-readings-that-are-kept	The fields of a reading, and when old ones are dropped: src/readings.ts, tests/readings.test.ts
+waiting-for-a-worker-to-be-back	packages/work/docs/routing.md#wait-for-an-account	When the lane wakes: wakeAtReturn in src/index.ts, tests/work.test.ts
+time-in-a-queue	packages/work/docs/routing.md#wait-for-an-account	That a wait for a return is no queue, also while every Slot is taken: tests/work.test.ts
+lanes	packages/work/docs/lanes.md	
+calls-to-another-machine	packages/work/docs/other-machines.md	Each option of ssh: OPTIONS in src/ssh.ts
+not-here-yet	packages/work/README.md#how-it-works	Entailment Verifiers, which System does not have: nothing describes them
+tests	packages/work/README.md#code	How to join the contract cases: run-an-attempt.md#add-a-worker. What the stand-in for gh checks: tests/fixtures/gh.mjs

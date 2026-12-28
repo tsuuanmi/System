@@ -308,7 +308,7 @@ test('the login and what the turn learned stay out of every command line, enviro
   }
 })
 
-/** What the Host stores of a log over 256 KiB (packages/work/README.md): its first 64 KiB, a line with the count left out, and its end. */
+/** What the Host stores of a log over 256 KiB (packages/work/docs/run-an-attempt.md): its first 64 KiB, a line with the count left out, and its end. */
 const [LOG_BYTES, LOG_HEAD_BYTES] = [256 * 1024, 64 * 1024]
 
 test('a turn on another machine whose stream is longer than the limit on an answer ends as its stream does, and brings the part of its log that the Host stores', BOUND, async t => {
