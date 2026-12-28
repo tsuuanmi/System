@@ -24,10 +24,10 @@ Not built: a version of the settings in the record of an Attempt, and a program 
 
 ## Website Workers
 
-They spend the quota of websites the Operator already uses, over each website's own web protocol. Only the rows of the [`website`](../../packages/website/README.md) package may: nothing else uses a private protocol of a Provider, or takes a login or an answer through an interface that is not supported. **The Operator accepts that it may be outside a provider's terms and that an Account may be restricted** ([evidence](../research/RES-0018-free-research-websites.md)).
+They spend the quota of websites the Operator already uses, over each website's own web protocol. Only the rows of the [`website`](../../packages/website/README.md) package may do so: nothing else uses a private protocol of a Provider, or takes a login or an answer through an interface that is not supported. **The Operator accepts that it may be outside a provider's terms and that an Account may be restricted** ([evidence](../research/RES-0018-free-research-websites.md)).
 
 - Off by default: no Account listed, no Worker. An Account takes one Attempt at a time unless its setting says more.
-- A prompt is sent once in an Attempt, except once more where a website [refuses it explicitly before it takes the turn](../../packages/website/README.md#contract).
+- A prompt is sent once in an Attempt, except once more after an [explicit refusal of the XSRF token](../../packages/website/docs/providers.md#gemini).
 - A step whose turn gave no answer may be given out again, even when the website may have taken the turn, because it only writes a text ([routing](../../packages/work/docs/routing.md)).
 - System never solves a security challenge. A proof of work that the website's own client computes is part of its protocol and is answered.
 - A Worker deletes the chat it made, where the website allows it, and touches no other.

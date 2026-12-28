@@ -32,7 +32,7 @@ Not built: tiers of checks, a versioned policy for each repository, and a Host t
 
 ## Other machines
 
-Another machine carries out steps. It is no scheduler and keeps no record. It gets pinned inputs, a repository's data read-only for each scope and step, and returns bounded outputs, its identity is pinned, and it inherits no path, environment or profile. While it is silent, its result is unknown: the step is not given out again and its place stays taken. Two exceptions:
+Another machine carries out steps. It is no scheduler and keeps no record. It gets pinned inputs, with a repository's data read-only for each scope and step, and returns bounded outputs. Its identity is pinned, and it inherits no path, environment or profile. While it is silent, its result is unknown: the step is not given out again and its place stays taken. Two exceptions:
 
 | | A Check | A turn of a website Worker |
 | --- | --- | --- |

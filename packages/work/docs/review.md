@@ -47,7 +47,7 @@ The same Accounts are barred. The submission is also refused when:
 - the git host does not say that the repository is public. This is asked once, at admission;
 - something secret stands in the title, a Task, the name of a changed file or a changed file read whole, before and after the change, also one that would not be shown;
 - the title holds an absolute path;
-- the diff is larger than 8 MiB.
+- the diff, or the changed files read whole, are larger than 8 MiB.
 
 **What counts as secret:** a [login value](publish.md#what-refuses-it) of 20 characters or more; the form of a token, a private key, or a URL with a user and a password; a name with a word such as password or token, then `=` or `:`, then a value of 8 characters or more. A value inside a call is not found, and one without quotes only when it has a letter and a digit or stands on a line `NAME=value`. The forms are `FORMS` in `src/diff-text.ts`.
 

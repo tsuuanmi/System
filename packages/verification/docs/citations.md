@@ -48,7 +48,7 @@ The block behind the text begins with `Citation check` and gives the verdict, th
 
 ## When words count as found
 
-All words of a passage must stand on the page together, with nothing dropped between them. White space, the form of quotation marks and the marks `` ` ``, `*`, `|`, `[` and `]` do not count. Case, dashes, `_` and every other character do. Digits written side by side must stand so on the page: `35` is not found in two cells `3` and `5`.
+All words of a passage must stand on the page together, with nothing dropped between them. White space, the form of quotation marks and the marks `` ` ``, `*`, `|`, `[` and `]` do not count. Case, dashes and `_` do. Digits written side by side must stand so on the page: `35` is not found in two cells `3` and `5`.
 
 A match does not begin or end inside a word or a number: `5% of patients` is not found in `45% of patients`. A match may begin or end at an HTML element, also inside a word.
 

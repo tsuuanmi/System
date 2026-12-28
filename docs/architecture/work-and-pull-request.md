@@ -4,7 +4,7 @@ related: ["[[docs/architecture/system-architecture]]", "[[docs/operations/work-a
 ---
 # Work, evidence and the pull request
 
-An Attempt or a conversation can end while the Work goes on. So a Work has its own identity, immutable evidence and one pull request.
+An Attempt or a conversation can end while the Work goes on. So a Work has its own identity and immutable evidence, and its change is read and merged on one pull request.
 
 ## The Task
 
@@ -29,7 +29,7 @@ The tier, Workflow, repository, ref and Project are parameters of the submission
 
 ## The evidence
 
-- A Worker reports every criterion as `met`, `unmet`, `blocked` or `check`, with evidence a reader can open. A step is done only when each is `met` or `check`. The report is the Worker's statement, not a Verdict.
+- A Worker reports every criterion as `met`, `unmet`, `blocked` or `check`, with evidence to open. A step is done only when each is `met` or `check`. The report is the Worker's statement, not a Verdict.
 - `check` leaves a criterion to the Check: the change is complete as far as the Worker could see, and only what the Check runs is left. It is not for a test the Worker could have run. Nothing verifies that the Check runs a test the criterion names.
 - An Artifact is immutable and names its kind and producer. Its ID is no permission to read or export. What is derived from it stays under the restrictions of its inputs.
 - A Verdict holds for the exact subject, criteria and version. Failures are not retried until green.

@@ -70,7 +70,7 @@ A Worker's report and a passing Check are not acceptance. Do not run the whole C
 4. Submit as many `review` Works of the new head as step 6 still asks for. Only when as many Accounts as step 6 asks for have
    each read an earlier head whole, and at most 200 lines outside tests and documents came after it, without the merges of `dev`
    that git makes alone, their `context` names the last head that all of them covered and the earlier findings, so that they
-   read the repair. A review that is still missing reads the whole change.
+   read the repair. A review that is still missing gets no such head and reads the whole change.
 
 Done when each criterion has evidence you opened, each important finding is closed as step 6 says and each minor one repaired or
 answered.
