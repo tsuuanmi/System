@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,11 +12,12 @@ import { isArrayLiteralExpression, isArrowFunction, isBlock, isCallExpression, i
 import { API } from 'typescript/sync'
 import { rowConfig } from '@system/work'
 import type { Named } from '../src/names.ts'
+import { readPage } from '../src/page.ts'
 import { detail, view, type Answers } from '../src/view.ts'
 import { AT, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 process.env.TZ = 'UTC'
-const SOURCE = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+const SOURCE = readPage()
 const STYLE = /<style>([\s\S]*?)<\/style>/.exec(SOURCE)![1]!
 const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(SOURCE)![1]!
 /** Compiled once for all the pages. */
@@ -3770,6 +3771,14 @@ test('opened from the home screen, a link out of the page opens outside it; in a
       assert.deepEqual([link.target, link.rel], standalone && out ? ['_blank', 'noopener'] : [undefined, undefined], `${href} ${standalone}`)
     }
   }
+})
+
+test('each file in the folder of the page is joined once, the styles into the style and the scripts into the script', () => {
+  const folder = join(import.meta.dirname, '..', 'src', 'page')
+  for (const [kind, whole] of [['style', STYLE], ['script', SCRIPT]] as const) {
+    for (const file of readdirSync(join(folder, kind))) assert.equal(occurrences(readFileSync(join(folder, kind, file), 'utf8'), whole), 1, `${kind}/${file}`)
+  }
+  assert.deepEqual(readdirSync(folder).sort(), ['index.html', 'script', 'style'])
 })
 
 test('every window has either the wide layout or the list, in the style and in the script', () => {
