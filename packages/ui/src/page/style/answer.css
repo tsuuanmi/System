@@ -1,4 +1,53 @@
 /* The whole text of an answer. */
-.whole :is(ul,ol,pre,blockquote,hr,h3,h4,h5,h6){margin:0}.whole>:not(:first-child){margin-top:12px}.whole :is(h3,h4,h5,h6){font-size:1rem;font-weight:600;line-height:1.35}.whole>:is(h3,h4,h5,h6):not(:first-child){margin-top:22px}.whole h3{font-size:1.125rem}
-.whole :is(ul,ol){padding-left:1.5em}.whole li+li,.whole li>:is(p,ul,ol,pre,blockquote){margin-top:6px}.whole pre{white-space:pre-wrap}.whole :is(pre,code){font:.875rem/1.5 ui-monospace,monospace}
-.whole blockquote{padding-left:12px;border-left:2px solid var(--line)}.whole hr{width:100%;border:0;border-top:1px solid var(--line)}.whole table{table-layout:fixed}.whole :is(th,td){white-space:normal}.whole sup{line-height:0}
+.whole :is(ul, ol, pre, blockquote, hr, h3, h4, h5, h6) {
+  margin: 0;
+}
+.whole > :not(:first-child) {
+  margin-top: 12px;
+}
+.whole :is(h3, h4, h5, h6) {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.whole > :is(h3, h4, h5, h6):not(:first-child) {
+  margin-top: 22px;
+}
+.whole h3 {
+  font-size: 1.125rem;
+}
+
+.whole :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.whole li + li,
+.whole li > :is(p, ul, ol, pre, blockquote) {
+  margin-top: 6px;
+}
+.whole pre {
+  white-space: pre-wrap;
+}
+.whole :is(pre, code) {
+  font:
+    0.875rem/1.5 ui-monospace,
+    monospace;
+}
+
+.whole blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.whole hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.whole table {
+  table-layout: fixed;
+}
+.whole :is(th, td) {
+  white-space: normal;
+}
+.whole sup {
+  line-height: 0;
+}

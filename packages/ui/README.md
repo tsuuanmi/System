@@ -921,20 +921,28 @@ their places. The scripts are one scope, so each uses the names of the others.
 
 | Subject | In `style/` | In `script/` |
 | --- | --- | --- |
-| Every page: colours, text, times, hidden emails, the words of a reason, icons | `base.css`, `parts.css` (boxes, rows, tables, fields) | `base.js`, `reasons.js`, `icons.js` |
-| [Home](#home) | `home.css`, `quota.css` | `home.js`, `questions.js` (what waits), `accounts.js` and `quota.js`, `faults.js` |
-| [Tasks](#tasks) | `tasks.css` | `board.js`, `tasks.js`, `works.js` (Works that run, published changes) |
+| Every page: colours, text, times, hidden emails, the words of a reason, icons | `base.css`, `parts.css` (boxes, tables, fields, folds), `rows.css` (rows, signs, a status, dots) | `base.js`, `reasons.js`, `state.js` (the layout, the address, what was chosen and unfolded), `parts.js` (names of Workers, lines, boxes, folds), `icons.js` |
+| [Home](#home) | `home.css` (its two columns), `quota.css` | `home.js`, `questions.js` (what waits), `accounts.js` and `quota.js`, `faults.js` |
+| [Tasks](#tasks) | `tasks.css` | `board.js` (a card, the search, the order), `tasks.js`, `works.js` (Works that run, published changes) |
 | [Research](#research) | `research.css`, `answer.css` | `research.js`, `answer.js` (the text of an answer), `schedules.js` |
 | [System](#system), [Changelog](#changelog) | `system.css` | `looks.js` (what needs a look), `failures.js`, `changelog.js` |
 | Dialogs | `dialogs.css`, `question.css` (also text for a screen reader alone) | `dialogs.js` (opens one, and what each button does), `task-dialog.js`, `steps.js`, `schedule-dialog.js`, `question-form.js` |
-| [Approve a merge](#approve-a-merge-on-the-page) | `dialogs.css` | `approve-dialog.js`, `gate-lines.js` (the gate's lines in plain words), `fates.js` (what became of a pull request) |
-| Layouts | `narrow.css`, `phone.css`, `wide.css`, `finger.css` | `board.js`, which asks for the wide one |
+| [Approve a merge](#approve-a-merge-on-the-page) | `dialogs.css` (the rules of `#appr`) | `approve-dialog.js`, `gate-lines.js` (the gate's lines in plain words), `fates.js` (what became of a pull request) |
+| Layouts | `narrow.css`, `phone.css`, `wide.css`, `finger.css` | `state.js`, which asks for the wide one |
 | Drawing, reading, sending, events | | `pages.js` (each page put together), `draw.js`, `read.js`, `press.js`, `events.js` |
 
 A new rule or function goes into the file of its subject; one that several pages use, into those of every page. A rule for
 one layout alone goes into the file of that layout. Of two rules that weigh the same the later one holds, so `phone.css`,
-`wide.css` and `finger.css` stay last. What runs at once, outside a function, can use only what stands before it. A new file
+`wide.css` and `finger.css` stay last. `narrow.css` comes before the styles of the pages, so a rule there can lose to one of
+theirs. What runs at once, outside a function, can use only what stands before it. A new file
 is also named in `src/page.ts`, at its place in the order.
+
+The styles and scripts are formatted by [Prettier](https://prettier.io) 3, which is no dependency; run it from the root of the
+repository after a change. It keeps an empty line, which `page.test.ts` reads as the end of a group of rules:
+
+```sh
+npx prettier@3 --no-config --no-semi --single-quote --print-width 140 --embedded-language-formatting off --write 'packages/ui/src/page/{style,script}/*'
+```
 
 Its design, after the skill `frontend-design` of [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) (Apache-2.0):
 

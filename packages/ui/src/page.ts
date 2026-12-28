@@ -9,24 +9,30 @@ import { join } from 'node:path'
 
 const STYLE = [
   'page/style/base.css', 'page/style/parts.css', 'page/style/dialogs.css', 'page/style/narrow.css', 'page/style/tasks.css',
-  'page/style/home.css', 'page/style/research.css', 'page/style/system.css', 'page/style/answer.css', 'page/style/quota.css',
-  'page/style/question.css', 'page/style/phone.css', 'page/style/wide.css', 'page/style/finger.css',
+  'page/style/home.css', 'page/style/rows.css', 'page/style/research.css', 'page/style/system.css', 'page/style/answer.css',
+  'page/style/quota.css', 'page/style/question.css', 'page/style/phone.css', 'page/style/wide.css', 'page/style/finger.css',
 ]
 const SCRIPT = [
-  'page/script/base.js', 'page/script/reasons.js', 'page/script/board.js', 'page/script/works.js', 'page/script/fates.js',
-  'page/script/questions.js', 'page/script/tasks.js', 'page/script/accounts.js', 'page/script/schedules.js',
-  'page/script/research.js', 'page/script/answer.js', 'page/script/failures.js', 'page/script/icons.js', 'page/script/looks.js',
-  'page/script/home.js', 'page/script/quota.js', 'page/script/changelog.js', 'page/script/faults.js', 'page/script/pages.js',
-  'page/script/draw.js', 'page/script/read.js', 'page/script/press.js', 'page/script/gate-lines.js', 'page/script/approve-dialog.js',
-  'page/script/steps.js', 'page/script/task-dialog.js', 'page/script/schedule-dialog.js', 'page/script/question-form.js',
-  'page/script/dialogs.js', 'page/script/events.js',
+  'page/script/base.js', 'page/script/reasons.js', 'page/script/state.js', 'page/script/board.js', 'page/script/parts.js',
+  'page/script/works.js', 'page/script/fates.js', 'page/script/questions.js', 'page/script/tasks.js', 'page/script/accounts.js',
+  'page/script/schedules.js', 'page/script/research.js', 'page/script/answer.js', 'page/script/failures.js',
+  'page/script/icons.js', 'page/script/looks.js', 'page/script/home.js', 'page/script/quota.js', 'page/script/changelog.js',
+  'page/script/faults.js', 'page/script/pages.js', 'page/script/draw.js', 'page/script/read.js', 'page/script/press.js',
+  'page/script/gate-lines.js', 'page/script/approve-dialog.js', 'page/script/steps.js', 'page/script/task-dialog.js',
+  'page/script/schedule-dialog.js', 'page/script/question-form.js', 'page/script/dialogs.js', 'page/script/events.js',
 ]
 
-const read = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8')
+const fromDisk = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8')
 
-export function readPage(): string {
-  // By functions: in a text `$&` would mean what was found.
-  return read('page/index.html')
-    .replace(/^\/\* style: .*\n/m, () => STYLE.map(read).join(''))
-    .replace(/^\/\* script: .*\n/m, () => SCRIPT.map(read).join(''))
+/** The page, from the files that `read` gives by their paths from this folder. */
+export function readPage(read: (file: string) => string = fromDisk): string {
+  /** The files, each to the end of its last line, so that none runs into the next. */
+  const joined = (files: string[]) => files.map(read).map(text => (text.endsWith('\n') ? text : `${text}\n`)).join('')
+  const put = (page: string, kind: string, files: string[]) => {
+    const place = new RegExp(`^/\\* ${kind}: .*\\n`, 'm')
+    if (!place.test(page)) throw new Error(`page/index.html has no line that begins with "/* ${kind}: "`)
+    // By a function: in a text `$&` would mean what was found.
+    return page.replace(place, () => joined(files))
+  }
+  return put(put(read('page/index.html'), 'style', STYLE), 'script', SCRIPT)
 }

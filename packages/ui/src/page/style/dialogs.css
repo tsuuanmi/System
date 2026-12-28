@@ -1,12 +1,117 @@
+/* The lists and folds in the dialog of a pull request. */
+#appr ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+#appr li {
+  margin: 2px 0;
+}
+#appr details {
+  margin-top: 2px;
+}
+#appr summary {
+  padding: 2px 0;
+  border: 0;
+  font-weight: 400;
+}
+
 /* The parts of the dialog of a pull request stand apart, and what is held together stays on one line. */
-#appr>*+:not(.act),#end>*+*{margin-top:14px}
-:is(#appr,#end)>h3+:not(.act){margin-top:4px}
-.keep{white-space:nowrap}
-[aria-disabled=true]{opacity:.5;cursor:default}
+#appr > * + :not(.act),
+#end > * + * {
+  margin-top: 14px;
+}
+
+:is(#appr, #end) > h3 + :not(.act) {
+  margin-top: 4px;
+}
+
+.keep {
+  white-space: nowrap;
+}
+
+[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* The button of a dialog that merges, and the one that opens Review. */
-dialog :is(.main,[data-merge]){background:var(--clay);border-color:var(--clay);color:var(--bg);font-weight:600}
-.prs{margin:4px 0;padding-left:18px}.shut details{margin-top:0}dialog{overflow-wrap:anywhere}@media(min-width:821px){.stack td:last-child{white-space:nowrap}}@media(min-width:821px) and (max-width:960px){.stack .word{max-width:12em}}dialog{--x:22px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 32px));padding:0 var(--x) 22px;max-height:88vh;overflow:hidden auto}dialog::backdrop{background:#0007}dialog h2{margin-top:22px;font-size:1.3125rem}
+dialog :is(.main, [data-merge]) {
+  background: var(--clay);
+  border-color: var(--clay);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.prs {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.shut details {
+  margin-top: 0;
+}
+dialog {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 821px) {
+  .stack td:last-child {
+    white-space: nowrap;
+  }
+}
+@media (min-width: 821px) and (max-width: 960px) {
+  .stack .word {
+    max-width: 12em;
+  }
+}
+dialog {
+  --x: 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  width: min(760px, calc(100vw - 32px));
+  padding: 0 var(--x) 22px;
+  max-height: 88vh;
+  overflow: hidden auto;
+}
+dialog::backdrop {
+  background: #0007;
+}
+dialog h2 {
+  margin-top: 22px;
+  font-size: 1.3125rem;
+}
+
 /* The heading of a dialog and the button that closes it, at its right, stay in sight while the rest scrolls. */
-dialog[open]{display:flex;flex-direction:column}dialog>*{flex:none}
-dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 calc(-1*var(--x)) 10px;padding:18px calc(56px + var(--x)) 12px var(--x);max-width:none;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
-dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index:2;margin:0}dialog>.end2 button{margin-top:8px}
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog > * {
+  flex: none;
+}
+
+dialog > h2:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 calc(-1 * var(--x)) 10px;
+  padding: 18px calc(56px + var(--x)) 12px var(--x);
+  max-width: none;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  max-height: 30dvh;
+  overflow: auto;
+}
+
+dialog > .end2 {
+  order: -1;
+  align-self: flex-end;
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 2;
+  margin: 0;
+}
+dialog > .end2 button {
+  margin-top: 8px;
+}

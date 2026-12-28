@@ -1,32 +1,300 @@
-/* The wide layout: every window that `LIST` of the script does not hold. The page takes the width of the window, and each thing one line, cut where the room ends. */
-@media not ((max-width:1100px) or ((max-height:500px) and (pointer:coarse))){
-main{padding:28px 24px 24px}
-#sync,.card,.text,.one,.home>section,.pane .li>div{max-width:none}
-.home{grid-template-columns:minmax(0,3fr) minmax(400px,2fr);gap:16px}.home>:only-child{grid-column:1/-1}
-.home>section,.pair>section,.pane{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 18px}.home>section:first-child:not([id]){margin-top:0}
-.qh,.q{grid-template-columns:minmax(0,1fr) repeat(2,clamp(66px,6vw,140px))}#others{grid-template-columns:minmax(0,1fr) auto}
-#view .it,#view a.it[href]{display:flex;min-height:44px;font-size:1rem}#view .it>span:first-of-type{flex:1}
-/* A row: its words, one line of them, and at the right what belongs to them. */
-#view .it:not(.new)>span:first-of-type:not(.t){display:flex;gap:12px;align-items:baseline}
-#view .it:not(.new) .t{display:block;white-space:nowrap;text-overflow:ellipsis}#view .it .t+.d{flex:none;max-width:40%;margin-left:auto}#view .look .t{flex:none}#view .look .t+.d{flex:0 1 auto;max-width:none;margin:0}
-.it>.st{max-width:50%;overflow:hidden;text-overflow:ellipsis}
-/* A question has half of its row or more. At its right the Project is cut first, then the age, then what became of its pull request. */
-#view .home .it{gap:8px}#view [data-wait]>span:first-of-type{flex:1 0 50%}#view [data-wait]>.st{flex:0 1000000000 auto}#view [data-wait]>.st:last-of-type{flex-shrink:10000}#view .now[data-wait]>.st:nth-of-type(2){flex-shrink:1}
-@media(max-width:1300px){#view [data-wait] .t+.d{flex:0 1000000 auto}}
-/* The board scrolls sideways by itself where its columns do not fit, and each column by itself. */
-.board{display:flex;gap:12px;overflow:auto hidden;max-height:max(320px,calc(100dvh - 190px))}
-.col{flex:1 0 208px;padding:0 10px 10px;overflow:hidden auto;background:var(--side);border:1px solid var(--line);border-radius:12px}.col .ch{position:sticky;top:0;padding:10px 0;background:var(--side)}.col .card{margin:0 0 8px}
-.stack{table-layout:fixed}.stack :is(th,td){padding-right:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stack th:nth-child(1){width:26%}.stack th:nth-child(2){width:8rem}.stack th:nth-child(3){width:11%}.stack th:nth-child(5){width:11%}.stack th:nth-child(6){width:8.75rem}
-#view .stack :is(.text,.task){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#view .stack .task{padding:11px 0}#view .stack .task:not(:hover,:focus-visible){text-decoration:none}.stack td:nth-child(4){color:var(--dim)}.stack td:first-child{padding:0 16px 0 0}.stack .tag{margin:0 4px 0 0}.stack .word{display:inline;max-width:none}
-.stack .dot{display:inline-block;margin-right:8px;background:var(--mid)}.stack .progress{background:var(--blue)}.stack .stalled{background:var(--amber)}.stack .waiting{background:var(--clay)}.stack .done{background:var(--green)}
-.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:14px}.pair h2{margin-top:10px}.pair h2:not(:first-child){margin-top:26px}
-/* A fold that is closed is one line, and one for its trouble; open, it says all. */
-.turns .head{display:inline-flex;justify-content:space-between;align-items:baseline;gap:12px;width:calc(100% - 1.5em);vertical-align:bottom}.head>.d{flex:none}.turns summary>.d,.head>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns details{margin-top:0}.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}
-.parts{display:grid;grid-template-columns:minmax(300px,2fr) minmax(0,3fr);gap:16px;align-items:start;margin-top:14px}.pane .in{padding:8px 0}
-.parts .it{padding:0 10px}.part [aria-expanded=true]{background:var(--on);font-weight:600}.part [aria-expanded=true]>svg:last-child{transform:none}
-#pulls-in .li{flex-wrap:nowrap;padding:7px 0}#pulls-in .li>*{flex:none}#pulls-in .li>div:first-child{flex:1}
-#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* A dialog is a sheet at the right, as high as the window. */
-dialog{margin:0 0 0 auto;width:min(720px,calc(100vw - 32px));height:100dvh;max-height:none;border-width:0 0 0 1px;border-radius:16px 0 0 16px}
+/* The wide layout: every window that `LIST` of the script does not hold. The page takes the width of the window, and each thing
+   one line, cut where the room ends. */
+@media not ((max-width: 1100px) or ((max-height:500px) and (pointer:coarse))) {
+  main {
+    padding: 28px 24px 24px;
+  }
+
+  #sync,
+  .card,
+  .text,
+  .one,
+  .home > section,
+  .pane .li > div {
+    max-width: none;
+  }
+
+  .home {
+    grid-template-columns: minmax(0, 3fr) minmax(400px, 2fr);
+    gap: 16px;
+  }
+  .home > :only-child {
+    grid-column: 1/-1;
+  }
+
+  .home > section,
+  .pair > section,
+  .pane {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 8px 18px;
+  }
+  .home > section:first-child:not([id]) {
+    margin-top: 0;
+  }
+
+  .qh,
+  .q {
+    grid-template-columns: minmax(0, 1fr) repeat(2, clamp(66px, 6vw, 140px));
+  }
+  #others {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  #view .it,
+  #view a.it[href] {
+    display: flex;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+  #view .it > span:first-of-type {
+    flex: 1;
+  }
+
+  /* A row: its words, one line of them, and at the right what belongs to them. */
+  #view .it:not(.new) > span:first-of-type:not(.t) {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+  }
+
+  #view .it:not(.new) .t {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #view .it .t + .d {
+    flex: none;
+    max-width: 40%;
+    margin-left: auto;
+  }
+  #view .look .t {
+    flex: none;
+  }
+  #view .look .t + .d {
+    flex: 0 1 auto;
+    max-width: none;
+    margin: 0;
+  }
+
+  .it > .st {
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A question has half of its row or more. At its right the Project is cut first, then the age, then what became of its pull request. */
+  #view .home .it {
+    gap: 8px;
+  }
+  #view [data-wait] > span:first-of-type {
+    flex: 1 0 50%;
+  }
+  #view [data-wait] > .st {
+    flex: 0 1000000000 auto;
+  }
+  #view [data-wait] > .st:last-of-type {
+    flex-shrink: 10000;
+  }
+  #view .now[data-wait] > .st:nth-of-type(2) {
+    flex-shrink: 1;
+  }
+
+  @media (max-width: 1300px) {
+    #view [data-wait] .t + .d {
+      flex: 0 1000000 auto;
+    }
+  }
+
+  /* The board scrolls sideways by itself where its columns do not fit, and each column by itself. */
+  .board {
+    display: flex;
+    gap: 12px;
+    overflow: auto hidden;
+    max-height: max(320px, calc(100dvh - 190px));
+  }
+
+  .col {
+    flex: 1 0 208px;
+    padding: 0 10px 10px;
+    overflow: hidden auto;
+    background: var(--side);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .col .ch {
+    position: sticky;
+    top: 0;
+    padding: 10px 0;
+    background: var(--side);
+  }
+  .col .card {
+    margin: 0 0 8px;
+  }
+
+  .stack {
+    table-layout: fixed;
+  }
+  .stack :is(th, td) {
+    padding-right: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .stack th:nth-child(1) {
+    width: 26%;
+  }
+  .stack th:nth-child(2) {
+    width: 8rem;
+  }
+  .stack th:nth-child(3) {
+    width: 11%;
+  }
+  .stack th:nth-child(5) {
+    width: 11%;
+  }
+  .stack th:nth-child(6) {
+    width: 8.75rem;
+  }
+
+  #view .stack :is(.text, .task) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #view .stack .task {
+    padding: 11px 0;
+  }
+  #view .stack .task:not(:hover, :focus-visible) {
+    text-decoration: none;
+  }
+  .stack td:nth-child(4) {
+    color: var(--dim);
+  }
+  .stack td:first-child {
+    padding: 0 16px 0 0;
+  }
+  .stack .tag {
+    margin: 0 4px 0 0;
+  }
+  .stack .word {
+    display: inline;
+    max-width: none;
+  }
+
+  .stack .dot {
+    display: inline-block;
+    margin-right: 8px;
+    background: var(--mid);
+  }
+  .stack .progress {
+    background: var(--blue);
+  }
+  .stack .stalled {
+    background: var(--amber);
+  }
+  .stack .waiting {
+    background: var(--clay);
+  }
+  .stack .done {
+    background: var(--green);
+  }
+
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    margin-top: 14px;
+  }
+  .pair h2 {
+    margin-top: 10px;
+  }
+  .pair h2:not(:first-child) {
+    margin-top: 26px;
+  }
+
+  /* A fold that is closed is one line, and one for its trouble; open, it says all. */
+  .turns .head {
+    display: inline-flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    width: calc(100% - 1.5em);
+    vertical-align: bottom;
+  }
+  .head > .d {
+    flex: none;
+  }
+  .turns summary > .d,
+  .head > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .turns details {
+    margin-top: 0;
+  }
+  .turns details:not([open]) > summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .turns [open] > summary > .bad {
+    white-space: normal;
+  }
+
+  .parts {
+    display: grid;
+    grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+    gap: 16px;
+    align-items: start;
+    margin-top: 14px;
+  }
+  .pane .in {
+    padding: 8px 0;
+  }
+
+  .parts .it {
+    padding: 0 10px;
+  }
+  .part [aria-expanded='true'] {
+    background: var(--on);
+    font-weight: 600;
+  }
+  .part [aria-expanded='true'] > svg:last-child {
+    transform: none;
+  }
+
+  #pulls-in .li {
+    flex-wrap: nowrap;
+    padding: 7px 0;
+  }
+  #pulls-in .li > * {
+    flex: none;
+  }
+  #pulls-in .li > div:first-child {
+    flex: 1;
+  }
+
+  #pulls-in .li > div:first-child,
+  #view .acc > span {
+    max-width: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A dialog is a sheet at the right, as high as the window. */
+  dialog {
+    margin: 0 0 0 auto;
+    width: min(720px, calc(100vw - 32px));
+    height: 100dvh;
+    max-height: none;
+    border-width: 0 0 0 1px;
+    border-radius: 16px 0 0 16px;
+  }
 }

@@ -17,11 +17,32 @@ import { detail, view, type Answers } from '../src/view.ts'
 import { AT, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 process.env.TZ = 'UTC'
-const SOURCE = readPage()
+const SERVED = readPage()
+/**
+ * The served page with its style and script in the close form that the assertions match: no room between the marks, `.5` for
+ * `0.5`, no comments in the style, a new line only where the style has an empty one, and a semicolon before an empty line of the
+ * script and before a `const`.
+ */
+const close = (page: string) => page
+  .replace(/(?<=<style>\n)[\s\S]*?(?=<\/style>)/, (style) => style
+    .replace(/\/\*[\s\S]*?\*\/\s*/g, '\n')
+    .replace(/\s*\n\s*\n\s*/g, '\r')
+    .replace(/(@media[^{]*\{)\n *([\s\S]*?)\n\}/g, (all, query, rules) => (rules.includes('\r') ? `${query}\r${rules}\r}` : all))
+    .replace(/[^{};\r]+\{/g, (head) => head.replace(/ ?([>+~]) /g, '$1').replace(' {', '{').replace('@media (', '@media('))
+    .replace(/='([a-z]+)'\]/g, '=$1]')
+    .replace(/([:,{};])[ \n]+/g, '$1')
+    .replace(/;(?=[\r\n]*\})/g, '')
+    .replace(/\n *(?=\})/g, '')
+    .replace(/ ([!*]) ?/g, '$1')
+    .replace(/(?<![\w.])0\./g, '.')
+    .replace(/\n */g, ' ')
+    .replaceAll('\r', '\n'))
+  .replace(/(?<=<script>)[\s\S]*?(?=<\/script>)/, (script) => script.replace(/ (=>?)\s+/g, '$1').replace(/(?<=\S)\n(?=\n|const )/g, ';\n'))
+const SOURCE = close(SERVED)
 const STYLE = /<style>([\s\S]*?)<\/style>/.exec(SOURCE)![1]!
 const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(SOURCE)![1]!
-/** Compiled once for all the pages. */
-const PROGRAM = new Script(SCRIPT)
+/** Compiled once for all the pages, as it is served. */
+const PROGRAM = new Script(/<script>([\s\S]*?)<\/script>/.exec(SERVED)![1]!)
 const CLOCK = new Script('Date = class extends Date { constructor(...a) { super(...(a.length ? a : [NOW])) } }')
 /** The IDs of the elements that the page has before its script runs. */
 const IDS = new Set([...SOURCE.slice(0, SOURCE.indexOf('<script>')).matchAll(/id="([^"]*)"/g)].map(([, id]) => id))
@@ -3773,12 +3794,25 @@ test('opened from the home screen, a link out of the page opens outside it; in a
   }
 })
 
-test('each file in the folder of the page is joined once, the styles into the style and the scripts into the script', () => {
+test('each file in the folder of the page is joined once, the styles into the style and the scripts into the script, and none runs into the next; phone, wide and finger come last', () => {
   const folder = join(import.meta.dirname, '..', 'src', 'page')
-  for (const [kind, whole] of [['style', STYLE], ['script', SCRIPT]] as const) {
-    for (const file of readdirSync(join(folder, kind))) assert.equal(occurrences(readFileSync(join(folder, kind, file), 'utf8'), whole), 1, `${kind}/${file}`)
+  // Each file has its name for text, without a line end.
+  const names = readPage((file) => (file === 'page/index.html' ? '<style>\n/* style: */\n</style>\n<script>\n/* script: */\n</script>' : file)).split('\n')
+  const between = (tag: string) => names.slice(names.indexOf(`<${tag}>`) + 1, names.indexOf(`</${tag}>`))
+  for (const kind of ['style', 'script']) {
+    const files = readdirSync(join(folder, kind))
+    assert.deepEqual(between(kind).sort(), files.map((file) => `page/${kind}/${file}`).sort())
+    const whole = new RegExp(`<${kind}>([\\s\\S]*?)</${kind}>`).exec(SERVED)![1]!
+    for (const file of files) assert.equal(occurrences(readFileSync(join(folder, kind, file), 'utf8'), whole), 1, `${kind}/${file}`)
   }
+  assert.deepEqual(between('style').slice(-3), ['phone', 'wide', 'finger'].map((name) => `page/style/${name}.css`))
   assert.deepEqual(readdirSync(folder).sort(), ['index.html', 'script', 'style'])
+})
+
+test('a page whose markup has no place for the style or for the script does not start, and says which', () => {
+  for (const [kind, other] of [['style', 'script'], ['script', 'style']] as const) {
+    assert.throws(() => readPage(() => `/* ${other}: */\n`), { message: `page/index.html has no line that begins with "/* ${kind}: "` })
+  }
 })
 
 test('every window has either the wide layout or the list, in the style and in the script', () => {
@@ -3793,7 +3827,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   for (const [name, content] of [['theme-color', '#faf9f5" media="(prefers-color-scheme: light)'], ['theme-color', '#262624" media="(prefers-color-scheme: dark)'], ['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'System'], ['apple-mobile-web-app-status-bar-style', 'default']]) assert.ok(SOURCE.includes(`<meta name="${name}" content="${content}">`), name)
   /** The lines of the rules under one query. */
   const under = (query: string) => {
-    const from = STYLE.indexOf(`@media ${query}{\n`)
+    const from = STYLE.indexOf(`@media ${query}{\n`.replace('@media (', '@media('))
     assert.ok(from >= 0, query)
     return STYLE.slice(from, STYLE.indexOf('\n}', from))
   }
