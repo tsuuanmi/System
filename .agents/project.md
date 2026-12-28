@@ -1,72 +1,63 @@
 # Project profile
 
-Read by the [`test`](skills/test/SKILL.md) and [`verify`](skills/verify/SKILL.md) skills. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19, that of the affected tests on 2026-12-25, except those of [the run on macOS](#the-run-on-macos), which need its workflow on `main`.
+Rules live in [AGENTS.md](../AGENTS.md).
 
 ## Commands
 
-From the repository root.
+From the root.
+
+
 
 | Purpose | Command |
 |---|---|
-| Toolchain | Node 24, the line `.nvmrc` names (`nvm use`); the shell's default Node may be older. `corepack enable` once, for the pinned pnpm |
+| Toolchain | `nvm use` for the Node of `.nvmrc`; `corepack enable` once, for the pinned pnpm |
 | Setup | `pnpm install --frozen-lockfile` |
-| Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
+| Typecheck | `pnpm typecheck`. No build, no linter |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
-| Affected tests | `tests=$(node scripts/tests.ts) && echo "$tests" \| xargs -r node --test`; [the script](../scripts/tests.ts) takes changed files as arguments too. The choice can miss a file: the header of the script says which, and CI runs every test |
-| Full checks | `pnpm check` (the documentation check, the typecheck, then the tests: [every one, or fewer for documents alone](../docs/architecture/development-phase.md#tests-of-documents)). `pnpm test` runs every test. It needs `python3`, `bwrap`, git 2.41 or later for the tests of [`packages/git`](../packages/git/README.md#code), and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the parts of the same command in jobs of their own, every test in one of four shards, and `check` stands for all of them: `.github/workflows/check.yml`. One shard by hand: the step of that file that sets `slow`, with the number of the shard in place of `${{ matrix.shard }}` |
-| Compile cache of the tests | `pnpm test`, and so `pnpm check`, gives Node a [compile cache](https://nodejs.org/docs/latest-v24.x/api/module.html#module-compile-cache) in `node_modules/.cache/compile` of the checkout, so the programs that the tests start compile each module once. Node compiles a changed file again. Each checkout has its own: a shared one would be a path from one Check to the next, as [the cache of a contained Check](../packages/verification/docs/containment.md#turn-it-on) is. The shards of CI have the same one, new in each job. `node --test` by hand has none, unless `NODE_COMPILE_CACHE` names an absolute path. It can be deleted at any time |
-| Typecheck, lint | `pnpm typecheck`; no linter yet |
-| Tests on macOS | `gh workflow run macos.yml --ref dev` tests the head of `dev` at that moment; `gh run list --workflow macos.yml` lists the runs: [how to read one](#the-run-on-macos) |
-| Docs checks | `python3 scripts/docs.py check`, which `pnpm check` runs too (`node --run docs`), and `python3 scripts/docs.py impact origin/dev`, which CI runs on every pull request: `.github/workflows/docs.yml` |
-| Stack upgrades | By a Task, when there is a reason: `pnpm outdated -r` lists what is behind, the catalog of `pnpm-workspace.yaml` is where a version is raised, and the Check qualifies the raise. A DSH raise follows [Raising a version](../docs/architecture/dsh-and-cordis.md#raise-a-version). `@types/node` follows the Node major the stack runs |
-| Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
+| Affected tests | `tests=$(node scripts/tests.ts) && echo "$tests" \| xargs -r node --test`; it also takes changed files. It [can miss a file](../scripts/tests.ts) |
+| Full checks | `pnpm check`: the documentation check, the typecheck, then the tests ([fewer for documents alone](../docs/architecture/development-phase.md#tests-of-documents)); `pnpm test` runs every test. They need `python3`, `bwrap`, git 2.41 or later and a user that is not root |
+
+
+| Docs checks | `python3 scripts/docs.py check` and `python3 scripts/docs.py impact origin/dev`; CI runs both |
+| Stack upgrades | By a Task: `pnpm outdated -r`, then the catalog of `pnpm-workspace.yaml`; [for DSH](../docs/architecture/dsh-and-cordis.md#raising-a-version) |
+| Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check`; without `SYSTEM_HOME` it is the operator's Host home |
 | Serve and call a Host | `pnpm host serve`, then `pnpm --silent system <operation>` with the same `SYSTEM_HOME`; `pnpm system help` lists the operations |
-| The installed Host | `system <operation>` calls it from any directory; `system update [--to <commit>]` moves it to a release ([setup guide](../docs/operations/update.md)). Never run an update or a restart to try a change: boot a checkout on its own `SYSTEM_HOME` |
+| The installed Host | `system <operation>` from any directory. `system update` [moves it](../docs/operations/update.md); never update or restart it to try a change |
+
+The compile cache of the tests, `node_modules/.cache/compile`, can be deleted at any time. Share none between checkouts: it is a path from one Check to the next.
 
 ## Where tests live
 
-- `packages/<package>/tests/*.test.ts`, beside the package they test, run with `node:test`.
-- A test that needs a Host boots a real one through `packages/host/bin/host.ts` in its own temporary home ([boot.test.ts](../packages/host/tests/boot.test.ts) has the helper). It asserts the exit code and the JSON on stdout.
-- The whole path of a Work is [work.test.ts](../packages/host/tests/work.test.ts): a real `host serve`, the real MCP server and command line, the real Check runner, and a stand-in for the `claude` CLI.
-- Shared stand-ins, each with one home: the `claude` CLI is `packages/runtime/tests/fixtures/fake-claude.mjs` (a line `FAKE {json}` in the structured Task’s `goal` tells it what to do; change plans report criteria with evidence); the MCP test client is `packages/mcp/tests/support/client.ts`; the GitHub CLI is `packages/work/tests/fixtures/gh.mjs`, with a temporary bare remote and no network (`gate`, `reports` and `ui` have their own: `tests/fixtures/gh.ts` of the first two, `packages/ui/tests/support/approve-gh.ts`); the `ssh` client is `packages/work/tests/fixtures/ssh.mjs`, which runs the real command line in another home of this machine.
+- `packages/<package>/tests/*.test.ts`. The helper that boots a Host in a temporary home is in [boot.test.ts](../packages/host/tests/boot.test.ts), the whole path of a Work in [work.test.ts](../packages/host/tests/work.test.ts).
+- Shared stand-ins: the agent CLI `packages/runtime/tests/fixtures/fake-claude.mjs` , the MCP client `packages/mcp/tests/support/client.ts`, `gh` and `ssh` in `packages/work/tests/fixtures/`.
 
 ## Evidence map
 
 | Claim | Evidence |
 |---|---|
-| The tests pass on a Worker's change | The affected tests and the typecheck exit 0 on the final tree. The whole Check is the Host's |
-| The Check passes on a commit | The Host's Check Verdict names that commit, `pnpm check` exits 0 on a clean tree at it, or the `check` run of the pull request is green for that commit |
-| The tests pass on macOS on a commit | The `macos` run started by hand on that commit is green: [how to read it](#the-run-on-macos) |
-| A Work ran, and how it ended | `pnpm --silent system work show --work <id>` on the Host that holds it: `status`, the `check` result with its `subject` commit, and `integration` |
-| The Host boots | `pnpm host check` exits 0 and its JSON has `"ready": true`; a row's state is read from that report, never from the Profile file |
-| Which code a Host runs | `root` in `system host status`: a checkout, or `<home>/releases/<commit>` for the install. `readlink ~/.system/current` only says what the next start runs |
-| A plugin is mounted, or disabled | The same report: `"state": "mounted"` or `"disabled"` |
-| Merged into `dev` | After `git fetch`: `git merge-base --is-ancestor <commit> origin/dev`, with the squash commit that `gh pr view <number> --json state,mergeCommit` gives. The head of a pull request is not in `dev` after its squash merge |
-| A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |
-| A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
-| A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime that a scratch Host takes, and the release question names each other one as not tested ([steps](../docs/operations/rehearse-a-release.md)). When the update path changed: `system update` and the way back ran on a scratch home |
+| A Worker's change passes | The affected tests and the typecheck exit 0 on the final tree |
+| The Check passes on a commit | The Host's Check Verdict names it, `pnpm check` exits 0 on a clean tree at it, or the `check` run of the pull request is green for it |
+| The tests pass on macOS | A green `macos` run [started by hand](#the-run-on-macos) on that commit |
+
+| A Work ran, and how it ended | `pnpm --silent system work show --work <id>`: `status`, the `check` result with its `subject` commit, `integration` |
+| The Host boots; a plugin is mounted or disabled | `pnpm host check` exits 0 and its JSON has `"ready": true` and the `state` of each row; never the Profile file |
+| Which code a Host runs | `root` in `system host status`, not `~/.system/current` |
+| Merged into `dev` | After `git fetch`, `git merge-base --is-ancestor <commit> origin/dev` with the squash commit of `gh pr view <number> --json state,mergeCommit`, not the head |
+
+| A change at a boundary with the outside works: an agent CLI, the machine's processes, the git host, the update path | One real run on a Host with its own `SYSTEM_HOME`, its output in the pull request; no stand-in |
+| A commit is fit to release | A Host booted from it on its own `SYSTEM_HOME` carried one Work on each enabled Runtime that a scratch Host takes; the release question names each other one as not tested ([steps](../docs/operations/rehearse-a-release.md)). When the update path changed: `system update` and the way back ran on a scratch home |
 
 ## Escaped faults
 
-A fault that reached `dev` is recorded in the summary of the change that mends it: a Worker's final message, or What changes
-in the body of a pull request made by a session. It names the pull request that brought the fault in, found with `git log`
-or `git blame`, or says "not known". There is no other list.
+A change that mends a fault that reached `dev` names in its summary the pull request that brought it in, or "not known".
 
 ## The run on macOS
 
-`.github/workflows/macos.yml` runs the typecheck and every test file
-on macOS 26: once a day on `dev`, and by hand. It is no required check. GitHub starts it,
-either way, only while the file is on `main`, the default branch.
+`.github/workflows/macos.yml` runs the typecheck and every test once a day on `dev`, and by hand, only while the file is on `main`. No merge requires it.
 
-- **By hand** the run belongs to the commit it tested:
-  `gh run list --workflow macos.yml --event workflow_dispatch --commit <full hash>`. `--ref` takes a branch or a tag, no
-  commit: when `dev` has moved past the commit you mean, push a branch `release/<description>` at it, name that, and delete it
-  when the run has ended. Do not start it on the branch of a pull request: a run there that got no runner holds the merge.
-- **The daily run** is listed under the head of `main`, though it tested `dev`: its checkout step prints the commit.
-- **No runner.** A run that is `cancelled` with "The job was not acquired by Runner of type hosted" in
-  `gh run view <run>` tested nothing: it is not a failure and not a pass. Start it again with `gh run rerun <run>`; for a
-  daily run the next day's is enough. A run that reached its time limit can also read `cancelled`, without that line: that one
-  is looked into.
+- **By hand:** `gh workflow run macos.yml --ref dev` tests the head of `dev`; find it with `gh run list --workflow macos.yml --event workflow_dispatch --commit <full hash>`. For an older commit, push a branch `release/<description>` at it for `--ref`, and delete it after the run. Never name the branch of a pull request: a run that got no runner holds its merge.
+- **The daily run** is listed under the head of `main`; its checkout step prints the tested commit.
+- **No runner:** a `cancelled` run with "The job was not acquired by Runner of type hosted" in `gh run view <run>` tested nothing: `gh run rerun <run>`. Look into one without that line.
 
 ## Rules
 

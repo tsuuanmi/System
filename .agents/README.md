@@ -1,71 +1,36 @@
 # Agent files
 
-What a coding agent in this repository uses besides [AGENTS.md](../AGENTS.md). Each
-tool finds the same files:
+[AGENTS.md](../AGENTS.md) wins where a file here disagrees.
 
-| Tool | Instructions | Skills |
-| --- | --- | --- |
-| Claude Code | `CLAUDE.md`, which imports `AGENTS.md` | `.claude/skills/<name>` |
-| Codex, Antigravity | `AGENTS.md` | `.agents/skills/<name>` |
+- [`project.md`](project.md): the commands of this repository, where its tests live and its evidence map.
+- `skills/`: [how to add one](skills/docs/SKILL.md#2-write).
+- [`replay/`](replay/README.md): recorded Tasks that are run again.
+- [`shared/AGENTS.md`](shared/AGENTS.md): what Workers in every repository are told.
 
-Its tables describe a session. What a Worker started by the Host is offered is in the [runtime README](../packages/runtime/docs/confinement.md).
+Claude Code reads `CLAUDE.md`, which imports `AGENTS.md`, and the links in `.claude/skills/`; Codex and Antigravity read
+`AGENTS.md` and `.agents/skills/`.
 
 ## Where a rule reaches
 
-A skill reaches only what reads files of the repository. Put a rule in the first row that
-can hold it for everyone it is meant for.
+Put a rule where it holds for everyone it is meant for:
 
-| A rule in | Claude Code and Codex, session or Worker | Website Worker (Gemini, ChatGPT, DeepSeek, Kimi, Muse) |
-| --- | --- | --- |
-| The Host: routing, the Check, the citation gate, admission of a Task | Holds | Holds; it has no Check, because it changes no repository |
-| GitHub: the required `check` on `dev` | Holds | Does not apply |
-| The instructions of a step in [`packages/work/workflows`](../packages/work/docs/workflows.md), and the Memory | A Worker reads it in its prompt; a session does not | Reads it in its prompt |
-| `AGENTS.md` and `.agents/skills` | Reads it from the checkout | Never sees it |
-| [`shared/AGENTS.md`](shared/AGENTS.md), and the skills that a step names | A Worker reads it in its prompt where the repository has none of its own. A session on the Host's machine is offered the skills in every repository, by [links that an update keeps](../docs/operations/connect-a-coordinator.md); `shared/AGENTS.md` is linked too, at `~/.agents/AGENTS.md`, and which client reads it there was not tried | Reads `shared/AGENTS.md` in its prompt |
-
-The first two rows hold a rule; the others advise.
-
-The instructions of the `implement` step of the
-[`development` Workflow](../packages/work/docs/workflows.md) tell its Worker to read,
-before anything else, the skills of the repository whose description fits its Task and to
-follow them; everything else the Worker was told wins where a skill says otherwise. So a
-skill reaches the Workers it is written for when its description says which Tasks it fits.
-
-`shared/AGENTS.md` and the skills `test` and `verify` reach the Workers of
-[every approved repository](../packages/work/docs/run-an-attempt.md#what-the-worker-is-given) with the next release, and by those links
-the operator's own sessions on the Host's machine, in any repository. So the first holds only what is
-true in every project and safe to publish, and names nothing of System; the rules of this repository stay in [AGENTS.md](../AGENTS.md).
-
-## Skills
-
-- [`project.md`](project.md) is the profile the `test` and `verify` skills read first: this repository's commands, where its tests live and its evidence map.
-- `skills/` holds the skills of this repository, for Claude Code and Codex alike: [which skill when](#which-skill-when) lists them. A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/` ([`docs`](skills/docs/SKILL.md)). No package is installed for a skill.
-- [`replay/`](replay/README.md) holds the replay set: recorded Tasks with their base commits, run again as replays.
-- A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
-
-## Where `test` and `verify` come from
-
-`skills/test/SKILL.md`, `skills/test/standard.md` and `skills/verify/SKILL.md` began as the
-files of the same names in the `craft` plugin, version 0.1.0, from `github.com/tsuuanmi/craft` at
-revision `dc257bc60e65957dd6aa5bc31db3f61258e8bf90`, and have been rewritten here since. That
-repository has no license file and has the same author as this one.
-[`lean.md`](skills/test/lean.md) is this repository's own.
+- the Host (routing, the Check, the citation gate, admission) and the required `check` on `dev` enforce it; the rest advises;
+- the instructions of a [step](../packages/work/docs/workflows.md) and the Memory reach every Worker, but no session;
+- `AGENTS.md` and `.agents/skills` reach who has a checkout, no website Worker. A Worker follows the skills whose description
+  fits its Task;
+- `shared/AGENTS.md` and the skills `test` and `verify` reach
+  [Workers in every approved repository](../packages/work/docs/run-an-attempt.md#what-the-worker-is-given) that has none of its
+  own, and sessions by [links](../docs/operations/connect-a-coordinator.md); a website Worker reads only the first. So it holds
+  only what is true in every project and safe to publish, and names nothing of System.
 
 ## Which skill when
 
-| Situation | Skill |
-| --- | --- |
-| Coordinating: choosing the Workflow, writing a Task, following a Work, review, repair, merge, handover | [`orchestration`](skills/orchestration/SKILL.md) |
-| Turning what the operator said into a Task; being questioned about an idea before it becomes one | [`intent`](../packages/mcp/skills/intent/SKILL.md), which ships with a release beside `system` |
-| Implementing, fixing, refactoring or building, from the first read to the pull request and its body | [`development`](skills/development/SKILL.md); the body is [step 6](skills/development/SKILL.md#6-push-and-report) |
-| Releasing, updating the installed Host or going back; reopening `claude remote-control` when Claude Code was updated, a suspended thread does not wake or another version is wanted | [`release`](skills/release/SKILL.md) |
-| Adding an Account or signing one in again; an Account that shows `signed-out` | No skill: [Sign in an Account](../docs/operations/sign-in-an-account.md) |
-| Writing, moving or deleting a document, a skill, an ADR, a term of `GLOSSARY.md` or a rule of `AGENTS.md`; a change that moves a documented fact | [`docs`](skills/docs/SKILL.md) |
-| Code that changes behaviour; something broken or failing, a flaky test too | [`test`](skills/test/SKILL.md), with [Defects and flaky tests](skills/test/SKILL.md#defects-and-flaky-tests) |
-| Adding or changing a test; before calling a change done | [`test`](skills/test/SKILL.md), with [Lean](skills/test/lean.md): which tests are needed, and what to delete |
-| About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |
-| A fact about DSH, Cordis, a plugin's shape or a Profile row | No skill: [DSH and Cordis](../docs/architecture/dsh-and-cordis.md) |
-| Reaching another machine of the operator, for Checks, Attempts or a Host there; taking it away | No skill: [Add another machine](../docs/operations/add-a-machine.md) |
-| A question to answer from sources: another project, a tool, this repository; a research record | [`research`](skills/research/SKILL.md) |
-| Adding, changing or retiring a Schedule or a Question; changing a cadence; sorting a Topic's results | [`research`](skills/research/SKILL.md), with [Schedules and Questions](skills/research/schedules.md) |
-| Which component or package owns something; what may depend on what; splitting a package | No skill: [Component Boundaries](../docs/architecture/component-boundaries.md) |
+[AGENTS.md](../AGENTS.md#work-in-the-workspace) names the skill of each process, and the `description` of a `SKILL.md` says when
+to use it. Every project on the Host's machine can use `test`, `verify`, `system` and
+[`intent`](../packages/mcp/skills/intent/SKILL.md).
+
+## Where `test` and `verify` come from
+
+`skills/test/SKILL.md`, `skills/test/standard.md` and `skills/verify/SKILL.md` began as files of the `craft` plugin 0.1.0,
+`github.com/tsuuanmi/craft` at revision `dc257bc60e65957dd6aa5bc31db3f61258e8bf90`, and were rewritten here. That repository has
+no license file and the same author as this one.
