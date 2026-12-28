@@ -154,7 +154,7 @@ one that contains it, is refused.
 | Part | Behaviour |
 | --- | --- |
 | Destination | `--to`, or the home's path with `-backups` (`~/.system-backups`). One directory a backup, named by its UTC time, such as `2026-12-22T03-00-00.000Z`. Directories are made readable by their owner only (0700). A destination that belongs to another user, or whose mode lets group or others write, is refused, the second with the `chmod` that closes it. A disk that keeps no modes, or refuses a link that the copy needs, ends the run with the advice to name a directory on another. |
-| Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/`, [`reports.yml`](../reports/README.md#settings) and the Schedule state in `schedules/`, each when the home has it, and `backup.json`, which marks the directory as this command's and records the home's real path and, as `release`, the commit of the code that made it, which a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore) needs, or a newer one. The field is absent when git does not tell the commit. |
+| Holds | The entries that [the table of the Host home](#the-host-home) marks, each when the home has it, and `backup.json`, which marks the directory as this command's and records the home's real path and, as `release`, the commit of the code that made it, which a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore) needs, or a newer one. The field is absent when git does not tell the commit. |
 | Symlinks | The store and those entries may be symlinks, and are followed; the write-ahead log of a linked store is read beside the file the link leads to. No symlink below them is followed. One whose real target is within an entry that copies it is made again as a relative link to the same file of the copy, even when another entry excludes that target. Every other one (to a login, to anything outside, broken or a loop) is left out, and `leftOut` lists it. |
 | Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor as the same file under another name, by a hard link or by a rename while the backup runs. That covers each file reached through `accounts/`, linked Account directories included, and what is saved under its path or in those directories meanwhile. A file is the same by its inode number and its time of birth; where every path of the logins has 0 or its time of the last change for a time of birth, the file system is not taken to tell that time, and a file with the number of a login is left out as that login. Not recognised is a login whose text was written to another file, a file of a copied entry to which a link among the logins is made only once the files are being copied, one first saved while the backup runs and then moved or linked into a copied entry, one that takes the place of a file in the instant that file is copied, and a file to which a link among the logins leads only once the files are being copied, having led to nothing before, or only between two of the looks for logins, which come before the Schedule state, after it and after the store. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
 | Order | The Schedule state first, then `projects/` with the Questions and the settings, then the store, with SQLite's online backup, then the attachments. A Firing between the state and the store is in the store and not in the state, so after a restore the Schedule sends it again under the same key and gets the Work it has. Its request is built again from the copied Question and settings. An edit of either while the backup runs, up to the copy of the store, can make that [a different request](#a-schedule-that-stands-still-after-a-restore). An attachment is written before the record that names it, so the copy holds each file its records name, but those of texts that a cleaning removed. A file that is saved by a rename meanwhile is in the copy as it was before or after. |
@@ -221,29 +221,121 @@ with the exit status unchanged. A SIGKILL leaves them:
 
 ## The Host home
 
-`SYSTEM_HOME`, or `~/.system`. Everything System stores is there. DSH's plugins
-place their files through `DSH_HOME`, and the launcher always sets that to the Host
+`SYSTEM_HOME`, or `~/.system`. Everything System keeps is there, but for [what stays outside](#outside-the-host-home).
+DSH's plugins place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
-belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/` and, for each Attempt that is on [another machine](../runtime/README.md#where-an-attempt-runs), a file under `elsewhere/`, and, while a turn of Muse runs, its [private home](../website/README.md#the-private-home); on macOS
-also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. With the
-[`ui` row](../ui/README.md#the-row-of-the-host) on it makes the names file, `ui/names.json`, and the page it
-runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `approve`, the
-[approvals that wait](../ui/README.md#what-the-dialog-does) in `ui/approvals.json`, with their lock `ui/approvals.lock`, and, with `schedules: true`,
-[Schedules](../ui/README.md#change-the-schedules-on-the-page) in the settings file and `ui/schedules-aside.yml`, and
-[Question files](../ui/README.md#ask-and-rest-questions-on-the-page). The Host
-reads `.credentials.yaml`, which the operator writes, and leaves anything else in
-the home alone. `projects/<name>/` is where the people and sessions that work on a
+belong to a DSH installation and is never used.
+
+```text
+~/.system/
+├── cordis.patch.yml         settings of the Host
+├── reports.yml              settings of the reports command
+├── remote-control.txt       the directories whose Remote Control servers a script reopens
+├── projects/<name>/         notes, Memory, work list, Questions, findings and learning of a Project
+├── ui/                      names, approvals and set-aside Schedules of the dashboard
+├── .credentials.yaml        tokens and website logins
+├── accounts/                a login directory for each Account
+├── state.sqlite             the store, with state.sqlite-wal and state.sqlite-shm
+├── attachments/             the bytes of the Artifacts
+├── schedules/<name>.json    where each Schedule stands
+├── elsewhere/               the Attempts on other machines
+├── namespaces/              macOS: the running jobs
+├── host.sock                where the Host listens
+├── *.lock                   macOS: the locks
+├── logs/                    macOS: the output of the Host
+├── system-*.plist           macOS: property lists to install
+├── system-trial-*/          the boot trial of an update
+├── system-muse-*/           the home of a turn of Muse
+├── source/                  the clone that releases are made from
+├── releases/<commit>/       the installed releases
+├── current                  a link to the release that a start runs
+├── bin/system               the launcher
+└── node/v<version>/         the Node of an install by install.sh
+```
+
+An entry is there once something wrote it. The table says of each what kind it is: **settings** and **notes** are written
+for System and its Coordinators to read, a **login** is a secret, **state** is what running programs keep, and **code** is the
+[install](#the-install). Delete nothing marked "No". The last column is what [`system backup`](#backup) copies.
+
+| Entry | What it holds | Who writes it | May it be deleted, and what is lost | In a backup |
+| --- | --- | --- | --- | --- |
+| `cordis.patch.yml` | Settings: the [patches](#settings-of-the-operator) over the Profile. | The operator; the dashboard with [`schedules: true`](../ui/README.md#change-the-schedules-on-the-page). | No: workspaces, Accounts, Schedules and every other setting. | Yes |
+| `reports.yml` | Settings of the [`reports` command](../reports/README.md#settings). | The operator. | Only when that command is not used: its settings. | Yes |
+| `remote-control.txt` | Settings of [`scripts/reopen-remote-control.sh`](../../docs/operations/reopen-remote-control.md#once-on-each-machine): the directory of each project whose `claude remote-control` server it moves. The Host does not read it. | The operator. | Only when that script is not used: the list, without which it moves nothing. | No |
+| `projects/<name>/` | Notes: [what is kept for a Project](#the-files-of-a-project). | People and sessions; the Host only `TODO.yml`; the dashboard [Questions](../ui/README.md#ask-and-rest-questions-on-the-page). | No: all of these. | Yes |
+| `ui/names.json` | Settings: the [labels and emails](../ui/README.md#names-of-accounts) of Accounts. | The [`ui` row](../ui/README.md#the-row-of-the-host) makes it; the operator, and the dashboard a [label](../ui/README.md#save-a-label-on-the-page). | Only when its labels, emails and free limit resets may be lost. The row makes an empty one at its next start. | No |
+| `ui/schedules-aside.yml` | Settings: the [paused and deleted Schedules](../ui/README.md#change-the-schedules-on-the-page). | The dashboard. | Yes: they can no longer be taken up again. | No |
+| `ui/approvals.json`, `ui/approvals.lock` | State: the [approvals that wait](../ui/README.md#what-the-dialog-does), and the lock of the page that carries them out. | The dashboard with `approve`. | Only while no dashboard runs: the approvals that wait. | No |
+| `.credentials.yaml` | Login: the tokens of the Accounts and the [website logins](../website/README.md#website-credential), by name. | The operator. DSH's `credentials` row only rewrites a file in its older layout, at a boot, with `.credentials.yaml.lock` beside it meanwhile. | No: sign in again. A lock that stays while no Host runs may go. | Never |
+| `accounts/` | Login: the directory of each [Account](../runtime/README.md#accounts) whose row gives no absolute path, with what its CLI keeps there, sessions included, and a [login file sent to this machine](../../docs/operations/setup.md#send-a-login-to-the-hosts-machine). | The Runtime rows make the directories; the CLIs fill them, at the operator's sign-in and in each Attempt; the operator sends the files. | No: sign in again, and no repair [goes on in an earlier session](../runtime/README.md#going-on-in-a-session). | Never |
+| `state.sqlite`, `state.sqlite-wal`, `state.sqlite-shm` | State: the store, with every Work and the records of Artifacts and research; `-wal` holds its latest writes. | The Host, through DSH's `storage-sqlite` row. | No: every record. | Yes, as one file |
+| `attachments/` | State: the bytes of the [Artifacts](../artifacts/README.md). | The Host, through DSH's `attachment-local` row. | No: the texts, logs and evidence that the records name. [Cleaning](../research/README.md#what-cleaning-removes) removes what may go. | Yes, without its staging directory `v1/tmp/` |
+| `schedules/<name>.json` | State: the [next time, the last Work and the history](../schedule/README.md#time-and-state) of a Schedule. | The Host. | Only that of a Schedule that was removed: its history. For any other, see [when it is lost](../schedule/README.md#when-the-state-file-is-lost). | Yes |
+| `elsewhere/` | State: a file for each Attempt that is on [another machine](../runtime/README.md#where-an-attempt-runs). | The Host, until the end of the Attempt is proven. | No: a step could begin again while the first still runs there. | No |
+| `namespaces/` | State, macOS only: a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos). | The program that runs a command of an Attempt in a job. | No: a later Host could not find what a killed one left running. | No |
+| `host.sock` | State: the socket on which the Host answers its clients. | The Host, at each start. | Only while no Host runs: nothing. | No |
+| `host.lock`, `host-check.lock`, `host-update.lock`, `host-backup.lock` | State, macOS only: the [locks](#locks). | `check`, `serve`, `update`, `backup` and a cleaning. | Only while none of these runs: nothing. | No |
+| `logs/` | State, macOS only: the output of the [launchd jobs](#under-launchd-on-macos). | launchd; `install.sh` or the operator makes the directory. | The files, not the directory: the earlier output. | No |
+| `system-host.plist`, `system-backup.plist` | State, macOS only: a property list before it is [put in its place](../../docs/operations/setup.md#the-host-on-macos). | `install.sh`, or the operator by the setup guide. | Yes, once it is installed: nothing. | No |
+| `system-trial-*/` | State: the [trial](#the-install) of an update, with a copy of `.credentials.yaml`. | `host update`, which removes it. | Only while no update runs: nothing. The next update removes what a killed one left. | No |
+| `system-muse-*/` | State: the [private home](../website/README.md#the-private-home) of a turn, with a login. | The `muse-website` row, which removes it. | Only while no turn of Muse runs: nothing. | No |
+| `source/` | Code: a clone of the repository, which every release is a worktree of. | `host update`, which clones it once and fetches at every run. | No: the releases are no worktrees any more, and an update to the one `current` names is refused. | No |
+| `releases/<commit>/` | Code: one release, a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. | `host update`, which also removes [the older ones](#the-install). | Not the one that `current` names, the Host runs or you would go back to. Any other: `update --to <commit>` installs it again. | No |
+| `current` | Code: a relative symlink to `releases/<commit>`, the release a Host start runs. | `host update`. | No: neither the Host nor `system` starts. | No |
+| `bin/system` | Code: the [launcher](#the-install). | `host update`. | No: the command `system` is gone until an update writes it again. | No |
+| `node/v<version>/` | Code: the official build of nodejs.org that an install made by `install.sh` runs on. | [`install.sh`](../../docs/operations/setup.md#install-with-one-command) alone. | Not the one that `bin/system` and the unit name: the Host does not start. | No |
+
+A write that was killed can leave what it had begun beside the entry it was for: a name that ends in `.new` or `.tmp`,
+`.current-<pid>`, `system-host.plist.<six characters>`, `bin/.system-<pid>` or `node/.unpack.*`. It may go once no program
+writes there. `install.sh` renames a `source/` that it cannot use to `source.set-aside-<time>`, which may go too.
+**What neither the table nor this paragraph names is the operator's**, such as a `.git` of
+[its own](../../docs/operations/setup.md#keep-the-host-home-under-version-control): the Host leaves it alone, and a backup does not hold it.
+
+### The files of a Project
+
+`projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project, but for the readers of a
 [`diff-review`](../work/README.md#diff-review). The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
 it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Nor does it read
-`learning/`, what the answers of research taught, which the dashboard shows ([its files](../ui/README.md#the-files-of-learning)). Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
+`learning/`, what the answers of research taught, which the dashboard shows ([its files](../ui/README.md#the-files-of-learning)), or `findings/`, the [findings lists](../../.agents/skills/research/schedules.md#keep-the-findings-list) of the Topics. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
 `projects/` the Host itself writes one file, the `TODO.yml` of a Project, and only when a
 Coordinator calls `todo.add` or `todo.change`: it writes a new file beside it,
 `TODO.yml.new`, and renames that into place with the same mode, so a write that is cut
 off leaves the earlier file whole. It keeps no copy and does not run git in the home.
+
+### Outside the Host home
+
+What the programs and scripts of System keep or need elsewhere, and what its setup steps have the operator make there. A
+row names a kind of file; the document it links has each path. The programs to install are in
+[Prerequisites](../../docs/operations/setup.md#prerequisites).
+
+| Place | What and why | Owner |
+| --- | --- | --- |
+| `~/.config/systemd/user/system-host.service`; on macOS `/Library/LaunchDaemons/system-host.plist` | The unit that keeps the Host serving, where systemd or launchd looks for it. `host unit` only prints it; `install.sh` or the operator puts it there. The units of the backup, and on Linux of `reports` and of `merge`, are beside it. On Linux linger is on for the user, so that the Host runs without a login. | [Install the Host](../../docs/operations/setup.md#install-the-host) |
+| `/var/root/system-host.plist`, `/var/root/system-backup.plist`, on macOS | The copy of a property list that only root can change, so that what is looked at is what is loaded. The `sudo` commands that load a list make it and move it to its place; it stays when they stop between the two. | [The Host on macOS](../../docs/operations/setup.md#the-host-on-macos), [the daily backup](../../docs/operations/setup.md#on-macos) |
+| `~/.local/bin/system` | A link to `bin/system`, so that a shell finds the command. Made by `install.sh` or the operator. | [Install the Host](../../docs/operations/setup.md#install-the-host) |
+| `/etc/apparmor.d/system-bwrap`, on Ubuntu 24.04 | An AppArmor profile that lets `/usr/bin/bwrap` make the namespaces in which each Attempt and Check runs, and so any program through it. Written as root by `install.sh`, after the operator's `y`, or by the operator. | [Allow bubblewrap its namespaces](../../docs/operations/setup.md#allow-bubblewrap-its-namespaces-on-ubuntu-2404), with how to undo it |
+| `<home>-backups/` | The backups, unless `--to` names another place. One inside the home is refused, so that one wrong deletion does not take both. | [Backup](#backup) |
+| `<home>-replaced/` | What the operator's restore set aside. | [Back up and restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore) |
+| The `root` of a Runtime row, by default `<tmpdir>/system-attempts`; the `antigravity` row has no default | The worktree and files of each Attempt: outside, so that the Host home can be denied to a Worker whole, and on a short path, which the sandbox of Claude Code needs. | [The root](../runtime/README.md#the-root), [Temporary directories](../runtime/README.md#temporary-directories) |
+| The rest of the temporary directory | The checkout of each Check, `system-check-*`, and of each engineering case, `system-case-*`; the directories of a [scratch Host](#a-scratch-host); and short-lived files of single commands. | [What a run does](../verification/README.md#what-a-run-does) |
+| The directory that `commandHome` names | The `HOME` that sandboxed commands may write, such as for a package store, in place of the operator's own. The operator makes it. | [The row](../runtime/README.md#the-row) |
+| The repositories of the workspaces | The branches of Works, and refs under `refs/system/` that keep the commits which records name: a commit lives in its repository. | [git](../git/README.md), [Settlement](../runtime/README.md#settlement-after-a-restart) |
+| The operator's own logins, such as of `gh` | Used where their programs keep them. Where the `claude-code` row lists no Account, its Workers run on the login in `~/.claude`, and the CLI keeps their sessions there too. | [Prerequisites](../../docs/operations/setup.md#prerequisites), [The row](../runtime/README.md#the-row) |
+| The caches of corepack and pnpm | The pnpm and the packages that `host update` and `install.sh` install a release with, where those two programs keep them. | [The install](#the-install) |
+| `~/.local/share/claude-backup/rc-<time>/`, `~/.local/share/claude-rc.lock` | Copies of the records of the Remote Control servers that `scripts/reopen-remote-control.sh` moves, made before it stops one, and the lock of its run. | [Reopen Remote Control](../../docs/operations/reopen-remote-control.md#run) |
+| The settings of the operator's clients, such as `~/.claude/skills/system` | The entry of the MCP server and the links to the skills, by which a session finds System. On another device the links lead to a clone of System there. | [Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator), [Register the client](../../docs/operations/mcp-over-tailnet.md#register-the-client) |
+| `~/.ssh/system-machine` and its `.pub`, an entry in `~/.ssh/config`, `~/.ssh/<name>.known_hosts` | The key pair, the name and the pinned host key with which the Host reaches another machine for Checks, Attempts and website turns. The private key has no passphrase: it is a login. Made by the operator or a Coordinator. | [Add another machine](../../docs/operations/add-a-machine.md), with how to undo it |
+| `~/.ssh/authorized_keys` | A line for each device that reads, submits or approves over SSH, bound to one command; the device has the key. | [Read](../../docs/operations/setup.md#read-from-another-device), [submit](../../docs/operations/setup.md#submit-from-another-device), [approve](../ui/README.md#approve-from-another-device) |
+| Tailscale without administrator rights: its programs in `~/.local/bin`, its unit, its socket and its state | The network by which other devices reach the Host. The state holds the machine's key of that network. | [Install without them](../../docs/operations/other-devices.md#install-without-them) |
+| Files the operator makes for one use | Such as a token file on another device, a checkout of System for its scripts, a cache for a contained Check, or the directory of a socket for the dashboard. | [Register the client](../../docs/operations/mcp-over-tailnet.md#register-the-client), [Reopen Remote Control](../../docs/operations/reopen-remote-control.md#once-on-each-machine), [a Check's needs](../verification/README.md#what-a-repositorys-check-needs-from-the-operator), [Over a socket](../ui/README.md#over-a-socket) |
+| The account `system` on another machine | The user the Host logs in as there, with the public key in its `authorized_keys`, and in its home a checkout of System, whose programs the Host starts over SSH, with the Node and git they need. Made by the operator. | [Add another machine](../../docs/operations/add-a-machine.md#2-make-the-account); for [Checks](../verification/README.md#set-up-a-machine), [Attempts](../runtime/README.md#set-up-a-machine-for-attempts), [website turns](../website/README.md#turns-on-another-machine) |
+| `~/.system-workers` on another machine | What the program for Attempts keeps there: no Host home is on that machine. | [The requests](../runtime/README.md#the-requests) |
+| `~/.system-checks` on another machine | The same for Checks. | [A Check there](../verification/README.md#a-check-there) |
+
+### Who may open it
 
 The home is its user's alone. `check`, `serve` and `update` make it with mode 0700 when it is not there, set one that is
 open to others to 0700 with one line on stderr, and refuse one of another user with exit 1. A home that is a link is judged
@@ -251,6 +343,8 @@ by the directory it leads to.
 
 DSH's native modules are loaded from the release itself: the launcher sets `NARB_DISABLE_NATIVE_CACHE=1`, without which
 their loader keeps a copy of them in the temporary directory and loads that.
+
+### Settings of the operator
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
 patches over the Profile in DSH's patch format:
@@ -395,22 +489,18 @@ repository outside every sandbox. Of the bundled Workflows that is `engineering`
 
 ### The install
 
-The install is these paths in the Host home. `host update` keeps the first four:
-they follow `origin/main` as `source/` fetches it (the running code's origin counts for its first clone), and only
-`host update` changes them. `node/` is written by
-[`install.sh`](../../docs/operations/setup.md#install-with-one-command) alone.
+The install is `source/`, `releases/`, `current`, `bin/system` and `node/` in the [Host home](#the-host-home), whose table
+says what each is. `host update` keeps the first four: they follow `origin/main` as `source/` fetches it (the running
+code's origin counts for its first clone), and only `host update` changes them.
 
-| Path | What it is |
-| --- | --- |
-| `source/` | A clone of that repository, cloned at the first update and fetched at every one. |
-| `releases/<commit>/` | One release: a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. |
-| `current` | A relative symlink to `releases/<commit>`: the release a Host start runs. `host unit` run from a release names `current`, so a restart runs whatever `current` names. |
-| `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update`, `system unit` and `system backup` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
-| `node/v<version>/` | The Node an install made by `install.sh` runs on: the official build of nodejs.org. |
+- `host unit` run from a release names `current`, so a restart runs whatever `current` names.
+- The launcher is a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP
+  server, `system update`, `system unit` and `system backup` run `host`, and any other command runs the command line, each
+  from that release, with `SYSTEM_HOME` set to this home.
 
 `host update [--to <rev>]` does what follows, in order; what to do when it fails is in
-[When something fails](../../docs/operations/setup.md#when-something-fails). Beyond the paths
-above it writes to the Host home only the home of its trial and, on macOS, its [lock file](#locks): it never reads or
+[When something fails](../../docs/operations/setup.md#when-something-fails). Beyond these
+four it writes to the Host home only the home of its trial and, on macOS, its [lock file](#locks): it never reads or
 changes the store, the attachments and `accounts/`, and never writes a unit file: [how an installed one gets a new text](../../docs/operations/setup.md#install-the-host).
 
 | Part | What the update does |
