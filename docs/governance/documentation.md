@@ -4,7 +4,7 @@ covers: [scripts/docs.py]
 ---
 # Write documents
 
-The documents are the high-level view of the code. A reader starts at the README of a package and then opens the right file. Say first what a thing does and how, then what must stay true, then where it is.
+The documents are the high-level view of the code. A reader starts at the README of a package and then opens the right file. Say first what a thing does, then what must stay true, then where it is.
 
 ## Where it goes
 
@@ -64,7 +64,7 @@ In the text a link is Markdown, `[work](../work/README.md)`.
 
 ## Write for any setup
 
-System works with any Provider, model, client, machine and project. So a general text says Worker, Account, Provider, Coordinator, client, Host and Project. It names a product, a model or an operating system only where the sentence is true of that one alone, and then on that product's page or in a row of a table. No page names a person, their machine or another project.
+System works with any Provider, model, client, machine and project. So a general text says Worker, Account, Provider, Coordinator, client, Host and Project. It names a product, a model or an operating system only where the sentence is true of that one alone, and then on its page or in a table row. No page names a person, their machine or another project.
 
 ## A lasting choice
 
