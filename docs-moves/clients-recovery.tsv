@@ -1,0 +1,33 @@
+docs/operations/work-and-clients.md#use-system-through-a-client	docs/operations/work-and-clients.md	
+docs/operations/work-and-clients.md#can-system-take-it	docs/operations/before-you-submit.md	
+docs/operations/work-and-clients.md#write-a-task	docs/operations/write-a-task.md	
+docs/operations/work-and-clients.md#the-fields-of-each-workflow	docs/operations/write-a-task.md#the-fields-of-each-workflow	
+docs/operations/work-and-clients.md#submit-once	docs/operations/submit-and-follow.md	The order of the steps before the submission: write-a-task.md
+docs/operations/work-and-clients.md#after-a-late-answer	docs/operations/submit-and-follow.md#after-a-late-answer	
+docs/operations/work-and-clients.md#wait-for-a-work	docs/operations/submit-and-follow.md#wait-for-the-end	That a late call is sent again until the limit, and what each call may take: packages/cli/src/index.ts
+docs/operations/work-and-clients.md#cancel-a-work	docs/operations/cancel-a-work.md	
+docs/operations/work-and-clients.md#ask-for-research	docs/operations/ask-for-research.md	
+docs/operations/work-and-clients.md#the-states-of-a-citation-check	docs/operations/read-a-citation-check.md	
+docs/operations/work-and-clients.md#read-results-in-a-repository-of-your-own	docs/operations/follow-a-round.md#results-in-a-repository-of-your-own	
+docs/operations/work-and-clients.md#follow-research-on-a-round	docs/operations/follow-a-round.md	
+docs/operations/work-and-clients.md#judge-a-running-system	docs/operations/judge-a-running-system.md	
+docs/operations/work-and-clients.md#reopen-and-decide	docs/operations/reopen-a-work.md	What becomes of an Attempt after a Host stop: docs/operations/after-a-host-stop.md
+docs/operations/work-and-clients.md#record-an-operators-answer	docs/operations/work-and-clients.md#record-an-operators-answer	
+docs/operations/work-and-clients.md#read-a-failed-workers-change	docs/operations/after-a-failure.md#read-a-kept-change	That a failed capture is in the reason beside the failure of the step: packages/runtime/README.md#the-attempt
+docs/operations/work-and-clients.md#prove-the-result	docs/operations/work-and-clients.md#prove-the-result	
+docs/operations/work-and-clients.md#after-a-failure	docs/operations/after-a-failure.md	
+docs/operations/work-and-clients.md#from-a-work-to-dev	docs/operations/work-and-clients.md#from-a-work-to-dev	
+docs/operations/work-and-clients.md#clear-a-conflict-with-dev	docs/operations/work-and-clients.md#clear-a-conflict-with-dev	
+docs/operations/work-and-clients.md#ask-for-a-review	docs/operations/work-and-clients.md#ask-for-a-review	
+docs/operations/work-and-clients.md#run-a-recorded-task-again	docs/operations/submit-and-follow.md#run-a-recorded-task-again	The form of the branch: packages/work/README.md#branch-names
+docs/operations/work-and-clients.md#read-the-report	docs/operations/read-the-work-report.md	
+docs/operations/recovery-and-releases.md#recovery-and-releases	docs/operations/recovery-and-releases.md	
+docs/operations/recovery-and-releases.md#recover-safely	docs/operations/recovery-and-releases.md#recover-safely	What becomes of an Attempt after a Host stop: docs/operations/after-a-host-stop.md
+docs/operations/recovery-and-releases.md#back-up-and-restore	docs/operations/restore-a-backup.md	That without a home or a backup nothing is moved: the message of the block, held by packages/host/tests/work.test.ts
+docs/operations/recovery-and-releases.md#move-the-host-to-another-machine	docs/operations/move-the-host.md	
+docs/operations/recovery-and-releases.md#what-has-been-tried	docs/operations/move-the-host.md#what-has-been-tried	
+docs/operations/recovery-and-releases.md#release-or-rollback	docs/operations/recovery-and-releases.md#release-or-rollback	
+docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine	docs/operations/rehearse-a-release.md	
+docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release	docs/operations/remake-the-previous-store.md	Which Works, refused pull requests and stand-ins the script uses to write each kind: packages/host/tests/fixtures/previous-release/make.ts
+docs/operations/recovery-and-releases.md#open-a-copy-of-the-store	docs/operations/open-a-copy-of-the-store.md	
+docs/operations/recovery-and-releases.md#rehearse-the-way-back	docs/operations/rehearse-the-way-back.md	

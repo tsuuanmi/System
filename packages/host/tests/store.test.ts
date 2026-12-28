@@ -38,5 +38,5 @@ test('the store of the previous release holds every type of event, every optiona
     .map((one) => `${one.flatMap((event) => (event.findings as { important: number } | undefined)?.important ?? []).join()}${one.some((event) => event.step === 'repair-1') ? ' repaired' : ''}`)
   if (!reviewed.includes('0')) missing.push('a Work reviewed inside itself without an important finding')
   if (!reviewed.includes('1,0 repaired')) missing.push('a Work whose important finding was repaired inside itself')
-  assert.deepEqual(missing.sort(), newerThanTheStore.toSorted(), 'what the store lacks is not what is listed as newer than it: see "Remake the store of the previous release" in docs/operations/recovery-and-releases.md')
+  assert.deepEqual(missing.sort(), newerThanTheStore.toSorted(), 'what the store lacks is not what is listed as newer than it: see "Remake the store of the previous release" in docs/operations/remake-the-previous-store.md')
 })
