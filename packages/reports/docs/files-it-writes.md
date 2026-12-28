@@ -1,20 +1,18 @@
 ---
-summary: What the command writes for a Topic, how its part is marked beside a person's text, and why it refuses a file
-covers: [packages/reports/src/page.ts]
-related: ["[[packages/reports/docs/match-a-result]]", "[[packages/reports/docs/branches]]"]
+summary: What the command writes for a Topic, why it refuses a file, and which branch a result goes to
+covers: [packages/reports/src/page.ts, packages/reports/src/github.ts]
+related: ["[[packages/reports/docs/ask-a-question]]"]
 ---
 # The files it writes
 
-Part of [reports](../README.md). Code: `src/page.ts`. For each Topic, only inside `<directory>/<topic>/`:
+Part of [reports](../README.md). For each Topic, only inside `<directory>/<topic>/`:
 
 | File | The command's part |
 | --- | --- |
 | `<reports>/<YYYY-MM-DD>.md` | One part for each Question, with that day's newest result |
 | `<page>` | One part for each Question, with its newest result |
 
-A part gives the Question's title, the day, the Work ID and the result as the Host stored it, with its citation block. The day is the one its Work was admitted on, in the time zone of the machine that runs the command. A running or failed Work writes nothing. The part of a Question whose file is gone or at rest stays.
-
-Two things in a result are changed. A line that starts, after any spaces, as one of the markers gets a backslash before its `<`. A code fence that the result leaves open is closed below it.
+The day is the one the Work was admitted on, in the time zone of the machine that runs the command. The part of a Question whose file is gone or at rest stays. A result that cannot be read is left out until it can be.
 
 ## The markers
 
@@ -25,21 +23,22 @@ The command owns what is between these two lines and nothing else:
 <!-- /system:results 3f9a0c12be47 -->
 ```
 
-Text outside them is kept as it is. A file without them gets them at its end. **To choose the place on a page, write the two lines there yourself**, with any one word of letters and digits in both.
-
-Inside, `system:result <question> <Work ID>` opens each Question's part. `system:written` on the page lists every Work written for the Topic: that is how the next run knows what the repository holds.
+A file without them gets them at its end. **To choose the place on a page, write the two lines there yourself**, with any one word of letters and digits in both. The line `system:written` inside them tells the next run what the repository holds.
 
 ## A refused file
 
-A file whose markers are not exactly one whole part is refused by name and left alone, and nothing is written for its Topic until a person mends it:
+A file whose markers are not exactly one whole part is refused by name, and nothing is written for its Topic until a person mends it: a marker is missing, doubled or indented, an example of the markers stands on lines of its own, or a file without markers ends inside an unclosed fence.
 
-- a marker is missing, doubled or indented, or there is a second part;
-- an example of the markers stands on lines of its own, also in a fenced block. One inside a line of text is no marker;
-- the file has no markers and ends inside an unclosed fence, where an added part would land.
+## Branches and pull requests
 
-## Which result is shown
+A Topic's branches are a series: `research/<topic>`, then `research/<topic>.2`, `.3` and so on. Each has one pull request.
 
-A shown result stays only against an older one, also while its Task cannot be read.
+| State | A new result |
+| --- | --- |
+| A pull request of the series is open | One more commit on its branch, on top of what a person pushed |
+| All were merged or closed | The command never moves their branches again. The next branch starts at the tip of `base`, with all results that `base` lacks, also those of a pull request closed without a merge |
+| The next branch exists and had no pull request | The commit goes on top, and a pull request is opened |
 
-- **A result that cannot be read** is left out, and its Work is not listed as written, so a later run writes it. Until then the day's report shows the newest result of that day that can be read, and the page the newest of all. A Topic with nothing else to write gets no commit and no pull request.
-- **When the Host does not know the shown Work**, as after a restore from an older backup, the day in the part decides: a result of the same day or a later one replaces it, and any does where a person took the line with the day away.
+- **After you change `base`**, delete a branch of the last kind first: it is continued whatever base it was started from. While a pull request that targets another base is open, nothing is written for its Topic.
+- A person's text on a finished branch is not carried to the next.
+- A pull request closed or merged in the moment of a write still gets the commit.

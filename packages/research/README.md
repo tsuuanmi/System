@@ -5,19 +5,18 @@ related: ["[[packages/api/README]]", "[[packages/artifacts/README]]", "[[package
 ---
 # research
 
-Keeps what each `research` Work and each scheduled `brainstorm` found, field by field, with the mark of what became of it. It also keeps the findings and insights of each Project, and removes raw text that is no longer needed. It starts no Work, sorts no result and judges no finding.
+Keeps what each `research` Work and each scheduled `brainstorm` found, and the findings and insights of each Project. It removes raw text that is no longer needed. It starts no Work and judges no finding.
 
 ## How it works
 
-1. A client asks for a [result](docs/results.md). The row reads its fields off the Work's record, Task and final text, and keeps them once the Work has ended.
-2. A Coordinator, or a program of its own, sorts the results and writes [findings and insights](docs/findings.md) with `research.record`.
-3. The same call, or `research.change`, marks each result as handled.
-4. A result that succeeded and has no mark after `overdueDays` is overdue.
-5. `research.cleanable` says which [raw text may go](docs/cleaning.md); `research.clean` removes it once the operator allows it.
+1. A client asks for a [result](docs/findings.md#results). The row reads its fields off the Work and keeps them once it has ended.
+2. A Coordinator sorts the results and writes [findings and insights](docs/findings.md) with `research.record`.
+3. The same call, or `research.change`, marks each result as handled. One without a mark is overdue after `overdueDays`.
+4. `research.cleanable` says which [raw text may go](docs/cleaning.md); `research.clean` removes it once the operator allows it.
 
 ## Contract
 
-- The Work and its final text stay the evidence, and the kept fields can be read from them again. The marks, findings and insights are kept nowhere else.
+- The Work and its final text stay the evidence. The marks, findings and insights are kept nowhere else.
 - A write of findings, insights and marks is whole or not at all, also when a stop breaks it off.
 - No finding or insight is deleted, and no number is used twice.
 - Of two callers that sort the same result into a new finding, or add to one `seen`, the second is told.
@@ -28,27 +27,18 @@ Keeps what each `research` Work and each scheduled `brainstorm` found, field by 
 
 | You want to | Read |
 | --- | --- |
-| Know what counts as a result, or why a field is missing | [Results](docs/results.md) |
-| Write a finding or an insight, or see why a write was refused | [Findings and insights](docs/findings.md) |
+| Write a finding or an insight, or read a result | [Findings and insights](docs/findings.md) |
 | Know what cleaning removes, and when | [Cleaning](docs/cleaning.md) |
 
 ## Settings
 
-Row `research`. These are the defaults. An edit applies when the Host starts again.
+Row `research`. An edit applies when the Host starts again.
 
-```yaml
-- id: research
-  config:
-    overdueDays: 2
-    keepDays: { websiteLogs: 7, logs: 30, reports: 30 }
-    delete: false
-```
-
-| Field | Meaning |
-| --- | --- |
-| `overdueDays` | Days after its end until a result without a mark is overdue |
-| `keepDays` | Days that each kind of [raw text](docs/cleaning.md) is kept |
-| `delete` | `true` lets `research.clean` remove text for good |
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `overdueDays` | `2` | Days after its end until a result without a mark is overdue |
+| `keepDays` | `{ websiteLogs: 7, logs: 30, reports: 30 }` | Days that each kind of [raw text](docs/cleaning.md) is kept |
+| `delete` | `false` | `true` lets `research.clean` remove text for good |
 
 ## Code
 
@@ -59,8 +49,8 @@ Row `research`. These are the defaults. An edit applies when the Host starts aga
 | `src/findings.ts` | Checks, writes and lists findings and insights | `tests/findings.test.ts` |
 | `src/clean.ts` | Chooses the raw text that may go | `tests/clean.test.ts` |
 
-The store is the storage domain `system_research`. Test it: `node --test packages/research/tests/*.test.ts`, on made-up records and tables in memory. `packages/host/tests/work.test.ts` records, marks, cleans and backs up on a real Host.
+The store is the storage domain `system_research`. Test it: `node --test packages/research/tests/*.test.ts`.
 
 ## Connected
 
-The [Host](../host/README.md) answers the [`research` operations](../api/docs/research-results.md) with it. It reads Works from [work](../work/README.md) and removes text through [artifacts](../artifacts/README.md). How results are sorted: [the `research` skill](../../.agents/skills/research/schedules.md#keep-the-findings-list).
+The [Host](../host/README.md) answers the [`research` operations](../api/docs/research-results.md) with it. It removes text through [artifacts](../artifacts/README.md). How results are sorted: [the `research` skill](../../.agents/skills/research/schedules.md#keep-the-findings-list).

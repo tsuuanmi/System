@@ -5,13 +5,17 @@ related: ["[[packages/reports/README]]", "[[docs/operations/recovery-and-release
 ---
 # Run it
 
-Part of [reports](../README.md). Code: `bin/reports.ts`.
+Part of [reports](../README.md).
 
 ```sh
 node ~/.system/current/packages/reports/bin/reports.ts
 ```
 
 It needs a serving Host in `SYSTEM_HOME` (default `~/.system`), and `gh` on the `PATH`, signed in to an account that may write to the repositories.
+
+## Private text in a result
+
+**The command does not look for credentials, or for anything else that is private, in what it carries.** A token, a line of the Project's Memory, which goes with each Question, or a path of the machine in a result goes into the private repository and stays in its history.
 
 ## From a systemd user timer
 
@@ -31,24 +35,12 @@ OnCalendar=*:0/5
 WantedBy=timers.target
 ```
 
-Then run `systemctl --user daemon-reload` and `systemctl --user enable --now system-reports.timer`. Failures are in `journalctl --user -u system-reports`. systemd starts no second run while one is still going.
+Then run `systemctl --user daemon-reload` and `systemctl --user enable --now system-reports.timer`. Failures are in `journalctl --user -u system-reports`.
 
 ## What a run says
 
-One line for each Question asked and each pull request written. On stderr one line for each failure, each [failed Question](ask-a-question.md#asked-once) and each [result that is not written](match-a-result.md#why-a-result-is-not-written); the exit status is then 1. A Host that does not answer ends the run.
-
-Two runs at once do no harm: GitHub refuses the later move of a branch, that run says so, and the next one does the rest.
+One line for each Question asked and each pull request written. On stderr one line for each failure, each failed Question and each [result that is not written](ask-a-question.md#why-a-result-is-not-written); the exit status is then 1. Two runs at once do no harm.
 
 ## What it costs
 
-Run the timer less often when there are many Works or pull requests:
-
-- Each run opens every `research` Work of the Projects in its settings. The Host asks GitHub about each of those that has a pull request, such as a round.
-- It lists the pull requests of each repository, 100 a call.
-- A Topic whose Questions all rest, or whose result has [no title any more](match-a-result.md#when-a-title-is-gone), costs GitHub as many calls as any other while the Host holds a result of it.
-
-A Host whose `work.list` names no Workflow is refused, because what was asked is then not known.
-
-## Private text in a result
-
-**The command does not look for credentials, or for anything else that is private, in what it carries.** A token, a line of the Project's Memory, which goes with each Question, or a path of the machine in a result goes into the private repository and stays in its history.
+Each run opens every `research` Work of its Projects and lists the pull requests of each repository. Run the timer less often when there are many.
