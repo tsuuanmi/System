@@ -3825,11 +3825,15 @@ test('every window has either the wide layout or the list, in the style and in t
 test('the style holds the rules that no browser of these tests can see: for a phone and a finger, the width of a line, long words and the colours', () => {
   assert.match(SOURCE, /<meta name="viewport" content="width=device-width,viewport-fit=cover">/)
   for (const [name, content] of [['theme-color', '#faf9f5" media="(prefers-color-scheme: light)'], ['theme-color', '#262624" media="(prefers-color-scheme: dark)'], ['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'System'], ['apple-mobile-web-app-status-bar-style', 'default']]) assert.ok(SOURCE.includes(`<meta name="${name}" content="${content}">`), name)
-  /** The lines of the rules under one query. */
+  /** The lines of the rules under one query, or under all of those that stand one in the other: these end together. */
   const under = (query: string) => {
-    const from = STYLE.indexOf(`@media ${query}{\n`.replace('@media (', '@media('))
+    const head = `@media ${query}{\n`.replace('@media (', '@media(')
+    const from = STYLE.indexOf(head)
     assert.ok(from >= 0, query)
-    return STYLE.slice(from, STYLE.indexOf('\n}', from))
+    let end = from + head.length
+    for (let open = 1; open && end < STYLE.length; end++) open += STYLE[end] === '{' ? 1 : STYLE[end] === '}' ? -1 : 0
+    assert.match(STYLE.slice(end), new RegExp(`^(?:\\s*\\}){${occurrences('{', query)}}`), `a rule stands outside the inner query of ${query}`)
+    return STYLE.slice(from, end - 1)
   }
   const phone = under(PHONE)
   for (const rule of [

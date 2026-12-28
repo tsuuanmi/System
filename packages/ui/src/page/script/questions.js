@@ -66,9 +66,7 @@ const askRow = (a) => {
       k,
       `wait="${e(k)}"`,
       y ? 'merge' : 'ask',
-      one
-        ? `Merge PR ${y.number}?`
-        : short(goes(flat(a.question || [a.note, a.rest].filter(Boolean).join(' ')).replace(/\s+/g, ' ')), 300),
+      one ? `Merge PR ${y.number}?` : short(goes(flat(a.question || [a.note, a.rest].filter(Boolean).join(' ')).replace(/\s+/g, ' ')), 300),
       now?.why,
       now,
       [a.project, ageOf(a)],
