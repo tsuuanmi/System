@@ -19,8 +19,8 @@ import { prompt, removeDirectory, runAttempt, settleIn, spawn } from '../src/ind
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { saysBlocked, vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { answering, copiedRepo } from './support/claude.ts'
-import { abandoned, bootTree, changeSchema, datagram, fakeClaude, flushing, git, LEFT_TO_CHECK, listening, mac, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { answering } from './support/claude.ts'
+import { abandoned, bootTree, changeSchema, datagram, fakeClaude, flushing, git, LEFT_TO_CHECK, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -40,7 +40,7 @@ interface Seen {
 
 /** `program` starts the fake CLI as a program. The runs of `worker` are answered in this process, and so are those of other rows that are given `answered`. */
 async function setup(t: TestContext, config: ClaudeCodeConfig = {}) {
-  const repo = copiedRepo(t)
+  const repo = makeRepo(t)
   const root = config.sandbox ? shortRoot(t) : scratch(t)
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const answered = answering(subprocess)
@@ -828,7 +828,7 @@ const marked = (prompt: string, heading: RegExp, end: RegExp): string | undefine
 test("an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier", BOUND, async (t) => {
   const home = scratch(t, 'host-home-')
   givenBack(t, 'DSH_HOME')
-  const repo = copiedRepo(t)
+  const repo = makeRepo(t)
   const out = join(scratch(t), 'seen.json')
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const answered = answering(subprocess)
@@ -1024,7 +1024,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
 })
 
 test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec, signed in by the file in its directory: no login is in an environment, and every login is denied to its commands", BOUND, async (t) => {
-  const repo = copiedRepo(t)
+  const repo = makeRepo(t)
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const answered = answering(subprocess)
   const homes = quietHostHomes(t)
@@ -1414,7 +1414,7 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
 
 test('a cancelled Attempt is captured only once no process of it is left, deletes its files before it waits for the removals of others, and a capture that takes too long is given up, after a cancel and at the end of a turn', BOUND, async (t) => {
   unprovenOnMac(t)
-  const repo = copiedRepo(t)
+  const repo = makeRepo(t)
   const root = scratch(t)
   const holding = new AbortController()
   let free = () => {}
@@ -1573,7 +1573,7 @@ test('a cancelled Attempt is captured only once no process of it is left, delete
 })
 
 test('the files of an Attempt whose change cannot be captured stay where its reason says, also after a cancel meanwhile, and the next Attempt of the step works beside them', BOUND, async (t) => {
-  const repo = copiedRepo(t)
+  const repo = makeRepo(t)
   const root = scratch(t)
   const attempt = async (number: number, act: (at: { dir: string; worktree: string }) => void) => {
     const request = await makeRequest(repo, { attempt: `${WORK}.implement.${number}` })
@@ -2015,7 +2015,7 @@ test('an Attempt is given the files of its own worktree, never those kept for an
 })
 
 test('git flushes the change of a finished turn and its refs to the disk, and is asked to flush nothing of a stopped Attempt', BOUND, async (t) => {
-  const repo = copiedRepo(t)
+  const repo = makeRepo(t)
   // So only what System asks for is flushed.
   git(repo, 'config', 'core.fsync', 'none')
   const root = scratch(t)
@@ -2091,7 +2091,7 @@ test('an Attempt whose capture is not whole fails, or says so when it is cancell
 })
 
 test('the time limit fails the Attempt with a reason that says it timed out, kills the CLI, and records what its session file says it used', BOUND, async (t) => {
-  const repo = copiedRepo(t)
+  const repo = makeRepo(t)
   const root = scratch(t)
   const configDir = scratch(t)
   const { subprocess } = await bootTree(t, 'subprocess.yml')

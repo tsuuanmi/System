@@ -1,13 +1,10 @@
-/** For the tests of the Claude Code Worker: runs answered in the test's own process, and repositories copied from one. */
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+/** For the tests of the Claude Code Worker: runs answered in the test's own process. */
+import { readFileSync } from 'node:fs'
 import { once } from 'node:events'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import type { TestContext } from 'node:test'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 // @ts-expect-error The stand-in is no TypeScript: it is a part of the program `fake-claude.mjs`.
 import { claude } from '../fixtures/claude-answers.mjs'
-import { fakeClaude, makeRepo, scratch } from './index.ts'
+import { fakeClaude } from './index.ts'
 
 type Spec = Parameters<SubprocessRuntime['spawn']>[0]
 
@@ -47,17 +44,4 @@ export function answering(subprocess: SubprocessRuntime, { stops = false } = {})
     return { stdin: undefined, stdout: undefined, stderr: undefined, control: undefined, collected: { stdout: read('stdout'), stderr: read('stderr') }, done, terminate() {}, waitForExit: async () => true }
   }
   return { spawn } as unknown as SubprocessRuntime
-}
-
-let first: string | undefined
-/** The repository of `makeRepo`, which git makes once for a file of tests: each test has a copy. */
-export function copiedRepo(t: TestContext): string {
-  if (first === undefined) {
-    const kept = mkdtempSync(join(tmpdir(), 'system-runtime-repo-'))
-    process.on('exit', () => rmSync(kept, { recursive: true, force: true }))
-    cpSync(makeRepo(t), first = join(kept, 'repo'), { recursive: true })
-  }
-  const repo = join(scratch(t), 'repo')
-  cpSync(first, repo, { recursive: true })
-  return repo
 }
