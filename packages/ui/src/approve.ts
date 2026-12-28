@@ -167,7 +167,7 @@ const said = ({ err, status }: Ran): string => err.trim().replace(/\s+/g, ' ').s
 interface Pull { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string; mergeCommit?: { oid: string } | null }
 
 /** The request of one line, or an error that says why it is none. */
-function requestOf(line: string): Request {
+export function requestOf(line: string): Request {
   let found: unknown
   try {
     found = JSON.parse(line)

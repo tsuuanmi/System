@@ -1,4 +1,4 @@
-/** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
+/** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git: through the real `ctx.subprocess` where a process shows the rule, else in the test's own process (`inTest`). */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
@@ -11,31 +11,57 @@ import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { loginNames, loginPaths } from '../src/index.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, changeSchema, LEFT_TO_CHECK, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, LEFT_TO_CHECK, fakeCodex, git, inTest, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
 const sandbox = process.platform !== 'darwin'
 const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
-async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) {
+/** What a request for a text without a repository has in place of one for a change. */
+const TEXT = { produces: 'text', base: undefined, check: undefined } as const
+
+/** A signed-in Account with a repository. `run` and the Worker `told` ask the stand-in in the test's own process, `runReal` and `worker` start it as the program it is. */
+async function setup(t: TestContext, config: CodexConfig = {}) {
   const repo = makeRepo(t)
   const root = scratch(t)
   const home = join(scratch(t), 'login')
   mkdirSync(home)
-  if (signedIn) writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
+  writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
   // A home without personal skills: the CLI is told of those of whoever runs the tests.
   const HOME = process.env.HOME
   t.after(() => void (process.env.HOME = HOME))
   process.env.HOME = scratch(t)
-  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const { subprocess: real } = await bootTree(t, 'subprocess.yml')
+  const subprocess = inTest(t, real)
   const accounts = [{ ref: 'codex/1', home, models: { economy: 'small', standard: 'mid' } }]
-  const [worker] = codexWorkers({ command: fakeCodex, root, accounts, ...config }, { subprocess })
   const out = join(scratch(t), 'seen.json')
-  const run = async (plan: Record<string, unknown>, over = {}) => worker!.run(await makeRequest(repo, { instructions: `Change the README.\nFAKE ${JSON.stringify({ out, ...plan })}`, ...over }))
+  const runOn = (service: typeof real) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root, accounts, ...config }, { subprocess: service })
+    return { worker: worker!, run: async (plan: Record<string, unknown>, over = {}) => worker!.run(await makeRequest(repo, { instructions: `Change the README.\nFAKE ${JSON.stringify({ out, ...plan })}`, ...over })) }
+  }
+  const { worker, run: runReal } = runOn(real)
   const seen = () => JSON.parse(readFileSync(out, 'utf8'))
-  const quotaSeen = () => JSON.parse(readFileSync(join(home, 'app-server-seen.json'), 'utf8'))
-  return { repo, root, home, subprocess, worker: worker!, run, seen, quotaSeen }
+  const { worker: told, run } = runOn(subprocess)
+  return { repo, root, home, real, subprocess, worker, told, run, runReal, seen }
+}
+
+/** Has the time limit of 0.03 minutes come when the function it returns is called, and not by the clock. */
+function limitOnCall(t: TestContext): { reach(): void; restore(): void } {
+  const set = globalThis.setTimeout
+  let act = () => {}
+  const { mock } = t.mock.method(globalThis, 'setTimeout', ((then: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === 1_800) act = then
+    return set(ms === 1_800 ? () => {} : then, ms, ...rest)
+  }) as typeof setTimeout)
+  return { reach: () => act(), restore: () => mock.restore() }
+}
+
+/** Puts a variable in the Host's environment that no CLI may be given. */
+function canary(t: TestContext): void {
+  const saved = process.env.SYSTEM_TEST_CANARY
+  t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
+  process.env.SYSTEM_TEST_CANARY = 'canary'
 }
 
 /** The `-c` overrides of a command line. */
@@ -45,10 +71,8 @@ const overrides = (argv: string[]) => argv.flatMap((arg, at) => (arg === '-c' ? 
 const access = (argv: string[]): Record<string, string> => Object.fromEntries([...overrides(argv).find((value) => value.startsWith('permissions.system='))!.matchAll(/"([^"]+)"="(deny|write)"/g)].map(([, path, is]) => [path!, is!]))
 
 test('a successful Attempt is one commit by System with the edits, the usage, the log and the prompt, and the CLI is run as the Account', BOUND, async (t) => {
-  const saved = process.env.SYSTEM_TEST_CANARY
-  t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
-  process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker', timeoutMinutes: 45 })
+  canary(t)
+  const { repo, root, home, worker, runReal: run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker', timeoutMinutes: 45 })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
@@ -64,10 +88,6 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), change.parent)
   assert.equal(git(repo, 'log', '-1', '--format=%an|%ae', change.commit).trim(), 'System|system@localhost')
   assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 13463, cacheReadTokens: 9000, outputTokens: 19, durationMs: 0 })
-  for (const [cached, figure] of [[[9000, 400], { cacheReadTokens: 9400 }], [[9000, null], {}]] as const) {
-    const { usage } = await run({ mode: 'noop', cached, out: undefined })
-    assert.deepEqual({ ...usage, durationMs: 0 }, { inputTokens: 2 * 13463, ...figure, outputTokens: 2 * 19, durationMs: 0 }, 'the turns add up, and one that does not say what it read from the cache leaves that figure out')
-  }
   const until = join(scratch(t), 'go')
   const timed = join(scratch(t), 'timed.json')
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
@@ -224,6 +244,7 @@ test('a stop and the time limit end an Attempt whose search for skills waits for
     mkdirSync(join(personal, 'first'), { recursive: true })
     const [first] = readdirSync(personal, { withFileTypes: true })
     const stop = new AbortController()
+    const limit = limitOnCall(t)
     let release = () => {}
     let after = 0
     let ended = false
@@ -232,6 +253,7 @@ test('a stop and the time limit end an Attempt whose search for skills waits for
       await new Promise<void>((resolve) => {
         release = resolve
         if (how === 'stop') stop.abort()
+        else limit.reach()
       })
       for (let at = 0; at < 5; at++, after++) yield first
     }
@@ -259,7 +281,7 @@ test('a stop and the time limit end an Attempt whose search for skills waits for
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
-  const { repo, home, run, seen } = await setup(t)
+  const { repo, home, run, runReal, seen } = await setup(t)
   const base = (await makeRequest(repo)).base.commit
   const failed = (message: string) => run({ mode: 'failed', message })
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
@@ -333,12 +355,22 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   assert.deepEqual([barred.unavailable, barred.blocked], ['signed-out', true])
   assert.match(barred.reason!, /^the provider of Codex has blocked the Account: /)
 
-  const crash = await run({ mode: 'exit3' })
+  const crash = await runReal({ mode: 'exit3' })
   assert.deepEqual([crash.status, crash.unavailable], ['failed', undefined])
   assert.match(crash.reason!, /exited with status 3: boom: the fake CLI crashed/)
 
   const spent = await run({ mode: 'erroronly', message: "You've hit your usage limit." })
   assert.deepEqual([spent.status, spent.unavailable], ['failed', 'quota'], 'an error line with no completed turn after it says why')
+
+  for (const [cached, figure] of [[[9000, 400], { cacheReadTokens: 9400 }], [[9000, null], {}]] as const) {
+    const { usage } = await run({ mode: 'noop', cached })
+    assert.deepEqual({ ...usage, durationMs: 0 }, { inputTokens: 2 * 13463, ...figure, outputTokens: 2 * 19, durationMs: 0 }, 'the turns add up, and one that does not say what it read from the cache leaves that figure out')
+  }
+
+  rmSync(join(home, 'auth.json'))
+  const signedOut = await run({ mode: 'noop' })
+  assert.deepEqual([signedOut.status, signedOut.unavailable, signedOut.log], ['failed', 'signed-out', undefined], 'a home without auth.json is signed out, and the CLI is not started')
+  assert.ok(signedOut.reason!.includes(`CODEX_HOME=${home} codex login --device-auth`), signedOut.reason)
 })
 
 /** The session files under `sessions` of a login, without the notes of the Attempts. */
@@ -347,12 +379,15 @@ const rollouts = (home: string) => (readdirSync(join(home, 'sessions'), { recurs
 test('a repair goes on in a fork of the session of the earlier Attempt, also after a restart, and starts from the Task where that cannot be', BOUND, async (t) => {
   const first = 'w-0/a-1'
   // With the sandbox on where it can be: a turn that is started again meets what the refused one made.
-  const { repo, root, home, subprocess, run, seen } = await setup(t, { sandbox, allowLocalSockets: sandbox })
+  const { repo, root, home, real, subprocess, run, seen } = await setup(t, { sandbox, allowLocalSockets: sandbox })
   const out = join(scratch(t), 'seen.json')
   // A new Worker for each Attempt, as after a restart of the Host.
-  const repair = async (from: string, plan: Record<string, unknown> = {}, attempt = `${WORK}/a-9`) => {
-    const [worker] = codexWorkers({ command: fakeCodex, root, sandbox, allowLocalSockets: sandbox, accounts: [{ ref: 'codex/1', home }] }, { subprocess })
-    const result = await worker!.run(await makeRequest(repo, { attempt, continues: { attempt: from, commit: 'c0ffee' }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'edit', ...plan })}` }))
+  const go = async (service: typeof real, over: Parameters<typeof makeRequest>[1]) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root, sandbox, allowLocalSockets: sandbox, accounts: [{ ref: 'codex/1', home }] }, { subprocess: service })
+    return worker!.run(await makeRequest(repo, { record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, ...over }))
+  }
+  const repair = async (from: string, plan: Record<string, unknown> = {}, attempt = `${WORK}/a-9`, service = subprocess) => {
+    const result = await go(service, { attempt, continues: { attempt: from, commit: 'c0ffee' }, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'edit', ...plan })}` })
     const { argv, prompt, cwd } = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[]; prompt: string; cwd: string }
     assert.ok(prompt.includes('Line 3 is wrong.') && prompt.includes(`Your working directory is ${cwd}.`))
     const forked = argv.includes('fork') ? argv.slice(argv.indexOf('fork')) : undefined
@@ -377,19 +412,18 @@ test('a repair goes on in a fork of the session of the earlier Attempt, also aft
   assert.deepEqual([two.forked, two.used], [['fork', session(one.result.log!), '-'], alone], 'a second repair goes on from the session of the first')
   assert.equal(readFileSync(file!, 'utf8'), bytes, 'the earlier session is as it was')
   // A repair inside its Work goes the same way: the session has the Task, so it is told one line and the reviews.
-  const say = `Close the findings.\nFAKE ${JSON.stringify({ out })}`
-  const [inside] = codexWorkers({ command: fakeCodex, root, sandbox, allowLocalSockets: sandbox, accounts: [{ ref: 'codex/1', home }] }, { subprocess })
-  await inside!.run(await makeRequest(repo, { attempt: `${WORK}/a-11`, continues: { attempt: first, commit: 'c0ffee', say }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, instructions: 'The whole Task.' }))
+  const say = `Close the findings.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}`
+  await go(subprocess, { attempt: `${WORK}/a-11`, continues: { attempt: first, commit: 'c0ffee', say }, instructions: 'The whole Task.' })
   const told = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[]; prompt: string }
   assert.deepEqual(told.argv.slice(told.argv.indexOf('fork')), ['fork', written, '-'])
   assert.deepEqual([told.prompt.startsWith(`${say}\n`), told.prompt.includes('Line 3 is wrong.'), told.prompt.includes('The whole Task.'), told.prompt.includes('Report of an earlier Work.')], [true, true, false, false])
   assert.deepEqual((await repair(first, { cached: [null] })).used, { inputTokens: 13463, outputTokens: 19 })
   assert.deepEqual((await repair(first, { cached: [9000, 400] })).used, {}, 'each of two turns may count the earlier session')
 
-  // The last one prints more than the 64 MiB that are kept, so its first event is lost.
+  // The last one prints more than the 64 MiB that are kept of a process, so its first event is lost.
   for (const [message, flood] of [['the model exploded'], ['thread/fork failed'], ['thread/fork failed', 0], ['thread/fork failed', 65]] as const) {
     // With a number the CLI crashes and says it on stderr; without one the model's turn failed with these words.
-    const failed = await repair(first, { mode: flood === undefined ? 'failed' : 'exit3', message, flood })
+    const failed = await repair(first, { mode: flood === undefined ? 'failed' : 'exit3', message, flood }, undefined, flood ? real : subprocess)
     assert.equal(failed.result.log!.includes('"type":"thread.started"'), !flood)
     assert.equal(failed.result.log!.includes('\n[... truncated at 64 MiB capture limit ...]\n'), !!flood, 'a log says that it was cut, and only then')
     assert.deepEqual([failed.result.status, failed.result.reason!.endsWith(message), failed.forked?.[1]], ['failed', true, written], 'a turn that failed in the session is not done twice')
@@ -403,13 +437,13 @@ test('a repair goes on in a fork of the session of the earlier Attempt, also aft
   const untold = await repair('w-0/a-2')
   assert.deepEqual([untold.forked?.length, untold.used], [3, {}])
 
-  const anew = async (from: string, why: RegExp) => {
-    const { result, forked, used, told } = await repair(from)
+  const anew = async (from: string, why: RegExp, service = subprocess) => {
+    const { result, forked, used, told } = await repair(from, {}, undefined, service)
     assert.deepEqual([result.status, forked, used, told?.[0]], ['succeeded', undefined, alone, from], result.reason)
     assert.match(told![1]!, why)
   }
   writeFileSync(file!, '')
-  await anew(first, /^thread\/fork failed: failed to read thread: .*rollout at .* is empty \(code -32603\)$/)
+  await anew(first, /^thread\/fork failed: failed to read thread: .*rollout at .* is empty \(code -32603\)$/, real)
   rmSync(file!)
   await anew(first, /no rollout found for thread id/)
   await anew('w-0/never', /no session of it is known/)
@@ -481,14 +515,6 @@ test('an Attempt removes the session files of its Account that are older than 30
   assert.ok(existsSync(stay[3]!), 'nor through a link in the place of `sessions`')
 })
 
-test('a home without auth.json is signed out and the CLI is not started', BOUND, async (t) => {
-  const { run, home } = await setup(t, {}, false)
-  const result = await run({ mode: 'noop' })
-  assert.deepEqual([result.status, result.unavailable], ['failed', 'signed-out'])
-  assert.ok(result.reason!.includes(`CODEX_HOME=${home} codex login --device-auth`))
-  assert.equal(result.log, undefined)
-})
-
 test('the config: no Account no Worker, a wrong field is refused by name, and so is a sandbox without what it needs', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   assert.deepEqual(codexWorkers({}, { subprocess }), [])
@@ -538,7 +564,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   symlinkSync(house, commandHome)
   const home = scratch(t, undefined, '/var/tmp')
   writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
-  const { run, seen, subprocess } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome, accounts: [{ ref: 'codex/1', home }] })
+  const { runReal: run, seen, subprocess } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome, accounts: [{ ref: 'codex/1', home }] })
   const homes = quietHostHomes(t)
   const configDir = scratch(t, undefined, '/var/tmp')
   claudeCodeWorkers({ accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => undefined } })
@@ -575,10 +601,10 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.deepEqual([exposed.status, exposed.reason!.split(' cannot be hidden from a sandboxed command ')[1]], ['failed', 'without hiding the home: stop the program that holds it, or have that program keep its sockets in a directory of their own'], exposed.reason)
 })
 
-test('the permission profile names a denied path inside another only where a writable path between them opens it again', SANDBOXED, async (t) => {
+test('the permission profile names a denied path inside another only where a writable path between them opens it again, and a denyRead it cannot hide fails the Attempt before the CLI starts', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
   const hostHome = scratch(t, undefined, '/var/tmp')
-  const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
+  const subprocess = inTest(t, (await bootTree(t, 'subprocess.yml', hostHome)).subprocess)
   quietHostHomes(t)
   // The same home by another name: the CLI cannot start a command with a denied symlink.
   const alias = (process.env.SYSTEM_HOME = join(scratch(t, undefined, '/var/tmp'), 'alias'))
@@ -587,12 +613,16 @@ test('the permission profile names a denied path inside another only where a wri
   const login = join(accounts, 'codex/2')
   const inTmp = scratch(t, undefined, '/tmp')
   const program = await listening(t)
+  const out = join(scratch(t), 'seen.json')
+  const attempt = async (config: CodexConfig) => {
+    rmSync(out, { force: true })
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, accounts: [{ ref: 'codex/2' }], ...config }, { subprocess })
+    writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
+    return worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+  }
   /** What the profile says of the paths in `under`, for an Account with its login in `home`. */
   const named = async (under: string, allowWrite: string[], home?: string, denyRead: string[] = []) => {
-    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, denyRead, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
-    writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
-    const out = join(scratch(t), 'seen.json')
-    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+    const result = await attempt({ allowWrite, denyRead, accounts: [{ ref: 'codex/2', home }] })
     assert.equal(result.status, 'succeeded', result.reason)
     const paths = access(JSON.parse(readFileSync(out, 'utf8')).argv)
     return Object.fromEntries(Object.entries(paths).filter(([path]) => path === ':slash_tmp' || path === alias || path.startsWith(under)))
@@ -603,28 +633,41 @@ test('the permission profile names a denied path inside another only where a wri
   symlinkSync('linked', join(own, 'link'))
   symlinkSync('later', join(own, 'dangling'))
   const tmp = { ':slash_tmp': 'deny' }
-  const found = {
-    'the standard layout': await named(hostHome, []),
-    'in the directory of a socket': await named(program, [], join(program, 'login')),
-    'in /tmp': await named('/tmp', [], join(inTmp, 'login')),
-    'opened again between the two': await named(hostHome, [accounts]),
-    'the outer one in a writable directory': await named(hostHome, [dirname(hostHome)]),
-    'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
-    'the outer one also named writable, by its other name': await named(hostHome, [alias]),
-    'the inner one also named writable': await named(hostHome, [login]),
-    'paths of the operator': await named(own, [], undefined, ['private', 'private/inner', 'link', 'dangling'].map((path) => join(own, path))),
+  for (const [layout, found, expected] of [
+    ['the standard layout', await named(hostHome, []), { ...tmp, [hostHome]: 'deny' }],
+    ['in the directory of a socket', await named(program, [], join(program, 'login')), { ...tmp, [program]: 'deny' }],
+    ['in /tmp', await named('/tmp', [], join(inTmp, 'login')), tmp],
+    ['opened again between the two', await named(hostHome, [accounts]), { ...tmp, [hostHome]: 'deny', [accounts]: 'write', [login]: 'deny' }],
+    ['the outer one in a writable directory', await named(hostHome, [dirname(hostHome)]), { ...tmp, [hostHome]: 'deny' }],
+    ['opened again in /tmp', await named('/tmp', [inTmp], join(inTmp, 'login')), { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' }],
+    ['the outer one also named writable, by its other name', await named(hostHome, [alias]), { ...tmp, [hostHome]: 'deny' }],
+    ['the inner one also named writable', await named(hostHome, [login]), { ...tmp, [hostHome]: 'deny' }],
+    ['paths of the operator', await named(own, [], undefined, ['private', 'private/inner', 'link', 'dangling'].map((path) => join(own, path))), { ...tmp, [join(own, 'private')]: 'deny', [join(own, 'linked')]: 'deny', [join(own, 'later')]: 'deny' }],
+  ] as const) assert.deepEqual(found, expected, layout)
+
+  // What it cannot hide: the reason names the entry and what to change.
+  const place = scratch(t, undefined, '/var/tmp')
+  const at = (name: string) => join(place, name)
+  for (const directory of ['root', 'store', 'house']) mkdirSync(at(directory), { mode: 0o700 })
+  symlinkSync(at('store'), at('alias'))
+  symlinkSync(at('other'), join(at('store'), 'link'))
+  const open = { root: at('root') }
+  const refused: [string, CodexConfig, RegExp][] = [
+    [at('root'), open, /holds the worktree.*set root elsewhere/],
+    [join(at('alias'), 'entry'), { ...open, allowWrite: [at('store')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [at('store'), { ...open, allowWrite: [at('alias')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [join(at('store'), 'link'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [join(at('alias'), 'later'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [at('notes[1]'), open, /as a pattern.*rename it/],
+    [at('house'), { ...open, commandHome: at('house') }, /may write as \S+\/house: take one of the two out/],
+  ]
+  mkdirSync(join(at('store'), 'entry'))
+  for (const [entry, config, change] of refused) {
+    const result = await attempt({ ...config, denyRead: [entry] })
+    assert.deepEqual([result.status, existsSync(out)], ['failed', false], `${entry} is refused, and the CLI is not started`)
+    assert.ok(result.reason!.includes(`denyRead names ${entry}`), result.reason)
+    assert.match(result.reason!, change)
   }
-  assert.deepEqual(found, {
-    'the standard layout': { ...tmp, [hostHome]: 'deny' },
-    'in the directory of a socket': { ...tmp, [program]: 'deny' },
-    'in /tmp': tmp,
-    'opened again between the two': { ...tmp, [hostHome]: 'deny', [accounts]: 'write', [login]: 'deny' },
-    'the outer one in a writable directory': { ...tmp, [hostHome]: 'deny' },
-    'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
-    'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
-    'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
-    'paths of the operator': { ...tmp, [join(own, 'private')]: 'deny', [join(own, 'linked')]: 'deny', [join(own, 'later')]: 'deny' },
-  })
 })
 
 test('on macOS with the sandbox on, the CLI runs in its job without sandbox-exec, and its commands under a profile that hides every login, the Host homes, denyRead and /tmp', BOUND, async (t) => {
@@ -690,9 +733,9 @@ test('a program that lies in a path the sandbox hides is refused when the row st
   }
 })
 
-test('a refused config of either row makes no directory and hides nothing more, and the one accepted before is accepted again', SANDBOXED, async (t) => {
+test('a refused config of either row makes no directory and hides nothing more, and the one accepted before is accepted again; a login of the claude-code row is refused where it would hide the program of a codex row that serves', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
-  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const subprocess = inTest(t, (await bootTree(t, 'subprocess.yml')).subprocess)
   quietHostHomes(t)
   const own = scratch(t, undefined, '/var/tmp')
   const at = (name: string) => join(own, name)
@@ -713,73 +756,36 @@ test('a refused config of either row makes no directory and hides nothing more, 
   }
   const [logins, entries] = [loginNames(), readdirSync(own)]
   assert.deepEqual(await profile(), [[at('login'), 'deny']])
+  /** Mounts the row as the Host does, and gives what takes it down. */
+  const serve = (sandbox: boolean) => {
+    const ends: (() => void)[] = []
+    apply({ subprocess, work: { registerWorker: () => () => {} }, effect: (run: () => () => void) => ends.push(run()) } as never, { command, sandbox, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home: at('login') }] })
+    return () => ends.forEach((end) => end())
+  }
+  const end = serve(true)
   const inFile = join(at('file'), 'login')
   for (const [name, refused, why] of [
     ['codex, its program hidden', () => start(at('new/login'), at('packages')), /lies in .*packages, a path that its sandbox hides/],
     ['codex, a login that cannot be made', () => start(at('new/login'), inFile), /ENOTDIR/],
     ['claude-code, a login of which only the parents can be made', () => startClaude(at(`new/parent/${'x'.repeat(300)}`)), /ENAMETOOLONG/],
     ['claude-code, a login that cannot be made', () => startClaude(at('new/login'), inFile), /ENOTDIR/],
+    ['claude-code, a login that holds the program of the codex row', () => startClaude(at('new/login'), at('packages')), new RegExp(`${at('packages')} .*${command}, the command of the codex row`)],
   ] as const) {
     assert.throws(refused, why, name)
     assert.deepEqual([loginNames(), readdirSync(own)], [logins, entries], name)
     assert.deepEqual(await profile(), [[at('login'), 'deny']], name)
     assert.equal(start().length, 1, name)
   }
-})
-
-test('a login of the claude-code row that would hide the program of a codex row that serves is refused, and the reason names both', SANDBOXED, async (t) => {
-  const { subprocess } = await bootTree(t, 'subprocess.yml')
-  quietHostHomes(t)
-  const [home, packages] = [scratch(t, undefined, '/var/tmp'), scratch(t, undefined, '/var/tmp')]
-  const command = join(packages, 'codex')
-  copyFileSync(fakeCodex, command)
-  const add = () => claudeCodeWorkers({ accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: packages }] }, { subprocess, credentials: { resolve: async () => undefined } })
-  /** Mounts the row as the Host does, and gives what takes it down. */
-  const serve = (config: CodexConfig) => {
-    const ends: (() => void)[] = []
-    apply({ subprocess, work: { registerWorker: () => () => {} }, effect: (run: () => () => void) => ends.push(run()) } as never, { command, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home }], ...config })
-    return () => ends.forEach((end) => end())
-  }
-  const end = serve({ sandbox: true })
-  const logins = loginPaths()
-  assert.throws(add, (error: Error) => error.message.includes(`${packages} `) && error.message.includes(`${command}, the command of the codex row`))
-  assert.deepEqual(loginPaths(), logins)
-  assert.equal(codexWorkers({ command: fakeCodex, sandbox: true, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home: packages }] }, { subprocess }).length, 1, 'the row itself may move its program and keep a login there')
+  assert.equal(codexWorkers({ command: fakeCodex, sandbox: true, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home: at('packages') }] }, { subprocess }).length, 1, 'the row itself may move its program and keep a login there')
   end()
-  const endOpen = serve({ sandbox: false })
-  assert.equal(add().length, 1, 'a row that is gone, or whose sandbox is off, has nothing to lose')
+  const endOpen = serve(false)
+  assert.equal(startClaude(at('packages')).length, 1, 'a row that is gone, or whose sandbox is off, has nothing to lose')
   endOpen()
-})
-
-test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI starts, and names the entry and what to change', SANDBOXED, async (t) => {
-  const own = scratch(t, undefined, '/var/tmp')
-  const at = (name: string) => join(own, name)
-  for (const directory of ['root', 'store', 'house']) mkdirSync(at(directory), { mode: 0o700 })
-  symlinkSync(at('store'), at('alias'))
-  symlinkSync(at('other'), join(at('store'), 'link'))
-  const open = { sandbox: true, allowLocalSockets: true, root: at('root') }
-  const refused: [string, CodexConfig, RegExp][] = [
-    [at('root'), open, /holds the worktree.*set root elsewhere/],
-    [join(at('alias'), 'entry'), { ...open, allowWrite: [at('store')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
-    [at('store'), { ...open, allowWrite: [at('alias')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
-    [join(at('store'), 'link'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
-    [join(at('alias'), 'later'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
-    [at('notes[1]'), open, /as a pattern.*rename it/],
-    [at('house'), { ...open, commandHome: at('house') }, /may write as \S+\/house: take one of the two out/],
-  ]
-  mkdirSync(join(at('store'), 'entry'))
-  for (const [entry, config, change] of refused) {
-    const { run, seen } = await setup(t, { ...config, denyRead: [entry] })
-    const result = await run({ mode: 'noop' })
-    assert.equal(result.status, 'failed', `${entry} is refused`)
-    assert.ok(result.reason!.includes(`denyRead names ${entry}`), result.reason)
-    assert.match(result.reason!, change)
-    assert.throws(seen, /ENOENT/, 'the CLI was not started')
-  }
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */
 const plan = (home: string, body: Record<string, unknown>) => writeFileSync(join(home, 'app-server.json'), JSON.stringify(body))
+const quotaSeen = (home: string) => JSON.parse(readFileSync(join(home, 'app-server-seen.json'), 'utf8'))
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0)
@@ -789,11 +795,9 @@ const alive = (pid: number) => {
   }
 }
 
-test('quota reads the two windows of the Account, named by their length, and ends the CLI', BOUND, async (t) => {
-  const saved = process.env.SYSTEM_TEST_CANARY
-  t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
-  process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { worker, home, quotaSeen } = await setup(t)
+test('quota reads the two windows of the Account, named by their length, and its free resets that can still be used, and ends the CLI', BOUND, async (t) => {
+  canary(t)
+  const { worker, told, home } = await setup(t)
   const limits = { primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1797697780 }, secondary: { usedPercent: 3, windowDurationMins: 10080, resetsAt: 1797916823 }, credits: { balance: '9' } }
   plan(home, { notify: true, result: { rateLimits: limits, accountId: 'acct-secret' } })
   const reading = await worker.quota!(new AbortController().signal)
@@ -804,26 +808,22 @@ test('quota reads the two windows of the Account, named by their length, and end
   })
   assert.ok(!Number.isNaN(Date.parse(reading.quota!.observedAt)))
   assert.ok(!JSON.stringify(reading).includes('acct-secret'))
-  const seen = quotaSeen()
+  const seen = quotaSeen(home)
   assert.equal(seen.attempt, undefined)
   assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
   assert.equal(alive(seen.pid), false, 'the process is gone')
 
+  const ask = (from = told) => from.quota!(new AbortController().signal)
   plan(home, { result: { rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } } })
-  assert.deepEqual((await worker.quota!(new AbortController().signal)).quota!.windows, { '60_minutes': { percentUsed: 40 } })
+  assert.deepEqual((await ask()).quota!.windows, { '60_minutes': { percentUsed: 40 } })
   plan(home, { result: { rateLimits: {}, rateLimitResetCredits: { availableCount: 1, credits: null } } })
-  assert.deepEqual(await worker.quota!(new AbortController().signal), {})
-})
+  assert.deepEqual(await ask(), {}, 'resets without a window')
 
-test('quota gives the free resets that can still be used, and no answer about them costs the two windows', BOUND, async (t) => {
-  const { worker, home } = await setup(t)
   const now = Math.floor(Date.now() / 1000)
-  const rateLimits = { primary: { usedPercent: 1, windowDurationMins: 300 }, secondary: { usedPercent: 2, windowDurationMins: 10080 } }
-  const windows = { five_hour: { percentUsed: 1 }, seven_day: { percentUsed: 2 } }
-  const read = async (rateLimitResetCredits?: unknown) => {
-    plan(home, { result: { rateLimits, rateLimitResetCredits } })
-    const { quota } = await worker.quota!(new AbortController().signal)
-    assert.deepEqual(quota!.windows, windows)
+  const read = async (rateLimitResetCredits?: unknown, from = told) => {
+    plan(home, { result: { rateLimits: limits, rateLimitResetCredits } })
+    const { quota } = await ask(from)
+    assert.deepEqual(quota!.windows, reading.quota!.windows, 'no answer about the resets costs the two windows')
     return quota!.resets
   }
   const credit = (over: Record<string, unknown>) => ({ id: 'secret-id', grantedAt: now - 60, status: 'available', resetType: 'codexRateLimits', title: 'Full reset', description: 'not kept', ...over })
@@ -850,8 +850,8 @@ test('quota gives the free resets that can still be used, and no answer about th
   for (const credits of ['nonsense', {}, 7]) assert.deepEqual(await read({ availableCount: 1, credits }), { available: 1, known: [] })
   // A credit whose end cannot be read is not named, and the count does not lose it as an expired one.
   assert.deepEqual(await read({ availableCount: 3, credits: [null, 7, {}, credit({ expiresAt: 'soon' }), credit({ expiresAt: 1e300 }), credit({ title: 5, resetType: '  ', expiresAt: undefined })] }), { available: 3, known: [{ name: 'reset' }] })
-  // A long title is cut to one short line, between characters; of very many credits the 20 that expire first are named.
-  const long = await read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] })
+  // A long title, which the pipe of the real process gives in pieces, is cut to one short line, between characters; of very many credits the 20 that expire first are named.
+  const long = await read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] }, worker)
   assert.equal(long!.known[0]!.name, `${'🎁'.repeat(79)}…`)
   const many = await read({ availableCount: 30, credits: Array.from({ length: 30 }, (_, at) => credit({ expiresAt: now + 3600 * (30 - at) })) })
   assert.deepEqual([many!.available, many!.known.length, many!.known[0]!.until, many!.known[19]!.until], [30, 20, iso(now + 3600), iso(now + 20 * 3600)])
@@ -860,40 +860,34 @@ test('quota gives the free resets that can still be used, and no answer about th
 })
 
 test('quota: signed out, an error answer, and what cannot be read', BOUND, async (t) => {
-  const { worker, home, quotaSeen } = await setup(t)
+  const { worker, told, home, real } = await setup(t)
   const ask = (signal = new AbortController().signal) => worker.quota!(signal)
-  plan(home, { error: 'Your refresh token was already used. Please log out and sign in again.' })
-  assert.deepEqual(await ask(), { unavailable: 'signed-out' })
-  plan(home, { error: "You've hit your usage limit. Try again later." })
-  assert.deepEqual(await ask(), { unavailable: 'quota' })
-  plan(home, { error: 'something else' })
-  assert.deepEqual(await ask(), {})
   // An error that names the limits as what was asked is judged by its other words. Each wording is an assumed one of the CLI.
   const prefix = 'failed to fetch codex rate limits: '
-  const read: [string, Awaited<ReturnType<typeof ask>>][] = []
-  const expected: typeof read = [
-    [`${prefix}connection reset`, {}],
-    [`${prefix}500 Internal Server Error`, {}],
-    [`${prefix}401 Unauthorized: authentication_error`, { unavailable: 'signed-out' }],
-    ['authentication required to read rate limits', { unavailable: 'signed-out' }],
-    ['could not read the usage limits: connection reset', {}],
-    ['account/rateLimits/read: deadline exceeded while reading rate limits', {}],
-    [`${prefix}cannot decode {"rate_limit":{"limit_reached":false},"rate_limit_reached_type":null}`, {}],
-    [`${prefix}429 Too Many Requests`, { unavailable: 'quota' }],
-    ['Rate limit reached for this model', { unavailable: 'quota' }],
-    [`${prefix}the usage limit has been reached`, { unavailable: 'quota' }],
-    [`${prefix}you exceeded your current rate limit`, { unavailable: 'quota' }],
-    [`${prefix}you are being rate limited`, { unavailable: 'quota' }],
-    [`${prefix}{"type":"rate_limit_error"}`, { unavailable: 'quota' }],
-    [`${prefix}{"code":"rate_limit_exceeded"}`, { unavailable: 'quota' }],
-  ]
-  for (const [error] of expected) {
+  for (const [error, unavailable] of [
+    ['Your refresh token was already used. Please log out and sign in again.', 'signed-out'],
+    ["You've hit your usage limit. Try again later.", 'quota'],
+    ['something else', undefined],
+    [`${prefix}connection reset`, undefined],
+    [`${prefix}500 Internal Server Error`, undefined],
+    [`${prefix}401 Unauthorized: authentication_error`, 'signed-out'],
+    ['authentication required to read rate limits', 'signed-out'],
+    ['could not read the usage limits: connection reset', undefined],
+    ['account/rateLimits/read: deadline exceeded while reading rate limits', undefined],
+    [`${prefix}cannot decode {"rate_limit":{"limit_reached":false},"rate_limit_reached_type":null}`, undefined],
+    [`${prefix}429 Too Many Requests`, 'quota'],
+    ['Rate limit reached for this model', 'quota'],
+    [`${prefix}the usage limit has been reached`, 'quota'],
+    [`${prefix}you exceeded your current rate limit`, 'quota'],
+    [`${prefix}you are being rate limited`, 'quota'],
+    [`${prefix}{"type":"rate_limit_error"}`, 'quota'],
+    [`${prefix}{"code":"rate_limit_exceeded"}`, 'quota'],
+  ] as const) {
     plan(home, { error })
-    read.push([error, await ask()])
+    assert.deepEqual(await told.quota!(new AbortController().signal), unavailable === undefined ? {} : { unavailable }, error)
   }
-  assert.deepEqual(read, expected)
   plan(home, { mode: 'garbage' })
-  assert.deepEqual(await ask(), {})
+  assert.deepEqual(await told.quota!(new AbortController().signal), {}, 'an answer that is none')
   plan(home, { mode: 'exit' })
   assert.deepEqual(await ask(), {})
   plan(home, { mode: 'deaf' })
@@ -908,22 +902,20 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   stop.abort()
   assert.deepEqual(await reading, {})
   limit.mock.restore()
-  assert.equal(alive(quotaSeen().pid), false, 'an aborted reading ends the process')
+  assert.equal(alive(quotaSeen(home).pid), false, 'an aborted reading ends the process')
 
-  const missing = await setup(t, { command: '/nonexistent/codex' })
-  plan(missing.home, { result: {} })
-  assert.deepEqual(await missing.worker.quota!(new AbortController().signal), {})
-
-  const out = await setup(t, {}, false)
-  assert.deepEqual(await out.worker.quota!(new AbortController().signal), { unavailable: 'signed-out' })
-  assert.throws(() => quotaSeen2(out.home), /ENOENT/, 'the CLI was not started')
+  rmSync(join(home, 'app-server-seen.json'))
+  const [missing] = codexWorkers({ command: '/nonexistent/codex', accounts: [{ ref: 'codex/1', home }] }, { subprocess: real })
+  assert.deepEqual(await missing!.quota!(new AbortController().signal), {}, 'a CLI that is not there')
+  rmSync(join(home, 'auth.json'))
+  assert.deepEqual(await ask(), { unavailable: 'signed-out' })
+  assert.throws(() => quotaSeen(home), /ENOENT/, 'the CLI was not started')
 })
-const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
 test('a text step runs in an empty directory and returns the text from the final output file, and a lost one leaves nothing', BOUND, async (t) => {
-  const { repo, root, worker, run, seen } = await setup(t, { sandbox, allowLocalSockets: sandbox })
-  const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
-    produces: 'text', base: undefined, check: undefined, step: 'synthesis',
+  const { repo, root, worker, run, runReal, seen } = await setup(t, { sandbox, allowLocalSockets: sandbox })
+  const result = await runReal({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
+    ...TEXT, step: 'synthesis',
     memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
     inputs: [{ step: 'idea-a', text: 'First proposal.' }, { step: 'idea-b', text: 'Second proposal.' }],
   })
@@ -945,28 +937,23 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.deepEqual(observed.schema, TEXT_SCHEMA)
   assert.deepEqual(readdirSync(root), [])
 
-  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
+  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { ...TEXT, step: 'synthesis' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
 
   // The time limit comes once the CLI has printed everything and stays alive.
   const short = await setup(t, { timeoutMinutes: 0.03 })
-  const set = globalThis.setTimeout
-  let stop = () => {}
-  const mocked = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => {
-    if (ms === 1_800) stop = act
-    return set(ms === 1_800 ? () => {} : act, ms, ...rest)
-  }) as typeof setTimeout)
+  const limit = limitOnCall(t)
   const stopped = async (after: unknown[]) => {
     const stays = join(scratch(t), 'stays')
-    const running = short.run({ mode: 'text', text: 'A review.', stays, after }, { produces: 'text' })
+    const running = short.runReal({ mode: 'text', text: 'A review.', stays, after }, { produces: 'text' })
     while (!existsSync(stays)) await delay(20, undefined, { signal: t.signal })
-    stop()
+    limit.reach()
     const { status, text, reason } = await running
     return [status, text, reason]
   }
   assert.deepEqual(await stopped([]), ['succeeded', 'A review.', undefined], 'a finished text is an answer')
   assert.deepEqual(await stopped([{ type: 'turn.started' }]), ['failed', undefined, 'attempt timed out after 1.8 s'], 'that of an earlier turn is none')
-  mocked.mock.restore()
+  limit.restore()
 
   const lost = await makeRequest(repo, { produces: 'text', attempt: `${WORK}.idea.1` })
   delete (lost as { base?: unknown }).base

@@ -71,7 +71,7 @@ where more may wait. The line under it is [how System is](#system), and leads th
 
 First come the questions and notes under "Asked of the operator" in the
 [notes](../../docs/operations/coordinator-notes.md#the-notes) of each Project, those with a date first, newest first; then
-the Accounts that are signed out. Each is one row of at most two lines:
+the Accounts that are signed out. Each is one row of at most two lines, and [on a computer](#on-a-computer) of one:
 
 | Row | What it reads |
 | --- | --- |
@@ -81,10 +81,18 @@ the Accounts that are signed out. Each is one row of at most two lines:
 
 A press on a question shows it whole: the Project, how long ago it was asked, the title of each listed pull request it
 names, "I recommend: …", its options, "Review PR 41" where the page can [approve](#approve-a-merge-on-the-page), and the
-rest under "Why". You answer it in the chat with the Coordinator. How a text of the notes is read:
+rest under "Why". You answer it in the chat with the Coordinator.
+
+A question or note that begins "Sign in to Muse 1 again?" is left out, of the heading too, while the row "Sign in" of that
+Account stands there; the dialog of the Account then has its whole text, with its Project and when it was asked. It may name the
+Account by its ref, its label, or "Muse 1" for `muse-website/1`. It stays when it has a second question mark, options or an open
+pull request, was cut, or has a name that an Account without such a row has too. A sentence after the question that asks for
+more without a question mark does not keep it. A label does not count while the Accounts are not read, since another one may have it.
+
+How a text of the notes is read:
 
 - An item begins with `-`, `*` or a number. `<date> <time> UTC: <question?> Recommend: <answer>.` is a question; another
-  date in front is said as it is written. An item of another form shows its first sentence, at most 160 characters. What
+  date in front is said as it is written. A note in brackets between the date and the colon is not shown. An item of another form shows its first sentence, at most 160 characters. What
   follows an empty line, or an indented list or sentence below, is its "Why".
 - A question in prose right before a numbered list has the entries as its options. Other prose before the list is an item
   when it holds a question; else System says that the notes hold more than is shown.
@@ -152,8 +160,10 @@ on it. An `over` Account with no window used up reads "Kept in reserve": a readi
 Every item that `todo.list` gives for each Project; for a Project where that failed, what `status` gives, and the page says
 how many are left out. Items done over 7 days ago are only counted.
 
-- **The board** has a column for each state and its first 30 tasks; in a window of 1100 px or narrower it is one list that
-  begins with what is in progress, with the first 10. A task is its title, its Project and how long ago its newest Work
+- **The states** stand in one order on the board and in the table: In progress, Stalled, To do, Waiting, Later, Done, and Not known
+  where a task has it. The filter has it [on a computer](#on-a-computer); else it begins with Waiting.
+- **The board** has a column for each state and its first 30 tasks; without the [layout of a computer](#on-a-computer) it is one
+  list with the first 10 of each. A task is its title, its Project and how long ago its newest Work
   began, or when it is due, with a sign for "Running", "Failed" or "Stalled".
 - **The table** has every task, sorted by a press on a heading (on a phone by "Sort"); "Usual order" goes back.
 - **Find a task** looks for each word typed in title, ID and Project, without regard to case or accents. Filters for
@@ -163,7 +173,8 @@ how many are left out. Items done over 7 days ago are only counted.
   [`when`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-`.
 - **Stalled** is a task in progress on which nothing goes on: nothing further is linked, or its last Work failed, was cancelled or was not
   published while nothing runs, no pull request is open or of unknown state and nobody wrote `doing`.
-- **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request. A number in a reason
+- **Written by hand** marks a reason that rests on words of the list, not on a Work or pull request; on a computer only the dialog
+  of the task says it. A number in a reason
   links only to the pull request it surely names.
 - **Running Works** are a fold: each with its step, when it began, its Project and Workers, or the tag "Host" while a Check
   of a Work that was read one by one runs. An Attempt that is not confirmed
@@ -207,7 +218,7 @@ again" asks for its steps also then.
 
 ### Research
 
-Its parts stand in this order. With several Projects a filter above them holds for all three.
+Its parts stand in this order, on a computer with the Questions beside the other two. With several Projects a filter above them holds for all three.
 
 **Insight and Learning**, only with [`schedules`](#the-row-of-the-host): what the answers taught, from the
 [files of `learning`](#the-files-of-learning) of every Project. The newest `since` stands first: 5, and a button for the rest.
@@ -217,8 +228,8 @@ footnotes as a numbered list at the end; a wider table stands as it is written, 
 its last cell. A quotation that begins with `[!word] Title` begins with the title in bold, or without one with the word. A file
 that cannot be used is named with why.
 
-**Questions**: one fold for each Schedule in use, by its own name, the one that asks next first. Its line has the cadence, the
-next time, the Project, how many Questions it asks, how many rest, about how often each comes back, and what troubles
+**Questions**: one fold for each Schedule in use, by its own name, the one that asks next first. Its line has,
+[on a computer](#on-a-computer) in part only once it is unfolded, the cadence, the next time, the Project, how many Questions it asks, how many rest, about how often each comes back, and what troubles
 it. How often is the number of its Questions times the average gap of the cadence over whole weeks, as many as the next 2,017
 times of the calendar hold and at most 52. It is left out where they hold no whole week, as at every minute, or less than a year
 of weeks that differ much. A cadence is said in words where they are true of the expression (`every 6 hours`, `daily at
@@ -241,7 +252,7 @@ Without `schedules` the page reads no file, so a Schedule has neither cadence no
 last Work: "No project known" where that was not among those that [the read goes back to](#what-it-reads).
 
 **Answers**, newest first: 10, and a button for the rest of those read. Each has its title, its Project, how long ago it was
-asked, and a sign for "Failed" or "Found nothing". Those that still run are one line, which folds out.
+asked, and a sign for "Failed", "Cancelled" or "Found nothing". Those that still run are one line, which folds out.
 
 A press reads the whole text; until it is in, the conclusion of the list stands there. The text was written by a Worker and
 holds words of websites. So headings, lists, quotations, code and bold are drawn from their Markdown, HTML in it is letters,
@@ -252,7 +263,7 @@ characters that turn the direction of writing are taken out, and the address of 
 It begins with whether System is well, in the words and dot that Home shows too: "System is well", "3 to check" ("3+" when a
 part was not read), "2 parts not read", "Host not ready" or "3 h old, not known now". Then a row for each kind of thing
 to look at, a link to where it stands: Host problems, stalled tasks, failed Works that have not succeeded since, results
-not published, Schedules in trouble (by their own names; the link opens Research with all Projects). Then rows that open their part below:
+not published, Schedules in trouble (by their own names; the link opens Research with all Projects). Then rows that open their part below, or [on a computer](#on-a-computer) beside them:
 
 | Row | Its part |
 | --- | --- |
@@ -260,7 +271,7 @@ not published, Schedules in trouble (by their own names; the link opens Research
 | "Release 27", with how many changes come next | None: it leads to the [Changelog](#changelog). "Changelog" where the release that runs is none of those known |
 | "Open pull requests" | Each with its title, CI and [Review](#approve-a-merge-on-the-page), and how many are not shown. One whose checks passed "waits for its merge", unless work on it still runs, or may because the running Work of a task could not be read |
 | "Host" | Whether it is ready, its release and each problem |
-| "Failed Works" | The counts of the period, the Works, and the reasons that came at least twice |
+| "Failed Works", on a computer "Works, 24 h" with "11 of 662 failed" | The counts of the period, the Works, and the reasons that came at least twice |
 
 **Failed Works** are those of the period that failed or whose result was not published; a cancelled Work is none of them. Works with the same Project, Workflow
 and title are one row, which opens them; those that failed and those whose result was not published are two. A row is
@@ -288,6 +299,30 @@ fold, "25 changes inside System". Older releases and changes that were not read 
 The page shows what [`bin/changelog.ts`](#tell-what-each-release-brought) read. GitHub is read when the page is opened and on
 the round arrow, else, while the Changelog or System is seen, when the last read began over 5 minutes ago. Nobody waits for
 it: a read that failed leaves the last answer, with why and from when that is.
+
+### On a computer
+
+The page has two layouts, and each window has exactly one of them. A window of 1100 px or narrower, or of 500 px or lower with a
+coarse pointer, has the one of the list, in which no column of Home, Research or System is over 640 px wide. Every other window
+has the wide one: it takes the width of the window beside the side list, says each thing in one line, and cuts what the line does
+not hold with "…"; a press shows the whole. A window that changes from one to the other is drawn anew.
+
+- **Home** is a card of what waits and a card of the quota. A question stands alone, without what is recommended, with its
+  Project and one short age at the right: since it was asked, or for an item without a date since its notes changed. A date
+  is only in the dialog. Where an approval of its pull request went wrong the row says so, with why where there is room. The
+  question has at least half of the row, less what the why takes in a window over 1300 px.
+- **Tasks**: each column of the board is at least 208 px wide and scrolls by itself, and the board scrolls sideways where they do
+  not fit. A read leaves both where they were. The table has a column for the Project and a dot at the status, and
+  underlines a title only under the pointer or the keyboard. The dialog of a task also has its Workers and when it is due.
+- **Research**: "Insight and Learning" and "Answers" at the left, "Questions" at the right. The line of a
+  Schedule is its name with the next time at the right, or "asking now", and below it how many Questions it asks and about how
+  often each comes back. One in trouble has a line more, which says why. The cadence, the Project and how many rest are said
+  once it is unfolded.
+- **System**: the rows at the left and one open part at the right, the open pull requests until another is opened. A press on
+  the open one leaves it open. A part that was opened is open in the other layout too, where several can be.
+- **A dialog** is a sheet at the right, as high as the window.
+
+A title on the board has two lines, and the sentences of the [Changelog](#changelog) stand whole.
 
 ### On a phone and with a finger
 
@@ -878,6 +913,46 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 - **Time.** All of it ends within 120 seconds, or those of `--limit <seconds>`, given before the repository. At the limit and on a
   signal it ends the `gh` that runs; SIGKILL ends nothing.
 
+## Change the page
+
+A browser gets the page as one answer. [`src/page.ts`](src/page.ts) joins it when the server starts, from the files of
+[`src/page/`](src/page), which it names in their order: `index.html`, the markup, with those of `style/` and `script/` in
+their places. The scripts are one scope, so each uses the names of the others.
+
+| Subject | In `style/` | In `script/` |
+| --- | --- | --- |
+| Every page: colours, text, times, hidden emails, the words of a reason, icons | `base.css`, `parts.css` (boxes, tables, fields, folds), `rows.css` (rows, signs, a status, dots) | `base.js`, `reasons.js`, `state.js` (the layout, the address, what was chosen and unfolded), `parts.js` (names of Workers, lines, boxes, folds), `icons.js` |
+| [Home](#home) | `home.css` (its two columns), `quota.css` | `home.js`, `questions.js` (what waits), `accounts.js` and `quota.js`, `faults.js` |
+| [Tasks](#tasks) | `tasks.css` | `board.js` (a card, the search, the order), `tasks.js`, `works.js` (Works that run, published changes) |
+| [Research](#research) | `research.css`, `answer.css` | `research.js`, `answer.js` (the text of an answer), `schedules.js` |
+| [System](#system), [Changelog](#changelog) | `system.css` | `looks.js` (what needs a look), `failures.js`, `changelog.js` |
+| Dialogs | `dialogs.css`, `question.css` (also text for a screen reader alone) | `dialogs.js` (opens one, and what each button does), `task-dialog.js`, `steps.js`, `schedule-dialog.js`, `question-form.js` |
+| [Approve a merge](#approve-a-merge-on-the-page) | `dialogs.css` (the rules of `#appr`) | `approve-dialog.js`, `gate-lines.js` (the gate's lines in plain words), `fates.js` (what became of a pull request) |
+| Layouts | `narrow.css`, `phone.css`, `wide.css`, `finger.css` | `state.js`, which asks for the wide one |
+| Drawing, reading, sending, events | | `pages.js` (each page put together), `draw.js`, `read.js`, `press.js`, `events.js` |
+
+A new rule or function goes into the file of its subject; one that several pages use, into those of every page. A rule for
+one layout alone goes into the file of that layout. Of two rules that weigh the same the later one holds, so `phone.css`,
+`wide.css` and `finger.css` stay last. `narrow.css` comes before the styles of the pages, so a rule there can lose to one of
+theirs. What runs at once, outside a function, can use only what stands before it. A new file
+is also named in `src/page.ts`, at its place in the order.
+
+The styles and scripts are formatted by [Prettier](https://prettier.io) 3, which is no dependency; run it from the root of the
+repository after a change. It keeps an empty line, which `page.test.ts` reads as the end of a group of rules:
+
+```sh
+npx prettier@3 --no-config --no-semi --single-quote --print-width 140 --embedded-language-formatting off --write 'packages/ui/src/page/{style,script}/*'
+```
+
+Its design, after the skill `frontend-design` of [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) (Apache-2.0):
+
+- Name a thing as the operator knows it, not as the code does.
+- Give each word one job, and say a thing once.
+- A line, a border or a sign says something about the content, or is left out.
+- Keep the pages quiet, and let one thing on each stand out.
+- An action keeps its name from the button to its result, and a fault says what is wrong and what to do.
+- Before you are done, look at a picture of the page at a phone and at a computer, and take one thing away.
+
 ## Limits
 
 - Two pages started in the same instant on a socket that an ended one left can both start; only the later is reached.
@@ -891,7 +966,8 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 
 Each file of `tests/` has the name of what it holds: `view`, `names`, `schedules`, `questions`, `peer` (the guard),
 `row`, `socket`, `server`, `approve-button` (the server's side of an approval), `approve` (the command, with a stand-in
-`gh` and gate) and `changelog`. `page.test.ts` runs the script of the page against a stand-in DOM; it also holds that a
-usual Home, with one fault that System found, has at most 110 words and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a
-real Host with the row. No test calls GitHub or uses a browser: how the page looks is checked by hand in WebKit at 402 x
-714 and 874 x 340 with touch, and at 1470 x 820 and 1710 x 976.
+`gh` and gate) and `changelog`. `page.test.ts` runs the script of the page against a stand-in DOM; it also holds that
+each file of [the page](#change-the-page) is joined once, and that a usual Home, with one fault that System found, has
+at most 110 words, on a computer 125, and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots
+a real Host with the row. No test calls GitHub or uses a browser: how the page looks is checked by hand in WebKit at 402
+x 714 and 874 x 340 with touch, and at 1470 x 820 and 1710 x 976.

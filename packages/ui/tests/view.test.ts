@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { stateOf } from '../../host/src/todo.ts'
-import { detail, view, type Answers } from '../src/view.ts'
+import { view, type Answers } from '../src/view.ts'
+import { detail } from '../src/work.ts'
 import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => void): Answers => ({
@@ -207,6 +208,22 @@ test('a dated note keeps its time, and a date that is none, or has no time, is k
     { project: 'p4', at: '2026-01-14 07:4x UTC', changed: true, question: undefined, note: 'Say when.', rest: undefined },
     { project: 'p0', at: '2026-01-13T07:30:00.000Z', changed: false, question: undefined, note: 'The release is ready.', rest: 'Say when.' },
     { project: 'p3', at: '2026-01-12', changed: true, question: 'Raise it?', note: undefined, rest: undefined },
+  ])
+})
+
+test('a note in brackets after the date is no part of the time or the question, in each form of an item', () => {
+  for (const [dated, plain] of [
+    ['2026-01-02 03:04 UTC (some note): May it go? Recommend: yes.\n\n  It is old.', '2026-01-02 03:04 UTC: May it go? Recommend: yes.\n\n  It is old.'],
+    // A note may wrap, and hold a colon, a question and brackets of its own.
+    ['2026-01-02 03:04 UTC (asked again: is it\n  late (or not)?): May it go? Recommend: yes.', '2026-01-02 03:04 UTC: May it go? Recommend: yes.'],
+    ['2026-01-02 (some note): May it go?', '2026-01-02: May it go?'],
+    ['2026-01-02 03:04 UTC (some note): It is ready. Say when.', '2026-01-02 03:04 UTC: It is ready. Say when.'],
+    ['2026-01-02 03:04 UTC (some note): Which?\n\n1. Delete it.', '2026-01-02 03:04 UTC: Which?\n\n1. Delete it.'],
+  ] as const) assert.deepEqual(askedOf(dated), askedOf(plain), dated)
+  assert.deepEqual(askedOf('2026-01-02 03:04 UTC (some note): May it go? Recommend: yes.'), [{ project: 'p0', at: '2026-01-02T03:04:00.000Z', question: 'May it go?', recommend: 'yes.' }])
+  // Brackets of the question, and ones that do not close, are its words.
+  assert.deepEqual(askedOf('2026-01-02 03:04 UTC: (May it) go?', '2026-01-02 03:04 UTC (some note: May it go?').map(({ at, question, note }: any) => [at, question ?? note]), [
+    ['2026-01-02T03:04:00.000Z', '(May it) go?'], [undefined, '2026-01-02 03:04 UTC (some note: May it go?'],
   ])
 })
 
