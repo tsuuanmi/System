@@ -2125,7 +2125,7 @@ cat > .gitignore <<'EOF'
 /elsewhere/
 /namespaces/
 /logs/
-/system-*.plist
+/system-*.plist*
 /ui/*
 !/ui/schedules-aside.yml
 /system-trial-*/
