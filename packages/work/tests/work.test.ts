@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain } from '@system/artifacts'
-import { addWorktree, captureTree, git, removeWorktree, resolve } from '@system/git'
+import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold, type WorkRecord } from '../src/record.ts'
@@ -250,7 +250,7 @@ test('admission refuses what the Host could not carry out, and records nothing f
   assert.deepEqual(seen, { worker: [], check: [] })
 })
 
-test('a Work whose Worker fails, changes nothing, or returns something that is not one commit on the base fails before any Check', async () => {
+test('a Work whose Worker fails, changes nothing, or returns something that is not one commit on the base fails before any Check', async t => {
   behave.worker = async () => ({ status: 'failed', reason: 'the CLI exited with status 1', log: 'boom\n' })
   const failed = await finished((await submit()).work)
   assert.equal(failed.status, 'failed')
@@ -313,8 +313,22 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   }
   assert.equal((await finished((await submit()).work)).reason, 'step implement failed: the Worker could not be run: the adapter broke')
 
+  // Git fails once as the Host looks at a finished change: what the Worker gave stays in the record.
+  const faulty = faultyGit(t, repo, '^{tree}')
+  let given!: GitTree
+  behave.worker = async (request) => {
+    given = await change(request.base!)
+    faulty.failOnce()
+    return { status: 'succeeded', change: given, report, log: 'its output\n', usage: { outputTokens: 7 } }
+  }
+  const unread = await finished((await submit()).work)
+  const [kept] = unread.steps[0]!.attempts
+  assert.match(unread.reason!, /^step implement failed: the change of the Worker could not be checked: git rev-parse.*the fault of this test/)
+  assert.deepEqual([kept!.status, kept!.change, kept!.report, kept!.usage, await read(kept!.log)], ['failed', given, report, { outputTokens: 7 }, 'its output\n'])
+  assert.equal(unread.candidate, undefined)
+
   assert.equal(seen.check.length, 0, 'the Check ran for none of them')
-  for (const view of [failed, unchanged, stacked, invented, merged, otherTree, elsewhere]) assert.equal(await branch(view.id), undefined)
+  for (const view of [failed, unchanged, stacked, invented, merged, otherTree, elsewhere, unread]) assert.equal(await branch(view.id), undefined)
 })
 
 test('a Check that could not be run, or that ran on another commit, gives no Verdict and no branch, and one whose runner is gone waits for one', async () => {
@@ -1515,6 +1529,8 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     const sameLogin = work.registerWorker({ ref: 'shared-worker', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'tier.economy'], run: async () => { aliasRuns++; return { status: 'succeeded', text: 'proposal' } }, quota: async () => { aliasQuotas++; return {} } })
     const loginWork = await work.submit({ workflow: 'brainstorm', tier: 'economy', task: { title: orphan, goal: 'Same login' } })
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running')
+    const unstopped = `Attempt ${attempt} of an earlier Host is not confirmed stopped`
+    assert.equal(work.show(orphan)?.waiting, `${unstopped}: its Account missing is not in the settings`)
     assert.deepEqual(work.capacity().unconfirmed.sort(), held.slice().sort())
     if (slots === 1) assert.match(work.show(sameRepo.work)?.waiting ?? '', /a slot: 1 of 1 taken/)
     assert.ok(!seen.worker.some(request => request.work === orphan || request.work === extra), 'no replacement starts before settlement')
@@ -1532,6 +1548,7 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     let told: unknown
     const noSettle = work.registerWorker({ ref: 'missing', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: [], run: async () => { throw new Error('never') } })
     assert.deepEqual(work.capacity().unconfirmed.sort(), held.slice().sort(), 'a port without settle holds its Attempt')
+    assert.equal(work.show(orphan)?.waiting, unstopped, 'its Account is in the settings again')
     noSettle()
     const port = work.registerWorker({ ref: 'missing', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async (_, ended) => { asked++; told = ended; if (mode === 'throw') throw new Error('unconfirmed'); if (mode === 'nothing') return undefined as never; return mode === 'true' && (slots === 1 ? { reason: 'nothing was kept: a reason' } : { change: { commit: 'no commit' } } as object) } })
     await until(() => asked >= 1)
@@ -1630,6 +1647,7 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await ctx.storageDomain.get('system_work')!.table('work').put('orphan-text', { id: 'orphan-text', events: [
     { ...asText, at: '2020-01-01T00:00:00.000Z', key: 'orphan-text', request: 'orphan-text' },
     { type: 'dispatched', at: '2020-01-01T00:00:01.000Z', step: 'idea-a', attempt: textAttempt, worker: 'prose' },
+    { type: 'dispatched', at: '2020-01-01T00:00:01.000Z', step: 'idea-b', attempt: 'orphan-text.idea-b.1', worker: 'gone' },
   ] })
   await ctx.fiber.dispose()
   await start(2, [], false, undefined, 'fake/1', undefined, false)
@@ -1641,7 +1659,10 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   // Past a tick of the timer that asks ports again each second.
   await new Promise((done) => setTimeout(done, 1_100))
   assert.equal(told, undefined, 'before every row is mounted no port is asked')
+  const held = (step: string) => `Attempt orphan-text.${step}.1 of an earlier Host is not confirmed stopped`
+  assert.equal(work.show(prose.work)!.waiting, `a slot: 2 of 2 taken; ${held('idea-a')}; ${held('idea-b')}`, 'before that no Account is known to be missing')
   work.rowsMounted()
+  assert.equal(work.show(prose.work)!.waiting, `a slot: 2 of 2 taken; ${held('idea-a')}; ${held('idea-b')}: its Account gone is not in the settings`)
   await until(() => told !== undefined)
   // An answer that comes while the Host stops is not recorded, and the next Host asks again.
   const stopped = work.stop()
@@ -1652,6 +1673,7 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   told = undefined
   await start(2, [], false, undefined, 'fake/1', undefined, false)
   prosePort(Promise.resolve(answer))
+  work.registerWorker({ ref: 'gone', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async () => true })
   work.rowsMounted()
   await until(() => work.show('orphan-text')?.steps[0]?.attempts[0]?.status === 'lost')
   assert.deepEqual([told, work.show('orphan-text')!.steps[0]!.attempts[0]!.change], [{ work: 'orphan-text', step: 'idea-a', produces: 'text' }, undefined])
@@ -4593,7 +4615,7 @@ test('work.list gives the newest 50 Works and what to pass for the next ones, an
   for (let n = 0; n < 60; n++) {
     const at = `2001-01-01T00:00:0${n % 3}.000Z`
     const id = `listed-${n}`
-    await ledger.put(id, { id, events: [{ type: 'admitted', at, key: id, request: id, task: tasks[n] ?? task.id, workflow }, { type: 'terminal', at, status: 'failed', reason: 'Stopped.' }] })
+    await ledger.put(id, { id, events: [{ type: 'admitted', at, key: id, request: id, task: tasks[n] ?? task.id, workflow }, { type: 'terminal', at, status: 'failed', reason: n === 2 ? 'r'.repeat(100_000) : 'Stopped.' }] })
   }
   const held = work.counts().total
   const first = await listPage()
@@ -4613,6 +4635,7 @@ test('work.list gives the newest 50 Works and what to pass for the next ones, an
   assert.equal(rows.find(row => row.id === 'listed-0')?.title, undefined, 'a Task that cannot be read leaves its row without a title')
   assert.equal(rows.find(row => row.id === 'listed-3')?.title, undefined, 'a Task that cannot be parsed leaves its row without a title')
   assert.equal(rows.find(row => row.id === 'listed-2')?.title, 't'.repeat(200), 'a long title is cut')
+  assert.deepEqual([rows.find(row => row.id === 'listed-1')?.reason, rows.find(row => row.id === 'listed-2')?.reason, work.show('listed-2')?.reason], ['Stopped.', 'r'.repeat(1_000), 'r'.repeat(100_000)], 'a long reason is cut in its row alone')
   // The two edges of the last page: one Work is left after a page, and a page ends on the last Work.
   assert.equal((await listPage({ after: ids.at(-3)!, limit: 1 })).next, ids.at(-2))
   assert.deepEqual(await listPage({ after: ids.at(-2)!, limit: 1 }), { works: rows.slice(-1) })
