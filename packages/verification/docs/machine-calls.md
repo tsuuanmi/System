@@ -5,7 +5,7 @@ related: ["[[packages/verification/docs/other-machines]]", "[[packages/work/READ
 ---
 # The calls to a machine
 
-Part of [verification](../README.md). Code: `src/protocol.ts`, `bin/check-machine.ts`. Each request is one `ssh` call with one JSON object on stdin and one on stdout. The options of `ssh` are in [work](../../work/README.md#calls-to-another-machine).
+Part of [verification](../README.md). Code: `src/protocol.ts`, `bin/check-machine.ts`. Each request is one `ssh` call with one JSON object on stdin and one on stdout. The options of `ssh` are in [work](../../work/docs/other-machines.md).
 
 | Request | What it does |
 | --- | --- |

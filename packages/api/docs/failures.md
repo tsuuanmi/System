@@ -33,7 +33,7 @@ After a "No" the same request is safe. After a "Perhaps":
 | `research.record` | An entry without an `id` gets a new number each time: look first with `research.findings` or `research.insights`. Only a finding from a result that the first marked is `refused`. After `internal`, follow the message |
 | `work.submit` | As below |
 
-For `work.submit`, wait until a Host answers and follow the message ([after a late answer](../../../docs/operations/work-and-clients.md#after-a-late-answer)). The request stays one Work when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref`. Then send exactly the same again. Otherwise, or if that fails too:
+For `work.submit`, wait until a Host answers and follow the message ([after a late answer](../../../docs/operations/submit-and-follow.md#after-a-late-answer)). The request stays one Work when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref`. Then send exactly the same again. Otherwise, or if that fails too:
 
 1. Do not send it, and submit no new Work to recover an old one.
 2. Look with `work.list` among the Works admitted since you first sent it: by its `title`, then by its Task (`work.show`, `artifact.read`).

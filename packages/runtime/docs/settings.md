@@ -58,7 +58,7 @@ Without an Account, `claude-code` registers one Worker, `claude-code/1`, on the 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `ref` | required | `claude-code/<number>` or `codex/<number>`: how records name the Worker. Listed twice is refused |
-| `models` | `{}` | The model of the tiers `economy`, `standard` and `frontier`. Each tier mapped is a capability `tier.<name>`, and a step that asks for a tier goes only to a Worker that has it ([routing](../../work/README.md#routing)). Without a tier the Worker runs `standard`, else the row's `model`, else the CLI's own |
+| `models` | `{}` | The model of the tiers `economy`, `standard` and `frontier`. Each tier mapped is a capability `tier.<name>`, and a step that asks for a tier goes only to a Worker that has it ([routing](../../work/docs/routing.md)). Without a tier the Worker runs `standard`, else the row's `model`, else the CLI's own |
 | `capabilities` | `[develop.implement]` | The steps it may take |
 | `standby` | none | Steps it takes only when no regular Worker is left for them. One that is also in `capabilities`, the default included, is refused |
 | `quotaCeilingPercent` | that of the `work` row | The percent used, 1 to 100, from which it takes no step |

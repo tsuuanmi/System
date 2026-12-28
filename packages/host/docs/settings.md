@@ -33,13 +33,13 @@ The Host reads the file every half second and applies an edit once two reads in 
 | Config of a Worker row: `claude-code`, `codex`, the websites | Live, every field. A running Attempt goes on |
 | Config of `ui` or `mcp` | Live: its processes are ended and started again. What a `submit` entry of `mcp` allows is read at each request |
 | Config of `machines` | At the [next request](other-machines.md) of a machine |
-| `disabled: true` on `machines` or `mcp` | At the next request, and for `mcp` [at once](../../mcp/README.md#over-http), although `pendingRestart` names the row |
+| `disabled: true` on `machines` or `mcp` | At the next request, and for `mcp` [at once](../../mcp/docs/serve-devices.md), although `pendingRestart` names the row |
 | Config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart |
 | A row added or removed, its plugin, any other `disabled` on it or on a group around it | At the next restart |
 
 `settings.pendingRestart` of `host.status` names the rows that wait for a restart. A row whose `id` is missing or no text is told in `settings.reason` instead.
 
-Before the `schedule` row is replaced, the Schedules stop and their pending admissions end. The Workers of a row are [replaced in one step](../../work/README.md#replacing-workers).
+Before the `schedule` row is replaced, the Schedules stop and their pending admissions end. The Workers of a row are [replaced in one step](../../work/docs/run-an-attempt.md#edit-the-accounts-while-the-host-runs).
 
 ## When an edit is refused
 
@@ -52,7 +52,7 @@ A row that refuses its edit goes on with the config it has, and the other rows o
 - The check uses the services that run now. A row that needs one which only the restart brings, such as `credentials` enabled in the same edit, can be refused although the restart takes it.
 - A credential name that `.credentials.yaml` does not hold is no refusal: the Account is listed, and is [`signed-out`](account-marks.md) once it is asked. A token stored while the Host serves is used by the next Attempt.
 
-A file that cannot be read or parsed changes nothing. When it does not parse, the reason gives the kind, line and column of the error and no text of the file. **Any other reason can repeat a key or a value of the file**, with `<email>` for an email, and every client reads it, the [read-only mode](../../mcp/README.md#read-only-mode) included.
+A file that cannot be read or parsed changes nothing. When it does not parse, the reason gives the kind, line and column of the error and no text of the file. **Any other reason can repeat a key or a value of the file**, with `<email>` for an email, and every client reads it, the [read-only mode](../../mcp/docs/connect-a-client.md#modes) included.
 
 ## What a start passes over
 

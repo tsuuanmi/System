@@ -24,7 +24,7 @@ Each is named with its Work in each run.
 | Cause | Until |
 | --- | --- |
 | **It cannot be read.** An older one [is shown in its place](files-it-writes.md#which-result-is-shown) | It can be read |
-| **No file of the Project's entries has its title any more**, as after a correction of the title | A file has the title: one in `retired/` takes the result and is never asked. Or [`research.change`](../../research/README.md#what-is-here) marks the result as handled. Or the `directory` of an entry of the Project holds it |
+| **No file of the Project's entries has its title any more**, as after a correction of the title | A file has the title: one in `retired/` takes the result and is never asked. Or [`research.change`](../../research/docs/results.md) marks the result as handled. Or the `directory` of an entry of the Project holds it |
 | **Its Question rests, and another resting file has the title** | One of the files is retitled or removed |
 | **Its Question rests, and another file gives the same place for its answers**, as one of the same name can | One of the files is renamed or removed |
 | **Its Question rests, and an entry, a directory or an active file cannot be read**, which could have the title or the place | It can be read |

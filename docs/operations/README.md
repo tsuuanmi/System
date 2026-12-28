@@ -1,6 +1,6 @@
 ---
 summary: Which guide to read for a task on a machine
-related: [governance/documentation]
+related: ["[[docs/README]]", "[[docs/governance/documentation]]"]
 ---
 
 # Operations
@@ -38,11 +38,15 @@ when they are supported and tested.
   - [When something fails](when-something-fails.md): messages and symptoms, and what to do.
 - [Add another machine](add-a-machine.md): give the Host's machine a tested SSH
   connection to another Linux machine or Mac, and take it back.
+  - [What was tried on another machine and on a Mac](macos-trials.md): how far a Host on macOS is proven.
 - [Sign in an Account](sign-in-an-account.md): add an Account or sign one in again,
   step by step, for every kind of login, and renew your own Claude Code login.
 - [Reopen Remote Control](reopen-remote-control.md): move every project's
   `claude remote-control` server to the installed Claude Code with one command, or open a
   new project directory with a server of its own.
+  - [When moving a server fails](remote-control-errors.md): what each `ERROR` line asks of you.
+  - [Which servers are moved](remote-control-servers.md): what the script finds, and from what record.
+  - [Open a new project directory](open-a-project-directory.md): with a Remote Control server of its own.
 - [Use System through a client](work-and-clients.md): the way of a Work to `dev`, with the merge
   rule: prove, review, publish, merge and record an operator's answer.
   - [Before you submit](before-you-submit.md): what must be there, and what to do when it is not.
@@ -58,20 +62,30 @@ when they are supported and tested.
   - [Read the work report](read-the-work-report.md): what the Works of a period did and cost.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
   first and writes as the work moves, and how to begin in a project.
-- [Reach a Host from other devices](other-devices.md): the two roles of a machine, Tailscale on
-  an own or a shared machine, tokens and keys, asking a machine that holds private data, taking a device away and a
-  check that nothing is open to others.
+  - [Begin a project's notes](begin-project-notes.md): the directory, the templates and the lines for `AGENTS.md`.
+  - [Answer how System is doing](answer-how-system-is-doing.md): what to call, how to read `status`, what to say.
+  - [Change the work list](change-the-work-list.md): add, change, move or remove one item.
+  - [Clients that read the notes](coordinator-clients.md): how each finds them, and what a thread of a Claude Project may do.
+- [Reach a Host from other devices](other-devices.md): the two roles of a machine, and
+  the token or key each job needs.
+  - [Join your devices with Tailscale](tailscale.md): on an own or a shared machine, and the policy of the network.
+  - [Take a device away, and check what is open](check-what-is-open.md): nothing is open to others.
+  - [Ask a machine that holds private data](private-data.md): a question without moving the data.
 - [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md): the way for a
   device to read and to give work, at an HTTPS address with a token for each device, the three
   clients, and what to do when it fails.
+  - [Look after the devices](device-access.md): see them, renew a token, take one back.
+  - [When a device does not get through](device-faults.md): what each message means.
+  - [Put System's skills on a device](device-skills.md): link them, keep them at the Host's release, remove them.
 - [Turn research results into short notes](research-notes.md): a loop on a timer that writes one
   note a Topic for a person and keeps its Questions up to date; what it may do by itself.
 - [Run an analysis again as a Check](check-an-analysis.md): a project's Work passes only
   when the Host's own run of its analysis gives the recorded outputs.
-- [Try a new environment](execution-and-portability.md#try-a-new-environment): prove it with
+- [Try a new environment](try-a-new-environment.md): prove it with
   made-up input before real material goes there, and report what does not work.
 - [Schedules](execution-and-portability.md#schedule-as-a-coordinator): declare one, write its
   Questions, read its status and act on each reason.
+  - [Read a Schedule's status](schedule-status.md): find its answers, and act on each trouble.
 - [Recover Work or change a release](recovery-and-releases.md): what to do first after an
   interruption, and the steps of a release or rollback.
   - [After a Host stop](after-a-host-stop.md): what becomes of a running Work, and when to submit it again.

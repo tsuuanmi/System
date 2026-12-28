@@ -40,7 +40,7 @@ The sum of four counts:
 - Firings carried out twice: the Work was admitted again, a step succeeded twice, the time before the kill included, a Worker of the killed Host still ran beside its replacement or the retry, or the next Firing asked the same Question. A retry of a Work that did not fail and a Work of no Firing count here too.
 - Firings struck by a kill with no succeeded Work in the end, the retry included. The stand-in answers again after each kill, so the kill lost the Question.
 
-A Firing that no kill struck and whose Work failed is not lost: the `source` gives their number. An outage of quota can make such Firings, because a step waits for a Worker only when it is outside a pool and the Worker is [back within the hour](../../work/README.md#waiting-for-a-worker-to-be-back).
+A Firing that no kill struck and whose Work failed is not lost: the `source` gives their number. An outage of quota can make such Firings, because a step waits for a Worker only when it is outside a pool and the Worker is [back within the hour](../../work/docs/routing.md#wait-for-an-account).
 
 It does not see, and its `source` says so: a due time whose admission was refused, which leaves no Work; one passed over while no Host ran; a run of a step that the Host did not record; a Question asked again later than by the next Firing; a Worker of the killed Host that ended between two looks, or was still there after the next Firing was answered.
 

@@ -4,7 +4,7 @@ related: ["[[docs/operations/connect-codex]]", "[[docs/operations/mcp-over-tailn
 ---
 # Connect a Coordinator
 
-A Coordinator is a session of a client on the Host's machine. It needs the MCP server, the skills `system` and `intent` ([what they hold](../../packages/mcp/README.md#what-is-here)) and a setting that makes the client ask before it runs a command. You need an [installed Host](install.md). Do this once for each client, then [begin the notes](coordinator-notes.md#begin-in-a-project) in each project.
+A Coordinator is a session of a client on the Host's machine. It needs the MCP server, the skills `system` and `intent` ([what they hold](../../packages/mcp/README.md#code)) and a setting that makes the client ask before it runs a command. You need an [installed Host](install.md). Do this once for each client, then [begin the notes](begin-project-notes.md) in each project.
 
 | Client | Where |
 | --- | --- |
@@ -74,15 +74,15 @@ They need no step of yours. With the Host home `~/.system`, the install and each
 | `~/.gemini/config/skills/<name>` | Antigravity, when `~/.gemini/config` is there |
 | `~/.agents/AGENTS.md` | The [common instructions](../../.agents/shared/AGENTS.md) that Workers get too |
 
-The names are `system`, `intent` and each other skill of `packages/mcp/skills`, and `test` and `verify`, which [Workers of other repositories get](../../packages/work/README.md#what-system-gives-every-worker). The links lead through `current`, so what they open follows each update.
+The names are `system`, `intent` and each other skill of `packages/mcp/skills`, and `test` and `verify`, which [Workers of other repositories get](../../packages/work/docs/run-an-attempt.md#what-the-worker-is-given). The links lead through `current`, so what they open follows each update.
 
 | When | Then |
 | --- | --- |
 | You install a client later, or updated from a release that made no links | `system update --to "$(basename "$(readlink ~/.system/current)")"` makes them, without a move to another release |
 | Something of yours stands at such a path | It stays as it is, and the update names it. To have the link, move it away and update again |
-| A link opens nothing | An update removes it, only when it leads into `~/.system/current` ([host](../../packages/host/README.md#the-install)) |
+| A link opens nothing | An update removes it, only when it leads into `~/.system/current` ([host](../../packages/host/docs/update.md)) |
 | The Host home is another | Nothing is linked. Make each link: `mkdir -p ~/.agents/skills && ln -s <Host home>/current/packages/mcp/skills/system ~/.agents/skills/system` |
 
 Your sessions are offered `test` and `verify` in every repository. Where a repository has its own, as this one has, the client decides which one a session follows, and that can be the linked one ([Claude Code's order](https://code.claude.com/docs/en/skills)): not tried. A Worker gets the repository's own.
 
-A Claude Code Worker is offered no personal skill, and the Host [turns off each one](../../packages/runtime/README.md#personal-skills-and-codex) for a Codex Worker. An Antigravity Worker [may be offered them](../../packages/runtime/README.md#the-antigravity-row): not tried.
+A Claude Code Worker is offered no personal skill, and the Host [turns off each one](../../packages/runtime/docs/codex.md#personal-skills) for a Codex Worker. An Antigravity Worker [may be offered them](../../packages/runtime/docs/antigravity.md): not tried.

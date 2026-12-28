@@ -86,4 +86,4 @@ The tests use real git and stand-ins for the CLIs and `ssh`. The first command a
 
 ## Connected
 
-Called by [work](../work/README.md), which chooses the Worker and ends lost processes. Captures are made by [git](../git/README.md). What it is built on: [packages](../README.md#built-on). Why the sandbox is off by default: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md).
+Called by [work](../work/README.md), which chooses the Worker and ends lost processes. Captures are made by [git](../git/README.md). What it is built on: [packages](../../docs/architecture/built-on.md). Why the sandbox is off by default: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md).

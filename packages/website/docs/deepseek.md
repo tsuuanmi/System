@@ -30,6 +30,6 @@ The stream must end with the status `FINISHED`. The answer is its `RESPONSE` fra
 | --- | --- |
 | "Usage limit reached. Your limit will reset on Dec 24, 2026 at 01:00." | `quota`, with a Quota reading that is full until then. The website names no time zone; Attempts of 2026-12-22 showed UTC+8 |
 | The same with a time that is written otherwise, past or over 31 days away | `quota` without a reading |
-| "Messages too frequent" | `overloaded`: a turn too soon after others, with no reset. The Account [rests](../../work/README.md#how-long-an-account-rests) |
+| "Messages too frequent" | `overloaded`: a turn too soon after others, with no reset. The Account [rests](../../work/docs/accounts.md#how-long-an-account-rests) |
 
 The reported model was `default` in every mode on 2026-12-21, also for the web client's `expert`, which is therefore no mode here.

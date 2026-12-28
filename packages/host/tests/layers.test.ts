@@ -267,13 +267,8 @@ test('a test file that reads a document of this repository is chosen when that d
   const documents = (file: string) => known.get(file) ?? known.set(file, named(file)).get(file)!
   // What is read in each of these ways is found, so that an empty answer below says something.
   for (const [file, document] of [
-<<<<<<< HEAD
     ['packages/verification/tests/checks.test.ts', 'docs/operations/prove-a-check.md'],
-    ['packages/ui/tests/approve.test.ts', 'packages/ui/README.md'],
-=======
-    ['packages/verification/tests/checks.test.ts', 'docs/operations/setup.md'],
     ['packages/ui/tests/approve.test.ts', 'packages/ui/docs/merge-command.md'],
->>>>>>> bac2ea6a (system: implement of w-72e975e8fb484a75)
     ['packages/host/tests/layers.test.ts', 'packages/README.md'],
     ['packages/website/tests/muse.test.ts', '.agents/shared/AGENTS.md'],
     ['packages/mcp/tests/mcp.test.ts', 'packages/mcp/skills/intent/SKILL.md'],

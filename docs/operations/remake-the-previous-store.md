@@ -5,7 +5,7 @@ related: ["[[docs/operations/open-a-copy-of-the-store]]", "[[docs/operations/reh
 ---
 # Remake the store of the previous release
 
-`packages/host/tests/fixtures/previous-release` holds a store that a release wrote. [Tests of the host package](../../packages/host/README.md#what-is-here) open it and hold it to every kind of record.
+`packages/host/tests/fixtures/previous-release` holds a store that a release wrote. [Tests of the host package](../../packages/host/README.md#code) open it and hold it to every kind of record.
 
 **When:** after each `system update` that stays, in the next pull request to `dev`, so that the test opens the records of the release the next one replaces.
 

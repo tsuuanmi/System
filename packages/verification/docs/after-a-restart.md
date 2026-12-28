@@ -5,7 +5,7 @@ related: ["[[packages/work/README]]", "[[packages/git/README]]", "[[packages/ver
 ---
 # After a restart
 
-Part of [verification](../README.md). Code: `src/scratch.ts`. First [work](../../work/README.md#slots-ownership-and-restart) ends the processes that carry the mark of the Attempt. Then its `settle` removes the checkout, its registration in the repository and the scratch directory. A step that was cut off runs again once.
+Part of [verification](../README.md). Code: `src/scratch.ts`. First [work](../../work/docs/how-a-work-moves.md#what-runs-at-once) ends the processes that carry the mark of the Attempt. Then its `settle` removes the checkout, its registration in the repository and the scratch directory. A step that was cut off runs again once.
 
 | It ran | What can stay |
 | --- | --- |
@@ -25,7 +25,7 @@ It is named on the stderr of the Host and keeps nothing waiting. Files of a chec
 
 ## What must stay true
 
-A command can write in its scratch directory. So no file there says where git runs: the repository is the one the record of the Work names, and without it no git runs. Removals in one repository [take turns](../../git/README.md#calls-that-read-every-registration).
+A command can write in its scratch directory. So no file there says where git runs: the repository is the one the record of the Work names, and without it no git runs. Removals in one repository [take turns](../../git/docs/worktrees.md#take-a-turn).
 
 On Linux the removal holds the scratch directory open, so a link put in its place is not followed. Three gaps are known:
 

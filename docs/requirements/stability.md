@@ -58,7 +58,7 @@ effects: nothing is lost and nothing is done twice. A step that a stop of the
 Host cut off, or whose end the Host did not record before it stopped, may
 [run again once](../operations/recovery-and-releases.md#recover-safely): a Check on the
 same candidate, a [citation step](../../packages/verification/docs/citations.md) or a
-[program step](../operations/work-and-clients.md#judge-a-running-system) of an Engineering
+[program step](../operations/judge-a-running-system.md) of an Engineering
 Work on the same Worker, a review or repair step inside a `development` Work on any, any other step where another Worker offers it. Where none does, or
 where the case does not let its faults run again, the step fails, and a Work that ends failed for it is submitted again.
 What counts is that no Work, record, evidence or outside effect is lost, and no Work or
@@ -70,7 +70,7 @@ record stays with the evidence it names and gives the reason.
 - Read the records of the previous release with the new one.
 - Interrupt an update, and make one fail.
 - Go back to the previous release with `system update --to` while a Work is unfinished, then update again.
-  Where the unit runs the Host, the update [waits until no Work is](../operations/setup.md#update-and-go-back) and only
+  Where the unit runs the Host, the update [waits until no Work is](../operations/update.md) and only
   then switches, so no Work is carried across the switch (`packages/host/tests/update.test.ts`; [which part it
   shows](../research/RES-0019-release-candidate-2027-01-03.md#recovery-cases)).
 - Deliver the same request or signal twice.

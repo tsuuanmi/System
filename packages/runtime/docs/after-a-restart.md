@@ -4,7 +4,7 @@ related: ["[[packages/work/README]]", "[[packages/runtime/docs/files-that-stay]]
 ---
 # After a restart
 
-Part of [runtime](../README.md). Code: `settleIn` in `src/index.ts`. First [work](../../work/README.md#slots-ownership-and-restart) ends the processes of the Attempt. While one may remain nothing else happens, and the Attempt holds its Slot. An Attempt on another machine [is settled there](machine-calls.md#what-the-host-does).
+Part of [runtime](../README.md). Code: `settleIn` in `src/index.ts`. First [work](../../work/docs/how-a-work-moves.md#what-runs-at-once) ends the processes of the Attempt. While one may remain nothing else happens, and the Attempt holds its Slot. An Attempt on another machine [is settled there](machine-calls.md#what-the-host-does).
 
 Then, in the directory `<root>/<attempt>` alone:
 

@@ -31,7 +31,7 @@ When git fails as the Host looks at the commit, the Attempt fails with `the chan
 
 ## The report
 
-`status`, `reason`, and for each criterion its `id`, a `status` and `evidence`. The [Runtime](../../runtime/README.md#the-attempt) checks the form, the controller the IDs: an unknown, missing or repeated one drops the report, keeps the change and fails the step, unless the Attempt ended by a stop, `unavailable` or at its time limit, whose rules then hold. System checks that evidence is there, never that it is true.
+`status`, `reason`, and for each criterion its `id`, a `status` and `evidence`. The [Runtime](../../runtime/docs/run-an-attempt.md) checks the form, the controller the IDs: an unknown, missing or repeated one drops the report, keeps the change and fails the step, unless the Attempt ended by a stop, `unavailable` or at its time limit, whose rules then hold. System checks that evidence is there, never that it is true.
 
 | Status | Means |
 | --- | --- |
@@ -43,7 +43,7 @@ When git fails as the Host looks at the commit, the Attempt fails with `the chan
 
 ## A change that is kept
 
-A failed, `cancelled` or `lost` Attempt can leave its files as one commit, `change` on that Attempt: [which ends keep one](../../runtime/README.md#the-attempt), and [how to use it](../../../docs/operations/work-and-clients.md#read-a-failed-workers-change). It is never the candidate. An Attempt without `change` may still have changed something.
+A failed, `cancelled` or `lost` Attempt can leave its files as one commit, `change` on that Attempt: [which ends keep one](../../runtime/docs/run-an-attempt.md), and [how to use it](../../../docs/operations/after-a-failure.md#read-a-kept-change). It is never the candidate. An Attempt without `change` may still have changed something.
 
 The next Attempt of the step starts from the latest kept change, whoever wrote it, and `work.show` names it as `startedFrom`. The result is still one commit on the base, and each of these logins counts as [a writer](review.md#who-may-read-it). An Attempt that undid all of it keeps none, so the one after it starts from the earlier commit again. When that commit cannot be checked out any more the Runtime starts from the base, and only the stored prompt tells.
 
@@ -52,7 +52,7 @@ The next Attempt of the step starts from the latest kept change, whoever wrote i
 - The first Attempt of a change step that reaches its limit **with a change** opens the step again, for any Worker, the same one included. The Account does not rest.
 - The next that reaches the limit fails the Work, its change kept, whatever else ended it. Attempts between the two that ended `unavailable`, `lost` or `cancelled` count by their own rules.
 - Without a change, and for a text step but the review inside a Work, the limit fails the step at once, unless the Attempt also ended `unavailable` or the Host was stopping.
-- A text step whose CLI had printed its whole result with status `done` [succeeds](../../runtime/README.md#the-attempt).
+- A text step whose CLI had printed its whole result with status `done` [succeeds](../../runtime/docs/run-an-attempt.md).
 
 ## What is checked before it is stored
 
@@ -62,11 +62,11 @@ A stored record that does not fit its schema stops the row from starting. So of 
 - any other part fails the Attempt and names the field: log and prompt are kept, but no change, report or text;
 - a Check result that does not fit gives no Verdict.
 
-A field that no schema names is [kept and ignored](../../../docs/operations/setup.md#update-and-go-back). Of a log over 256 KiB the first 64 KiB and the end are stored, with a line between that counts what was left out.
+A field that no schema names is [kept and ignored](../../../docs/operations/update.md). Of a log over 256 KiB the first 64 KiB and the end are stored, with a line between that counts what was left out.
 
 ## Edit the Accounts while the Host runs
 
-`replaceWorkers` applies an [edit of a Worker row](../../host/README.md#edits-while-the-host-serves) as one step. Until it ends, `worker.list` and admission see the old Workers, and Worker steps wait.
+`replaceWorkers` applies an [edit of a Worker row](../../host/docs/settings.md#what-applies-when) as one step. Until it ends, `worker.list` and admission see the old Workers, and Worker steps wait.
 
 - A running Attempt goes on with its old settings and keeps its Slot, also when its Account is removed.
 - What is known of an Account stays while its `ref` keeps its login.

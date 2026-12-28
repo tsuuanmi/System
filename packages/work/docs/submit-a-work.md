@@ -5,7 +5,7 @@ related: ["[[packages/work/docs/how-a-work-moves]]", "[[packages/work/docs/workf
 ---
 # Submit a Work
 
-Part of [work](../README.md). Code: `admit` in `src/index.ts`, `src/task.ts`. `work.submit` answers with the ID of a Work once its first event is recorded. How to write a good Task is in [the guide](../../../docs/operations/work-and-clients.md#write-a-task).
+Part of [work](../README.md). Code: `admit` in `src/index.ts`, `src/task.ts`. `work.submit` answers with the ID of a Work once its first event is recorded. How to write a good Task is in [the guide](../../../docs/operations/write-a-task.md).
 
 ## What it needs
 
@@ -20,7 +20,7 @@ Part of [work](../README.md). Code: `admit` in `src/index.ts`, `src/task.ts`. `w
 
 ## The Task
 
-The Task is an object with [the fields that the Workflow declares](../../../docs/operations/work-and-clients.md#the-fields-of-each-workflow). One refusal names every wrong field and then the declared ones.
+The Task is an object with [the fields that the Workflow declares](../../../docs/operations/write-a-task.md#the-fields-of-each-workflow). One refusal names every wrong field and then the declared ones.
 
 - A `text` is not empty. A `line` has no line break. A `list` holds at least one text.
 - `criteria` have an `id`, unique and in lower-case letters, digits and hyphens, and a `requirement` that is not empty.
@@ -60,10 +60,10 @@ Workers read a Memory and the Host never writes one.
 
 ## From another machine
 
-A session on [another machine](../../host/README.md#other-machines) is held to three more rules:
+A session on [another machine](../../host/docs/other-machines.md) is held to three more rules:
 
 1. Its `key` is `<item>/<n>`, and the [work list](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) of the Project has that item. A Work without a Project is refused.
 2. The machine has fewer unfinished Works than its limit. The refusal names them. Two requests at once cannot both take the last place.
 3. A request sent again finds its Work before the item and the limit are looked at.
 
-The record and `work.show` name the machine as `submittedFrom`. No pull request, comment, commit, branch or prompt does. The Host's own Works have no such field: a release that does not know it [refuses the record](../../../docs/operations/setup.md#update-and-go-back).
+The record and `work.show` name the machine as `submittedFrom`. No pull request, comment, commit, branch or prompt does. The Host's own Works have no such field: a release that does not know it [refuses the record](../../../docs/operations/update.md).

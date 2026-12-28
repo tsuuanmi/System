@@ -55,7 +55,7 @@ The row `ui`, in `~/.system/cordis.patch.yml`:
       https: 8443
 ```
 
-First read [Open the dashboard](../../docs/operations/setup.md#open-the-dashboard): the steps, a shared machine, and how to move the page or take it away. On Linux `tailscaled` has to run as the user of the Host, else each connection is closed. The Host's log then says the address.
+First read [Open the dashboard](../../docs/operations/open-the-dashboard.md): the steps, a shared machine, and how to move the page or take it away. On Linux `tailscaled` has to run as the user of the Host, else each connection is closed. The Host's log then says the address.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -88,4 +88,4 @@ Test it: `node --test packages/ui/tests/<name>.test.ts`, named by what it holds.
 
 ## Connected
 
-It calls the operations of [api](../api/README.md), and `bin/approve.ts` runs the [gate](../gate/README.md); [merge](../merge/README.md) shares `src/approve.ts`. Its files: [host](../host/README.md#the-host-home). Who may approve, and why: [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md). What it is built on: [packages](../README.md#built-on).
+It calls the operations of [api](../api/README.md), and `bin/approve.ts` runs the [gate](../gate/README.md); [merge](../merge/README.md) shares `src/approve.ts`. Its files: [host](../host/docs/host-home.md). Who may approve, and why: [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md). What it is built on: [packages](../../docs/architecture/built-on.md).

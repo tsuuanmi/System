@@ -80,7 +80,7 @@ Its Attempt waits without an end, and so do its Work and its place. That is so t
 
 1. Stop the Host.
 2. Delete `elsewhere/<Attempt ID>.json` in the Host home.
-3. Start the Host. It settles the Attempt as lost with nothing kept, and the step begins again, or a [cancelled Work](../../work/README.md#cancelling) ends.
+3. Start the Host. It settles the Attempt as lost with nothing kept, and the step begins again, or a [cancelled Work](../../work/docs/cancel-a-work.md) ends.
 
 Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
 
@@ -90,6 +90,6 @@ Should the machine come back, its Attempt runs to its limit at most, in its own 
 - An Attempt that adds the filter `lfs` itself can end `succeeded` with pointers whose files stay there.
 - With `sandbox` off, a command can read and write what the user there can, `~/.system-workers` included.
 - Each machine that is off costs an Attempt 10 seconds, and each one that hangs a minute.
-- **A [backup](../../host/README.md#backup) does not hold `elsewhere/`.** A restored Host settles such an Attempt as its own, and the step can begin again while the first still runs ([before the first start](../../../docs/operations/recovery-and-releases.md#back-up-and-restore)).
+- **A [backup](../../host/docs/backup.md) does not hold `elsewhere/`.** A restored Host settles such an Attempt as its own, and the step can begin again while the first still runs ([before the first start](../../../docs/operations/restore-a-backup.md)).
 
 Tested with stand-ins for the CLI and `ssh` on one machine. **Not verified**: a run with the real CLI, a run on a second machine and over SSH, and `sandbox` on with the real CLI there.

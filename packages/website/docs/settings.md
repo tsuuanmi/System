@@ -60,7 +60,7 @@ Part of [website](../README.md). Code: `src/row.ts`, and the `index.ts` of each 
 | `userAgent` | required | ChatGPT only: the User-Agent of the browser that gave the cookies. Another one fails as `signed-out` |
 | `email` | none | The email you sign this Account in with, which [`account list`](sign-in.md#see-whose-login-it-is) compares |
 | `capabilities` | `brainstorm.idea`; Gemini also `brainstorm.synthesis` | Steps the Account takes |
-| `standby` | none | Capabilities it offers only when no regular Worker is left ([routing](../../work/README.md#routing)), such as `[research.synthesis]` on a second Account. One in both lists is refused |
+| `standby` | none | Capabilities it offers only when no regular Worker is left ([routing](../../work/docs/routing.md)), such as `[research.synthesis]` on a second Account. One in both lists is refused |
 | `models` | `standard`: the default mode | A mode for each tier: `economy`, `standard`, `frontier`. A mapped tier adds the capability `tier.<tier>` |
 | `maxConcurrentAttempts` | that of the row | The limit of this Account. Accounts that share a credential name share the smallest limit |
 | `machine` | none | Not Muse: [the machine](other-machine.md) its turns run on, with `name`, `ssh`, `checkout` and `node`, all required |
@@ -86,4 +86,4 @@ An unknown field, a value that is not allowed and an Account listed twice stop t
 
 ## Research steps
 
-An Account can list `research.investigate` and `research.synthesis` ([the Workflow](../../work/README.md#investigate-and-research), [how to ask](../../../docs/operations/work-and-clients.md#ask-for-research)). Listing them proves nothing: neither that the website searches well, nor that its quotations can be checked. The turns are ordinary Chat turns, not the provider's Deep Research.
+An Account can list `research.investigate` and `research.synthesis` ([the Workflow](../../work/docs/research.md), [how to ask](../../../docs/operations/ask-for-research.md)). Listing them proves nothing: neither that the website searches well, nor that its quotations can be checked. The turns are ordinary Chat turns, not the provider's Deep Research.

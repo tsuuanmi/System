@@ -23,9 +23,9 @@ The live state wins over a note; when the answer rests on a note, tell its age. 
 | `unknown` | System cannot tell. Not that nothing is open or waits |
 | `signedOutSince` | It stays after a new sign-in until an Attempt or quota probe succeeds |
 | `omitted` above 0 | Something was cut |
-| `omittedNotDone` above 0 | The open work shown is not whole: [`todo_list`](../../packages/api/README.md#the-whole-work-list) gives the whole list of a Project, with the Works and pull requests of each item |
+| `omittedNotDone` above 0 | The open work shown is not whole: [`todo_list`](../../packages/api/docs/work-list.md#read-the-whole-list) gives the whole list of a Project, with the Works and pull requests of each item |
 
-`todo` is the board. First what is `waiting` or `in progress`, with each `unknown` item that is known to wait, to be worked on by hand or to have stopped short; then `to do`, the other `unknown` ones, and the last 5 `done`. Everything else in the answer: [the status](../../packages/api/README.md#the-status).
+`todo` is the board. First what is `waiting` or `in progress`, with each `unknown` item that is known to wait, to be worked on by hand or to have stopped short; then `to do`, the other `unknown` ones, and the last 5 `done`. Everything else in the answer: [the status](../../packages/api/docs/status.md).
 
 When something was cut and the answer needs it, read Works in `work_list` and `work_show`, Accounts in `worker_list`, the Host and Schedules in `host_status`, pull requests on the git host, and what a Project asked in its own `HANDOFF.md`.
 

@@ -5,7 +5,7 @@ related: ["[[packages/ui/docs/who-can-reach-it]]", "[[packages/host/README]]", "
 ---
 # The row
 
-Part of [ui](../README.md), which has the [table of settings](../README.md#settings). The row `ui` of the [Profile](../../host/README.md#rows) (`@system/ui/row`) runs the page of the same release beside the Host. A change that fits is applied by the running Host. `host check` checks the config and starts nothing. The [`mcp` row](../../mcp/README.md#over-http) keeps its process and its address with the same code.
+Part of [ui](../README.md), which has the [table of settings](../README.md#settings). The row `ui` of the [Profile](../../host/docs/rows.md) (`@system/ui/row`) runs the page of the same release beside the Host. A change that fits is applied by the running Host. `host check` checks the config and starts nothing. The [`mcp` row](../../mcp/docs/serve-devices.md) keeps its process and its address with the same code.
 
 Without `port` it gets a free one at each start, so that nobody can wait on it.
 

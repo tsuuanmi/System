@@ -9,13 +9,13 @@ Part of [runtime](../README.md). Code: `src/vendor-text.ts`, the one place where
 
 ## What `unavailable` says
 
-These are not about the Task: [`work`](../../work/README.md#routing) may give the step to another Worker. What a change step wrote is kept.
+These are not about the Task: [`work`](../../work/docs/routing.md) may give the step to another Worker. What a change step wrote is kept.
 
 | `unavailable` | The reason says | When |
 | --- | --- | --- |
 | `quota` | `... is out of quota or rate limited` | HTTP 429, or the words of a limit |
 | `signed-out` | `... is signed out (<what to do>)`, or which credential or file is missing | HTTP 401, the words of a sign-out, or no login |
-| `signed-out`, with `blocked` | `the provider of ... has blocked the Account` | The words say that the account itself is blocked. It [pauses the provider](../../work/README.md#when-a-provider-blocks-an-account) |
+| `signed-out`, with `blocked` | `the provider of ... has blocked the Account` | The words say that the account itself is blocked. It [pauses the provider](../../work/docs/accounts.md#when-a-provider-blocks-an-account) |
 | `overloaded` | `the Claude API is overloaded or down`, `... is overloaded or down` | HTTP 5xx (529 is "overloaded"), or a connection that failed. The Account rests |
 | `too-long` | `the prompt is too long for ...` | A text step of Claude Code or Antigravity. A change step only says so in its reason, because its prompt also grows with its own work |
 
@@ -29,7 +29,7 @@ The reason names the act and never a value.
 | --- | --- |
 | An Account with a `tokenRef` | Run `claude setup-token` and store the token under the credential name in the reason |
 | An Account with a login file, on macOS | Run `CLAUDE_CONFIG_DIR=<configDir> claude auth login` over SSH |
-| The operator's own Claude Code login | Run `claude` and log in. It gets no step until [its rest ends](../../work/README.md#routing) or the Host restarts; `status` names it ([`signedOutSince`](../../api/README.md)) until an Attempt on it succeeds |
+| The operator's own Claude Code login | Run `claude` and log in. It gets no step until [its rest ends](../../work/docs/routing.md) or the Host restarts; `status` names it ([`signedOutSince`](../../api/README.md)) until an Attempt on it succeeds |
 | The same, on macOS with the sandbox on | List an Account in the row: a login in the Keychain does not count there |
 | A Codex Account | Run `CODEX_HOME=<home> codex login --device-auth` |
 | Antigravity | Run `agy login --no-browser` |

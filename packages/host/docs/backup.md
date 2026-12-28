@@ -11,19 +11,19 @@ Part of [host](../README.md). Code: `src/backup.ts`.
 system backup [--to <directory>] [--keep <n>]    # from a checkout: pnpm host backup
 ```
 
-It runs whether or not a Host serves, and asks it nothing. **A copy on the disk of the home does not survive the loss of that disk**: name another one with `--to`. The setup guide has the [daily timer](../../../docs/operations/setup.md#back-up-every-day).
+It runs whether or not a Host serves, and asks it nothing. **A copy on the disk of the home does not survive the loss of that disk**: name another one with `--to`. The setup guide has the [daily timer](../../../docs/operations/back-up.md).
 
 1. **Destination.** `--to`, or `<home>-backups`. Each backup is a directory of it, named by its UTC time, that only its owner can read.
 2. **Logins.** It finds every login, to leave it out, and looks again after the Schedule state and after the store.
 3. **Copy.** The Schedule state; then `projects/`, `cordis.patch.yml` and `reports.yml`; then the store, with SQLite's online backup; then the attachments. In this order each file that a record names is in the copy, and a Firing meanwhile finds its Work again, unless its Question or settings [were edited meanwhile](after-a-restore.md).
-4. **Check.** The store passes SQLite's integrity check. The file of every Artifact that no [cleaning](../../research/README.md#what-cleaning-removes) removed has its recorded size and SHA-256.
+4. **Check.** The store passes SQLite's integrity check. The file of every Artifact that no [cleaning](../../research/docs/cleaning.md) removed has its recorded size and SHA-256.
 5. **Done.** Only now the copy gets its name. The newest `--keep` backups of this home stay, 7 by default.
 
 ## What it prints
 
 `{"path", "works", "artifacts", "bytes", "notIncluded", "leftOut"}`. `bytes` counts shared files too. `notIncluded` says what to sign in to after a restore. `leftOut` names the paths left out of the copied entries: logins, links that are not kept, and files that vanished. An entry that was never there is not named.
 
-`backup.json` in the backup names the home and, as `release`, the commit of the code that made it. A [restore](../../../docs/operations/recovery-and-releases.md#back-up-and-restore) needs that release or a newer one. The field is absent when git does not tell the commit.
+`backup.json` in the backup names the home and, as `release`, the commit of the code that made it. A [restore](../../../docs/operations/restore-a-backup.md) needs that release or a newer one. The field is absent when git does not tell the commit.
 
 ## What is not in it
 

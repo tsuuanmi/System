@@ -19,7 +19,7 @@ This page is about `claude-code`, and about `codex` where it says so. See also [
 | The operator's own setup | No hooks, plugins, personal skills or MCP servers of the operator. The repository's skills and those built into the CLI reach a Worker, and its `CLAUDE.md` and `AGENTS.md`; [not those of the directories above](settings-of-the-repository.md#instruction-files-above-the-worktree) |
 | The CLI's tools | `Bash`, `Read`, `Edit`, `Write`, `Skill`, `Task` (subagents) and `StructuredOutput`. No other, one that a later CLI adds included. This limits tools, not commands |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. A precaution against accident: a Worker can get past it |
-| Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ`, System's commit identity and the `GIT_CONFIG_` entries by which git [flushes to the disk](../../git/README.md#what-is-flushed-to-the-disk). Nothing else of the Host's. `HOME` is the operator's for every Account, so a command finds the same toolchain; with the sandbox on it can be `commandHome` |
+| Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ`, System's commit identity and the `GIT_CONFIG_` entries by which git [flushes to the disk](../../git/docs/call-git.md#what-is-flushed-to-the-disk). Nothing else of the Host's. `HOME` is the operator's for every Account, so a command finds the same toolchain; with the sandbox on it can be `commandHome` |
 | The token of an Account | The CLI gets it. Its commands do not: a file named by `CLAUDE_ENV_FILE` unsets it before each. With the sandbox off a command can still read the credentials file |
 
 ## With `sandbox: true`
@@ -67,7 +67,7 @@ On Linux with the sandbox on, both rows mount it read-only as a whole: `refs`, `
 ## Known limits
 
 - **Without an Account the Worker uses the operator's own Claude Code login.** Its Read and Edit tools are refused the login file.
-- The mark of an Attempt is no containment, and [some processes are not found by it](../../work/README.md#slots-ownership-and-restart).
+- The mark of an Attempt is no containment, and [some processes are not found by it](../../work/docs/how-a-work-moves.md#what-runs-at-once).
 - With the sandbox off, a file in `node_modules` can be a hard link into pnpm's store. An edit in place changes it in every checkout linked to that store, also in one that a Check reads, until pnpm installs the package anew. An install that finds a checkout up to date does not mend it.
 - Only the change of a Worker is pinned in the repository, not the base commit of the Work. When no branch holds that commit, because its branch was rewritten or a repair or review fetched it, git may remove it. No test covers it.
 - A Codex Worker is offered a web tool and image generation; a Claude Code Worker has neither.

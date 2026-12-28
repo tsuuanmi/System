@@ -15,7 +15,7 @@ open its result Artifact and Verdict without relying on its chat history.
 
 ## Decision
 
-Use the official MCP SDK and supported protocol and transport for target clients. Publish typed tool input and output and structured success results. Keep authentication, phase, approval and effect enforcement at the Host. Use capability negotiation, not client branding, as a trust boundary. Reconnect or adapter replacement must not replay writes or start a duplicate Work. The [client contract](../../packages/api/README.md#operations) lists the operations that exist.
+Use the official MCP SDK and supported protocol and transport for target clients. Publish typed tool input and output and structured success results. Keep authentication, phase, approval and effect enforcement at the Host. Use capability negotiation, not client branding, as a trust boundary. Reconnect or adapter replacement must not replay writes or start a duplicate Work. The [client contract](../../packages/api/docs/operations.md) lists the operations that exist.
 
 ### Not built
 

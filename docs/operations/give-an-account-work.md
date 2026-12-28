@@ -11,8 +11,8 @@ An Account takes only the steps that its `capabilities` name. Without that field
 | A change | `develop.implement` | Claude Code, Codex |
 | [A review](#reviews) | `review.finding` | At least two Accounts, or one that never writes |
 | [A brainstorm](#ask-for-a-brainstorm) | `brainstorm.idea`, `brainstorm.synthesis` | Claude Code, Codex, a website |
-| [A question about a repository](work-and-clients.md#ask-for-research) | `investigate.report` | Claude Code, Codex |
-| [An engineering case](work-and-clients.md#judge-a-running-system) | `engineering.report` | Claude Code, Codex: the Worker reads a checkout. The program steps need no setting |
+| [A question about a repository](ask-for-research.md) | `investigate.report` | Claude Code, Codex |
+| [An engineering case](judge-a-running-system.md) | `engineering.report` | Claude Code, Codex: the Worker reads a checkout. The program steps need no setting |
 | [Sorting research results](#sort-research-results) | `findings.sort` | Website Accounts |
 
 Name all that it is to take, those it took by default too, in `cordis.patch.yml`:
@@ -65,8 +65,8 @@ Every Account of a Host may write, and a review goes only to a login that is no 
 
 A text that is missing, blank or over 256 KiB fails the step and the Work.
 
-The two proposals come from different providers (the part of a `ref` before the slash) when two offer `brainstorm.idea`. To put both on one provider, give the capability to that provider's Accounts only ([routing](../../packages/work/README.md#routing)). More: [the Workflows](../../packages/work/README.md#workflows), and [an Attempt of a text step](../../packages/runtime/README.md#the-attempt).
+The two proposals come from different providers (the part of a `ref` before the slash) when two offer `brainstorm.idea`. To put both on one provider, give the capability to that provider's Accounts only ([routing](../../packages/work/docs/routing.md)). More: [the Workflows](../../packages/work/docs/workflows.md), and [an Attempt of a text step](../../packages/runtime/docs/run-an-attempt.md).
 
 ## Sort research results
 
-The Workflow `sort` merges the research results given in its Task into findings and says which are new. It reads no repository, and no Account offers `findings.sort` by default. **The input is text from outside, so give it to website Accounts and not to a coding agent.** The Task then goes to that website. A Muse Account must be one [with no connected apps](add-a-muse-account.md). Then [submit a Work](work-and-clients.md#ask-for-research).
+The Workflow `sort` merges the research results given in its Task into findings and says which are new. It reads no repository, and no Account offers `findings.sort` by default. **The input is text from outside, so give it to website Accounts and not to a coding agent.** The Task then goes to that website. A Muse Account must be one [with no connected apps](add-a-muse-account.md). Then [submit a Work](ask-for-research.md).

@@ -212,7 +212,7 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
       // A Host that closes with the request unread, or before it is written, shows as an error and not as the end.
       if (connected && (error.code === 'ECONNRESET' || error.code === 'EPIPE')) return settle(() => reject(closed()))
       const absent = error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET'
-      settle(() => reject(new ApiError(absent ? 'not_connected' : 'internal', absent ? `not connected: no Host is listening on ${path}; a Host that just started can take a minute or longer to listen, so ask again, and otherwise see "When something fails" in docs/operations/setup.md` : error.message)))
+      settle(() => reject(new ApiError(absent ? 'not_connected' : 'internal', absent ? `not connected: no Host is listening on ${path}; a Host that just started can take a minute or longer to listen, so ask again, and otherwise see docs/operations/when-something-fails.md` : error.message)))
     })
     socket.on('close', () => settle(() => reject(closed())))
   })

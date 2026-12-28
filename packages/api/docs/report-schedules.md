@@ -24,15 +24,15 @@ Part of [api](../README.md). Code: `schedulesOf` in `packages/work/src/report.ts
 | `otherSteps` | Those of class `other`, by the ID of the failed step that ended the Work, or `(no failed step)`. The lanes a pool went on without are left out |
 | `duration` | Admission to the recorded end, for first Works and retries each on its own. A later publication does not extend it |
 
-`scheduleDuration` pools the times of all Schedule Works; it is no percentile of percentiles. The [Schedule case](../../schedule/README.md#the-schedule-case) measures with it.
+`scheduleDuration` pools the times of all Schedule Works; it is no percentile of percentiles. The [Schedule case](../../schedule/docs/measure.md) measures with it.
 
 ## Due times
 
-`dueTimes` has one entry for each Schedule the Host has or had, from its state file and the [calendar](../../schedule/README.md#time-and-state), which is systemd's on Linux only.
+`dueTimes` has one entry for each Schedule the Host has or had, from its state file and the [calendar](../../schedule/docs/calendar.md), which is systemd's on Linux only.
 
 | Part | What it gives |
 | --- | --- |
 | `due` | The due times in the period up to now |
 | `unreported` | Those with neither a Work nor a record, the first twenty in `unreportedAt` |
-| `gaps` | Those that were missed or skipped, the newest 100, each with its `kind`, `since`, `until` and `message`; `gapsOmitted` counts the rest. The record goes back at least 31 days, or as far as the last 1,000 gaps reach ([what is recorded](../../schedule/README.md#the-record-of-due-times)) |
+| `gaps` | Those that were missed or skipped, the newest 100, each with its `kind`, `since`, `until` and `message`; `gapsOmitted` counts the rest. The record goes back at least 31 days, or as far as the last 1,000 gaps reach ([what is recorded](../../schedule/docs/due-times.md)) |
 | `unknown` | In place of the counts, why they cannot be told, for example for a period that starts before the record. State files that cannot be listed give one such entry named `(removed Schedules)` |

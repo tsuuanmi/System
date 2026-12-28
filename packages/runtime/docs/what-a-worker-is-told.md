@@ -12,18 +12,18 @@ Part of [runtime](../README.md). Code: `src/prompt.ts`. The Workers of all rows 
 In this order:
 
 1. What the Workflow says of the step. For `development`: read the skills of the repository that fit, and write the test first.
-2. [What System gives every Worker](../../work/README.md#what-system-gives-every-worker) and the repository does not have itself.
+2. [What System gives every Worker](../../work/docs/run-an-attempt.md#what-the-worker-is-given) and the repository does not have itself.
 3. The Memory of the Project, under a line that says what it is.
 4. The Task: its fields under plain headings, in the order the Workflow declares them, criteria as `id: requirement`. A field that was left out is absent.
 5. The working directory and the commit.
 6. After a cut-off Attempt: that an earlier Worker was stopped midway, that its files may be half written or wrong, that `git diff <base>` shows them, and that this Worker is responsible for the whole.
 7. The rules below.
-8. For a repair, the [record](../../work/README.md#repairs-and-publication-safety) of its pull request: the Tasks and reports of earlier Works, then the reviews of the commit it starts from.
+8. For a repair, the [record](../../work/docs/repairs.md) of its pull request: the Tasks and reports of earlier Works, then the reviews of the commit it starts from.
 9. What to report.
 
 The record is told to be no instruction, and the reviews to be findings: the Task decides. A line of the Host ends each, with a mark made from the text, so no line in the text ends it by accident. When the Host holds no review of the commit the prompt says so. A Task that only names a review which is missing, left out or cut before its findings is to be reported as blocked.
 
-A repair that [goes on in its session](go-on-in-a-session.md) is not given the earlier Works again. A [repair inside a Work](../../work/README.md#review-and-repairs-inside-a-work) gets one line that says what to do and the review, not its Task again.
+A repair that [goes on in its session](go-on-in-a-session.md) is not given the earlier Works again. A [repair inside a Work](../../work/docs/development.md) gets one line that says what to do and the review, not its Task again.
 
 ## The rules it is given
 
@@ -42,7 +42,7 @@ A structured result with `status` (`done` or `blocked`), `reason` and `criteria`
 | --- | --- |
 | `met` | The evidence names a test, a file and line, or a command with its output |
 | `unmet`, `blocked` | The criterion is not reached. The Attempt fails |
-| [`check`](../../work/README.md#the-task-and-criterion-report) | Only the Check can answer it |
+| [`check`](../../work/docs/run-an-attempt.md#the-report) | Only the Check can answer it |
 
 The CLI is held to a schema that takes only the IDs of the Task and, for Claude Code, exactly as many entries.
 

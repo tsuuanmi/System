@@ -22,7 +22,7 @@ In `cordis.patch.yml`:
     on: true
 ```
 
-Then [restart the Host](run-the-host.md): this row [does not apply live](../../packages/host/README.md#edits-while-the-host-serves). It worked when `system evolution list` says `"on": true`, then each run with its state, its reason and its Works.
+Then [restart the Host](run-the-host.md): this row [does not apply live](../../packages/host/docs/settings.md#what-applies-when). It worked when `system evolution list` says `"on": true`, then each run with its state, its reason and its Works.
 
 **While it is on, an open run submits its next Work by itself, at any moment.** Before a backup or a copy that has to hold every Work, see that `system evolution list --limit 100` shows no run as `running` or `waiting`, or turn the row off until you submit again.
 

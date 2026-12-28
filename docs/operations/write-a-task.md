@@ -32,14 +32,14 @@ acceptance:
 - **What a Task says about the code is checked in the code first, and names the file and line.** State the behaviour wanted, not the mechanism. No Check shows that the Task is true.
 - **It does not contradict what the Host tells every Worker**: where it works and what it runs before it reports ([runtime](../../packages/runtime/README.md)). Else the Worker follows one of the two.
 - **It holds nothing that may not be published.** The Task is published with the pull request ([what that rules out](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request)).
-- **`branch`**, such as `feat/workflow-uses-workflow`, names the purpose. The Host adds a Work suffix ([branch rule](../../packages/work/README.md#branch-names)). A repair gives none: it inherits the original's branch.
-- **Quote a text with ` #` in it, or write it as a block with `|`.** In YAML a space and `#` begin a comment: of `goal: The report of PR #252 is wrong` only "The report of PR" is the value. The command line [refuses such a value](../../packages/cli/README.md#use) and names the field. Over MCP `#` is a character like any other.
+- **`branch`**, such as `feat/workflow-uses-workflow`, names the purpose. The Host adds a Work suffix ([branch rule](../../packages/work/docs/how-a-work-moves.md#branch-names)). A repair gives none: it inherits the original's branch.
+- **Quote a text with ` #` in it, or write it as a block with `|`.** In YAML a space and `#` begin a comment: of `goal: The report of PR #252 is wrong` only "The report of PR" is the value. The command line [refuses such a value](../../packages/cli/README.md#how-it-works) and names the field. Over MCP `#` is a character like any other.
 
 ## Each criterion
 
 - **The Worker can show it by itself, with what it is given.** A reader can open the evidence: a test, a file and line, a command and what it printed.
 - **What only the Host or you can establish is no criterion:** the Check Verdict, a merge, a deployment, how long the whole Check takes, a run against the real git host or a real agent CLI. You prove a merge and a deployment afterwards; a review checks the others.
-- **A criterion the Worker cannot show is `blocked` and fails the Work**, although the work may be done. Only what the Check itself runs is reported as [`check`](../../packages/work/README.md#the-task-and-criterion-report), and the Check answers: its own pass, or a test that fails without the change too or only because of the Worker's sandbox.
+- **A criterion the Worker cannot show is `blocked` and fails the Work**, although the work may be done. Only what the Check itself runs is reported as [`check`](../../packages/work/docs/run-an-attempt.md#the-report), and the Check answers: its own pass, or a test that fails without the change too or only because of the Worker's sandbox.
 - **One thing each.** Of a criterion with two requirements the report does not say which half failed.
 - **Behaviour names its entry point, the action and the observed result.** The entry point is what a user calls: a command, an MCP tool or a Host operation, not an internal function. Not "Publishing a failed Work again opens one pull request", but: "Run `system work publish --work <id>` (MCP: `work_publish`) on a Work whose publication failed; `system work show --work <id>` then reports one pull request number." The operator judges this rule after ten pull requests that follow it: six or more merged without a repair speak for it.
 - **A document:** the criterion names the code or test that holds each new statement.
@@ -52,13 +52,13 @@ When the operator will see or can do something new, or something they met is rep
 - Good: `Changelog: You can hide email addresses on the dashboard.`
 - Bad: `Changelog: view.ts masks the login of each Account.`
 
-The line reaches the pull request with the goal. [A command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release, and the dashboard [shows it](../../packages/ui/README.md#changelog). In a Task file, write such a `goal` as a block with `|`: a folded text joins the line to the sentence before it.
+The line reaches the pull request with the goal. [A command of `ui`](../../packages/ui/docs/changelog.md#the-command) puts it under its release, and the dashboard [shows it](../../packages/ui/docs/changelog.md). In a Task file, write such a `goal` as a block with `|`: a folded text joins the line to the sentence before it.
 
 Where only a repair brings the line, add it to the text of the pull request by hand: a repair does not change that text.
 
 ## A repair
 
-The Task names the review and what to do about it, in a few lines. The Worker is given the text of each `review` Work of the head the repair starts from and, when it does not go on in the session, the Tasks and reports of the earlier Works ([the record](../../packages/work/README.md#repairs-and-publication-safety)). What was found in another way (by you, by CI, in a comment) stands in the Task with how it was seen: the command, the input, what came back.
+The Task names the review and what to do about it, in a few lines. The Worker is given the text of each `review` Work of the head the repair starts from and, when it does not go on in the session, the Tasks and reports of the earlier Works ([the record](../../packages/work/docs/repairs.md)). What was found in another way (by you, by CI, in a comment) stands in the Task with how it was seen: the command, the input, what came back.
 
 ## The fields of each Workflow
 

@@ -25,7 +25,7 @@ Part of [website](../README.md). Code: `src/remote.ts`, `bin/website-machine.ts`
 
 1. [Add the machine](../../../docs/operations/add-a-machine.md): an SSH login of the Host's user without a password, with a pinned host key.
 2. Put Node 24 there and a checkout of the release that the Host runs, with `pnpm install --frozen-lockfile`. It needs no Host, no credential file and no open port but that of SSH.
-3. Add `machine` to one Account. Look at `account list` and one turn before you change the next. The row takes the change [live](../../host/README.md#edits-while-the-host-serves); a turn that has begun ends where it is.
+3. Add `machine` to one Account. Look at `account list` and one turn before you change the next. The row takes the change [live](../../host/docs/settings.md#what-applies-when); a turn that has begun ends where it is.
 
 Take `machine` out, and the next turn runs in the Host again.
 
@@ -46,7 +46,7 @@ Every case is [`overloaded`](failures.md). The turn never runs in the Host inste
 
 ## How a call goes
 
-- Two [calls](../../work/README.md#calls-to-another-machine): `hello` compares the protocol, within 30 seconds; `turn` lasts as long as the turn.
+- Two [calls](../../work/docs/other-machines.md): `hello` compares the protocol, within 30 seconds; `turn` lasts as long as the turn.
 - The login goes only on stdin: in no command line, environment, file or line of stderr. What the turn learned, such as an access token, comes back for the Host to redact.
 - The program writes a space every second. When that fails, the connection has ended: it aborts its request, deletes the chat and ends, within 15 seconds in all. A cancel and a stopped Host end the turn this way; the log then lacks the stream.
 - The time limit is kept there, so the answer still says how far the turn came. The Host waits 15 seconds more for it, and the program ends by then too.

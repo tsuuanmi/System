@@ -64,7 +64,7 @@ Where it is off, a command a Worker runs and the Check have the operator's own a
 to the disk, the home and the network. That is acceptable only because the workspaces
 hold nothing sensitive and only the Host publishes to an explicit workspace
 destination. The limit on workspaces holds with the sandbox on too, because
-[most of the disk stays readable](../operations/setup.md#turn-the-sandbox-on-or-off) and
+[most of the disk stays readable](../operations/turn-on-the-sandbox.md) and
 the isolation is not yet proven as below.
 
 Each Attempt and each Check has a process namespace of its own, sandbox or not (on

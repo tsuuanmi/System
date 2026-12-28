@@ -14,7 +14,7 @@ The command-line route to a Host: `system <operation>` asks the running Host for
 3. The Host is asked through the socket in its home, and checks the parameters.
 4. The result goes to stdout, messages to stderr. The [exit status](../api/docs/failures.md#exit-statuses) says how it ended.
 
-`work wait` repeats step 3 up to its `--limit`: one call waits at most 20 seconds, and a late one is sent again. Each call has what is left of the limit and 2 seconds more to be answered, at most 30 seconds. See [Wait for a Work](../../docs/operations/work-and-clients.md#wait-for-a-work).
+`work wait` repeats step 3 up to its `--limit`: one call waits at most 20 seconds, and a late one is sent again. Each call has what is left of the limit and 2 seconds more to be answered, at most 30 seconds. See [Wait for a Work](../../docs/operations/submit-and-follow.md#wait-for-the-end).
 
 ```sh
 system status                     # how System is doing, in one answer
@@ -59,13 +59,13 @@ A comment on a line of its own is fine, and so is one after a quoted text or aft
 - Only the result is on stdout.
 - It refuses what it would cut or drop, with exit 2 and before the Host is called: an unknown operation or flag, a flag given twice, a second `-`, a missing or unusable value, a file that is unreadable, invalid YAML or no map, a YAML value cut by a comment.
 - It checks nothing else, so a missing `--task` is `invalid_params` from the Host. Only a repeated read is checked here too, to fill in its defaults and bound the whole wait.
-- A Work is submitted once: keep its ID and reopen it with `work show`. When `work submit` ends with `not_answering`, or the connection closed before the answer, [do what the error says](../../docs/operations/work-and-clients.md#after-a-late-answer).
+- A Work is submitted once: keep its ID and reopen it with `work show`. When `work submit` ends with `not_answering`, or the connection closed before the answer, [do what the error says](../../docs/operations/submit-and-follow.md#after-a-late-answer).
 
 ## Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `SYSTEM_HOME` | `~/.system` | The environment variable that names the Host home, where the socket is. The installed `system` sets it to [its own home](../host/README.md#the-host-home), whatever the shell has |
+| `SYSTEM_HOME` | `~/.system` | The environment variable that names the Host home, where the socket is. The installed `system` sets it to [its own home](../host/docs/host-home.md), whatever the shell has |
 
 In the repository, `pnpm system ...` runs the command line.
 
@@ -82,4 +82,4 @@ Test both routes: `node --test packages/mcp/tests/*.test.ts packages/cli/tests/*
 
 ## Connected
 
-Called by the operator, scripts, and sessions without the MCP server. Names, answers and pages, the same for both routes: [Call an operation](../api/docs/call-an-operation.md). The fields of a Task: [the Workflow declaration](../work/README.md#the-task-and-criterion-report).
+Called by the operator, scripts, and sessions without the MCP server. Names, answers and pages, the same for both routes: [Call an operation](../api/docs/call-an-operation.md). The fields of a Task: [the Workflow declaration](../work/docs/run-an-attempt.md#the-report).

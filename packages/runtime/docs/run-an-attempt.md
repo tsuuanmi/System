@@ -23,7 +23,7 @@ Decided in this order: **cancelled**, **failed by the time limit**, **failed by 
 | Ended with `done`, a criterion `unmet` or `blocked` | `failed`: `the Worker finished without meeting every criterion` | Captured |
 | Ended with `blocked` | `failed`: `the Worker is blocked: ...` | Captured |
 | Was cut off: the Worker is [unavailable](failures.md) | `failed`, `unavailable` | Captured |
-| Reached the time limit | `failed`, `timedOut` | Captured once no process is left. `work` [goes on from them once](../../work/README.md#an-attempt-that-reached-the-time-limit) |
+| Reached the time limit | `failed`, `timedOut` | Captured once no process is left. `work` [goes on from them once](../../work/docs/run-an-attempt.md#the-time-limit) |
 | Gave an invalid result, or the CLI failed otherwise | `failed` | Not kept |
 | Was cancelled, by a stop of the Host or of its Work | `cancelled` | Captured when 3 seconds are enough. Else the reason ends with `nothing was kept: <why>` |
 
@@ -47,7 +47,7 @@ When the Host's own stop limit comes first the files stay, and the next Host [se
 
 ## A process that git left
 
-A git filter can leave a process in the background. The processes [that carry the mark of the Attempt](../../work/README.md#slots-ownership-and-restart) are ended before the answer. Where one cannot be, the reason says that `a process of the Attempt may still run`, and an Attempt that would have succeeded with a change is `failed`, its change still given.
+A git filter can leave a process in the background. The processes [that carry the mark of the Attempt](../../work/docs/how-a-work-moves.md#what-runs-at-once) are ended before the answer. Where one cannot be, the reason says that `a process of the Attempt may still run`, and an Attempt that would have succeeded with a change is `failed`, its change still given.
 
 ## After an Attempt that was cut off
 

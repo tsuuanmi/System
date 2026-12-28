@@ -8,7 +8,7 @@ tool finds the same files:
 | Claude Code | `CLAUDE.md`, which imports `AGENTS.md` | `.claude/skills/<name>` |
 | Codex, Antigravity | `AGENTS.md` | `.agents/skills/<name>` |
 
-Its tables describe a session. What a Worker started by the Host is offered is in the [runtime README](../packages/runtime/README.md#confinement).
+Its tables describe a session. What a Worker started by the Host is offered is in the [runtime README](../packages/runtime/docs/confinement.md).
 
 ## Where a rule reaches
 
@@ -19,20 +19,20 @@ can hold it for everyone it is meant for.
 | --- | --- | --- |
 | The Host: routing, the Check, the citation gate, admission of a Task | Holds | Holds; it has no Check, because it changes no repository |
 | GitHub: the required `check` on `dev` | Holds | Does not apply |
-| The instructions of a step in [`packages/work/workflows`](../packages/work/README.md#workflows), and the Memory | A Worker reads it in its prompt; a session does not | Reads it in its prompt |
+| The instructions of a step in [`packages/work/workflows`](../packages/work/docs/workflows.md), and the Memory | A Worker reads it in its prompt; a session does not | Reads it in its prompt |
 | `AGENTS.md` and `.agents/skills` | Reads it from the checkout | Never sees it |
-| [`shared/AGENTS.md`](shared/AGENTS.md), and the skills that a step names | A Worker reads it in its prompt where the repository has none of its own. A session on the Host's machine is offered the skills in every repository, by [links that an update keeps](../docs/operations/setup.md#connect-a-coordinator); `shared/AGENTS.md` is linked too, at `~/.agents/AGENTS.md`, and which client reads it there was not tried | Reads `shared/AGENTS.md` in its prompt |
+| [`shared/AGENTS.md`](shared/AGENTS.md), and the skills that a step names | A Worker reads it in its prompt where the repository has none of its own. A session on the Host's machine is offered the skills in every repository, by [links that an update keeps](../docs/operations/connect-a-coordinator.md); `shared/AGENTS.md` is linked too, at `~/.agents/AGENTS.md`, and which client reads it there was not tried | Reads `shared/AGENTS.md` in its prompt |
 
 The first two rows hold a rule; the others advise.
 
 The instructions of the `implement` step of the
-[`development` Workflow](../packages/work/README.md#workflows) tell its Worker to read,
+[`development` Workflow](../packages/work/docs/workflows.md) tell its Worker to read,
 before anything else, the skills of the repository whose description fits its Task and to
 follow them; everything else the Worker was told wins where a skill says otherwise. So a
 skill reaches the Workers it is written for when its description says which Tasks it fits.
 
 `shared/AGENTS.md` and the skills `test` and `verify` reach the Workers of
-[every approved repository](../packages/work/README.md#what-system-gives-every-worker) with the next release, and by those links
+[every approved repository](../packages/work/docs/run-an-attempt.md#what-the-worker-is-given) with the next release, and by those links
 the operator's own sessions on the Host's machine, in any repository. So the first holds only what is
 true in every project and safe to publish, and names nothing of System; the rules of this repository stay in [AGENTS.md](../AGENTS.md).
 

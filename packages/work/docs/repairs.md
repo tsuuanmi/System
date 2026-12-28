@@ -40,7 +40,7 @@ Just before each Attempt the Host asks the git host for the state of the pull re
 
 ## What the Worker is given
 
-**The session.** At the same tier the request names the Attempt that wrote the change (`continues`). A Worker that [still holds that session](../../runtime/README.md#going-on-in-a-session) goes on in it and is shown only the reviews, and inside a Work the line `say`. Another tier is another model, which would read the whole session anew, so it starts from the Task and the record.
+**The session.** At the same tier the request names the Attempt that wrote the change (`continues`). A Worker that [still holds that session](../../runtime/docs/go-on-in-a-session.md) goes on in it and is shown only the reviews, and inside a Work the line `say`. Another tier is another model, which would read the whole session anew, so it starts from the Task and the record.
 
 **The record.** For a repair Work it is one Artifact, pinned at admission; inside a Work it is made when the step starts.
 

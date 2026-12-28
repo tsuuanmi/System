@@ -44,7 +44,7 @@ Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds
 - Without a finding the short part is `Short findings:` and `- none`. A finding counts only in exactly this form.
 - `important` counts the important findings, without faults older than the change. Where the short part names more, the higher number counts.
 - `tests-weakened` counts tests that the change deleted, skipped, loosened or isolated, a changed time limit included. A test that only moved is none.
-- `always-asked` is `none`, or those of `credentials`, `permissions`, `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space. [The gate](../../gate/README.md#what-it-reads) says what each leads to.
+- `always-asked` is `none`, or those of `credentials`, `permissions`, `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space. [The gate](../../gate/docs/reviews.md) says what each leads to.
 
 The Host takes the short part for [the comment](pull-request-text.md#the-comment-on-reviews-and-repairs) and the numbers for the way on of a `development` Work. A Work keeps the Workflow it was admitted with, so an old one can lack the short part or the line. One before version 8 was not told when to name `credentials`, nor which lines that name a skip to count.
 

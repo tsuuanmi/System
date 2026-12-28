@@ -95,12 +95,12 @@ process or is stored, as a schema that is checked at run time.
 
 - **A browser transport for a website Worker:** [optional, not planned](../docs/research/RES-0013-website-workers.md#chatgpt).
   Schedules use website Workers unattended as they are, with a known limit:
-  [no scheduled probe](website/README.md#known-limits) of the real site tells when one stops working.
-- **A release distributed another way** than [the install](host/README.md#the-install), a worktree of the
+  [no scheduled probe](website/docs/run-a-turn.md#limits) of the real site tells when one stops working.
+- **A release distributed another way** than [the install](host/docs/update.md), a worktree of the
   repository in the Host home, needs the exact release and a compatible rollback tested first. Rollback switches
   code, never restores or rewrites records.
-- **Schedules:** the operator declares them and their Questions after the [independent review](work/README.md#review) and the
-  [report](../docs/operations/work-and-clients.md#read-the-report) exist, so that
+- **Schedules:** the operator declares them and their Questions after the [independent review](work/docs/review.md) and the
+  [report](../docs/operations/read-the-work-report.md) exist, so that
   unattended Work is judged from its record.
 - **Effects:** exact-subject Approval enforced; a lost mutation reply and an unknown
   outcome reconciled without a repeated external change.

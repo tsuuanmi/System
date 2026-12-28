@@ -9,7 +9,7 @@ Part of [host](../README.md). Code: `src/unit.ts`, `src/service.ts`, `src/awake.
 
 ## Install the job
 
-[`install.sh`](../../../docs/operations/setup.md#the-host-on-macos) does this for an install. By hand, only the last two commands need root:
+[`install.sh`](../../../docs/operations/install-on-macos.md) does this for an install. By hand, only the last two commands need root:
 
 ```sh
 (

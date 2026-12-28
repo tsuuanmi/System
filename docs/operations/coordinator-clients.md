@@ -10,7 +10,7 @@ The notes are files on the Host's machine, so only a session that runs there can
 | --- | --- |
 | Claude Code | It [reads `AGENTS.md`](https://code.claude.com/docs/en/memory.md#agents-md) from version 2.1.277, by default only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the working directory or above it. Where there is one, or with an older version, put the line `@AGENTS.md` in a `CLAUDE.md` |
 | Antigravity | It [loads `AGENTS.md`](https://antigravity.google/docs/rules) of the workspace folder and of its parents up to the repository root |
-| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory. An `AGENTS.override.md` in a directory is read in its place. Its profile, login and limits: [Connect a Coordinator](setup.md#connect-a-coordinator) |
+| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory. An `AGENTS.override.md` in a directory is read in its place. Its profile, login and limits: [Connect a Coordinator](connect-a-coordinator.md) |
 | A Claude Project | Put the lines in its [project instructions](https://code.claude.com/docs/en/claude-projects.md), and run the work that needs the notes as a thread on the Host's computer, [as below](#a-thread-of-a-claude-project) |
 | Another one | Put the lines in its own standing instructions, or in your first message |
 

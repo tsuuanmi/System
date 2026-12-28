@@ -16,7 +16,7 @@ disagrees.
 
 As `system` says in [First, the project's notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects-notes).
 The live state wins over the notes.
-When a takeover is complete is in [Reopen and decide](../../../docs/operations/work-and-clients.md#reopen-and-decide).
+When a takeover is complete is in [Reopen and decide](../../../docs/operations/reopen-a-work.md).
 
 ## 2. Choose who does it
 
@@ -73,8 +73,8 @@ Worker has only the first two, or, as a reader of a `diff-review`, the Task and 
 
 ## 4. Follow it
 
-Act by [what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide), and after a failure
-[find the cause first](../../../docs/operations/work-and-clients.md#after-a-failure). An Account that was unavailable or a Host that stopped is not
+Act by [what the record says](../../../docs/operations/reopen-a-work.md), and after a failure
+[find the cause first](../../../docs/operations/after-a-failure.md). An Account that was unavailable or a Host that stopped is not
 a failure of the Task. After two failures of the same Task for the same cause, stop
 submitting it, record the cause in `HANDOFF.md` and tell the operator with a
 recommendation, which can be to do the work by hand.
@@ -108,7 +108,7 @@ A Worker's report and a passing Check are not acceptance.
    part is lost as a reviewer.
 4. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for:
    each goes to a free regular Account that has not read that head, else to one that has, which the gate
-   counts once; a stand-by takes it only when no regular one can ([routing](../../../packages/work/README.md#routing)).
+   counts once; a stand-by takes it only when no regular one can ([routing](../../../packages/work/docs/routing.md)).
    Only when as many Accounts as it asks for have each read an earlier head whole, and
    at most 200 lines outside tests and documents came after it, without the merges of
    `dev` that git makes alone, their `context` names the last head that all of them
@@ -137,7 +137,7 @@ the operator afterwards, with the link, also of what the program merged.
 **The ready mark gives a pull request to the program**, which merges it when its gate
 answers `merge`, whatever was pushed since. Mark it (`gh pr ready <number>`) only when you
 read the change, no noted correction holds it and nothing is still to be asked that the
-[gate cannot tell](../../../packages/gate/README.md#what-it-cannot-tell). Make it a draft
+[gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md). Make it a draft
 again (`gh pr ready --undo <number>`) before a repair and to take it back. Keep as a draft
 one that waits in the merge order or for a release, and each member of a group until its
 own merge. With you stay what the operator is told, the list of the trial, a fault to write
@@ -156,14 +156,14 @@ The conditions are:
   join: `dev` has since received no change to a package that the pull request changes
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
-  (the gate says [how to read which commit of `dev` the run tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested))
+  (the gate says [how to read which commit of `dev` the run tested](../../../packages/gate/docs/conditions.md#the-commit-of-dev-that-check-tested))
   join the newest `dev` into its branch once it is the next to merge:
   `gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>`
   adds a merge commit, on which CI runs and for which earlier reviews count as below.
   Wait while its `development` Work or a repair Work of it runs or has still to push: that push
   would be refused.
   Join before asking the operator to approve a head, unless they press the button of the
-  dashboard, which [passes over an older `dev`](../../../packages/ui/README.md#what-a-merge-needs):
+  dashboard, which [passes over an older `dev`](../../../packages/ui/docs/merge-command.md#what-a-merge-needs):
   a join would end an approval that waits there. A conflict is
   [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
   and makes a new head to review. Never close and reopen, rebase or force-push for a run, nor
@@ -179,7 +179,7 @@ The conditions are:
     When two count, the review of the exact head is by either of them or another such
     Account, and may read only the repair.
   - A change of code that runs or contains the Check, of a file or part of logins
-    or permissions that the [gate lists](../../../packages/gate/README.md#listed-files-and-parts), or of a script it
+    or permissions that the [gate lists](../../../packages/gate/docs/listed-files.md), or of a script it
     lists as run by neither CI nor `pnpm check` needs clean reviews of the exact head by two
     such Accounts, whatever its size. One pair serves all of these. For a login neither line
     may name `credentials`, and a line of a `review` before version 8 does not count. For
@@ -191,7 +191,7 @@ The conditions are:
     counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
     before version 8, which does not say it, does not count for such a line.
   - What judges Research or Engineering, or a skill, as the
-    [gate lists](../../../packages/gate/README.md#listed-files-and-parts) them, needs one clean
+    [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
   - A change of a test file with 0 lines needs one clean review of the exact head.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
@@ -207,15 +207,15 @@ The conditions are:
   for it. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
   without a conflict and that nobody edited
-  ([gate](../../../packages/gate/README.md#what-it-reads)). For a pull request that no
+  ([gate](../../../packages/gate/docs/conditions.md)). For a pull request that no
   Work owns, which can have no `review` Work, an `investigate` Work that read that exact
   head counts as a review when the Account that carried it wrote no part of the change.
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
-  the [fixed line](../../../packages/work/README.md#review), the Coordinator posts its
+  the [fixed line](../../../packages/work/docs/review.md), the Coordinator posts its
   text on the pull request, and all else here about reviews holds for it;
 - no `review` Work of it still runs, whatever head it reads, and the `development` Work that opened it has ended;
 - no repair Work of it runs or has still to push its commit. One whose push failed has still to
-  push it while the [gate](../../../packages/gate/README.md#what-it-reads) names it, and no timer
+  push it while the [gate](../../../packages/gate/docs/conditions.md) names it, and no timer
   does: run `system work publish --work <id>`. When the refusal lasts, submit a new repair, or
   merge by hand, which leaves that commit out;
 - no review that counts for the head names an important finding. A repair and a new
@@ -296,7 +296,7 @@ when it is given, and read there what a refusal holds.
 ## 7. Hand over
 
 Write the notes and record each answer as `system` says, and tell the operator what
-[a handover](../../../docs/operations/work-and-clients.md#reopen-and-decide) tells.
+[a handover](../../../docs/operations/reopen-a-work.md) tells.
 A correction that was needed twice goes into the repository by a pull request.
 
 Done when a new session could continue from [the notes](../../../docs/operations/coordinator-notes.md) alone.

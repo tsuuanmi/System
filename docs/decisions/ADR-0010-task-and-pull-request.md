@@ -42,7 +42,7 @@ The Task of the `development` Workflow:
 | `constraints` | no | A list: what must stay as it is, and what is out of scope. |
 | `acceptance` | yes | A list of acceptance criteria. Each has an `id`, a short slug that is unique in the Task, and a `requirement`. |
 | `repairs` | no | The ID of the Work this Task repairs. |
-| `branch` | no | A purpose for the branch, following the [Host's branch rule](../../packages/work/README.md#branch-names); omitted on a repair. |
+| `branch` | no | A purpose for the branch, following the [Host's branch rule](../../packages/work/docs/how-a-work-moves.md#branch-names); omitted on a repair. |
 
 The tier, the Workflow, the repository with its ref and the Project are parameters
 of the submission, not fields. No Task names a Check: the Check belongs to the
@@ -117,13 +117,13 @@ approved workspace. The Host records the version of the schema itself.
 - **A Coordinator merges, or the merge program what needs no question, or a command on
   the Operator's Approval; the Host never does.** The
   [merge program](../../packages/merge/README.md) merges only a pull request that
-  is marked ready and that the gate answers `merge` for. The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
+  is marked ready and that the gate answers `merge` for. The [command of `ui`](../../packages/ui/docs/merge-command.md)
   merges only the head the Operator approved, after it has read the pull request,
   the [gate's](../../packages/gate/README.md) answer and the run of `check` on `dev`
   again. Of what the gate misses it passes over one thing, that `check` tested the join
   with an older `dev`: the Operator accepts that two pull requests that are each green can
   break `dev` together. The
-  [dashboard's button](../../packages/ui/README.md#approve-a-merge-on-the-page)
+  [dashboard's button](../../packages/ui/docs/approve-a-merge.md)
   calls it. GitHub protects `dev`: the
   check named `check` must pass, every conversation must be resolved, and the rule
   holds for administrators too. So an open comment of any reader holds the merge.
@@ -166,11 +166,11 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 ## Consequences
 
 - Works of one repository run side by side, within the
-  [Slots and limits](../../packages/work/README.md#slots-ownership-and-restart) the
+  [Slots and limits](../../packages/work/docs/how-a-work-moves.md#what-runs-at-once) the
   operator sets. [Publishing](../operations/work-and-clients.md#from-a-work-to-dev) runs
   after the result is stored, or between the steps of a Work that reviews its change, and
   after the end of a Work is retried only by `work.publish`. What a repair refuses
-  is in the [`work` package](../../packages/work/README.md#repairs-and-publication-safety).
+  is in the [`work` package](../../packages/work/docs/repairs.md).
 - A Worker runs the tests its change can affect and the typecheck before it reports. For a
   Work the whole Check runs on the Host and in CI and in no other step, unless its command
   is the only way to run the tests, because repeating it elsewhere caught nothing more.

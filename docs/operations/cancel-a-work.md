@@ -15,7 +15,7 @@ system work cancel --work <id>     # MCP: work_cancel
 | `cancelled` | The Work has ended. One of which nothing runs ends so at once |
 | `running` | An Attempt or a Check has still to stop, or a publication that had begun goes on to its end; `waiting` says which. No other step, branch or publication of the Work begins. [Wait for it](submit-and-follow.md#wait-for-the-end): it ends `cancelled`, also when the Worker still succeeded or the Check still passed |
 
-- **It stays `running`:** a silent Claude Code Attempt on another machine keeps it so until that machine answers. One that [never comes back](../../packages/runtime/README.md#set-up-a-machine-for-attempts) needs the operator.
+- **It stays `running`:** a silent Claude Code Attempt on another machine keeps it so until that machine answers. One that [never comes back](../../packages/runtime/docs/other-machines.md#set-up-a-machine) needs the operator.
 - **The answer came too late:** send it again; the second call changes nothing. A cancel waits its turn behind the Host's other moves, one that asks an Account its quota among them.
 - **It is refused:** the Work has ended, or the Host does not hold the ID. What a Work publishes after its end is not stopped by a cancel.
 

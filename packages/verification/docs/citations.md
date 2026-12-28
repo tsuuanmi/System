@@ -24,7 +24,7 @@ Source: https://example.org/page
 
 ## The three Workers
 
-They have the runtime `citations`, offer every tier and use no model. Which step runs them is in [work](../../work/README.md#investigate-and-research).
+They have the runtime `citations`, offer every tier and use no model. Which step runs them is in [work](../../work/docs/research.md).
 
 | Worker | Reads | Does |
 | --- | --- | --- |

@@ -5,7 +5,7 @@ related: ["[[packages/schedule/docs/faults]]", "[[packages/schedule/docs/due-tim
 ---
 # The Schedule case
 
-Part of [schedule](../README.md). Code: `cases/schedules.yml`, `bin/measure.ts`. A Task of [`engineering`](../../work/README.md#engineering) names the case as `packages/schedule/cases/schedules.yml`. Its commands install the dependencies first, so they run in a fresh checkout.
+Part of [schedule](../README.md). Code: `cases/schedules.yml`, `bin/measure.ts`. A Task of [`engineering`](../../work/docs/workflows.md#engineering) names the case as `packages/schedule/cases/schedules.yml`. Its commands install the dependencies first, so they run in a fresh checkout.
 
 By hand, from the root of an installed checkout, on the Host's machine and as its user:
 
@@ -27,9 +27,9 @@ The last line of stdout is one JSON object: for each limit a `value` and its `so
 
 ## Read the numbers
 
-- The window chooses Works by their admission, so a later call can see a retry settle a Question. The [report](../../api/README.md#the-schedules-of-the-report) defines what is ended and pending.
+- The window chooses Works by their admission, so a later call can see a retry settle a Question. The [report](../../api/docs/report-schedules.md) defines what is ended and pending.
 - A pending Question is in neither percentage; the `source` counts them. A failed first Work without a retry, as after a refused one, a changed Project or a removed Schedule, stays pending until a later Firing of the Schedule has a Work, also outside the window. Then it counts as ended, failed first and unanswered.
-- The `source` of a percentage counts the failures of each Schedule, and its failed Works by [class](../../api/README.md#the-classes-of-failures). `work.report` lists their IDs.
+- The `source` of a percentage counts the failures of each Schedule, and its failed Works by [class](../../api/docs/report.md#classes-of-failures). `work.report` lists their IDs.
 - Ordinary Works and replays enter only `growth`.
 
 A value is `unknown` when nothing ended (the percentages, the duration), when nothing was due or one Schedule cannot tell (`unreported`), and for all but `growth` when no Host answers. Without a home and an ordered window all are.

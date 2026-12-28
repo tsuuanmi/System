@@ -21,7 +21,7 @@ Part of [git](../README.md). Code: `git()` in `src/index.ts`. It runs git in one
 - **A hook that a configuration names, with a git that runs such hooks and does not know `hook.<event>.enabled`.** git 2.54.0 was seen to do so on macOS. There each can be turned off only by its own name.
 - Hooks of git's Perforce and mail commands, which System does not run.
 - The hooks of a repository on this machine that receives a push, as on a server.
-- Filter drivers and credential helpers of the configuration ([what the Host starts](../../runtime/README.md#the-process-namespace)).
+- Filter drivers and credential helpers of the configuration ([what the Host starts](../../runtime/docs/process-namespace.md)).
 
 ## What is flushed to the disk
 
@@ -32,13 +32,13 @@ A record of System can name a commit, so the commit must be on the disk before t
 | `core.fsync=committed` | Flushes the objects and refs that git writes: the commit of a capture, the refs under `refs/system/` and a branch. Not an index, which records nothing |
 | `core.fsyncMethod=batch` | Flushes the disk once for all loose files of one `git add`. One flush for each would make a large one many times slower |
 
-**A Worker's own git gets them too**, [through its environment](../../runtime/README.md#confinement). Git does not write again, and so does not flush, an object that the repository has: what the Worker's `git add` stored is flushed then or not at all. The variables hold for every repository its commands touch, the temporary ones of its tests included, and make small commits take about twice as long: 5.0 s against 2.6 s for 100 pairs of `git add` and `git commit` (one machine, 2026-12-25).
+**A Worker's own git gets them too**, [through its environment](../../runtime/docs/confinement.md). Git does not write again, and so does not flush, an object that the repository has: what the Worker's `git add` stored is flushed then or not at all. The variables hold for every repository its commands touch, the temporary ones of its tests included, and make small commits take about twice as long: 5.0 s against 2.6 s for 100 pairs of `git add` and `git commit` (one machine, 2026-12-25).
 
-**A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. At a cancel it has [3 seconds](../../runtime/README.md#the-attempt), or 12 on [another machine](../../runtime/README.md#where-an-attempt-runs). A flush of some thousand files can take longer, and a lost capture is worse than a power cut soon after it. Neither its loose objects nor its ref are then flushed, unless the user's configuration asks for it.
+**A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. At a cancel it has [3 seconds](../../runtime/docs/run-an-attempt.md), or 12 on [another machine](../../runtime/docs/other-machines.md#where-an-attempt-runs). A flush of some thousand files can take longer, and a lost capture is worse than a power cut soon after it. Neither its loose objects nor its ref are then flushed, unless the user's configuration asks for it.
 
 ### What is not covered
 
-- What a Worker stores without git, or with a git that lacks the variables because it or its CLI dropped them. The sandbox of Claude Code [was seen to keep them](../../runtime/README.md#seen-with-the-real-cli).
+- What a Worker stores without git, or with a git that lacks the variables because it or its CLI dropped them. The sandbox of Claude Code [was seen to keep them](../../runtime/docs/tried-with-the-real-clis.md#claude-code).
 - Objects that were there before, such as a base that the user's own git stored.
 - The content that a Git LFS filter stores itself, and objects taken from another repository (`objects/info/alternates`).
 - Everything, with a git older than 2.36: it ignores both settings.

@@ -7,7 +7,7 @@ related: ["[[docs/operations/setup]]", "[[docs/operations/run-the-host]]", "[[do
 
 A Host that carries Works runs from an **install** in the Host home, `~/.system`, not from a checkout. `releases/<commit>` holds one release, `current` names the one a start runs, and only [an update](update.md) moves it.
 
-To bring the store of an existing Host here, follow [Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine) instead.
+To bring the store of an existing Host here, follow [Move the Host to another machine](move-the-host.md) instead.
 
 ## With one command
 
@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 **Danger:** before you start a stopped Host with a command that the script prints, be sure that the Host was not moved to another machine. Two Hosts would run on copies of one store.
 
-Tried on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included: with linger on the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of what the script does when it finds something unexpected (its tests use stand-ins). [On macOS](add-a-machine.md#what-has-been-tried).
+Tried on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included: with linger on the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of what the script does when it finds something unexpected (its tests use stand-ins). [On macOS](macos-trials.md).
 
 ## By hand
 
@@ -75,7 +75,7 @@ umask 077    # in your shell profile too
 mkdir -p -m 700 "${SYSTEM_HOME:-$HOME/.system}"
 ```
 
-- **Roots and caches.** Give each [`root`](turn-on-the-sandbox.md), the `commandHome` and a [cache of the Check](../../packages/verification/README.md#what-a-repositorys-check-needs-from-the-operator) a directory of your own with mode 700.
+- **Roots and caches.** Give each [`root`](turn-on-the-sandbox.md), the `commandHome` and a [cache of the Check](../../packages/verification/docs/containment.md#turn-it-on) a directory of your own with mode 700.
 - **Command lines.** Every account can read them, so put no secret in the command of a Check.
-- **The dashboard.** Serve it [over its socket](../../packages/ui/README.md#over-a-socket), or read [what a shared machine needs first](open-the-dashboard.md#before-you-turn-it-on).
-- **Exit 3 without a Host of your own.** Another account may hold the [lock](../../packages/host/README.md#locks). `ss -xlp | grep @system-host:` shows it, and names the process only when it is yours.
+- **The dashboard.** Serve it [over its socket](../../packages/ui/docs/run-by-hand.md#over-a-socket), or read [what a shared machine needs first](open-the-dashboard.md#before-you-turn-it-on).
+- **Exit 3 without a Host of your own.** Another account may hold the [lock](../../packages/host/docs/run-the-host.md#locks). `ss -xlp | grep @system-host:` shows it, and names the process only when it is yours.

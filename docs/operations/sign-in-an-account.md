@@ -11,14 +11,14 @@ chat.
 
 | Kind | How to sign in |
 | --- | --- |
-| Claude Code | [Add an Account](setup.md#add-an-account) |
-| Codex | [A Codex Account](setup.md#a-codex-account) |
-| Antigravity | [Sign in to the Antigravity CLI](setup.md#sign-in-to-the-antigravity-cli) |
-| Gemini | [Website credential](../../packages/website/README.md#website-credential) |
-| ChatGPT | [Website credential](../../packages/website/README.md#website-credential), with its `userAgent` |
-| DeepSeek | [DeepSeek](../../packages/website/README.md#deepseek) |
-| Kimi | [Kimi](../../packages/website/README.md#kimi) |
-| Muse | [A Muse Account](setup.md#a-muse-account) |
+| Claude Code | [Add an Account](add-an-account.md) |
+| Codex | [A Codex Account](add-an-account.md#a-codex-account) |
+| Antigravity | [Sign in to the Antigravity CLI](connect-a-coordinator.md#sign-in-to-the-antigravity-cli) |
+| Gemini | [Website credential](../../packages/website/docs/sign-in.md#copy-a-login) |
+| ChatGPT | [Website credential](../../packages/website/docs/sign-in.md#copy-a-login), with its `userAgent` |
+| DeepSeek | [DeepSeek](../../packages/website/docs/sign-in.md#copy-a-login) |
+| Kimi | [Kimi](../../packages/website/docs/sign-in.md#copy-a-login) |
+| Muse | [A Muse Account](add-a-muse-account.md) |
 
 ## Steps
 
@@ -26,9 +26,9 @@ For Antigravity, which has no Account number, do steps 1 and 3, then ask whether
 it is signed in, as its section says.
 
 1. **Which Account.** The Coordinator asks, the operator answers: the kind, new or
-   again, the number and the email. The [numbers](setup.md#add-an-account)
+   again, the number and the email. The [numbers](add-an-account.md)
    say which number. To sign in again,
-   [`account list`](../../packages/website/README.md#which-login-an-account-holds)
+   [`account list`](../../packages/website/docs/sign-in.md#see-whose-login-it-is)
    names a website Account's email.
 2. **Prepare.** The Coordinator reads the kind's section and tells the operator what
    it needs first, such as a Codex setting or muse-cli.
@@ -36,20 +36,20 @@ it is signed in, as its section says.
    `claude setup-token` in their own terminal, the Codex and Antigravity CLIs on the
    machine that keeps the login. For Codex, go on at step 5.
 4. **Send** (Claude Code and websites). The Coordinator gives the operator the
-   [command](setup.md#send-a-login-to-the-hosts-machine)
+   [command](send-a-login.md)
    for this Account; the operator runs it and says the count.
 5. **One login, one Account.** For Muse the Coordinator
-   [compares](../../packages/website/README.md#two-accounts-with-one-login)
+   [compares](../../packages/website/docs/sign-in.md#two-accounts-with-one-login)
    before storing; for Kimi it asks the operator for the email, and for Claude Code
    and Codex which login it is.
 6. **Store and list.** The Coordinator
-   [stores](setup.md#send-a-login-to-the-hosts-machine) a
+   [stores](send-a-login.md) a
    sent login (the operator, where the client may not read the file),
-   [deletes its file](setup.md#send-a-login-to-the-hosts-machine) at once, also when the login
+   [deletes its file](send-a-login.md) at once, also when the login
    is not kept, and lists a new Account as its section says.
 7. **Look.** The Coordinator reads `worker list` and, for a website, `account list`,
    which also
-   [finds a shared login](../../packages/website/README.md#two-accounts-with-one-login).
+   [finds a shared login](../../packages/website/docs/sign-in.md#two-accounts-with-one-login).
 
 ## Your own Claude Code login
 
@@ -70,10 +70,10 @@ Accounts you add above. The operator renews it.
   Remote Control servers run.
 - **What it affects.** Your sessions and Remote Control. A Worker runs on it only while the
   `claude-code` row lists no Account, as `claude-code/1`
-  ([the row](../../packages/runtime/README.md#the-row), read; what to do when it is
-  [`signed-out`](../../packages/runtime/README.md#accounts)).
+  ([the row](../../packages/runtime/docs/settings.md), read; what to do when it is
+  [`signed-out`](../../packages/runtime/docs/settings.md#an-account-of-either-row)).
 - **What it does not.** An Account you add for a Worker has a token or a login file of its own, which this
-  renewal does not touch ([Renew a login](setup.md#renew-a-login), read).
+  renewal does not touch ([Renew a login](add-an-account.md#renew-a-login), read).
 
 ## Stop and tell the operator
 

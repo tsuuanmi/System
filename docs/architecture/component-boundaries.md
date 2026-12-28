@@ -58,14 +58,14 @@ grant none for the Operator; a client can at most carry the Operator's to where 
 | What is approved | How the Operator approves | Who acts on it |
 | --- | --- | --- |
 | A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator or, under a standing rule, the [merge program](../../packages/merge/README.md) |
-| A merge into `dev` of exactly the head shown | The [button on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | The [command](../../packages/ui/README.md#merge-what-the-operator-approved) it calls |
+| A merge into `dev` of exactly the head shown | The [button on the dashboard](../../packages/ui/docs/approve-a-merge.md) | The [command](../../packages/ui/docs/merge-command.md) it calls |
 | A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
 
 Nothing enforces this in the [Development phase](development-phase.md): the
 command does not know who runs it, and a process with the Operator's access on the Host's
 machine could run it, or `gh`. That only the Operator's own Tailscale login can approve on
 the dashboard is held by the dashboard's server, over its socket
-([what can still reach it](../../packages/ui/README.md#what-can-still-reach-it)).
+([what can still reach it](../../packages/ui/docs/who-can-reach-it.md)).
 
 ## Composition and lifecycle
 

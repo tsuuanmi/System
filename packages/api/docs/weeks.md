@@ -22,7 +22,7 @@ An Account of which no week is known has one entry, whatever the period, with `a
 
 - Reset times within an hour of each other name one week.
 - A later reset time after a reading of 0 percent, before the old time passed, is the same week, not started: a provider that starts a week at its first use moves the reset until then. The old time gives no entry and no loss.
-- A reading can be dated [earlier than it was taken](../../runtime/README.md#accounts). One dated before its week could begin, 7 days before the reset, counts from at most an hour after that beginning. So a reset less than an hour early can be told as one on time.
+- A reading can be dated [earlier than it was taken](../../runtime/docs/settings.md#an-account-of-either-row). One dated before its week could begin, 7 days before the reset, counts from at most an hour after that beginning. So a reset less than an hour early can be told as one on time.
 - An announced time that moves by seconds is no early reset.
 - While the present week runs, a reading that names a reset time named before is of a provider that lags behind and is left out. A reset that did go back, as after a change to another login and back, looks the same and is left out too.
 
@@ -30,4 +30,4 @@ An Account of which no week is known has one entry, whatever the period, with `a
 
 - What one Attempt cost: several run at once, and the operator uses the same Accounts.
 - What was used after the last reading.
-- A week in which no reading was taken, which is not listed, or whose readings are older than the [90 days they are kept](../../work/README.md#quota-readings).
+- A week in which no reading was taken, which is not listed, or whose readings are older than the [90 days they are kept](../../work/docs/accounts.md#the-readings-that-are-kept).

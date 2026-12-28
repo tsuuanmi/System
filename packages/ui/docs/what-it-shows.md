@@ -27,7 +27,7 @@ Home holds what waits for you, what System found in itself and what quota is lef
 
 **What System found in itself** is for the items of the work lists that have [`found`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work): one line, and at most three rows that say where the repair stands. It asks nothing. Today is a day in the time zone of the device.
 
-**Quota** has a line for each Account that Claude Code or Codex signs in, with the percent used of its 5-hour and weekly window. "–" is a window that has reset or is not known, and "~35%" a reading over an hour old, or of an Account whose quota is not known. A mark on a meter is the ceiling at which System gives the Account no new Work; the default of 80% ([`work`](../../work/README.md#config)) has no mark. "13 website accounts" opens the Accounts that no command signs in.
+**Quota** has a line for each Account that Claude Code or Codex signs in, with the percent used of its 5-hour and weekly window. "–" is a window that has reset or is not known, and "~35%" a reading over an hour old, or of an Account whose quota is not known. A mark on a meter is the ceiling at which System gives the Account no new Work; the default of 80% ([`work`](../../work/README.md#settings)) has no mark. "13 website accounts" opens the Accounts that no command signs in.
 
 The dialog of an Account reads "Kept in reserve" where its state is `over` with no window used up, since a reading does not say why. Of more than 20 running Works, those beyond show only the step and Worker that `status` names, so an Account may have more than its dialog shows.
 

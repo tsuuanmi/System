@@ -47,7 +47,7 @@ Edit `cordis.patch.yml` in the Host home. A patch's `config` replaces the whole 
 | `check.run` | Yes | The shell command of the one Check, run on the exact candidate |
 | `check.timeoutSeconds` | No | A whole number of seconds, at most 2147463 (some 24 days); default 600 |
 
-The [`work` package](../../packages/work/README.md#config) owns these fields.
+The [`work` package](../../packages/work/README.md#settings) owns these fields.
 
 **Choose the Check.** Take the repository's own. With no tests, take the smallest command that fails when the project is broken: a syntax check, a build, one run of the program. One that always passes, such as `true`, proves nothing. It gets a fresh checkout without ignored folders such as `.venv`, so the command builds them: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m pytest`. For an analysis, see [Run an analysis again as a Check](check-an-analysis.md).
 
@@ -57,7 +57,7 @@ Then [run the Check by hand](prove-a-check.md) on the commit the first Task woul
 
 ## 3. Try the settings
 
-The `work` row waits for a restart, as does each edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves). In `system host status`, `settings.pendingRestart` names the waiting rows, and `settings.reason` says why an edit is refused, or names a patch whose `id` is no row.
+The `work` row waits for a restart, as does each edit that [does not apply live](../../packages/host/docs/settings.md#what-applies-when). In `system host status`, `settings.pendingRestart` names the waiting rows, and `settings.reason` says why an edit is refused, or names a patch whose `id` is no row.
 
 Before the restart, try the file in a home that is thrown away. This opens no store of yours and serves nothing. It names the program itself, because the launcher `system` fixes its Host home:
 
@@ -96,7 +96,7 @@ $EDITOR "$home/projects/System/memory.md"
 | Size | 16 KiB reach a Worker. A longer file is cut at a line, and the Worker is told so |
 | See what was told | `system work show --work <id>` names the `memory` Artifact, when the file is not empty, and the `prompt` of each Attempt. `system artifact read --artifact <id>` prints either |
 
-More: [`work`](../../packages/work/README.md#projects-and-memory).
+More: [`work`](../../packages/work/docs/submit-a-work.md#project-and-memory).
 
 ## See that it works
 
@@ -109,9 +109,9 @@ printf '%s\n' 'title: Check the Project' 'goal: Suggest one sentence for a welco
 
 `refused: no Worker with brainstorm.idea is ready on this Host` also means that the Project is known: look at the Accounts. Else `system work show --work <id>` has the state, the reason, `memory`, the Attempts and the `result`.
 
-This tries neither the Check nor publishing. For those, carry a small [development Work](develop.md#run-a-work) and read its Verdict and publication. A question about the repository (`investigate`) needs an Account with `investigate.report` ([how to ask](work-and-clients.md#ask-for-research)).
+This tries neither the Check nor publishing. For those, carry a small [development Work](develop.md#run-a-work) and read its Verdict and publication. A question about the repository (`investigate`) needs an Account with `investigate.report` ([how to ask](ask-for-research.md)).
 
 ## Afterwards
 
-- **Two Projects on one Host** share its Slots, its Accounts and the limit of Checks at once: `checks` of the `work` row and the places on [other machines](../../packages/verification/README.md#checks-on-other-machines).
+- **Two Projects on one Host** share its Slots, its Accounts and the limit of Checks at once: `checks` of the `work` row and the places on [other machines](../../packages/verification/docs/other-machines.md).
 - **Questions on a schedule:** [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).

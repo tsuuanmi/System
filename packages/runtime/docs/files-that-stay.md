@@ -24,7 +24,7 @@ Beside [what the capture refuses](what-a-capture-takes.md#the-capture-fails) and
 
 - a small new file followed by one over `core.bigFileThreshold`;
 - an unmerged index entry for a tracked file that an ignore rule matches;
-- a file git will not convert, such as one that does not fit its `working-tree-encoding`. `core.safecrlf` is none: the [Host's git](../../git/README.md#hooks-and-signing) turns it off;
+- a file git will not convert, such as one that does not fit its `working-tree-encoding`. `core.safecrlf` is none: the [Host's git](../../git/docs/call-git.md#hooks-and-signing) turns it off;
 - a `HEAD` on a branch without a commit.
 
 ### When they do not stay
@@ -35,7 +35,7 @@ Beside [what the capture refuses](what-a-capture-takes.md#the-capture-fails) and
 
 ### After a cancel during the capture
 
-They stay too. The Host then [asks `settle`](../../work/README.md#cancelling), which tries the capture once more for at most 30 seconds. When it succeeds, the Attempt has the change and the files go, though its reason still names the directory.
+They stay too. The Host then [asks `settle`](../../work/docs/cancel-a-work.md), which tries the capture once more for at most 30 seconds. When it succeeds, the Attempt has the change and the files go, though its reason still names the directory.
 
 After a stop of the Host during that capture they stay when it fails before the Host's stop limit, and the Attempt is recorded as cancelled.
 

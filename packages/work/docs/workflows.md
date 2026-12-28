@@ -58,4 +58,4 @@ A Work pins the whole definition, so a changed file reaches only later admission
 
 ## `engineering`
 
-It says whether a running system keeps the limits of a **case**, a file of the repository at the pinned commit: [how to judge a system](../../../docs/operations/work-and-clients.md#judge-a-running-system), and [what a case is](../../verification/docs/engineering.md). Programs `measure`, inject the `faults` and give the `verdict`; `faults` waits for `measure` so as not to disturb it. The agent of `report` explains the numbers before the verdict. The result is the table of the verdict, which the report cannot change, followed by the report.
+It says whether a running system keeps the limits of a **case**, a file of the repository at the pinned commit: [how to judge a system](../../../docs/operations/judge-a-running-system.md), and [what a case is](../../verification/docs/engineering.md). Programs `measure`, inject the `faults` and give the `verdict`; `faults` waits for `measure` so as not to disturb it. The agent of `report` explains the numbers before the verdict. The result is the table of the verdict, which the report cannot change, followed by the report.

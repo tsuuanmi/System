@@ -5,7 +5,7 @@ related: ["[[packages/schedule/README]]", "[[packages/reports/docs/match-a-resul
 ---
 # Ask a Question
 
-Part of [reports](../README.md). Code: `src/index.ts`. The [Questions](../../../GLOSSARY.md) are the `research` Tasks in `<Host home>/projects/<project>/schedules/<schedule>/`. A Schedule of that name asks from the same directory in turn, but need not exist. Which files are Questions is the rule of [`schedule`](../../schedule/README.md#settings-and-questions). A refused file is named with its reason.
+Part of [reports](../README.md). Code: `src/index.ts`. The [Questions](../../../GLOSSARY.md) are the `research` Tasks in `<Host home>/projects/<project>/schedules/<schedule>/`. A Schedule of that name asks from the same directory in turn, but need not exist. Which files are Questions is the rule of [`schedule`](../../schedule/docs/questions.md). A refused file is named with its reason.
 
 ## Name the file
 

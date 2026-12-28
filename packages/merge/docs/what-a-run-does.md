@@ -7,7 +7,7 @@ related: ["[[packages/merge/docs/read-a-run]]", "[[packages/gate/docs/what-it-ca
 
 Part of [merge](../README.md). Code: `src/index.ts`.
 
-1. **Lock.** With `--merge` it takes the lock of the merges of the repository, the one that [`bin/approve.ts`](../../ui/README.md#merge-what-the-operator-approved) takes, and holds it to its end. So neither merges while the other works. It waits up to 120 seconds, then ends and has written nothing.
+1. **Lock.** With `--merge` it takes the lock of the merges of the repository, the one that [`bin/approve.ts`](../../ui/docs/merge-command.md) takes, and holds it to its end. So neither merges while the other works. It waits up to 120 seconds, then ends and has written nothing.
 2. **`dev`.** It reads `check` on the newest `dev`. Unless it succeeded, nothing is merged and nothing joined.
 3. **Judge.** It asks the gate about each ready pull request into `dev` that is not from another repository, the lowest number first, and reads whether a run [tried the head](read-a-run.md#a-head-that-was-tried) that the gate judged.
 4. **Merge.** The first that may be merged and whose head no run tried is merged at once.

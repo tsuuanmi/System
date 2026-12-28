@@ -17,9 +17,9 @@ A timer of the user (systemd) starts it every six hours, at a time when the Topi
 
 1. **Read.** It lists the succeeded results of one Project with `research list`, takes the result's Artifact ID from
    `research show`, reads the text with `artifact read`, and remembers which Works it has used. For a Schedule's result
-   the list gives [the Schedule's name](../../packages/api/README.md#a-research-result) as `topic`: where one Schedule
+   the list gives [the Schedule's name](../../packages/api/docs/research-results.md) as `topic`: where one Schedule
    carries several Topics, the program has to tell them apart. A Topic with nothing new gets no Work.
-2. **Submit.** For each other Topic it submits one [`investigate`](work-and-clients.md#ask-for-research) Work with at
+2. **Submit.** For each other Topic it submits one [`investigate`](ask-for-research.md) Work with at
    most five results and the present note in `context`. The Task asks for the new note, a few lessons and a few wishes
    about Questions, in a fixed form, and says to read no file.
    - *Why `investigate`:* its step reads a repository, which a website Worker refuses, so a Claude Code or Codex Account
@@ -55,13 +55,13 @@ A program with fixed rules changes the Questions, from the results only.
 | Limits | At most 20 active Questions, and at least 4 stay active. |
 | A new subject, a rewritten Question, stopping one for good | **Asked first.** At most three such proposals wait at a time. |
 
-A rest is a move into `retired/` of the Schedule's directory, where [the Host asks nothing](../../packages/schedule/README.md#settings-and-questions).
-Each step is one commit in the [repository of the Host home](setup.md#keep-the-host-home-under-version-control).
+A rest is a move into `retired/` of the Schedule's directory, where [the Host asks nothing](../../packages/schedule/docs/questions.md).
+Each step is one commit in the [repository of the Host home](keep-the-host-home-in-git.md).
 
 **Ask the operator before the loop starts,** for each Schedule, as for
 [any Schedule](../../.agents/skills/research/schedules.md#give-the-topic-a-purpose): approval for one covers no other.
 Say which steps it takes by itself, with these limits. Writing the notes on another machine is
-[a question of its own](other-devices.md#bring-notes-to-that-machine).
+[a question of its own](private-data.md#bring-notes-to-that-machine).
 
 ## Look at it
 

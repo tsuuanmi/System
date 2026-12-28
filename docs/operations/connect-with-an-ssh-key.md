@@ -8,22 +8,22 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[docs/operations/connect-a-c
 
 | | A key that reads | A key that submits |
 | --- | --- | --- |
-| Command | [`system mcp --read-only`](../../packages/mcp/README.md#read-only-mode) | [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode) |
+| Command | [`system mcp --read-only`](../../packages/mcp/docs/connect-a-client.md#modes) | [`system mcp --submit <machine>`](../../packages/mcp/docs/connect-a-client.md#modes) |
 | May | Read Works and their results. It can neither start nor publish anything | Also submit Works and keep the work list, under the machine's name |
 | Key, server name | `~/.ssh/system_read`, `system` | `~/.ssh/system_submit`, `system-submit` |
 
 - What a session reads, such as Tasks, Worker logs and Check output, goes to the provider of its client.
 - **A key with the bare command `system mcp` can submit Works, which run commands as you while no sandbox is on.** Never leave out the mode.
 - The submitting device cannot publish again, cancel, merge, release or change settings. **Without a question, though, its Work publishes as any other does**: a pull request with its Task in it, or a comment on one, in a repository that may be public.
-- The name is in the command of the key, so the device cannot choose it, and the Host answers it only while [its settings](../../packages/host/README.md#other-machines) list it. Every client of the Host sees it; no pull request holds it.
+- The name is in the command of the key, so the device cannot choose it, and the Host answers it only while [its settings](../../packages/host/docs/other-machines.md) list it. Every client of the Host sees it; no pull request holds it.
 
 ## Before a key that submits
 
 Its holder writes the Tasks and reads the results and logs: **what a Worker or a Check can read, the device can read.** So before the key is live:
 
 1. [Turn the sandbox on](turn-on-the-sandbox.md), for the Checks too. With it off, a command reads and writes whatever you can.
-2. Name each private file and directory in `denyRead` of the [`claude-code` row](../../packages/runtime/README.md#the-row). Most of the disk stays readable without that.
-3. Name the same paths in [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread) of the `codex` row. It hides them only with `sandbox: true`, and then refuses some entries: read there which. If you cannot set the row so, disable it (`disabled: true`, at the next restart) for as long as the key is live.
+2. Name each private file and directory in `denyRead` of the [`claude-code` row](../../packages/runtime/docs/settings.md). Most of the disk stays readable without that.
+3. Name the same paths in [`denyRead`](../../packages/runtime/docs/hide-paths.md) of the `codex` row. It hides them only with `sandbox: true`, and then refuses some entries: read there which. If you cannot set the row so, disable it (`disabled: true`, at the next restart) for as long as the key is live.
 4. Name the machine in `cordis.patch.yml` of the Host home: lower-case letters, digits and single hyphens, at most 40 characters. The next call finds it; nothing restarts.
 
    ```yaml
@@ -84,7 +84,7 @@ For a key that submits, put its names from the table.
 
 ## Take back a key that submits
 
-1. **Remove the name** from `names`, and a `submit` entry of that name from the [`mcp` row](mcp-over-tailnet.md#take-a-device-back). With the name in neither, the Host refuses the next call of that machine, over open connections too. Its Works go on. Settings that cannot be read refuse every machine; `settings.reason` of `system host status` says why.
+1. **Remove the name** from `names`, and a `submit` entry of that name from the [`mcp` row](device-access.md#take-one-back). With the name in neither, the Host refuses the next call of that machine, over open connections too. Its Works go on. Settings that cannot be read refuse every machine; `settings.reason` of `system host status` says why.
 2. **See it refused:** a call from the device answers that the settings do not list the machine.
 3. **[Revoke the key](#revoke-a-key)** too, so that the name can be used again without letting the old key in.
 
@@ -110,4 +110,4 @@ Do this too before you [go back](update.md) to a release without the key's mode:
    To keep one you know to be yours, use `kill <PID>` on each of the others; `pstree -sp $$` shows the PID of the one you type in.
 3. **Look again** with the `pgrep`, from the machine itself or a new connection: it lists only what you kept or opened since.
 
-[What has been tried](other-devices.md#what-has-been-tried) of a key that submits. Not tried: the registrations over SSH from another machine, an `sshd` that the system runs as root, and the `pkill` line.
+[What has been tried](private-data.md#tried) of a key that submits. Not tried: the registrations over SSH from another machine, an `sshd` that the system runs as root, and the `pkill` line.

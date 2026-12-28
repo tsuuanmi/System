@@ -5,7 +5,7 @@ related: ["[[packages/schedule/docs/failures]]", "[[packages/schedule/docs/after
 ---
 # Due times
 
-Part of [schedule](../README.md). Code: `src/index.ts`. The state file keeps what became of each due time that made no Firing on time, so a past period can be judged. `system work report --since <time> --until <time>` gives it under [`dueTimes`](../../api/README.md#the-schedules-of-the-report).
+Part of [schedule](../README.md). Code: `src/index.ts`. The state file keeps what became of each due time that made no Firing on time, so a past period can be judged. `system work report --since <time> --until <time>` gives it under [`dueTimes`](../../api/docs/report-schedules.md).
 
 A gap has a `kind`, `since` and `until` (UTC) and covers every due time from the one through the other.
 

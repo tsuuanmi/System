@@ -31,7 +31,7 @@ Each open run is looked at once a second. The [steps and states](docs/a-run.md) 
 
 | You want to | Read |
 | --- | --- |
-| Turn the row on or off | [Carry findings through as runs](../../docs/operations/setup.md#carry-findings-through-as-runs) |
+| Turn the row on or off | [Carry findings through as runs](../../docs/operations/carry-findings-through.md) |
 | Start a run, or read its state | [A run](docs/a-run.md) |
 | See why a run stopped or waits | [The limits of a run](docs/limits.md) |
 

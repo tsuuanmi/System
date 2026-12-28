@@ -25,7 +25,7 @@ Known limits:
 
 With the sandbox on **no login may be in an environment**, because every command of the user can read it there.
 
-- **Claude Code**: `tokenRef` is refused. The CLI signs in with `.credentials.json` in the `configDir` of the Account ([how to make it](../../../docs/operations/setup.md#a-claude-code-account-for-the-sandbox-on-macos)). Without that file the Account is `signed-out` before the CLI starts. The CLI puts a login in the Keychain where it can, and in the file where the Keychain refuses, as over SSH ([authentication](https://code.claude.com/docs/en/authentication)). One in the Keychain does not count, because no setting hides it. The same holds for a row without Accounts.
+- **Claude Code**: `tokenRef` is refused. The CLI signs in with `.credentials.json` in the `configDir` of the Account ([how to make it](../../../docs/operations/add-an-account.md#claude-code-for-the-sandbox-on-macos)). Without that file the Account is `signed-out` before the CLI starts. The CLI puts a login in the Keychain where it can, and in the file where the Keychain refuses, as over SSH ([authentication](https://code.claude.com/docs/en/authentication)). One in the Keychain does not count, because no setting hides it. The same holds for a row without Accounts.
 - **Codex**: `auth.json` in `home`, as on Linux.
 
 ## What `sandbox: true` closes

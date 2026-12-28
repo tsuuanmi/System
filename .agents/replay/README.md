@@ -2,7 +2,7 @@
 
 Recorded Tasks, each with the commit it started from, that a Coordinator runs again as a [Replay](../../GLOSSARY.md): a Work that is never published and is counted apart, by label, in `system work report`. A replay serves four uses:
 
-- **Rehearse a release**: a Host booted from the commit to release, on a home of its own, carries an entry. Its settings must approve a checkout of this repository: the `host scratch` of [the rehearsal](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine) approves only the repository it made and refuses an entry.
+- **Rehearse a release**: a Host booted from the commit to release, on a home of its own, carries an entry. Its settings must approve a checkout of this repository: the `host scratch` of [the rehearsal](../../docs/operations/rehearse-a-release.md) approves only the repository it made and refuses an entry.
 - **Compare** when a Worker's instructions or model change: the same entries under two labels, side by side in `replays`.
 - **[Matched tasks](#measure-the-benefit)** for checkpoint 3 of the Plan.
 - **[Try a review question](#try-a-review-question)** before the words given to a reviewer change.
@@ -40,7 +40,7 @@ Read the report, and compare labels in its `replays`:
 system work report [--since <time>] [--until <time>]
 ```
 
-The same entry with the same label is the same Work; a new label runs it again. A replay is a Work like any other, with its [recorded branch](../../packages/work/README.md#branch-names) in the repository (the Task's `branch` with its Work suffix, or `system/<work id>` without it), but no branch is pushed and no pull request is opened.
+The same entry with the same label is the same Work; a new label runs it again. A replay is a Work like any other, with its [recorded branch](../../packages/work/docs/how-a-work-moves.md#branch-names) in the repository (the Task's `branch` with its Work suffix, or `system/<work id>` without it), but no branch is pushed and no pull request is opened.
 
 ## Add an entry
 
@@ -153,9 +153,9 @@ One run is one Task in one repetition, from its first Work to the Coordinator's 
 1. **Accounts and label.** Before the first Work, see in `system worker list` that no
    Account offers both `develop.implement` and `investigate.report`, and that one offers
    each, and in the settings that no login is behind both, which the list does not show
-   ([what makes two Accounts one login](../../packages/runtime/README.md#accounts)): nothing
+   ([what makes two Accounts one login](../../packages/runtime/docs/settings.md#an-account-of-either-row)): nothing
    else keeps the writer from the review. An edit of an Account's
-   [`capabilities`](../../packages/runtime/README.md#accounts) applies live. Give each
+   [`capabilities`](../../packages/runtime/docs/settings.md#an-account-of-either-row) applies live. Give each
    Task and repetition a label of its own, such as `write-a-task-2`, and submit every
    Work of the run with it: the report sums by label, so a label used for two runs
    mixes their tokens and cost.

@@ -30,7 +30,7 @@ The write that keeps the answer also takes the due time away, so no due time is 
 
 ## The retry
 
-A failed Work is submitted once more at once, with the same Task, under `schedule/<name>/<firing>/retry`; a failure while the Host was down, at its start. Then it ends: when the retry fails too or is refused, the next Firing asks the next Question. A retry without a certain receipt is sent again as above. A Work that was [cancelled](../../work/README.md#cancelling) is not submitted again.
+A failed Work is submitted once more at once, with the same Task, under `schedule/<name>/<firing>/retry`; a failure while the Host was down, at its start. Then it ends: when the retry fails too or is refused, the next Firing asks the next Question. A retry without a certain receipt is sent again as above. A Work that was [cancelled](../../work/docs/cancel-a-work.md) is not submitted again.
 
 ## Waits
 

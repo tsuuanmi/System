@@ -41,11 +41,11 @@ When there are more entries, the result has `next`: send it as `after`, with any
 
 ## A session on another machine
 
-A request can name the machine it is made for, beside its method and parameters. The [submit mode](../../mcp/README.md#submit-mode) of the MCP server sends that name; no parameter does. For such a request the Host:
+A request can name the machine it is made for, beside its method and parameters. The [submit mode](../../mcp/docs/connect-a-client.md#modes) of the MCP server sends that name; no parameter does. For such a request the Host:
 
-- answers only while [its settings](../../host/README.md#other-machines) list the name, read at each request;
-- allows `machineOperations`: every operation that changes nothing except `account.list`, and `work.submit`, `todo.add` and `todo.change`, but no [Workflow that runs outside every sandbox](../../host/README.md#other-machines);
-- admits a Work only [for an item of the work list and within a limit](../../work/README.md#works-from-another-machine).
+- answers only while [its settings](../../host/docs/other-machines.md) list the name, read at each request;
+- allows `machineOperations`: every operation that changes nothing except `account.list`, and `work.submit`, `todo.add` and `todo.change`, but no [Workflow that runs outside every sandbox](../../host/docs/other-machines.md);
+- admits a Work only [for an item of the work list and within a limit](../../work/docs/submit-a-work.md#from-another-machine).
 
 Anything else is `refused` with the reason. `submittedFrom`, in `work.show` and in `running` and `ended.latest` of `status`, is the machine a Work came from; a Work of the Host's own machine has none.
 

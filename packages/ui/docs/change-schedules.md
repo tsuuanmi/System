@@ -9,11 +9,11 @@ Part of [ui](../README.md). It needs the setting `schedules`, or `--schedules` b
 
 | Press | What it does |
 | --- | --- |
-| Pause | Takes the entry out of the [settings](../../schedule/README.md#settings-and-questions) and keeps it, with "Take up again" |
+| Pause | Takes the entry out of the [settings](../../schedule/README.md#settings) and keeps it, with "Take up again" |
 | Change | Sets `at`, and `reports` (1 to 100) of a `research` Schedule. "Show the next times" checks it as the Host would read it here; "Save" writes what was checked |
 | Delete | Asks once more, then keeps the entry like a paused one, with "Put back" |
 
-**"Take up again" and "Put back" can ask at once:** when a stored time has passed, a request is still pending, or a last Work failed and was not asked again ([rules](../../schedule/README.md#time-and-state)). The row says so before the press, as far as the state file tells.
+**"Take up again" and "Put back" can ask at once:** when a stored time has passed, a request is still pending, or a last Work failed and was not asked again ([rules](../../schedule/docs/a-firing.md)). The row says so before the press, as far as the state file tells.
 
 The page changes no other field, and leaves the state files in `<Host home>/schedules/` and a Work that runs alone. The Host takes a change over within seconds. When it refuses the settings, Research and System show its reason.
 
@@ -33,7 +33,7 @@ A paused or deleted entry is kept as it was written in `<Host home>/ui/schedules
 
 ## Ask a question
 
-"Ask a question" is the round button on Research. **The text goes to outside websites, so put nothing private in it.** The form takes the fields of a [`research` Task](../../../docs/operations/work-and-clients.md#ask-for-research): a title of at most 300 characters, each other field 20,000. Evidence, context and limits begin with a text of the [rules for a Question](../../../.agents/skills/research/schedules.md#write-a-research-question). It offers only Projects that the row `work` of the settings file names as a workspace, since the Host admits no Work of another. The Question goes into a `research` Schedule of the Project, or into a new one.
+"Ask a question" is the round button on Research. **The text goes to outside websites, so put nothing private in it.** The form takes the fields of a [`research` Task](../../../docs/operations/ask-for-research.md): a title of at most 300 characters, each other field 20,000. Evidence, context and limits begin with a text of the [rules for a Question](../../../.agents/skills/research/schedules.md#write-a-research-question). It offers only Projects that the row `work` of the settings file names as a workspace, since the Host admits no Work of another. The Question goes into a `research` Schedule of the Project, or into a new one.
 
 The brief and a new Schedule are checked as the Host checks them. Refused are also:
 

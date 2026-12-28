@@ -5,7 +5,7 @@ related: ["[[packages/gate/docs/conditions]]", "[[packages/gate/docs/listed-file
 ---
 # Reviews
 
-Part of [gate](../README.md). Code: `src/index.ts`. A review is a `review` Work, or the review step of a `development` Work that a commit of the pull request names. Its text ends with the fixed line that the [Workflow](../../work/README.md#review) asks for, bare or in one pair of backticks.
+Part of [gate](../README.md). Code: `src/index.ts`. A review is a `review` Work, or the review step of a `development` Work that a commit of the pull request names. Its text ends with the fixed line that the [Workflow](../../work/docs/review.md) asks for, bare or in one pair of backticks.
 
 ## How many
 
@@ -42,7 +42,7 @@ With more than 200 lines, a review of an earlier head counts as one of the two w
 
 ### Who wrote the change
 
-The trailer `Attempt:` of each commit names a Work, and the Account of every Attempt of that Work is a writer, but for a step right after a Check, which reads the change. An Attempt that left nothing cannot be told from one whose record names no change, which [is a writer](../../work/README.md#review), so its Account is one too.
+The trailer `Attempt:` of each commit names a Work, and the Account of every Attempt of that Work is a writer, but for a step right after a Check, which reads the change. An Attempt that left nothing cannot be told from one whose record names no change, which [is a writer](../../work/docs/review.md), so its Account is one too.
 
 ## What a review names
 
@@ -56,4 +56,4 @@ The trailer `Attempt:` of each commit names a Work, and the Account of every Att
 
 The line says which review, and whether it read an earlier head.
 
-A fault older than the change is not in the number of important findings ([what the reviewer counts](../../work/README.md#review)). One that the line does count gives `not-yet` also when the Coordinator finds it older than the change, and the Coordinator decides there, by [step 6](../../../.agents/skills/orchestration/SKILL.md#6-merge).
+A fault older than the change is not in the number of important findings ([what the reviewer counts](../../work/docs/review.md)). One that the line does count gives `not-yet` also when the Coordinator finds it older than the change, and the Coordinator decides there, by [step 6](../../../.agents/skills/orchestration/SKILL.md#6-merge).

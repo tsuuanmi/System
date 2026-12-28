@@ -60,7 +60,7 @@ The settings of every row stand in `cordis.patch.yml`: [Settings](docs/settings.
 | `bin/host.ts` | The launcher and its commands | `tests/boot.test.ts`, `tests/work.test.ts` |
 | `src/index.ts` | The readiness report, and which rows run with their sandbox on | `tests/readiness.test.ts` |
 | `src/handlers.ts` | The operations of the client contract | `tests/work.test.ts` |
-| `src/status.ts` | The answers of [`status`](../api/README.md#the-status) and [`todo.list`](../api/README.md#the-whole-work-list) | `tests/status.test.ts` |
+| `src/status.ts` | The answers of [`status`](../api/docs/status.md) and [`todo.list`](../api/docs/work-list.md#read-the-whole-list) | `tests/status.test.ts` |
 | `src/todo.ts`, `src/todo-edit.ts` | The work list of a Project: read, and changed | `tests/status.test.ts`, `tests/work.test.ts` |
 | `src/home.ts`, `src/lock.ts` | The home and its locks | `tests/boot.test.ts`, `tests/lock.test.ts` |
 | `src/settings.ts` | Edits while the Host serves | `tests/settings.test.ts`, `tests/work.test.ts` |
@@ -69,10 +69,10 @@ The settings of every row stand in `cordis.patch.yml`: [Settings](docs/settings.
 | `src/unit.ts`, `src/awake.ts` | The unit, and a Mac kept awake | `tests/boot.test.ts`, `tests/awake.test.ts` |
 | `src/backup.ts`, `src/scratch.ts` | The backup and the scratch Host | `tests/work.test.ts` |
 
-Other tests here: `tests/ui.test.ts` and `tests/mcp.test.ts` run those rows in a real Host. `tests/layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../docs/architecture/component-boundaries.md#tests-of-documents). `tests/docs.test.ts`, `tests/install.test.ts` and `tests/remote-control.test.ts` hold three scripts. `tests/store.test.ts` holds the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release) in `tests/fixtures/previous-release`.
+Other tests here: `tests/ui.test.ts` and `tests/mcp.test.ts` run those rows in a real Host. `tests/layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../docs/architecture/development-phase.md#tests-of-documents). `tests/docs.test.ts`, `tests/install.test.ts` and `tests/remote-control.test.ts` hold three scripts. `tests/store.test.ts` holds the [store of the previous release](../../docs/operations/remake-the-previous-store.md) in `tests/fixtures/previous-release`.
 
 Test one file: `node --test packages/host/tests/lock.test.ts`. `tests/work.test.ts` takes minutes: it carries whole Works through a real `host serve`.
 
 ## Connected
 
-Called by the [MCP server](../mcp/README.md) and the [command line](../cli/README.md), over `host.sock`. Built on Cordis and DSH as a library of plugins, not as an application: [DSH and Cordis](../../docs/architecture/dsh-and-cordis.md). Which rows are on: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md) and [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase). Installing it: the [setup guide](../../docs/operations/setup.md#install-the-host).
+Called by the [MCP server](../mcp/README.md) and the [command line](../cli/README.md), over `host.sock`. Built on Cordis and DSH as a library of plugins, not as an application: [DSH and Cordis](../../docs/architecture/dsh-and-cordis.md). Which rows are on: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md) and [Component Boundaries](../../docs/architecture/development-phase.md). Installing it: the [setup guide](../../docs/operations/install.md).

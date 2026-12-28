@@ -18,13 +18,13 @@ Private windows of one browser that are open together share one session, so a se
    | --- | --- |
    | Gemini | The complete Cookie header of a request to `gemini.google.com` |
    | ChatGPT | The complete Cookie header, and the User-Agent of the same browser for `userAgent`: `cf_clearance` is bound to it |
-   | Muse | The complete Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/setup.md#a-muse-account)) |
+   | Muse | The complete Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/add-a-muse-account.md)) |
    | DeepSeek | From the local storage of the page: the `value` inside the JSON of the entry `userToken` |
    | Kimi | From the local storage of the page: the entry `refresh_token` |
 
    A Cookie header is copied without the prefix `Cookie:`, and complete, since a website may need more than the login cookies AGX names for Google: `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PSIDTS` and `__Secure-1PSIDCC`. In the developer tools, local storage is under Application or Storage; that path was not tried.
 3. Close the window at once, **without signing out**: signing out ends the session that the Host was given. Only then go on to the next Account.
-4. [Send it to the Host's machine](../../../docs/operations/setup.md#send-a-login-to-the-hosts-machine), which shows it to nobody. It is kept in `.credentials.yaml` in the Host home, readable only by its owner (`chmod 600`). Keep the other credentials in that file:
+4. [Send it to the Host's machine](../../../docs/operations/send-a-login.md), which shows it to nobody. It is kept in `.credentials.yaml` in the Host home, readable only by its owner (`chmod 600`). Keep the other credentials in that file:
 
    ```yaml
    version: 1

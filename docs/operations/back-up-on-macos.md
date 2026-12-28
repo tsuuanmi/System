@@ -4,7 +4,7 @@ related: ["[[docs/operations/back-up]]", "[[docs/operations/install-on-macos]]"]
 ---
 # Back up a Mac every day
 
-The LaunchDaemon `system-backup` runs [`system backup`](back-up.md) every day at midnight, without a login. launchd runs a time that the Mac slept through after it wakes, and does not make up one missed while the Mac was off. [What was tried on a Mac, and what was not](add-a-machine.md#what-has-been-tried).
+The LaunchDaemon `system-backup` runs [`system backup`](back-up.md) every day at midnight, without a login. launchd runs a time that the Mac slept through after it wakes, and does not make up one missed while the Mac was off. [What was tried on a Mac, and what was not](macos-trials.md).
 
 ## 1. Write the property list
 

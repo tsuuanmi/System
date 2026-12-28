@@ -5,7 +5,7 @@ related: ["[[packages/runtime/docs/other-machines]]", "[[packages/work/README]]"
 ---
 # The calls to a machine
 
-Part of [runtime](../README.md). Code: `src/machine-protocol.ts`, `bin/worker-machine.ts`, `src/remote.ts`. Each call is one JSON object on stdin and one on stdout, [over SSH](../../work/README.md#calls-to-another-machine), and may be sent twice. What cannot be done is `{"refused": "<why>"}`.
+Part of [runtime](../README.md). Code: `src/machine-protocol.ts`, `bin/worker-machine.ts`, `src/remote.ts`. Each call is one JSON object on stdin and one on stdout, [over SSH](../../work/docs/other-machines.md), and may be sent twice. What cannot be done is `{"refused": "<why>"}`.
 
 | Request | What it does |
 | --- | --- |
@@ -28,7 +28,7 @@ Part of [runtime](../README.md). Code: `src/machine-protocol.ts`, `bin/worker-ma
 | --- | --- |
 | No answer, or one of a wrong shape | **Lost contact is no end.** It asks again after 1 second, then twice as long each time up to a minute, without an end. Its stderr says `waits for the machine to answer <request>`. The Attempt holds its Slot and its Account |
 | `fetch` is refused, or the change cannot be stored here | Six tries in all, about half a minute. Then the Attempt fails |
-| The Host stops, or the Work is cancelled | It sends `stop` and waits at most 25 seconds. A stopping Host exits after 10, so an end that nobody proved is not recorded and the next Host asks again. After a cancel it [settles the Attempt](../../work/README.md#cancelling) first |
+| The Host stops, or the Work is cancelled | It sends `stop` and waits at most 25 seconds. A stopping Host exits after 10, so an end that nobody proved is not recorded and the next Host asks again. After a cancel it [settles the Attempt](../../work/docs/cancel-a-work.md) first |
 | The next Host settles | It sends `stop` and takes what `fetch` gives, at the address the entry has now and, when that gives no end, at that in the file. Where the machine holds nothing, or without the file, the [settlement here](after-a-restart.md) decides |
 
 A `start` has a minute, and the time to send its bundle at 256 kB a second. **Where the link needs longer it never arrives whole, and the Attempt [asks without an end](other-machines.md#when-a-machine-never-comes-back).**
@@ -79,6 +79,6 @@ The worktree is under the `root` of the entry, by default `/tmp/system-attempts`
 
 - A Host that is told to stop and goes on living, as one in a test can, records an unproven end after 25 seconds.
 - The mark of a process there is the Attempt ID itself. A stop on the Host's own machine would also end what the Host marked with it.
-- Two Attempts there that add or remove worktrees of one repository at the same moment do not [take turns](../../git/README.md#calls-that-read-every-registration): one can fail with `could not prepare the worktree`.
+- Two Attempts there that add or remove worktrees of one repository at the same moment do not [take turns](../../git/docs/worktrees.md#take-a-turn): one can fail with `could not prepare the worktree`.
 - When the ref of a change could not be written and its runner ended before the result was kept, `refs/system/artifacts/<commit>` stays there after the `remove`.
 - When no ref of the Host's repository reaches the base any more, git can refuse the bundle of the change. Git 2.55 took it as long as the commit was there; no earlier one was tried.

@@ -13,7 +13,7 @@ Follow the same Work ID with `system work show --work <id>`. **While the Work is
 
 ## What is kept
 
-A change step keeps the files it had written as `change` ([read it](after-a-failure.md#read-a-kept-change)); its worktree and directory are removed. A text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why, and the step goes on all the same.
+A change step keeps the files it had written as `change` ([read it](after-a-failure.md#read-a-kept-change)); its worktree and directory are removed. A text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/docs/after-a-restart.md)). When nothing could be kept, the Attempt's reason says why, and the step goes on all the same.
 
 ## Who goes on
 
@@ -31,6 +31,6 @@ The step fails instead when:
 - it is the second such interruption of it;
 - no other Worker offers a step of the first row;
 - the case does not let `faults` run again;
-- the Attempt had itself reached its time limit after an earlier one of the step [reached it with a change](../../packages/work/README.md#an-attempt-that-reached-the-time-limit).
+- the Attempt had itself reached its time limit after an earlier one of the step [reached it with a change](../../packages/work/docs/run-an-attempt.md#the-time-limit).
 
 A failed step ends the Work `failed`, unless it is of a pool that goes on without it. **Then** read its reason, and submit the Task again with another key.

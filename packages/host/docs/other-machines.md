@@ -9,8 +9,8 @@ Part of [host](../README.md). Code: `src/machines.ts`. Two rows say from which o
 
 | Way | Set it in | Steps |
 | --- | --- | --- |
-| A token, over the tailnet | A `submit` entry of the [row `mcp`](../../mcp/README.md#over-http), until the end of its last day | [MCP over the tailnet](../../../docs/operations/mcp-over-tailnet.md) |
-| An SSH key, for a Host without Tailscale: [`system mcp --submit <machine>`](../../mcp/README.md#submit-mode) | The row `machines` | [Submit from another device](../../../docs/operations/setup.md#submit-from-another-device) |
+| A token, over the tailnet | A `submit` entry of the [row `mcp`](../../mcp/docs/serve-devices.md), until the end of its last day | [MCP over the tailnet](../../../docs/operations/mcp-over-tailnet.md) |
+| An SSH key, for a Host without Tailscale: [`system mcp --submit <machine>`](../../mcp/docs/connect-a-client.md#modes) | The row `machines` | [Submit from another device](../../../docs/operations/connect-with-an-ssh-key.md#before-a-key-that-submits) |
 
 The Host sees the name and not the way it came. **So an SSH key with the name of an `mcp` entry is let in too.**
 
@@ -25,7 +25,7 @@ The Host sees the name and not the way it came. **So an SSH key with the name of
 
 ## When the settings hold
 
-Both rows are read from the settings file at each request that [names a machine](../../api/README.md#a-session-on-another-machine), so an edit holds from the next request on, also over an open connection.
+Both rows are read from the settings file at each request that [names a machine](../../api/docs/call-an-operation.md#a-session-on-another-machine), so an edit holds from the next request on, also over an open connection.
 
 - Every machine is refused while the file cannot be read, while the config of either row does not fit, and while `machines` has `disabled: true`. `settings.reason` says what does not fit.
 - The entries of an `mcp` row with `disabled: true` allow nothing.

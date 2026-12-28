@@ -11,7 +11,7 @@ Nothing moves until every row is mounted and the Host serves. So `host check`, o
 
 ## A stop of the Host
 
-1. No new move starts. Every active Attempt is told to stop, and the Runtime keeps its change [when its limit allows](../../runtime/README.md#the-attempt).
+1. No new move starts. Every active Attempt is told to stop, and the Runtime keeps its change [when its limit allows](../../runtime/docs/run-an-attempt.md).
 2. The Host waits until all outcomes are recorded, or until its stop limit ends that.
 3. A success, a pass, an `unavailable` and a time limit with a change are recorded as they are. An Attempt that fails, and a Check that does not pass, are `cancelled`, without a Verdict. The reason names the stop, and the Artifacts with the output of a Check.
 
@@ -26,19 +26,19 @@ It counts as running, against the Slots and the limit of its login. A Check coun
 | `true`, or what the Attempt left | It is `lost`, with the change that was kept or the reason why none was |
 | `false`, an error, no such Worker | It stays `unconfirmed` and keeps its Slot. With one Slot the Host waits |
 
-**There is no release by hand**, but for [an Attempt whose machine never comes back](../../runtime/README.md#set-up-a-machine-for-attempts). When `waiting` adds `its Account <ref> is not in the settings`, put the Account back: a Worker of that `ref` settles it.
+**There is no release by hand**, but for [an Attempt whose machine never comes back](../../runtime/docs/other-machines.md#set-up-a-machine). When `waiting` adds `its Account <ref> is not in the settings`, put the Account back: a Worker of that `ref` settles it.
 
-The Runtimes give the capture and the removal of a worktree [30 seconds each](../../runtime/README.md#settlement-after-a-restart); a longer capture gives no change. Of a [website turn on another machine](../../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) only what is on this machine is confirmed.
+The Runtimes give the capture and the removal of a worktree [30 seconds each](../../runtime/docs/after-a-restart.md); a longer capture gives no change. Of a [website turn on another machine](../../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) only what is on this machine is confirmed.
 
 ## How its processes are found
 
 Every process of an Attempt inherits `SYSTEM_ATTEMPT=<Attempt ID>`. `settleAttempt` looks for this mark in `/proc/<pid>/environ`, sends TERM, from a second later KILL, and confirms only when a fresh look finds none. That takes about two seconds, and more while new marked processes appear.
 
-- Only processes of this user whose environment can be read are seen. One that hides or cleared it ends with its [process namespace](../../runtime/README.md#the-process-namespace).
+- Only processes of this user whose environment can be read are seen. One that hides or cleared it ends with its [process namespace](../../runtime/docs/process-namespace.md).
 - The mark is for cleaning up, not a containment against a hostile process.
 - Where processes cannot be listed, as without `/proc`, or one cannot be signalled, the answer is `false`.
 
-On macOS a [launchd job](../../runtime/README.md#in-place-of-the-namespace-on-macos) stands for the namespace, and records in the Host home lead to its processes. The caller chooses its `sandbox-exec` profile, adds rules for a [contained Check](../../verification/docs/containment-on-macos.md), or takes none for a CLI [with a sandbox of its own](../../runtime/README.md#the-sandbox-on-macos). That was not yet run on a Mac with a real login.
+On macOS a [launchd job](../../runtime/docs/confinement-on-macos.md#a-job-in-place-of-the-namespace) stands for the namespace, and records in the Host home lead to its processes. The caller chooses its `sandbox-exec` profile, adds rules for a [contained Check](../../verification/docs/containment-on-macos.md), or takes none for a CLI [with a sandbox of its own](../../runtime/docs/confinement-on-macos.md#what-sandbox-true-closes). That was not yet run on a Mac with a real login.
 
 ## The step that was stopped
 

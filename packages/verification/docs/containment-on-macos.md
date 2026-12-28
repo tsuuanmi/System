@@ -5,7 +5,7 @@ related: ["[[packages/verification/docs/containment]]", "[[packages/runtime/READ
 ---
 # Containment on macOS
 
-Part of [verification](../README.md). Code: `containRules` in `src/contain.ts`. With `sandbox: true` the Check runs in [its launchd job](../../runtime/README.md#in-place-of-the-namespace-on-macos) under one `sandbox-exec` profile. `true` runs under it first. The Check does not run, and there is no Verdict, when the profile cannot be applied, a path in `readable` or `writable` is not there, or a hidden path lies in a `writable` one.
+Part of [verification](../README.md). Code: `containRules` in `src/contain.ts`. With `sandbox: true` the Check runs in [its launchd job](../../runtime/docs/confinement-on-macos.md#a-job-in-place-of-the-namespace) under one `sandbox-exec` profile. `true` runs under it first. The Check does not run, and there is no Verdict, when the profile cannot be applied, a path in `readable` or `writable` is not there, or a hidden path lies in a `writable` one.
 
 **Leave it off for a Check that uses `sandbox-exec` or `launchctl` itself**, as the tests of this repository do: neither works inside, and no pseudo-terminal can be opened.
 

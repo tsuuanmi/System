@@ -14,7 +14,7 @@ Part of [work](../README.md). Code: `expandPools` in `src/workflows.ts`, `lanePa
 | `reports: <n>`, from `min` of the pool to 100 | That many, also more than there are Accounts. Refused with fewer Accounts than `min` |
 | No `reports` | One for each provider with a regular Worker for the first step. Stand-bys count where those are fewer than `lanes`. Never fewer than `lanes`, and refused with fewer Accounts than that |
 
-`research` has `min: 1` and `lanes: 2`; `diff-review` has `min: 1`. The Work pins its lanes. Another `reports` is another request, and a Workflow without a pool refuses the field. A Schedule [has it too](../../schedule/README.md#settings-and-questions).
+`research` has `min: 1` and `lanes: 2`; `diff-review` has `min: 1`. The Work pins its lanes. Another `reports` is another request, and a Workflow without a pool refuses the field. A Schedule [has it too](../../schedule/README.md#settings).
 
 ## Who takes a lane
 

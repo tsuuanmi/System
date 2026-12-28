@@ -4,7 +4,7 @@ related: ["[[packages/schedule/README]]", "[[packages/api/README]]", "[[docs/ope
 ---
 # reports
 
-One command, for a timer, that carries the results of research Topics into private repositories on GitHub, with one pull request a Topic. It is a client of the running Host and holds no state of its own. The repository is not a workspace of the Host, so no Worker gets a checkout of it. For results as comments on a workspace's pull request, use [a round](../../docs/operations/work-and-clients.md#follow-research-on-a-round).
+One command, for a timer, that carries the results of research Topics into private repositories on GitHub, with one pull request a Topic. It is a client of the running Host and holds no state of its own. The repository is not a workspace of the Host, so no Worker gets a checkout of it. For results as comments on a workspace's pull request, use [a round](../../docs/operations/follow-a-round.md).
 
 ## How it works
 

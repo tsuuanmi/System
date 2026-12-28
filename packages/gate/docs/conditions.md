@@ -13,7 +13,7 @@ Part of [gate](../README.md). Code: `src/index.ts`, `src/changes.ts`. The answer
 | --- | --- |
 | GitHub, with `gh api` | The pull request, the tip of `dev`, the check runs and commit statuses of the head, its review threads and, when the head does not hold the newest `dev`, the [log of the job `check`](https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run) |
 | git | The head and `dev`, fetched from `origin` into a temporary directory, and the change from the merge base |
-| The Host | The `review` Works of the pull request that succeeded or still run, and the reviews that a `development` Work named by one of its commits [had by itself](../../work/README.md#review-and-repairs-inside-a-work), also one that failed for want of its fixed line. Of each: the head it reads, its Worker and its text |
+| The Host | The `review` Works of the pull request that succeeded or still run, and the reviews that a `development` Work named by one of its commits [had by itself](../../work/docs/development.md), also one that failed for want of its fixed line. Of each: the head it reads, its Worker and its text |
 
 A running `development` Work whose record has no address of a pull request yet, as when the answer to its opening was lost, is taken for one of this pull request. A comment on the pull request is not read.
 
@@ -27,7 +27,7 @@ It is answered when any of these lacks:
 - The head merges into the newest `dev` without a conflict, in any file, by git's own merge (`git merge-tree --write-tree`). When git cannot tell, there is no answer and the exit status is 1.
 - No review thread is open.
 - No `review` Work of the pull request is still running, whatever head it reads, since what a review of an earlier head names is heard too.
-- No `development` Work that a commit of the pull request names still goes on [through its own review and repairs](../../work/README.md#review-and-repairs-inside-a-work).
+- No `development` Work that a commit of the pull request names still goes on [through its own review and repairs](../../work/docs/development.md).
 - No [repair Work](#a-repair-that-holds-the-merge) of the pull request is still running or has still to push its commit.
 - [The reviews](reviews.md) that the change needs are there, and none of the head names an important finding.
 

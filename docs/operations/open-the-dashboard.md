@@ -4,14 +4,14 @@ related: ["[[packages/ui/README]]", "[[docs/operations/other-devices]]", "[[docs
 ---
 # Open the dashboard
 
-The Host runs the [dashboard](../../packages/ui/README.md) itself. One setting gives it an HTTPS address inside your tailnet, with [Tailscale Serve](https://tailscale.com/kb/1312/serve). It needs no administrator and opens no port of the machine to its network. **Never use `tailscale funnel`.** Its settings: [the row of the Host](../../packages/ui/README.md#the-row-of-the-host).
+The Host runs the [dashboard](../../packages/ui/README.md) itself. One setting gives it an HTTPS address inside your tailnet, with [Tailscale Serve](https://tailscale.com/kb/1312/serve). It needs no administrator and opens no port of the machine to its network. **Never use `tailscale funnel`.** Its settings: [the row of the Host](../../packages/ui/README.md#settings).
 
 ## Before you turn it on
 
-- **On Linux** `tailscaled` has to run as the user of the Host, else the page [closes each connection](../../packages/ui/README.md#the-guard-of-a-port) and the address shows nothing. Where it runs as root, run the page by hand [over a socket](../../packages/ui/README.md#over-a-socket) instead.
+- **On Linux** `tailscaled` has to run as the user of the Host, else the page [closes each connection](../../packages/ui/docs/who-can-reach-it.md#the-guard-of-a-port) and the address shows nothing. Where it runs as root, run the page by hand [over a socket](../../packages/ui/docs/run-by-hand.md#over-a-socket) instead.
 - **On a shared machine** use the page on Linux only, and first see that:
   - the folder of the socket of `tailscaled` is yours alone (`chmod 700 <folder>`). The socket is open to everyone, and through it any account reaches your tailnet as this machine. A folder that was deleted comes back with mode 0755, so look again after that;
-  - `tailscaled` offers no SOCKS5 or HTTP proxy, and your tailnet's access rules let only your devices connect ([who can still reach the page](../../packages/ui/README.md#what-can-still-reach-it)).
+  - `tailscaled` offers no SOCKS5 or HTTP proxy, and your tailnet's access rules let only your devices connect ([who can still reach the page](../../packages/ui/docs/who-can-reach-it.md)).
 - **No old entry points at the page.** Run `tailscale serve status`, with the `--socket` you use if any, and turn off each that does, such as one to `http://127.0.0.1:8787` made with `--bg`: `tailscale serve --https=<its port> off`.
 
 ## Turn it on
@@ -50,17 +50,17 @@ Each stands beside `allow` in the same `config`:
 
 | Setting | What the page then does | What it needs |
 | --- | --- | --- |
-| `changelog` | Shows [what comes next and what each release brought](../../packages/ui/README.md#changelog) | `gh` on the Host's `PATH`, signed in under the Host's `HOME` to an account that may read the repository |
-| `schedules` | [Changes, pauses and deletes Schedules](../../packages/ui/README.md#change-the-schedules-on-the-page), and [asks and rests their Questions](../../packages/ui/README.md#ask-and-rest-questions-on-the-page), whose text goes to outside websites | `serve` |
-| `approve` | [Merges a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no SSH key | Linux, `serve`, a checkout of the repository by its full path, and `git` and `gh` as above, to an account that may merge and comment |
+| `changelog` | Shows [what comes next and what each release brought](../../packages/ui/docs/changelog.md) | `gh` on the Host's `PATH`, signed in under the Host's `HOME` to an account that may read the repository |
+| `schedules` | [Changes, pauses and deletes Schedules](../../packages/ui/docs/change-schedules.md), and [asks and rests their Questions](../../packages/ui/docs/change-schedules.md#ask-a-question), whose text goes to outside websites | `serve` |
+| `approve` | [Merges a pull request](../../packages/ui/docs/approve-a-merge.md) you approve, with no SSH key | Linux, `serve`, a checkout of the repository by its full path, and `git` and `gh` as above, to an account that may merge and comment |
 
-**Before `schedules` or `approve`**, read [who else can then press](../../packages/ui/README.md#what-can-still-reach-it), and turn off each proxy of your own at the address or to the page's port. If one ever served the page at this address and port, give `serve.https` a port that no proxy of yours ever served.
+**Before `schedules` or `approve`**, read [who else can then press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page at this address and port, give `serve.https` a port that no proxy of yours ever served.
 
-Labels and emails of Accounts go in `~/.system/ui/names.json` ([format](../../packages/ui/README.md#names-of-accounts)).
+Labels and emails of Accounts go in `~/.system/ui/names.json` ([format](../../packages/ui/docs/names.md)).
 
 ## Move it
 
-Change `serve.https` and save: the running Host ends the old address and serves the new one, as the log says. Open the new address on each device and add it to the home screen again. Labels stay, being in the Host home. A change of the row, and a restart or an update of the Host, [cuts a merge off](../../packages/ui/README.md#what-the-dialog-does): look at the pull request on GitHub afterwards.
+Change `serve.https` and save: the running Host ends the old address and serves the new one, as the log says. Open the new address on each device and add it to the home screen again. Labels stay, being in the Host home. A change of the row, and a restart or an update of the Host, [cuts a merge off](../../packages/ui/docs/approve-a-merge.md#how-long-an-approval-holds): look at the pull request on GitHub afterwards.
 
 ## Take it away
 

@@ -9,7 +9,7 @@ related: ["[[packages/api/README]]", "[[docs/operations/submit-and-follow]]"]
 system work report [--since <time>] [--until <time>]     # MCP: work_report
 ```
 
-It gives one JSON object for the Works admitted in a period; without bounds, for every Work the Host holds. A bound is [a date, or a time with its zone](../../packages/api/README.md#names).
+It gives one JSON object for the Works admitted in a period; without bounds, for every Work the Host holds. A bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#names).
 
 | Question | Part |
 | --- | --- |
@@ -21,4 +21,4 @@ It gives one JSON object for the Works admitted in a period; without bounds, for
 | Does one Project take the Slots and Accounts of another? | `projects` |
 | How do two labels of [replays](submit-and-follow.md#run-a-recorded-task-again) compare? | `replays` |
 
-What each part counts, and what the report cannot know, is in [The report](../../packages/api/README.md#the-report). Operator acts are not in it: a Coordinator counts them at each release.
+What each part counts, and what the report cannot know, is in [The report](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.

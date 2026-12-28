@@ -5,7 +5,7 @@ related: ["[[packages/gate/README]]", "[[packages/merge/README]]", "[[docs/opera
 ---
 # The merge command
 
-Part of [ui](../README.md). `bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only the head it is given. It runs on the Host's machine and needs what the [gate](../../gate/README.md#run-it) needs: a serving Host in `SYSTEM_HOME`, `git`, and `gh` signed in to an account that may merge and comment.
+Part of [ui](../README.md). `bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only the head it is given. It runs on the Host's machine and needs what the [gate](../../gate/README.md#how-it-works) needs: a serving Host in `SYSTEM_HOME`, `git`, and `gh` signed in to an account that may merge and comment.
 
 ```sh
 node ~/.system/current/packages/ui/bin/approve.ts [--gate <file>] [--limit <seconds>] <checkout>
@@ -43,7 +43,7 @@ It merges when all of this holds, and otherwise merges nothing:
 
 Then, in this order, it marks a draft ready, writes the comment, and squash-merges with the head as a condition of the call (`--match-head-commit`).
 
-**A draft it marked ready** is made a draft again when the answer is `merged: false`, since the approval was for one head and the [ready mark](../../merge/README.md#the-ready-mark) holds for whatever is pushed later. One that was ready before stays ready. Someone else's mark that comes after that call, or while it fails, is undone with it: mark the pull request again.
+**A draft it marked ready** is made a draft again when the answer is `merged: false`, since the approval was for one head and the [ready mark](../../merge/docs/what-a-run-does.md#the-ready-mark) holds for whatever is pushed later. One that was ready before stays ready. Someone else's mark that comes after that call, or while it fails, is undone with it: mark the pull request again.
 
 **A comment without a merge** says that the operator approved the merge of the head it names, at the time of the press. It does not say that it was merged, and a review that ended after that time was not there at the press. A request with the same `pressed` writes no second comment; a second press does.
 

@@ -5,7 +5,7 @@ related: ["[[packages/schedule/docs/a-firing]]", "[[packages/schedule/docs/failu
 ---
 # Questions
 
-Part of [schedule](../README.md). Code: `questionEntries` in [`packages/api/src/questions.ts`](../../api/src/questions.ts), which the command [`reports`](../../reports/README.md#questions) uses too. A Schedule asks the Questions of one Topic or several, from `<Host home>/projects/<project>/schedules/<name>/`.
+Part of [schedule](../README.md). Code: `questionEntries` in [`packages/api/src/questions.ts`](../../api/src/questions.ts), which the command [`reports`](../../reports/docs/ask-a-question.md) uses too. A Schedule asks the Questions of one Topic or several, from `<Host home>/projects/<project>/schedules/<name>/`.
 
 **An entry of that directory is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds a YAML map with a `title` that is text and not blank.**
 

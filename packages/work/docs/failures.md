@@ -5,7 +5,7 @@ related: ["[[packages/work/docs/routing]]", "[[packages/work/docs/development]]"
 ---
 # Failures
 
-Part of [work](../README.md). Code: `movesOf` in `src/record.ts`, `passes` and `advance` in `src/index.ts`. The `reason` in `work.show` says why a Work ended. What to do next as a Coordinator is in [After a failure](../../../docs/operations/work-and-clients.md#after-a-failure).
+Part of [work](../README.md). Code: `movesOf` in `src/record.ts`, `passes` and `advance` in `src/index.ts`. The `reason` in `work.show` says why a Work ended. What to do next as a Coordinator is in [After a failure](../../../docs/operations/after-a-failure.md).
 
 | The reason says | It means |
 | --- | --- |

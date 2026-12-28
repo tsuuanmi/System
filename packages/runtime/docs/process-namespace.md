@@ -17,12 +17,12 @@ Part of [runtime](../README.md). Code: `inNamespace` in `packages/work/src/proce
 - `systemd-run --user --scope` fails, because the service manager reads the process ID as one of the machine. A Host started inside then falls back to process groups. Neither a Worker nor a Check gets `XDG_RUNTIME_DIR`.
 - A missing CLI ends with status 127 and `not found`, one ended by a signal with 128 and its number.
 
-Where the namespace cannot be made, the Host does not start and says why ([setup guide](../../../docs/operations/setup.md#when-something-fails)). If it stops working later, the Attempt fails: nothing runs without it. Each start costs about 60 ms (bubblewrap 0.4.0, Linux 5.4).
+Where the namespace cannot be made, the Host does not start and says why ([setup guide](../../../docs/operations/when-something-fails.md)). If it stops working later, the Attempt fails: nothing runs without it. Each start costs about 60 ms (bubblewrap 0.4.0, Linux 5.4).
 
 ## What the Host starts outside
 
 - bubblewrap itself, the parent of each namespace.
-- `git`, and what the configuration of the repository or the operator makes it run. Hooks, signing and `fsmonitor` are off ([and what cannot be](../../git/README.md#hooks-and-signing)). **Filter drivers are not**: see below.
+- `git`, and what the configuration of the repository or the operator makes it run. Hooks, signing and `fsmonitor` are off ([and what cannot be](../../git/docs/call-git.md#hooks-and-signing)). **Filter drivers are not**: see below.
 - `gh`, for pull requests, and `ssh`, for [Checks](../../verification/docs/other-machines.md) and [Attempts](other-machines.md) on other machines, with `node --version` for the first.
 - `rm`, which removes the directories of an Attempt, and `chmod`, before a checkout of a Check is removed.
 - The page of the [`ui` row](../../ui/README.md), with `tailscale serve` where the row has `serve`, and on macOS `caffeinate`, which keeps the machine awake.

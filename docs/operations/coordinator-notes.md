@@ -7,7 +7,7 @@ related: ["[[docs/operations/change-the-work-list]]", "[[docs/operations/begin-p
 
 A Coordinator may be a session of one client today and of another tomorrow. They share a few files in `projects/<name>/` of the Host home. Read them first, and write them as the work moves: a session ends without warning when its quota runs out, and what it had not written is lost. A new session must be able to continue from them alone.
 
-After reading, check what they say is in flight against [`status`](../../packages/api/README.md#the-status).
+After reading, check what they say is in flight against [`status`](../../packages/api/docs/status.md).
 
 ## The notes
 
@@ -15,16 +15,16 @@ After reading, check what they say is in flight against [`status`](../../package
 | --- | --- | --- |
 | `HANDOFF.md` | The work in progress: branches, pull requests, the Work in flight, what the operator was asked and answered, the next step, and under `## Merge order` the [order of ready pull requests](../../.agents/skills/orchestration/SKILL.md#6-merge). About one page | After each submitted Work, merge, release and answer of the operator, and before you stop |
 | `coordinator.md` | What stays true for whoever coordinates: standing decisions and preferences of the operator, the machine, how the work is done | In the turn a fact proves durable, or stops being true |
-| `memory.md` | The Memory: lasting facts about this machine and Host that every Worker needs, such as where the toolchain is and what never to touch. Nothing only a Coordinator needs. The Host [gives it to every Worker](setup.md#give-a-project-its-memory) with its Task, but not to the readers of a `diff-review` | When every Worker needs a fact, or one stops being true |
+| `memory.md` | The Memory: lasting facts about this machine and Host that every Worker needs, such as where the toolchain is and what never to touch. Nothing only a Coordinator needs. The Host [gives it to every Worker](add-a-project.md#give-it-its-memory) with its Task, but not to the readers of a `diff-review` | When every Worker needs a fact, or one stops being true |
 | `TODO.yml` | The [list of the work](#the-list-of-the-work), in order of priority. `HANDOFF.md` points to it and does not repeat it | When work appears or changes its place, by [one call](change-the-work-list.md) |
 | `HANDOFF-history.md` | Older entries of a `HANDOFF.md` that grew past a page. A new session need not read it, so an answer that still holds, such as a refused workspace or Account, stays in `HANDOFF.md` | When `HANDOFF.md` is too long |
 
-The operator and coordinating sessions write them. What the Host does with them: [the files of a Project](../../packages/host/README.md#the-files-of-a-project).
+The operator and coordinating sessions write them. What the Host does with them: [the files of a Project](../../packages/host/docs/project-files.md).
 
 - **Replace a stale line** instead of adding beside it.
 - **A decision lives here**, not only in one client's private memory, such as the [auto memory](https://code.claude.com/docs/en/memory.md) of Claude Code, which no other client reads. [Where each answer goes](work-and-clients.md#record-an-operators-answer).
 - **A fact about the repository is not a note.** It goes into the repository, by a pull request.
-- **No secret, and no company data that must not reach a provider.** Whoever reads a note sends it to their provider, and `memory.md` also reaches those of the Workers. The notes are in the [backup](setup.md#back-up-every-day) and in the [repository of the Host home](setup.md#keep-the-host-home-under-version-control), where there is one. Name a credential; never paste it.
+- **No secret, and no company data that must not reach a provider.** Whoever reads a note sends it to their provider, and `memory.md` also reaches those of the Workers. The notes are in the [backup](back-up.md) and in the [repository of the Host home](keep-the-host-home-in-git.md), where there is one. Name a credential; never paste it.
 
 ## Ask the operator
 
@@ -39,7 +39,7 @@ Whoever asks writes the line in the turn of the question, as one item of a list:
 - The time is when it was asked, in UTC.
 - The question ends with `?` and can be answered without the notes. `Recommend:` and the answer may be left out.
 - Further detail goes below, after an empty line and indented.
-- The [dashboard](../../packages/ui/README.md#what-it-shows) shows such an item as a question, and an item in another form by its first sentence.
+- The [dashboard](../../packages/ui/docs/what-it-shows.md) shows such an item as a question, and an item in another form by its first sentence.
 
 Whoever receives the answer [records it where it belongs](work-and-clients.md#record-an-operators-answer) and removes the line, in the same turn. An answer that belongs in `HANDOFF.md` goes under `## Answered`. When the last line goes, write `- Nothing.` there.
 
@@ -51,14 +51,14 @@ Whoever receives the answer [records it where it belongs](work-and-clients.md#re
 | --- | --- |
 | `id` | A lower-case slug, unique in the file. Works are linked by it, so keep it |
 | `title` | What the work is, on one line |
-| `when` | A slug of your choice, such as `now` or `before-12-30`. The order in the file is the priority. One that begins with `after-` puts an item that waits or is to do under Later on the [board](../../packages/ui/README.md#tasks), also once a date in it has passed |
+| `when` | A slug of your choice, such as `now` or `before-12-30`. The order in the file is the priority. One that begins with `after-` puts an item that waits or is to do under Later on the [board](../../packages/ui/docs/what-it-shows.md#tasks), also once a date in it has passed |
 | `works` | Optional: Work IDs that no Project and key bring to the item |
 | `pulls` | Optional: numbers of pull requests that no Work of the item made, in the repository the Project publishes to |
 | `waiting` | Optional: the question or cause it waits for. Remove it when settled |
 | `doing` | Optional: work by hand that the Host cannot see, and since when. Remove it when it ends |
 | `more` | Optional: `true` when a merge does not finish the item |
 | `done` | Optional: the date, such as `2026-12-23`, only where nothing else closes the item |
-| `found` | Optional: the day System found the fault in itself, in the Host's time zone. The program that adds such an item writes it; leave it out of what a person asked for. The [dashboard](../../packages/ui/README.md#home) compares it with today in the time zone of the device. An [older release](setup.md#what-closes-the-way-back) refuses a list that holds it |
+| `found` | Optional: the day System found the fault in itself, in the Host's time zone. The program that adds such an item writes it; leave it out of what a person asked for. The [dashboard](../../packages/ui/docs/what-it-shows.md#home) compares it with today in the time zone of the device. An [older release](what-closes-the-way-back.md) refuses a list that holds it |
 | `note` | Optional: free text, which `status` does not show |
 
 Any other field, a missing one or an `id` used twice makes the whole list `unknown` in `status`, with the path of what is wrong. Quote a text that holds `: ` or ` #`, or begins with a mark such as `[` or `@`.

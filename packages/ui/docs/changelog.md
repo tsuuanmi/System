@@ -5,7 +5,7 @@ related: ["[[docs/operations/work-and-clients]]", "[[packages/ui/docs/what-it-sh
 ---
 # Changelog
 
-Part of [ui](../README.md). It tells what changed in System, in the sentences that [pull requests hold for the operator](../../../docs/operations/work-and-clients.md#write-a-task). It is there only with the setting `changelog`, and opens from System.
+Part of [ui](../README.md). It tells what changed in System, in the sentences that [pull requests hold for the operator](../../../docs/operations/write-a-task.md). It is there only with the setting `changelog`, and opens from System.
 
 The page has "Coming next", the release that runs and "Earlier". Changes without a sentence are a fold, and what was not read is counted.
 

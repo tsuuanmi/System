@@ -46,8 +46,8 @@ The client contract: one table of the operations a client can ask of a Host, wit
 | --- | --- | --- |
 | `src/index.ts` | The schemas, the table `operations`, `perform`, `ApiError`, and `errorLine` and `everyWork` for both routes. It names no transport | `tests/api.test.ts` |
 | `src/socket.ts` | The transport: `serve` for the Host, `call` (typed) and `request` for a client | `tests/api.test.ts` |
-| `src/evidence.ts` | `@system/api/evidence`: the one reader of the last line of a [review](../work/README.md#review) and of the short part above it, for the Host, `evolution` and [`gate`](../gate/README.md) | The tests of those packages |
-| `src/questions.ts` | `@system/api/questions`: the one reader of a directory of [Questions](../schedule/README.md#settings-and-questions), for `schedule` and `reports`, which may both import this package. The caller gives the YAML parser | The tests of those packages |
+| `src/evidence.ts` | `@system/api/evidence`: the one reader of the last line of a [review](../work/docs/review.md) and of the short part above it, for the Host, `evolution` and [`gate`](../gate/README.md) | The tests of those packages |
+| `src/questions.ts` | `@system/api/questions`: the one reader of a directory of [Questions](../schedule/docs/questions.md), for `schedule` and `reports`, which may both import this package. The caller gives the YAML parser | The tests of those packages |
 
 To add an operation, add its row to the table and its handler to `packages/host/src/handlers.ts`. Both routes then offer it. `packages/mcp/tests/mcp.test.ts` and `packages/cli/tests/cli.test.ts` fail if one does not, and `packages/cli/tests/sync.test.ts` compares their answers and errors.
 
@@ -55,4 +55,4 @@ Test it: `node --test packages/api/tests/api.test.ts`. It runs the contract over
 
 ## Connected
 
-Called by [mcp](../mcp/README.md), [cli](../cli/README.md), [reports](../reports/README.md) and [gate](../gate/README.md); answered by [host](../host/README.md). What it is built on: [packages](../README.md#built-on). Why nothing asks for a confirmation: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md).
+Called by [mcp](../mcp/README.md), [cli](../cli/README.md), [reports](../reports/README.md) and [gate](../gate/README.md); answered by [host](../host/README.md). What it is built on: [packages](../../docs/architecture/built-on.md). Why nothing asks for a confirmation: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md).

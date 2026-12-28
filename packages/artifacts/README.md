@@ -15,7 +15,7 @@ The Artifact store: immutable text with a kind, addressed by what it is. The row
 4. `readText` gives a part of the text, and `next`, the offset of the following part, when there is more.
 5. `remove` deletes the bytes and keeps the record, with a mark in the domain `system_artifacts_removed`.
 
-Bytes and records live in the [Host home](../host/README.md#the-host-home).
+Bytes and records live in the [Host home](../host/docs/host-home.md).
 
 ## Contract
 
@@ -41,4 +41,4 @@ Test it: `node --test packages/artifacts/tests/artifacts.test.ts`. It mounts the
 
 ## Connected
 
-[work](../work/README.md) stores the Task, the prompt and log of each Attempt and the output of the Check here; a Coordinator reads them with `artifact.read`. [research](../research/README.md#what-cleaning-removes) says what is removed. Why evidence is pinned: [ADR-0002](../../docs/decisions/ADR-0002-pin-work-and-evidence.md).
+[work](../work/README.md) stores the Task, the prompt and log of each Attempt and the output of the Check here; a Coordinator reads them with `artifact.read`. [research](../research/docs/cleaning.md) says what is removed. Why evidence is pinned: [ADR-0002](../../docs/decisions/ADR-0002-pin-work-and-evidence.md).

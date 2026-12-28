@@ -5,7 +5,7 @@ related: ["[[packages/api/docs/report-schedules]]", "[[packages/api/docs/weeks]]
 ---
 # The report
 
-Part of [api](../README.md). Code: `packages/work/src/report.ts`. `work.report` is computed when asked, from the Work records, the git host and the kept [quota readings](../../work/README.md#quota-readings). It is not stored.
+Part of [api](../README.md). Code: `packages/work/src/report.ts`. `work.report` is computed when asked, from the Work records, the git host and the kept [quota readings](../../work/docs/accounts.md#the-readings-that-are-kept). It is not stored.
 
 - **Period.** A Work is in it by its admission: at or after `since`, before `until`.
 - **Group.** A pull request, the Work that opened it and each repair that names that Work, whenever admitted and also when it failed. A group is in the period by the Work that opened it. So a repair whose first Work is before the period is in `works` and in no group.
@@ -36,7 +36,7 @@ Times have `count`, `medianMs` and `longestMs`, and those of Schedules and Proje
 
 ## Pull requests
 
-- `mergedRepairedInside` counts the merged ones that were repaired, every time [inside their `development` Work](../../work/README.md#review-and-repairs-inside-a-work). `repairWorks` counts such a repair like a repair Work.
+- `mergedRepairedInside` counts the merged ones that were repaired, every time [inside their `development` Work](../../work/docs/development.md). `repairWorks` counts such a repair like a repair Work.
 - The git host is asked for the recorded ones by number, however old: at most 100 of one repository in a call, five calls at once, 10 seconds for a call and 20 for all.
 - `unknown` has those it does not name, those of a call that fails (`gh` missing or signed out, for example) and those without an answer in time, each with the reason. The rest of the report is given all the same.
 
@@ -50,7 +50,7 @@ The class is read from the record, not from the words of a reason. One exception
 | `attempt-lost` | The last Attempt of the failed step was `lost`, also where the first `lost` one ended the Work |
 | `no-worker` | A Worker step is still pending: no Worker had quota, was signed in, was capable, took so long a text or was another than the writer; or the Work's own branch was already there, or the Host could not carry out the move. The class does not tell them apart |
 | `branch-not-made` | Every step succeeded, or a Check with a review after it, and no branch or no candidate was made |
-| `other` | With its reason. Also a Work that [reviews its change](../../work/README.md#review-and-repairs-inside-a-work) and could not put a result on its pull request, or whose pull request was closed or moved before a repair |
+| `other` | With its reason. Also a Work that [reviews its change](../../work/docs/development.md) and could not put a result on its pull request, or whose pull request was closed or moved before a repair |
 
 ## Workflows and Projects
 
@@ -71,6 +71,6 @@ Every count is over all, those left out too. To see them, ask for shorter period
 
 ## What it cannot know
 
-- A Work without a pull request (prose, or a workspace without a destination) is in no group: the report does not say whether its result was used. For a `research` result the [mark](../../research/README.md#what-is-here) in `research.list` tells.
+- A Work without a pull request (prose, or a workspace without a destination) is in no group: the report does not say whether its result was used. For a `research` result the [mark](../../research/docs/results.md) in `research.list` tells.
 - A `review` Work and a research Work that posted to a round are in no group; their cost is in `workflows`.
 - What the operator did is in no record.

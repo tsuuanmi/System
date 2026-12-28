@@ -13,7 +13,7 @@ You need the repository and the Work ID, not a transcript or the previous operat
 | `failed` | [Find the cause](after-a-failure.md) |
 | The same Host cannot be reached | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one |
 
-In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge.
+In the [Development phase](../architecture/development-phase.md), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge.
 
 ## Hand over
 

@@ -25,7 +25,7 @@ After the start, each such step opens once more for another Worker: a step of a 
 
 ## After a failure
 
-systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`, and the log has the reason of each crash. Once the cause is mended, a restart does not wait for that minute. A stop ends the tries.
+systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/docs/run-the-host.md)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`, and the log has the reason of each crash. Once the cause is mended, a restart does not wait for that minute. A stop ends the tries.
 
 systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3).
 
@@ -63,4 +63,4 @@ It worked when `system host status` answers `"ready": true`.
 
 ## What the unit runs
 
-The release that `current` names when it starts. `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on [a scratch home](recovery-and-releases.md#rehearse-a-release-on-a-machine).
+The release that `current` names when it starts. `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on [a scratch home](rehearse-a-release.md).

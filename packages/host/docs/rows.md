@@ -5,7 +5,7 @@ related: ["[[docs/architecture/component-boundaries]]", "[[packages/host/docs/se
 ---
 # The Profile
 
-Part of [host](../README.md). Code: `cordis.yml`, a plain Cordis configuration file. A row is there because a System package uses it, and arrives and goes with that package. One that is off by decision stays, disabled ([ADR-0009](../../../docs/decisions/ADR-0009-development-phase.md)). Only the plugins it names are installed. [Component Boundaries](../../../docs/architecture/component-boundaries.md#profile-and-the-development-phase) decides which rows are enabled.
+Part of [host](../README.md). Code: `cordis.yml`, a plain Cordis configuration file. A row is there because a System package uses it, and arrives and goes with that package. One that is off by decision stays, disabled ([ADR-0009](../../../docs/decisions/ADR-0009-development-phase.md)). Only the plugins it names are installed. [Component Boundaries](../../../docs/architecture/development-phase.md) decides which rows are enabled.
 
 | Row | Plugin | Used for |
 | --- | --- | --- |
@@ -25,5 +25,5 @@ Part of [host](../README.md). Code: `cordis.yml`, a plain Cordis configuration f
 | `schedule` | [`@system/schedule`](../../schedule/README.md) | Fires the Schedules in the settings. `schedules: []` by default |
 | `evolution` | [`@system/evolution`](../../evolution/README.md) | Carries a finding through its check and its change. Mounted, with `on: false` by default |
 | `machines` | `@system/host/machines` | The [other machines](other-machines.md) that may submit Works with an SSH key. None by default |
-| `ui` | [`@system/ui/row`](../../ui/README.md#the-row-of-the-host) | The dashboard, a process beside the Host. None without `allow` and a `port` or `serve` |
-| `mcp` | [`@system/mcp/row`](../../mcp/README.md#over-http) | The MCP tools for other devices of the tailnet, a process beside the Host. None without `devices` |
+| `ui` | [`@system/ui/row`](../../ui/README.md#settings) | The dashboard, a process beside the Host. None without `allow` and a `port` or `serve` |
+| `mcp` | [`@system/mcp/row`](../../mcp/docs/serve-devices.md) | The MCP tools for other devices of the tailnet, a process beside the Host. None without `devices` |

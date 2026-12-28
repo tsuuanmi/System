@@ -4,7 +4,7 @@ related: ["[[docs/operations/sign-in-an-account]]", "[[docs/operations/send-a-lo
 ---
 # Add an Account
 
-An Account is one login that Workers use. When one is out of quota, a step moves on to the next. When every one is over its ceiling or resting, the Work waits for the first that is [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back); `system work show --work <id>` says which and until when.
+An Account is one login that Workers use. When one is out of quota, a step moves on to the next. When every one is over its ceiling or resting, the Work waits for the first that is [back within the hour](../../packages/work/docs/routing.md#wait-for-an-account); `system work show --work <id>` says which and until when.
 
 Claude Code Workers run on your own login until the `claude-code` row lists an Account; from then on that login is not used. Codex Workers never use your own `~/.codex`: without an Account there is none.
 
@@ -93,9 +93,9 @@ The running Host applies an added, changed or removed Account within a few secon
 | `over` | Over the quota ceiling, until a time |
 | `resting` | It was overloaded, and waits |
 | `signed-out` | [Sign in again](#renew-a-login) |
-| `paused` | Its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account) |
+| `paused` | Its provider [blocked another Account](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account) |
 
-`work submit --tier economy` asks for a tier. Without one a `development` Work gets `frontier` where an Account offers it, and any other Work `standard`. [Routing](../../packages/work/README.md#routing) says how a step finds its Worker, and [`runtime`](../../packages/runtime/README.md#accounts) has the fields, those of [`codex`](../../packages/runtime/README.md#the-codex-row) too.
+`work submit --tier economy` asks for a tier. Without one a `development` Work gets `frontier` where an Account offers it, and any other Work `standard`. [Routing](../../packages/work/docs/routing.md) says how a step finds its Worker, and [`runtime`](../../packages/runtime/docs/settings.md#an-account-of-either-row) has the fields, those of [`codex`](../../packages/runtime/docs/codex.md) too.
 
 A new Account takes the steps of a change only. [Choose what else it takes](give-an-account-work.md).
 
@@ -111,4 +111,4 @@ Removing the last Account of the `claude-code` row puts its Worker back on your 
 
 ## Renew a login
 
-Store the new token or cookie under the same credential name, or sign in again into the same directory. An Account without a mark, or marked `signed-out`, uses it from its next step. The exception for Claude Code on your own login, how long another mark stays and how to clear it sooner are in the [host README](../../packages/host/README.md#edits-while-the-host-serves).
+Store the new token or cookie under the same credential name, or sign in again into the same directory. An Account without a mark, or marked `signed-out`, uses it from its next step. The exception for Claude Code on your own login, how long another mark stays and how to clear it sooner are in the [host README](../../packages/host/docs/settings.md#what-applies-when).

@@ -17,7 +17,7 @@ The Work Controller and its ledger. The row `work` admits a Work, moves it throu
 6. **A review** follows there, by an Account that wrote none of the change, and at most two repairs.
 7. **The end** is recorded. The status and the next move of a Work are read off its events, so the next Host goes on from there.
 
-There are no approvals or holds, and no second try of a failed Task but a [Schedule's](../schedule/README.md#time-and-state). Outside the Host it only pushes, opens draft pull requests and writes comments.
+There are no approvals or holds, and no second try of a failed Task but a [Schedule's](../schedule/docs/a-firing.md). Outside the Host it only pushes, opens draft pull requests and writes comments.
 
 ## Contract
 
@@ -54,7 +54,7 @@ There are no approvals or holds, and no second try of a failed Task but a [Sched
 
 ## Settings
 
-Row `work`, in `cordis.patch.yml` of the Host home. An edit waits for the next restart. A mistake stops the start and names the field; the Host [says so when the file is saved](../host/README.md#edits-while-the-host-serves).
+Row `work`, in `cordis.patch.yml` of the Host home. An edit waits for the next restart. A mistake stops the start and names the field; the Host [says so when the file is saved](../host/docs/settings.md#what-applies-when).
 
 ```yaml
 - id: work
@@ -90,7 +90,7 @@ Row `work`, in `cordis.patch.yml` of the Host home. An edit waits for the next r
 | `src/headroom.ts`, `src/readings.ts`, `src/accounts.ts`, `src/places.ts` | The order of Workers, readings, `account.list`, places for Checks | `tests/headroom.test.ts`, `tests/readings.test.ts`, `tests/accounts.test.ts` |
 | `src/publish.ts` | `git push`, `gh`, and every published text | `tests/publishing.test.ts` |
 | `src/diff-text.ts` | The text of a `diff-review` | `tests/diff-review.test.ts` |
-| `src/report.ts`, `src/pull-requests.ts` | `work.report`: [how to read it](../../docs/operations/work-and-clients.md#read-the-report) | `tests/report.test.ts`, `tests/pull-requests.test.ts` |
+| `src/report.ts`, `src/pull-requests.ts` | `work.report`: [how to read it](../../docs/operations/read-the-work-report.md) | `tests/report.test.ts`, `tests/pull-requests.test.ts` |
 | `src/processes.ts`, `src/macos.ts`, `bin/macos-namespace.ts` | The process namespace, and the end of processes | `tests/processes.test.ts`, `tests/macos.test.ts` |
 | `src/ssh.ts`, `src/elsewhere.ts` | Calls to another machine | `tests/ssh.test.ts` |
 
@@ -98,4 +98,4 @@ Test one file: `node --test packages/work/tests/record.test.ts`. `gh` is the sta
 
 ## Connected
 
-Called by [api](../api/README.md). Workers come from [runtime](../runtime/README.md), [website](../website/README.md) and [verification](../verification/README.md), which also runs the Check. It is [built on](../README.md#built-on) DSH storage. Decisions: [control plane](../../docs/decisions/ADR-0001-control-plane-boundaries.md), [Task and pull request](../../docs/decisions/ADR-0010-task-and-pull-request.md).
+Called by [api](../api/README.md). Workers come from [runtime](../runtime/README.md), [website](../website/README.md) and [verification](../verification/README.md), which also runs the Check. It is [built on](../../docs/architecture/built-on.md) DSH storage. Decisions: [control plane](../../docs/decisions/ADR-0001-control-plane-boundaries.md), [Task and pull request](../../docs/decisions/ADR-0010-task-and-pull-request.md).

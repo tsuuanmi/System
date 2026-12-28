@@ -4,7 +4,7 @@ related: ["[[packages/host/README]]", "[[docs/operations/back-up]]", "[[docs/ope
 ---
 # Keep the Host home under version control
 
-Git shows what changed in the settings and the files of the Projects, and undoes it. What each file of the Host home is, and which may be deleted, is in [its tree](../../packages/host/README.md#the-host-home).
+Git shows what changed in the settings and the files of the Projects, and undoes it. What each file of the Host home is, and which may be deleted, is in [its tree](../../packages/host/docs/host-home.md).
 
 **Never push this repository to a public remote; any remote must be private. A value from `.credentials.yaml` must never appear in a tracked file**: settings hold only the names of credentials.
 

@@ -51,7 +51,7 @@ Every later `tailscale` command takes that `--socket`. SSH from this machine to 
 **Operator**, in Tailscale's admin console:
 
 1. Edit the [policy](https://tailscale.com/docs/features/access-control/acls). A new network starts with a default rule that allows all devices everything, and rules only add access: **remove that rule**.
-2. Allow your own devices to reach the Host's machine on the port of each address that `tailscale serve` gives (8444 in [the guide of the tools](mcp-over-tailnet.md#add-a-device), 8443 in [Open the dashboard](setup.md#open-the-dashboard)), on port 22 where a [job](other-devices.md#jobs-of-another-device) uses SSH, and nothing else to it.
+2. Allow your own devices to reach the Host's machine on the port of each address that `tailscale serve` gives (8444 in [the guide of the tools](mcp-over-tailnet.md#add-a-device), 8443 in [Open the dashboard](open-the-dashboard.md)), on port 22 where a [job](other-devices.md#jobs-of-another-device) uses SSH, and nothing else to it.
 3. Where the Host's machine enters [another machine](add-a-machine.md), also allow port 22 from it to that machine.
 4. See a port refused. On the Host's machine listen on one you did not allow, `nc -l 127.0.0.1 8799` (with the package install `nc -l 8799`), and stop it afterwards. From another device `nc -vz -w 5 <Host's address> 8799` must not connect, while a port you allowed does.
 

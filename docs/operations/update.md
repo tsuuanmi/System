@@ -37,11 +37,11 @@ A directory of its own keeps this backup from those that a [daily one](back-up.m
 ## What it does
 
 1. It boots the new release once on a copy of your settings.
-2. It waits until the Host has no unfinished Work, **without a limit and with no way to force it**. One that waits for a Worker to be [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back) is unfinished too.
+2. It waits until the Host has no unfinished Work, **without a limit and with no way to force it**. One that waits for a Worker to be [back within the hour](../../packages/work/docs/routing.md#wait-for-an-account) is unfinished too.
 3. It switches `current` and restarts the Host. When the Host does not come up within five minutes, it goes back by itself.
 4. It keeps the [links to the skills](connect-a-coordinator.md#the-skills) in step, and removes all releases but this one and the one before. It removes none when no ready Host answered from a release before the switch, or when the release before is not known.
 
-**Interrupted while it waits for the Works**, it has changed nothing: run it again. **Interrupted after the switch**, as while it waits for the new Host, it does not go back, and neither does the next run: `current` stays on the new release. The [host package](../../packages/host/README.md#the-install) has each step and the exit statuses.
+**Interrupted while it waits for the Works**, it has changed nothing: run it again. **Interrupted after the switch**, as while it waits for the new Host, it does not go back, and neither does the next run: `current` stays on the new release. The [host package](../../packages/host/docs/update.md) has each step and the exit statuses.
 
 ## Go back
 
@@ -65,7 +65,7 @@ With the Host stopped the update says `no Host answers` and prints `"restarted":
 
 ## Move the other machines
 
-An update does not move the checkout of System on a machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines) or of the [`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts), or on the `machine` of a [website Account](../../packages/website/README.md#turns-on-another-machine). After each update, and after going back, move each to the release the Host now runs:
+An update does not move the checkout of System on a machine under `machines` of the [`checks` row](../../packages/verification/docs/other-machines.md) or of the [`claude-code` row](../../packages/runtime/docs/other-machines.md#set-up-a-machine), or on the `machine` of a [website Account](../../packages/website/docs/other-machine.md). After each update, and after going back, move each to the release the Host now runs:
 
 ```sh
 ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<node directory>:$PATH corepack pnpm install --frozen-lockfile'

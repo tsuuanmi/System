@@ -5,7 +5,7 @@ related: ["[[docs/operations/recovery-and-releases]]", "[[docs/operations/open-a
 ---
 # Rehearse a release
 
-A commit is fit to release when a Host booted from it, on its own home, carried one Work on each enabled Runtime that a scratch Host takes ([evidence map](../../.agents/project.md#evidence-map)). A scratch Host [refuses the Accounts of the `antigravity` row](../../packages/host/README.md#a-scratch-host): where that row is enabled, name its Runtime in the release question as not tested.
+A commit is fit to release when a Host booted from it, on its own home, carried one Work on each enabled Runtime that a scratch Host takes ([evidence map](../../.agents/project.md#evidence-map)). A scratch Host [refuses the Accounts of the `antigravity` row](../../packages/host/docs/scratch-host.md): where that row is enabled, name its Runtime in the release question as not tested.
 
 The installed Host is not touched.
 
@@ -28,7 +28,7 @@ pnpm --silent host scratch --accounts <ref> --works <n>
 - It prints its `pid` and the directories it made: `home`, `repository` and `attempts`. Ask it with `SYSTEM_HOME=<home> pnpm --silent system ...`.
 - **One Runtime at a time:** start one scratch Host for each, so that each Work runs on the Runtime you mean. A Workflow that needs two Workers or two Providers gets all of their Accounts at once.
 
-What it takes from the installed settings is in the [host package](../../packages/host/README.md#a-scratch-host).
+What it takes from the installed settings is in the [host package](../../packages/host/docs/scratch-host.md).
 
 ## 2. Submit the Works
 
@@ -76,4 +76,4 @@ Try the update and the way back on a scratch home too, from the worktree of step
 )
 ```
 
-Only a run whose last line is `updated and went back` did both; it stops at the first step that fails. To try your settings too, copy `cordis.patch.yml` into `$scratch` in a line after the `trap`. No Host serves that home, so the restart of the unit is not tried ([what an update does](setup.md#update-and-go-back)).
+Only a run whose last line is `updated and went back` did both; it stops at the first step that fails. To try your settings too, copy `cordis.patch.yml` into `$scratch` in a line after the `trap`. No Host serves that home, so the restart of the unit is not tried ([what an update does](update.md)).

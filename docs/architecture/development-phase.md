@@ -14,7 +14,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 | `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#the-full-set-of-checks) | The full set of Checks: when it [counts as on](#the-condition); branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier; entailment is not judged |
 | `sandbox` | Disabled. The `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off by default ([where it is on](../requirements/stability.md#the-sandbox)) | The three settings: after `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work. The row itself: no condition asks for it, also not that of a stable release |
-| No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: on Linux a command sees and signals only the processes of its own; [on macOS](../../packages/runtime/README.md#in-place-of-the-namespace-on-macos) it sees every process, and a `sandbox-exec` profile or the CLI's own sandbox limits what it signals. It is no file or network containment | From the start; a Host that cannot make one does not start |
+| No row: the [process namespace](../../packages/runtime/docs/process-namespace.md) of each Attempt, each Check and each command of a case | Always on, with no setting: on Linux a command sees and signals only the processes of its own; [on macOS](../../packages/runtime/docs/confinement-on-macos.md#a-job-in-place-of-the-namespace) it sees every process, and a `sandbox-exec` profile or the CLI's own sandbox limits what it signals. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
 not loaded. Nothing is deleted.
@@ -80,22 +80,22 @@ The full set of Checks counts as on when all three hold:
 2. The sandbox is on for the commands of the Claude Code and Codex Workers, which change
    repositories, and for the Check: `sandbox: true` on the `claude-code`, `codex` and
    `checks` rows. On Linux the `codex` row
-   [needs `allowLocalSockets: true` with it](../../packages/runtime/README.md#the-codex-row). The
+   [needs `allowLocalSockets: true` with it](../../packages/runtime/docs/codex.md). The
    condition does not depend on the DSH `sandbox` row. It leaves out one kind of command: `measure` and
    `faults` of an [engineering case](../../packages/verification/docs/engineering.md) run in no
    sandbox, whatever these rows say, with the operator's access to files and network. So the Host
-   [refuses that Workflow from another machine](../../packages/host/README.md#other-machines).
+   [refuses that Workflow from another machine](../../packages/host/docs/other-machines.md).
 3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
    and a real Codex Worker each carried a `development` Work from Task to a passing Check with
    it on, and these, tried from a command of each Worker and, but for the press, from the Check, fail:
    - reading the Host home, where the Accounts' login files are by default;
-   - reading any of [the logins that are hidden](../../packages/runtime/README.md#the-logins-that-are-hidden),
+   - reading any of [the logins that are hidden](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden),
      those of SSH and the GitHub command line among them;
    - sending a press to the [dashboard](../../packages/ui/README.md), from the Workers' commands only: a Check
      reaches the machine's network unless its row has [`network: false`](../../packages/verification/README.md#settings);
    - leaving a file on the machine outside the checkout, the temporary directories and the
      directories opened for it (a Claude Code Worker has the repository's git directory
-     opened, [but for what is denied again](../../packages/runtime/README.md#confinement));
+     opened, [but for what is denied again](../../packages/runtime/docs/confinement.md));
    - connecting to the Unix socket of the machine's container daemon
      ([why](../requirements/stability.md#release-gates)).
 

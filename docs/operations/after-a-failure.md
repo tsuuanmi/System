@@ -13,16 +13,16 @@ related: ["[[docs/operations/reopen-a-work]]", "[[docs/operations/submit-and-fol
 
 ## When a change is kept
 
-An Attempt of a change step that did not succeed can leave a kept commit. Which ones keep nothing is in the [Runtime's README](../../packages/runtime/README.md#the-attempt).
+An Attempt of a change step that did not succeed can leave a kept commit. Which ones keep nothing is in the [Runtime's README](../../packages/runtime/docs/run-an-attempt.md).
 
 | The Attempt | The Work |
 | --- | --- |
 | Ended `blocked`, or with a criterion `unmet` or `blocked` | Has failed |
 | Had a wrong, missing or repeated criterion ID in its report | Has failed |
-| Its capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes) | Has failed |
+| Its capture was [not whole](../../packages/runtime/docs/what-a-capture-takes.md) | Has failed |
 | Was cut off by an unavailable Worker | Another Worker goes on from the change (`startedFrom` in `work show`), so it can still succeed |
 | Was cut off by [a stop of the Host](after-a-host-stop.md) | The same, once; in a review or repair step inside a `development` Work any Worker |
-| Reached the time limit (`timedOut`) | Any able Worker goes on, the same one included, [once for the step](../../packages/work/README.md#an-attempt-that-reached-the-time-limit). The next Attempt of the step that reaches the limit ends the Work, and its reason says so |
+| Reached the time limit (`timedOut`) | Any able Worker goes on, the same one included, [once for the step](../../packages/work/docs/run-an-attempt.md#the-time-limit). The next Attempt of the step that reaches the limit ends the Work, and its reason says so |
 
 The kept commit is never the Work's candidate: no Check, branch or pull request follows from it.
 

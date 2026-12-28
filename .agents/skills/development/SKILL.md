@@ -79,5 +79,5 @@ checked, and To look at. How it was checked gives the tests you ran and the
 finished table of cases, which in a Work stands in the evidence of the criteria
 ([Your report](../../../AGENTS.md#work-in-the-workspace)). A change the operator will notice
 also has the line `Changelog: <sentence>`, anywhere in the body: when, how and an example are under
-"A line for the operator" in [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task). Merging is no
+"A line for the operator" in [Write a Task](../../../docs/operations/write-a-task.md). Merging is no
 part of this loop ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).

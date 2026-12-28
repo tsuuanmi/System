@@ -41,7 +41,7 @@ own web protocol.
 | DeepSeek | Refused | Answered in every mode, with cited pages when Search was on. The page sits behind a WAF challenge; the API did not challenge. |
 | Kimi | Refused | Chat answered with search and citations. Deep Research is a separate assistant and was not called. |
 | Qwen | Not tried | An Alibaba Cloud WAF challenge page in place of the answer: blocked. |
-| Meta's assistant (Muse) | Not tried | 403 and a JavaScript challenge. Muse is reached through [`muse-cli`](../../packages/website/README.md#muse) instead, without a browser. |
+| Meta's assistant (Muse) | Not tried | 403 and a JavaScript challenge. Muse is reached through [`muse-cli`](../../packages/website/docs/muse.md) instead, without a browser. |
 | Google AI Studio | Not tried | `GenerateContent` answered 403: blocked. |
 
 ### Outcome, 2026-12-22

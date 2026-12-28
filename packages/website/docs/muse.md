@@ -5,7 +5,7 @@ related: ["[[docs/operations/setup]]", "[[packages/website/docs/failures]]", "[[
 ---
 # Muse
 
-Part of [website](../README.md). Code: `src/providers/muse/index.ts`. The row reaches [muse.ai](https://muse.ai/), Meta's personal agent, through the command [muse-cli](https://github.com/nikships/muse-cli) (MIT, 0.3.35 read on 2026-12-21), which speaks to the Account's own VM. None of its code is taken. [Install it](../../../docs/operations/setup.md#a-muse-account).
+Part of [website](../README.md). Code: `src/providers/muse/index.ts`. The row reaches [muse.ai](https://muse.ai/), Meta's personal agent, through the command [muse-cli](https://github.com/nikships/muse-cli) (MIT, 0.3.35 read on 2026-12-21), which speaks to the Account's own VM. None of its code is taken. [Install it](../../../docs/operations/add-a-muse-account.md).
 
 **Muse acts on the apps that the Account has connected. An Account for System has none.**
 
@@ -15,7 +15,7 @@ Part of [website](../README.md). Code: `src/providers/muse/index.ts`. The row re
 4. `history` reads the side chat until the answer has settled.
 5. `session-delete` deletes the side chat, whatever the end, and the home is removed.
 
-Each command runs in a [process namespace](../../runtime/README.md#the-process-namespace) that ends with the turn or the Host. It gets `HOME`, `PATH`, `LANG`, the `MUSE_*` variables and the mark `SYSTEM_ATTEMPT`, and nothing else.
+Each command runs in a [process namespace](../../runtime/docs/process-namespace.md) that ends with the turn or the Host. It gets `HOME`, `PATH`, `LANG`, the `MUSE_*` variables and the mark `SYSTEM_ATTEMPT`, and nothing else.
 
 ## Which reply is the answer
 
@@ -52,7 +52,7 @@ A change of the machine's clock does not move these times. The reason gives the 
 
 ## The private home
 
-`system-muse-<hash of the Attempt's ID>-<six random characters>` in the [Host home](../../host/README.md#the-host-home), readable by the Host's user alone. It holds the login as `.config/muse-cli/cookies.txt` (mode 600). The turn removes it, the login first. What cannot be removed is named on the Host's stderr and costs no answer.
+`system-muse-<hash of the Attempt's ID>-<six random characters>` in the [Host home](../../host/docs/host-home.md), readable by the Host's user alone. It holds the login as `.config/muse-cli/cookies.txt` (mode 600). The turn removes it, the login first. What cannot be removed is named on the Host's stderr and costs no answer.
 
 After a killed Host, the next one settles the Attempt:
 

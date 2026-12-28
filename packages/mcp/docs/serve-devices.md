@@ -5,7 +5,7 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/ui/README]]", "[[p
 ---
 # Serve devices over HTTP
 
-Part of [mcp](../README.md). Code: `src/row.ts`, `src/http.ts`, `bin/http.ts`. The row `mcp` of the [Profile](../../host/README.md#rows) serves the read-only and the submit [mode](connect-a-client.md#modes) to other devices of the tailnet, by [its settings](../README.md#settings). The steps, and [who can reach the address](../../../docs/operations/mcp-over-tailnet.md#what-is-left-open), are in [the guide](../../../docs/operations/mcp-over-tailnet.md).
+Part of [mcp](../README.md). Code: `src/row.ts`, `src/http.ts`, `bin/http.ts`. The row `mcp` of the [Profile](../../host/docs/rows.md) serves the read-only and the submit [mode](connect-a-client.md#modes) to other devices of the tailnet, by [its settings](../README.md#settings). The steps, and [who can reach the address](../../../docs/operations/device-access.md#what-is-left-open), are in [the guide](../../../docs/operations/mcp-over-tailnet.md).
 
 ## The process
 
@@ -13,13 +13,13 @@ Part of [mcp](../README.md). Code: `src/row.ts`, `src/http.ts`, `bin/http.ts`. T
 2. Once the Host serves, the row starts `bin/http.ts` on a free port of 127.0.0.1. It gives it `SYSTEM_HOME`, the Host's `TZ`, a new random path and the entries, all by the environment.
 3. The row runs `tailscale serve` for it, which gives it the address. The log says `mcp: the server …` and `mcp: the address …`.
 
-Both are started again and ended as [the dashboard's page](../../ui/README.md#the-row-of-the-host) and [its address](../../ui/README.md#the-address-of-the-row) are.
+Both are started again and ended as [the dashboard's page](../../ui/README.md#settings) and [its address](../../ui/docs/settings.md#the-address) are.
 
 | You change | Then |
 | --- | --- |
 | The config, on a running Host | The process ends and another starts, under a new path. Clients keep their address |
 | `disabled: true` on the row | The process ends at once, although `pendingRestart` names the row |
-| The config to one that does not fit, or with an unknown setting | A Host does not boot with it. A running Host keeps the server it has, [refuses each request made for a machine](../../host/README.md#other-machines) and says why in `host.status`, without a value of the config |
+| The config to one that does not fit, or with an unknown setting | A Host does not boot with it. A running Host keeps the server it has, [refuses each request made for a machine](../../host/docs/other-machines.md) and says why in `host.status`, without a value of the config |
 
 ## A request
 

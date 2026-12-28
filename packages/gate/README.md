@@ -65,6 +65,6 @@ Who merges is not the gate, but one of these:
 
 - a Coordinator;
 - [`merge`](../merge/README.md), a ready pull request that this command answers `merge` for;
-- the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), one the operator approved. It runs this command first, merges only on `merge` or `ask`, or where a `not-yet` misses nothing but [a join tested with the newest `dev`](../ui/README.md#what-a-merge-needs), and asks more than this answer.
+- the [command of `ui`](../ui/docs/merge-command.md), one the operator approved. It runs this command first, merges only on `merge` or `ask`, or where a `not-yet` misses nothing but [a join tested with the newest `dev`](../ui/docs/merge-command.md#what-a-merge-needs), and asks more than this answer.
 
 The row [`evolution`](../evolution/README.md) of the Host uses the same reader of a change (`@system/gate/changes`), rule (`@system/gate/rule`) and reader of a review (`@system/api/evidence`). Why the rule is as it is: [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md).

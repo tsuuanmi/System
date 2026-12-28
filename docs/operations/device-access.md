@@ -33,7 +33,7 @@ For a new token:
 1. **Coordinator:** remove the entry from `devices` and save. To end every device, set `disabled: true` on the row. Within a few seconds, without a restart, the token is refused, also for a client that is connected. The other entries go on; after the last one is gone the address no longer answers. A `disabled` row stays listed in `settings.pendingRestart`.
 2. **Operator:** see it, before you remove anything. Without a token the answer is `401` whether the entry is there or not, so a new terminal needs `T` again. Where Codex CLI was used: `T=$(cat ~/.system-token)`. Otherwise run `read -rs T`, paste the token and press Enter; the client's file holds it after `Bearer` (`~/.claude.json` for Claude Code, `~/.gemini/config/mcp_config.json` for Antigravity CLI). `echo ${#T}` must print `64`. Then step 2 of [Try it](mcp-over-tailnet.md#try-it) must print `401`, or `000` when it does not connect.
 3. **Operator:** remove each registration with the commands above, the token file of Codex CLI with `rm ~/.system-token`, and [the skills](device-skills.md#remove-them) where you linked them.
-4. **Coordinator:** `system host status` must have no `settings.reason`. **An SSH key of the device still submits** while `names` of the `machines` row lists its name: [take it back too](setup.md#take-back-a-key-that-submits).
+4. **Coordinator:** `system host status` must have no `settings.reason`. **An SSH key of the device still submits** while `names` of the `machines` row lists its name: [take it back too](connect-with-an-ssh-key.md#take-back-a-key-that-submits).
 
 ## What is left open
 
@@ -41,14 +41,14 @@ For a new token:
 
 **The process itself** listens on 127.0.0.1, on a free port at each start. Other accounts of the Host's machine can connect to it, and in [userspace networking](tailscale.md#on-a-shared-machine) your devices. Without a random path, which only the row and its command of `tailscale serve` are given, it answers them 403, so they cannot even try a token. Two limits:
 
-- On Linux they can read that path from the arguments of the command, unless `/proc` hides other users' processes ([as for the dashboard](../../packages/ui/README.md#the-path-of-the-row)). A token is still needed.
+- On Linux they can read that path from the arguments of the command, unless `/proc` hides other users' processes ([as for the dashboard](../../packages/ui/docs/settings.md#the-path)). A token is still needed.
 - An account that holds very many connections open can keep your devices out.
 
 **The token:**
 
 - There is no limit on how often one is tried: make each with `openssl rand -hex 32`, not by hand.
 - Root on either machine can read what passes there.
-- It is sent with each request. Whoever answers on the port in the moment between the end of the process and the end of the command of `serve` could read one, and so could whoever does where [that command stays](../../packages/ui/README.md#the-address-of-the-row).
+- It is sent with each request. Whoever answers on the port in the moment between the end of the process and the end of the command of `serve` could read one, and so could whoever does where [that command stays](../../packages/ui/docs/settings.md#the-address).
 - The client keeps it in a file or in the environment of its user, and every program of that user can read it.
 
 The way back from each: [take the entry out](#take-one-back), and make a new token.

@@ -25,7 +25,7 @@ Every key is optional. An edit shows without a restart. A ref that is no Account
 - holds a key twice, or a wrong or unknown field;
 - has a label that shows nothing, that two entries have, or that has the form `name/number` of another ref: a label must never hide which Account is meant.
 
-**It is for you alone:** mode 0600, outside any repository. [Whoever can reach the page](who-can-reach-it.md) can read its emails, so on a shared machine use `--names` with a port only on Linux and with `--allow`. A backup [does not hold](../../host/README.md#the-host-home) the file of the row.
+**It is for you alone:** mode 0600, outside any repository. [Whoever can reach the page](who-can-reach-it.md) can read its emails, so on a shared machine use `--names` with a port only on Linux and with `--allow`. A backup [does not hold](../../host/docs/host-home.md) the file of the row.
 
 ## Save a label on the page
 

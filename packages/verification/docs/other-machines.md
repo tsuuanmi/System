@@ -19,7 +19,7 @@ Part of [verification](../README.md). Code: `src/remote.ts`. A Check goes to the
         readable: [/home/checks/.local/share/git-core]  # optional, with the sandbox: paths there a Check may read
 ```
 
-The number of Checks at once is `checks` of the [row `work`](../../work/README.md#config) plus the places elsewhere. The Host's own machine never runs more than `checks` of them.
+The number of Checks at once is `checks` of the [row `work`](../../work/README.md#settings) plus the places elsewhere. The Host's own machine never runs more than `checks` of them.
 
 ## Set up a machine
 
@@ -36,7 +36,7 @@ The number of Checks at once is `checks` of the [row `work`](../../work/README.m
    ```
 
    The answer names the protocol, the platform and the versions of git and Node. `unable` in it says why no Check can run there. Compare the versions with the Host's yourself.
-6. Add the entry to the row and restart the Host: it reads `machines` [only at its start](../../host/README.md#edits-while-the-host-serves). After the next Check there, `system work show --work <id>` names the `machine`, or says in `returned` why it came back.
+6. Add the entry to the row and restart the Host: it reads `machines` [only at its start](../../host/docs/settings.md#what-applies-when). After the next Check there, `system work show --work <id>` names the `machine`, or says in `returned` why it came back.
 
 A Check there finds the real directory of `node` first and then the `PATH` of a command over SSH, which may differ from that of a login shell: `ssh checks@builder.example 'command -v git'` shows it.
 
@@ -71,7 +71,7 @@ When the Check could then not run on the Host's machine either, there is no Verd
 
 ## Take it back
 
-Remove the entry and restart the Host. `~/.system-checks` on the other machine can then be deleted. A record that names a machine is not read by a release that does not know the field ([update and go back](../../../docs/operations/setup.md#update-and-go-back)).
+Remove the entry and restart the Host. `~/.system-checks` on the other machine can then be deleted. A record that names a machine is not read by a release that does not know the field ([update and go back](../../../docs/operations/update.md)).
 
 ## Tried
 

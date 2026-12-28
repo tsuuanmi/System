@@ -5,7 +5,7 @@ related: ["[[packages/work/docs/lanes]]", "[[packages/verification/docs/citation
 ---
 # Research
 
-Part of [work](../README.md). Code: `workflows/`, `roundComment` and `postRound` in `src/publish.ts`. How to ask and how to read the answer is in [Ask for research](../../../docs/operations/work-and-clients.md#ask-for-research).
+Part of [work](../README.md). Code: `workflows/`, `roundComment` and `postRound` in `src/publish.ts`. How to ask and how to read the answer is in [Ask for research](../../../docs/operations/ask-for-research.md).
 
 | Workflow | Answers from | Quotations |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ The synthesis keeps a passage by its label. `quotations` writes the passage and 
 2. What supports it, in at most three sentences.
 3. One line, `Evidence: <n> of <m> found`, about the points that `evidence` asks for. Where some are missing, `; missing: ` and their names follow, with `;` between two.
 
-An empty line follows the first and the last, and neither has emphasis. Of `research` the Host reads them as [fields](../../api/README.md#a-research-result). No program reads them of `investigate`.
+An empty line follows the first and the last, and neither has emphasis. Of `research` the Host reads them as [fields](../../api/docs/research-results.md). No program reads them of `investigate`.
 
 ## A round
 

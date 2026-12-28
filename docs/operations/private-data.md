@@ -10,14 +10,14 @@ Do not use [Add another machine](add-a-machine.md) for this: it sends the Host's
 
 ## Before
 
-- The machine with the data has a [token of mode `submit`](mcp-over-tailnet.md) of its own; a [submit key](setup.md#submit-from-another-device) only where the Host's machine has no Tailscale. It always opens the connection: the Host's machine holds no key to the account of the data's owner.
+- The machine with the data has a [token of mode `submit`](mcp-over-tailnet.md) of its own; a [submit key](connect-with-an-ssh-key.md#before-a-key-that-submits) only where the Host's machine has no Tailscale. It always opens the connection: the Host's machine holds no key to the account of the data's owner.
 - The Project [has its `TODO.yml`](change-the-work-list.md).
 - **Where the Host's machine can log in to another account there** (as after [Add another machine](add-a-machine.md#2-make-the-account)), the owner first closes their home with `chmod 700 ~`. `ls <owner's home>` from that account must say `Permission denied`. Data outside their home: close and check its directory the same way. On a Mac a `+` after the mode in `ls -ld ~` marks an access list, which `ls -led ~` shows; the entry `group:everyone deny delete` opens nothing.
 
 ## Ask and answer
 
-1. **Coordinator**, on the Host's machine: add the question as an item (`todo add`), worded so that it gives nothing private away. The whole question is in the title, since `todo_list` gives another device no note: at most 120 bytes of UTF-8, beyond which it [arrives cut](../../packages/api/README.md#the-work-list), and no email address, which is taken out. **This does not hide the note**: `todo_change`, which a device that submits may call, answers with the whole item. Keep nothing in a note that the device may not read.
-2. On the machine with the data, a person or a small program reads the items with `todo_list` and skips each whose `state` is `done`. The list comes [in pages](../../packages/api/README.md#lists-in-pages): while an answer has `next`, pass it as `after`.
+1. **Coordinator**, on the Host's machine: add the question as an item (`todo add`), worded so that it gives nothing private away. The whole question is in the title, since `todo_list` gives another device no note: at most 120 bytes of UTF-8, beyond which it [arrives cut](../../packages/api/docs/status.md#the-work-list), and no email address, which is taken out. **This does not hide the note**: `todo_change`, which a device that submits may call, answers with the whole item. Keep nothing in a note that the device may not read.
+2. On the machine with the data, a person or a small program reads the items with `todo_list` and skips each whose `state` is `done`. The list comes [in pages](../../packages/api/docs/call-an-operation.md#lists-in-pages): while an answer has `next`, pass it as `after`.
 3. Claude answers inside the data's directory, with the question on standard input:
 
    ```sh

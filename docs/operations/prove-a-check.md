@@ -98,7 +98,7 @@ Do this before the first Task of [a new Project](add-a-project.md), on the commi
 
 ## This is not the Host's Check
 
-- It has no [process namespace](../../packages/runtime/README.md#the-process-namespace): what leaves the command's group, by `setsid` or its own `timeout`, lives on.
+- It has no [process namespace](../../packages/runtime/docs/process-namespace.md): what leaves the command's group, by `setsid` or its own `timeout`, lives on.
 - It has no [sandbox](turn-on-the-sandbox.md) and keeps your `HOME`; the Host's sandboxed Check gets an empty one.
 - It looks up the remote with this shell's login, not the Host's.
-- It runs here, even where the Host's runs on [another machine](../../packages/verification/README.md#checks-on-other-machines).
+- It runs here, even where the Host's runs on [another machine](../../packages/verification/docs/other-machines.md).

@@ -31,7 +31,7 @@ Looking up a fact to carry the Task at hand stays direct: a Worker reads files o
 a page in its Work; a Coordinator reads a file to write a Task.
 
 How to submit either Work, its fields and how to read its result:
-[Ask for research](../../../docs/operations/work-and-clients.md#ask-for-research).
+[Ask for research](../../../docs/operations/ask-for-research.md).
 
 ## 3. Read primary sources
 

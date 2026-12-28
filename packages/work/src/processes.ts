@@ -52,7 +52,7 @@ const linux: Platform = {
   argv: (argv, options) => ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--as-pid-1', '--proc', '/proc', ...options.filter(option => typeof option === 'string'), '--', '/bin/sh', '-c', options.some(option => typeof option === 'object' && option.quiet) ? QUIET : FIRST, 'system-command', ...argv],
   trial: '/bin/true',
   failure: 'no process namespace can be made: a trial run of bubblewrap failed',
-  remedy: 'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)',
+  remedy: 'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/when-something-fails.md)',
   processes: (_attempt, mark) => marked(mark),
 }
 const here = process.platform === 'darwin' ? macos() : linux

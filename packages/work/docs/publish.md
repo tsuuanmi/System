@@ -33,7 +33,7 @@ Both run with the environment and the login of the operator, on the GitHub repos
 
 ## What refuses it
 
-Before anything is pushed, rendered or posted, the Host asks every Worker for its current login values (`secrets()`: [Claude Code](../../runtime/README.md#quota-readings), [Codex](../../runtime/README.md#the-codex-row), [website](../../website/README.md#boundaries-and-entry-points)) and looks for each in:
+Before anything is pushed, rendered or posted, the Host asks every Worker for its current login values (`secrets()`: [Claude Code](../../runtime/docs/accounts-and-quota.md#read-the-quota), [Codex](../../runtime/docs/codex.md), [website](../../website/README.md#code)) and looks for each in:
 
 - every commit that the push would send: its added lines, the names of added and renamed files, its author, committer and message. Of a merge, only what no parent has;
 - the title, each requirement, and the whole body before it is cut, also of a repair, whose body is posted nowhere;

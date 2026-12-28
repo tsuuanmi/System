@@ -6,16 +6,16 @@ related: ["[[docs/operations/coordinator-notes]]", "[[docs/operations/coordinato
 
 You need a session on the Host's machine and the [Host home](coordinator-notes.md#which-directory). What each note holds: [Keep a project's notes](coordinator-notes.md#the-notes).
 
-1. **Find the directory.** Take [its name](#the-name), run `mkdir -p <Host home>/projects/<name>` and read what it holds. It may hold only some notes, such as a `memory.md` written when the Project was [added](setup.md#give-a-project-its-memory). With `HANDOFF.md`, `coordinator.md` and `TODO.yml` there, and an `AGENTS.md` that points sessions to them, change nothing and continue from them. A missing `memory.md` alone is no reason to begin again.
+1. **Find the directory.** Take [its name](#the-name), run `mkdir -p <Host home>/projects/<name>` and read what it holds. It may hold only some notes, such as a `memory.md` written when the Project was [added](add-a-project.md#give-it-its-memory). With `HANDOFF.md`, `coordinator.md` and `TODO.yml` there, and an `AGENTS.md` that points sessions to them, change nothing and continue from them. A missing `memory.md` alone is no reason to begin again.
 2. **Write each note that is missing** from the [templates](#templates), `HANDOFF.md` first, with what you verified in this session. Keep what is there. Leave out an empty section, except `## Asked of the operator`: write `- Nothing.` there. Write `memory.md` only for an approved Project with a fact for its Workers, never a heading alone: the Host skips only a missing or blank file, so a heading reaches every Worker.
 3. **Point the sessions to them**, with [these lines](#the-lines-for-agentsmd).
-4. **Check [each client you use](coordinator-clients.md)** and [connect it](setup.md#connect-a-coordinator) to the Host.
+4. **Check [each client you use](coordinator-clients.md)** and [connect it](connect-a-coordinator.md) to the Host.
 
 It worked when a new session in the repository reads the notes before it does anything else.
 
 ## The name
 
-**An approved repository** is a Project of the Host and takes its name, also where its `AGENTS.md` gives another: the Host reads `projects/<name>/memory.md` by it. No operation gives a Project's path, so read the rows under `workspaces` of the `work` row in `cordis.patch.yml` of the Host home. A row's name is its `name`, else the last segment of its `path` ([Add a Project](setup.md#add-a-project)). The right row is the first of:
+**An approved repository** is a Project of the Host and takes its name, also where its `AGENTS.md` gives another: the Host reads `projects/<name>/memory.md` by it. No operation gives a Project's path, so read the rows under `workspaces` of the `work` row in `cordis.patch.yml` of the Host home. A row's name is its `name`, else the last segment of its `path` ([Add a Project](add-a-project.md)). The right row is the first of:
 
 1. the one whose `path` you give `work_submit` as `repository`, as a rule the top of your checkout (`git rev-parse --show-toplevel`);
 2. the one of the first path that `git worktree list` prints;
@@ -27,7 +27,7 @@ It worked when a new session in the repository reads the notes before it does an
 2. the last segment of its `origin` URL (`git remote get-url origin`) without `.git`;
 3. without an `origin`, the folder name of the first path of `git worktree list`, without a trailing `.git`.
 
-Where 2 or 3 gives a hidden name, such as `.github` or `.bare`, or otherwise no [Project name](setup.md#add-a-project), take the nearest one above it that is: the segment before it in the URL, or the parent folder.
+Where 2 or 3 gives a hidden name, such as `.github` or `.bare`, or otherwise no [Project name](add-a-project.md), take the nearest one above it that is: the segment before it in the URL, or the parent folder.
 
 **A name from 2 or 3 can be taken**: a Project of the Host has it, or `projects/<name>/` holds files and none identifies this repository. Do not adopt such a directory; use `<owner>-<name>`, where the owner stands before the name in the URL, or is the folder above. The `Repository:` line of `HANDOFF.md` identifies a directory. To compare two `origin` URLs, drop the scheme, any login or token and a trailing `.git`, and read `host:owner/name` as `host/owner/name`. Without an `origin`, compare the `realpath` of the first checkouts.
 

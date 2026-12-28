@@ -45,7 +45,7 @@ Answer in at most about 120 words unless they ask for more: what waits for them,
 runs, what failed and why, what comes next. Every answer is in the operator's language and time zone and names what
 could not be read. Reading for an answer submits, changes and merges nothing, except a line of the notes shown to be
 wrong that you own or that is on the first page. Before the first such answer of a session, read
-`docs/operations/coordinator-notes.md`, "Answer how System is doing".
+`docs/operations/answer-how-system-is-doing.md`, "Answer how System is doing".
 
 ## Look something up
 
@@ -74,13 +74,13 @@ What must stay on the machine is read on the machine, and the question is asked 
 
 ## Write the Task
 
-The Worker does not see this conversation. Before you write, read `docs/operations/work-and-clients.md`, "Write a
-Task" and "The fields of each Workflow". A Task that comes from the operator's own words goes through the skill
+The Worker does not see this conversation. Before you write, read `docs/operations/write-a-task.md`, "Write a Task"
+and "The fields of each Workflow". A Task that comes from the operator's own words goes through the skill
 `intent` first (`packages/mcp/skills/intent/SKILL.md`). Every change meets its section "Before a Task is submitted".
 
 ## Submit once, then follow the ID
 
-Before the first submit, read `docs/operations/work-and-clients.md`, "Submit once". Call `work_submit` once, with
+Before the first submit, read `docs/operations/submit-and-follow.md`, "Submit and follow a Work". Call `work_submit` once, with
 the `key` `<item id>/<n>`: the item in `TODO.yml` and the next number not yet used for it; that section says
 when a Work without a `repository` names the `project`. Keep the Work ID in `HANDOFF.md`. After a lost answer or a restart, find the
 Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The error of a
@@ -121,18 +121,18 @@ which Work you submitted and what you proved.
 
 | Job | Read |
 | --- | --- |
-| Begin or take over a project's notes, such as when one is missing or `AGENTS.md` does not point to them | `docs/operations/coordinator-notes.md`, "Begin in a project" |
-| Answer how System is doing, in detail | `docs/operations/coordinator-notes.md`, "Answer how System is doing"; `packages/api/README.md`, "The status" |
-| Check that System can take the work | `docs/operations/work-and-clients.md`, "Can System take it?" |
-| Register or remove a repository, prove its Check | `docs/operations/setup.md`, "Add a Project" and "Remove a Project" |
-| Write a Task | `docs/operations/work-and-clients.md`, "Write a Task" and "The fields of each Workflow" |
-| Submit, wait, find a Work after a lost answer | `docs/operations/work-and-clients.md`, "Submit once", "Wait for a Work" and "After a late answer" |
-| Ask for research and read its citations | `docs/operations/work-and-clients.md`, "Ask for research" and "The states of a citation check" |
+| Begin or take over a project's notes, such as when one is missing or `AGENTS.md` does not point to them | `docs/operations/begin-project-notes.md`, "Begin a project's notes" |
+| Answer how System is doing, in detail | `docs/operations/answer-how-system-is-doing.md`, "Answer how System is doing"; `packages/api/docs/status.md`, "The status" |
+| Check that System can take the work | `docs/operations/before-you-submit.md`, "Before you submit" |
+| Register or remove a repository, prove its Check | `docs/operations/add-a-project.md`, "Add a Project"; `docs/operations/prove-a-check.md`, "Run a Project's Check by hand"; `docs/operations/remove-a-project.md`, "Remove a Project" |
+| Write a Task | `docs/operations/write-a-task.md`, "Write a Task" and "The fields of each Workflow" |
+| Submit, wait, find a Work after a lost answer | `docs/operations/submit-and-follow.md`, "Submit and follow a Work", "Wait for the end" and "After a late answer" |
+| Ask for research and read its citations | `docs/operations/ask-for-research.md`, "Ask for research"; `docs/operations/read-a-citation-check.md`, "Read a citation check" |
 | Ask a question over time | `docs/operations/execution-and-portability.md`, "Schedule as a Coordinator"; `.agents/skills/research/schedules.md`, "Schedules and Questions" |
 | Prove, review and repair | `docs/operations/work-and-clients.md`, "Prove the result" and "Ask for a review" |
 | Have the diff of a public pull request read by websites too, which does not count for the merge | A `diff-review` Work: `docs/operations/work-and-clients.md`, "Ask for a review" |
 | Bring a pull request to its merge | `docs/operations/work-and-clients.md`, "From a Work to `dev`" |
-| A failed Work | `docs/operations/work-and-clients.md`, "After a failure" and "Read a failed Worker's change" |
+| A failed Work | `docs/operations/after-a-failure.md`, "After a failure" and "Read a kept change" |
 | Publish again | `docs/operations/work-and-clients.md`, "From a Work to `dev`" |
 | Record an answer of the operator | `docs/operations/work-and-clients.md`, "Record an operator's answer" |
 | Sign in an Account | `docs/operations/sign-in-an-account.md` |
@@ -140,5 +140,5 @@ which Work you submitted and what you proved.
 | Use System from a device that is not the Host's machine | `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do" |
 | Set up Tailscale, or open the dashboard on a phone or another computer | `docs/operations/other-devices.md` |
 | Make a machine run Works (Checks, Attempts, website turns) or a Host | `docs/operations/add-a-machine.md` |
-| Install, update or go back | `docs/operations/setup.md`, "Install with one command" and "Update and go back" |
-| Back up and restore | `docs/operations/setup.md`, "Back up every day"; `docs/operations/recovery-and-releases.md`, "Back up and restore" |
+| Install, update or go back | `docs/operations/install.md`, "With one command"; `docs/operations/update.md`, "Update and go back" |
+| Back up and restore | `docs/operations/back-up.md`, "Back up every day"; `docs/operations/restore-a-backup.md`, "Restore a backup" |

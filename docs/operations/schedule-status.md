@@ -8,11 +8,11 @@ For a Schedule that is [declared](execution-and-portability.md#declare-it). `sys
 
 - A reason never stops the Host serving or the other Schedules firing. One of a refused Question or admission stands until a Firing is admitted, also after the file is corrected.
 - A Firing is not evidence that its Work finished.
-- Read the answer of a `research` Firing with `system research show --work <the Work of last>`. Those not handled yet: `system research list --topic <Schedule name> --handled no`. [Mark each](work-and-clients.md#ask-for-research) once it was used.
+- Read the answer of a `research` Firing with `system research show --work <the Work of last>`. Those not handled yet: `system research list --topic <Schedule name> --handled no`. [Mark each](ask-for-research.md) once it was used.
 
 ## Trouble
 
-`trouble` is absent when empty. [What each kind means and when it ends](../../packages/schedule/README.md#trouble).
+`trouble` is absent when empty. [What each kind means and when it ends](../../packages/schedule/docs/failures.md#trouble).
 
 | Kind | What to do |
 | --- | --- |
@@ -20,13 +20,13 @@ For a Schedule that is [declared](execution-and-portability.md#declare-it). `sys
 | `missed` | Check the service logs, and keep the Host serving at due times |
 | `failing` | Inspect `work` and any `reason`. Correct the Question or its Project, Workflow or Worker setup |
 
-Trouble clears, so it does not tell how a past period went. `system work report --since <time> --until <time>` does, under [`dueTimes`](../../packages/api/README.md#the-schedules-of-the-report), from the [record of due times](../../packages/schedule/README.md#the-record-of-due-times). An `unreported` above 0 means that the Host lost a due time without saying so: inspect `unreportedAt` against the service logs.
+Trouble clears, so it does not tell how a past period went. `system work report --since <time> --until <time>` does, under [`dueTimes`](../../packages/api/docs/report-schedules.md), from the [record of due times](../../packages/schedule/docs/due-times.md). An `unreported` above 0 means that the Host lost a due time without saying so: inspect `unreportedAt` against the service logs.
 
 ## Reasons
 
 | Reason | What to do |
 | --- | --- |
-| The expression is refused | Correct `at`; the Host applies it live. Use one systemd calendar expression, on macOS in [the form read there](../../packages/schedule/README.md#time-and-state) |
+| The expression is refused | Correct `at`; the Host applies it live. Use one systemd calendar expression, on macOS in [the form read there](../../packages/schedule/docs/a-firing.md) |
 | The expression never elapses | Choose one with a future time in the machine's time zone |
 | `systemd-analyze` cannot run (Linux) | Install systemd's analysis tool and make it reachable on the Host's `PATH`. The lookup is tried again |
 | The Question directory is missing | Create the Project's `schedules/<name>/` directory and add its Questions |

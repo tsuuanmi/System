@@ -7,7 +7,7 @@ related: ["[[packages/ui/docs/merge-command]]", "[[packages/ui/docs/who-can-reac
 
 Part of [ui](../README.md). With the setting `approve`, "Review" stands on each open pull request of one repository, on System and in the dialog of [a question that names one](what-it-shows.md#home). Where System does not list them all, a field takes a number. It reads the pull request. "Approve and merge" then merges exactly the head that was shown, through [the merge command](merge-command.md), which reads all evidence again.
 
-**Set it up** as the [setup guide](../../../docs/operations/setup.md#open-the-dashboard) says. It needs Linux, `serve`, and `git` and `gh` on the Host's `PATH`, with `gh` signed in under the Host's `HOME` to an account that may merge and comment. The checkout decides which repository is merged in, so name the same one in `repository`; else each read fails. For a page on another device, see [an SSH key for this alone](run-by-hand.md#approve-from-another-device).
+**Set it up** as the [setup guide](../../../docs/operations/open-the-dashboard.md) says. It needs Linux, `serve`, and `git` and `gh` on the Host's `PATH`, with `gh` signed in under the Host's `HOME` to an account that may merge and comment. The checkout decides which repository is merged in, so name the same one in `repository`; else each read fails. For a page on another device, see [an SSH key for this alone](run-by-hand.md#approve-from-another-device).
 
 ## What the dialog says
 

@@ -36,11 +36,11 @@ Have the candidate write a store and the release before it open that store, befo
 
 **It passes** when that Host serves and shows each Work; a pull request shows as `unknown`.
 
-**It fails** when `host serve` exits 1 with `does not match its schema`: the path and the keys under it name what the older release cannot read. Once the new release has written such a record, only a [backup](setup.md#go-back-with-a-backup) leads back. Tell the operator before the update.
+**It fails** when `host serve` exits 1 with `does not match its schema`: the path and the keys under it name what the older release cannot read. Once the new release has written such a record, only a [backup](go-back-with-a-backup.md) leads back. Tell the operator before the update.
 
 ## What it does not show
 
-- A kind of record that `make.ts` does not make, among them those that `newerThanTheStore` in `packages/host/tests/store.test.ts` names ([what closes the way back](setup.md#what-closes-the-way-back)).
+- A kind of record that `make.ts` does not make, among them those that `newerThanTheStore` in `packages/host/tests/store.test.ts` names ([what closes the way back](what-closes-the-way-back.md)).
 - Every record of research, evolution, quota readings and removed Artifacts, of which the store has none.
 - Settings.
 - Works that go on under the older release, since no Worker runs.

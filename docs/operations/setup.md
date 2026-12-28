@@ -14,7 +14,7 @@ On a new Linux machine, or as a trial on a Mac:
 curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
 ```
 
-[Install the Host](install.md) says what it needs, does and asks. On a Mac, a trial, also read [The Host on macOS](install-on-macos.md) and [what was tried there](add-a-machine.md#what-has-been-tried).
+[Install the Host](install.md) says what it needs, does and asks. On a Mac, a trial, also read [The Host on macOS](install-on-macos.md) and [what was tried there](macos-trials.md).
 
 ## Install the Host
 

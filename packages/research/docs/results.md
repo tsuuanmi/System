@@ -5,7 +5,7 @@ related: ["[[packages/api/README]]", "[[packages/research/docs/findings]]"]
 ---
 # Results
 
-Part of [research](../README.md). Code: `src/results.ts`. What each field is read from: [A research result](../../api/README.md#a-research-result).
+Part of [research](../README.md). Code: `src/results.ts`. What each field is read from: [A research result](../../api/docs/research-results.md).
 
 | Work | Listed | Can be read and marked by its Work ID |
 | --- | --- | --- |

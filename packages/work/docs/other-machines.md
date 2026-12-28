@@ -5,7 +5,7 @@ related: ["[[packages/verification/docs/machine-calls]]", "[[packages/runtime/RE
 ---
 # Calls to another machine
 
-Part of [work](../README.md). Code: `src/ssh.ts`, `src/elsewhere.ts`. Each request is one `ssh` call to a program of System there, with one JSON object on stdin and one on stdout. The other machine never calls. Each caller has a protocol of its own: the program, its number, the shape and length of each answer, and the time of each call. There are three: [Checks](../../verification/docs/other-machines.md), [Attempts of Claude Code](../../runtime/README.md#an-attempt-on-another-machine) and [website turns](../../website/README.md#turns-on-another-machine).
+Part of [work](../README.md). Code: `src/ssh.ts`, `src/elsewhere.ts`. Each request is one `ssh` call to a program of System there, with one JSON object on stdin and one on stdout. The other machine never calls. Each caller has a protocol of its own: the program, its number, the shape and length of each answer, and the time of each call. There are three: [Checks](../../verification/docs/other-machines.md), [Attempts of Claude Code](../../runtime/docs/other-machines.md) and [website turns](../../website/docs/other-machine.md).
 
 - **The entry of a machine** has `name`, `ssh`, `checkout` and `node`; each row adds its own fields.
 - **The options of ssh** are fixed (`OPTIONS`): no prompt, only a known host key, one attempt of 10 seconds to connect, lost after 15 seconds of silence. Nothing is forwarded, no connection is shared and no local command runs. The rest, such as the port and the key, comes from the operator's `~/.ssh/config`.

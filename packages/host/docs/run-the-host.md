@@ -24,7 +24,7 @@ More: [update](update.md), [backup](backup.md), [scratch](scratch-host.md). pnpm
 | --- | --- | --- |
 | 0 | all | `check`: ready. `serve`, `scratch`: stopped cleanly. The others: done |
 | 1 | `check`, `serve`, `update` | The home belongs to another user |
-| 1 | `check`, `serve`, `scratch` | No process namespace can be made, or on macOS no [launchd job](../../runtime/README.md#in-place-of-the-namespace-on-macos) for a command |
+| 1 | `check`, `serve`, `scratch` | No process namespace can be made, or on macOS no [launchd job](../../runtime/docs/confinement-on-macos.md#a-job-in-place-of-the-namespace) for a command |
 | 1 | `check`, `serve` | A row did not mount, or the settings file cannot be applied |
 | 1 | `serve` | A `host check` holds the home, as stderr says. Start it again when that has ended; the unit does so by itself |
 | 1 | `serve`, `scratch` | The stop took over 10 seconds |
@@ -35,14 +35,14 @@ More: [update](update.md), [backup](backup.md), [scratch](scratch-host.md). pnpm
 | 2 | all | Usage, an empty `--to` included. `unit` on macOS: run as root |
 | 3 | `check`, `serve` | A Host already runs on this home: ask it with `pnpm system host status`. For `check` also: another `host check` runs |
 | 3 | `update` | Another update of this home runs |
-| 3 | `backup` | Another backup of this home or into this destination runs, or a [cleaning](../../research/README.md#what-cleaning-removes) of this home. The message says `Host backup` for both |
+| 3 | `backup` | Another backup of this home or into this destination runs, or a [cleaning](../../research/docs/cleaning.md) of this home. The message says `Host backup` for both |
 
 ## Start
 
 - A row is `mounted`, `disabled` or `not mounted`. A row that the Loader left out because its options are wrong, such as `disabled: no`, is `not mounted` too but keeps no Host from being ready: [`settings.reason`](settings.md#what-a-start-passes-over) tells the fault.
 - `serve` prints one line when it listens: `{"listening": "<socket>", "pid": <pid>}`. The path of the socket may have at most 100 bytes.
 - Schedules start after all rows are ready. Each catches up once after downtime, and asks a failed Question once more ([operation](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)). A Host whose `schedule` row is disabled serves without them.
-- After a Host that was killed, the next one [settles its Attempts](../../work/README.md#slots-ownership-and-restart) before it records them as lost. `host.status` names those that it could not settle under `unconfirmed`.
+- After a Host that was killed, the next one [settles its Attempts](../../work/docs/how-a-work-moves.md#what-runs-at-once) before it records them as lost. `host.status` names those that it could not settle under `unconfirmed`.
 
 ## Stop
 
@@ -52,11 +52,11 @@ A cancelled or lost Attempt reopens its step once: the same Work goes on with an
 
 ## Publish
 
-For a workspace with a pull request destination the Host publishes a passed candidate after it recorded the result of the Work, or before that for a `development` Work that [reviews its change](../../work/README.md#review-and-repairs-inside-a-work). It needs git access and a signed-in `gh`: without them publishing fails, not the start. `work.publish` tries again once the Work has ended. [Add a Project](../../../docs/operations/setup.md#add-a-project) sets it up.
+For a workspace with a pull request destination the Host publishes a passed candidate after it recorded the result of the Work, or before that for a `development` Work that [reviews its change](../../work/docs/development.md). It needs git access and a signed-in `gh`: without them publishing fails, not the start. `work.publish` tries again once the Work has ended. [Add a Project](../../../docs/operations/add-a-project.md) sets it up.
 
 ## The unit
 
-`unit` boots nothing. The unit runs the Node it was asked with and has the `PATH` of that shell. Printed from a release it runs whatever `current` names; printed from a checkout it runs that checkout. [Install the Host](../../../docs/operations/setup.md#install-the-host) says how to install it. On macOS it is a [property list](launchd.md).
+`unit` boots nothing. The unit runs the Node it was asked with and has the `PATH` of that shell. Printed from a release it runs whatever `current` names; printed from a checkout it runs that checkout. [Install the Host](../../../docs/operations/install.md) says how to install it. On macOS it is a [property list](launchd.md).
 
 systemd starts a failed Host again after 60 seconds and never gives up, so a cause that passes, such as a full disk, needs no person. It does not after exit 2 or 3, which another start does not cure, nor after a clean stop. `systemctl restart` does not wait.
 

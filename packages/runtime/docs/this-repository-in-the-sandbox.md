@@ -4,7 +4,7 @@ related: ["[[docs/operations/setup]]", "[[packages/runtime/docs/sockets-and-temp
 ---
 # This repository in the sandbox
 
-Part of [runtime](../README.md). The tests of this repository listen on Unix sockets and loopback ports, start bubblewrap, write `/var/tmp` and, where the Check runner has its own sandbox off, write in `HOME`. The [setup guide](../../../docs/operations/setup.md#turn-the-sandbox-on-or-off) has the config that opens that.
+Part of [runtime](../README.md). The tests of this repository listen on Unix sockets and loopback ports, start bubblewrap, write `/var/tmp` and, where the Check runner has its own sandbox off, write in `HOME`. The [setup guide](../../../docs/operations/turn-on-the-sandbox.md) has the config that opens that.
 
 ## Make the command home
 
@@ -18,7 +18,7 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
 
 - **The store must be named.** pnpm cannot hard link from a store on another mount, which every writable path of the sandbox is; it then ignores the default store and downloads. A read-only store fails the same way.
 - **The home is shared by all Attempts and Accounts of the rows that name it.** What one Worker leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
-- **Never install again in a home that Workers have written.** Make it anew, as step 2 of the [setup guide](../../../docs/operations/setup.md#turn-the-sandbox-on-or-off) says.
+- **Never install again in a home that Workers have written.** Make it anew, as step 2 of the [setup guide](../../../docs/operations/turn-on-the-sandbox.md) says.
 
 ## When a package or the lockfile changes
 

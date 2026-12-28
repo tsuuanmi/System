@@ -18,7 +18,7 @@ Part of [work](../README.md). Code: `rest`, `learn` and `endRenewed` in `src/ind
 | `signed-out` | It rests after its login was refused |
 | `paused` | Its provider blocked another Account |
 
-The last four take no step. The ceiling is `quotaCeilingPercent` of the [row](../README.md#settings), or that of the [Account itself](../../runtime/README.md#accounts), lower or higher.
+The last four take no step. The ceiling is `quotaCeilingPercent` of the [row](../README.md#settings), or that of the [Account itself](../../runtime/docs/settings.md#an-account-of-either-row), lower or higher.
 
 ## How long an Account rests
 
@@ -50,15 +50,15 @@ A restart reads blocks back from the records, also one that another login had en
 
 Before a step is routed, the idle Workers it may go to are asked their quota when what is known is older than 10 minutes. An `over` one is asked after 30, or when its window resets or its rest ends if that is sooner: a provider can give quota back early. The Claude Code Worker of a listed Account and the Codex Worker can be asked; Claude Code on the operator's own login and the website Workers cannot. A `resting`, `signed-out` or `paused` one is not asked.
 
-The newest reading by `observedAt` counts, whichever Attempt or answer brought it, but none from before the last failure replaces one that names a return. The reading of a refused login is dropped. A blind Account that was asked and gave neither a reading nor a refusal has [`noReadingSince`](../../api/README.md#no-reading-since) in `status`.
+The newest reading by `observedAt` counts, whichever Attempt or answer brought it, but none from before the last failure replaces one that names a return. The reading of a refused login is dropped. A blind Account that was asked and gave neither a reading nor a refusal has [`noReadingSince`](../../api/docs/status.md#no-reading-since) in `status`.
 
 ## The readings that are kept
 
-Every reading goes to the storage domain `system_quota` and stays there 90 days, for [the weeks of the report](../../api/README.md#the-weeks-of-the-report). Routing does not read them. A reading that cannot be kept, or a domain that cannot be opened, is said on stderr and fails nothing.
+Every reading goes to the storage domain `system_quota` and stays there 90 days, for [the weeks of the report](../../api/docs/weeks.md). Routing does not read them. A reading that cannot be kept, or a domain that cannot be opened, is said on stderr and fails nothing.
 
 ## Which login an Account holds
 
-`account.list` asks each website now which login its Account holds, and warns of one that is used twice, is not the declared one or is signed out. Routing does not use it. See [website](../../website/README.md#which-login-an-account-holds).
+`account.list` asks each website now which login its Account holds, and warns of one that is used twice, is not the declared one or is signed out. Routing does not use it. See [website](../../website/docs/sign-in.md#see-whose-login-it-is).
 
 ## After a restart
 

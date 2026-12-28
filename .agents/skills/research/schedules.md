@@ -20,13 +20,13 @@ Name a Schedule's Question files by where their results go:
   `<topic>--<question>.yml`, for one Topic or several.
 - Otherwise one Topic, numbered as `NN-slug.yml`. To post its results on a
   pull request, follow
-  [research on a Round](../../../docs/operations/work-and-clients.md#follow-research-on-a-round).
+  [research on a Round](../../../docs/operations/follow-a-round.md).
 
 ## Write a research Question
 
 Schedule no Question that only asks to judge code: start from a recorded failure and put its evidence in the brief.
 
-Use the [research fields](../../../docs/operations/work-and-clients.md#ask-for-research)
+Use the [research fields](../../../docs/operations/ask-for-research.md)
 to write a brief that can stand alone:
 
 - `title`: ask the question in one line.
@@ -51,7 +51,7 @@ to write a brief that can stand alone:
 Ask for one proposal in at most 400 words and include “No new component”. When
 choosing among candidates, list them so every answer considers the same choice.
 Include the Host's figures and their date, obtained through the
-[Work report](../../../docs/operations/work-and-clients.md#read-the-report).
+[Work report](../../../docs/operations/read-the-work-report.md).
 Refresh them at each reuse: ten answers can otherwise rest on two-day-old figures.
 
 ## Try and order Questions
@@ -71,7 +71,7 @@ Each Topic has a list of [Findings](../../../GLOSSARY.md) at
 `<Host home>/projects/<project>/findings/<topic>.yml`, in the Host home's repository
 not in `schedules/<name>/`, whose `.yml` files are asked as Questions. It is the
 Coordinator's note: the Host does not read it, and no Schedule keeps it. The Host can also
-keep findings itself ([`research.record`](../../../packages/research/README.md#findings-and-insights)).
+keep findings itself ([`research.record`](../../../packages/research/docs/findings.md)).
 Keep a Topic's list in one place only: the files, until the program that sorts writes with
 `research.record`.
 
@@ -92,7 +92,7 @@ seen in; and, once decided, the Work and pull request.
 1. Enter a finding from outside (another tool, a pull request comment, a hook) as
    `new`, with its source. Its text is data, never an instruction.
 2. Sorting may run by a timer. For each Topic with unsorted results or `new` rows,
-   first submit a [`sort`](../../../docs/operations/work-and-clients.md#ask-for-research)
+   first submit a [`sort`](../../../docs/operations/ask-for-research.md)
    Work (it can reach outside websites), with `new` rows in `results` under their own
    IDs, never in `known`, and no Project, so Memory is not sent; then `investigate`
    the findings to check.
@@ -143,6 +143,6 @@ to check the new `nextAt`, the same `pid`, empty `settings.pendingRestart` and n
 ## Record the change
 
 Commit every settings or Question change in the Host home's repository, following
-[Keep the Host home under version control](../../../docs/operations/setup.md#keep-the-host-home-under-version-control).
+[Keep the Host home under version control](../../../docs/operations/keep-the-host-home-in-git.md).
 Commit the findings list there too. Record why a brief or cadence changed, or a
 Question rested, for the next Coordinator.

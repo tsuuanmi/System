@@ -31,7 +31,7 @@ Do not build a second chat UI, project-memory system, general-purpose coordinato
 
 ## Success measures
 
-Two measures decide whether System is worth its cost: **accepted outcomes per operator act** and **cost per accepted outcome**. Compare them with the best authorized whole-task baseline. Not built: a record of operator acts, so the [report](../operations/work-and-clients.md#read-the-report) cannot give the first measure, and a Coordinator counts the acts at each release.
+Two measures decide whether System is worth its cost: **accepted outcomes per operator act** and **cost per accepted outcome**. Compare them with the best authorized whole-task baseline. Not built: a record of operator acts, so the [report](../operations/read-the-work-report.md) cannot give the first measure, and a Coordinator counts the acts at each release.
 
 Use matched tasks, inputs and acceptance criteria. Record time, cost and operator actions from the first run, distinguishing Check results from human acceptance and Verifier judgments. Compare Verifier-qualified outcomes only within the applicable Verifier criteria.
 

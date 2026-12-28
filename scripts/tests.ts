@@ -46,8 +46,7 @@ export const ALSO: Record<string, string[]> = {
   'packages/gate/tests/workflow.test.ts': ['.github/'],
   // It reads the documents that the skills of a Coordinator name with a heading.
   'packages/mcp/tests/mcp.test.ts': [
-    ...['coordinator-notes', 'execution-and-portability', 'mcp-over-tailnet', 'recovery-and-releases', 'setup', 'work-and-clients'].map((name) => `docs/operations/${name}.md`),
-    '.agents/skills/orchestration/SKILL.md', '.agents/skills/research/schedules.md', 'packages/api/README.md',
+    'docs/operations/', '.agents/skills/orchestration/SKILL.md', '.agents/skills/research/schedules.md', 'packages/api/docs/status.md',
   ],
 }
 /** These read the whole repository. */

@@ -5,9 +5,9 @@ related: ["[[docs/operations/back-up-on-macos]]", "[[docs/operations/recovery-an
 ---
 # Back up every day
 
-`system backup` copies what the Host knows into a new directory of `~/.system-backups` and keeps the newest 7. The Host goes on serving. [What the copy holds](../../packages/host/README.md#backup) and [how to restore one](recovery-and-releases.md#back-up-and-restore) have their own places. **It holds no login.**
+`system backup` copies what the Host knows into a new directory of `~/.system-backups` and keeps the newest 7. The Host goes on serving. [What the copy holds](../../packages/host/docs/backup.md) and [how to restore one](restore-a-backup.md) have their own places. **It holds no login.**
 
-**A copy on the same disk does not survive the loss of that disk.** Add `--to <directory>` on another one: a directory of yours in which nobody else may write ([what is refused](../../packages/host/README.md#backup)). `--keep <n>` keeps another number.
+**A copy on the same disk does not survive the loss of that disk.** Add `--to <directory>` on another one: a directory of yours in which nobody else may write ([what is refused](../../packages/host/docs/backup.md)). `--keep <n>` keeps another number.
 
 **Give each Host a directory of its own there.** Where two machines back up into one, each can remove a copy that the other is making. A backup names its home by the path alone, so with homes of one path each also prunes the other's backups.
 

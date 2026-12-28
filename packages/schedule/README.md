@@ -53,17 +53,17 @@ Row `schedule`, field `schedules`: a list, `[]` in the default Profile. `config:
 | `at` | required | The [calendar expression](docs/calendar.md), in the machine's time zone |
 | `tier` | none | `economy`, `standard` or `frontier` |
 | `round` | none | A positive whole number, written into each Task as digits |
-| `reports` | none | How many reports each Work asks for, for a Workflow with a pool of reports such as `research`: [limits](../work/README.md#investigate-and-research) |
+| `reports` | none | How many reports each Work asks for, for a Workflow with a pool of reports such as `research`: [limits](../work/docs/research.md) |
 
 An unknown field, a name used twice or a missing required field refuses the whole row and names the Schedule.
 
-An edit of the row in `cordis.patch.yml` applies [live](../host/README.md#edits-while-the-host-serves), with no restart, and interrupts no running Work. A refused edit or invalid YAML leaves the active Schedules running, and `host.status.settings.reason` names it until the file is fixed. When the new config cannot be put in place, the Host restores the active one and starts its Schedules again. A removed Schedule keeps its state file.
+An edit of the row in `cordis.patch.yml` applies [live](../host/docs/settings.md#what-applies-when), with no restart, and interrupts no running Work. A refused edit or invalid YAML leaves the active Schedules running, and `host.status.settings.reason` names it until the file is fixed. When the new config cannot be put in place, the Host restores the active one and starts its Schedules again. A removed Schedule keeps its state file.
 
 ## Code
 
 | Path | Holds | Held by |
 | --- | --- | --- |
-| `src/declaration.ts` | `validateSchedules`, the check of the config. The Host calls it on an edit before it stops the row, and on a row that waits for a restart, and the [dashboard](../ui/README.md#ask-and-rest-questions-on-the-page) from `@system/schedule/declaration` | `tests/schedule.test.ts` |
+| `src/declaration.ts` | `validateSchedules`, the check of the config. The Host calls it on an edit before it stops the row, and on a row that waits for a restart, and the [dashboard](../ui/docs/change-schedules.md#ask-a-question) from `@system/schedule/declaration` | `tests/schedule.test.ts` |
 | `src/index.ts` | The row `schedule` and `ctx.schedule`: turns, Firings, state files, trouble and the record | `tests/schedule.test.ts` |
 | `src/calendar.ts` | The next times, by systemd or by calculation, and the machine's zone | `tests/calendar.test.ts` |
 | `bin/measure.ts` | The measurements of the case `cases/schedules.yml` | `tests/measure.test.ts` |
@@ -73,4 +73,4 @@ Test it: `node --test packages/schedule/tests/<file>`. `tests/schedule.test.ts` 
 
 ## Connected
 
-Called by the [Host](../host/README.md), which starts it last and stops it before `work`. It submits through [work](../work/README.md), and [`work.report`](../api/README.md#the-schedules-of-the-report) reads its record. Why the Host fires Schedules itself, and within which bounds: [ADR-0003](../../docs/decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection).
+Called by the [Host](../host/README.md), which starts it last and stops it before `work`. It submits through [work](../work/README.md), and [`work.report`](../api/docs/report-schedules.md) reads its record. Why the Host fires Schedules itself, and within which bounds: [ADR-0003](../../docs/decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection).

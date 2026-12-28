@@ -96,7 +96,7 @@ Do this before every submission. Put the message of step 1 beside the Task and g
    configure".
 2. **From the Task to their words.** Each criterion comes from their words, from a rule of the repository you can name,
    or from you. Those from you guard the wish; one that widens it goes, or is told to them in the reading.
-3. **From the Task to the repository.** Check each statement about what the program does as `docs/operations/work-and-clients.md`,
+3. **From the Task to the repository.** Check each statement about what the program does as `docs/operations/write-a-task.md`,
    "Write a Task", says. Look at whose rights and which files each command in the Task uses, then run it, or say there that
    it was not run. No constraint keeps the Worker from a file that a criterion needs, or in which the change makes a fact untrue.
    What the Worker needs and cannot reach by itself, such as the ID or the result of an earlier Work, stands in the `context`.

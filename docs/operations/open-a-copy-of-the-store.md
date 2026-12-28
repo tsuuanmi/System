@@ -11,7 +11,7 @@ The boot trial of `system update` uses an empty store, so it does not show that 
 **First:** a worktree at the commit, with its dependencies installed, and an installed Host at rest. Until the copy is made:
 
 - `system host status` shows `works.running` 0, which counts publication tries in flight;
-- nothing is submitted, by you, by a [run of a finding](setup.md#carry-findings-through-as-runs) or by a Schedule: each entry under `schedules` there shows no `reason` and a `nextAt` that is still ahead when the copy is done.
+- nothing is submitted, by you, by a [run of a finding](carry-findings-through.md) or by a Schedule: each entry under `schedules` there shows no `reason` and a `nextAt` that is still ahead when the copy is done.
 
 1. Copy the store while the Host serves, with SQLite's own backup (Node 24), into an empty directory that only you can read. The last line it prints is the directory, `<copy-home>` below:
 

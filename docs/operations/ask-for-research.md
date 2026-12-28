@@ -10,7 +10,7 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[docs/operations/follow
 | An answer from pages on the web | `research` | `research.investigate` and `research.synthesis`, on Accounts whose Workers can open pages: today the website Workers |
 | An answer from the files of an approved repository at a pinned commit | `investigate` | `investigate.report`, on an Account whose Worker reads a checkout: today Claude Code and Codex |
 | A check of a report written elsewhere, such as a Deep Research export | `attest` | `research.investigate` |
-| Research results sorted into findings, reading no repository | `sort` | [`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account |
+| Research results sorted into findings, reading no repository | `sort` | [`findings.sort`](give-an-account-work.md#sort-research-results), which can be a website Account |
 
 When to ask at all: [skill `system`](../../packages/mcp/skills/system/SKILL.md#look-something-up). System grants an Account [no extra tools](../../packages/runtime/README.md).
 
@@ -45,23 +45,23 @@ When to ask at all: [skill `system`](../../packages/mcp/skills/system/SKILL.md#l
 
 ## How many reports
 
-By default `research` asks one from each provider whose regular Accounts offer `research.investigate`, and at least two. To change the sources, change that capability, not the Workflow. To choose the number, add `--reports <number>`, from 1, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator). One is enough when a wrong answer is cheap to notice and undo; ask for more when it is not, or when sources are likely to disagree. [Who writes each](../../packages/work/README.md#lanes) is the Host's choice.
+By default `research` asks one from each provider whose regular Accounts offer `research.investigate`, and at least two. To change the sources, change that capability, not the Workflow. To choose the number, add `--reports <number>`, from 1, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator). One is enough when a wrong answer is cheap to notice and undo; ask for more when it is not, or when sources are likely to disagree. [Who writes each](../../packages/work/docs/lanes.md) is the Host's choice.
 
 - Without a number, a Host with only one able Account refuses the Work and names `reports: 1`.
 - A Work goes on with one report when the others failed, and fails when none is left. Its `reason` says how many are missing, and names the provider when two or more are all by one.
-- To keep one Account writing the synthesis and have another step in when it cannot, name `research.synthesis` under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
+- To keep one Account writing the synthesis and have another step in when it cannot, name `research.synthesis` under `standby` on the second website Account ([settings](../../packages/website/docs/settings.md)).
 
 ## Read the answer
 
-Open the last text Artifact: `result` in `work_show`, then `artifact_read`. For `research`, `system research list` and `system research show --work <id>` give it as [fields](../../packages/api/README.md#a-research-result).
+Open the last text Artifact: `result` in `work_show`, then `artifact_read`. For `research`, `system research list` and `system research show --work <id>` give it as [fields](../../packages/api/docs/research-results.md).
 
-- Its [opening](../../packages/work/README.md#the-opening-of-a-result) says whether what `decides` names has to change, and counts the points of `evidence` that were found. Name these one by one in the Task, so that they can be counted. `research` up to version 10 and `investigate` up to version 3 have an `Evidence:` line instead that says `found`, `partly found` or `not found`.
+- Its [opening](../../packages/work/docs/research.md#the-opening-of-a-result) says whether what `decides` names has to change, and counts the points of `evidence` that were found. Name these one by one in the Task, so that they can be counted. `research` up to version 10 and `investigate` up to version 3 have an `Evidence:` line instead that says `found`, `partly found` or `not found`.
 - It ends with `Findings`, which are proposals. No program judges what the Worker states.
 - `research` holds only passages that [citation Workers](../../packages/verification/docs/citations.md) found on their pages, and says where it left out a statement without one. That the words are there does not show that the claim follows. [Read the check](read-a-citation-check.md), also of an `attest`.
 - `investigate` cites files by path and lines with verbatim passages. No citation Verifier checks them.
 - `sort` settles nothing that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
 
-The [Workflow definitions](../../packages/work/README.md#investigate-and-research) name the steps.
+The [Workflow definitions](../../packages/work/docs/research.md) name the steps.
 
 ## Afterwards
 

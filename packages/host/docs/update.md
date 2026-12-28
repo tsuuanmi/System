@@ -5,7 +5,7 @@ related: ["[[packages/host/docs/host-home]]", "[[packages/host/docs/launchd]]", 
 ---
 # Update the install
 
-Part of [host](../README.md). Code: `src/release.ts`, `src/service.ts`. How to use it and go back: [the setup guide](../../../docs/operations/setup.md#update-and-go-back).
+Part of [host](../README.md). Code: `src/release.ts`, `src/service.ts`. How to use it and go back: [the setup guide](../../../docs/operations/update.md).
 
 The install is `source/`, `releases/`, `current` and `bin/system` in the [Host home](host-home.md#code). Only `host update` changes them. The launcher `bin/system` runs each command from the release that `current` names, with `SYSTEM_HOME` set to this home.
 
@@ -23,7 +23,7 @@ system update [--to <rev>]    # from a checkout: pnpm host update
 6. **Switch.** `current` is renamed into place. The unit restarts, and the Host must answer ready from the new release as the unit's main process within 300 seconds.
 7. **After.** The launcher and the links to the skills are written, and older releases removed.
 
-It never reads or changes the store, the attachments or `accounts/`, and never writes a unit file: [how an installed one gets a new text](../../../docs/operations/setup.md#install-the-host).
+It never reads or changes the store, the attachments or `accounts/`, and never writes a unit file: [how an installed one gets a new text](../../../docs/operations/install.md).
 
 ## When it does not restart
 
@@ -51,9 +51,9 @@ It exits 1, and `current` names what it named before. Two exceptions, which the 
 | systemd cannot be asked | Use a login session of the user, or set `XDG_RUNTIME_DIR` |
 | The restart fails, or the Host does not come up | `current` names `previous` again and the Host is restarted. Without a `previous` nothing is restarted again. The message says whether the Host answers |
 
-Running a killed update again finishes it. One killed after it restarted the Host is not taken back by the next run. What to do step by step: [When something fails](../../../docs/operations/setup.md#when-something-fails).
+Running a killed update again finishes it. One killed after it restarted the Host is not taken back by the next run. What to do step by step: [When something fails](../../../docs/operations/when-something-fails.md).
 
-A trial that a killed update left is not removed by an [older release](../../../docs/operations/setup.md#what-closes-the-way-back).
+A trial that a killed update left is not removed by an [older release](../../../docs/operations/what-closes-the-way-back.md).
 
 ## What it prints
 
@@ -69,7 +69,7 @@ Only an update of `~/.system` keeps them. Each leads through `~/.system/current`
 
 | Directory | Gets |
 | --- | --- |
-| `~/.agents/skills`; `~/.claude/skills` and `~/.gemini/config/skills` where `~/.claude` and `~/.gemini/config` are there | A link to each directory of `packages/mcp/skills`, and to each skill that the `development` Workflow [gives to Workers](../../work/README.md#what-system-gives-every-worker) |
+| `~/.agents/skills`; `~/.claude/skills` and `~/.gemini/config/skills` where `~/.claude` and `~/.gemini/config` are there | A link to each directory of `packages/mcp/skills`, and to each skill that the `development` Workflow [gives to Workers](../../work/docs/run-an-attempt.md#what-the-worker-is-given) |
 | `~/.agents` | `AGENTS.md`, a link to `.agents/shared/AGENTS.md` |
 
 A link into `current` that opens nothing is removed. Anything else stays, and stderr names it when it stands where a link belongs. A fault here is one line on stderr, and the update goes on.

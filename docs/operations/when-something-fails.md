@@ -16,7 +16,7 @@ First ask `system host status`, and read the Host's log: `journalctl --user -u s
 | Exit 3 | A Host already serves this home, or `host check` runs beside another check. Ask with `system host status`. On a shared machine it can be [another account](install.md#on-a-machine-that-others-use) |
 | `host serve` exits 1 with "a Host check is already running" | A `host check` holds the home until its boot has ended. Start the Host again then; the unit does so by itself |
 | `system` ends with "Cannot find module" and a path under `current`, or the shell finds no `bin/system` | `current` or the launcher was removed, or there is no install yet. Run the first update from a checkout: `pnpm --silent host update` |
-| A Work failed | Follow [After a failure](work-and-clients.md#after-a-failure). With one Account for a step, a Host stop can end the Work (`stopped with the Host`): submit it again with a new `--key` |
+| A Work failed | Follow [After a failure](after-a-failure.md). With one Account for a step, a Host stop can end the Work (`stopped with the Host`): submit it again with a new `--key` |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects that did not exist, and bash skips `~/.profile` when there is a `~/.bash_profile`. Delete the empty `~/.bash_profile`; the others (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. Seen with bubblewrap 0.4.0 |
 
 ## An update
@@ -25,7 +25,7 @@ An update that fails before the switch leaves `current` and the Host as they wer
 
 | `system update` | Cause and fix |
 | --- | --- |
-| Exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. With none to go back to, `current` stays on the new one. The log has the reason. **Before you call the release bad, look there for a start that was only slow**: one that needs longer than [the wait](../../packages/host/README.md#the-install) counts as failed, and shows no error between its start and its stop. Then find what slowed it and update again |
+| Exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. With none to go back to, `current` stays on the new one. The log has the reason. **Before you call the release bad, look there for a start that was only slow**: one that needs longer than [the wait](../../packages/host/docs/update.md) counts as failed, and shows no error between its start and its stop. Then find what slowed it and update again |
 | Exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Run it from a login session, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)` |
 | Exits 1 with "listens and does not answer" | [Stop the Host](update.md#go-back) when it does not come back by itself |
 | Says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing. A Host that runs from the install is restarted by whoever started it. For one from a checkout, stop it, [write the unit](install.md#by-hand) and restart the unit |

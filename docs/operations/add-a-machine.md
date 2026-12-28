@@ -18,7 +18,7 @@ The Coordinator first asks which machine, [what for](#what-comes-next) and what 
 - `id system` on the other machine says `no such user`. Otherwise stop: the commands below would replace that account's keys.
 - **A Mac with FileVault on** (`fdesetup status`) is away after each restart and power cut, until a person who may unlock its disk types their password: no key login, no Tailscale, no launchd job. They type it at the machine or, from macOS 26 on with Remote Login on, in `ssh <their account>@<its address on the local network>`, which then closes the connection (`man apple_ssh_and_filevault`); the list of step 2 did not refuse it. The account `system` cannot unlock the disk: `sysadminctl -secureTokenStatus system` says `DISABLED`. The operator decides whether to accept that; do not advise turning FileVault off.
 - **A Mac whose Remote Login is already on** serves somebody. Ask who, so that step 2 takes nobody's way in.
-- **A Mac that sleeps** is away too. The operator sets it not to sleep; a serving Host [holds off idle sleep only](../../packages/host/README.md#a-mac-stays-awake).
+- **A Mac that sleeps** is away too. The operator sets it not to sleep; a serving Host [holds off idle sleep only](../../packages/host/docs/launchd.md#a-mac-stays-awake).
 
 ## 1. Make the key
 
@@ -136,14 +136,14 @@ Only the purpose the operator named. **A provider's login** (token or cookie) ne
 | Purpose | Next |
 | --- | --- |
 | Checks, on Linux | [Set up a machine](../../packages/verification/docs/other-machines.md#set-up-a-machine). Git and Node can stand in the account's home; build git from source where the distribution's does not fit, and link it beside the real `node`, where a Check looks first. The operator installs a missing `bwrap` |
-| Attempts of a Claude Code Account, on Linux | [Set up a machine for Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts), also for a machine that never comes back. The Account's token goes there with each Attempt and is kept in no file |
-| Checks or Attempts on a Mac | The programs refuse macOS. Turns of a website Account other than Muse [can run there](../../packages/website/README.md#turns-on-another-machine) |
-| A Host, on Linux | [Install with one command](setup.md#install-with-one-command); the operator runs its `sudo` commands. To bring the store along, [move the Host](recovery-and-releases.md#move-the-host-to-another-machine) |
-| A Host, on a Mac | [A trial, not supported](macos-trials.md). [The same command](setup.md#install-with-one-command), run in the account, stops at a line of `sudo` commands. The operator runs it from their own account and [looks at the list](setup.md#what-to-look-for-in-a-property-list) before the answer; then run the command again ([the Host on macOS](setup.md#the-host-on-macos)) |
+| Attempts of a Claude Code Account, on Linux | [Set up a machine for Attempts](../../packages/runtime/docs/other-machines.md#set-up-a-machine), also for a machine that never comes back. The Account's token goes there with each Attempt and is kept in no file |
+| Checks or Attempts on a Mac | The programs refuse macOS. Turns of a website Account other than Muse [can run there](../../packages/website/docs/other-machine.md) |
+| A Host, on Linux | [Install with one command](install.md#with-one-command); the operator runs its `sudo` commands. To bring the store along, [move the Host](move-the-host.md) |
+| A Host, on a Mac | [A trial, not supported](macos-trials.md). [The same command](install.md#with-one-command), run in the account, stops at a line of `sudo` commands. The operator runs it from their own account and [looks at the list](install-on-macos.md#what-to-look-for-in-a-property-list) before the answer; then run the command again ([the Host on macOS](install-on-macos.md)) |
 
 ## Undo
 
-1. Take only this machine out of System's settings: [Checks](../../packages/verification/docs/other-machines.md#take-it-back), [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts). **First let the Attempts there end**: no other machine can end them for System. Stop a Host that runs there; on a Mac the operator also [removes its property list](setup.md#the-host-on-macos), which names the account.
+1. Take only this machine out of System's settings: [Checks](../../packages/verification/docs/other-machines.md#take-it-back), [Attempts](../../packages/runtime/docs/other-machines.md#set-up-a-machine). **First let the Attempts there end**: no other machine can end them for System. Stop a Host that runs there; on a Mac the operator also [removes its property list](install-on-macos.md), which names the account.
 2. **Operator:** remove the account with its home. On a Mac first turn Remote Login off, unless somebody else uses it. On Linux end what the account still runs, or `deluser` can refuse:
 
    ```sh

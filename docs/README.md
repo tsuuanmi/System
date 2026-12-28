@@ -14,7 +14,7 @@ related: ["[[packages/README]]", "[[docs/governance/documentation]]"]
 | Know what is reused from others | [What each package is built on](architecture/built-on.md); for DSH and Cordis [how a fact is found](architecture/dsh-and-cordis.md) |
 | Install, set up, update or repair a Host | [Operations](operations/README.md) |
 | Give System work, follow it and merge it | [Work and clients](operations/work-and-clients.md) |
-| Find a file of `~/.system` | [The Host home](../packages/host/README.md#the-host-home) |
+| Find a file of `~/.system` | [The Host home](../packages/host/docs/host-home.md) |
 | Know when a result counts as passed | [What a pass is](requirements/pass.md) |
 | Know when a release is stable | [Stable release qualification](requirements/stability.md) |
 | Know why something is so | [Decisions](decisions/README.md) |

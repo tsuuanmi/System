@@ -188,7 +188,7 @@ test('each place that a skill of a Coordinator names is there, and step 6 of `in
   const step = section(/^6\. /)
   const third = /3\. \*\*From the Task to the repository\.\*\*.*?(?= Change the Task until )/.exec(step)?.[0] ?? assert.fail('step 6 has no way from the Task to the repository')
   for (const rule of [
-    /statement about what the program does as `docs\/operations\/work-and-clients\.md`, "Write a Task", says/,
+    /statement about what the program does as `docs\/operations\/write-a-task\.md`, "Write a Task", says/,
     /whose rights and which files each command in the Task uses/, /run it, or say there that it was not run/,
     /No constraint keeps the Worker from a file that a criterion needs/, /the change makes a fact untrue/,
     /cannot reach by itself, .* stands in the `context`/,

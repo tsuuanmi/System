@@ -19,7 +19,7 @@ Admission is that of a [review](review.md#admission), with the same Accounts bar
 - the diff, or the changed files read whole, are larger than 8 MiB;
 - the title holds an absolute path.
 
-What a release without this Workflow does with such a Work is in [what closes the way back](../../../docs/operations/setup.md#what-closes-the-way-back).
+What a release without this Workflow does with such a Work is in [what closes the way back](../../../docs/operations/what-closes-the-way-back.md).
 
 ## What counts as secret
 
@@ -35,6 +35,6 @@ The instructions, the Task of the reading, and one Artifact, `reviews.diff` in `
 
 - In the Tasks, lines of the Memory and absolute paths are [replaced](pull-request-text.md#paths-and-the-memory). In the diff only paths under the repository, the Host home, the home and the temporary directory are, so the code stays readable.
 - What git writes behind the second `@@` of a hunk is left out: it is cut, so a value in it could not be found.
-- A prompt stays within the 64,511 bytes that the [Muse row](../../website/README.md#muse) can send. The Tasks take at most a third, and say where they are cut.
+- A prompt stays within the 64,511 bytes that the [Muse row](../../website/docs/muse.md) can send. The Tasks take at most a third, and say where they are cut.
 - Code comes first, with the widest context that fits, from the whole function down to 3 lines, then tests, then documents. Without room the smallest files are shown.
 - The first line says whether a part is missing, and one sentence names each changed file that is not shown, also a binary one.

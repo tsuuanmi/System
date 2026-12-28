@@ -27,7 +27,7 @@ What a failure leaves:
 
 `git worktree add`, `list` and `remove` read the registration of every worktree of the repository. When another one goes meanwhile, git ends with `failed to read .../commondir: No such file or directory` and has done nothing: a removal leaves its registration, and an add makes no worktree.
 
-So the three functions above go through `inTurn`: one at a time for each repository, whichever of its checkouts is named. The removal of [scratch directories](../../verification/docs/after-a-restart.md) and of [an Attempt](../../runtime/README.md#when-a-directory-cannot-be-removed) does too, and deletes the files before its turn. A call waits at most 10 seconds for those before it, then runs beside them, so one that hangs does not hold the others. Do not call `inTurn` inside a turn of the same repository: it would wait for itself.
+So the three functions above go through `inTurn`: one at a time for each repository, whichever of its checkouts is named. The removal of [scratch directories](../../verification/docs/after-a-restart.md) and of [an Attempt](../../runtime/docs/files-that-stay.md#a-directory-that-could-not-be-removed) does too, and deletes the files before its turn. A call waits at most 10 seconds for those before it, then runs beside them, so one that hangs does not hold the others. Do not call `inTurn` inside a turn of the same repository: it would wait for itself.
 
 Three things can still meet a call:
 
@@ -41,6 +41,6 @@ Three things can still meet a call:
 
 - **What git cannot read, and a nested repository, are left out.** The result then has `leftOut`: the first three paths and how many more. The message of the commit repeats it as `Left-Out`, which `leftOutOf` reads. Without it the capture is whole.
 - **A file that the worktree's own sparse checkout leaves out is not a deletion.** Where that cannot be told, the capture fails.
-- **What a Worker left is data.** The configuration of a nested repository or of the worktree's own git directory is not read, or runs nothing: [what a capture takes](../../runtime/README.md#what-a-capture-takes).
+- **What a Worker left is data.** The configuration of a nested repository or of the worktree's own git directory is not read, or runs nothing: [what a capture takes](../../runtime/docs/what-a-capture-takes.md).
 
 `worktreeGitDirectory` finds the git directory that git made for a worktree without running git, because the `.git` in a worktree is a Worker's to write. One that names anything else is an error.

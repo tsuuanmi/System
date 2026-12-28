@@ -47,4 +47,4 @@ Test it: `node --test packages/merge/tests/*.test.ts`. The command runs as a chi
 
 ## Connected
 
-Started by a timer that the operator writes. The lock, the comment and the merge itself are done by `@system/ui/approve`, the code of the [command of `ui`](../ui/README.md#merge-what-the-operator-approved). Why: [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md).
+Started by a timer that the operator writes. The lock, the comment and the merge itself are done by `@system/ui/approve`, the code of the [command of `ui`](../ui/docs/merge-command.md). Why: [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md).

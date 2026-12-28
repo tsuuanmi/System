@@ -16,15 +16,15 @@ Replace what stands in `<...>`. `laptop` is an example name and `8444` an exampl
 | [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) turned on for the tailnet, which [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) needs. **The names of the machines and of the tailnet are then published in a public ledger** | Tailscale's admin console | Operator |
 | A [policy](tailscale.md#the-policy-of-the-network) that lets the device reach the port | Tailscale's admin console | Operator |
 | Claude Code, Codex CLI or Antigravity CLI, signed in | Device | Operator |
-| For a device that submits: private files [hidden from the Workers](setup.md#submit-from-another-device), step 1 there. Nothing else of that section is needed | Host's machine | Operator decides, Coordinator sets it up |
+| For a device that submits: private files [hidden from the Workers](connect-with-an-ssh-key.md#before-a-key-that-submits), step 1 there. Nothing else of that section is needed | Host's machine | Operator decides, Coordinator sets it up |
 
 ## Turn it on at the Host
 
 **Coordinator, on the Host's machine**, once.
 
-1. Run `system host status`. `rows` must list `mcp`; an older release ignores or refuses the entry, so [update](setup.md#update-and-go-back) first.
-2. Choose a port that is not the [dashboard's](setup.md#open-the-dashboard).
-3. If `tailscale` is not on the Host's `PATH`, or its `tailscaled` has a socket of its own, note the command for `serve.command`, written as [for the dashboard](setup.md#open-the-dashboard).
+1. Run `system host status`. `rows` must list `mcp`; an older release ignores or refuses the entry, so [update](update.md) first.
+2. Choose a port that is not the [dashboard's](open-the-dashboard.md).
+3. If `tailscale` is not on the Host's `PATH`, or its `tailscaled` has a socket of its own, note the command for `serve.command`, written as [for the dashboard](open-the-dashboard.md).
 
 The row serves nothing until it has a device.
 
@@ -49,7 +49,7 @@ The row serves nothing until it has a device.
          - { name: laptop, mode: submit, token: 'sha256:<the 64 hex digits>', until: <YYYY-MM-DD> }
    ```
 
-   `mode` is [`read-only` or `submit`](#what-a-token-may-and-may-not-do). `until` is the last day the entry holds, in the Host's time zone: choose one month ahead. Each further device is a further line, with a name and token of its own. `works: <n>` for a device that submits is the most Works it may have unfinished at once; without it the [limit of the Host](../../packages/host/README.md#other-machines) holds, 3 by default. [All settings](../../packages/mcp/README.md#over-http).
+   `mode` is [`read-only` or `submit`](#what-a-token-may-and-may-not-do). `until` is the last day the entry holds, in the Host's time zone: choose one month ahead. Each further device is a further line, with a name and token of its own. `works: <n>` for a device that submits is the most Works it may have unfinished at once; without it the [limit of the Host](../../packages/host/docs/other-machines.md) holds, 3 by default. [All settings](../../packages/mcp/docs/serve-devices.md).
 
 3. A serving Host applies the change without a restart. Its log says `mcp: the server runs at …`, then `mcp: the address is served on port 8444 …`, with the address. Give the address to the operator.
 4. **Operator, in Tailscale's admin console.** Allow the device to reach that port in [the policy](tailscale.md#the-policy-of-the-network).
@@ -78,7 +78,7 @@ Antigravity CLI, which has only your user's own file of servers:
 agy mcp add --header "Authorization: Bearer $T" system https://<host>.<tailnet>.ts.net:8444/mcp
 ```
 
-**While an `add` command runs, or a `curl` command below with the token, other users of the device can read the token** in its arguments. Claude Code and Antigravity CLI then keep it in a file of your user. Have each client ask before a tool that writes, as in [Connect a Coordinator](setup.md#connect-a-coordinator).
+**While an `add` command runs, or a `curl` command below with the token, other users of the device can read the token** in its arguments. Claude Code and Antigravity CLI then keep it in a file of your user. Have each client ask before a tool that writes, as in [Connect a Coordinator](connect-a-coordinator.md).
 
 The server tells the client how to use its tools. The skills `system` and `intent` say more: [link them](device-skills.md) if you want. A device reads each path that they put under `~/.system/current/` in `~/system-skills/` instead.
 
@@ -121,7 +121,7 @@ The device needs the mode `submit`. Tell your client what you want done. [Privat
 A small `research` question makes a good first Work: it changes no repository. It needs:
 
 - a Project with a work list: in `status`, one with a `list` in `todo`. Where none has one, the Coordinator [makes it](change-the-work-list.md) on the Host's machine. The Project's Memory goes along with the question and can reach outside websites: choose a Project where that is allowed;
-- two Accounts that can do [research](work-and-clients.md#ask-for-research), or one when you ask for one report. The Coordinator knows which can.
+- two Accounts that can do [research](ask-for-research.md), or one when you ask for one report. The Coordinator knows which can.
 
 You can say this as it stands:
 
@@ -136,19 +136,19 @@ For any Work, the client:
 
 1. calls `status`, which shows what runs and each work list;
 2. picks the item the Work is for, or adds one with `todo_add`;
-3. calls `work_submit` once, with the `key` `<item>/<n>` and, without a repository, its `project` ([Submit once](work-and-clients.md#submit-once));
+3. calls `work_submit` once, with the `key` `<item>/<n>` and, without a repository, its `project` ([Submit once](submit-and-follow.md));
 4. follows it with `work_wait` and reads the result with `work_show`.
 
-A repository is a full path on the Host's machine, and the Worker sees no file of the device. [Write the Task](work-and-clients.md#write-a-task) so.
+A repository is a full path on the Host's machine, and the Worker sees no file of the device. [Write the Task](write-a-task.md) so.
 
 ## What a token may and may not do
 
-| With the tools | [`read-only`](../../packages/mcp/README.md#read-only-mode) | [`submit`](../../packages/mcp/README.md#submit-mode) |
+| With the tools | [`read-only`](../../packages/mcp/docs/connect-a-client.md#modes) | [`submit`](../../packages/mcp/docs/connect-a-client.md#modes) |
 | --- | --- | --- |
 | Read `status`, Works with their Tasks, logs and results, research and work lists | Yes | Yes |
-| Submit a Work; add and change items of a work list | No | Yes, but no Work of the Workflow `engineering` ([why](../../packages/host/README.md#other-machines)) |
+| Submit a Work; add and change items of a work list | No | Yes, but no Work of the Workflow `engineering` ([why](../../packages/host/docs/other-machines.md)) |
 | Publish a Work again, cancel one, list the Accounts, change settings, merge, release | No | No: only on the Host's machine |
 
-What a session reads goes to the provider of its client. A Work given with `submit` can itself [open a pull request or comment on one](setup.md#submit-from-another-device), with no further question.
+What a session reads goes to the provider of its client. A Work given with `submit` can itself [open a pull request or comment on one](connect-with-an-ssh-key.md#before-a-key-that-submits), with no further question.
 
 To see the devices, renew one or take it back, and to know who can reach the address: [Look after the devices](device-access.md).

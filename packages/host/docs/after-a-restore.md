@@ -5,7 +5,7 @@ related: ["[[packages/host/docs/backup]]", "[[packages/schedule/README]]", "[[do
 ---
 # After a restore
 
-Part of [host](../README.md). [Back up and restore](../../../docs/operations/recovery-and-releases.md#back-up-and-restore) has the steps of a restore. **Afterwards sign in to every Account again**: a backup holds no login.
+Part of [host](../README.md). [Back up and restore](../../../docs/operations/restore-a-backup.md) has the steps of a restore. **Afterwards sign in to every Account again**: a backup holds no login.
 
 ## A Schedule that stands still
 

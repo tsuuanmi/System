@@ -7,7 +7,7 @@ related: ["[[packages/verification/docs/engineering]]", "[[docs/operations/submi
 
 A Work of the Workflow `engineering` measures a system from `since` to `until`, injects faults and compares both with the limits of a case.
 
-**First:** an approved repository, and one Account with [`engineering.report`](setup.md#let-an-account-explain-an-engineering-result).
+**First:** an approved repository, and one Account with [`engineering.report`](give-an-account-work.md).
 
 1. **Write the case and merge it before the window it will judge**, as `cases/<id>.yml` or `<directories>/cases/<id>.yml`, such as beside the package whose commands it runs ([format](../../packages/verification/docs/engineering.md)). Review its two commands as code that runs as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself. Write `faultsRepeatable: true` when `faults` may run again after a stop of the Host cut it off at any point.
 2. **Submit**, naming the commit the system runs:

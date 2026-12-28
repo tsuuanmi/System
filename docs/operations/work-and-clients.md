@@ -65,7 +65,7 @@ dashboard is recorded by the command instead, without the operator's words.
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
-| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes before it sends the merge. It starts `**Dashboard (approve command)**`, says that the operator "approved on the dashboard" the merge of that head with the time of the press in UTC, not that it was merged, and holds no login, name or words of the operator | The head commit of that pull request |
+| A merge [approved on the dashboard](../../packages/ui/docs/approve-a-merge.md) | A comment that the [command](../../packages/ui/docs/merge-command.md) writes before it sends the merge. It starts `**Dashboard (approve command)**`, says that the operator "approved on the dashboard" the merge of that head with the time of the press in UTC, not that it was merged, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -77,7 +77,7 @@ the account the Coordinator posts with; the command posts with the account of `g
 the Host's machine. The command writes its comment first and sends no merge without it, so
 no merge of the command is without its record. A comment of the command on a pull request
 that was not merged by it records an approval, not a merge: it holds for the head it names
-alone, and [what it means](../../packages/ui/README.md#merge-what-the-operator-approved) is
+alone, and [what it means](../../packages/ui/docs/merge-command.md) is
 with the command.
 
 A recorded answer holds for the next Coordinator for exactly its subject and no
@@ -134,19 +134,19 @@ For a workspace with a [pull request destination](setup.md#add-a-project), the
 Host records the branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
 ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). Its title and body are made from the Task, the
-Worker's report and the Check ([the exact form](../../packages/work/README.md#repairs-and-publication-safety)).
+Worker's report and the Check ([the exact form](../../packages/work/docs/repairs.md)).
 The summary, and the status and evidence of each criterion, are the Worker's own statement and not a Verdict.
 Task fields are posted as written, but for paths in the title of a pull request. Worker statements cannot act on GitHub, and their
-[paths outside the repository](../../packages/work/README.md#paths-in-published-text) are redacted; a line of the Memory
+[paths outside the repository](../../packages/work/docs/pull-request-text.md#paths-and-the-memory) are redacted; a line of the Memory
 that one quotes verbatim is replaced, a paraphrase is not caught.
 
 A `development` Work does not end there. The Host gives its pull request to a reviewer whose Account wrote none of it, names the
-review in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) there, and gives an important finding back to the writer, whose repair is checked, pushed and reviewed again, at most
+review in the [one comment](../../packages/work/docs/pull-request-text.md#the-comment-on-reviews-and-repairs) there, and gives an important finding back to the writer, whose repair is checked, pushed and reviewed again, at most
 twice. A writer who holds every finding wrong changes nothing: the Work then ends `failed`, its report has the answer, and you decide. The Work succeeds when the Check passed and a review of that exact commit names no important finding; else it ends
 `failed`, keeps its candidate, branch and pull request, and its reason says how many important findings are open and links the comment. The texts of its reviews are the outputs of its review steps in `work show`.
 A pull request that is closed or merged when the Host publishes a review ends the Work before a repair starts, and a clean end says so when the pull request has another head by then
-([the steps](../../packages/work/README.md#review-and-repairs-inside-a-work)). Some Account other than the writer's must offer
-`review.finding` ([setup](setup.md#ask-for-a-brainstorm)): when no Account offers it the submission is refused, and when only
+([the steps](../../packages/work/docs/development.md)). Some Account other than the writer's must offer
+`review.finding` ([setup](give-an-account-work.md#reviews)): when no Account offers it the submission is refused, and when only
 an Account that wrote a part does, the Work ends `failed` after its pull request was opened.
 What stays with the Coordinator: the Task, a second review of a large change, a Work that ended `failed`, and the merge, by hand or through the [merge program](../../packages/merge/README.md).
 
@@ -170,28 +170,28 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
 4. To fix what the Work did not repair by itself (a second review, CI, a Work that ended `failed` with findings open), submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request, once that Work has ended: while it runs, the repair is refused. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and gets its line in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. `work wait` does not cover that push: before you
+   and gets its line in the [one comment](../../packages/work/docs/pull-request-text.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. `work wait` does not cover that push: before you
    submit a review of the new head, wait until `publication.attempts` there has an entry whose `outcome` is not `failed`; after a `failed` one, publish by hand (step 2). The repair
-   [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
+   [waits for the Account that wrote the change](../../packages/work/docs/repairs.md), also while others are idle,
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, paused with its provider, gone from the settings, resting for longer than
    a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
    stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved or the
-   pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/README.md#repairs-and-publication-safety),
+   pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/docs/repairs.md),
    and `reason` says which. If the branch moves later, the push is refused. Submit a new repair while the pull request is open. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request
-   ready and squash-merges it, or, when the gate answers `merge` for it ([how to ask it](../../packages/gate/README.md#run-it)), leaves that to the
+   ready and squash-merges it, or, when the gate answers `merge` for it ([how to ask it](../../packages/gate/README.md#how-it-works)), leaves that to the
    [merge program](../../packages/merge/README.md). A yes does not lift the hold of a noted correction;
    the merge rule says when that hold ends. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.
 
    The operator's approval can also be carried out without a Coordinator, by the
-   [button of the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page),
+   [button of the dashboard](../../packages/ui/docs/approve-a-merge.md),
    which calls the
-   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved). One press
-   [holds until the merge](../../packages/ui/README.md#what-the-dialog-does), for that head alone: while it waits, push
+   [command of `ui`](../../packages/ui/docs/merge-command.md). One press
+   [holds until the merge](../../packages/ui/docs/approve-a-merge.md#how-long-an-approval-holds), for that head alone: while it waits, push
    nothing to the branch that need not be there, and do not ask for the press again. It waits for no run of `check` on
    `dev`, so read that run after such a merge too. A Coordinator does not run the command: it merges as above.
 
@@ -223,14 +223,14 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 ## Ask for a review
 
 `review` is a Workflow that changes no repository. A Worker whose login is
-[no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
+[no writer of the change](../../packages/work/docs/review.md) reads a pull request the Host recorded, at its head, against
 the Task, and the Host brings the one comment on the pull request's reviews and repairs up to date. A `development` Work
 [has this review by itself](#from-a-work-to-dev). A Coordinator submits it for what that leaves, as far as
 [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for one: a second review of a large
 change, and the new head after a `repairs` Work, a human commit or a join with `dev`.
 
 1. **Let an Account take it.** Give the capability `review.finding` to at least two
-   Accounts, or to one that never writes ([setup](setup.md#ask-for-a-brainstorm)).
+   Accounts, or to one that never writes ([setup](give-an-account-work.md#reviews)).
 2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
    `context` (what to look at; after a repair, where
    [step 5 of the skill](../../.agents/skills/orchestration/SKILL.md#5-prove-the-result)
@@ -243,7 +243,7 @@ change, and the new head after a `repairs` Work, a human commit or a join with `
    URL, the Worker and model that wrote the review, and its `result`:
    `system artifact read --artifact <result>` opens the text, a long one in parts: while `more` is
    true, read on with `--offset <next>`. The
-   [comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) says whether the
+   [comment](../../packages/work/docs/pull-request-text.md#the-comment-on-reviews-and-repairs) says whether the
    newest head is clean, has one line for each review and repair, and shows the important findings on that head,
    as far as 2,500 characters hold them. Its state is that of the head it names: a push by somebody else changes it only when the
    Host writes the comment again. If writing it failed, fix the
@@ -252,15 +252,15 @@ change, and the new head after a `repairs` Work, a human commit or a join with `
 **Further readers without a checkout.** `diff-review` gives the Task and the diff of an open pull request, as one text, to Accounts that cannot read
 a repository, such as ChatGPT and Muse. It does not count: neither the [gate](../../packages/gate/README.md) nor the state of the
 head in the comment changes for it, and it replaces no review. Give the capability `review.diff` to the Accounts that may read so, in their `capabilities` in `cordis.patch.yml`
-([the setting](setup.md#ask-for-a-brainstorm)); without one the submission is refused. Then submit a Task of `title` and `reviews: <work id>` alone:
+([the setting](give-an-account-work.md)); without one the submission is refused. Then submit a Task of `title` and `reviews: <work id>` alone:
 `system work submit --workflow diff-review --task diff.yml`. Each provider gives one reading, and one that fails does not stop the others.
 The text goes to outside websites, so only the pull request of a public repository is read, and a change that holds a login value or the form of a secret is refused with
-the path of the file ([what exactly](../../packages/work/README.md#diff-review)).
+the path of the file ([what exactly](../../packages/work/docs/diff-review.md)).
 The comment gets a line for each reading and shows what it calls important. Such readers see only the diff and also report faults that are none:
 check a finding in the code before you act on it, and put the ones that hold into the Task of a repair, which is not given them by itself.
 
 A review informs whoever merges: whether each criterion's evidence holds, whether the change
-[keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it
+[keeps the written architecture](../../packages/work/docs/review.md), ranked findings and, apart from them, the faults it
 judges older than the change and not made worse by it. What else it reports is in its
 [instructions](../../packages/work/workflows/review.yml). It reads, and runs something only for a named doubt or the rule that matters most, and says what and why. It never runs the whole Check, whose recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
 nothing; the Coordinator still decides. It is about the head it read: whether it still counts after a later push, and whether that push

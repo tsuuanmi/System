@@ -4,7 +4,7 @@ related: ["[[packages/work/README]]", "[[packages/runtime/docs/what-a-worker-is-
 ---
 # Go on in a session
 
-Part of [runtime](../README.md). Code: `goOnOrStart` in `src/claude-code.ts` and `src/codex.ts`. Only a repair that [goes back to the login that wrote the change](../../work/README.md#repairs-and-publication-safety) goes on in its session. The Worker then has what it read and decided before.
+Part of [runtime](../README.md). Code: `goOnOrStart` in `src/claude-code.ts` and `src/codex.ts`. Only a repair that [goes back to the login that wrote the change](../../work/docs/repairs.md) goes on in its session. The Worker then has what it read and decided before.
 
 The session is forked: the earlier one stays as it was. The worktree has another path. The prompt says so, names the commit the Worker left, and asks it to check each finding before it acts on it. The sandbox and the settings are those of any Attempt.
 

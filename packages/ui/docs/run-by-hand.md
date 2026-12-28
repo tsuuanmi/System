@@ -5,7 +5,7 @@ related: ["[[docs/operations/setup]]", "[[docs/operations/other-devices]]", "[[p
 ---
 # Run it by hand
 
-Part of [ui](../README.md). It runs from a checkout or an [install](../../../docs/operations/setup.md#install-the-host) whose dependencies are installed, on Node 24, and prints its address, `http://127.0.0.1:8787/`:
+Part of [ui](../README.md). It runs from a checkout or an [install](../../../docs/operations/install.md) whose dependencies are installed, on Node 24, and prints its address, `http://127.0.0.1:8787/`:
 
 ```sh
 node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [--changelog <owner/name>] [--schedules] [-- <command> ...]
@@ -22,7 +22,7 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--changelog` | The [Changelog](changelog.md), read by the `gh` of the machine the page runs on |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, in place of the socket in `SYSTEM_HOME` (default `~/.system`). One process of it serves one read |
 
-**From another device,** use a key that is limited to `system mcp --read-only`, made as [Read from another device](../../../docs/operations/setup.md#read-from-another-device) says. `system-host` is a name in your SSH configuration that uses it:
+**From another device,** use a key that is limited to `system mcp --read-only`, made as [Read from another device](../../../docs/operations/connect-with-an-ssh-key.md) says. `system-host` is a name in your SSH configuration that uses it:
 
 ```sh
 node packages/ui/bin/ui.ts -- ssh -T -o BatchMode=yes system-host

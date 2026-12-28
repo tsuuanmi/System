@@ -41,7 +41,7 @@ Part of [runtime](../README.md). Code: `src/antigravity.ts`. The row registers o
 
 Any other field is refused: the capability, the sandbox and the use of paid credits are no settings. An Account is refused on another system than Linux, because the sandbox was tried only there. A [scratch Host](../../host/README.md) turns the row off when its Account was not asked for.
 
-**Choose a `gemini-...` model where the review must come from another model.** To [routing](../../work/README.md#routing) `antigravity` is a provider of its own, whatever model it runs, so a Claude model reached this way may be the one that wrote the change.
+**Choose a `gemini-...` model where the review must come from another model.** To [routing](../../work/docs/routing.md) `antigravity` is a provider of its own, whatever model it runs, so a Claude model reached this way may be the one that wrote the change.
 
 ## The root
 
@@ -83,7 +83,7 @@ Closed, for tools and commands:
 Open:
 
 - **The operator's own customizations of the CLI.** Hooks and MCP servers named in `~/.gemini/config/hooks.json` and `~/.gemini/config/mcp_config.json` start in a review too, outside the sandbox. Only calls to an MCP server are refused.
-- **The operator's personal skills, perhaps**: [an update of the Host links skills](../../host/README.md#the-install) in the home, and nothing turns them off. If the CLI offers them, opening one may be a refused read that ends the turn. Not tried.
+- **The operator's personal skills, perhaps**: [an update of the Host links skills](../../host/docs/update.md) in the home, and nothing turns them off. If the CLI offers them, opening one may be a refused read that ends the turn. Not tried.
 - **A web search** that the model asks of the service, and **a subagent** in the same session.
 - **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
 - **Reads of the system's directories**, `/etc`, `/run` and `/var` among them: without `/etc` the CLI has no TLS roots. A repository or secret under `/var` can be read, also what others leave readable in `/var/tmp`.

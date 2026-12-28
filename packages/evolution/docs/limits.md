@@ -15,16 +15,16 @@ Part of [evolution](../README.md). Code: `src/run.ts`, `src/judge.ts`. A run is 
 | Judged | It stops for |
 | --- | --- |
 | The files | Any file of `docs/decisions/` or of this package |
-| The files | What the [merge rule](../../gate/README.md#listed-files-and-parts) lists, when the operator is asked about it or two Accounts review it |
-| The change | A weakened test, or a test file that the merge rule wants [reviewed once](../../gate/README.md#what-it-reads): fewer tests or assertions, or a new line that names a skip |
+| The files | What the [merge rule](../../gate/docs/listed-files.md) lists, when the operator is asked about it or two Accounts review it |
+| The change | A weakened test, or a test file that the merge rule wants [reviewed once](../../gate/docs/listed-files.md): fewer tests or assertions, or a new line that names a skip |
 | The change | One that the merge rule cannot read in 30 seconds |
 | The last review | A weakened test, any kind that a run may not touch, an important finding, or no line of merge evidence at its end |
 | The branch | Another head than the last review read when the change Work ended |
 | The check | A verdict other than `go`, or an answer that cannot be read |
 
-Only the last review of the change is read here, while the [gate](../../gate/README.md#what-it-reads) hears every one.
+Only the last review of the change is read here, while the [gate](../../gate/docs/reviews.md) hears every one.
 
-**Somebody pushed to the branch, be it a join.** Before the change or a repair is on the pull request, the change Work [fails for it](../../work/README.md#review-and-repairs-inside-a-work). Before a clean review is published, the Work ends `succeeded` with both heads in its reason, and the run stops for that. What is pushed after the Work ended stops nothing, and **the row does not notice it**.
+**Somebody pushed to the branch, be it a join.** Before the change or a repair is on the pull request, the change Work [fails for it](../../work/docs/development.md). Before a clean review is published, the Work ends `succeeded` with both heads in its reason, and the run stops for that. What is pushed after the Work ended stops nothing, and **the row does not notice it**.
 
 A pull request that was merged or closed when the change Work ended also ends the run: see [the states](a-run.md#the-states).
 

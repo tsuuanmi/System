@@ -14,9 +14,9 @@ system todo change --project <name> --id csv-export --waiting "" --before <anoth
 system todo change --project <name> --id csv-export --remove true
 ```
 
-An empty value removes a field, `before` or `after` moves the item, and `works` and `pulls` are given whole. `system help todo add` lists the flags; [the operations](../../packages/api/README.md#the-operations-of-the-work-list) say what each takes and refuses.
+An empty value removes a field, `before` or `after` moves the item, and `works` and `pulls` are given whole. `system help todo add` lists the flags; [the operations](../../packages/api/docs/work-list.md#change-the-list) say what each takes and refuses.
 
-It worked when the answer gives the `item` with its new `state`. Then commit `TODO.yml` where the Host home is [under version control](setup.md#keep-the-host-home-under-version-control): the Host runs no git there.
+It worked when the answer gives the `item` with its new `state`. Then commit `TODO.yml` where the Host home is [under version control](keep-the-host-home-in-git.md): the Host runs no git there.
 
 ## What stays as it is
 

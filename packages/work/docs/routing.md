@@ -33,7 +33,7 @@ A step does not wait for a better Worker that is busy, but for the two rules tha
 
 ## Stand-by
 
-A Worker can offer a capability only as a stand-by (`standby` of an [Account](../../runtime/README.md#accounts)). It takes a step only when every regular Worker for it is `over`, `signed-out`, `resting`, `paused` or spent, or is busy and had an Attempt of the step already. A regular Worker that is only busy is waited for, but not one that the step may not go to. Where only stand-bys offer a capability, they are used.
+A Worker can offer a capability only as a stand-by (`standby` of an [Account](../../runtime/docs/settings.md#an-account-of-either-row)). It takes a step only when every regular Worker for it is `over`, `signed-out`, `resting`, `paused` or spent, or is busy and had an Attempt of the step already. A regular Worker that is only busy is waited for, but not one that the step may not go to. Where only stand-bys offer a capability, they are used.
 
 ## Different providers
 

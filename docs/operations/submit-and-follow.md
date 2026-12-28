@@ -58,13 +58,13 @@ A client waits 30 seconds for the Host. After that `work.submit` fails with `not
 
 If the request sent again is refused or late too, find the Work. A keyed review or repair can be refused so: it is checked against its pull request before the key is looked up, and that may be merged or closed since.
 
-**Find the Work** with `work_list`, newest first and [in pages](../../packages/api/README.md#lists-in-pages). It was admitted since the time the error gives, or earlier if you had sent the request before. It has your title (a row holds at most 200 characters) and your Task, named by `work_show` and read with `artifact_read`. A busy Host can take a while: look again. If it stays absent, ask the operator.
+**Find the Work** with `work_list`, newest first and [in pages](../../packages/api/docs/call-an-operation.md#lists-in-pages). It was admitted since the time the error gives, or earlier if you had sent the request before. It has your title (a row holds at most 200 characters) and your Task, named by `work_show` and read with `artifact_read`. A busy Host can take a while: look again. If it stays absent, ask the operator.
 
 After a closed session or a restart of the Host, look the Work up by its ID or in the same list. Never submit a changed Task or a new `key` to get it back.
 
 ## Run a recorded Task again
 
-`system work submit --replay <label> ...` runs a Task as a replay. The same Task on the same commit is a Work of its own under each label, and the same label finds that Work again. The Host carries it like any Work, with its Check and [recorded branch](../../packages/work/README.md#branch-names), and publishes nothing, whatever the workspace names. `work show` gives the label in `replay`.
+`system work submit --replay <label> ...` runs a Task as a replay. The same Task on the same commit is a Work of its own under each label, and the same label finds that Work again. The Host carries it like any Work, with its Check and [recorded branch](../../packages/work/docs/how-a-work-moves.md#branch-names), and publishes nothing, whatever the workspace names. `work show` gives the label in `replay`.
 
 A `review`, a `diff-review` and a repair cannot be replays. The [replay set](../../.agents/replay/README.md) holds recorded Tasks with their base commits.
 

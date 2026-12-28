@@ -5,7 +5,7 @@ related: ["[[packages/work/README]]", "[[packages/runtime/README]]"]
 ---
 # Engineering cases
 
-Part of [verification](../README.md). Code: `src/engineering.ts`. A case says which limits a running system must keep, and how they are measured. Three program Workers carry the steps of the Workflow [`engineering`](../../work/README.md#engineering): `measure`, `faults` and `verdict`.
+Part of [verification](../README.md). Code: `src/engineering.ts`. A case says which limits a running system must keep, and how they are measured. Three program Workers carry the steps of the Workflow [`engineering`](../../work/docs/workflows.md#engineering): `measure`, `faults` and `verdict`.
 
 ## The case
 
@@ -26,7 +26,7 @@ The Task names it by its ID, for `cases/<id>.yml`, or by its path, `<directories
 
 ## What a command gets
 
-It runs with `/bin/sh -c` in a checkout of that commit, in a [process namespace](../../runtime/README.md#the-process-namespace) of its own, for at most 30 minutes.
+It runs with `/bin/sh -c` in a checkout of that commit, in a [process namespace](../../runtime/docs/process-namespace.md) of its own, for at most 30 minutes.
 
 | Variable | `measure` | `faults` |
 | --- | --- | --- |
