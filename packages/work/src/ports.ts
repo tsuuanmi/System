@@ -227,7 +227,7 @@ export interface Checker {
   settle?(attempt: string, repository?: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
   /** As `place` of a Worker, for a Check. */
-  place?(needs: readonly string[]): Place | undefined
+  place?(needs: readonly string[], repository: string): Place | undefined
 }
 
 /** The part of `ctx.work` a contributing row uses. Each call returns the function that takes the port out again. */

@@ -582,7 +582,7 @@ Before anything was started, the next machine with a free place is asked first.
 
 For a Work with [needs](../work/README.md#needs-of-a-work) only the machines count whose entry has all of them in `offers`, and the Host's own only where the
 `work` row offers them: there all of the above holds. Where it does not, no run on the Host's own machine follows. A command that failed or timed out there gives the Verdict, with `machine`.
-While each machine is full, away or cannot run a Check, the Check waits, and one that is not full is asked again up to every 10 s. One whose machine fell silent after the start
+While each machine is full, away or cannot run a Check, the Check waits, and one that is not full is asked again, for that repository, up to every 10 s. One whose machine fell silent after the start
 [is made once more](../work/README.md#needs-of-a-work). Any other end without a clean result gives no Verdict, and the Work fails.
 
 After a start the next machine is not asked. A late result is never asked for. The place there

@@ -313,7 +313,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     } catch (error) {
       options.signal?.throwIfAborted()
       const why = silent(error) ? 'it could not be reached' : message(error)
-      if (!options.quiet) away.note(at.name, clip(why), () => greet(at, repository, config, { quiet: true }))
+      if (!options.quiet) away.note(at.name, repository, clip(why), () => greet(at, repository, config, { quiet: true }))
       throw new Unplaced(why)
     }
   }
@@ -425,7 +425,8 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       const [token] = await here.secrets!()
       if (token === undefined) return notHere ? { status: 'failed', unavailable: 'signed-out', reason: `the credential ${account!.tokenRef} of the Account ${here.ref} is not set, so no machine that meets the needs of the Work gets its Attempt` } : here.run(request)
       const passed: string[] = []
-      let waits = true
+      /** The machines that took it neither for want of a place nor because they are away. */
+      const broken: { name: string; why: string }[] = []
       const because = () => (passed.length ? `, because ${passed.join('; ')}` : '')
       for (const machine of granted) {
         try {
@@ -434,17 +435,22 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
           // Cancelled before it ran: no other machine is asked, and the run here only says so.
           if (signal.aborted) return await here.run(request)
           passed.push(`the machine ${machine.name} did not take it: ${clip(result.passed)}`)
-          waits &&= result.waits
+          if (!result.waits) broken.push({ name: machine.name, why: clip(result.passed) })
         } catch (error) {
           return { status: 'failed', reason: clip(`the Attempt on the machine ${machine.name} could not be followed: ${message(error)}`) }
         }
       }
-      if (notHere) return { status: 'failed', ...(waits ? { unplaced: true } : {}), reason: passed.join('; ') }
+      if (notHere) {
+        const waits = broken.length < granted.length
+        // Another one is waited for, so these are left alone as long as one that is away, and may be tried then.
+        if (waits) for (const { name, why } of broken) away.note(name, repositoryName(base!.repository), why, async () => {})
+        return { status: 'failed', ...(waits ? { unplaced: true } : {}), reason: passed.join('; ') }
+      }
       return told(`this Attempt ran on the Host's machine${because()}`, await here.run(request))
     },
     place: (needs, repository) => placeOn(grantedFor(repository, needs).map((machine) => {
       try {
-        return away.why(machine.name) ?? (full(machine) ? TAKEN : undefined)
+        return away.why(machine.name, repositoryName(repository)) ?? (full(machine) ? TAKEN : undefined)
       } catch (error) {
         return `its places cannot be counted: ${message(error)}`
       }

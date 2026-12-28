@@ -1366,7 +1366,8 @@ it runs nowhere else. The first line of its log says where it ran:
 | No machine of the Account lists the repository, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
 - **Needs.** For a Work with [needs](../work/README.md#needs-of-a-work) only the machines count whose entry has all of them in `offers`, and the Host's own only where the `work` row offers them. Where it does not,
-  nothing runs there: when each machine is full, does not answer the `hello`, answers it with an error or is `unable`, the step waits for one; a machine that is not full is asked again up to once a minute while it waits. For any other reason in the table the Attempt is `failed`.
+  nothing runs there: when each machine is full, does not answer the `hello`, answers it with an error or is `unable`, the step waits for one; a machine that is not full is asked again, for that repository, up to once a minute while it waits. When one passed the Attempt over for any other reason in the table, the step still waits if another is full or away,
+  and that one may be tried again after a minute; if none is, the Attempt is `failed`.
 - **Places.** `attempts` of an entry says how many Attempts this Host has there at once, those of all Accounts together. A full machine is passed over without a call. An Attempt takes its place
   when the machine is chosen, before the `hello`, and gives it back when the machine is passed over or the file of the next point is removed. So a place stays taken over a restart of the Host, until
   that machine has said that the Attempt ended. A file counts for an entry with the same `name` or the same `ssh`; one that cannot be read counts for every entry.

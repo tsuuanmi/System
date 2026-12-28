@@ -1221,7 +1221,8 @@ Each Attempt of a Worker, a review [inside the Work](#review-and-repairs-inside-
 On the Host's own machine that is the Check runner and any Worker but a website Account [with a `machine`](../website/README.md#turns-on-another-machine), which takes no Work with needs. On another one it is a port that has `place`: today an Account of
 `claude-code` that names such a machine, for a repository listed there, and the machines of the `checks` row. A step without a repository runs only on the Host's own.
 
-- **Refused at admission:** needs that no machine of a Worker for a step meets, or that no machine for the Check meets. The refusal begins with `needs:` and says which of the two.
+- **Refused at admission:** needs that no machine of a Worker for a step meets, or that no machine for the Check meets. The refusal begins with `needs:` and says which of the two,
+  or, for a pool of which some Accounts have such a machine but too few, how many are asked for and how many have one.
   Whether that machine is there is not asked. Other machines run Attempts and Checks on Linux only, so `macos` in their `offers` is refused as a mistake of the settings.
 - **Waiting:** while each machine that meets the needs is full or away, the step waits, without a limit of time and without a Slot. `waiting` says for what, as in
   `an Account: <login> runs 0 of 2 Attempts, and waits for a machine that offers gpu: every place there is taken`, or `a Check on a machine that offers gpu: it could not be reached`.

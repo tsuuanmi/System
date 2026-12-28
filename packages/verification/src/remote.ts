@@ -112,7 +112,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
 
   const away = machinesAway(clocks.askMostMs)
   /** Marks a machine as away until it says again that it can run a Check. */
-  const noteAway = (machine: Machine, repository: string, why: string) => away.note(machine.name, why, () => greet(machine, repository, new AbortController().signal, { quiet: true }))
+  const noteAway = (machine: Machine, repository: string, why: string) => away.note(machine.name, repository, why, () => greet(machine, repository, new AbortController().signal, { quiet: true }))
   /** The first question to a machine: whether it can run a Check whose result counts here. */
   async function greet(machine: Machine, repository: string, signal: AbortSignal, options: { attempt?: string; quiet?: boolean }) {
     const sandbox = sandboxOn(machine)
@@ -235,7 +235,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
         leave?.()
       }
     },
-    place: (needs) => placeOn(machines.filter(({ offers }) => meets(offers, needs)).map((machine) => away.why(machine.name) ?? (used.get(machine)! >= machine.checks ? TAKEN : undefined))),
+    place: (needs, repository) => placeOn(machines.filter(({ offers }) => meets(offers, needs)).map((machine) => away.why(machine.name, repositoryName(repository)) ?? (used.get(machine)! >= machine.checks ? TAKEN : undefined))),
     /**
      * An Attempt of an earlier Host. The record does not say which machine had its Check, so each is asked once to stop it.
      * One that is away costs the time of that one call, and the Attempt counts as ended all the same. That is safe: what may

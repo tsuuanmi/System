@@ -289,7 +289,7 @@ describe('an Account that names a machine', LINUX, () => {
 
   test('runs an Attempt with needs only on a machine that offers them all, or here where the Host does; starts none while those are full or away, and says so until one can take it', async (t) => {
     const plain = await site(t, { entry: { name: 'plain', offers: ['big-disk'] } })
-    const gpu = await site(t, { entry: { name: 'gpu', attempts: 1, offers: ['big-disk', 'gpu'], repositories: [plain.repo] } })
+    const gpu = await site(t, { entry: { name: 'gpu', attempts: 1, offers: ['big-disk', 'gpu'], repositories: [plain.repo, '/other'] } })
     const worker = plain.workerOf({ machines: [plain.entry, gpu.entry] }, { machine: ['plain', 'gpu'] })
     const words = ['gpu']
     const run = async (needs: object, plan: object = { mode: 'edit' }) => worker.run(await plain.request(plan, { needs } as Partial<WorkerRequest>))
@@ -304,6 +304,14 @@ describe('an Account that names a machine', LINUX, () => {
     const second = await run({ words, host: false })
     assert.deepEqual([second.status, second.unplaced, second.unavailable], ['failed', true, undefined], second.reason)
     assert.equal(firstLine(await run({ words, host: true })), "[this Attempt ran on the Host's machine, because the machine gpu did not take it: all its places (1) are taken]")
+    // One machine that refuses the start does not end what the full one can still take.
+    const bad = await site(t, { entry: { name: 'bad', offers: words, repositories: [plain.repo] } })
+    bad.faults({ start: { answer: '{"refused":"the disk is full"}' } })
+    const both = plain.workerOf({ machines: [bad.entry, gpu.entry] }, { machine: ['bad', 'gpu'] })
+    const mixed = await both.run(await plain.request({ mode: 'edit' }, { needs: { words, host: false } }))
+    assert.deepEqual([mixed.status, mixed.unplaced], ['failed', true], mixed.reason)
+    assert.match(both.place!(words, plain.repo)!.waits!, /it refused start: the disk is full; every place there is taken$/)
+    await until(() => both.place!(words, plain.repo)?.waits === undefined, 'another try there')
     writeFileSync(release, '')
     assert.equal((await taken).status, 'succeeded')
 
@@ -312,7 +320,7 @@ describe('an Account that names a machine', LINUX, () => {
       gpu.faults(planned)
       const away = await run({ words, host: false })
       assert.deepEqual([away.status, away.unplaced], ['failed', true], away.reason)
-      assert.deepEqual(worker.place!(words, plain.repo), { waits: why })
+      assert.deepEqual([worker.place!(words, plain.repo), worker.place!(words, '/other')], [{ waits: why }, {}], 'the answer was for one repository')
       // While somebody waits the machine is asked again, and is there again once it answers.
       await until(() => { worker.place!(words, plain.repo); return gpu.asked('hello') > 2 }, 'another question')
       assert.deepEqual(worker.place!(words, plain.repo), { waits: why })

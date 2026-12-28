@@ -1711,11 +1711,12 @@ async function withNeeds(t: TestContext, row: Record<string, unknown> = {}) {
   const place = (kind: 'worker' | 'check') => (needs: readonly string[]) => needs.every(need => need === 'gpu') ? say[kind] === undefined ? {} : { waits: say[kind]! } : undefined
   const asked: string[] = []
   const run = (ref: string) => (request: WorkerRequest) => { asked.push(ref); seen.worker.push(request); return behave.worker(request, ref).then(result => result.status === 'succeeded' ? { ...result, report } : result) }
-  work.registerWorker({ ref: 'there/1', runtime: 'fake', capabilities: ['develop.implement'], run: run('there/1'), place: (needs, repository) => repository === repo ? place('worker')(needs) : undefined })
+  const there = () => work.registerWorker({ ref: 'there/1', runtime: 'fake', capabilities: ['develop.implement'], run: run('there/1'), place: (needs, repository) => repository === repo ? place('worker')(needs) : undefined })
+  const leave = there()
   unregister.check()
   const runner = (placed: boolean) => work.registerCheck({ ...(placed ? { place: place('check') } : {}), run: request => { seen.check.push(request); return behave.check(request) } })
   unregister.check = runner(true)
-  return { say, asked, runner }
+  return { say, asked, runner, there, leave }
 }
 
 test('a Work with needs goes only to a Worker and a Check runner with a machine that meets them all, or to the Host where that does, and its record keeps them', async t => {
@@ -1749,6 +1750,12 @@ test('a need that no machine meets, for a Worker or for the Check, is refused at
   // The Host meets it, and this Worker does not run there.
   work.registerWorker({ ref: 'site/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], elsewhere: true, run: async () => ({ status: 'failed' }) })
   await assert.rejects(work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'G' }, needs: ['big-disk'] }), refused(/^needs: no machine of a Worker with brainstorm\.idea offers big-disk$/))
+  // A pool counts the Accounts first, and there are two.
+  for (const [ref, elsewhere] of [['report/1', {}], ['report/2', { elsewhere: true }]] as const) work.registerWorker({ ref, runtime: 'fake', capabilities: ['research.investigate'], ...elsewhere, run: async () => ({ status: 'failed' }) })
+  const research = (needs: string[], over: object = {}) => work.submit({ workflow: 'research', task: { title: 'Topic', goal: 'G', decides: 'A course', evidence: 'Pages' }, needs, ...over })
+  await assert.rejects(research(['macos']), refused(/^needs: no machine of a Worker with research\.investigate offers macos$/))
+  await assert.rejects(research(['macos'], { reports: 1 }), refused(/^needs: no machine of a Worker with research\.investigate offers macos$/))
+  await assert.rejects(research(['big-disk']), refused(/^needs: 2 Accounts with research\.investigate are asked for, and only 1 has a machine that offers big-disk$/))
   unregister.check()
   unregister.check = runner(false)
   await assert.rejects(submit({ needs: ['gpu'] }), refused(/^needs: no machine that runs the Check offers gpu$/))
@@ -1758,13 +1765,13 @@ test('a need that no machine meets, for a Worker or for the Check, is refused at
 })
 
 test('a Work whose machines are full or away waits without an Attempt, says for which need, and goes on by itself; one that found them so counts none', { timeout: 120_000 }, async t => {
-  const { say, asked } = await withNeeds(t)
+  const { say, runner, there, leave } = await withNeeds(t)
   say.worker = 'every place is taken'
   const { work: id } = await submit({ needs: ['gpu'] })
   assert.match(await soon(() => work.show(id)!.waiting) ?? '', /a machine that offers gpu: every place is taken/)
   // One without needs goes past it, and no Slot is held.
   assert.equal((await finished((await submit()).work)).status, 'succeeded')
-  assert.deepEqual([work.show(id)!.steps[0]!.attempts, asked.includes('there/1') && seen.worker.some(({ work: one }) => one === id)], [[], false])
+  assert.deepEqual([work.show(id)!.steps[0]!.attempts, seen.worker.some(({ work: one }) => one === id)], [[], false])
 
   // Another Attempt took the place between the look and the run.
   let runs = 0
@@ -1791,6 +1798,24 @@ test('a Work whose machines are full or away waits without an Attempt, says for 
   assert.equal(view.status, 'succeeded', view.reason)
   // An ID is never given twice: something of the earlier Attempt can still be there.
   assert.deepEqual(view.steps.slice(0, 2).map(step => step.attempts.map(attempt => [attempt.id, attempt.status])), [[[`${id}.implement.2`, 'succeeded']], [[`${id}.check.2`, 'cancelled'], [`${id}.check.3`, 'succeeded']]])
+
+  // The settings no longer have the machine: the Work waits for one, and a second silence ends it.
+  say.worker = say.check = 'every place is taken'
+  const { work: last } = await submit({ needs: ['gpu'] })
+  leave()
+  assert.ok(await soon(() => /^a Worker with .*develop\.implement.* and a machine that offers gpu: none is registered$/.test(work.show(last)!.waiting ?? '')), work.show(last)!.waiting)
+  delete say.worker
+  there()
+  assert.ok(await soon(() => /^a Check on .*: every place is taken$/.test(work.show(last)!.waiting ?? '')), work.show(last)!.waiting)
+  unregister.check()
+  unregister.check = runner(false)
+  assert.ok(await soon(() => /^a Check on a machine that offers gpu: none is in the settings$/.test(work.show(last)!.waiting ?? '')), work.show(last)!.waiting)
+  behave.check = async () => { throw new Interrupted('it gave no answer') }
+  delete say.check
+  unregister.check()
+  unregister.check = runner(true)
+  const silent = await finished(last)
+  assert.deepEqual([silent.status, silent.reason, silent.steps[1]!.attempts.map(({ status }) => status)], ['failed', 'the Check gave no Verdict: it gave no answer', ['cancelled', 'cancelled']])
 })
 
 test('a repair has the needs of the Work it repairs, whether or not it names others', { timeout: 120_000 }, async t => {

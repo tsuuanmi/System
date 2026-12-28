@@ -1150,7 +1150,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!checkRunner) return { why: 'the Check runner: none is ready' }
       const { needs } = work.admitted
       if (metHere(needs)) return undefined
-      const place = checkRunner.place?.(needs!)
+      const place = checkRunner.place?.(needs!, work.admitted.repository!)
       if (!place || place.waits !== undefined) return { why: `a Check on ${machineWith(needs!)}: ${place?.waits ?? 'none is in the settings'}` }
       return undefined
     }
@@ -1926,13 +1926,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
       const placed = (step: Parameters<typeof askedPlace>[2]) => askedPlace(needs, { base, review }, step)
       const offered = (tier: Tier): boolean => workflow.steps.every((step) => step.kind !== 'worker' || capable({ capabilities: [step.capability, `tier.${tier}`], ...placed(step) }).length > 0)
+      const lacks = needs && `offers ${needs.join(' and ')}${needs.length > 1 ? ' together' : ''}`
       const tier = params.tier ?? (untold !== undefined && offered(untold) ? untold : undefined)
       const expanded = (() => {
         try {
           // Only a new pull request is reviewed here: a repair is asked for by a Coordinator, who asks for its review too.
           const own = expandPools(declared, (capability, least) => {
             const required = [capability, ...(tier === undefined ? [] : [`tier.${tier}`])]
-            const able = capable({ capabilities: required, ...placed({}) })
+            const able = capable({ capabilities: required, ...placed({ produces: 'text' }) })
+            // Said here for the pool, which else would count too few Accounts and not say why.
+            const [met, all] = [able, capable({ capabilities: required })].map((some) => new Set(some.map(login)).size) as [number, number]
+            if (met < least && met < all) throw new Error(met === 0 ? `needs: no machine of a Worker with ${required.join(', ')} ${lacks}` : `needs: ${least} Accounts with ${required.join(', ')} are asked for, and only ${met} ha${met === 1 ? 's' : 've'} a machine that ${lacks}`)
             const regular = able.filter((worker) => !standsBy(worker, required))
             const asked = new Set(regular.map((worker) => providerOf(worker.ref))).size >= least ? regular : able
             return asked.map((worker) => ({ account: login(worker), provider: providerOf(worker.ref) }))
@@ -1945,10 +1949,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       for (const step of expanded.steps) {
         const required = step.kind === 'worker' ? [step.capability, ...(tier === undefined || (hasRounds(expanded) && step.produces === 'text') ? [] : [`tier.${tier}`])] : []
         if (step.kind === 'worker' && capable({ capabilities: required }).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
-        const lacks = needs && `offers ${needs.join(' and ')}${needs.length > 1 ? ' together' : ''}`
         if (step.kind === 'worker' && capable({ capabilities: required, ...placed(step) }).length === 0) throw new ApiError('refused', `needs: no machine of a Worker with ${required.join(', ')} ${lacks}${placed(step).place?.repository === undefined ? '' : ' for this repository'}`)
         if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
-        if (step.kind === 'check' && !metHere(needs) && !checkRunner!.place?.(needs!)) throw new ApiError('refused', `needs: no machine that runs the Check ${lacks}`)
+        if (step.kind === 'check' && !metHere(needs) && !checkRunner!.place?.(needs!, base!.repository)) throw new ApiError('refused', `needs: no machine that runs the Check ${lacks}`)
       }
       const home = process.env.DSH_HOME
       // What a reading of the diff is given leaves the machine, and the Memory never does so.

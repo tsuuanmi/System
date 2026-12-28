@@ -31,18 +31,19 @@ export class Unplaced extends Error {}
 /** The machine a Check was started on is away, so how it ended there is not known. */
 export class Interrupted extends Error {}
 
-/** The machines that could take nothing when last asked. One is asked again only while somebody wants to know, `againMs` after the last answer. */
+/** The machines that could take nothing when last asked, each with the repository it was asked for. One is asked again only while somebody wants to know, `againMs` after the last answer. */
 export function machinesAway(againMs: number) {
   const away = new Map<string, { why: string; next: number; ask: () => Promise<unknown> }>()
   return {
     /** `ask` fails while the machine still can take nothing. */
-    note: (name: string, why: string, ask: () => Promise<unknown>) => void away.set(name, { why, next: performance.now() + againMs, ask }),
-    why(name: string): string | undefined {
-      const one = away.get(name)
+    note: (name: string, repository: string, why: string, ask: () => Promise<unknown>) => void away.set(JSON.stringify([name, repository]), { why, next: performance.now() + againMs, ask }),
+    why(name: string, repository: string): string | undefined {
+      const key = JSON.stringify([name, repository])
+      const one = away.get(key)
       if (one && performance.now() >= one.next) {
         one.next = Infinity
         // A note made meanwhile is the newer one.
-        one.ask().then(() => void (away.get(name) === one && away.delete(name)), (error: unknown) => {
+        one.ask().then(() => void (away.get(key) === one && away.delete(key)), (error: unknown) => {
           one.why = error instanceof Error ? error.message : String(error)
           one.next = performance.now() + againMs
         })
