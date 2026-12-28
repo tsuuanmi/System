@@ -1,20 +1,22 @@
+---
+summary: The command line of a Host - how `system <operation>` turns flags into parameters, and what it refuses to send
+covers: [packages/cli/src/index.ts, packages/cli/bin/system.ts]
+related: ["[[packages/api/README]]", "[[packages/mcp/README]]", "[[docs/operations/work-and-clients]]"]
+---
 # cli
 
-The command-line route to a Host: `system <operation>` asks the running Host for one
-operation of the client contract in `packages/api` and prints the result as JSON.
+The command-line route to a Host: `system <operation>` asks the running Host for one operation of the [client contract](../api/README.md) and prints the result as JSON.
 
-## What is here
+## How it works
 
-| File | What it does |
-| --- | --- |
-| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status; the table’s optional `cliWait` declares repeated reads and outcome exit statuses; one `work wait` call to the Host waits at most 20 seconds, and a late one is sent again; each call has what is left of the limit and 2 seconds more to be answered, at most 30 seconds. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
-| `bin/system.ts` | The entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). In the repository, `pnpm system ...` runs it. The installed `system` sets `SYSTEM_HOME` to [its own home](../host/README.md#the-host-home), whatever the shell has. |
+1. `work submit` or `work.submit` names an operation. `system help` lists them all, and `system help work.submit` the parameters of one.
+2. Each flag becomes a parameter, by its type in the schema.
+3. The Host is asked through the socket in its home, and checks the parameters.
+4. The result goes to stdout, messages to stderr. The [exit status](../api/docs/failures.md#exit-statuses) says how it ended.
 
-## Use
+`work wait` repeats step 3 up to its `--limit`: one call waits at most 20 seconds, and a late one is sent again. Each call has what is left of the limit and 2 seconds more to be answered, at most 30 seconds. See [Wait for a Work](../../docs/operations/work-and-clients.md#wait-for-a-work).
 
 ```sh
-system help                       # every operation with its summary
-system help work.submit           # its parameters: type, default, required, description
 system status                     # how System is doing, in one answer
 system host status
 system todo add --project <name> --id csv-export --title "Exports open in a spreadsheet" --when now
@@ -23,58 +25,61 @@ system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef
 system work wait --work w-0123456789abcdef --limit 7200
-system work list
 system work list --after w-0123456789abcdef --limit 20
 system work report --since 2026-12-01T00:00:00Z
 system artifact read --artifact <id> --offset 0 --maxBytes 4096
 ```
 
-How names, values, answers, errors, exit statuses and lists in pages work is the
-[client contract](../api/README.md#the-contract), shared with the MCP server. An
-object parameter reads a YAML file (for example `--task task.yml`), or YAML from
-standard input with `--task -`; the top level must be a map. Invalid YAML, a non-map
-or an unreadable file is refused by name before calling the Host. Task fields and
-reports follow the [Workflow declaration](../work/README.md#the-task-and-criterion-report).
-In a Task file, a space and `#` begin a comment, and what follows would not reach the
-Host. The CLI therefore refuses a plain value with a comment after it on its line
-(exit 2) and names the field: `goal: The report of PR #252 is wrong` has to be quoted
-or written as a block with `|`. An empty value with a comment after it (`known: # none
-yet`) is refused too, also when a plain value follows on the lines below: the first line
-of `goal: #252 is wrong`, wrapped, would be dropped. For that, a number or a boolean the
-message says to move the comment to a line of its own, because quoting would make it a
-text. A comment on a line of its own, and one after a quoted text or after the `|` of a
-block, are fine.
+### Values
 
-One cut is not seen: where a plain text is wrapped and its next line begins with `#`,
-that line is a comment on a line of its own. If the text ends there, the line is dropped
-without a word. Nor is a `#` right after the `[` or a `,` of a list in brackets. Write a
-text that may hold `#` as a block with `|`.
+| Type | How it is written |
+| --- | --- |
+| boolean | `true` or `false` |
+| list | Commas between its values: `--pulls 12,15` |
+| object, such as `task` | The path of a YAML file whose top level is a map |
+| any | `-` reads the value from standard input, without its final newline unless it is an object |
 
-A flag given twice, and a second `-`, are refused too: there is one value for a flag and
-one standard input.
+### Comments in a Task file
 
-Only the result is printed on stdout; messages go to stderr. The CLI checks nothing
-but what it cannot send: validating the parameters is the Host's job, so a missing
-`--task` is `invalid_params`. A repeated read is the exception: the CLI validates its
-parameters too, to fill in defaults and bound the whole wait.
+In YAML a space and `#` begin a comment, and what follows would not reach the Host. So a plain value with a comment after it on its line is refused, and the message names the field.
 
-For waiting through either route and its limits, see [Wait for a Work](../../docs/operations/work-and-clients.md#wait-for-a-work).
+| You wrote | Do |
+| --- | --- |
+| `goal: The report of PR #252 is wrong` | Quote the text, or write it as a block with a vertical bar |
+| `known: # none yet`, or a number or a boolean before a comment | Move the comment to a line of its own: quoting would make the value a text |
+| `goal: #252 is wrong`, with more on the lines below | Quote the whole text: its first line would be dropped |
 
-Submit a Work once and keep the Work ID. Reopen it with `work show`; do not submit
-again to recover it. When `work submit` ends with `not_answering`, or because the Host
-closed the connection before it answered, do what the error says ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)).
+A comment on a line of its own is fine, and so is one after a quoted text or after the bar of a block.
 
-## Generated from `packages/api`
+**Two cuts are not seen, and the text is dropped without a word:** a plain text that is wrapped and whose last line begins with `#`, and a `#` right after the `[` or a `,` of a list in brackets. Write a text that may hold `#` as a block.
 
-This route and the MCP server (`packages/mcp`) are both generated from the operation
-table in `packages/api/src/index.ts`, so the two always offer the same operations.
-`tests/cli.test.ts` compares the operations of the help with the table, and
-`packages/mcp/tests/mcp.test.ts` the tools. `tests/sync.test.ts` starts both routes as
-child processes and sends the same calls through both.
+## Contract
 
-## Tests
+- Operations, flags, types, defaults and help come from the table in `packages/api`, so this route offers what the [MCP server](../mcp/README.md) does.
+- Only the result is on stdout.
+- It refuses what it would cut or drop, with exit 2 and before the Host is called: an unknown operation or flag, a flag given twice, a second `-`, a missing or unusable value, a file that is unreadable, invalid YAML or no map, a YAML value cut by a comment.
+- It checks nothing else, so a missing `--task` is `invalid_params` from the Host. Only a repeated read is checked here too, to fill in its defaults and bound the whole wait.
+- A Work is submitted once: keep its ID and reopen it with `work show`. When `work submit` ends with `not_answering`, or the connection closed before the answer, [do what the error says](../../docs/operations/work-and-clients.md#after-a-late-answer).
 
-`tests/cli.test.ts` runs the real entry as a child process against a stand-in Host
-on a real socket in a temporary `SYSTEM_HOME`. Against a real Host it runs in
-[`packages/host/tests/work.test.ts`](../host/tests/work.test.ts). Run both routes'
-tests with `node --test packages/mcp/tests/*.test.ts packages/cli/tests/*.test.ts`.
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `SYSTEM_HOME` | `~/.system` | The environment variable that names the Host home, where the socket is. The installed `system` sets it to [its own home](../host/README.md#the-host-home), whatever the shell has |
+
+In the repository, `pnpm system ...` runs the command line.
+
+## Code
+
+| Path | Holds | Held by |
+| --- | --- | --- |
+| `src/index.ts` | `run(argv, io)`: from the arguments to the exit status. `cliWait` in the table declares a repeated read and its exit statuses | `tests/cli.test.ts` |
+| `bin/system.ts` | The entry, which reaches the Host | `tests/cli.test.ts` |
+
+`tests/cli.test.ts` runs the real entry against a stand-in Host on a real socket. `tests/sync.test.ts` sends the same calls through this route and the MCP server and compares the answers. Against a real Host it runs in [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
+
+Test both routes: `node --test packages/mcp/tests/*.test.ts packages/cli/tests/*.test.ts`.
+
+## Connected
+
+Called by the operator, scripts, and sessions without the MCP server. Names, answers and pages, the same for both routes: [Call an operation](../api/docs/call-an-operation.md). The fields of a Task: [the Workflow declaration](../work/README.md#the-task-and-criterion-report).
