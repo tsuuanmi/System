@@ -183,17 +183,22 @@ async function writersOf(messages: string): Promise<string[]> {
 }
 
 /**
- * Why a repair of the pull request can still change its head: it runs, or it succeeded and no try to push its commit has
- * ended. A row names neither what a Work repairs nor its push, so each Work that can be one is asked for: of the succeeded ones
- * those admitted since the first of `known`, the Works that the reviews and the commits of the pull request name.
+ * Why a repair of the pull request can still change its head: it runs, or it succeeded and either no try to push its commit
+ * has ended or none pushed it and `head` is still the commit it started from, so that `work.publish` can push it. A row
+ * names neither what a Work repairs nor its push, so each Work that can be one is asked for: of the succeeded ones those
+ * admitted since the first of `known`, the Works that the reviews and the commits of the pull request name.
  */
-async function repairsOf(url: string, rows: Row[], known: Set<string>): Promise<string[]> {
+async function repairsOf(url: string, head: string, rows: Row[], known: Set<string>): Promise<string[]> {
   const since = rows.filter(({ id }) => known.has(id)).map(({ admittedAt }) => admittedAt).sort()[0]
   const asked = rows.filter(({ workflow, status, admittedAt }) => workflow === REPAIRS && (status === 'running' || (status === 'succeeded' && since !== undefined && admittedAt >= since)))
-  const coming = (await shown(asked.map(({ id }) => id))).flatMap(({ id, status, repairs, candidate, publication }) => {
+  const coming = (await shown(asked.map(({ id }) => id))).flatMap(({ id, status, repairs, base, candidate, publication }) => {
     if (repairs === undefined) return []
     if (status === 'running') return [{ repairs, why: `the repair Work ${id} is still running` }]
-    return status === 'succeeded' && candidate && publication?.destination && !publication.attempts.length ? [{ repairs, why: `the repair Work ${id} succeeded and has still to push its commit` }] : []
+    if (status !== 'succeeded' || !candidate || !publication?.destination) return []
+    if (!publication.attempts.length) return [{ repairs, why: `the repair Work ${id} succeeded and has still to push its commit` }]
+    // A failed try that names a commit pushed it, and `work.publish` does not push that again.
+    const unpushed = publication.attempts.every(({ outcome, commit }) => outcome === 'failed' && commit === undefined)
+    return unpushed && base?.commit === head ? [{ repairs, why: `the repair Work ${id} succeeded and its push failed; \`system work publish --work ${id}\` tries it again` }] : []
   })
   const ours = new Set((await shown([...new Set(coming.map(({ repairs }) => repairs))])).filter(({ publication }) => publication?.url?.toLowerCase() === url.toLowerCase()).map(({ id }) => id))
   return coming.filter(({ repairs }) => ours.has(repairs)).map(({ why }) => why)
@@ -331,7 +336,7 @@ async function judge(number: number): Promise<Answer> {
   else missing.push(join.missing)
   need(await open(repository, number), 'no conversation is open')
 
-  missing.push(...await repairsOf(pull.html_url, rows, new Set([...found.map(({ reviewed }) => reviewed), ...worksIn(messages)])))
+  missing.push(...await repairsOf(pull.html_url, head, rows, new Set([...found.map(({ reviewed }) => reviewed), ...worksIn(messages)])))
 
   const lines = size(changes)
   const small = lines <= SMALL && !ask.length && !twice.length && !recount.length && !judges.length
