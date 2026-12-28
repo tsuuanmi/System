@@ -12,7 +12,8 @@ import { isArrayLiteralExpression, isArrowFunction, isBlock, isCallExpression, i
 import { API } from 'typescript/sync'
 import { rowConfig } from '@system/work'
 import type { Named } from '../src/names.ts'
-import { detail, view, type Answers } from '../src/view.ts'
+import { view, type Answers } from '../src/view.ts'
+import { detail } from '../src/work.ts'
 import { AT, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 process.env.TZ = 'UTC'
