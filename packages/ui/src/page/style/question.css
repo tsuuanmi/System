@@ -1,0 +1,4 @@
+/* The dialog of a question. A link among its words has its 44 px without moving the lines apart. */
+h2.ask0{font-size:min(1.3125rem,22px)}
+#dlg .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}
+.rw{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
