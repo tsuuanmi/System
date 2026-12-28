@@ -97,7 +97,7 @@ const admitted = z
     destination: pullRequestDestination.optional(),
     /** The label of a replay. */
     replay: z.string().optional(),
-    /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, and the logins that wrote the change. */
+    /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, and the logins and refs that wrote the change. */
     review: z
       .object({ work: id, number: z.number().int().positive(), url: z.string(), repository: z.string(), head: gitTree, mergeBase: sha, evidence: id, writers: z.array(z.string()) })
       .strict()
@@ -129,7 +129,7 @@ const reportOf = (stored: StoredReport): WorkerReport =>
 
 export const laterEvent = z.discriminatedUnion('type', [
   /**
-   * With `step`, a try of a Work that goes on through its review; `evidence` is what the review of that change is given, and `writers` the logins that may not read it.
+   * With `step`, a try of a Work that goes on through its review; `evidence` is what the review of that change is given, and `writers` the logins and refs that may not read it.
    * `ends` is how the Work ends after this try, whatever is left of it: its pull request takes nothing more, or has another head.
    */
   publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional(), evidence: id.optional(), writers: z.array(z.string()).optional(), ends: z.object({ status: z.enum(['succeeded', 'failed']), reason: z.string() }).strict().optional() }).strict(),
@@ -242,7 +242,7 @@ export interface Rounds {
   failed?: { step: string; tries: number; at: string; reason?: string }
   /** The commit a local branch holds. */
   integrated?: string
-  /** What the next review is given, and the logins that wrote a part of the pull request. */
+  /** What the next review is given, and the logins and refs that wrote a part of the pull request. */
   evidence?: string
   writers?: string[]
   /** The last review that ended with its fixed line, the commit it read and, once posted, its comment. */

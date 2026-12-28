@@ -164,6 +164,8 @@ const WRITE_RETRY_MS = 1_000
 /** The longest pause between two tries of moves in a repository that fail for a reason that passes; the first is WRITE_RETRY_MS, and each next one twice as long. */
 const MOVE_PAUSE_MAX_MS = 30_000
 
+/** The most characters of a Work's reason in its row of `work.list`: a page of 200 rows stays within the reply limit. */
+const ROW_REASON = 1_000
 /** How long what routing learned about a Worker's quota is fresh. */
 const SETTLE_INTERVAL_MS = 1_000
 const QUOTA_TTL_MS = 10 * 60_000
@@ -178,6 +180,7 @@ type AccountFailure = keyof typeof REST_STATE
 const ofAccount = (unavailable: Unavailable | undefined): unavailable is AccountFailure => unavailable !== undefined && unavailable !== 'too-long'
 /** The tier of a development Work submitted without one, where a Worker offers it. */
 const DEVELOPMENT_TIER: Tier = 'frontier'
+type Attempt = WorkView['steps'][number]['attempts'][number]
 /** The Attempt that changed a pull request last, the commit it left, the login that made it and the tier its Work was recorded with. */
 interface LastChange { attempt: string; commit: string; login: string | undefined; tier: Tier | undefined; at: number }
 interface Rest {
@@ -447,9 +450,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const offers = (worker: Worker, required: readonly string[]): boolean => required.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true)
   /** Whether a Worker offers something the step asks for only as a stand-by. */
   const standsBy = (worker: Worker, required: readonly string[]): boolean => required.some((capability) => !worker.capabilities.includes(capability))
-  /** The Workers with every capability, less those whose login is barred (a review never goes to a login that wrote the change) and those of a passed-over provider. */
-  const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] =>
-    workers.filter((worker) => offers(worker, required) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))
+  /**
+   * The Workers with every capability, less those of a passed-over provider and those whose login is barred, or is the one that
+   * a barred ref has now: a review never goes to an Account that wrote the change, nor to one that shares its login, and an
+   * Account keeps its ref when the operator changes its login setting.
+   */
+  const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
+    const logins = new Set([...barred, ...workers.filter((worker) => barred.includes(worker.ref)).map(login)])
+    return workers.filter((worker) => offers(worker, required) && !logins.has(login(worker)) && !passed.has(providerOf(worker.ref)))
+  }
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
@@ -488,7 +497,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     new Map((otherLanes(work, step) ?? []).flatMap((first) => first.attempts
       .filter((attempt) => attempt.unavailable === undefined && attempt.status !== 'cancelled' && attempt.status !== 'lost')
       .flatMap((attempt) => { const login = loginOf(work, attempt); return login === undefined ? [] : [[login, first.id] as const] })))
-  /** The logins that may not take a step: those that wrote the change under review, and those of the other lanes. */
+  /** The logins and refs that may not take a step: those that wrote the change under review, and the logins of the other lanes. */
   const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [...work.admitted.review?.writers ?? [], ...(work.rounds && move.produces === 'text' ? [...work.rounds.writers ?? [], ...gaveNone(work, move.step)] : []), ...laneLogins(work, move.step).keys()]
   /** The pull request a Work's reviews read: that of the reviewed Work, or its own where it goes on through its review. A reading of the diff alone is no review. */
   const pullRead = ({ admitted, rounds, view }: WorkState): string | undefined => readsDiff(admitted) ? undefined : admitted.review?.url ?? (rounds && view.publication?.url)
@@ -876,7 +885,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             result = { ...result, status: 'failed', reason: `${reason}; criteria not met: ${unmet.join(', ')}` }
           }
         }
-        result = await bind(result, baseOf(work, move)!)
+        const returned = result
+        result = await bind(returned, baseOf(work, move)!).catch((error): WorkerResult => ({ ...returned, status: 'failed', reason: `the change of the Worker could not be checked: ${message(error)}` }))
       }
     } catch (error) {
       result = { status: 'failed', reason: `the Worker could not be run: ${message(error)}` }
@@ -1093,13 +1103,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** What a login runs, for `waiting`. */
   const load = (worker: Worker): string => {
     const held = loginAttempts(worker)
-    return `${login(worker)} runs ${held.length} of ${concurrency(worker)} Attempts${held.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}`
+    return `${login(worker)} runs ${held.length} of ${concurrency(worker)} Attempts${held.filter(one => !executing.has(one.attempt.id)).map(earlier).join('')}`
   }
-  const earlier = (work: WorkState) => {
-    const old = unconfirmed().find(one => one.work.view.id === work.view.id)
-    return old ? `; ${unstopped(old.attempt.id)}` : ''
+  const earlier = ({ attempt }: { attempt: Attempt }) => `; ${unstopped(attempt)}`
+  /** That an Attempt may still run. Which Accounts are missing is known once every row is mounted. */
+  const unstopped = ({ id, worker }: Attempt) => {
+    const missing = complete && worker !== undefined && !workers.some(({ ref }) => ref === worker)
+    return `Attempt ${id} of ${ending.has(id) ? 'a cancelled Work' : 'an earlier Host'} is not confirmed stopped${missing ? `: its Account ${worker} is not in the settings` : ''}`
   }
-  const unstopped = (attempt: string) => `Attempt ${attempt} of ${ending.has(attempt) ? 'a cancelled Work' : 'an earlier Host'} is not confirmed stopped`
   /** Why a repair is given to nobody yet: git failed when the Host asked who wrote the change, and has for less than RETURN_MS. */
   const unread = (work: WorkState, at: number): string | undefined => {
     const { failed, since } = (work.admitted.repair && lastChanges.get(work.view.id)) || {}
@@ -1112,7 +1123,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (move.kind === 'check') {
       const checks = active.filter(one => one.step.kind === 'check')
       const most = config.checks + (checkRunner?.elsewhere ?? 0)
-      if (checks.length >= most) return { why: `a Check: ${checks.length} of ${most} running${checks.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}` }
+      if (checks.length >= most) return { why: `a Check: ${checks.length} of ${most} running${checks.filter(one => !executing.has(one.attempt.id)).map(earlier).join('')}` }
       if (!checkRunner) return { why: 'the Check runner: none is ready' }
       return undefined
     }
@@ -1123,7 +1134,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     // Named before a full Slot: the step could not use one yet.
     if (own && own.back === undefined && busy(own.worker, work)) return { why: `an Account: ${load(own.worker)}, and wrote the change`, queues: true }
     const taken = active.filter(one => one.step.kind === 'worker').length
-    if (taken >= config.slots) return { why: `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`, queues: true }
+    if (taken >= config.slots) return { why: `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(earlier).join('')}`, queues: true }
     if (capable(move.capabilities).length === 0) return { why: `a Worker with ${move.capabilities.join(', ')}: none is registered` }
     return undefined
   }
@@ -1364,7 +1375,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const each = capable(move.capabilities).map(member => {
             if (lanes.has(login(member))) return `${member.ref} (asked by ${lanes.get(login(member))})`
             if (read.includes(login(member))) return `${member.ref} (gave no review that ends with its fixed line)`
-            if (barred.includes(login(member))) return `${member.ref} (wrote the change under review)`
+            if (!capable(move.capabilities, barred).includes(member)) return `${member.ref} (wrote the change under review)`
             if (move.provider !== undefined && providerOf(member.ref) !== move.provider) return `${member.ref} (not of ${move.provider}, whose pool member this step is)`
             const said = step.attempts.findLast(attempt => attempt.worker === member.ref)
             if (said?.unavailable === 'too-long') return `${member.ref} (${said.reason})`
@@ -1482,7 +1493,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (move.kind === 'wait') {
       const step = work.view.steps.find(candidate => candidate.id === move.step)!
       const attempt = step.attempts.at(-1)!
-      if (!executing.has(attempt.id)) return unstopped(attempt.id)
+      if (!executing.has(attempt.id)) return unstopped(attempt)
       if (work.cancelled) return `Attempt ${attempt.id} to stop: the Work is being cancelled`
       return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check!.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
     }
@@ -1509,12 +1520,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
 
   /** The login that made an Attempt: the one of its dispatch, or its Worker when the record names no login. */
-  const loginOf = (work: WorkState, attempt: WorkView['steps'][number]['attempts'][number]): string | undefined => {
+  const loginOf = (work: WorkState, attempt: Attempt): string | undefined => {
     const dispatch = table.get(work.view.id)!.events.findLast(event => event.type === 'dispatched' && event.attempt === attempt.id)
     return (dispatch?.type === 'dispatched' ? dispatch.login : undefined) ?? attempt.worker
   }
   /**
-   * The logins that made an Attempt of a change of a Work, less each Attempt whose recorded end names the commit it was
+   * The logins and the refs of the Workers that made an Attempt of a change of a Work, less each Attempt whose recorded end names the commit it was
    * given as its change: only that proves it left nothing.
    */
   const writersOf = (work: WorkState): string[] => {
@@ -1525,10 +1536,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (event.status === 'succeeded') from = event.change.commit
       return nothing ? event.attempt : []
     }))
-    return work.view.steps.flatMap(step => step.kind === 'worker' && writes(work, step.id) ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : loginOf(work, attempt) ?? []) : [])
+    return work.view.steps.flatMap(step => step.kind === 'worker' && writes(work, step.id) ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : [loginOf(work, attempt), attempt.worker].filter(one => one !== undefined)) : [])
   }
 
-  /** The logins that wrote a part of a pull request: those of these Works on it, and of each earlier Work that a commit of it names, from whose commit a Work can go on. */
+  /** The logins and refs that wrote a part of a pull request: those of these Works on it, and of each earlier Work that a commit of it names, from whose commit a Work can go on. */
   const writersIn = async (works: readonly WorkState[], repository: string, mergeBase: string, head: string): Promise<string[]> => {
     const messages = await git(repository, ['log', '--format=%B', `${mergeBase}..${head}`])
     const named = new Set([...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].map(([, id]) => id!))
@@ -2315,7 +2326,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const works = await Promise.all(page.map(async (work) => {
         const { view } = work
         const title = await titleOf(work)
-        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), ...(view.reviews === undefined ? {} : { reviews: { number: view.reviews.number, url: view.reviews.url } }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
+        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), ...(view.reviews === undefined ? {} : { reviews: { number: view.reviews.number, url: view.reviews.url } }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason.slice(0, ROW_REASON) }) }
       }))
       return { works, ...(from + limit < all.length ? { next: page.at(-1)!.view.id } : {}) }
     },
