@@ -668,8 +668,10 @@ An entry that goes during a turn can fail a command, as a [directory of a socket
 
 On Linux the `commandHome` of the `claude-code` and of the `codex` row, also that of an entry of [`machines`](#where-an-attempt-runs), may be a directory in
 the Host home, such as `~/.system/workers`, or in a directory that `denyRead` names. Commands can write there. The rest of the Host home stays
-hidden from them, and the Read and Edit tools of Claude Code stay refused it. Do not put it in `accounts/`, or in any other
-place where it would hold [a login](#the-logins-that-are-hidden).
+hidden from them, and the Read and Edit tools of Claude Code stay refused it.
+
+**Name a directory that nothing else uses**, because commands can write all of it: not `projects/` or `releases/`, for example. Do not
+put it in `accounts/`, or in any other place where it would hold [a login](#the-logins-that-are-hidden).
 
 - **Claude Code**: its sandbox makes the path of each `Edit` rule read-only for commands, and all that is in it, whatever `allowWrite` says. On
   Linux it skips a rule that is a glob, and its tools apply one. So a hidden path that holds the `commandHome` is refused to the Edit
