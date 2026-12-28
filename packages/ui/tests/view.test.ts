@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { stateOf } from '../../host/src/todo.ts'
-import { detail, view, type Answers } from '../src/view.ts'
+import { view, type Answers } from '../src/view.ts'
+import { detail } from '../src/work.ts'
 import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => void): Answers => ({
