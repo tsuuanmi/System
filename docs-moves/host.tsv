@@ -1,0 +1,18 @@
+host	packages/host/README.md	
+what-is-here	packages/host/README.md#code	
+locks	packages/host/docs/run-the-host.md#locks	The names, the mode 0600 and the place of the lock files: src/lock.ts and tests/lock.test.ts
+rows	packages/host/docs/rows.md	
+use	packages/host/docs/run-the-host.md	That host.status reports slots: packages/api/README.md#the-status and src/handlers.ts
+a-mac-stays-awake	packages/host/docs/launchd.md#a-mac-stays-awake	The arguments of caffeinate: src/awake.ts and tests/awake.test.ts
+backup	packages/host/docs/backup.md	That a file renamed during the run is copied as before or after, how links that loop are walked, that both attachments are read to compare them: src/backup.ts and tests/work.test.ts
+a-schedule-that-stands-still-after-a-restore	packages/host/docs/after-a-restore.md#a-schedule-that-stands-still	
+a-scratch-host	packages/host/docs/scratch-host.md	The mode of the directories: src/scratch.ts
+the-host-home	packages/host/docs/host-home.md	
+the-files-of-a-project	packages/host/docs/project-files.md	
+outside-the-host-home	packages/host/docs/host-home.md#outside-the-host-home	Who makes each file, where a linked document of docs/operations says it
+who-may-open-it	packages/host/docs/host-home.md#who-may-open-it	
+settings-of-the-operator	packages/host/docs/settings.md	
+edits-while-the-host-serves	packages/host/docs/settings.md#what-applies-when	The marks of an Account: packages/host/docs/account-marks.md. The faults: packages/host/docs/settings.md#what-a-start-passes-over. How a row is replaced, and that a reason goes once the file can be read: src/settings.ts and tests/settings.test.ts
+other-machines	packages/host/docs/other-machines.md	
+the-install	packages/host/docs/update.md	The locks of a trial, trials of older releases in the temporary directory, the end of what git started, when the pid is asked, which restart fails at once: src/release.ts and tests/update.test.ts
+under-launchd-on-macos	packages/host/docs/launchd.md	The keys of the property list: src/unit.ts. The waits, and when a print without a pid line says that the job runs nothing: src/release.ts, src/service.ts, tests/service.test.ts and tests/update.test.ts. Publishing: packages/host/docs/run-the-host.md#publish
