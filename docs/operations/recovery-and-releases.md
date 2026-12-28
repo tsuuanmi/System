@@ -47,10 +47,28 @@ To restore one:
 1. **A Host to restore.** On a new machine, [install the
    Host](setup.md#install-the-host) first, with the repositories of the approved
    workspaces at the paths the settings name. Stop it:
-   `systemctl --user stop system-host`. Stop the backup timer too
+   `systemctl --user stop system-host`. On a Mac `launchctl bootout` can return
+   while the Host still ends, so run this block and begin step 2 only after it
+   says that the job is gone:
+
+   ```sh
+   (
+     sudo launchctl bootout system/system-host
+     tries=0
+     while launchctl print system/system-host >/dev/null 2>&1; do
+       tries=$((tries + 1))
+       [ "$tries" -le 60 ] || { echo 'system-host is still loaded after a minute: do not begin step 2' >&2; exit 1; }
+       sleep 1
+     done
+     echo 'the job system-host is gone'
+   )
+   ```
+
+   Stop the backup timer too
    (`systemctl --user stop system-backup.timer`), so that the backups you choose
    from are not pruned meanwhile; on a Mac stop its [job](setup.md#on-macos) with
-   `sudo launchctl bootout system/system-backup`, which fails when none is loaded. For a
+   `sudo launchctl bootout system/system-backup`, which fails when none is loaded. Do not
+   restart a Mac before step 5: its next start loads both jobs again. For a
    restore into another home, stop the Host of the old one too: [only one may serve the store](#move-the-host-to-another-machine).
 2. **Move aside and copy.** Never leave an old `state.sqlite-wal` or
    `state.sqlite-shm` beside a restored store. Run this whole block: it sets the
@@ -109,7 +127,8 @@ To restore one:
    runs there before you start: the store does not know one that began after the backup.
    To read the records first with no Worker able to run, follow
    [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
-5. **Start and look.** `systemctl --user start system-host`, then
+5. **Start and look.** `systemctl --user start system-host`, on a Mac
+   `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist`, then
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
    again. `ready` does not show a missing login: `system worker list` says `signed-out` for its Account
@@ -178,7 +197,9 @@ Schedules.
     `system host status` names them and no `settings.reason` refuses the edit. A
     Schedule whose time has passed fires once.
 
-To give the move up, stop and disable the new Host and its timers. On the old
+To give the move up, stop and disable the new Host and its timers
+(`systemctl --user disable --now system-host system-backup.timer`; on a Mac the four
+`sudo` commands of step 5, there). On the old
 one, replace `schedules: []` with the commented list as in step 10, run
 `systemctl --user enable --now` on `system-host`, `system-backup.timer` and each
 other timer you disabled, then check the status as there. On a Mac
@@ -224,7 +245,9 @@ stays unverified.
 ### Rehearse a release on a machine
 
 A commit is fit to release when a Host booted from it, on its own home, carried
-one Work on each enabled Runtime ([evidence map](../../.agents/project.md#evidence-map)).
+one Work on each enabled Runtime that a scratch Host takes ([evidence map](../../.agents/project.md#evidence-map)).
+It [refuses the Accounts of the `antigravity` row](../../packages/host/README.md#a-scratch-host): where that
+row is enabled, name its Runtime in the release question as not tested.
 Steps, with `<...>` for what differs between machines:
 
 1. **Host from the commit.** Make a worktree of the repository at `<commit>`,

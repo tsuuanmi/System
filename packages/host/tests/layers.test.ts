@@ -86,7 +86,8 @@ test('the choice of the tests of a change still reaches what no import shows, an
     for (const from of ['host/tests/work', 'work/tests/rounds']) assert.ok(reaches(from, `.agents/${file}`), `${from}: the text of ${file}, which the Host gives a Worker`)
   }
   assert.ok(!reaches('work/tests/rounds', '.agents/skills/release/SKILL.md'), 'a skill that no step names')
-  assert.ok(!reaches('work/tests/work', 'packages/ui/src/page.html'), 'a choice of everything is no choice')
+  assert.ok(reaches('ui/tests/page', 'packages/ui/src/page/script/base.js'), 'a file of the page, which `page.ts` names')
+  assert.ok(!reaches('work/tests/work', 'packages/ui/src/page/index.html'), 'a choice of everything is no choice')
 })
 
 test('the command of the choice counts deleted files and files not committed among what differs from origin/dev', (t) => {

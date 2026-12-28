@@ -22,7 +22,7 @@ Built on the Claude Code CLI, the Codex CLI and the Antigravity CLI, which are t
 | `bin/worker-machine.ts` | The program that runs a Claude Code Attempt [on another machine](#an-attempt-on-another-machine). |
 | `src/remote.ts` | The Host side of it: which Attempts go to another machine, the waiting for it, and the way back of the change. |
 | `src/machine-protocol.ts` | The requests and answers of the two, and the bounds of an answer. |
-| `tests/` | `contract.test.ts` runs the Workers of the three rows under the cases every Worker passes, and `claude-code.test.ts`, `codex.test.ts` and `antigravity.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream; in `claude-code.test.ts` many runs of the stand-in are instead a call in the test's process (`support/claude.ts`), while its start, its end and its stop by a signal are tested with the program. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own, and `remote.test.ts` runs an Account whose Attempts go there, through a stand-in for `ssh`. |
+| `tests/` | `contract.test.ts` runs the Workers of the three rows under the cases every Worker passes, and `claude-code.test.ts`, `codex.test.ts` and `antigravity.test.ts` what is each one's own, on real git against `fixtures/`, stand-ins that print the CLI's stream, through the real subprocess service; `claude-code.test.ts` (with `support/claude.ts`) and `codex.test.ts` start their stand-in so where a process shows the rule, such as its start, its end or its stop by a signal, and otherwise call it in the test's own process. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own, and `remote.test.ts` runs an Account whose Attempts go there, through a stand-in for `ssh`. |
 
 ## The root
 
@@ -1206,9 +1206,9 @@ The sandbox alone, through `codex sandbox` with no login and the permission prof
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-Neither adapter's Worker is offered a skill of a plugin that
-[`.agents/README.md`](../../.agents/README.md) names; those reach a session of the
-operator. This is a known limit of both rows.
+Neither adapter's Worker is offered a skill of a plugin from the operator's own setup. This is a known limit of both
+rows. A plugin that the repository itself brings or enables is refused by the `claude-code` row only with the sandbox on
+([Project settings](#project-settings)).
 
 With `--ignore-user-config`, which the row passes, neither Codex 0.171.0 nor 0.180.0 ran a program that the repository's own `.codex` directory names.
 

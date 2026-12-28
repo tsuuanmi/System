@@ -9,6 +9,7 @@
  */
 import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { evidenceOf } from '@system/api/evidence'
@@ -1629,7 +1630,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const memory = admitted.memory === undefined ? undefined : await artifacts.readText(admitted.memory)
     if (admitted.memory !== undefined && !memory) throw new Error(`the Memory ${admitted.memory} of Work ${id} is missing from the Artifact store`)
     const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async ({ prompt }) => prompt ? (await artifacts.readText(prompt))?.text ?? '' : ''))
-    return text => repositoryPaths(withoutMemory(text, memory?.text, anySpaces), prompts)
+    const unremembered = withoutMemory(memory?.text, anySpaces)
+    return text => repositoryPaths(unremembered(text), prompts)
   }
   /** The whole text of a succeeded review as its Worker wrote it, and the Attempt: of a review Work, or of a step of the Work whose change it read. */
   const reviewAsWritten = async ({ view }: WorkState, step = view.steps.at(-1)!.id) => {
@@ -1946,7 +1948,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     guard(text, 'the review')
     guard(text.replace(/\s+/g, ' '), 'the review')
     const clean = await redaction(id, true)
-    for (const finding of findingsOf(text).important) guard(shownFinding(finding, clean) ?? '', 'the review')
+    for (const finding of findingsOf(text).important) {
+      guard(shownFinding(finding, clean) ?? '', 'the review')
+      // There can be thousands: the Host goes on between them.
+      await setImmediate()
+    }
     return clean
   }
 
@@ -2028,9 +2034,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (url !== undefined) {
       // An earlier try pushed this repair. Who took it off the branch since meant to: as for a repair Work, only the comment is left.
       let pull: Seen | undefined
-      const { comment: posted } = await comment(work, into!, guard, found => { pull = found })
+      const { comment: posted, reason } = await comment(work, into!, guard, found => { pull = found })
       if (pull!.state === 'CLOSED') throw new Refused(`pull request ${url} is closed, not merged; the commit ${view.candidate!.commit} was pushed to its branch`)
-      return { outcome: 'found' as const, commit: view.candidate!.commit, number: into!.number, url, comment: posted, repository: target }
+      return { outcome: 'found' as const, commit: view.candidate!.commit, number: into!.number, url, comment: posted, ...(reason === undefined ? {} : { reason }), repository: target }
     }
     const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard, () => {
       pushed.add(step === undefined ? view.id : ownChange(work)!.attempt)
