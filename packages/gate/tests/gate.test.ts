@@ -264,14 +264,14 @@ const FILES: Record<string, string[]> = {
   [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
   [CHECK]: ['packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/elsewhere.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/src/ssh.ts', 'packages/work/src/workflows.ts', 'packages/work/workflows/development.yml'],
   [LOGINS]: [
-    'packages/host/src/backup.ts', 'packages/host/src/home.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
+    'packages/host/src/backup.ts', 'packages/host/src/home.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/mcp/bin/gateway.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/src/gateway.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
     'packages/runtime/bin/worker-machine.ts', ...['antigravity', 'claude-code', 'codex', 'index', 'machine-protocol', 'remote'].map(name => `packages/runtime/src/${name}.ts`),
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
     'packages/website/bin/website-machine.ts', 'packages/website/src/remote.ts', 'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/website/src/transport.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
   [PERMISSIONS]: [
-    '.claude/settings.json', 'install.sh', 'packages/api/src/socket.ts', 'packages/host/cordis.yml', 'packages/host/src/machines.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/host/src/todo-edit.ts',
-    'packages/mcp/bin/http.ts', 'packages/mcp/bin/mcp.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
+    '.claude/settings.json', 'install.sh', 'packages/api/src/socket.ts', 'packages/host/cordis.yml', 'packages/host/src/machines.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/host/src/todo-edit.ts', 'packages/host/src/unit.ts',
+    'packages/mcp/bin/gateway.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/bin/mcp.ts', 'packages/mcp/src/gateway.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
     'packages/runtime/bin/worker-machine.ts', ...['antigravity', 'claude-code', 'codex', 'index', 'remote'].map(name => `packages/runtime/src/${name}.ts`),
   ],
   [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/merge/README.md', 'packages/merge/bin/merge.ts', 'packages/merge/package.json', 'packages/merge/src/index.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],

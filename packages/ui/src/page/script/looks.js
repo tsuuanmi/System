@@ -117,7 +117,7 @@ const lookRow = ([id, to, sign, name, about = [], at]) =>
   `<a class="it look ${sign}${at ? ' now' : ''}" id="look-${id}" ${to[0] === '@' ? `href="#system" data-to="${to.slice(1)}"` : `href="#${to}"`}>${svg(sign)}<span><span class="rw">${sign === 'failed' ? 'Trouble' : 'To check'}: </span><span class="t">${e(name)}</span>${about.length ? ` <span class="d">${e(short(about.join(', '), 60))}</span>` : ''}</span>${at ? ` <span class="st">${e(at)}</span>` : ''}${svg('go')}</a>`
 
 // The part of System that the wide layout shows: of those opened and still there the last, or else the pull requests.
-const shownPart = () => S.parts.findLast((k) => k !== 'unread' || unreadParts().length) ?? 'pulls',
+const shownPart = () => S.parts.filter((k) => k !== 'unread' || unreadParts().length).pop() ?? 'pulls',
   // Whether a part is open in the window as it is; and to open one, which in the wide layout closes the one that is shown.
   isOpen = (k) => (wide() ? k === shownPart() : S.parts.includes(k)),
   openPart = (k) => {

@@ -52,16 +52,20 @@ async function rounds(t: TestContext) {
     },
   })
   const readers = new Map<string, () => void>()
+  let writer: () => void
+  const registerWriter = (login?: string) => { writer = register('writer/1', { capabilities: ['develop.implement', 'review.finding', 'tier.economy'], concurrency: 3, ...(login === undefined ? {} : { login }) }) }
+  /** The operator gives the Account that writes another login. */
+  const changeLogin = () => { writer(); registerWriter('another login') }
   const restart = async () => {
     await ctx.fiber.dispose()
     await start(8, [], true, 4, 'none/1', ['other'], false)
-    register('writer/1', { capabilities: ['develop.implement', 'review.finding', 'tier.economy'], concurrency: 3 })
+    registerWriter()
     for (const ref of ['reader/1', 'reader/2']) readers.set(ref, register(ref, { capabilities: ['review.finding'], concurrency: 3 }))
     work.rowsMounted()
   }
   await restart()
   t.after(async () => { await ctx.fiber.dispose(); await start() })
-  return { send, register, readers, restart }
+  return { send, register, readers, restart, changeLogin }
 }
 
 const steps = (view: WorkView) => view.steps.map(step => [step.id, step.state, step.attempts.map(attempt => attempt.worker ?? 'check')])
@@ -466,8 +470,8 @@ test('a repair that ran out of time goes on once from its kept files, one that l
   assert.deepEqual([after.status, after.steps[3]!.attempts.length], ['succeeded', 2], after.reason)
 })
 
-test('a second review of one head goes to another Account, whichever of the two is inside its Work, and a review inside goes to no writer of an earlier Work its change goes on from', { timeout: 300_000 }, async t => {
-  const { send, register, readers } = await rounds(t)
+test('a second review of one head goes to another Account, whichever of the two is inside its Work, and a review inside goes neither to the writer, also with another login, nor to one of an earlier Work its change goes on from', { timeout: 300_000 }, async t => {
+  const { send, register, readers, changeLogin } = await rounds(t)
   const review = async (of: string) => (await submit({ repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it too', reviews: of } })).work
   const readBy = (view: WorkView, step = 0) => view.steps[step]!.attempts.map(({ worker }) => worker)
   // By its quota the first is preferred to the second, and that to the third.
@@ -492,7 +496,7 @@ test('a second review of one head goes to another Account, whichever of the two 
   const earlier = await finished(await send({ first: signed('earlier.txt') }, { tier: 'frontier' }))
   assert.deepEqual([earlier.status, readBy(earlier)], ['succeeded', ['earlier/1']])
   for (const remove of left) remove()
-  const barred = await finished(await send({ first: signed('later.txt') }, { ref: earlier.candidate!.commit }))
+  const barred = await finished(await send({ first: async request => { changeLogin(); return signed('later.txt')(request) } }, { ref: earlier.candidate!.commit }))
   assert.equal(barred.status, 'failed')
   assert.match(barred.reason!, /writer\/1 \(wrote the change under review\)/)
   assert.match(barred.reason!, /earlier\/1 \(wrote the change under review\)/)
@@ -609,7 +613,7 @@ test('each branch of a Work waits out a fault of its repository, and nothing of 
 })
 
 test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged and its branch deleted, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
-  const { send } = await rounds(t)
+  const { send, register } = await rounds(t)
   const clock = heldClock(t)
   const all = Promise.withResolvers<void>()
   let waiting = 3
@@ -628,12 +632,16 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   const before = requests(reset, 'repair-1')[0]!.base!.commit
   await git(github().remote, ['update-ref', `refs/heads/system/${reset}`, before])
   setGithub(s => { delete s.mode })
+  // Only one form of the comment holds this value: it is written without any finding, and the repair says so.
+  const removeForm = register('form/login', { capabilities: ['other'], secrets: async () => ['This text is shown as written'] })
   // Past the time of the second try and not of a third: the first one that meets what happened has to settle each Work.
   clock.ahead(61_000)
   wakeLane()
   const views = await Promise.all(ids.map(finished))
   assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'failed', 'failed'], JSON.stringify(views.map(({ reason }) => reason)))
   assert.match(views[0]!.reason!, /was merged when its review was published$/)
+  assert.match(views[0]!.publication!.attempts.findLast(one => one.step === 'repair-1')!.reason ?? '', /^the comment on the reviews and repairs holds a credential of Worker form\/login[^]*; it was written without any finding$/)
+  removeForm()
   assert.match(views[1]!.reason!, /the pull request branch moved to/)
   assert.equal(await remoteHead(views[1]!), before, 'who took the commit off the branch meant to')
   assert.match(views[2]!.reason!, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/)

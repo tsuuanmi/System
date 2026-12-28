@@ -44,7 +44,7 @@ From the repository root.
 | Merged into `dev` | After `git fetch`: `git merge-base --is-ancestor <commit> origin/dev`, with the squash commit that `gh pr view <number> --json state,mergeCommit` gives. The head of a pull request is not in `dev` after its squash merge |
 | A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |
 | A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
-| A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime ([steps](../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)). When the update path changed: `system update` and the way back ran on a scratch home |
+| A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime that a scratch Host takes, and the release question names each other one as not tested ([steps](../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)). When the update path changed: `system update` and the way back ran on a scratch home |
 
 ## Escaped faults
 

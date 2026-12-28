@@ -28,7 +28,7 @@ const close = (page: string) => page
   .replace(/(?<=<style>\n)[\s\S]*?(?=<\/style>)/, (style) => style
     .replace(/\/\*[\s\S]*?\*\/\s*/g, '\n')
     .replace(/\s*\n\s*\n\s*/g, '\r')
-    .replace(/(@media[^{]*\{)\n *([\s\S]*?)\n\}/g, (all, query, rules) => (rules.includes('\r') ? `${query}\r${rules}\r}` : all))
+    .replace(/(@media[^{]*\{(?:\s*@media[^{]*\{)?)\n *([\s\S]*?)\n\}/g, (all, query, rules) => (rules.includes('\r') ? `${query}\r${rules}\r}` : all))
     .replace(/[^{};\r]+\{/g, (head) => head.replace(/ ?([>+~]) /g, '$1').replace(' {', '{').replace('@media (', '@media('))
     .replace(/='([a-z]+)'\]/g, '=$1]')
     .replace(/([:,{};])[ \n]+/g, '$1')
@@ -62,8 +62,8 @@ class DateTimeFormat {
 const PHONE = '(max-width:820px),(max-height:500px) and (pointer:coarse)'
 /** The windows whose board is one list. */
 const LIST = '(max-width:1100px),(max-height:500px) and (pointer:coarse)'
-/** The windows of the wide layout: the two conditions of `LIST` denied together, so that each window has exactly one of the two. */
-const WIDE = 'not ((max-width:1100px) or ((max-height:500px) and (pointer:coarse)))'
+/** The windows of the wide layout: each condition of `LIST` denied, one query in the other, so that each window has exactly one of the two. An older browser does not read `not (… or …)`. */
+const WIDE = LIST.split(',').map((one) => `not all and ${one}`).join('{@media ')
 
 const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {}) =>
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
@@ -3817,7 +3817,6 @@ test('a page whose markup has no place for the style or for the script does not 
 })
 
 test('every window has either the wide layout or the list, in the style and in the script', () => {
-  assert.equal(WIDE, `not (${LIST.split(',').map((one) => (one.includes(' and ') ? `(${one})` : one)).join(' or ')})`)
   assert.equal(occurrences(`@media ${WIDE}{`, STYLE), 1)
   assert.equal(occurrences(`const LIST=matchMedia('${LIST}')`, SCRIPT), 1)
   assert.equal(occurrences('const wide=()=>!LIST.matches;', SCRIPT), 1)
@@ -3826,11 +3825,15 @@ test('every window has either the wide layout or the list, in the style and in t
 test('the style holds the rules that no browser of these tests can see: for a phone and a finger, the width of a line, long words and the colours', () => {
   assert.match(SOURCE, /<meta name="viewport" content="width=device-width,viewport-fit=cover">/)
   for (const [name, content] of [['theme-color', '#faf9f5" media="(prefers-color-scheme: light)'], ['theme-color', '#262624" media="(prefers-color-scheme: dark)'], ['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'System'], ['apple-mobile-web-app-status-bar-style', 'default']]) assert.ok(SOURCE.includes(`<meta name="${name}" content="${content}">`), name)
-  /** The lines of the rules under one query. */
+  /** The lines of the rules under one query, or under all of those that stand one in the other: these end together. */
   const under = (query: string) => {
-    const from = STYLE.indexOf(`@media ${query}{\n`.replace('@media (', '@media('))
+    const head = `@media ${query}{\n`.replace('@media (', '@media(')
+    const from = STYLE.indexOf(head)
     assert.ok(from >= 0, query)
-    return STYLE.slice(from, STYLE.indexOf('\n}', from))
+    let end = from + head.length
+    for (let open = 1; open && end < STYLE.length; end++) open += STYLE[end] === '{' ? 1 : STYLE[end] === '}' ? -1 : 0
+    assert.match(STYLE.slice(end), new RegExp(`^(?:\\s*\\}){${occurrences('{', query)}}`), `a rule stands outside the inner query of ${query}`)
+    return STYLE.slice(from, end - 1)
   }
   const phone = under(PHONE)
   for (const rule of [
@@ -3853,6 +3856,10 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   // Research, Home and System take the width of the window, a row is one line, and a dialog is as high as the window.
   const wideLayout = under(WIDE)
   for (const rule of ['\n.board{display:flex;gap:12px;overflow:auto hidden;max-height:', '\n.col{flex:1 0 208px;', 'overflow:hidden auto;', '.one,.home>section,', '\n#view .it:not(.new) .t{display:block;white-space:nowrap;text-overflow:ellipsis}', '\n.stack{table-layout:fixed}.stack :is(th,td){padding-right:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\ndialog{margin:0 0 0 auto;', 'height:100dvh;max-height:none;']) assert.ok(wideLayout.includes(rule), rule)
+  // An older browser drops a height in `dvh`: without the same in `vh` before it a long dialog or column would not scroll.
+  const heights = [...wideLayout.matchAll(/([\w-]+:[^;{}]*\ddvh[^;{}]*)/g)].map(([, one]) => one!)
+  assert.equal(heights.length, 2)
+  for (const one of heights) assert.ok(wideLayout.includes(`${one.replace('dvh', 'vh')};${one}`), one)
   // A closed fold of Research is one line and one for its trouble, and open it says all; a pull request and a failed Work are cut.
   for (const rule of ['\n.turns .head{display:inline-flex;justify-content:space-between;', '.turns summary>.d,.head>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '.head>.d{flex:none}', '.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}', '\n#pulls-in .li{flex-wrap:nowrap;', '\n#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}']) assert.ok(wideLayout.includes(rule), rule)
   // The narrowest and the usual windows leave room for the name of an Account with a sign, and for some words of "Why".
@@ -4898,6 +4905,8 @@ test('Home says what System found in itself today and where each repair stands, 
     [{ state: 'in progress', because: `${ref(9)} succeeded without a pull request; nothing further is linked`, ...ran('succeeded') }, 'stalled'],
     [{ state: 'unknown', because: 'gh', pulls: [{ repository: 'example/shop', number: 50, unknown: 'gh' }] }, 'not known'],
     [pr(33, 'closed'), 'to do, #33 closed', pullUrl(33)],
+    // Of two that were closed the last.
+    [{ pulls: [...pr(33, 'closed').pulls, ...pr(34, 'closed').pulls] }, 'to do, #34 closed', pullUrl(34)],
     // The open one tells, also where a Work runs on it.
     [{ state: 'in progress', because: `${ref(9)} runs`, ...ran('running'), pulls: [...pr(41, 'open').pulls, ...pr(33, 'closed').pulls] }, 'draft #41', pullUrl(41)],
   ]
@@ -5826,6 +5835,12 @@ test('in the wide layout a question on Home is one line, the question alone with
   assert.deepEqual(lined(at()), [
     ['Raise the limit?', 'shop', '2 h ago'], ['Which of these?', 'attic', '3 h ago'], ['Raise it? …', 'garden', '4 h ago'], ['Which?', 'shop', '3 days ago'], ['The release waits. Say when.', 'shop', '1 h ago'],
   ])
+  // What the server ended with "…" has no second one.
+  for (const words of ['2026-01-15 07:00 UTC: Raise it? Or lo', 'The release wai']) {
+    const cut = await page(asking({ project: 'shop', text: `- ${words}`, omitted: 9 }))
+    cut.turn(false)
+    assert.equal(lined(cut())[0]![0], `${words.replace(/^2.*?: /, '')}…`)
+  }
   // A date is only in the dialog, and one that is no day that has been gives no age.
   assert.ok(sheets(at).some((one) => text(one).startsWith('Which? shop, asked 3 days ago, on 2026-01-12')))
   const dated = await page(asking({ project: 'shop', text: '- 2026-01-15 07:4x UTC: Today?\n- 2026-01-14 07:4x UTC: Before?\n- 2026-01-19: Later?\n- 2026-13-40: Never?' }))
@@ -5851,13 +5866,13 @@ test('in the wide layout a question on Home is one line, the question alone with
 const REFUSED = 'Sign in to Muse 1 again? The site refused its login at 21:00 UTC (w-1). Recommend: yes, with Kimi 1.'
 
 test('a question that asks only to sign in an Account again is left out, also of the count, while the row of that Account asks it, and any other question stays', async () => {
-  const home = async (asked: string, { out = ['muse-website/1'], omitted = 0, ...more }: { out?: string[]; omitted?: number; [key: string]: unknown } = {}) => {
+  const home = async (asked: string, { out = ['muse-website/1'], omitted = 0, hide = '0', ...more }: { out?: string[]; omitted?: number; hide?: string; [key: string]: unknown } = {}) => {
     const at = await page(made((answer) => {
       quiet(answer)
       answer.pullRequests.items[0].open.items = [pullOf(41)]
       answer.operator.signedOut.items = out.map((account) => ({ account, since: '2026-01-15T03:00:00.000Z' }))
       answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 07:00 UTC: ${asked}`, omitted }]
-    }, { workers: { result: { workers: [account('muse-website/1', out.includes('muse-website/1') ? 'signed-out' : 'headroom'), account('muse-website/2', 'headroom'), account('claude-code/2', 'headroom')] } as any }, ...more }))
+    }, { workers: { result: { workers: [account('muse-website/1', out.includes('muse-website/1') ? 'signed-out' : 'headroom'), account('muse-website/2', 'headroom'), account('claude-code/2', 'headroom')] } as any }, ...more }), { storage: new Map([['hide-emails', hide]]) })
     const both = [1000, 1280].map((width) => {
       at.turn(false, width)
       return [waiting(at()).filter(({ wait }) => wait !== undefined).length, headings(at())[0]]
@@ -5883,6 +5898,12 @@ test('a question that asks only to sign in an Account again is left out, also of
   assert.deepEqual(await home('Sign in to Web again?', names({ 'muse-website/1': { label: 'Web' }, 'muse-website/2': { label: 'Web' } })), stays)
   // Also while the Accounts are not read: the labels tell it.
   assert.deepEqual(await home('Sign in to Web again?', { workers: { failed: 'no' }, ...names({ 'muse-website/1': { label: 'Web' }, 'muse-website/2': { label: 'Web' } }) }), stays)
+  // With emails hidden too an Account is the one that the notes name, though each address reads the same.
+  for (const hide of ['0', '1']) {
+    const mails = { hide, ...names({ 'muse-website/1': { label: 'one@example.com' }, 'muse-website/2': { email: 'two@example.com' } }) }
+    assert.deepEqual(await home('Sign in to two@example.com again?', mails), stays, hide)
+    assert.deepEqual(await home('Sign in to one@example.com again?', mails), once, hide)
+  }
   // An item without a date is a note too. The dialog of the Account has each entry whole, and that of another one has none.
   const told = await page(made((answer) => {
     quiet(answer)

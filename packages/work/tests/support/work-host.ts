@@ -261,15 +261,15 @@ export const outline = (body: string): string[] => body.replace(/^(`{3,}).*\n[^]
 export const folded = (summary: string, ...headings: string[]) => ['<details>', `<summary>${summary}</summary>`, ...headings, '</details>']
 
 /**
- * A `git` first on the PATH notes each call on `repository` that names a ref under `refs/heads/system`, and fails it
+ * A `git` first on the PATH notes each call on `repository` that names a ref under `refs/heads/system`, or what `names` says, and fails it
  * while the file `fault` is there, or one time when the file `once` is.
  */
-export function faultyGit(t: TestContext, repository: string) {
+export function faultyGit(t: TestContext, repository: string, names = 'refs/heads/system') {
   const bin = mkdtempSync(join(scratch, 'faulty-git-'))
   const [calls, fault, once] = [join(bin, 'calls'), join(bin, 'fault'), join(bin, 'once')]
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   writeFileSync(join(bin, 'git'), `#!/bin/sh
-case "$2 $*" in '${repository} '*refs/heads/system*)
+case "$2 $*" in '${repository} '*'${names}'*)
   echo "$*" >>'${calls}'
   if [ -e '${fault}' ] || rm '${once}' 2>/dev/null; then echo 'fatal: the fault of this test' >&2; exit 128; fi;;
 esac
