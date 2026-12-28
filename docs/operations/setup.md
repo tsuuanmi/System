@@ -24,8 +24,8 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | GitHub CLI | a signed-in `gh` on `PATH` | Only for a workspace with [`pullRequest`](#add-a-project). |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
-| `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
-| Git | 2.31 or later; 2.38 or later for the [merge gate](../../packages/gate/README.md); 2.41 or later to run the Check of this repository, on any machine | [The tests of `packages/git`](../../packages/git/README.md#tests) need 2.41; the Host runs with 2.31, except over [a sparse checkout with files missing](../../packages/runtime/README.md#what-a-capture-takes). The gate needs `git merge-tree --write-tree`, which git has since 2.38. Another machine that runs Checks needs [the major and minor version of the Host's git](../../packages/verification/README.md#set-up-a-machine) too, so raise both together. With one older than 2.31 the first `system update` works, and a second one to the release `current` names refuses that good release: it says the directory "is not what the commit holds". One to another release already there installs it anew. |
+| `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/docs/citations.md) opens no PDF. |
+| Git | 2.31 or later; 2.38 or later for the [merge gate](../../packages/gate/README.md); 2.41 or later to run the Check of this repository, on any machine | [The tests of `packages/git`](../../packages/git/README.md#tests) need 2.41; the Host runs with 2.31, except over [a sparse checkout with files missing](../../packages/runtime/README.md#what-a-capture-takes). The gate needs `git merge-tree --write-tree`, which git has since 2.38. Another machine that runs Checks needs [the major and minor version of the Host's git](../../packages/verification/docs/other-machines.md#set-up-a-machine) too, so raise both together. With one older than 2.31 the first `system update` works, and a second one to the release `current` names refuses that good release: it says the directory "is not what the commit holds". One to another release already there installs it anew. |
 | Python | 3.8 or later | For the [documentation checks](../governance/documentation.md#check-a-change), two of which the Check runs. |
 
 ## Steps
@@ -60,7 +60,7 @@ SYSTEM_HOME=$(mktemp -d) pnpm host check    # boot the Host's Profile on a home 
 
 with one entry for each row the
 [host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled; the `sandbox` row is disabled by the
-[Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase).
+[Development Profile](../architecture/development-phase.md).
 
 ## Run a Work
 
@@ -336,7 +336,7 @@ to that home before starting.
      Host's sandboxed Check gets an empty one.
    - It looks up the remote with this shell's login, not the Host's.
    - It runs here, even where the Host's runs on
-     [another machine](../../packages/verification/README.md#checks-on-other-machines).
+     [another machine](../../packages/verification/docs/other-machines.md).
 
 6. **The Memory.** [Give the Project its Memory](#give-a-project-its-memory) before
    submitting its first Work.
@@ -365,7 +365,7 @@ to that home before starting.
 
 8. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
    at once (`checks` on the `work` row, and the places on
-   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts.
+   [other machines](../../packages/verification/docs/other-machines.md)), and Accounts.
 
 9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
@@ -479,7 +479,7 @@ is read only below its anchor, so keep the `checks` row above them.
    The fields are in the tables of the
    [`claude-code`](../../packages/runtime/README.md#the-row),
    [`codex`](../../packages/runtime/README.md#the-codex-row) and
-   [`checks`](../../packages/verification/README.md#checks-config) rows.
+   [`checks`](../../packages/verification/README.md#settings) rows.
 
    After `pnpm-lock.yaml` changed, a Worker's `pnpm install --offline` can fail with
    `ERR_PNPM_NO_OFFLINE_META` until pnpm has
@@ -511,20 +511,20 @@ With the sandbox on:
 | | A Worker's command | The Check |
 | --- | --- | --- |
 | Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects and the files of Git LFS in the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
-| Reads | Not the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden) or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
+| Reads | Not the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden) or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/docs/containment.md#what-it-closes) |
 | Network | Claude Code: only `allowedDomains`. Codex: none, so a package that is not in the store cannot be installed | Open, unless `network` is `false` |
 | Sockets of the machine, such as Docker's | Hidden | Hidden, unless `readable` or `writable` opens one |
 
 What stays reachable is in the known limits of the
 [Workers](../../packages/runtime/README.md#known-limits) and of the
-[Check](../../packages/verification/README.md#what-the-containment-enforces).
+[Check](../../packages/verification/docs/containment.md#what-it-closes).
 
 ### The sandbox on macOS
 
 The fields of the rows differ there. The `checks` row takes `sandbox: true` too, for a Check that itself makes
 no sandbox and no launchd job: this repository's own does, so leave the row without it here. What the
 containment of a Check refuses there, and what was tried on a Mac, is in
-[its README](../../packages/verification/README.md#the-containment-on-macos).
+[its README](../../packages/verification/docs/containment-on-macos.md).
 
 ```yaml
 - id: claude-code
@@ -963,7 +963,7 @@ mkdir -p -m 700 "${SYSTEM_HOME:-$HOME/.system}"
 ```
 
 - **Roots and caches.** Give each [`root`](#turn-the-sandbox-on-or-off), the `commandHome` and a
-  [cache of the Check](../../packages/verification/README.md#what-a-repositorys-check-needs-from-the-operator) a directory of your own with mode 700.
+  [cache of the Check](../../packages/verification/docs/containment.md#turn-it-on) a directory of your own with mode 700.
 - **Command lines.** Every account can read them, so put no secret in the command of a Check.
 - **The dashboard.** Serve it [over its socket](../../packages/ui/README.md#over-a-socket).
 - **Exit 3 without a Host of your own.** Another account may hold the
@@ -1772,7 +1772,7 @@ The [host package](../../packages/host/README.md#the-install) has each step, the
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
 
 **Machines that run Checks or Attempts.** An update does not move the checkout of System on a
-machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines) or of the
+machine under `machines` of the [`checks` row](../../packages/verification/docs/other-machines.md) or of the
 [`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts).
 After each update, and after going back, move each to the release the Host now runs;
 until then its Checks and Attempts go on with the old code. When the two no longer understand each other,
@@ -1836,7 +1836,7 @@ Let [`diff-review`](../../packages/work/README.md#diff-review) Works end before 
 it runs an unfinished one without the diff. One that succeeded it can take for a review, in what a repair is given and when it
 writes the comment of the pull request again, the state of the head included; its gate does not count it.
 
-A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/README.md#engineering-workers)
+A release without commit `60ef75d` refuses an [engineering case](../../packages/verification/docs/engineering.md)
 that has `faultsRepeatable`, so nothing is measured: before going back, take the field out of the case and submit at a commit without it.
 
 **An item with `found`** in a [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) does not keep an older release from

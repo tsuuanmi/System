@@ -1,7 +1,7 @@
 ---
 id: ADR-0009
 status: accepted
-date: 2026-12-27
+date: 2026-12-28
 summary: "Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval until it is needed, keep the sandbox of the Worker and of the Check a setting that is off by default and on for the Host that carries Works, and leave the dedicated DSH Sandbox row off."
 related: ["[[docs/architecture/component-boundaries]]", "[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0004-authorization-and-isolation]]", "[[docs/decisions/ADR-0005-verified-integration-and-release]]", "[[docs/decisions/ADR-0008-mcp-tasks-events-and-operator-approval]]"]
 ---
@@ -24,15 +24,15 @@ external Effects or sensitive Work are admitted.
 
 ## Decision
 
-The [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase)
+The [Development Profile](../architecture/development-phase.md)
 uses one Check on the exact candidate: the documentation check, the typecheck, then
 the tests (`check` in [`package.json`](../../package.json)), of which a change of documents alone runs
-[fewer](../architecture/component-boundaries.md#tests-of-documents). It blocks integration
+[fewer](../architecture/development-phase.md#tests-of-documents). It blocks integration
 on failure. `docs.py impact` stays a CI job outside the Check: it reads the pull
 request's body and base, so its answer for one commit changes. After the `verifiers`
 row, expand the Profile in order: the sandbox, then the
-[full set of Checks](../architecture/component-boundaries.md#full-set-of-checks), on
-[this condition](../architecture/component-boundaries.md#full-checks-condition). A row
+[full set of Checks](../architecture/development-phase.md#the-full-set-of-checks), on
+[this condition](../architecture/development-phase.md#the-condition). A row
 that is off is disabled, not removed. Keep integration writes serialized.
 
 No operation asks for operator Approval in this phase: each runs when it is called,
@@ -87,7 +87,7 @@ sensitive Work. The workspace setting authorizes this draft pull request Effect;
 a single Check alone does not authorize other publication.
 Collect time, cost and operator actions from the first run, then compare only
 matched Verifier-qualified outcomes once that evidence exists. The order in which the rows are enabled is in
-[Component Boundaries](../architecture/component-boundaries.md#profile-and-the-development-phase).
+[Component Boundaries](../architecture/development-phase.md).
 
 ## Changes
 
@@ -114,3 +114,5 @@ matched Verifier-qualified outcomes once that evidence exists. The order in whic
 - 2026-12-27: the Check of a change of documents alone runs only the tests that those documents can
   reach, because of 186 such Checks 14 failed, 13 of them only in tests that the change could not reach,
   and none for what the documents say; CI still runs every test before a merge.
+- 2026-12-28: `docs.py impact` runs on every pull request and covers the pages of each package, because a change of
+  source alone was never asked about its documents.

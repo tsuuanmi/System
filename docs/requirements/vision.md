@@ -1,4 +1,5 @@
 ---
+summary: What delegating work to System should feel like, and what sets it apart
 status: draft
 related: ["[[docs/requirements/purpose]]", "[[docs/requirements/philosophy]]", "[[docs/architecture/system-architecture]]"]
 ---

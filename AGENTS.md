@@ -1,15 +1,15 @@
 # Agent instructions
 
 System is a durable work control plane built on DSH and Cordis. It is in its
-[Development phase](docs/architecture/component-boundaries.md#profile-and-the-development-phase):
+[Development phase](docs/architecture/development-phase.md):
 one Check gates a merge, and System carries new changes to itself as Works
 ([Plan](PLAN.md); [what stays by hand](.agents/skills/orchestration/SKILL.md#2-choose-who-does-it)).
 
 ## Read first
 
 1. [README.md](README.md), then the [documentation router](docs/README.md). [GLOSSARY.md](GLOSSARY.md) is the vocabulary: use its terms in code, tests and documents.
-2. The [local profile](docs/governance/documentation.md) and the governing document of what you change; for a document under `docs/` other than an index `README.md`, `python3 scripts/docs.py trace <path-or-ID>` lists the connected ones.
-3. For source: of the package's README the opening, the file table and the sections the change touches, found by its headings; then the implementation and its tests. Distinguish verified implementation from design intent.
+2. Before you change source: the README of its package, whole. It says how the package works, what must stay true and which file and test hold what. Then `python3 scripts/docs.py trace <file>`, which names the page that describes the file, then the implementation and its tests. Distinguish verified implementation from design intent.
+3. Before you change a document: [Write documents](docs/governance/documentation.md), the format of a README and of a page. `trace` names the pages related to one.
 4. Coordinating the work, or taking it over from another session: the [coordinator notes](#coordinator-notes).
 
 ## Work in the workspace
@@ -17,7 +17,7 @@ one Check gates a merge, and System carries new changes to itself as Works
 - Reach a Host through its MCP tools. The command line offers the same operations: use it when the MCP server is not connected ([mcp](packages/mcp/README.md)).
 - Commands, where tests live and what proves a claim: [.agents/project.md](.agents/project.md). A new machine: the [setup guide](docs/operations/setup.md). Which skill fits a task: [.agents/README.md](.agents/README.md).
 - The standard processes each follow a skill in `.agents/skills`: [`development`](.agents/skills/development/SKILL.md) for a change from the first read to its pull request, [`test`](.agents/skills/test/SKILL.md) for each test, [`docs`](.agents/skills/docs/SKILL.md) for a document, [`research`](.agents/skills/research/SKILL.md) for a question answered from sources and for Schedules and their Questions, [`orchestration`](.agents/skills/orchestration/SKILL.md) for coordinating Works, [`release`](.agents/skills/release/SKILL.md) for releasing and updating the Host. Reaching another machine ([Add another machine](docs/operations/add-a-machine.md)) and signing in an Account ([Sign in an Account](docs/operations/sign-in-an-account.md)) follow a document. Read the skill or document before starting the process.
-- **The Check** is `pnpm check`: the documentation check, the typecheck, then the tests ([the full set](docs/architecture/component-boundaries.md#full-set-of-checks), and [fewer for documents alone](docs/architecture/component-boundaries.md#tests-of-documents)). It is the one gate on a pull request to `dev`. In a Work the Host runs it on the exact result, and the Worker runs only what its change can affect; a session that pushes without a Work runs it before the push, or has a green CI run before the merge ([which checks to run](.agents/skills/development/SKILL.md#4-fast-checks-then-the-check)). CI divides it over jobs that run at once, one of which also runs `pnpm host check`; its required job, `check`, succeeds only when all of them did ([workflow](.github/workflows/check.yml)).
+- **The Check** is `pnpm check`: the documentation check, the typecheck, then the tests ([the full set](docs/architecture/development-phase.md#the-full-set-of-checks), and [fewer for documents alone](docs/architecture/development-phase.md#tests-of-documents)). It is the one gate on a pull request to `dev`. In a Work the Host runs it on the exact result, and the Worker runs only what its change can affect; a session that pushes without a Work runs it before the push, or has a green CI run before the merge ([which checks to run](.agents/skills/development/SKILL.md#4-fast-checks-then-the-check)). CI divides it over jobs that run at once, one of which also runs `pnpm host check`; its required job, `check`, succeeds only when all of them did ([workflow](.github/workflows/check.yml)).
 - A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
 - **Lean.** Write only the tests a change needs: each is the one test that goes red for some way the behaviour can break, right and enough. Extend an existing test before adding one. Delete, in the same change, a test that repeats another and any file or logic nothing uses. The method is [`lean.md`](.agents/skills/test/lean.md) of the `test` skill.
 - **Your report.** A reviewer reads your change and tries a test only for a named doubt or for the rule that matters most, so the proof that a test can fail is yours. Give in the evidence of each criterion its rows of the finished [table of cases](.agents/skills/test/SKILL.md#2-list-the-cases-pick-a-slice-and-its-seam) and, for documents, [what the `docs` skill asks](.agents/skills/docs/SKILL.md#2-write); keep the summary to a few sentences. Say which tests you ran.
@@ -46,7 +46,7 @@ Reuse, evaluate, integrate, build, replace, in that order ([Philosophy](docs/req
 
 For unfamiliar or complex features, research existing open-source projects on GitHub before implementing. Compare their approaches, architecture, licenses, and trade-offs. Choose the most suitable solution for the current project instead of reinventing the wheel.
 
-What each package is built on is in the [package layout](packages/README.md#built-on). Code taken from another project keeps its source, revision and license ([ADR-0001](docs/decisions/ADR-0001-control-plane-boundaries.md)), and is proven with one end-to-end run through the real Host.
+What each package is built on is in the [package layout](docs/architecture/built-on.md). Code taken from another project keeps its source, revision and license ([ADR-0001](docs/decisions/ADR-0001-control-plane-boundaries.md)), and is proven with one end-to-end run through the real Host.
 
 ## Boundaries
 
@@ -61,6 +61,6 @@ A worktree made by hand is beside the checkout, named `<repository>-<branch with
 
 ## Documents
 
-Documents, code, comments and commit messages describe System as it is. Keep one canonical home per fact. Update it with behavior changes, link related docs, and never hand-edit generated blocks. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
+Documents, code, comments and commit messages describe System as it is. Keep one canonical home per fact. Update it with behavior changes, link related docs, and add a new source file to the `covers` of the page that describes it. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
 
-Before opening or updating a PR, run the checks that [The Check](#work-in-the-workspace) asks of you, and `docs.py impact` as in the [documentation profile](docs/governance/documentation.md#check-a-change).
+Before opening or updating a PR, run the checks that [The Check](#work-in-the-workspace) asks of you, and `python3 scripts/docs.py impact origin/dev`: it names each page whose source you changed. Correct that page or [say in a commit why it is still true](docs/governance/documentation.md#check-a-change); CI refuses the pull request otherwise.

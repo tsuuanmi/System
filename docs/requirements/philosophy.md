@@ -1,4 +1,5 @@
 ---
+summary: How to decide what System reuses, builds and replaces
 related: ["[[docs/requirements/vision]]", "[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[docs/architecture/component-boundaries]]", "[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0009-development-phase]]"]
 ---
 
@@ -24,7 +25,7 @@ Start with the smallest option that can deliver a verified result:
 | Build | What is still missing? Build only that. |
 | Replace | Qualify the better option against the same task and criteria; preserve recovery and rollback before retiring the old component. |
 
-The [package index](../../packages/README.md#built-on) records what each package reuses and the small part System builds itself.
+The [package index](../architecture/built-on.md) records what each package reuses and the small part System builds itself.
 
 ## Whole tasks first
 

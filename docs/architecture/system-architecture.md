@@ -11,8 +11,13 @@ Coordinators coordinate with the operator; execution tools do not own Work or
 decide whether it is accepted. System builds on DSH and Cordis for composition
 and on the MCP SDK at the client boundary ([Stack and reuse](#stack-and-reuse));
 Work, evidence, authority and recovery remain System's own and independent of
-them. These views do not assert an implementation, deployment topology or
-package layout.
+them.
+
+These views show the design, not what runs. Of what they show, two things are not there: a Worker
+on a local model, and an Effect other than the draft pull request and the comments that the Host
+publishes. The planner is a role that a person or a session can take, no part of System. What is on
+today is in [the Development phase](development-phase.md), and what each package does in the
+[package index](../../packages/README.md).
 
 ## Target architecture
 
@@ -63,7 +68,7 @@ match. Each execution path in the diagram is a candidate, not proof of support.
 ## Logical components
 
 The component view zooms in on the Host. Solid arrows show interactions;
-the boxes are responsibilities, not separate processes. The [placement map](component-boundaries.md#proposed-placement) shows which component may share a package or use a plugin.
+the boxes are responsibilities, not separate processes. The [placement map](component-boundaries.md#placement) shows which component may share a package or use a plugin.
 
 ```mermaid
 flowchart TB
@@ -132,7 +137,7 @@ sequenceDiagram
 ```
 
 This sequence illustrates a Workflow Verifier, not the Development merge gate.
-In the [Development phase](component-boundaries.md#profile-and-the-development-phase),
+In the [Development phase](development-phase.md),
 the single repository Check judges the exact integration candidate. Its Verdict
 covers only that Check; the operator decides acceptance beyond it, and a result
 without a Verdict stays unverified.
@@ -171,7 +176,7 @@ Work does not prove its entire Intent.
 
 System builds on DSH, Cordis and the official MCP SDK, and reuses an existing
 tool before writing its own ([ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)).
-The [package index](../../packages/README.md#built-on) says what each package is built on
+The [package index](built-on.md) says what each package is built on
 and what System adds; the catalog in `pnpm-workspace.yaml` is where a version is chosen.
 [RES-0010](../research/RES-0010-dsh-0-3-stack-qualification.md) records what was
 qualified, which does not include a Host that carries Work, and

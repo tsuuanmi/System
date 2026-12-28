@@ -1,3 +1,6 @@
+---
+summary: The decision records, one for each area
+---
 # Architecture Decision Records
 
 An ADR records the decisions of one functional area, their rationale and the
@@ -7,7 +10,6 @@ consequences. It is amended in place as building System teaches more
 policy. Accepted ADRs are the operator's decisions; neither status says that
 anything is implemented.
 
-<!-- docs:begin index:decision -->
 - [ADR-0001 — Build on DSH and Cordis; keep Work independent of them](ADR-0001-control-plane-boundaries.md) — accepted — System builds on DSH, Cordis and the MCP SDK; Work, evidence and authority stay its own.
 - [ADR-0002 — Pin Work and bind acceptance to immutable evidence](ADR-0002-pin-work-and-evidence.md) — accepted — Resume by exact Work and Artifact identity, not by session or model judgment.
 - [ADR-0003 — Resume admitted Work without letting the Host invent it](ADR-0003-host-and-caller.md) — accepted — Keep Work recovery in the Host and selection of work in the Coordinator.
@@ -17,4 +19,3 @@ anything is implemented.
 - [ADR-0008 — Expose Work through MCP without moving authority](ADR-0008-mcp-tasks-events-and-operator-approval.md) — proposed — MCP presents durable Work, complete event pages, and confirmed operator actions.
 - [ADR-0009 — Use a lean gate during the Development phase](ADR-0009-development-phase.md) — accepted — Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval until it is needed, keep the sandbox of the Worker and of the Check a setting that is off by default and on for the Host that carries Works, and leave the dedicated DSH Sandbox row off.
 - [ADR-0010 — Make the Task the unit of work and its pull request the record](ADR-0010-task-and-pull-request.md) — accepted — The Task is the unit of work: a structured request the Host checks. A Work that changed a repository has one pull request: its record, the place it is reviewed and what is merged.
-<!-- docs:end index:decision -->

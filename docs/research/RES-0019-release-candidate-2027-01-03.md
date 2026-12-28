@@ -156,10 +156,10 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
   ([what stays reachable](../operations/setup.md#turn-the-sandbox-on-or-off)). So the tasks stay in
   approved workspaces that hold nothing sensitive.
 - **The isolation is not verified in the target environment.** The runs that
-  [the condition](../architecture/component-boundaries.md#full-checks-condition) asks for, the
+  [the condition](../architecture/development-phase.md#the-condition) asks for, the
   container daemon's socket among them, are to come. Until then the sandbox does not count at gate 3.
 - **The Check leaves tests out**, the run of the real `claude` among them
-  ([which](../architecture/component-boundaries.md#full-set-of-checks)).
+  ([which](../architecture/development-phase.md#the-full-set-of-checks)).
 - **The sample is small.** Ten tasks of one operator on one machine show nothing about a rate of failure.
 - **The Engineering run has few Questions.** The report of `w-8414a9c0eb1d2f45` counts from its pace 48
   in six days and 56 in seven, as arithmetic and no forecast. The pace was higher in

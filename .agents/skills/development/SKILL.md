@@ -21,12 +21,10 @@ Name the branch and the worktree as [AGENTS.md](../../../AGENTS.md#boundaries) s
 
 ## 2. Read
 
-Read the governing document of what you change and its neighbours.
-`python3 scripts/docs.py trace <path-or-ID>` lists them for a document under `docs/`
-other than an index `README.md`; for a package, search `docs/` and the READMEs for the
-fact's own words ([Find the home](../docs/SKILL.md#1-find-the-home)). Then the parts of the
-package's README that [AGENTS.md](../../../AGENTS.md#read-first) names, its source and its
-tests. Done when you can name every file the change touches and the test
+Read the README of the package you change: how it works, what must stay true, and which
+file and test hold what. `python3 scripts/docs.py trace <file>` names the page that describes
+a file. For a fact with no such page, search for its own words
+([Find the home](../docs/SKILL.md#1-find-the-home)). Then the source and its tests. Done when you can name every file the change touches and the test
 that will catch a mistake in each.
 
 Before building something, look for what to reuse

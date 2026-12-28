@@ -28,7 +28,7 @@ Steps keep their numbers. A number up to 20 that is not listed is finished; of 1
 | 4. Qualify bounded follow-up | On approved, read-only evidence, propose a next question or explicitly stop. Compare with ordinary review at the same budget; record accepted findings, redundant proposals and operator time. This does not authorize starting another Work. |
 
 The events that enable the sandbox and the full set of Checks are in
-[Component Boundaries](docs/architecture/component-boundaries.md#profile-and-the-development-phase).
+[Component Boundaries](docs/architecture/development-phase.md).
 
 Judge priorities by the [Purpose](docs/requirements/purpose.md) and its
 [measures](docs/requirements/purpose.md#success-measures), and meet

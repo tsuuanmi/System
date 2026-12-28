@@ -28,9 +28,9 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
-| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
+| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/docs/containment-on-macos.md), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
 | `src/ssh.ts` | The [calls to a program on another machine](#calls-to-another-machine) over `ssh`, exported as `@system/work/ssh`. |
-| `src/elsewhere.ts` | What the programs that carry a Check ([`verification`](../verification/README.md#checks-on-other-machines)) or an Attempt ([`runtime`](../runtime/README.md#an-attempt-on-another-machine)) on another machine do alike: the files of an Attempt there, the runner that runs once, the order in which a stop is marked and carried out, the removal of what was abandoned, and one request answered. Exported as `@system/work/elsewhere`. |
+| `src/elsewhere.ts` | What the programs that carry a Check ([`verification`](../verification/docs/other-machines.md)) or an Attempt ([`runtime`](../runtime/README.md#an-attempt-on-another-machine)) on another machine do alike: the files of an Attempt there, the runner that runs once, the order in which a stop is marked and carried out, the removal of what was abandoned, and one request answered. Exported as `@system/work/elsewhere`. |
 | `src/log.ts` | `boundedLog`: the part of a long log that is [stored](#repairs-and-publication-safety), exported as `@system/work/log`. A [website turn on another machine](../website/README.md#turns-on-another-machine) brings back that part. It imports nothing. |
 | `src/diff-text.ts` | The text of a [`diff-review`](#diff-review): what of a diff fits, which files are named instead, and the search for the form of a secret. |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares, and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
@@ -499,7 +499,7 @@ linked worktree names the same repository as the one it was added to.
 
 A Check uses no Slot. Up to `checks` Checks run at once on the Host's own machine, including
 Checks of Works on the same repository. A Check runner with places on
-[other machines](../verification/README.md#checks-on-other-machines) says how many (`Checker.elsewhere`), and that many
+[other machines](../verification/docs/other-machines.md) says how many (`Checker.elsewhere`), and that many
 Checks more are dispatched. When it runs one of them here after all, it first waits for one of the `checks` places
 (`CheckRequest.hostPlace`), in the order of asking; its Attempt is running meanwhile. The Check Verdict then
 names the machine (`machine`), or why the Check came back (`returned`) and the Artifacts with the end of what it printed there (`returnedStdout`, `returnedStderr`); one that did not pass elsewhere comes back too, so a failure is always of the Host's own machine. Branch creation stays inside the
@@ -605,7 +605,7 @@ with the same ID; after restart, `work.show` names the ended Attempt, its reason
 and what the Work waits for. A Worker step goes to another capable Worker: the one that
 was stopped is not asked again for that step, but in a review or a repair [inside a Work](#review-and-repairs-inside-a-work), where it can be. A step of a program, `citations/*` or `engineering/*`, has no other Worker
 and goes to the same one, of which a stop says nothing. The request says `stoppedBefore`; only `engineering/faults` reads it, and
-[can refuse](../verification/README.md#engineering-workers) to run again. A new Attempt has its own
+[can refuse](../verification/docs/engineering.md) to run again. A new Attempt has its own
 worktree and [starts from](#the-task-and-criterion-report) the latest change an earlier Attempt of the step
 kept, the ended one included. If all
 capable Workers have been tried or are unavailable and none is
@@ -873,7 +873,7 @@ in place of the lane's, as `gemini-website/2.report`; no two lanes have one Acco
 and each passage label made from it, is unique in the Work.
 
 The synthesis keeps a passage by its label, and `quotations` writes the passage and its address in its place, or says
-there what it left out ([which lines go](../verification/README.md#citation-workers)). The instructions do not tell the synthesis that
+there what it left out ([which lines go](../verification/docs/citations.md)). The instructions do not tell the synthesis that
 two reports citing one page rest on one source. The last step looks at every page again: a passage that is then absent,
 or whose page does not open, is named for the reader, and the Work succeeds. The result is the text with that block.
 
@@ -922,7 +922,7 @@ an `investigate` is read by no program.
 Three are programs: `measure`, `faults`, which reads `measure` only so that faults do not disturb the measurement, and
 `verdict`, each with the capability `engineering.<step>`. `report`, with `engineering.report`, is an agent that explains the numbers before `verdict`
 judges them. The result is a table the report cannot change, followed by that report. The
-[engineering Workers](../verification/README.md#engineering-workers) own the format of a case, how its commands run
+[engineering Workers](../verification/docs/engineering.md) own the format of a case, how its commands run
 and what makes a limit met, broken or not measured.
 
 ### `review`
@@ -1391,7 +1391,7 @@ how many there were. When two reports or more are left, all by one provider, the
 `@system/work/ssh` (`src/ssh.ts`) calls a program of System on a machine that the operator names on a row. Each request is
 one `ssh` call with one JSON object on stdin and one on stdout. The caller gives the program, its protocol number, the
 schema of each answer, the longest answer and the time of each call, so each caller has a protocol of its own;
-[Checks on other machines](../verification/README.md#checks-on-other-machines),
+[Checks on other machines](../verification/docs/other-machines.md),
 [Attempts of Claude Code](../runtime/README.md#an-attempt-on-another-machine) and
 [website turns](../website/README.md#turns-on-another-machine) are the three.
 

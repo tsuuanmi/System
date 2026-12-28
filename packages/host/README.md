@@ -31,7 +31,7 @@ only the plugins the Profile names are installed.
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
 | `src/settings.ts` | Reads `cordis.patch.yml` again [while the Host serves](#edits-while-the-host-serves), applies the live rows and says which edits wait for a restart. |
-| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds most tests of `host backup`, `host scratch` and the settings applied live. `layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../scripts/tests.ts), with the [tests that `pnpm check` runs by it](../../docs/architecture/component-boundaries.md#tests-of-documents). `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
+| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds most tests of `host backup`, `host scratch` and the settings applied live. `layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../scripts/tests.ts), with the [tests that `pnpm check` runs by it](../../docs/architecture/development-phase.md#tests-of-documents). `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
 
 ## Locks
 
@@ -69,7 +69,7 @@ package that needs it.
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
 | `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website`, `muse-website` | [`@system/website/<site>`](../website/README.md) | Text steps through that website, one Worker per listed Account; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
-| `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
+| `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/docs/citations.md) and [engineering](../verification/docs/engineering.md) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
 | `evolution` | [`@system/evolution`](../evolution/README.md) | Carries a finding that a client started through its check and its change; mounted and off, with `on: false`, by default. |
 | `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works with an SSH key; none by default. |
@@ -77,7 +77,7 @@ package that needs it.
 | `mcp` | [`@system/mcp/row`](../mcp/README.md#over-http) | Serves the MCP tools to other devices of the tailnet, a process beside the Host; none without `devices`. A change of its config, or `disabled` on it, is applied by the running Host. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
-decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
+decided in [Component Boundaries](../../docs/architecture/development-phase.md).
 
 ## Use
 
@@ -320,7 +320,7 @@ row names a kind of file; the document it links has each path. The programs to i
 | `<home>-backups/` | The backups, unless `--to` names another place. One inside the home is refused, so that one wrong deletion does not take both. | [Backup](#backup) |
 | `<home>-replaced/` | What the operator's restore set aside. | [Back up and restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore) |
 | The `root` of a Runtime row, by default `<tmpdir>/system-attempts`; the `antigravity` row has no default | The worktree and files of each Attempt: outside, so that the Host home can be denied to a Worker whole, and on a short path, which the sandbox of Claude Code needs. | [The root](../runtime/README.md#the-root), [Temporary directories](../runtime/README.md#temporary-directories) |
-| The rest of the temporary directory | The checkout of each Check, `system-check-*`, and of each engineering case, `system-case-*`; the directories of a [scratch Host](#a-scratch-host); and short-lived files of single commands. | [What a run does](../verification/README.md#what-a-run-does) |
+| The rest of the temporary directory | The checkout of each Check, `system-check-*`, and of each engineering case, `system-case-*`; the directories of a [scratch Host](#a-scratch-host); and short-lived files of single commands. | [What a run does](../verification/docs/run-a-check.md) |
 | The directory that `commandHome` names | The `HOME` that sandboxed commands may write, such as for a package store, in place of the operator's own. The operator makes it. | [The row](../runtime/README.md#the-row) |
 | The repositories of the workspaces | The branches of Works, and refs under `refs/system/` that keep the commits which records name: a commit lives in its repository. | [git](../git/README.md), [Settlement](../runtime/README.md#settlement-after-a-restart) |
 | The operator's own logins, such as of `gh` | Used where their programs keep them. Where the `claude-code` row lists no Account, its Workers run on the login in `~/.claude`, and the CLI keeps their sessions there too. | [Prerequisites](../../docs/operations/setup.md#prerequisites), [The row](../runtime/README.md#the-row) |
@@ -330,10 +330,10 @@ row names a kind of file; the document it links has each path. The programs to i
 | `~/.ssh/system-machine` and its `.pub`, an entry in `~/.ssh/config`, `~/.ssh/<name>.known_hosts` | The key pair, the name and the pinned host key with which the Host reaches another machine for Checks, Attempts and website turns. The private key has no passphrase: it is a login. Made by the operator or a Coordinator. | [Add another machine](../../docs/operations/add-a-machine.md), with how to undo it |
 | `~/.ssh/authorized_keys` | A line for each device that reads, submits or approves over SSH, bound to one command; the device has the key. | [Read](../../docs/operations/setup.md#read-from-another-device), [submit](../../docs/operations/setup.md#submit-from-another-device), [approve](../ui/README.md#approve-from-another-device) |
 | Tailscale without administrator rights: its programs in `~/.local/bin`, its unit, its socket and its state | The network by which other devices reach the Host. The state holds the machine's key of that network. | [Install without them](../../docs/operations/other-devices.md#install-without-them) |
-| Files the operator makes for one use | Such as a token file on another device, a checkout of System for its scripts, a cache for a contained Check, or the directory of a socket for the dashboard. | [Register the client](../../docs/operations/mcp-over-tailnet.md#register-the-client), [Reopen Remote Control](../../docs/operations/reopen-remote-control.md#once-on-each-machine), [a Check's needs](../verification/README.md#what-a-repositorys-check-needs-from-the-operator), [Over a socket](../ui/README.md#over-a-socket) |
-| The account `system` on another machine | The user the Host logs in as there, with the public key in its `authorized_keys`, and in its home a checkout of System, whose programs the Host starts over SSH, with the Node and git they need. Made by the operator. | [Add another machine](../../docs/operations/add-a-machine.md#2-make-the-account); for [Checks](../verification/README.md#set-up-a-machine), [Attempts](../runtime/README.md#set-up-a-machine-for-attempts), [website turns](../website/README.md#turns-on-another-machine) |
+| Files the operator makes for one use | Such as a token file on another device, a checkout of System for its scripts, a cache for a contained Check, or the directory of a socket for the dashboard. | [Register the client](../../docs/operations/mcp-over-tailnet.md#register-the-client), [Reopen Remote Control](../../docs/operations/reopen-remote-control.md#once-on-each-machine), [a Check's needs](../verification/docs/containment.md#turn-it-on), [Over a socket](../ui/README.md#over-a-socket) |
+| The account `system` on another machine | The user the Host logs in as there, with the public key in its `authorized_keys`, and in its home a checkout of System, whose programs the Host starts over SSH, with the Node and git they need. Made by the operator. | [Add another machine](../../docs/operations/add-a-machine.md#2-make-the-account); for [Checks](../verification/docs/other-machines.md#set-up-a-machine), [Attempts](../runtime/README.md#set-up-a-machine-for-attempts), [website turns](../website/README.md#turns-on-another-machine) |
 | `~/.system-workers` on another machine | What the program for Attempts keeps there: no Host home is on that machine. | [The requests](../runtime/README.md#the-requests) |
-| `~/.system-checks` on another machine | The same for Checks. | [A Check there](../verification/README.md#a-check-there) |
+| `~/.system-checks` on another machine | The same for Checks. | [A Check there](../verification/docs/machine-calls.md) |
 
 ### Who may open it
 
@@ -485,7 +485,7 @@ name: whoever reaches the socket is the Host's own user.
 From another machine the Host refuses a Workflow with a program step that gets a checkout, a
 worker step without `instructions` that reads or changes a repository: it runs commands of the
 repository outside every sandbox. Of the bundled Workflows that is `engineering`, for the
-[commands of its case](../verification/README.md#engineering-workers); submit it on the Host's own machine.
+[commands of its case](../verification/docs/engineering.md); submit it on the Host's own machine.
 
 ### The install
 

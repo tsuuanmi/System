@@ -1,11 +1,12 @@
 ---
+summary: What a pass is for Development, Research and Engineering, and what checks each condition today
 related: ["[[docs/requirements/purpose]]", "[[docs/requirements/stability]]", "[[docs/operations/work-and-clients]]", "[[docs/decisions/ADR-0002-pin-work-and-evidence]]", "[[docs/decisions/ADR-0003-host-and-caller]]", "[[docs/decisions/ADR-0005-verified-integration-and-release]]", "[[docs/decisions/ADR-0010-task-and-pull-request]]"]
 ---
 
 # What a pass is
 
 This is the one definition of a pass, for System and each of its Workflows, as the operator decided
-on 2026-12-25. Its other terms are in the [glossary](../../GLOSSARY.md).
+on 2026-12-25.
 
 **It changes no merge rule.** What a merge needs is in the
 [orchestration skill](../../.agents/skills/orchestration/SKILL.md#6-merge) and what a program reads
@@ -34,8 +35,8 @@ The rules are the aim. Today they hold in part:
 
 | Rule | Today |
 | --- | --- |
-| 1 | Program: a Check result for [another commit](../../packages/work/README.md#how-a-work-moves) is refused, a [citation check](../../packages/verification/README.md#citation-workers) names the hash of its text, and the [table of a case](../../packages/verification/README.md#engineering-workers) names case, commit and window. The criteria are [pinned with the Work](../decisions/ADR-0002-pin-work-and-evidence.md#decision); nothing compares the environment. The [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) makes an exception: an earlier CI run or review can count for a newer head. |
-| 2 | Program, in different words. The [citation check](../../packages/verification/README.md#citation-workers) gives all three answers. A Check that [could not be run](../../packages/verification/README.md#what-a-run-does) gives no Verdict, but one that ran out of time fails, although this rule would call that no verdict. A [case](../../packages/verification/README.md#engineering-workers) with a limit that was not measured "does not hold". The gate says `not-yet` both for evidence that failed and for evidence that is missing, and can give [no answer](../../packages/gate/README.md#run-it) when something could not be read. |
+| 1 | Program: a Check result for [another commit](../../packages/work/README.md#how-a-work-moves) is refused, a [citation check](../../packages/verification/docs/citations.md) names the hash of its text, and the [table of a case](../../packages/verification/docs/engineering.md) names case, commit and window. The criteria are [pinned with the Work](../decisions/ADR-0002-pin-work-and-evidence.md#decision); nothing compares the environment. The [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) makes an exception: an earlier CI run or review can count for a newer head. |
+| 2 | Program, in different words. The [citation check](../../packages/verification/docs/citations.md) gives all three answers. A Check that [could not be run](../../packages/verification/docs/run-a-check.md) gives no Verdict, but one that ran out of time fails, although this rule would call that no verdict. A [case](../../packages/verification/docs/engineering.md) with a limit that was not measured "does not hold". The gate says `not-yet` both for evidence that failed and for evidence that is missing, and can give [no answer](../../packages/gate/README.md#run-it) when something could not be read. |
 | 3 | Program: the [gate](../../packages/gate/README.md#what-it-reads) and the table of a case ask for all that they read. No program puts the conditions of Research together. |
 | 4 | Program: the Host gives a [review](../../packages/work/README.md#review) to no login that wrote the change. The [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) makes an exception: a small change can need no review, unless it changes tests only or touches what the [gate lists](../../packages/gate/README.md#listed-files-and-parts), such as what judges Research or Engineering, or a skill. Reader for Research: whoever uses the result is asked, and nothing records the answer. |
 | 5 | Program, in part: the gate answers `ask` only for what it reads in the pull request and its reviews. Its `merge` does not prove that nothing is asked: see [what it cannot tell](../../packages/gate/README.md#what-it-cannot-tell). It is [run from the install](../../packages/gate/README.md#run-it), which nothing enforces. What the Check runs [comes from the change](../decisions/ADR-0005-verified-integration-and-release.md#decision). |
@@ -65,7 +66,7 @@ This is for `research` and `investigate`. The subject is the hash of the final t
 
 | Condition | Today | Where |
 | --- | --- | --- |
-| Every quotation is found in its source: a page or, for `investigate`, the file at the pinned commit. | Program for `research`; reader for `investigate` | The last [citation check](../../packages/verification/README.md#citation-workers) of the text, and [how to read it](../operations/work-and-clients.md#the-states-of-a-citation-check). Whoever uses an `investigate` is told to [open the sources that carry the decision](../operations/work-and-clients.md#prove-the-result); nothing records what they found. |
+| Every quotation is found in its source: a page or, for `investigate`, the file at the pinned commit. | Program for `research`; reader for `investigate` | The last [citation check](../../packages/verification/docs/citations.md) of the text, and [how to read it](../operations/work-and-clients.md#the-states-of-a-citation-check). Whoever uses an `investigate` is told to [open the sources that carry the decision](../operations/work-and-clients.md#prove-the-result); nothing records what they found. |
 | No point that the Task asked for is missing, and the outcome is not "cannot tell". | Reader | Whoever asked [reads the result](../operations/work-and-clients.md#ask-for-research), whose [opening](../../packages/work/README.md#the-opening-of-a-result) its own writer states. |
 | Each finding names the quotation it rests on. | Not built | The Workers of [`research`](../../packages/work/workflows/research.yml) and [`investigate`](../../packages/work/workflows/investigate.yml) are asked to do so. |
 | A reader of another Account says that the quotation supports the claim. | Reader | Whoever uses a result is told to [open its sources](../operations/work-and-clients.md#prove-the-result); no record says who did or what they found. |
@@ -74,7 +75,7 @@ This is for `research` and `investigate`. The subject is the hash of the final t
 **It does not allow** a change to start from it: the operator has not decided that. The
 [findings loop](../decisions/ADR-0003-host-and-caller.md#the-findings-loop) has a grant of its own.
 
-`attest` is judged by its quotations, with [this check](../../packages/verification/README.md#citation-workers)
+`attest` is judged by its quotations, with [this check](../../packages/verification/docs/citations.md)
 and [these states](../operations/work-and-clients.md#the-states-of-a-citation-check), and by that reader alone. A `brainstorm` and a `sort` never pass: they propose or order.
 
 ## Engineering
@@ -83,11 +84,11 @@ The subject is a case at a commit over a window.
 
 | Condition | Today | Where |
 | --- | --- | --- |
-| Every limit was measured and met, and no command failed. | Program | The [table of the case](../../packages/verification/README.md#engineering-workers) |
+| Every limit was measured and met, and no command failed. | Program | The [table of the case](../../packages/verification/docs/engineering.md) |
 | The case and the files its commands run did not change since the window began. | Not built | The guide says to [merge the case first](../operations/work-and-clients.md#judge-a-running-system). |
 | The release that ran is the commit that is judged. | Not built | The same guide says to name that commit; nothing compares the two. |
-| The window is over, and long enough with enough samples. | Not built | The program only asks that the window [ends after it begins](../../packages/verification/README.md#engineering-workers). |
-| The `faults` command lists each fault that took effect. | Not built | Its [output](../../packages/verification/README.md#engineering-workers) has values for limits and no field for faults. |
+| The window is over, and long enough with enough samples. | Not built | The program only asks that the window [ends after it begins](../../packages/verification/docs/engineering.md). |
+| The `faults` command lists each fault that took effect. | Not built | Its [output](../../packages/verification/docs/engineering.md) has values for limits and no field for faults. |
 | A reader found the commands of the case sound before the run. | Reader | The guide says to [review and merge the case](../operations/work-and-clients.md#judge-a-running-system) before its window, and the [gate](../../packages/gate/README.md#listed-files-and-parts) asks for a review of every pull request that changes a case. No program checks that the case was reviewed and merged before its window, or that it came by a pull request at all. |
 
 **A pass says** that this version kept its limits in this window. It is evidence for a

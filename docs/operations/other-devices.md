@@ -13,7 +13,7 @@ password, token or private key goes into a chat or a repository.
 
 - **The Host runs Works on other machines.** A Host can send
   [turns of a website Account](../../packages/website/README.md#turns-on-another-machine) and, when it runs on Linux,
-  [Checks](../../packages/verification/README.md#checks-on-other-machines) and
+  [Checks](../../packages/verification/docs/other-machines.md) and
   [Attempts](../../packages/runtime/README.md#an-attempt-on-another-machine) to any other machine of yours that is set
   up for that kind. A Host on macOS refuses the setting for the last two. The Host enters each such machine over SSH: [Add another machine](add-a-machine.md).
 - **Any device of the network gives work to the Host**, and reads it, through the MCP address with a token of its own:

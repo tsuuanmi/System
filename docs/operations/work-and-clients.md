@@ -299,7 +299,7 @@ To ask with a `research` or `investigate` Work, in order:
 
 Keep a question small enough for the check to open all it quotes: it reads a
 limited number of quotations and addresses of each text
-([limits](../../packages/verification/README.md#citation-workers)), and with many
+([limits](../../packages/verification/docs/citations.md)), and with many
 questions in one Task the later ones can go unchecked. One question and a cap on
 the quotations keep a report within them. In a comparison, the points of `evidence`
 multiply by the things compared, so narrow the candidates first:
@@ -345,7 +345,7 @@ which are proposals. A Worker states all of this; no program judges it. For `res
 `research` up to version 10 and `investigate` up to version 3 ask for no such first line, and for an `Evidence:` line that
 says `found`, `partly found` or `not found`.
 
-The result of `research` holds only passages that [citation Workers](../../packages/verification/README.md#citation-workers)
+The result of `research` holds only passages that [citation Workers](../../packages/verification/docs/citations.md)
 found on their pages, and says where it left out a statement without one. Citation matching does not judge entailment or
 establish acceptance. The [Workflow definitions](../../packages/work/README.md#investigate-and-research) name the steps of
 both kinds.
@@ -414,7 +414,7 @@ The Host opens no pull request, commits nothing and never merges it: read it for
 
 1. **Write the case and merge it** before the window it will judge, as `cases/<id>.yml`
    or `<directories>/cases/<id>.yml`, such as beside the package whose commands it runs
-   ([format](../../packages/verification/README.md#engineering-workers)). Review its two commands as code that runs
+   ([format](../../packages/verification/docs/engineering.md)). Review its two commands as code that runs
    as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself.
    Write `faultsRepeatable: true` when `faults` may run again after a stop of the Host cut it off at any point.
 2. **Submit** with `system work submit --workflow engineering --repository <workspace> --ref <commit> --task judge.yml`,
@@ -440,8 +440,8 @@ otherwise the Work fails with a reason that says so. Look at what `faults` left,
 
 | What the record says | What to do |
 |---|---|
-| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel a Work; [`work cancel`](#cancel-a-work) does. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker (any, for a review or repair step inside a `development` Work), the same one for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system), or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers any other step, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
-| Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
+| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel a Work; [`work cancel`](#cancel-a-work) does. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker (any, for a review or repair step inside a `development` Work), the same one for a [citation step](../../packages/verification/docs/citations.md) or a [program step](#judge-a-running-system), or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers any other step, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
+| Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/development-phase.md), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 
 Handoff: give the next Coordinator the repository, Work ID, last observed event

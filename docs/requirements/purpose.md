@@ -1,4 +1,5 @@
 ---
+summary: What System must deliver, for which kinds of work, what it leaves out and how success is measured
 related: ["[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0009-development-phase]]", "[[docs/requirements/vision]]", "[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/architecture/system-architecture]]"]
 ---
 
@@ -20,9 +21,9 @@ Three bundled Workflows serve these kinds of work: `engineering`, `development` 
 
 - **Use existing clients.** A Coordinator can use a client such as Claude Projects for conversation and coordination. Use MCP as the client boundary; keep the Work record independent of chat context.
 - **Recover the same Work.** After an interruption, reopen by ID. Show what is running or waiting, what evidence remains, and who must act next. Do not promise that unrecorded context or partial output can be recovered.
-- **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. A Verdict covers only its exact subject and criteria, not the broader Work outcome ([Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase)). Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately. For a Work with a pull request the merge records the acceptance: the operator's own, or a Coordinator's [on the operator's behalf](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge), so it does not show by itself that a person judged the result. Not built: an operation that records the acceptance of a Work without a pull request.
+- **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. A Verdict covers only its exact subject and criteria, not the broader Work outcome ([Development phase](../architecture/development-phase.md)). Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately. For a Work with a pull request the merge records the acceptance: the operator's own, or a Coordinator's [on the operator's behalf](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge), so it does not show by itself that a person judged the result. Not built: an operation that records the acceptance of a Work without a pull request.
 - **Act within delegated authority.** Require the relevant approval for sensitive or irreversible external changes. Hold unknown effects for reconciliation rather than retrying them blindly.
-- **Use the best authorized path.** Prefer one capable executor when it can deliver the whole outcome. Reuse existing tools, providers and compute; match each step to its permissions and data location. Add parallelism or infrastructure only for a demonstrated gap. What System reuses is in the [package index](../../packages/README.md#built-on), and why in [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md).
+- **Use the best authorized path.** Prefer one capable executor when it can deliver the whole outcome. Reuse existing tools, providers and compute; match each step to its permissions and data location. Add parallelism or infrastructure only for a demonstrated gap. What System reuses is in the [package index](../architecture/built-on.md), and why in [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md).
 
 ## Non-goals
 
@@ -36,4 +37,4 @@ Use matched tasks, inputs and acceptance criteria. Record time, cost and operato
 
 Also report latency, repeat failures, escaped defects and recovery fidelity. State denominators, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
 
-[Architecture](../architecture/README.md) explains ownership. [Stable release qualification](stability.md) defines the evidence for a release claim.
+[Architecture](../architecture/system-architecture.md) explains ownership. [Stable release qualification](stability.md) defines the evidence for a release claim.

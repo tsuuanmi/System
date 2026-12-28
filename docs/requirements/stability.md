@@ -1,4 +1,5 @@
 ---
+summary: What evidence makes one release candidate stable
 related: ["[[docs/decisions/ADR-0009-development-phase]]", "[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[docs/research/RES-0019-release-candidate-2027-01-03]]"]
 ---
 
@@ -56,7 +57,7 @@ After each case, read back the records, the final result and the external
 effects: nothing is lost and nothing is done twice. A step that a stop of the
 Host cut off, or whose end the Host did not record before it stopped, may
 [run again once](../operations/recovery-and-releases.md#recover-safely): a Check on the
-same candidate, a [citation step](../../packages/verification/README.md#citation-workers) or a
+same candidate, a [citation step](../../packages/verification/docs/citations.md) or a
 [program step](../operations/work-and-clients.md#judge-a-running-system) of an Engineering
 Work on the same Worker, a review or repair step inside a `development` Work on any, any other step where another Worker offers it. Where none does, or
 where the case does not let its faults run again, the step fails, and a Work that ends failed for it is submitted again.
@@ -82,7 +83,7 @@ This is the sandbox of the Claude Code and Codex Workers' commands and of the Ch
 | --- | --- |
 | Now | A setting, off by default. The Host that carries this repository's Works runs with it on ([ADR-0009](../decisions/ADR-0009-development-phase.md#decision)). |
 | A release candidate | Its scope record says whether it is on; for the candidate of 2027-01-01 it is. It counts as evidence only as gate 3 says. |
-| Stable | On, and verified in the target environment by the real runs of [the condition](../architecture/component-boundaries.md#full-checks-condition). |
+| Stable | On, and verified in the target environment by the real runs of [the condition](../architecture/development-phase.md#the-condition). |
 
 ## Comparison with a single agent
 
@@ -92,4 +93,4 @@ that variation. Without it, the claim covers only the Tasks that were run.
 
 ## What does not qualify
 
-A merge into `dev` is not a release to `main`. No candidate qualifies as stable while the [full set of Checks](../architecture/component-boundaries.md#full-set-of-checks) does not count as on. [Its condition](../architecture/component-boundaries.md#full-checks-condition) asks for the `verifiers` row and for the sandbox that confines the Workers' commands and the Check, verified in the target environment by real runs, but not for the DSH `sandbox` row; meeting it is not qualification by itself. No candidate is qualified by this document.
+A merge into `dev` is not a release to `main`. No candidate qualifies as stable while the [full set of Checks](../architecture/development-phase.md#the-full-set-of-checks) does not count as on. [Its condition](../architecture/development-phase.md#the-condition) asks for the `verifiers` row and for the sandbox that confines the Workers' commands and the Check, verified in the target environment by real runs, but not for the DSH `sandbox` row; meeting it is not qualification by itself. No candidate is qualified by this document.

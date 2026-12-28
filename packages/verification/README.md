@@ -74,4 +74,4 @@ Test it: `node --test packages/verification/tests/*.test.ts`, about three minute
 
 ## Connected
 
-Called by [work](../work/README.md). What it is built on: [packages](../README.md#built-on). Why the containment is off by default: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md). `scripts/analysis-check.py` is another thing: [run an analysis again as a Check](../../docs/operations/check-an-analysis.md).
+Called by [work](../work/README.md). What it is built on: [packages](../../docs/architecture/built-on.md). Why the containment is off by default: [ADR-0009](../../docs/decisions/ADR-0009-development-phase.md). `scripts/analysis-check.py` is another thing: [run an analysis again as a Check](../../docs/operations/check-an-analysis.md).

@@ -7,7 +7,7 @@ cleanup. [The Antigravity row](#the-antigravity-row) takes reviews only. A text 
 without capture. It implements the `Worker` of [`work`](../work/README.md).
 
 Built on the Claude Code CLI, the Codex CLI and the Antigravity CLI, which are the agents; the rest is in the
-[package layout](../README.md#built-on).
+[package layout](../../docs/architecture/built-on.md).
 
 ## What is here
 
@@ -668,7 +668,7 @@ An entry that goes during a turn can fail a command, as a [directory of a socket
 
 The CLI of an Attempt, and so every command its Worker runs, is in a process
 namespace of its own, whatever the `sandbox` setting. bubblewrap makes it
-(`inNamespace` in `work/src/processes.ts`), and the [Check](../verification/README.md#what-a-run-does),
+(`inNamespace` in `work/src/processes.ts`), and the [Check](../verification/docs/run-a-check.md),
 the commands of a case and `muse-cli` get theirs the same way. A command in it sees and signals only the processes of its own
 Attempt: `ps`, `pkill` and `kill` find none of another Attempt, of a Check or of the
 Host.
@@ -691,7 +691,7 @@ Host.
   work, and files of other users show the owner `nobody`.
 - A CLI that is missing ends the Attempt with exit status 127 and `not found`; one
   ended by a signal has the exit status 128 and the signal's number. How a Check and a
-  command of a case say it: [verification](../verification/README.md#what-a-run-does).
+  command of a case say it: [verification](../verification/docs/run-a-check.md).
 - `systemd-run --user --scope` fails inside: the service manager reads the process
   ID as one of the machine ("Process 2 is a kernel thread, refusing") and could take
   another process for it. The DSH subprocess service of a Host started inside then
@@ -702,7 +702,7 @@ Host.
   ([setup guide](../../docs/operations/setup.md#when-something-fails)). If it stops
   working later, the Attempt fails; nothing runs without it. A Check and a command of a
   case try a namespace first, because the exit status of bubblewrap itself would read as
-  theirs ([verification](../verification/README.md#what-a-run-does)).
+  theirs ([verification](../verification/docs/run-a-check.md)).
 
 What the serving Host starts outside a namespace:
 
@@ -718,7 +718,7 @@ What the serving Host starts outside a namespace:
   an Attempt names in the repository's configuration, which it can write with the
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
-- `ssh`, for [Checks](../verification/README.md#checks-on-other-machines) and [Attempts](#an-attempt-on-another-machine) on other machines, and `node --version` for the first.
+- `ssh`, for [Checks](../verification/docs/other-machines.md) and [Attempts](#an-attempt-on-another-machine) on other machines, and `node --version` for the first.
 - The page of the [`ui` row](../ui/README.md), with `tailscale serve` where the row
   has `serve`, and on macOS `caffeinate`, which keeps the machine awake.
 - On macOS `launchctl`, `ps`, `perl` and `sysctl`, which start, list and end [the jobs](#in-place-of-the-namespace-on-macos).
@@ -748,7 +748,7 @@ session or an emptied environment.
   signal its own children and nothing else. The caller names the profile (`Profile` in
   `work/src/processes.ts`): `signals`, this one, is the default, and `none` starts the
   command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos). `{ rules }` adds the caller's
-  own rules to those of `signals`, for a [contained Check](../verification/README.md#the-containment-on-macos).
+  own rules to those of `signals`, for a [contained Check](../verification/docs/containment-on-macos.md).
   **A command sees every process of the machine**,
   so process IDs do not repeat there.
 - **A command can read the environment of the Host user's other processes** (`ps -E`, or
@@ -1350,7 +1350,7 @@ sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /var/lib/system-antigravity
 checkout of System there, with the same `run`, `settle` and sandbox as on the Host's machine.
 
 The Host side is `src/remote.ts`, for an Account that [names the machine](#set-up-a-machine-for-attempts). The program is
-the sibling of the one for [Checks on other machines](../verification/README.md#checks-on-other-machines), and what the two do alike is
+the sibling of the one for [Checks on other machines](../verification/docs/other-machines.md), and what the two do alike is
 [`@system/work/elsewhere`](../work/src/elsewhere.ts) there and [`@system/work/ssh`](../work/README.md#calls-to-another-machine) here.
 
 ### Where an Attempt runs
@@ -1413,7 +1413,7 @@ it runs nowhere else. The first line of its log says where it ran:
 1. [Add the machine](../../docs/operations/add-a-machine.md). The operator's own word is needed for each Account whose token goes there. It runs Linux, as the Host does.
 2. On it: git, `flock`, `bwrap`, the Claude Code CLI and what the repository's tests need; with `sandbox: true` also `socat` and
    [git 2.31 or later](#the-git-directory-of-the-repository). Clone System there and install its packages as in step 3
-   [for Checks](../verification/README.md#set-up-a-machine). Its `PROTOCOL` (`src/machine-protocol.ts`) has to be that of the Host's release.
+   [for Checks](../verification/docs/other-machines.md#set-up-a-machine). Its `PROTOCOL` (`src/machine-protocol.ts`) has to be that of the Host's release.
 3. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run `loginctl enable-linger <user>`: an Attempt goes on after the call that started it.
 4. Name it on the row, and in each Account whose Attempts go there:
 
@@ -1511,7 +1511,7 @@ Limits:
   its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
 - A [backup](../host/README.md#backup) does not hold `elsewhere/`. A Host restored from one settles an Attempt that ran on another machine as one of its own, and the step can begin again while the first still runs there ([before the first start](../../docs/operations/recovery-and-releases.md#back-up-and-restore)).
 - Each Attempt asks the machines of its Account one after the other, so each one that is off costs it the 10 s that `ssh` tries to connect, and each one that hangs a minute.
-- Places count the Attempts of this Host. Neither [its Checks there](../verification/README.md#checks-on-other-machines), which have places of their own, nor what else runs on the machine is counted.
+- Places count the Attempts of this Host. Neither [its Checks there](../verification/docs/other-machines.md), which have places of their own, nor what else runs on the machine is counted.
 - A change comes as objects of git alone. An Attempt there that adds the filter `lfs` itself can end `succeeded` with pointers whose files stay on that machine.
 - The `observedAt` of a [quota reading](#quota-readings) made there is by that machine's clock, so its clock has to be right.
 - A `start` has a minute, and on top of it the time to send its bundle at 256 kB a second. Where the link needs longer than both, it never arrives whole, and the Attempt asks [without an end](#set-up-a-machine-for-attempts).

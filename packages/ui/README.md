@@ -679,7 +679,7 @@ Who else can read the page, and press where it can write:
 
 - **Every process of the page's user,** which can send any header and take the token from `/view.json`; on the port of the row
   it first needs [the path](#the-path-of-the-row). These include the Workers of the Host while their sandbox is off, and its
-  Checks, also a sandboxed one without [`network: false`](../verification/README.md#checks-config): code under review can then
+  Checks, also a sandboxed one without [`network: false`](../verification/README.md#settings): code under review can then
   approve [what the button merges](#what-a-merge-needs), its own among them. With `--approve <file>` each can also read the
   key and run the command.
 - **`tailscaled` run as that user,** and so what it passes on. In userspace networking a device of your tailnet reaches every
