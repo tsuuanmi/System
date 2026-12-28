@@ -18,6 +18,7 @@ codex exec --json --skip-git-repo-check --ignore-user-config --disable apps --di
 - The prompt is on stdin. The environment is that of [every Worker](confinement.md#with-the-sandbox-on-or-off) with `CODEX_HOME`, the mark of the Attempt and, with the sandbox on, `TMPDIR`.
 - The result is the content of the `-o` file once a turn completed.
 - An Account without `auth.json` is `signed-out`, and the CLI is not started. To move an Account nothing but `auth.json` is needed.
+- System reads what is in `auth.json` only for the [publication check](accounts-and-quota.md#the-publication-check). Of a quota answer it keeps neither the account id nor the `credits` of `rateLimits`.
 
 ## The sandbox
 

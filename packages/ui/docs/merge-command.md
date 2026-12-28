@@ -34,9 +34,9 @@ The `origin` of the checkout, on `github.com`, names the repository. `--limit` h
 
 It merges when all of this holds, and otherwise merges nothing:
 
-- The pull request is open, goes into `dev`, and its head on GitHub is the head named. This is read again right before the merge.
+- The pull request is open, goes into `dev`, and its head on GitHub is the head named. This is read again after the gate, before the comment and right before the merge.
 - The gate, run now, answers `merge` or `ask` about that head. A `not-yet` whose one `missing:` line is that `check` tested the join with an older `dev` counts as the answer without that line, also for a `read`. No other `not-yet` is merged.
-- Where it answers `ask`, the request's `answer` is `ask` too, and its `reasons` hold each `ask:` line; fewer than were shown stop nothing.
+- Where it answers `ask`, the request's `answer` is `ask` too, and its `reasons` hold each `ask:` line; fewer than were shown stop nothing, and those of `merge` are not compared.
 - `dev` is not red: the newest run of `check` that ended there, on any of its last 20 commits and neither cancelled nor skipped, succeeded. A newer one that still goes is not waited for. While `dev` is red its repair is not merged here either: a Coordinator [merges that](../../../.agents/skills/orchestration/SKILL.md#6-merge).
 - The comment that [records the approval](../../../docs/operations/work-and-clients.md#record-an-operators-answer) is seen to be written.
 - It is no draft, where the request says with `ready: true` that it was none before.

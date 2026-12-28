@@ -33,7 +33,7 @@ The Host reads the file every half second and applies an edit once two reads in 
 | Config of a Worker row: `claude-code`, `codex`, the websites | Live, every field. A running Attempt goes on |
 | Config of `ui` or `mcp` | Live: its processes are ended and started again. What a `submit` entry of `mcp` allows is read at each request |
 | Config of `machines` | At the [next request](other-machines.md) of a machine |
-| `disabled: true` on `machines` or `mcp` | At the next request, and for `mcp` [at once](../../mcp/docs/serve-devices.md), although `pendingRestart` names the row |
+| `disabled` on `machines` or `mcp` itself, set or taken out | At the next request, and for `mcp` [at once](../../mcp/docs/serve-devices.md), although `pendingRestart` names the row |
 | Config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart |
 | A row added or removed, its plugin, any other `disabled` on it or on a group around it | At the next restart |
 

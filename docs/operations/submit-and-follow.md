@@ -16,7 +16,7 @@ A full Host is no reason to do the work by hand, a web search included: a submit
 
 ## Which key
 
-Give the `key` `<item id>/<n>`: the item of [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it (`status/1`). The item then moves by itself, and a late answer is safe.
+Give the `key` `<item id>/<n>`: the item of [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it (`status/1`). The item then moves by itself, and a late answer is safe. A Work of no item is safe the same way with a key of your own.
 
 - A repair or a review of a Work of the item needs none, except from [another machine](mcp-over-tailnet.md#give-work-from-the-device), whose every Work needs one.
 - A key moves only an item of the Work's own Project. For a Work of your item that names another Project, or none, give no key of that item and add the Work ID to its [`works`](coordinator-notes.md#the-list-of-the-work).

@@ -34,11 +34,11 @@ After `overloaded`, `quota` or `signed-out` without a named end: 10 minutes, the
 
 When the provider's own words say that an account or its organization is disabled, deactivated, suspended or banned, **no other Account of that provider gets a step**: the same use can get the next one blocked too. Attempts that run go on. A step goes to another provider, or fails.
 
-The rows `claude-code`, `codex` and `chatgpt-website` read such words. An HTTP status, a redirect, a sign-in page or an answer about quota is no block, and one on another machine counts as `signed-out`. In the two CLI rows the words count at the start of a line or after the CLI's own words for an error, not in a message that holds a page's tag, `mcp` or a line that ends in a colon. On the line below the name of another service they do count, so that can pause a provider wrongly.
+The rows `claude-code`, `codex` and `chatgpt-website` read such words. An HTTP status, a redirect, a sign-in page or an answer about quota is no block, and one on another machine counts as `signed-out`. In the two CLI rows the words count at the start of a line or after the CLI's own words for an error, not in a message that holds a page's tag, `mcp` or a line that ends in a colon. On the line below the name of another service, and at the start of a line of a page's text without a tag, they do count, so that can pause a provider wrongly.
 
 Time does not end the pause. It ends when the blocked Account:
 
-- **holds another login** than when the block was said, or, if none could be read then, than when the Attempt began. A CLI that renews its login later ends it too. An Account that shows no values never does;
+- **holds another login** than when the block was said, or, if none could be read then, than when the Attempt began. For a block read back from the records it is the login first seen after the start of the Host, so one changed while the Host was stopped does not end the pause this way. A CLI that renews its login later ends it too. An Account that shows no values never does;
 - **works**: after a restart it is tried once, and a success ends the pause. A try that ends `unavailable`, but for `too-long`, leaves it until the next restart or login;
 - **is taken out of the settings**.
 

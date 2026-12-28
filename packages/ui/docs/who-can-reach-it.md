@@ -20,7 +20,7 @@ On Linux a port with a login to allow answers only connections that the page's o
 
 On another system than Linux there is no guard: any process of any user can connect and send the header, and with `serve` is kept out only by the path. A page on a port there writes nothing, shows the cadences without a button, and does not run with `approve`.
 
-## Why writing needs `serve` or a socket
+## Why approving and editing need `serve` or a socket
 
 A page that approves or edits the Schedules does so only where its address goes when the page goes. Else another user of the machine who listens on the port after the page could serve a page of the same origin, whose script lives on when the real page is back. With `serve` this is left:
 

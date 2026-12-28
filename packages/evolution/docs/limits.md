@@ -15,10 +15,10 @@ Part of [evolution](../README.md). Code: `src/run.ts`, `src/judge.ts`. A run is 
 | Judged | It stops for |
 | --- | --- |
 | The files | Any file of `docs/decisions/` or of this package |
-| The files | What the [merge rule](../../gate/docs/listed-files.md) lists, when the operator is asked about it or two Accounts review it |
+| The files, and the whole change | What the [merge rule](../../gate/docs/listed-files.md) lists, when the operator is asked about it or two Accounts review it |
 | The change | A weakened test, or a test file that the merge rule wants [reviewed once](../../gate/docs/listed-files.md): fewer tests or assertions, or a new line that names a skip |
 | The change | One that the merge rule cannot read in 30 seconds |
-| The last review | A weakened test, any kind that a run may not touch, an important finding, or no line of merge evidence at its end |
+| The last review | A weakened test, any kind that it names, an important finding, or no line of merge evidence at its end |
 | The branch | Another head than the last review read when the change Work ended |
 | The check | A verdict other than `go`, or an answer that cannot be read |
 

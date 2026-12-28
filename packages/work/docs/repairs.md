@@ -32,7 +32,7 @@ When git fails as the Host reads which change is in the head, nobody gets the re
 
 A repair that waits holds no Slot. It is looked at before every other Work, so it gets a freed place of that login, and the Slot for it, first. A restart keeps the wait.
 
-**A place is kept.** The login that changed a pull request last keeps its last place for a repair of it, while a `review` of it has not ended, and in a Work that reviews its change until its last repair succeeded. A cancel ends that. Every other step sees the login as busy. It is one place, however many reviews there are. A login with a limit of 1 keeps none, so no two logins wait for each other.
+**A place is kept.** The login that changed a pull request last keeps its last place, while a `review` of it has not ended, and in a Work that reviews its change until its last repair succeeded. A cancel ends that. Only a repair of a pull request which that login changed last, this one or another, takes the place; every other step sees the login as busy. It is one place, however many reviews there are. A login with a limit of 1 keeps none, so no two logins wait for each other. When another login's repair was published on the pull request meanwhile, the review keeps a place at that login instead.
 
 ## The look before it starts
 

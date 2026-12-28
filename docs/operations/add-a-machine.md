@@ -143,7 +143,7 @@ Only the purpose the operator named. **A provider's login** (token or cookie) ne
 
 ## Undo
 
-1. Take only this machine out of System's settings: [Checks](../../packages/verification/docs/other-machines.md#take-it-back), [Attempts](../../packages/runtime/docs/other-machines.md#set-up-a-machine). **First let the Attempts there end**: no other machine can end them for System. Stop a Host that runs there; on a Mac the operator also [removes its property list](install-on-macos.md), which names the account.
+1. Take only this machine out of System's settings: [Checks](../../packages/verification/docs/other-machines.md#take-it-back), [Attempts](../../packages/runtime/docs/other-machines.md#take-it-back). **First let the Attempts there end**: no other machine can end them for System. Stop a Host that runs there; on a Mac the operator also [removes its property list](install-on-macos.md), which names the account.
 2. **Operator:** remove the account with its home. On a Mac first turn Remote Login off, unless somebody else uses it. On Linux end what the account still runs, or `deluser` can refuse:
 
    ```sh

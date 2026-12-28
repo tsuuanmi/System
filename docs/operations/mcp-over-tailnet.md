@@ -16,7 +16,7 @@ Replace what stands in `<...>`. `laptop` is an example name and `8444` an exampl
 | [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) turned on for the tailnet, which [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) needs. **The names of the machines and of the tailnet are then published in a public ledger** | Tailscale's admin console | Operator |
 | A [policy](tailscale.md#the-policy-of-the-network) that lets the device reach the port | Tailscale's admin console | Operator |
 | Claude Code, Codex CLI or Antigravity CLI, signed in | Device | Operator |
-| For a device that submits: private files [hidden from the Workers](connect-with-an-ssh-key.md#before-a-key-that-submits), step 1 there. Nothing else of that section is needed | Host's machine | Operator decides, Coordinator sets it up |
+| For a device that submits: private files [hidden from the Workers](connect-with-an-ssh-key.md#before-a-key-that-submits), steps 1 to 3 there. Nothing else of that section is needed | Host's machine | Operator decides, Coordinator sets it up |
 
 ## Turn it on at the Host
 

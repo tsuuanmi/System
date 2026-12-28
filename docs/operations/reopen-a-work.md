@@ -11,6 +11,7 @@ You need the repository and the Work ID, not a transcript or the previous operat
 | Running or waiting | Tell an active Attempt from waiting for resources, and follow this same ID. Detaching or reconnecting does not cancel a Work; [`work cancel`](cancel-a-work.md) does. Do not submit the Task again while it runs, also [after a Host stop](after-a-host-stop.md) |
 | `succeeded` | Read the exact Artifact and any applicable Verdict, then [prove the result](work-and-clients.md#prove-the-result) |
 | `failed` | [Find the cause](after-a-failure.md) |
+| `cancelled` | [What ends and what stays](cancel-a-work.md). Submit it again only when it is wanted after all |
 | The same Host cannot be reached | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one |
 
 In the [Development phase](../architecture/development-phase.md), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge.

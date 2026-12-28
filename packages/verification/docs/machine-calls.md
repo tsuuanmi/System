@@ -17,13 +17,13 @@ Part of [verification](../README.md). Code: `src/protocol.ts`, `bin/check-machin
 
 Raise `PROTOCOL` with each change to a request or an answer, to what one means, or to how the program runs a Check.
 
-**What travels.** There: the commit as a git bundle without what that machine has, a digest that names the repository, the Attempt ID, the name, command and limit of the Check, `env` of the row, and with the sandbox `network` and `readable`. Back: the exit and the last 16 KiB of each stream. No login, home or variable of the Host goes along. A bundle over the limit of the machine, or one that takes more than 5 minutes to make, is not sent.
+**What travels.** There: the commit as a git bundle without what that machine has, a digest that names the repository, the Attempt ID, the name, command and limit of the Check, `env` of the row, and with the sandbox `network` and `readable`. Back: the exit and the last 16 KiB of each stream. No login, home or variable of the Host goes along. A bundle over 256 MiB, or one that takes more than 5 minutes to make, is not sent.
 
 **What is checked there.** An Attempt ID that is no plain name, and a bundle with another commit than the one asked for, are refused.
 
 ## When the machine is silent
 
-- A call has 30 seconds, a `start` 1 second more for each 256 KB.
+- A call has 30 seconds, also the `hello` that removes what an earlier Check left there. A large checkout can take longer: then this Check runs on the Host's machine, and the removal goes on. A `start` has 1 second more for each 256 KB.
 - The Host asks again until 120 seconds after the last answer. Then the Check runs on the Host's machine and waits there for a place. A call begun before that may finish: the start of the largest bundle can take about 20 minutes.
 - It does so at once when the machine cannot be reached before the start, or its answer is no clean result: another protocol, platform, git or Node, a refusal, a Check that was lost, ended from outside or ran 300 seconds past its limit, broken JSON, or a result of another Check.
 - Before anything was started, the next machine with a free place is asked. After a start it is not. A late result is never read.

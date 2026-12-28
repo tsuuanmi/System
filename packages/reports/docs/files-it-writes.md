@@ -39,7 +39,7 @@ A file whose markers are not exactly one whole part is refused by name and left 
 
 ## Which result is shown
 
-A shown result stays only against an older one.
+A shown result stays only against an older one, also while its Task cannot be read.
 
 - **A result that cannot be read** is left out, and its Work is not listed as written, so a later run writes it. Until then the day's report shows the newest result of that day that can be read, and the page the newest of all. A Topic with nothing else to write gets no commit and no pull request.
 - **When the Host does not know the shown Work**, as after a restore from an older backup, the day in the part decides: a result of the same day or a later one replaces it, and any does where a person took the line with the day away.

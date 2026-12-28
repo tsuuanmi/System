@@ -48,7 +48,7 @@ On each Host with a Claude Code or Codex Account, look also at:
 
 - **the scopes**, on Linux, while its `development` Work runs: `systemctl --user list-units 'dsh-subprocess-<pid>-*'` shows at least one. None means that its processes are held by the weaker process groups;
 - **the quota**, after the Work: `SYSTEM_HOME=<home> pnpm --silent system worker list` shows none of these Accounts as `blind`: that one's quota could not be read;
-- **the model** of each Worker: `model` of its Attempt in `system work show`, absent when Codex chose its own ([why](../requirements/stability.md#release-gates)). Note it before step 3 removes the records.
+- **the model** of each Worker: `model` of its Attempt in `system work show`, absent when Codex chose its own ([why](../requirements/stability.md#release-gates)). Note it in `HANDOFF.md` before step 3 removes the records.
 
 A [replay](../../.agents/replay/README.md#run-an-entry-and-read-the-result) of an entry of the set cannot run here: `host scratch` approves only the repository it made. Without the websites, four Works whose Tasks take a Worker seconds take about three minutes.
 

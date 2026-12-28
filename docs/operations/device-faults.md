@@ -19,7 +19,7 @@ For a device added as in [Use System's MCP tools from a device](mcp-over-tailnet
 
 | What you see | Cause | What to do |
 | --- | --- | --- |
-| The client has no `work_submit` | The entry is `read-only` | **Coordinator:** if the operator wants it, hide private files first ([step 1](connect-with-an-ssh-key.md#before-a-key-that-submits)), then set `mode: submit` |
+| The client has no `work_submit` | The entry is `read-only` | **Coordinator:** if the operator wants it, hide private files first ([steps 1 to 3](connect-with-an-ssh-key.md#before-a-key-that-submits)), then set `mode: submit` |
 | `the settings of this Host do not list the machine <name>` | The entry was taken out, made `read-only`, renamed or is past its day a moment ago. Or the `machines` row has `disabled: true`, which refuses every device that submits | **Coordinator:** check the entry, and take a `disabled: true` off the `machines` row, if the operator allows the device to submit |
 | `the settings of this Host cannot be read` | The file, the `mcp` row or the `machines` row does not fit. Until it does, no device can submit | **Coordinator:** read `settings.reason` and mend it |
 | An entry was changed and nothing follows | The settings do not fit: the server goes on with the entries it had, and the Host refuses each device that submits | The same |

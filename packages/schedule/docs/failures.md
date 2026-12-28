@@ -18,7 +18,7 @@ Part of [schedule](../README.md). Code: `src/index.ts`. What to do for each: [Sc
 | That the state cannot be written | When a write succeeds |
 | That the state file cannot be read | When the file is repaired and the row starts again: [After a restart](after-a-restart.md#a-refused-state-file) |
 
-A refused Question or admission is tried again at the next Firing. Other faults are tried again [after a wait](a-firing.md#waits), and writing every second.
+A refused Question or admission is tried again at the next Firing. Other faults are tried again [after a wait](a-firing.md#waits), and writing every second; a state file that cannot be read is not.
 
 ## Trouble
 

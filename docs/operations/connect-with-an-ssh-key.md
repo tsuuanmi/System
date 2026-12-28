@@ -4,7 +4,7 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[docs/operations/connect-a-c
 ---
 # Connect a device with an SSH key
 
-**Choose [the token](mcp-over-tailnet.md) where you can.** This key is for a Host's machine without Tailscale, and for a [dashboard that runs on the device itself](../../packages/ui/README.md). sshd ties it to one command, and no port is opened for System. The Host's machine must accept SSH from the device.
+**Choose [the token](mcp-over-tailnet.md) where you can.** This key is for a Host's machine without Tailscale, and for a [dashboard that runs on the device itself](../../packages/ui/docs/run-by-hand.md). sshd ties it to one command, and no port is opened for System. The Host's machine must accept SSH from the device.
 
 | | A key that reads | A key that submits |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Its holder writes the Tasks and reads the results and logs: **what a Worker or a
 
 ## Steps
 
-For a key that submits, put its names from the table.
+For a key that submits, put its names from the table in each command below: the file `~/.ssh/system_submit`, the comment and the server name `system-submit`.
 
 1. **Make a key on the device**, for this use alone:
 
@@ -57,7 +57,13 @@ For a key that submits, put its names from the table.
    restrict,expiry-time="20270401",command="/home/me/.system/bin/system mcp --read-only" ssh-ed25519 AAAA... system-read
    ```
 
-   For a key that submits, the command ends in `--submit laptop`, with your machine's name, and the date is one month ahead: `date -d '+1 month' +%Y%m%d`, on macOS `date -v+1m +%Y%m%d`. Decide again each month: a new date, or take the key back.
+   For a key that submits, the line has the name of your machine:
+
+   ```text
+   restrict,expiry-time="<date>",command="/home/me/.system/bin/system mcp --submit laptop" ssh-ed25519 AAAA... system-submit
+   ```
+
+   Its date is one month ahead: `date -d '+1 month' +%Y%m%d`, on macOS `date -v+1m +%Y%m%d`. Decide again each month: a new date, or take the key back.
 
    This limits this key only: a device with another way into your account is not limited by it. The command runs through your login shell, which must print nothing on such a start, or the protocol breaks.
 
@@ -84,11 +90,11 @@ For a key that submits, put its names from the table.
 
 ## Take back a key that submits
 
+When the device goes on with its token, keep the `submit` entry of the `mcp` row and remove the name from `names` only. The entry still lets the key in, so leave out step 2, and in step 3 also end the open connections.
+
 1. **Remove the name** from `names`, and a `submit` entry of that name from the [`mcp` row](device-access.md#take-one-back). With the name in neither, the Host refuses the next call of that machine, over open connections too. Its Works go on. Settings that cannot be read refuse every machine; `settings.reason` of `system host status` says why.
 2. **See it refused:** a call from the device answers that the settings do not list the machine.
 3. **[Revoke the key](#revoke-a-key)** too, so that the name can be used again without letting the old key in.
-
-When the device goes on with its token, remove the name from `names` only. The `mcp` entry still lets the key in, so leave out step 2, and in step 3 also end the open connections.
 
 ## Revoke a key
 

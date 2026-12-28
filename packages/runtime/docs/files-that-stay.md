@@ -31,7 +31,7 @@ Beside [what the capture refuses](what-a-capture-takes.md#the-capture-fails) and
 
 - After a cancel before the turn was over, of a text step, and of a turn [of which nothing is kept](run-an-attempt.md#the-result).
 - When the Worker deleted the worktree or put a link in its place. The reason then names no path.
-- When no Host recorded the Attempt, because it was killed or its stop limit came first. The next Host [settles it](after-a-restart.md): it tries the capture again, then removes the files.
+- When no Host recorded the Attempt, because it was killed, its stop limit came first, or it stopped after a cancel before the end was recorded. The next Host [settles it](after-a-restart.md): it tries the capture again, then removes the files.
 
 ### After a cancel during the capture
 

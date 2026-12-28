@@ -49,6 +49,8 @@ A Check there finds the real directory of `node` first and then the `PATH` of a 
   exec taskset -c 0-15 /home/checks/node/bin/node "$@"
   ```
 
+  A limit of the administrator, such as `CPUQuota=` on the user's slice, bounds the processor time too, but does not lower the number a test runner counts.
+
 - **`/tmp`.** With the sandbox off, what the tests of a project leave there stays. Clean it by the machine's own means, such as an age in `tmpfiles.d`.
 
 ## With the sandbox on
@@ -63,7 +65,7 @@ A command that failed or timed out there runs again on the Host's machine, and t
 | --- | --- |
 | `machine` | The Check ran there, and passed |
 | `returned` | Which machines were asked before, and why the Check did not end there |
-| `returnedStdout`, `returnedStderr` | The Artifacts with the end of the output there. A missing tool or a path points to a difference between the machines |
+| `returnedStdout`, `returnedStderr` | The Artifacts with the end of the output there: `system artifact read --artifact <id>`. A missing tool or a path points to a difference between the machines |
 
 When the Check could then not run on the Host's machine either, there is no Verdict and that output is not kept. What `ssh` printed goes only to the stderr of the Host, because it names addresses.
 

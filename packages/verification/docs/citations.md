@@ -56,7 +56,7 @@ This check shows the words are on the page, not that the report's claim follows 
 ## What `citations.quote` does with a label
 
 - A quotation line with labels is replaced by those passages, each as its report wrote it, with their `Source:` lines. What stands beside the labels on that line is dropped. Neighbours with one address share the line.
-- Labels come only from the last result block of each checked text. A label for `x.report` is also read as `x`, and `x.citations` as `x.report`, when exactly one text fits.
+- Labels come only from the last result block of each checked text. The labels `x` and `x.citations` also find the text `x.report`, when exactly one text fits.
 - A quotation of the text's own counts when its words and address are those of a found passage. Otherwise it is treated as a wrong label.
 - A wrong label is left out. When no found passage stands with it, the statement directly above gives way to a line that says a statement was left out and names the labels. That statement is all lines there up to a blank one, a whole list too. A heading, a table row, a code fence and a line that ends in a colon are never taken for it; then the line says that a passage was left out.
 - Every other line is returned as written.

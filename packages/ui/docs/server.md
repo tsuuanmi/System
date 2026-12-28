@@ -25,7 +25,7 @@ Part of [ui](../README.md).
 
 `status`, `host.status`, `worker.list`, `research.list`, `work.list` (200 Works a page, back to the start of the period of `status`, at most 30 pages), every page of `todo.list` for each Project with a list, and `work.show` of at most 20 running Works and of those they repair. It never asks `account.list`, which shows emails. With `schedules` each answer of `/view.json` also reads the settings file, the Question files and state file of each Schedule, and the files of `learning`.
 
-A dialog reads apart: a task by `/item.json`, a failed or running Work or a published change by `/failed.json`, and an answer of research by `/answer.json`. These are read only where the last good view lists them, else the answer is 404. `/questions.json` gives the Questions of a Schedule that the settings file has at that moment.
+A dialog reads apart: a task by `/item.json`, a failed or running Work or a published change by `/failed.json`, and an answer of research by `/answer.json`. These are read only where the last good view lists them, else the answer is 404. While there is no good view it is 200, with why in `failed`. `/questions.json` gives the Questions of a Schedule that the settings file has at that moment.
 
 - **Time.** A read ends within 60 seconds. The task lists and the further pages of `work.list` have a third of it.
 - **A failure.** When `status` cannot be read, System was not read. Another operation that fails or is late leaves its part empty and is named on System. One that the Host does not have is no failure.

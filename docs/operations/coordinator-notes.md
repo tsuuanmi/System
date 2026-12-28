@@ -72,7 +72,7 @@ Any other field, a missing one or an `id` used twice makes the whole list `unkno
 
 | State | When |
 | --- | --- |
-| done | No Work of it runs and no pull request is open, and `done` is set. Or, without `more`: it has pull requests, all are merged, and its last Work did not fail, end cancelled or stay unpublished after the last merge |
+| done | No Work of it runs and no pull request is open, and `done` is set. Or, without `more`: no Work of it runs, it has pull requests, all are merged, and its last Work did not fail, end cancelled or stay unpublished after the last merge |
 | waiting | `waiting` is set and none of its Works runs. An open pull request does not end it, since it may wait for the operator |
 | in progress | A Work runs, also when `waiting` is set: `because` then ends with what it waits for. Or a pull request is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and one is merged: `status` then says that nothing further is linked |
 | to do | Everything else |

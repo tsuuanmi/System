@@ -5,7 +5,7 @@ related: ["[[packages/verification/docs/containment-on-macos]]", "[[packages/ver
 ---
 # Containment
 
-Part of [verification](../README.md). Code: `src/contain.ts`. It is off by default: `sandbox: true` on the row `checks` turns it on. It uses bubblewrap, not the DSH Sandbox row.
+Part of [verification](../README.md). Code: `src/contain.ts`. It is off by default: `sandbox: true` on the row `checks` turns it on. With `false` the Check has its own PID namespace, and none of the rest. It uses bubblewrap, not the DSH Sandbox row.
 
 ## Turn it on
 

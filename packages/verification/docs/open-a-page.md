@@ -50,7 +50,7 @@ Words that are on such a page are found. Words that are not count as not opened:
 | `HTTP 202` | Was accepted, not finished |
 | `no page text` | Holds only a script, for example |
 | `needs JavaScript` | Has at most 300 characters and asks for JavaScript, or shows text only without it |
-| `still loading` | Has at most 300 characters and only a loading notice |
+| `still loading` | Has at most 300 characters, a script that a browser runs, and only a loading notice |
 | `leads on to another page` | Has at most 300 characters and a `meta` refresh to another address, which is not followed |
 | `redirected to the home page <address>` | Is the home page, reached from another path |
 | `words not in the text of the PDF`, `page too complex` for JSON | See above |

@@ -14,11 +14,11 @@ A gap has a `kind`, `since` and `until` (UTC) and covers every due time from the
 | `missed` | Passed while no Host served the Schedule, with the one that fired late for them |
 | `overrun` | Skipped while `work` ran; `count` says how many. One skip is recorded, though it is no trouble |
 | `refused` | Admitted no Work: the Question could not be read, or admission refused it |
-| `uncertain` | Got no receipt at once, or a kill cut the admission off. A Work may exist |
+| `uncertain` | Got no receipt at once, or a kill cut the admission off and the cadence was changed or the Schedule removed before the request was sent again. A Work may exist |
 | `calendar` | Passed while the calendar could not be read |
 | `delayed` | Passed while the Host served and an earlier turn was not finished, or the state could not be written |
 | `idle` | Passed while no turn ran for a minute or more: the machine slept, the Host stood still or the clock was set forward |
-| `dropped` | Were due under a cadence that was changed, in a Schedule that was removed, or in a new time zone before its change was seen, and have no Work |
+| `dropped` | Were due under a cadence that was changed, in a Schedule that was removed, or in a new time zone before its change was seen, and have no Work, nor a request that may have made one |
 
 A span with several reasons is one gap for each; a part of less than a minute joins its neighbour. It is recorded once the calendar gives the next time, also when an edit made the row anew meanwhile and `at` stayed.
 

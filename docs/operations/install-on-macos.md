@@ -23,7 +23,7 @@ The account the Host runs as, and what its Workers run, can change a list in the
 - **`ProgramArguments`** starts programs of that Host: for `system-host` a Node and `current/packages/host/bin/host.ts` in the Host home, for `system-backup` `bin/system` there with `backup`.
 - **`StandardOutPath` and `StandardErrorPath`** are in `logs/` of the Host home.
 - **`EnvironmentVariables`**, only in the list of `system-host`, holds `PATH` and `SYSTEM_HOME`, the Host home.
-- **No other key** is there than those of the [Host's list](../../packages/host/docs/launchd.md) or the [backup's](back-up-on-macos.md), such as a `GroupName`.
+- **No other key** is there than those of the [Host's list](../../packages/host/docs/launchd.md#install-the-job) or the [backup's](back-up-on-macos.md), such as a `GroupName`.
 
 Answer `n` to a list with a `^[`, which is a control character, or with a key or value over several lines, and scroll back to the `{` that begins a long one. A letter that is not ASCII may show as `M-CM-)` or alike. Do this for one Host at a time: a second run makes the same copy anew.
 

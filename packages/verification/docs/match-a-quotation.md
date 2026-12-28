@@ -5,7 +5,7 @@ related: ["[[packages/verification/docs/citations]]", "[[packages/verification/d
 ---
 # Match a quotation
 
-Part of [verification](../README.md). Code: `src/citations.ts`. A passage is found only when all its words stand on the page together, in one text. Nothing may be dropped between them.
+Part of [verification](../README.md). Code: `src/citations.ts`. A passage is found only when all its words stand on the page together, in one text. Nothing may be dropped between them. A match in the page text counts, and for a passage of several words one in the body as served too.
 
 ## What does not count
 

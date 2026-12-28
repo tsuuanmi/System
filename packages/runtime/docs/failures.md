@@ -57,7 +57,7 @@ An incomplete response, cut by a content filter or an output limit, is about the
 
 | The reason says | Do |
 | --- | --- |
-| `could not prepare the worktree: ... EEXIST` | An [earlier Attempt with this ID](after-a-restart.md#an-id-that-comes-again) left its directory. Remove it |
+| `could not prepare the worktree: ... EEXIST` | An [earlier Attempt with this ID](after-a-restart.md#an-id-that-comes-again) left its directory, which can hold the only copy of its work. Nothing was moved and no Worker started. **Take out what you need, then remove it** as that page says |
 | `the attempt root ... may be written by other users`, `... belongs to another user` | Do what it says: [the root](run-an-attempt.md#the-root) |
 | `the attempt root ... is inside ...` | Set `root` elsewhere |
 | `the temporary directory ... has <n> bytes` | [Shorten `root`](sockets-and-temporary-directories.md#temporary-directories) |

@@ -61,6 +61,9 @@ Read that page. If it is still true, waive it with a trailer in a commit:
 Docs-Unchanged: <path> — <why it is still true>
 ```
 
+It stands on one line. In a Work the Host writes the commit, so a Worker puts the line in the `reason` of
+its report instead: the pull request then has it in its text, which `impact` in CI reads too.
+
 The checker follows each relative link and heading in every Markdown file. Open yourself each
 link to the web you wrote.
 

@@ -44,7 +44,7 @@ A structured result with `status` (`done` or `blocked`), `reason` and `criteria`
 | `unmet`, `blocked` | The criterion is not reached. The Attempt fails |
 | [`check`](../../work/docs/run-an-attempt.md#the-report) | Only the Check can answer it |
 
-The CLI is held to a schema that takes only the IDs of the Task and, for Claude Code, exactly as many entries.
+The CLI is held to a schema that takes only the IDs of the Task and, for Claude Code, exactly as many entries. Where the IDs would make the schema longer than 100 KiB, it names none, and System alone checks them.
 
 ## A text step
 

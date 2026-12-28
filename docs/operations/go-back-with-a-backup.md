@@ -10,7 +10,7 @@ Only when the older release, `<commit>` below, does not come up because it canno
 
 Submit nothing until the last step is done. The steps of a restore are those of [Back up and restore](restore-a-backup.md); set `SYSTEM_HOME` first when the Host home is not `~/.system`. A Host that the unit `system-host` does not run is stopped and started the way it was started, and its log is where that way writes it: on a Mac, see [its table](install-on-macos.md#run-it).
 
-1. **Stop what submits**: each timer or program of yours, as in [step 2 of a move](move-the-host.md). It stays off until step 6. Then stop the Host and the backup timer, as in step 1 of a restore.
+1. **Stop what submits**: each timer or program of yours, as in [step 1 of a move](move-the-host.md#empty-and-stop-the-old-host). It stays off until step 6. Then stop the Host and the backup timer, as in step 1 of a restore.
 2. **Switch the release**: `system update --to <commit>`. With no Host serving, it only switches `current`.
 3. **Move the store aside and copy the backup**, with the block in step 2 of a restore. For the backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in the home, so there is nothing to sign in to.
 4. **Put back what came after the backup**, from the directory that the block made in `<Host home>-replaced` (`~/.system-replaced` by default), `<set aside>` below:
@@ -28,7 +28,7 @@ Submit nothing until the last step is done. The steps of a restore are those of 
 
    - The later settings in `cordis.patch.yml`, by hand, without those that [close the way back](what-closes-the-way-back.md#settings-to-take-out-first), and `reports.yml`, copied over the one of the backup where it holds one.
    - Not `schedules/`: that state belongs to the store it was written with.
-   - The Schedules stay set aside in `cordis.patch.yml` until step 6, as in [step 3 of a move](move-the-host.md): one whose time has passed would fire at the start.
+   - **Then set the Schedules aside** in the `cordis.patch.yml` that is in the home now, as in [step 2 of a move](move-the-host.md#empty-and-stop-the-old-host), until step 6: the file has active ones, and one whose time has passed would fire at the start.
 5. **Start.** Read step 4 of a restore, on what happened outside after the backup, then start and look as in its step 5.
 6. **Go on**, in this order:
    1. Move the [machines that run Checks or Attempts](update.md#move-the-other-machines) to this release.

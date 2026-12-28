@@ -27,6 +27,8 @@ The block stops at the first command that fails. Run from a checkout, the job se
 - It is a LaunchDaemon, because a LaunchAgent starts only when the person logs in. It runs as the user who asked. **Run `host unit` without `sudo`**: as root it prints nothing and exits 2.
 - Output goes to `logs/host.out.log` and `logs/host.err.log` in the Host home. The directory must be there before the job is loaded.
 
+The list has these keys and no other: `Label`, `UserName`, `ProgramArguments`, `EnvironmentVariables`, `RunAtLoad` and `KeepAlive` (true), `ExitTimeOut` (30), `ThrottleInterval` (5), `StandardOutPath` and `StandardErrorPath`.
+
 ## Stop it
 
 `sudo launchctl bootout system/system-host`. After a plain SIGTERM launchd starts the Host again.

@@ -37,7 +37,7 @@ steps:
 | --- | --- |
 | `id`, `version` | The name to submit, and a number to raise with each change of the file |
 | `task` | The fields in the order of the prompt: `kind` is `line`, `text`, `list` or `criteria`. `title` is a required `line`. At most one `criteria`, and none in a Workflow of text steps |
-| `kind: worker` | One Attempt. `capability` is what the Worker must offer. `instructions`, up to 8 KiB, say how the step is done, whatever the Task |
+| `kind: worker` | One Attempt. `capability` is what the Worker must offer. `instructions`, up to 8,192 characters, say how the step is done, whatever the Task |
 | `skills` | Skills of System whose text [the Worker is given](run-an-attempt.md#what-the-worker-is-given) |
 | `produces` | `change`, the default, or `text` |
 | `repository: read` | On a text step: a worktree at the pinned commit. What is changed there is thrown away. Without it the directory is empty |

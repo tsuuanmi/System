@@ -59,7 +59,7 @@ On 2026-12-26 with a scratch Host on Linux behind a real `tailscale serve`, and 
 
 - No token, a wrong one and one past its last day gave 401. An entry taken out was refused within about 8 seconds. The same submission sent twice gave one Work.
 - Another user ID on the Host's machine could read the path but not the server's environment, and got 403 without the path and 401 with it.
-- Claude Code gave `investigate` and `research` Works from both, which ended well. Codex CLI 0.171.0 and Antigravity CLI 1.6.4 registered, submitted and removed the registration on the Host's machine only. So did the limit of unfinished Works refuse the fourth.
+- Claude Code gave `investigate` and `research` Works from both, which ended well. Codex CLI 0.171.0 and Antigravity CLI 1.6.4 registered, submitted and removed the registration on the Host's machine only. The limit of unfinished Works was tried over HTTP on that machine only: the fourth was refused.
 
 There the `machines` row listed each device that submitted too; one that only its entry names was tried with a stand-in for `tailscale`.
 

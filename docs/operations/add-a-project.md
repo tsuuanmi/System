@@ -43,9 +43,9 @@ Edit `cordis.patch.yml` in the Host home. A patch's `config` replaces the whole 
 | `name` | No | Name of the Project, and of its directory in `projects/` of the Host home. Letters, digits, `.`, `_` and `-`, with no leading dot; unique on the Host, which does not boot with two alike. Without it, the last segment of `path` |
 | `pullRequest` | No | Where draft pull requests go. Without it a passed Work keeps a local branch, and `review` and `repairs` are refused: read the difference and merge it yourself, or give the branch as `ref` to the next Task ([Prove the result](work-and-clients.md#prove-the-result)) |
 | `pullRequest.remote`, `.base` | With `pullRequest` | A named git remote with a GitHub URL, and the destination branch. Neither is guessed |
-| `check.name` | Yes | The name recorded with the Verdict |
-| `check.run` | Yes | The shell command of the one Check, run on the exact candidate |
-| `check.timeoutSeconds` | No | A whole number of seconds, at most 2147463 (some 24 days); default 600 |
+| `check.name` | Yes | The name recorded with the Verdict; not empty |
+| `check.run` | Yes | The shell command of the one Check, run on the exact candidate; not empty |
+| `check.timeoutSeconds` | No | A positive whole number of seconds, at most 2147463 (some 24 days); default 600 |
 
 The [`work` package](../../packages/work/README.md#settings) owns these fields.
 
@@ -69,7 +69,7 @@ cp "$project_host/cordis.patch.yml" "$project_trial/cordis.patch.yml"
 SYSTEM_HOME="$project_trial" node "$project_host/current/packages/host/bin/host.ts" check
 ```
 
-It worked with exit 0 and `"ready": true`. **A misspelt row `id` gives that too and does nothing**: only `settings.reason` names it. A refused workspace gives exit 1 and `not mounted`, with the setting on stderr. A malformed file can end the boot before any JSON. Afterwards:
+It worked with exit 0 and `"ready": true`. **A misspelt row `id` gives that too and does nothing**: only `settings.reason` names it. A refused workspace gives exit 1 and `not mounted`, with the setting on stderr. A malformed file can end the boot before any JSON. **Mend the settings and repeat the trial until it succeeds**: the restart takes the file as it is. Afterwards:
 
 ```sh
 rm -rf "$project_trial"
@@ -114,4 +114,5 @@ This tries neither the Check nor publishing. For those, carry a small [developme
 ## Afterwards
 
 - **Two Projects on one Host** share its Slots, its Accounts and the limit of Checks at once: `checks` of the `work` row and the places on [other machines](../../packages/verification/docs/other-machines.md).
+- **To take it off:** [Remove a Project](remove-a-project.md).
 - **Questions on a schedule:** [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).

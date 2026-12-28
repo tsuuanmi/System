@@ -19,7 +19,7 @@ Each runs git through `git()`, which [sets what git may do](docs/call-git.md). T
 
 ## Contract
 
-- A call runs no hook and signs nothing, [with one exception](docs/call-git.md#hooks-and-signing), and git shows no prompt.
+- A call runs no hook and signs nothing, but for [what still runs](docs/call-git.md#hooks-and-signing), and git shows no prompt.
 - Nothing of the caller's git environment reaches git: only `PATH` and `HOME`, what this package sets, and an explicit `env`.
 - A commit is read as it is: `refs/replace` is not followed.
 - The objects and refs that a call writes are flushed to the disk, except with `flush: false` and in [the cases not covered](docs/call-git.md#what-is-not-covered).

@@ -82,4 +82,4 @@ Test both routes: `node --test packages/mcp/tests/*.test.ts packages/cli/tests/*
 
 ## Connected
 
-Called by the operator, scripts, and sessions without the MCP server. Names, answers and pages, the same for both routes: [Call an operation](../api/docs/call-an-operation.md). The fields of a Task: [the Workflow declaration](../work/docs/run-an-attempt.md#the-report).
+Called by the operator, scripts, and sessions without the MCP server. Names, answers and pages, the same for both routes: [Call an operation](../api/docs/call-an-operation.md). The fields of a Task: [each Workflow](../../docs/operations/write-a-task.md#the-fields-of-each-workflow).

@@ -37,11 +37,11 @@ authority or proves isolation.
 | Declared Schedules | `schedule` | Plan, queue or keep a ledger |
 | Results, findings and insights of research | `research` | Stand for the evidence, which the Works stay |
 | A finding carried to a draft pull request | `evolution` | Choose a finding or merge |
-| The dashboard, and the button that merges | `ui` | Ask System for a change; it edits only the Schedules and their Questions |
+| The dashboard, and the button that merges | `ui` | Ask System for a change; what it writes is the Schedules, their Questions and the labels of Accounts |
 | Whether a pull request meets the merge rule | `gate` | Write or merge |
 | Merging what the gate allows | `merge` | Decide |
 | Research results in private repositories | `reports` | Write to a public repository, or merge |
-| Effects outside, such as a publication | Not there: a later `effects`, turned on by itself | Act without an Approval for the exact subject |
+| Effects outside, such as a publication | Not there: a later `effects`, turned on by itself | Act without an Approval for the exact destination and subject |
 
 A **Workflow** is data: a versioned YAML file in `packages/work/workflows`, checked before `work`
 pins it. It asks for capabilities and turns none on.

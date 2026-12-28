@@ -92,6 +92,9 @@ CI on every pull request. When a page it names is still true, say why in a commi
 Docs-Unchanged: packages/verification/docs/run-a-check.md — the change renames a private function
 ```
 
+The line stands by itself and gives its reason on the same line. A Worker of a Work, whose commit the Host
+writes, puts it in the `reason` of its report, which the pull request shows; `impact` reads that text too.
+
 The machine sees that a page was asked about, not that it is right. That is for the reviewer: is
 each sentence true of the code, is the reason of a waiver real, and is the fact told in one place only.
 

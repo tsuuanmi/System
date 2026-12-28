@@ -20,7 +20,7 @@ Each README says in one page how its package works, what must stay true and wher
 | [`merge`](merge/README.md) | One pass over the ready pull requests: merging what the gate allows | None |
 | [`reports`](reports/README.md) | Research results as pull requests in private repositories | None |
 | [`research`](research/README.md) | The stored results of research, the findings and insights sorted from them, and the removal of raw text | `research` |
-| [`runtime`](runtime/README.md) | Attempts of the CLI Workers: Claude Code, Codex and Antigravity | One for each CLI |
+| [`runtime`](runtime/README.md) | Attempts of the CLI Workers: Claude Code, Codex and Antigravity | `claude-code` and `codex`; that of Antigravity is not in the Profile |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | `schedule` |
 | [`ui`](ui/README.md) | The dashboard, and the button and command that merge what the operator approved | `ui`, which runs the page beside the Host |
 | [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | `checks` and `verifiers` |

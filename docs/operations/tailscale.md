@@ -42,7 +42,7 @@ Every later `tailscale` command takes that `--socket`. SSH from this machine to 
 - **Keep the directory of the socket closed (0700).** `tailscaled` makes its socket with mode 0666, so only the directory keeps other accounts out. One that can open the socket can connect to any device of your network as this machine, with no further right. A deleted directory is made again as 0755: the `ExecStartPre` line closes it at each start, so restart the unit after deleting it.
 - **Keep the state directory closed too:** the state file holds the machine's key of the network.
 - **Use no proxy option.** `--socks5-server` and `--outbound-http-proxy-listen` open a port that every account of the machine can use.
-- **Know what your devices reach.** A connection from a device of your network arrives at the loopback address, so that device reaches **every port of 127.0.0.1**, your own (SSH among them) and other accounts', even without `tailscale serve`. Sign in only your devices, and narrow them in the policy to the ports you mean. For the dashboard, see [its README](../../packages/ui/README.md).
+- **Know what your devices reach.** A connection from a device of your network arrives at the loopback address, so that device reaches **every port of 127.0.0.1**, your own (SSH among them) and other accounts', even without `tailscale serve`. Sign in only your devices, and narrow them in the policy to the ports you mean. For the dashboard, see [who can reach it](../../packages/ui/docs/who-can-reach-it.md).
 - **A login of the network names the owner of a device**, not who uses it: every account on it passes as that login.
 - The machine's administrator (root) can read all of it.
 

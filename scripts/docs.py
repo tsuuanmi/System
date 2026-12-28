@@ -24,8 +24,10 @@ README_WORDS, PAGE_WORDS = 1000, 1500
 ANY_LENGTH = re.compile(r"docs/(decisions|research)/|docs/operations/work-and-clients\.md$")
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
-LINK = re.compile(r"\]\(<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\)")
-WAIVER = re.compile(r"docs-unchanged:\s*(\S+)\s*[-—–]+\s*\S", re.IGNORECASE)
+LINK = re.compile(r"\]\((<[^>\n]*>|[^)\n]+?)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)")
+RECORD = re.compile(r"docs/(?:decisions|research)/([A-Z]+-\d+)-")
+# One line, with a page and a reason that is not the `<reason>` of the message below.
+WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+[ \t]+[^\s<]")
 
 
 def git(*args):
@@ -44,6 +46,9 @@ def split(path):
         for line in front[1].splitlines():
             key, _, value = line.partition(":")
             value = value.strip()
+            if not value or line[0] in " \t-":
+                fields.setdefault("unread", []).append(line.strip())
+                continue
             listed = value.startswith("[") and value.endswith("]") and not value.startswith("[[")
             fields[key] = [v.strip().strip("\"'") for v in (value[1:-1].split(",") if listed else [value]) if v.strip()]
         text = text[front.end():]
@@ -52,6 +57,12 @@ def split(path):
 
 def prose(text):
     return re.sub(r"(?ms)^[ \t]*(```+|~~~+).*?^[ \t]*\1[ \t]*$", "", text)
+
+
+def links(text):
+    """The targets of the links in the words of a text: not in code or a comment."""
+    words = re.sub(r"(?s)<!--.*?-->", "", re.sub(r"`[^`\n]*`", "", prose(text)))
+    return [raw.strip("<>") for raw in LINK.findall(words)]
 
 
 def anchors(path):
@@ -89,13 +100,15 @@ class Docs:
         chosen = lambda path: not under or any(path == u or path.startswith(u + "/") for u in under)
         known = {}
         for path in filter(chosen, self.markdown):
-            for raw in LINK.findall(re.sub(r"`[^`\n]*`", "", prose(split(path)[1]))):
+            for raw in links(split(path)[1]):
                 if re.match(r"[A-Za-z][\w+.-]*:", raw):
                     continue
                 file, _, anchor = unquote(raw).partition("#")
                 target = os.path.relpath((ROOT / path).parent.joinpath(file) if file else ROOT / path, ROOT)
                 if target.startswith("..") or not (ROOT / target).exists():
                     faults.append(f"{path}: broken link {raw}")
+                elif anchor and (ROOT / target).is_dir():
+                    faults.append(f"{path}: no such heading {raw}")
                 elif anchor and target.endswith(".md"):
                     if target not in known:
                         known[target] = anchors(target)
@@ -114,18 +127,25 @@ class Docs:
         front = package and page == f"{package[0]}/README.md"
         if not fields.get("summary"):
             yield "no `summary`"
+        for line in fields.get("unread", []):
+            yield f"a field is `name: value` or `name: [a, b]` on one line: {line}"
+        record = RECORD.match(page)
+        if record and (fields.get("id") != [record[1]] or not fields.get("status")):
+            yield f"a record has `id: {record[1]}` and a `status`"
         for target in self.related(page):
             if target not in self.files:
                 yield f"`related` names no page: {target}"
         for pattern in fields.get("covers", []):
-            if not fnmatch.filter(self.files, pattern):
+            if pattern.endswith("*"):
+                yield f"`covers` names files, not a whole directory: {pattern}"
+            elif not fnmatch.filter(self.files, pattern):
                 yield f"`covers` names no file: {pattern}"
         words, most = len(text.split()), README_WORDS if front else PAGE_WORDS
         if words > most and not ANY_LENGTH.match(page):
             yield f"{words} words, at most {most}"
         door = f"{package[0]}/README.md" if package else os.path.dirname(page) + "/README.md"
-        doors = [door] if package else [door, "docs/README.md"]
-        if page not in doors and page != "packages/README.md" and not any(self.links(d, page) for d in doors):
+        doors = [door] if package else sorted({door, "docs/README.md"} - {page})
+        if page != (door if package else "docs/README.md") and page != "packages/README.md" and not any(self.links(d, page) for d in doors):
             yield f"no link from {' or '.join(doors)}"
         if package:
             yield from self.names(package[0], section(text, "Settings") if front else text if page.endswith("/settings.md") else "")
@@ -137,12 +157,12 @@ class Docs:
                 if name not in names:
                     yield f"no section {name}"
             for file in re.findall(r"`((?:src|bin|tests|workflows)/[^`\s]+)`", section(text, "Code")):
-                if not fnmatch.filter(self.files, f"{package[0]}/{file}*"):
+                if not any(fnmatch.filter(self.files, f"{package[0]}/{file.rstrip('/')}{end}") for end in ("", "/*")):
                     yield f"no such file: {file}"
 
     def links(self, door, page):
         return door in self.pages and any(
-            os.path.normpath(os.path.join(os.path.dirname(door), raw.split("#")[0])) == page for raw in LINK.findall(self.pages[door][1]))
+            os.path.normpath(os.path.join(os.path.dirname(door), raw.split("#")[0])) == page for raw in links(self.pages[door][1]))
 
     def names(self, package, text):
         """The settings a table names, in the first column under `Field` or `Setting`, are words of the package's source."""
@@ -179,7 +199,12 @@ def main(args):
         found = docs.trace(rest[0])
         print("\n".join(found) if found else f"no page covers {rest[0]}", file=sys.stdout if found else sys.stderr)
         return 0 if found else 3
-    faults = docs.check([path.rstrip("/") for path in rest]) if command == "check" else list(docs.impact(rest[0]))
+    paths = [os.path.relpath(path, ROOT) if os.path.isabs(path) else os.path.normpath(path) for path in rest] if command == "check" else []
+    for path in paths:
+        if not any(file == path or file.startswith(path + "/") for file in docs.files):
+            print(f"no file of the repository: {path}", file=sys.stderr)
+            return 2
+    faults = docs.check(paths) if command == "check" else list(docs.impact(rest[0]))
     if faults:
         print("\n".join(faults), file=sys.stderr)
         return 1

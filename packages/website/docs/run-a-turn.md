@@ -19,7 +19,7 @@ Part of [website](../README.md). Code: `src/row.ts`, `src/prompt.ts`, `src/trans
 | `prompt` | What was sent |
 | `model` | The mode or model the website reports, else the requested mode |
 | `summary` | The conversation ID |
-| `log` | The requested mode, the reported one, the conversation ID and the stream as received, a partial answer too. The Host [keeps its start and its end](../../work/docs/repairs.md) |
+| `log` | The requested mode, the reported one, the conversation ID and the stream as received, a partial answer too. The Host [keeps its start and its end](../../work/docs/run-an-attempt.md) |
 | `usage` | Only `durationMs`, from the start of the Attempt to its end, so that modes can be compared |
 
 There is no `quota()`: the only Quota reading is the one a [DeepSeek limit](deepseek.md#limits) names.

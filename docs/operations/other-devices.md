@@ -24,9 +24,9 @@ Each job over SSH needs `sshd` on the Host's machine.
 | Read the Host from a session, or submit Works | Operator decides and makes the token, Coordinator adds the entry | [Use the tools from a device](mcp-over-tailnet.md); [what it leaves open](device-access.md#what-is-left-open) |
 | The same, where the Host's machine has no Tailscale | Operator decides and makes the SSH key, Coordinator allows it | [Read](connect-with-an-ssh-key.md) or [submit](connect-with-an-ssh-key.md#before-a-key-that-submits) with a key |
 | A terminal on the Host's machine | Operator | An ordinary SSH login. Its key [can do everything](#keys) |
-| Dashboard on a computer | Operator | [Open it](open-the-dashboard.md) at its HTTPS address. A [page that runs on the computer itself](../../packages/ui/README.md) reads with the read-only SSH key |
-| Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md). [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only |
-| Approve merges from a page on another device | Operator | [The dashboard's README](../../packages/ui/docs/run-by-hand.md#approve-from-another-device) |
+| Dashboard on a computer | Operator | [Open it](open-the-dashboard.md) at its HTTPS address. A [page that runs on the computer itself](../../packages/ui/docs/run-by-hand.md) reads with the read-only SSH key |
+| Dashboard on a phone | Operator | [On a phone](../../packages/ui/docs/what-it-shows.md#layouts-and-the-phone). [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only |
+| Approve merges from a page on another device | Operator | [Approve from another device](../../packages/ui/docs/run-by-hand.md#approve-from-another-device) |
 | Send a login from your computer to the Host's machine | Operator sends, Coordinator stores | [Send a login](send-a-login.md) |
 | Ask a machine that holds private data | Operator there, Coordinator asks | [Ask it without moving the data](private-data.md) |
 | Use a session on the Host's machine from the Claude app, without SSH | Operator | [Remote Control](https://code.claude.com/docs/en/remote-control); [open a project directory](open-a-project-directory.md) |
@@ -52,7 +52,7 @@ Make one token or key for each purpose, on the device that uses it, and never co
 | What | Where | Who reaches it |
 | --- | --- | --- |
 | The Host | [`host.sock` in the Host home](../../packages/host/docs/run-the-host.md), no port | Who can open the Host home: keep it 0700 |
-| The dashboard | A port of 127.0.0.1 only, or [a socket](../../packages/ui/README.md) | Such a port is open to every account of the machine, unless the program refuses them ([its README](../../packages/ui/README.md)), and in userspace networking to your devices |
+| The dashboard | A port of 127.0.0.1 only, or [a socket](../../packages/ui/docs/run-by-hand.md#over-a-socket) | Such a port is open to every account of the machine, unless the program refuses them ([its guard](../../packages/ui/docs/who-can-reach-it.md)), and in userspace networking to your devices |
 | The tools over HTTP, where the `mcp` row lists a device | A port of 127.0.0.1 only | [Who can reach it](device-access.md#what-is-left-open), also how another account can keep your devices out |
 
 **Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`**, which [serves the public internet](https://tailscale.com/docs/features/tailscale-funnel). To see that it is so: [the check](check-what-is-open.md#the-check).

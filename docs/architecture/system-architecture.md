@@ -13,9 +13,9 @@ and on the MCP SDK at the client boundary ([Stack and reuse](#stack-and-reuse));
 Work, evidence, authority and recovery remain System's own and independent of
 them.
 
-These views show the design, not what runs. Of what they show, two things are not there: a Worker
-on a local model, and an Effect other than the draft pull request and the comments that the Host
-publishes. The planner is a role that a person or a session can take, no part of System. What is on
+These views show the design, not what runs. Of what they show, three things are not there: a Worker
+on a local model, the operator's Approval of an exact request and the policy on it, and an Effect other than the draft
+pull request and the comments that the Host publishes. The planner is a role that a person or a session can take, no part of System. What is on
 today is in [the Development phase](development-phase.md), and what each package does in the
 [package index](../../packages/README.md).
 
@@ -68,7 +68,7 @@ match. Each execution path in the diagram is a candidate, not proof of support.
 ## Logical components
 
 The component view zooms in on the Host. Solid arrows show interactions;
-the boxes are responsibilities, not separate processes. The [placement map](component-boundaries.md#placement) shows which component may share a package or use a plugin.
+the boxes are responsibilities, not separate processes. The [placement map](component-boundaries.md#placement) shows which package holds each part.
 
 ```mermaid
 flowchart TB

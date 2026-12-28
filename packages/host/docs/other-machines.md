@@ -34,4 +34,4 @@ Both rows are read from the settings file at each request that [names a machine]
 
 ## What a machine may not submit
 
-A Workflow with a program step that gets a checkout: that step runs commands of the repository outside every sandbox. Of the bundled Workflows this is `engineering`, for the [commands of its case](../../verification/docs/engineering.md). Submit it on the Host's own machine.
+A Workflow with a program step that gets a checkout, which is a worker step without `instructions` that reads or changes a repository: that step runs commands of the repository outside every sandbox. Of the bundled Workflows this is `engineering`, for the [commands of its case](../../verification/docs/engineering.md). Submit it on the Host's own machine.

@@ -14,7 +14,7 @@ Part of [api](../README.md). Code: `packages/host/src/status.ts`. A Coordinator 
 | `ended` | [The Works that ended](#works-that-ended) in the last `hours` (default 24, at most 168) | 10 groups with 3 IDs each; 10 latest |
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until`, `used` (percent of each quota window that has not reset), [`signedOutSince`](#since-when), [`noReadingSince`](#no-reading-since) | 15 |
 | `schedules` | How many there are, and those with a reason or trouble | 10 |
-| `pullRequests` | For each repository a workspace publishes to, the `open` ones with `checks` (`passed`, `failing`, `pending` or `none`; of a check that ran again the last attempt counts), or `unknown` with the reason | 5 repositories; 15 in all, shared equally |
+| `pullRequests` | For each repository a workspace publishes to, the `open` ones with `checks` (`passed`, `failing`, `pending` or `none`; of a check that ran again the last attempt counts, and of a workflow that ran more than once each run), or `unknown` with the reason | 5 repositories; 15 in all, shared equally |
 | `operator` | [What waits for the operator](#what-waits-for-the-operator) | 15 Accounts; 8 Projects |
 | `todo` | [The work of each Project](#the-work-list) | 8 Projects; 60 items that are not done; 5 done ones of each list; 30 Works and 15 pull requests `unlisted` |
 
@@ -34,7 +34,7 @@ The Work succeeded and its last publication attempt failed, a review whose comme
 - `lastAt` of a failure group is when its newest Work ended.
 - `servingSince` is when the Host's process started; each restart moves it, also of the same release. A group whose `lastAt` is before it has not failed since then, in the hours asked for. **That does not show that the fault is repaired.**
 - Both are times of the clock of the Host's machine: after it is set back, a new failure can look older than the start.
-- `signedOutSince` is when an Attempt or a quota probe first found the Account signed out after the last one that succeeded. So it stays for a while after the operator signed in, until one succeeds; the state `signed-out` of `worker.list` expires. A restart loses what a probe found, until the next one.
+- `signedOutSince` is when an Attempt or a quota probe first found the Account signed out after the last one that succeeded. So it stays for a while after the operator signed in, until one succeeds; the state `signed-out` of `worker.list` expires. A restart loses what a probe found, until the next one: an Account that only a probe found signed in again is named until an Attempt succeeds.
 
 A Host that does not report these fields or `noReadingSince` leaves them out.
 
@@ -57,10 +57,11 @@ A Host that does not report these fields or `noReadingSince` leaves them out.
 
 Items are shown in this order, and none of a later part while one of an earlier part is left out of any list:
 
-1. What waits or is in progress, with the `unknown` ones that wait, are worked on by hand, or whose last Work did not end well; then `to do`.
+1. What waits or is in progress, with the `unknown` ones that wait or, without `done`, are worked on by hand or have a last Work that did not end well; then `to do`.
 2. The other `unknown` ones. Without the git host, items merged long ago are here.
 3. `done`, the last done first. Those done more than 7 days ago are only counted, in `doneEarlier`.
 
+- The lists take one item each in turn, so they share the room equally.
 - `omittedNotDone` says how many of the `omitted` items are not done.
 - `released`, on a done item with merged pull requests, says whether the commit the Host runs contains all of them: `yes`, `no`, or `unknown`, as for a repository that is not the `origin` of the code the Host runs.
 - `unlisted` names what belongs to no item: the open pull requests, the running Works that no Schedule submitted, and such Works that failed, were cancelled or were not published in the last 7 days, unless the last repair of the same change ended well. Those of a Project whose list is `unknown` are left out. Its `unknown` names the repositories whose open pull requests were not read.
@@ -71,4 +72,4 @@ Each repository shown is asked once for its newest 101 open pull requests, and a
 
 ## The size
 
-The answer, as the command line prints it, stays under 68 KB, also with every list full (`packages/host/tests/status.test.ts`). The items of `todo` have the room the other parts leave, so a very full answer shows fewer. Long titles, reasons, `because` and IDs are cut; what an item waits for keeps at least half of the room of `because`. An email is shown as `[email]`, and a busy Account by its name, not its login.
+The answer, as the command line prints it, stays under 68 KB, also with every list full (`packages/host/tests/status.test.ts`). The items of `todo` have the room the other parts leave, so a very full answer shows fewer. In bytes of UTF-8, a title is cut at 120, a reason at 200, `because` at 220 and the `id` and `when` of an item at 40; what an item waits for keeps at least half of the room of `because`. An email is shown as `[email]`, and a busy Account by its name, not its login.

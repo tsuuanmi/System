@@ -134,7 +134,7 @@ For a workspace with a [pull request destination](setup.md#add-a-project), the
 Host records the branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
 ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). Its title and body are made from the Task, the
-Worker's report and the Check ([the exact form](../../packages/work/docs/repairs.md)).
+Worker's report and the Check ([the exact form](../../packages/work/docs/pull-request-text.md#the-body)).
 The summary, and the status and evidence of each criterion, are the Worker's own statement and not a Verdict.
 Task fields are posted as written, but for paths in the title of a pull request. Worker statements cannot act on GitHub, and their
 [paths outside the repository](../../packages/work/docs/pull-request-text.md#paths-and-the-memory) are redacted; a line of the Memory

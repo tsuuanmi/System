@@ -60,6 +60,7 @@ agy --model <model> --settings <file> --sandbox --input-format stream-json --out
 - The checkout is a repository of its own: the base commit with its history, no remote, and nothing that names the repository it came from.
 - **The CLI starts in an empty directory beside the checkout.** It runs the [hooks](https://antigravity.google/docs/cli/hooks/) and [MCP servers](https://antigravity.google/docs/mcp/) that `.agents` of its workspace names outside its sandbox, whatever the settings deny. In the checkout it would run commands of the change under review with the operator's rights. So the prompt names the checkout as the place to work in, and says to read its `AGENTS.md`.
 - **An action that the settings refuse ends the turn, and the review is lost.** The prompt ends with what they refuse. How often a model tries one all the same is not known.
+- An Attempt fails with a reason when the CLI refused an action, reports another status than `SUCCESS`, ends without a `result` or with another exit status than 0, or gives no object of the schema, and when the model says `blocked`.
 - A prompt over 190,000 bytes is refused as `too-long` before a process starts: the CLI cuts one over about 191,500 bytes and tells only the model.
 - The output tokens include the thinking. The CLI is kept from updating itself.
 

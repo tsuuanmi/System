@@ -9,7 +9,7 @@ Part of [runtime](../README.md). Code: `runAttempt` in `src/index.ts`.
 
 ## The root
 
-A row makes its `root` with mode 0700. One that is there is refused when it belongs to another user, or when its group or others may write it; a link is judged by the directory it leads to. The Attempt then fails before anything is written, and the reason says what to run, such as `chmod go-w '<path>'`. A Claude Code quota reading gives nothing and says it on the stderr of the Host.
+A row makes its `root` with mode 0700. One that is there is refused when it belongs to another user, or when its group or others may write it; a link is judged by the directory it leads to. The Attempt then fails before anything is written, and the reason says what to run, such as `chmod go-w '<path>'`. A Claude Code quota reading gives nothing and says it on the stderr of the Host. The [settlement](after-a-restart.md) of an earlier Attempt does not look at the owner or the mode of `root`.
 
 An Attempt whose directory `<root>/<attempt>` is there already fails and removes nothing.
 

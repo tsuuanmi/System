@@ -56,8 +56,8 @@ Every item that `todo.list` gives for each Project; where that failed, what `sta
 
 It begins with whether System is well, in the words that Home shows too. Then comes a row for each kind of thing to look at, and rows that open what was not read, the open pull requests, the Host and the failed Works.
 
-- **"Waits for its merge"** stands on a pull request whose checks passed, unless work on it still runs. It may stand there wrongly when the running Work of a task could not be read.
-- **Failed Works** are those of the period that failed or whose result was not published, not the cancelled ones. One is settled when a later one with the same Project, Workflow and title succeeded, a later repair succeeded, or its task is done. What is not sure is not said to be settled, and the counts then say "+" or "At least".
+- **"Waits for its merge"** stands on a pull request whose checks passed, unless work on it still runs, or may because the running Work of a task could not be read.
+- **Failed Works** are those of the period that failed or whose result was not published, not the cancelled ones. One is settled when a later one with the same Project, Workflow and title succeeded, a later repair succeeded, or its task is done, on a day not before the end of the Work; a done task settles none whose end is not known. What is not sure is not said to be settled, and the counts then say "+" or "At least".
 - **What the page cannot see:** a second try under another title, a repair or a task that no list names, or a list that was not read.
 
 ## Layouts and the phone

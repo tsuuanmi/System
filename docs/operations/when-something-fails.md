@@ -21,13 +21,15 @@ First ask `system host status`, and read the Host's log: `journalctl --user -u s
 
 ## An update
 
-An update that fails before the switch leaves `current` and the Host as they were, and its message says why. After "does not boot", mend `cordis.patch.yml` or update to another commit; else mend what the message names and run the update again. Exit 3 means that another update of this home runs. More on some messages:
+Most failures come before the switch: that leaves `current` and the Host as they were, and its message says why. After "does not boot", mend `cordis.patch.yml` or update to another commit; else mend what the message names and run the update again. Exit 3 means that another update of this home runs. More on some messages:
 
 | `system update` | Cause and fix |
 | --- | --- |
 | Exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. With none to go back to, `current` stays on the new one. The log has the reason. **Before you call the release bad, look there for a start that was only slow**: one that needs longer than [the wait](../../packages/host/docs/update.md) counts as failed, and shows no error between its start and its stop. Then find what slowed it and update again |
 | Exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Run it from a login session, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)` |
-| Exits 1 with "listens and does not answer" | [Stop the Host](update.md#go-back) when it does not come back by itself |
+| Exits 1 with "listens and does not answer" | A Host serves the home and left three asks unanswered. Nothing was switched. Run the update again once the Host answers or is stopped |
+| Exits 1 with "no Host has answered" | The Host went away while the update waited for its Works. Nothing was switched. Start it and run the update again; when it is to stay stopped, run it as it is: it then only switches |
+| Exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Mend what the message names under `bin/` in the Host home and run the update again |
 | Says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing. A Host that runs from the install is restarted by whoever started it. For one from a checkout, stop it, [write the unit](install.md#by-hand) and restart the unit |
 | Exits 1 with "is not what the commit holds" | Often a git older than 2.31 refuses a good release: [which git](develop.md#which-git) |
 

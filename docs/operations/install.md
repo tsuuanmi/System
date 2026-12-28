@@ -33,7 +33,7 @@ Tried on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included: wi
 
 ## By hand
 
-For Linux with systemd; [on a Mac](install-on-macos.md) otherwise. You need a checkout whose `origin` is the repository to follow, and [what it needs](develop.md#prerequisites). For a Host home other than `~/.system`, set `SYSTEM_HOME` first: the launcher and the unit keep it.
+For Linux with systemd; [on a Mac](install-on-macos.md) otherwise. You need a checkout whose `origin` is the repository to follow, with [what it needs](develop.md#prerequisites) and its packages installed: `corepack enable`, then `pnpm install --frozen-lockfile` in it. For a Host home other than `~/.system`, set `SYSTEM_HOME` first: the launcher and the unit keep it.
 
 First stop a `pnpm host serve` that still runs, with Ctrl-C once its Works have ended: beside it the unit exits 3 and stays down.
 

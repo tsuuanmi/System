@@ -17,7 +17,7 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--socket` | [A Unix socket](#over-a-socket) in place of a port. Needs `--allow` |
 | `--allow` | The one login that is answered, also as `SYSTEM_UI_ALLOW`, which other users cannot list. The machine itself then no longer opens the page |
 | `--names` | The [names file](names.md) |
-| `--approve` | [Approve](#approve-from-another-device). Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-writing-needs-serve-or-a-socket)) |
+| `--approve` | [Approve](#approve-from-another-device). Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-approving-and-editing-need-serve-or-a-socket)) |
 | `--schedules` | Edit the Schedules of the page's own `SYSTEM_HOME`. Needs `--socket` and `--allow`, and takes no command |
 | `--changelog` | The [Changelog](changelog.md), read by the `gh` of the machine the page runs on |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, in place of the socket in `SYSTEM_HOME` (default `~/.system`). One process of it serves one read |

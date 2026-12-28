@@ -77,14 +77,21 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   const faults: [string, string, string, string][] = [
     ['a broken link, also outside the pages', 'AGENTS.md', '[gone](gone.md)\n', 'AGENTS.md: broken link gone.md'],
     ['a heading that is not there', 'AGENTS.md', '[no](docs/use.md#no)\n', 'AGENTS.md: no such heading docs/use.md#no'],
+    ['a broken link with a space', 'AGENTS.md', '[gone](<my gone.md>)\n', 'AGENTS.md: broken link my gone.md'],
+    ['a broken link with a title', 'AGENTS.md', "[gone](gone.md 'Gone')\n", 'AGENTS.md: broken link gone.md'],
     ['no summary', 'docs/use.md', '# Use\n', 'docs/use.md: no `summary`'],
     ['`related` to nothing', page, RUN.replace('covers:', 'related: ["[[docs/gone]]"]\ncovers:'), `${page}: \`related\` names no page: docs/gone.md`],
     ['`covers` of nothing', page, RUN.replace('run.ts', '*.ts, packages/count/src/gone.ts'), `${page}: \`covers\` names no file: packages/count/src/gone.ts`],
+    ['`covers` of a whole directory', page, RUN.replace('run.ts', '*'), `${page}: \`covers\` names files, not a whole directory: packages/count/src/*`],
+    ['a field over several lines', page, RUN.replace('covers: [packages/count/src/run.ts]', 'covers:\n  - packages/count/src/run.ts'), `${page}: a field is \`name: value\``],
     ['a source file of no page', 'packages/count/src/new.ts', 'export {}\n', 'packages/count/src/new.ts: no page has it in `covers`'],
     ['a page without a link from its README', 'packages/count/docs/lone.md', '---\nsummary: Lone\n---\n', 'packages/count/docs/lone.md: no link from packages/count/README.md'],
-    ['a page without a link in `docs`', 'docs/lone.md', '---\nsummary: Lone\n---\n', 'docs/lone.md: no link from docs/README.md or docs/README.md'],
+    ['a page without a link in `docs`', 'docs/lone.md', '---\nsummary: Lone\n---\n', 'docs/lone.md: no link from docs/README.md'],
+    ['a link that is only in a code span', readme, README.replace('[Run](docs/run.md)', '`[Run](docs/run.md)`'), `${page}: no link from ${readme}`],
+    ['a record without its ID', 'docs/decisions/ADR-0001-a.md', '---\nsummary: A\nid: ADR-0002\nstatus: accepted\n---\n', 'docs/decisions/ADR-0001-a.md: a record has `id: ADR-0001`'],
     ['a setting that the source has not', readme, README.replace('`limit`', '`most`'), `${readme}: the setting \`most\` is not in the source`],
     ['a file that is not there', readme, README.replace('count.test', 'gone.test'), `${readme}: no such file: tests/gone.test.ts`],
+    ['a file named by its beginning', readme, README.replace('`src/index.ts`', '`src/inde`'), `${readme}: no such file: src/inde`],
     ['sections in another order', readme, README.replace('## Contract', '## Rows'), `${readme}: its sections are not How it works, Contract`],
     ['a section that is missing', readme, README.replace('## Contract\n', ''), `${readme}: no section Contract`],
     ['a README over its length', readme, README + 'word '.repeat(1000), `${readme}: 10`],
@@ -101,7 +108,8 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   // A record keeps its length, and a check of some paths reads only those.
   write('docs/decisions/README.md', `---\nsummary: Records\n---\n${'word '.repeat(2000)}`)
   assert.doesNotMatch(run(['check']).stderr, /decisions\/README\.md: \d+ words/)
-  assert.equal(run(['check', 'docs/use.md']).status, 0)
+  assert.equal(run(['check', './docs/use.md']).status, 0)
+  assert.equal(run(['check', 'nowhere/']).status, 2)
 })
 
 test('`impact` asks for the one page that describes the change, until it changes too or a commit or the pull request says why not; `trace` names it', { timeout: 300_000 }, t => {
@@ -118,7 +126,10 @@ test('`impact` asks for the one page that describes the change, until it changes
   assert.match(missed.stderr, /^packages\/count\/docs\/run\.md: describes packages\/count\/src\/run\.ts, which changed\.[^\n]*\n$/)
   const waiver = 'Docs-Unchanged: packages/count/docs/run.md — a private name'
   assert.equal(run(['impact', 'HEAD~1'], waiver).status, 0)
-  assert.equal(run(['impact', 'HEAD~1'], 'Docs-Unchanged: packages/count/docs/run.md').status, 1, 'a waiver gives a reason')
+  for (const none of ['', '\n\n- another point', ' — <reason>']) {
+    assert.equal(run(['impact', 'HEAD~1'], `Docs-Unchanged: packages/count/docs/run.md${none}`).status, 1, 'a waiver gives a reason, on its line')
+  }
+  assert.equal(run(['impact', 'HEAD~1'], missed.stderr).status, 1, 'the message of `impact` is no waiver')
   write('packages/count/docs/run.md', `${RUN}More.\n`)
   assert.equal(run(['impact', 'HEAD~1']).status, 0)
   write('packages/count/docs/run.md', RUN)

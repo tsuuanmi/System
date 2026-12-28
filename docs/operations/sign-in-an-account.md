@@ -71,7 +71,7 @@ Accounts you add above. The operator renews it.
 - **What it affects.** Your sessions and Remote Control. A Worker runs on it only while the
   `claude-code` row lists no Account, as `claude-code/1`
   ([the row](../../packages/runtime/docs/settings.md), read; what to do when it is
-  [`signed-out`](../../packages/runtime/docs/settings.md#an-account-of-either-row)).
+  [`signed-out`](../../packages/runtime/docs/failures.md#sign-in-again)).
 - **What it does not.** An Account you add for a Worker has a token or a login file of its own, which this
   renewal does not touch ([Renew a login](add-an-account.md#renew-a-login), read).
 

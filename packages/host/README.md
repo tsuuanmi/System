@@ -24,7 +24,7 @@ Boots the rows of the Profile into one process, the Host, and answers its client
 - Never `~/.dsh`: the launcher always sets `DSH_HOME` to the Host home. The home is closed to other users.
 - A row that refuses an edit goes on with the config it has, and the launcher never writes the settings file.
 - An update switches only to a release that booted in a trial. It never touches the store, the attachments or `accounts/`.
-- A backup holds no login, writes nothing to the home but a lock file on macOS, and counts only once its copy was read back.
+- A backup leaves out [the logins it knows](docs/backup.md), writes nothing to the home but a lock file on macOS, and counts only once its copy was read back.
 - What another machine may do is decided at each of its requests.
 
 ## Find what you need

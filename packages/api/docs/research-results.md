@@ -19,7 +19,7 @@ Part of [api](../README.md). Code: `packages/research/src/results.ts`. `research
 | `citations` | One for each passage of a quotation: `quote`, `source` and `state` |
 | `handled` | The mark `research.change` or `research.record` made |
 | `overdue` | It succeeded, has no mark, and has waited longer than the row's `overdueDays`. A replay never is |
-| `note` | Why fields are missing: it succeeded and gives no finding that could be read, or a text of the Work could not be read ([when](../../research/docs/results.md)) |
+| `note` | Why fields are missing: it succeeded and gives no finding that could be read, or only a line that ends in a colon, or a text of the Work could not be read ([when](../../research/docs/results.md)) |
 
 The list cuts the `conclusion` to 400 characters, and the names of the missing points together too, so it can give fewer of them. Of `findings` and `citations` it gives the numbers.
 
