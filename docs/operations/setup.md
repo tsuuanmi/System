@@ -1228,6 +1228,10 @@ gets its links with the next update: `system update --to "$(basename "$(readlink
 makes them without a move to another release. The same command makes them after an update from a release that
 made none, because an update runs the code of the release before it.
 
+So your sessions are offered `test` and `verify` in every repository. Where a repository has a skill of its own with one
+of these names, as this one has, the client decides which of the two a session follows, and that can be the linked one
+([Claude Code's order](https://code.claude.com/docs/en/skills)): not tried. A Worker gets the repository's own.
+
 What stands at such a path already, as a skill of your own with one of these names, stays as it is, and the update
 names it. To have the link instead, move it away and update again. An update removes a link only when it leads into
 `~/.system/current` and opens nothing there ([host](../../packages/host/README.md#the-install)). For another Host
@@ -1323,7 +1327,8 @@ Not tried in a session: the `write` line.
 
 Codex finds the skills by the links in `~/.agents/skills`. They reach your own Codex sessions but no Codex Worker: the Host
 [turns off each skill in that directory](../../packages/runtime/README.md#personal-skills-and-codex). A Claude Code
-Worker is offered no personal skill either.
+Worker is offered no personal skill either. An Antigravity Worker
+[may be offered them](../../packages/runtime/README.md#the-antigravity-row): not tried.
 Without the links, name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
 home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)) and no update writes:
 tell the Coordinator to read

@@ -227,9 +227,11 @@ test('an update links each common skill and the common instructions in the home 
     assert.equal(done.status, 0, done.stderr)
     return done.stderr
   }
+  // Of Antigravity only its other directory is there.
+  mkdirSync(join(s.dir, '.gemini'))
   await run()
   assert.deepEqual(linked(s.dir), links(s, ['.agents/skills']), 'without the other clients')
-  assert.deepEqual([existsSync(join(s.dir, '.claude')), existsSync(join(s.dir, '.gemini'))], [false, false])
+  assert.deepEqual([existsSync(join(s.dir, '.claude')), readdirSync(join(s.dir, '.gemini'))], [false, []])
 
   for (const client of ['.claude', '.gemini/config']) mkdirSync(join(s.dir, client), { recursive: true })
   const places = ['.agents/skills', '.claude/skills', '.gemini/config/skills']
