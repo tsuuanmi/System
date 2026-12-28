@@ -32,7 +32,7 @@ Every item of the work lists, but those done over 7 days ago.
 
 ## System
 
-Whether System is well, the open pull requests, the Host and the failed Works. A failed Work is settled when a later one with the same Project, Workflow and title succeeded, a later repair succeeded or its task is done.
+Whether System is well, the open pull requests, the Host and the failed Works. A failed Work is settled when a later one with the same Project, Workflow and title succeeded, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
 
 ## Layouts and the phone
 
