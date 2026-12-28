@@ -1,0 +1,47 @@
+/* A finger, at any width: what can be pressed has 44 px of its own, and a field text that Safari does not zoom in on. */
+@media (pointer: coarse) {
+  button,
+  .q,
+  select,
+  input,
+  aside a,
+  :is(#view, #dlg) summary {
+    min-height: 44px;
+  }
+
+  .seg button {
+    min-height: 44px;
+  }
+
+  :is(#view, #dlg) a[href] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .work details summary {
+    padding: 10px 0;
+  }
+}
+
+/* The dialog of a Schedule under a finger. */
+@media (pointer: coarse), (max-width: 500px) {
+  #sact button,
+  #sact input,
+  #sact select,
+  #sact ~ .end2 button {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+
+@media (pointer: coarse), (max-width: 500px) {
+  #qlist :is(button, summary),
+  #qlist ~ .end2 button,
+  #qform :is(button, summary, input, select),
+  #qform ~ .end2 button {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}

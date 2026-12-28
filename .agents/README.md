@@ -42,11 +42,6 @@ true in every project and safe to publish, and names nothing of System; the rule
 - [`replay/`](replay/README.md) holds the replay set: recorded Tasks with their base commits, run again as replays.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
 
-## Skills from plugins
-
-`mattpocock-skills` comes from the official Claude Code plugin marketplace. A session
-has it; a Worker is offered no skill of a plugin.
-
 ## Where `test` and `verify` come from
 
 `skills/test/SKILL.md`, `skills/test/standard.md` and `skills/verify/SKILL.md` began as the
@@ -61,22 +56,15 @@ repository has no license file and has the same author as this one.
 | --- | --- |
 | Coordinating: choosing the Workflow, writing a Task, following a Work, review, repair, merge, handover | [`orchestration`](skills/orchestration/SKILL.md) |
 | Turning what the operator said into a Task; being questioned about an idea before it becomes one | [`intent`](../packages/mcp/skills/intent/SKILL.md), which ships with a release beside `system` |
-| Implementing, fixing, refactoring or building, from the first read to the pull request | [`development`](skills/development/SKILL.md) |
+| Implementing, fixing, refactoring or building, from the first read to the pull request and its body | [`development`](skills/development/SKILL.md); the body is [step 6](skills/development/SKILL.md#6-push-and-report) |
 | Releasing, updating the installed Host or going back; reopening `claude remote-control` when Claude Code was updated, a suspended thread does not wake or another version is wanted | [`release`](skills/release/SKILL.md) |
 | Adding an Account or signing one in again; an Account that shows `signed-out` | No skill: [Sign in an Account](../docs/operations/sign-in-an-account.md) |
-| Writing, moving or deleting a document or a skill; a change that moves a documented fact | [`docs`](skills/docs/SKILL.md) |
-| Code that changes behaviour or fixes a bug | [`test`](skills/test/SKILL.md) |
+| Writing, moving or deleting a document, a skill, an ADR, a term of `GLOSSARY.md` or a rule of `AGENTS.md`; a change that moves a documented fact | [`docs`](skills/docs/SKILL.md) |
+| Code that changes behaviour; something broken or failing, a flaky test too | [`test`](skills/test/SKILL.md), with [Defects and flaky tests](skills/test/SKILL.md#defects-and-flaky-tests) |
 | Adding or changing a test; before calling a change done | [`test`](skills/test/SKILL.md), with [Lean](skills/test/lean.md): which tests are needed, and what to delete |
 | About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |
 | A fact about DSH, Cordis, a plugin's shape or a Profile row | No skill: [DSH and Cordis](../docs/architecture/dsh-and-cordis.md) |
 | Reaching another machine of the operator, for Checks, Attempts or a Host there; taking it away | No skill: [Add another machine](../docs/operations/add-a-machine.md) |
-| Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then [`test`](skills/test/SKILL.md) |
 | A question to answer from sources: another project, a tool, this repository; a research record | [`research`](skills/research/SKILL.md) |
 | Adding, changing or retiring a Schedule or a Question; changing a cadence; sorting a Topic's results | [`research`](skills/research/SKILL.md), with [Schedules and Questions](skills/research/schedules.md) |
-| Stress-test a plan that will not become a Task | `mattpocock-skills:grilling` |
-| Terms, `GLOSSARY.md`, an ADR | `mattpocock-skills:domain-modeling` |
-| A module's interface, a seam, testability | `mattpocock-skills:codebase-design` |
-| Writing a pull request body | `mattpocock-skills:pr` |
-| Writing a skill, `AGENTS.md` or `CLAUDE.md` | `mattpocock-skills:writing-for-agents` |
-
-`test` covers `mattpocock-skills:tdd` and `research` covers `mattpocock-skills:research`; use the skill of this repository.
+| Which component or package owns something; what may depend on what; splitting a package | No skill: [Component Boundaries](../docs/architecture/component-boundaries.md) |

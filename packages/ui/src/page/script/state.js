@@ -1,0 +1,32 @@
+// Where the board is one list; every other window has the wide layout, as the style has it. A window that changes from one to the other is drawn anew.
+const LIST = matchMedia('(max-width:1100px),(max-height:500px) and (pointer:coarse)')
+LIST.addEventListener('change', () => draw())
+const wide = () => !LIST.matches
+
+// What was chosen, typed and unfolded on the pages.
+const S = {
+  find: '',
+  filters: false,
+  by: '',
+  mode: 'board',
+  when: '',
+  project: '',
+  status: '',
+  worker: '',
+  sort: '',
+  open: {},
+  more: {},
+  parts: [],
+  num: '',
+  numWhy: '',
+}
+
+// The address is the view and, after "?task=", the Project and ID of the task whose dialog is open.
+const view0 = () => location.hash.slice(1).split('?')[0] || 'home'
+const named0 = () => {
+  const m = /\?task=([^/]*)\/(.*)$/.exec(location.hash)
+  if (m)
+    try {
+      return [decodeURIComponent(m[1]), decodeURIComponent(m[2])]
+    } catch {}
+}
