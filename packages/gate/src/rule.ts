@@ -93,7 +93,7 @@ const PARTS: [string, string, string[]][] = [
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
   [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'loginGuard', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
-  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off']],
+  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off', 'The full set of Checks']],
   // What another device may ask, and what holds a request to it.
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations']],
   // What holds its parameters to the contract, and with that the Project it names inside `projects/`; and the list that its Works must have an item of.

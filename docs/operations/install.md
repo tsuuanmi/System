@@ -16,12 +16,12 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 | Topic | Behaviour |
 | --- | --- |
-| Linux | x86_64 or aarch64, with glibc, systemd 236, `curl` and `tar` with xz. Run it as an ordinary user in a login session |
-| macOS | [A trial](install-on-macos.md): 13.5, with Apple's Command Line Tools |
+| Linux | x86_64 or aarch64, with glibc, systemd 236 or later, `curl` and `tar` with xz. Run it as an ordinary user in a login session |
+| macOS | [A trial](install-on-macos.md): 13.5 or later, with Apple's Command Line Tools |
 | Release | The head of `main`, or `bash -s -- --to <commit>` in place of `bash` |
 | Node | Its own. Before a command of these pages that calls `node`: `export PATH=~/.system/node/v<version>/bin:$PATH` |
 | sudo | It shows the commands and asks first |
-| Run again | It finishes a run cut short. It never updates or restarts a Host |
+| Run again | It finishes a run cut short. It never updates or restarts a Host, nor replaces its unit or property list |
 
 **Danger:** before you start a stopped Host with a command that the script prints, be sure that the Host was not moved to another machine. Two would run on copies of one store.
 

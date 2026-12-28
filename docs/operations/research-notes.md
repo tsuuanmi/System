@@ -25,4 +25,4 @@ A rest is a move into `retired/` of the Schedule's directory. Each step is one c
 
 ## Turn it off, or take a step back
 
-Stop its timer, with systemd by `systemctl --user disable --now <timer>`. The Schedule [goes on asking](execution-and-portability.md#remove-it), and a resting Question stays so. To undo a rest, move the file back; to undo a follow-up, move it into `retired/`; or `git revert` the step's commit.
+Stop its timer, with systemd by `systemctl --user disable --now <timer>`, and on another machine that writes the notes the job there. The Schedule [goes on asking](execution-and-portability.md#remove-it), and a resting Question stays so. To undo a rest, move the file back; to undo a follow-up, move it into `retired/`; or `git revert` the step's commit.

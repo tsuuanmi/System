@@ -131,7 +131,7 @@ test('`impact` asks for the one page that describes the change, until it changes
   const waiver = 'Docs-Unchanged: packages/count/docs/run.md — a private name'
   assert.equal(run(['impact', 'HEAD~1'], waiver).status, 0)
   assert.equal(run(['impact', 'HEAD~1'], waiver.replace('— ', '—\n')).status, 0, 'the Host wraps a long line')
-  for (const none of ['', '\n\n- another point', '\n- another point', ' —\n- another point', ' — <reason>']) {
+  for (const none of ['', '\n\n- another point', '\n- another point', ' —\n- another point', ' —\nCo-Authored-By: a name', ' — <reason>']) {
     assert.equal(run(['impact', 'HEAD~1'], `Docs-Unchanged: packages/count/docs/run.md${none}`).status, 1, 'a waiver gives a reason')
   }
   assert.equal(run(['impact', 'HEAD~1'], missed.stderr).status, 1, 'the message of `impact` is no waiver')

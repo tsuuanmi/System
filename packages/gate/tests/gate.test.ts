@@ -360,7 +360,7 @@ const PARTS: [string, string, string[]][] = [
   [LOGINS, 'packages/website/package.json', ['exports']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'loginGuard', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
-  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off']],
+  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off', 'The full set of Checks']],
   [PERMISSIONS, 'packages/api/package.json', ['exports']],
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations', 'projectName', 'project', 'perform']],
   [PERMISSIONS, 'packages/host/bin/host.ts', ['machines', 'served']],

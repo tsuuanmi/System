@@ -55,4 +55,4 @@ Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.
 
 ## Connected
 
-Called by [work](../work/README.md), which owns routing and records; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk: [RES-0018](../../docs/research/RES-0018-free-research-websites.md). Clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).
+Called by [work](../work/README.md), which owns routing and records; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk, and clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).

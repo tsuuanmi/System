@@ -33,5 +33,5 @@ A power cut can still lose:
 - Objects that were there before.
 - The content that a Git LFS filter stores itself, and objects taken from another repository (`objects/info/alternates`).
 - Everything, with a git older than 2.36: it ignores both settings.
-- The name of the last ref, until a later flush: git flushes a file, not the directory that names it.
+- The name of the last ref, until a later flush: git flushes a file, not the directory that names it. Earlier names are safe only on a file system that keeps a new name once a later flush has returned, as ext4 does.
 - What a disk said it kept and did not.

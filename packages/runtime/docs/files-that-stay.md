@@ -29,6 +29,6 @@ After a cancel during the capture the Host [tries once more](../../work/docs/aft
 
 A command can leave a directory its owner may not write. Where `rm -rf` fails, the Host gives the owner access to each directory and runs it once more.
 
-What still stays costs the result nothing. The Host writes `removing <path>, ... of Attempt <ID>: <error>` to its stderr, the journal of an installed Host; the Work does not show it. **No later Host removes it: delete it yourself.** Where the registration stayed too, run step 3 above afterwards.
+What still stays costs the result nothing. The Host writes `removing <path>, ... of Attempt <ID>: <error>` to its stderr, the journal of an installed Host; the Work does not show it. **No later Host removes it: delete it yourself.** Where the registration stayed too, run step 3 above afterwards. A Host stopped during a long removal, or a process that still writes, can leave files with no line about them.
 
 **Without `/proc/self/fd`, as on macOS**, a link that takes the place of a directory during the removal is followed, and the modes of what it leads to can change.

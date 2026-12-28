@@ -25,25 +25,25 @@ Not built: an executor for other effects, and operations that approve. When they
 
 - Only the candidate that passed is integrated. When the integration branch moved, the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) says whether the run still counts.
 - The Check's command is the Operator's setting outside the checkout, pinned at admission. What the command runs comes from the candidate: a change of tests or scripts is for the reviews and the [listed files](../../packages/gate/docs/listed-files.md) to catch.
-- A release is a decision of its own about one fixed commit whose Check passed. It names the release to go back to.
+- A release is a decision of its own about one fixed commit whose Check passed. It names the release to go back to. Checks after the install are a stage of their own and no permission to run a candidate's code against production.
 - A Host takes a release only through its [update](../operations/update.md): it first boots the release on a copy of the settings, waits until no Work is unfinished, and goes back when the new one does not answer. It leaves the store as it is.
 
 Not built: tiers of checks, a versioned policy for each repository, and a Host that joins and checks again a candidate whose base moved.
 
 ## Other machines
 
-Another machine carries out steps. It is no scheduler and keeps no record. It gets pinned inputs and returns bounded outputs, its identity is pinned, and it inherits no path, environment or profile. While it is silent, its result is unknown: the step is not given out again and its place stays taken. Two exceptions:
+Another machine carries out steps. It is no scheduler and keeps no record. It gets pinned inputs, a repository's data read-only for each scope and step, and returns bounded outputs, its identity is pinned, and it inherits no path, environment or profile. While it is silent, its result is unknown: the step is not given out again and its place stays taken. Two exceptions:
 
 | | A Check | A turn of a website Worker |
 | --- | --- | --- |
-| What may happen | It runs again on the Host's machine before the silent run has settled | The Account is free again at once when contact is lost, the turn is cancelled or the Host died, while the turn there may go on for a short time |
+| What may happen | It runs again on the Host's machine before the silent run has settled | The Account is free again at once when contact is lost, the turn is cancelled or the Host died, while the turn there may go on for up to the row's time limit and 15 seconds |
 | Why it is harmless | It writes nothing outside its checkout, which only the [containment](../../packages/verification/docs/containment.md#what-it-closes) enforces | It only writes a text |
 | What it can cost | A second run | One more turn at once for that login, and the quota of a lost answer |
-| Also | Only a pass is taken from there, from a machine with the same versions of its tools | It never holds for a Worker that runs programs or changes a repository |
+| Also | Only a pass is taken from there, from a machine with the Host's major and minor version of git and major version of Node | It never holds for a Worker that runs programs or changes a repository |
 
 The Host takes one result for each Attempt, so a late one is never read.
 
-An Attempt that changes a repository has no exception:
+Every other Attempt of a Worker has no exception:
 
 - The Operator grants: a machine named on an Account may use that login, and a repository listed on a machine may go there. System chooses among those that have both and a free place.
 - The Host writes down the machine and its own ID before the first send, and sends again only under the same Attempt ID. From then on only that machine's answer ends the Attempt, also over a restart of the Host.

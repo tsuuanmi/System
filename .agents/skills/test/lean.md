@@ -30,5 +30,5 @@ Done when `git status` lists only files the change needs, and every export left 
 
 ## What stays
 
-The guards of a boundary stay even where they overlap: the Check gating integration, the sandbox of the Worker and of the Check,
+The guards of a boundary stay even where they overlap, each with one test at the widest seam, through the real Host: the Check gating integration, the sandbox of the Worker and of the Check,
 one Work per request, and the Host home.

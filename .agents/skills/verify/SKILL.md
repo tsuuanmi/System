@@ -23,7 +23,7 @@ For **somebody else's work**, what a program recorded for the exact subject coun
 | A bug is fixed | The reproducing test: red without the fix, green with it |
 | Tests, CI pass | The affected tests, then the project's suite, exit 0 on the current tree after a fresh build; a Worker inside a Work runs only the affected ones. For CI, the run of the exact commit |
 | Builds, types, lint, docs | Each command exits 0 with the pinned toolchain; the docs describe each changed behaviour |
-
+| Requirements met | Each requirement of the task, one by one, against its evidence; passing tests are not it |
 | Merged | After a fetch, `git merge-base --is-ancestor <commit> origin/<branch>` exits 0 |
 | Deployed, live | The running service reports that version, and its health check passes |
 | An agent's work is done | Its diff, a reason for each changed test, and for each claim the evidence above or what stands for it |

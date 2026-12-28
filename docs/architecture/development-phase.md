@@ -25,7 +25,7 @@ System is still being built. A full production gate would come before the first 
 
 **A passing Check is no acceptance.** It is evidence for its exact candidate. A result without a Verdict is unverified.
 
-What is never enough by itself: the Host keeps its environment and logins from Workers and the Check, and a Worker may not push. That is care, not a barrier.
+What is never enough by itself: the Host keeps its environment from Workers and the Check, and a Worker may not push. That is care, not a barrier: with the sandbox off a command can read the login files and the Host home.
 
 ## The full set of Checks
 

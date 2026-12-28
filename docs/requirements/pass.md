@@ -12,14 +12,14 @@ The one definition, for System and each of its Workflows. **It changes no merge 
 2. **Three answers**: pass, fail and no verdict. Evidence that is missing, unreadable or not measured gives no verdict, never a pass.
 3. **Every condition is met.** None makes up for another, and there is no average.
 4. **Nobody judges their own result.** A program judges what it can. Another Account reads the rest and may answer that it cannot tell.
-5. **Evidence, not permission.** What the Operator is asked about is still asked. The rule that judges a change is that of the installed release, not that of the change.
+5. **Evidence, not permission.** What the Operator is asked about is still asked, and a `merge` of the gate does not prove that nothing is. No program merges without that `merge`, or the gate's `ask` and the Operator's approval. The rule that judges a change is that of the installed release, not that of the change.
 
 Where today falls short of them:
 
 - Nothing compares the environment, and the merge rule lets an earlier run or review count for some newer heads.
 - A Check that ran out of time fails, though rule 2 would give no verdict. The gate says `not-yet` for failed and for missing evidence alike.
 - No program puts the conditions of Research together, or records a reader's answer there.
-- A small change can be merged without a review, and what the Check runs comes from the change.
+- A small change can be merged without a review, unless it changes only tests or touches what the [gate lists](../../packages/gate/docs/listed-files.md), and what the Check runs comes from the change.
 
 In the tables, **program** means that a program checks it today, **reader** that somebody other than the writer is asked, and **not built** that nobody but the writer is. A condition that is not built holds nothing back.
 
@@ -35,7 +35,7 @@ The subject is a commit: the candidate of a Work, then the head of its pull requ
 | The head holds each noted correction of the Operator | Reader; the gate cannot tell |
 | Each criterion's evidence holds its rows of the table of cases, and a reader confirmed them | Reader: a [review](../../packages/work/docs/review.md) |
 | A new test for changed behaviour fails on the code before the change | Reader, from the writer's table |
-| The reviewer counts the criteria that do not hold, and the count is 0 | Not built |
+| The reviewer counts the criteria that do not hold or cannot be told, and the count is 0 | Not built |
 
 **It allows** a merge into `dev` where nothing asks the Operator. **It never allows** a release.
 

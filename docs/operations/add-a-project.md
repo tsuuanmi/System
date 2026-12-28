@@ -56,7 +56,7 @@ It worked when it prints `"ready": true`; otherwise stderr names the fault. **Me
 
 ## 4. Restart
 
-A restart interrupts running Attempts. Submit nothing, wait until `works.running` of `system host status` is 0, and [restart](run-the-host.md). It worked when the status says `"ready": true` and `settings.pendingRestart` names no row.
+A restart interrupts running Attempts. Submit nothing, wait until `works.running` of `system host status` is 0, and [restart](run-the-host.md). It worked when the status says `"ready": true` and `settings.pendingRestart` names no row. This tries neither the Check nor publishing: carry one small `development` Work, and read its Verdict and its pull request.
 
 ## Give it its Memory
 

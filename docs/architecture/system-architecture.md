@@ -42,7 +42,7 @@ Which package holds which part: [Component boundaries](component-boundaries.md).
 - **Keep what was made.** What an interrupted Attempt left is stored as unaccepted evidence. A state that cannot be read blocks the Work and is never taken for an empty one.
 - **Unknown is not absent.** Before an outside effect is tried again, its state is read from the other side.
 - **Identity is not authority.** An Artifact ID, a login or a worktree gives no permission ([Authority](authority.md)).
-- **The Host invents no work.** It resumes what was admitted and fires the [Schedules](../../packages/schedule/README.md) that the Operator declared. What to do next is the Coordinator's, except within the grant of the [findings loop](findings-loop.md).
+- **The Host invents no work.** It resumes what was admitted and fires the [Schedules](../../packages/schedule/README.md) that the Operator declared. What to do next is the Coordinator's, except within the grant of the [findings loop](findings-loop.md). A Coordinator may propose a follow-up, but does not widen the Intent, accept a finding or authorize an effect.
 
 ## Built on others
 

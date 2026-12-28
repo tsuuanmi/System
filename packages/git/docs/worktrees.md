@@ -16,7 +16,7 @@ Part of [git](../README.md).
 What a failure leaves:
 
 - **A checkout that fails, is aborted or passes `timeoutMs`:** nothing, but for what a removal that hangs leaves.
-- **A registration that passes `timeoutMs`:** at most an empty directory or an entry in `worktrees` of the git directory, for the caller to settle.
+- **A registration that passes `timeoutMs`:** what a removal that hangs leaves, an empty directory, or an entry in `worktrees` of the git directory, for the caller to settle.
 - **A process killed between registration and files:** a registered, locked worktree without files. `removeWorktree` takes it out.
 
 ## Take a turn

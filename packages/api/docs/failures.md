@@ -5,7 +5,7 @@ related: ["[[packages/api/docs/call-an-operation]]", "[[docs/operations/work-and
 ---
 # Failures
 
-Part of [api](../README.md). Both routes give one line, `<code>: <message>`. MCP gives it in a result with `isError`.
+Part of [api](../README.md). Both routes give one line, `<code>: <message>`; only `not_connected` is written `not connected: <message>`. MCP gives it in a result with `isError`.
 
 ## Codes
 

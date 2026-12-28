@@ -51,7 +51,7 @@ The projects after the one named are not touched. Fix the cause and run it again
 
 ## Which servers it does not move
 
-It finds your processes named `claude`, with `remote-control` as first argument, that work in a listed directory under its present name. It misses one started in another way or in a directory renamed since. A server's record, `~/.claude/projects/<directory>/bridge-pointer.json`, names its process, directory and threads. **It is undocumented**: when a later Claude Code changes its form, the script stops.
+It finds your processes named `claude`, with `remote-control` as first argument, that work in a listed directory under its present name. It misses one started in another way or in a directory renamed since. A server's record, `~/.claude/projects/<directory>/bridge-pointer.json`, names its process, directory and threads. **It is undocumented**: when a later Claude Code changes its form, the script stops. **The script has run only against stand-ins, not against real Claude Code servers.**
 
 ## Go to another version
 
@@ -65,7 +65,7 @@ ln -sfn ~/.local/share/claude/versions/<version> ~/.local/bin/claude
 ## Open a new project directory
 
 1. Make the directory and start plain `claude remote-control` in it, inside the tmux session of the other servers. **A thread there can run commands without asking**: [how to be asked](begin-project-notes.md#a-thread-of-a-claude-project).
-2. Add its path to [`remote-control.txt`](#once-on-each-machine).
+2. Add its path to [`remote-control.txt`](#once-on-each-machine), above the last line.
 3. With System's MCP server [registered for the user](connect-a-coordinator.md), have a session there call `status`.
 
 Where a project's [data must stay elsewhere](private-data.md), the directory holds none of it.

@@ -36,7 +36,7 @@ A Work's Task never changes: a later correction is a new Task. Write it in `HAND
 Follow `packages/mcp/skills/system/SKILL.md`, "What may a Task say?" and the section after it.
 
 - **Development.** `goal` is their wish and its reason; `constraints` hold their limits, standing decisions and what is out of scope; the first criteria are what they will do or see.
-- **Research.** `decides` names what the answer is put to use in; ask when neither their words nor the notes say it. `evidence` says what would change their mind, `context` what they know or ruled out. For a direction to follow over time, ask first for a Schedule (`.agents/skills/research/schedules.md`).
+- **Research.** `decides` names what the answer is put to use in; ask when neither their words nor the notes say it. `evidence` says what would change their mind, `context` what they know or ruled out. For a direction to follow over time, ask first for a Schedule (`.agents/skills/research/schedules.md`). To build a result, begin again at step 1 with their first words, and name the research Works in `context`.
 - **Their words.** Quote only where every word may be published, on a pull request or an outside website; else speak in general terms and keep the original in the notes. A secret, or company data that may not reach a provider, is only named, there too.
 
 ## 6. Compare the Task with their words and the repository
@@ -53,7 +53,7 @@ Change the Task until each way holds. If you cannot write a criterion they would
 
 Every Task that changes a repository, also a repair, meets this and the third way of [step 6](#6-compare-the-task-with-their-words-and-the-repository).
 
-Compare the files it will likely change, with tests and documents, with those of each change that is to be merged: an open pull request (`gh pr diff <number> --name-only`), a running Work (its Task, by `work_show`), a finished branch (`git diff --name-only <integration branch>...<branch>`) and each other Task about to be submitted. Not counted are a pull request that is only read or parked, the draft of a group run, and what this Task replaces.
+Compare the files it will likely change, with tests and documents, with those of each change that is to be merged: an open pull request (`gh pr diff <number> --name-only`), a running Work (its Task, which `work_show` names and `artifact_read` reads), a finished branch (`git diff --name-only <integration branch>...<branch>`) and each other Task about to be submitted. Not counted are a pull request that is only read or parked, the draft of a group run, and what this Task replaces.
 
 With a file in common, join the two when neither is submitted and they are one whole. Otherwise the second waits until the first is merged, closed or no longer counts: note it as `waiting` in `TODO.yml`.
 
@@ -61,4 +61,4 @@ These never wait: a Task that repairs or goes on with a change; one whose change
 
 ## 7. Keep what was settled
 
-Record their answer as `docs/operations/work-and-clients.md`, "Record an operator's answer", says; a preference beyond this Task goes into `coordinator.md`. A new term or a choice that is hard to undo goes into the glossary or the page of its subject. Report the result in the terms of your reading, with what differs from it. Change this skill by a pull request to System's repository, never in the installed copy.
+Record their answer as `docs/operations/work-and-clients.md`, "Record an operator's answer", says; a preference beyond this Task goes into `coordinator.md`. A new term or a choice that is hard to undo goes into the glossary or the page of its subject: both change the repository, so put it in a development Task. Report the result in the terms of your reading, with what differs from it. Change this skill by a pull request to System's repository, never in the installed copy.

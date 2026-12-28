@@ -16,7 +16,7 @@ For an [installed Host](install.md) under systemd; [launchd](install-on-macos.md
 
 ## What a restart does to running Works
 
-It cancels their Attempts and keeps their changes. Afterwards each such step opens once more. [A second stop, or no other Worker for the step](recovery-and-releases.md#after-a-host-stop), fails the Work.
+It cancels their Attempts and keeps their changes. Afterwards each such step opens once more. [A second stop, or no Worker that may take the step](recovery-and-releases.md#after-a-host-stop), fails the Work.
 
 ## After a failure
 
@@ -50,3 +50,5 @@ Then, with no Work running and in a shell whose `PATH` finds `git`, Node 24 and 
   systemctl --user restart system-host
 )
 ```
+
+It worked when `system host status` answers `"ready": true`.

@@ -68,7 +68,7 @@ System works with any Provider, model, client, machine and project. So a general
 
 ## A lasting choice
 
-A choice that is hard to undo stands on the page of its subject in `docs/architecture/` or `docs/requirements/`: what holds, and why, in a sentence or two. A changed choice changes the text there; Git and the pull request keep what it was. A choice of the Operator changes only on their answer.
+A choice that is hard to undo stands on the page of its subject in `docs/architecture/` or `docs/requirements/`: what holds, and why, in a sentence or two. A changed choice changes the text there; Git and the pull request keep what it was. The choices in these two folders are the Operator's, and change only on their answer.
 
 ## Check a change
 

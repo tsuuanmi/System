@@ -40,4 +40,4 @@ Every user of a machine can read command lines, and `muse-cli` takes the text on
 
 ## The longest text
 
-A text over 64,511 bytes is `too-long` before anything is started. All but printable ASCII counts escaped, as in JSON: `é` takes 6.
+A text over 64,511 bytes is `too-long` before anything is started. All but printable ASCII counts escaped, as in JSON: `é` takes 6, a quote or a newline 2.

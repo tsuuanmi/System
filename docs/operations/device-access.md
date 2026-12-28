@@ -8,7 +8,7 @@ related: ["[[docs/operations/mcp-over-tailnet]]"]
 
 ## Renew one
 
-Decide again each month. **Coordinator:** change `until`. For a new token, [make one](mcp-over-tailnet.md#add-a-device), replace the digits of the entry, remove each registration and [register again](mcp-over-tailnet.md#register-the-client).
+Decide again each month. **Coordinator:** change `until`. For a new token the **operator** [makes it](mcp-over-tailnet.md#add-a-device) and gives only its SHA-256, the Coordinator replaces the digits of the entry, and the operator removes each registration and [registers again](mcp-over-tailnet.md#register-the-client).
 
 ## Take one back
 
@@ -38,7 +38,7 @@ Decide again each month. **Coordinator:** change `until`. For a new token, [make
 
 ## Put System's skills on a device
 
-Optional, and not for a device with a Host of its own. **The commands do not keep a skill of yours named `system` or `intent`.** Rename a `~/system-skills` that is there already. `<commit>` is the end of `root` in the client's `host_status`; without one, skip the skills. `skills` is `~/.claude/skills` for Claude Code, `~/.agents/skills` for Codex CLI, `~/.gemini/config/skills` for Antigravity CLI.
+Optional, and not for a device with a Host of its own. **The commands do not keep a skill of yours named `system` or `intent`.** Skip a client that has a skill of one of these names, and rename a `~/system-skills` that is there already. `<commit>` is the end of `root` in the client's `host_status`; without one, skip the skills. `skills` is `~/.claude/skills` for Claude Code, `~/.agents/skills` for Codex CLI, `~/.gemini/config/skills` for Antigravity CLI.
 
 ```sh
 git clone https://github.com/tsuuanmi/System.git ~/system-skills
@@ -48,6 +48,6 @@ mkdir -p "$skills"
 ln -sfn ~/system-skills/packages/mcp/skills/{system,intent} "$skills/"
 ```
 
-Start the client again. After an update of the Host, run `git -C ~/system-skills fetch origin` and the `checkout` with its new commit.
+Start the client again. There, read a `~/.system/current/` path of the skills in `~/system-skills/`, and leave out each step on notes but the work list. After an update of the Host, run `git -C ~/system-skills fetch origin` and the `checkout` with its new commit.
 
 To remove them, look with `ls -l "$skills"`, `rm` the links that lead into `~/system-skills`, then that directory.

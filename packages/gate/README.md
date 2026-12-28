@@ -61,4 +61,4 @@ Test it: `node --test packages/gate/tests/*.test.ts`.
 
 ## Connected
 
-[`merge`](../merge/README.md) and the [command of `ui`](../ui/docs/merge-command.md) run it before they merge. [`evolution`](../evolution/README.md) uses its rule. Why: [why](../../docs/architecture/work-and-pull-request.md).
+[`merge`](../merge/README.md) and the [command of `ui`](../ui/docs/merge-command.md) run it before they merge. [`evolution`](../evolution/README.md) uses its rule. Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).

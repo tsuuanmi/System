@@ -26,8 +26,8 @@ PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|doc
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
 LINK = re.compile(r"\]\((<[^>\n]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)")
 RECORD = re.compile(r"docs/research/([A-Z]+-\d+)-")
-# A page and a reason, which the Host may have wrapped to the next line, and not the `<reason>` of the message below.
-WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+(?:[ \t]+|[ \t]*\n)[^\s<*#-]")
+# A page and a reason, which the Host may have wrapped to the next line but not to a trailer, and not the `<reason>` of the message below.
+WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+(?:[ \t]+|[ \t]*\n(?![\w-]+:))[^\s<*#-]")
 
 
 def git(*args):

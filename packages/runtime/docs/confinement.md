@@ -15,7 +15,7 @@ This page is about `claude-code` and `codex` on Linux. See also [Antigravity](an
 
 - **Environment**: `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ`, System's commit identity and git settings, and nothing else of the Host's. `HOME` is the operator's, or `commandHome` with the sandbox on.
 - **Push** over SSH is refused. Claude Code is also denied `git push`, `git stash` and `gh`. A precaution against accident: a Worker can get past it.
-- **The token of a Claude Code Account** is unset before each command.
+- **The token of a Claude Code Account** is unset before each command. With the real command line only a stand-in variable was tried.
 - **The operator's own setup**: no hooks, plugins, personal skills or MCP servers reach a Worker. The repository's skills and instruction files do.
 
 ## With `sandbox: true`
@@ -29,6 +29,8 @@ This page is about `claude-code` and `codex` on Linux. See also [Antigravity](an
 | Programs that the repository's settings name | [Taken back, or refused](settings-of-the-repository.md) | [See Codex](codex.md#what-the-repository-can-bring) |
 
 ## The logins that are hidden
+
+With the sandbox on, and by `antigravity` always:
 
 - the login directory of every Account that a row lists;
 - the operator's `~/.claude/.credentials.json`, `~/.codex/auth.json` and `~/.gemini/antigravity-cli/antigravity-oauth-token`;

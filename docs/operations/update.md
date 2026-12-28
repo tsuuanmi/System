@@ -15,7 +15,7 @@ related: ["[[docs/operations/when-something-fails]]"]
 
 ## Update
 
-For a Host home other than `~/.system`, set `SYSTEM_HOME` in this shell first.
+Run this once `works.running` of `system host status` is 0. For a Host home other than `~/.system`, set `SYSTEM_HOME` in this shell first.
 
 ```sh
 # Where a restore looks, and apart from the daily backups, which are pruned:

@@ -35,7 +35,7 @@ The output names under `leftOut` the paths left out. A [restore](../../../docs/o
 
 A failed run makes no copy and leaves every older one. The next run removes the `.system-backup-partial-<time>` of a killed one.
 
-- **The destination is refused**: name a directory of your own that no other user may write in, on a disk that keeps modes and links. It lies beside the home, not in it or around it: one wrong deletion must not take both.
+- **The destination is refused**: name a directory of your own that no other user may write in, on a disk that keeps modes and links. It must not lie in the home or contain it: one wrong deletion must not take both.
 - **The copy does not hold what its records name**: look at the Artifacts that the message names.
 
 ## A Schedule that stands still
@@ -43,4 +43,4 @@ A failed run makes no copy and leaves every older one. The next run removes the 
 After a [restore](../../../docs/operations/restore-a-backup.md), **sign in to every Account again**. A Schedule may then admit no Work, with the `reason` in `host.status` that its key `already admitted Work <id> for a different request`. Its Question or its entry in the settings is not the one that this Work was asked with. Do one of these:
 
 - **A new name.** Give the Schedule and its directory `projects/<project>/schedules/<name>/` the same new name. It starts with its first Question.
-- **The old text.** Put the Question and the entry back as they were, until the next due time has passed. `system work show --work <id>` shows the Question in the Task. Then you can edit again.
+- **The old text.** Put the Question and the entry back as they were, until the next due time has passed. `system work show --work <id>` names the Task, and `system artifact read --artifact <id>` shows the Question in it. Then you can edit again.

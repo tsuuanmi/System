@@ -29,7 +29,7 @@ Code: `advance` in `src/index.ts`, `nextMoves` in `src/record.ts`. The records a
 
 `branch` is `<type>/<description>`. The type is `feat`, `fix`, `docs`, `research`, `chore` or `release`. The description has 1 to 50 lower-case letters, digits, hyphens and dots, begins and ends with a letter or digit, and has no two separators in a row. `branch` is refused with `repairs`, and where a local branch is named like the type alone.
 
-The Host never moves or renames a branch. When the name is there already, as after [restoring a backup](../../../docs/operations/restore-a-backup.md), the Work fails and names the branch and its commit: read the result there, or send the Task again under another key.
+The Host never moves or renames a branch. When the name is there already, as after [restoring a backup](../../../docs/operations/restore-a-backup.md), the Work fails and names the branch and its commit: read the result there, or send the Task again under another key. A branch that a killed Host made at the candidate is taken as its own.
 
 ## What `waiting` says
 

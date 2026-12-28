@@ -9,7 +9,7 @@ Name what the Topic watches, or decides: then it ends with the decision.
 
 **Ask the operator first**, for a Schedule and for a Question in one: it asks again and again, with its Project's Memory, and a
 `round` or [`reports.yml`](../../../packages/reports/README.md) can post results on a pull request. Add to a Schedule that
-covers the Topic (`schedules` of `host status`); a second is only for another cadence.
+covers the Topic (`schedules` of `host status`); a second is only for another cadence. Unless its results go to files, a Schedule holds one Topic.
 
 A project that the Host does not serve asks by one-off `research` Works without `project`, or in a served one the operator
 chooses, whose Memory goes along. One with [sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say)

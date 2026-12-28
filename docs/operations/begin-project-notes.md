@@ -11,6 +11,8 @@ On the Host's machine:
 3. **Point the sessions to them**, with [these lines](#the-lines-for-agentsmd).
 4. **Check [each client you use](#clients)** and [connect it](connect-a-coordinator.md) to the Host.
 
+It worked when a new session in the repository reads the notes before anything else.
+
 ## The name
 
 **An approved repository** takes the name of its Project, also where its `AGENTS.md` gives another: the `name` of its row under `workspaces` of the `work` row in `<Host home>/cordis.patch.yml`, else the last segment of the row's `path`. Of several rows, take the one whose `path` you give `work_submit` as `repository`.
@@ -75,6 +77,6 @@ Repository: <its `origin` URL without any login, else its path>
 ## Next step
 ```
 
-- `coordinator.md`: the sections `## The operator's decisions`, each dated, in their words,, `## Preferences` and `## Machine and method`.
+- `coordinator.md`: the sections `## The operator's decisions`, each dated, in their words, `## Preferences` and `## Machine and method`.
 - `memory.md`: one fact a line.
 - `TODO.yml`: `items:` with [these fields](coordinator-notes.md#the-list-of-the-work), or `items: []`.

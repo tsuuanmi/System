@@ -9,7 +9,7 @@ related: ["[[docs/requirements/purpose]]", "[[docs/requirements/pass]]", "[[docs
 | Use | Required evidence |
 | --- | --- |
 | Development | A real bugfix, feature or maintenance change, with a regression check where one is feasible, the checks on the exact candidate and the joined result, and an authorized delivery |
-| Engineering | One named running system. Its limits are written and merged before the run, then measured on the pinned version over the agreed window; injected faults show how it recovers. A limit that was not measured is not met |
+| Engineering | One named running system. Its limits are written and merged before the run, then measured on the pinned version over the agreed window; injected faults show how it recovers. A limit that was not measured is not met. The result holds only for the system it names |
 | Research from sources | A report with checked citations, and a review that says what the evidence establishes and what not |
 | Research by analysis | Versioned code, result and finding; the approved Host reproduces the result from the pinned inputs, which stay in their approved place |
 
@@ -20,7 +20,7 @@ related: ["[[docs/requirements/purpose]]", "[[docs/requirements/pass]]", "[[docs
 | Release candidate | One pinned commit passed gates 1 to 3 and 48 hours of real use without an open blocker |
 | Stable | The last pinned commit of the candidate, after 7 days in a row of real use without an open blocker, accepted at gate 4 |
 
-A **fix** makes a new commit: repeat the gates it touches. The Operator decides whether the window starts again, on a written assessment of the fault and the fix; until then the window does not count as passed. A **new feature** makes a new candidate. The 7 days are a choice for one Operator on one machine; a wider environment needs its own window. The scope record of the current candidate is [RES-0019](../research/RES-0019-release-candidate-2027-01-03.md).
+A **fix** makes a new commit: repeat the gates it touches. The Operator decides whether the window starts again, on a written assessment of the fault and the fix, and the scope record holds the decision and its reason; until then the window does not count as passed. A **new feature** makes a new candidate. The 7 days are a choice for one Operator on one machine; a wider environment needs its own window. The scope record of the current candidate is [RES-0019](../research/RES-0019-release-candidate-2027-01-03.md).
 
 A **blocker** is any of these in the qualified Workflows:
 

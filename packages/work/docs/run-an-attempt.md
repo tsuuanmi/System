@@ -46,4 +46,4 @@ After an [edit of a Worker row](../../host/docs/settings.md#what-applies-when) a
 
 ## Add a Worker
 
-Implement `Worker` of [`src/ports.ts`](../src/ports.ts); the comment above it lists the rules. In `tests/contract.test.ts` of the package, give `workerContract` ([`tests/support/worker-contract.ts`](../tests/support/worker-contract.ts)) the row ID, the kinds of step, and a factory that builds the Worker on a stand-in. A new package also calls `coversProfile` there, and joins the list of packages in every such call.
+Implement `Worker` of [`src/ports.ts`](../src/ports.ts); the comment above it lists the rules. In `tests/contract.test.ts` of the package, give `workerContract` ([`tests/support/worker-contract.ts`](../tests/support/worker-contract.ts)) the row ID, the kinds of step, and a factory that builds the Worker on a stand-in. One that starts processes also gives `host`, a script that runs its Attempt in a Host of its own: without it the case of a killed Host is not run. A new package also calls `coversProfile` there, and joins the list of packages in every such call.

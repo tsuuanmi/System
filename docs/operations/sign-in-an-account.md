@@ -68,4 +68,4 @@ It keeps the other entries, and prints the name and no value.
 
 ## Your own Claude Code login
 
-Your sessions and `claude remote-control` use it, and stop when it ends. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. Renew it with `claude auth login`; a token of `claude setup-token` cannot serve Remote Control.
+Your sessions and `claude remote-control` use it, and stop when it ends. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. Renew it with `claude auth login`; a token of `claude setup-token` cannot serve Remote Control. A Worker on it that is marked `signed-out` stays so until its rest ends or the Host restarts.

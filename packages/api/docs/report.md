@@ -76,4 +76,5 @@ A figure that a Runtime did not report is not guessed: `attemptsWithoutUsage` an
 ## What it cannot know
 
 - Whether the result of a Work without a pull request was used. For a `research` result, see its [mark](../../research/docs/findings.md#results).
+- A week with no reading, or older than the 90 days that readings are kept: it is not listed.
 - What one Attempt cost of a quota, and what was used after the last reading.

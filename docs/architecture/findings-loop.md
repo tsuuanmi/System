@@ -40,7 +40,7 @@ Once a day one Worker reads a part of the repository for faults, and a second on
 - It waits, before the change, for every open pull request that shares a file with it. Once its own is open it waits only for those opened before it, so that two never wait for each other.
 - The pull request says that System opened it. In ways 1 to 3 it names the finding, the test and the evidence.
 - In ways 1 to 3 the first 10 wait for the Operator's answer; after them, and in way 4 from the start, the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) holds.
-- While the integration branch takes only bug fixes before a release candidate, everything stays a draft.
+- While the integration branch takes only bug fixes before a release candidate, everything stays a draft and is not merged.
 
 ## Never under the grant
 
@@ -48,7 +48,7 @@ Asked as before: logins or credentials, permissions, CI, the Check and the code 
 
 ## When it stops
 
-- A broken limit stops the finding. In ways 1 to 3 whoever started it then closes the pull request and deletes its branch; the Host closes none. That counts as dropped.
+- A broken limit stops the finding. In ways 1 to 3, after every stop, a broken limit or not, whoever started the finding closes the pull request that the loop opened for it and deletes its branch; the Host closes none. That counts as dropped.
 - A finding that touches what is never under the grant goes to `propose` with the reason. In ways 1 to 3 any other goes back to `waiting` and is taken again only on a new failure.
 - After two dropped in a row the loop opens nothing new until the Operator answers. Whoever starts a run holds to this: the Host does not count.
 - One switch turns the program off, and another the Host's row.

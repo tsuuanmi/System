@@ -38,7 +38,7 @@ What a package owns in full is in the [package index](../../packages/README.md).
 | Research results in private repositories | `reports` | Write to a public repository, or merge |
 | Other outside effects | None yet | Act without an Approval for the exact destination and subject |
 
-A Workflow is data: a versioned file in `packages/work/workflows`. It asks for capabilities and turns none on.
+A Workflow is data: a versioned file in `packages/work/workflows`. It asks for capabilities and turns none on: it gets no credential, installs nothing, opens no network and authorizes no effect.
 
 Isolation is held in three places: the sandbox of a Worker's commands is that of its command line, set in `runtime`; the containment of the Check is built by `verification`; the framework's own `sandbox` row is off. A worktree is no sandbox.
 
@@ -48,7 +48,7 @@ Only the Operator. A Coordinator, a Worker, a Schedule and a client can at most 
 
 | What is approved | How the Operator approves | Who acts on it |
 | --- | --- | --- |
-| A merge, or a batch of them | An answer to a Coordinator, or a standing rule, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator or, under a standing rule, the [merge program](../../packages/merge/README.md) |
+| A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator or, under a standing rule, the [merge program](../../packages/merge/README.md) |
 | A merge of exactly the head shown | The [button on the dashboard](../../packages/ui/docs/approve-a-merge.md) | The [command](../../packages/ui/docs/merge-command.md) it calls |
 | A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
 

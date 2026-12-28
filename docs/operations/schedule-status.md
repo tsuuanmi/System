@@ -26,6 +26,6 @@ A reason stops neither the Host nor other Schedules. One of a refused Question o
 | `systemd-analyze` cannot run (Linux) | Make it reachable on the Host's `PATH` |
 | The Question directory is missing or empty | Add `.yml` Task files in the Project's `schedules/<name>/` |
 | A `.yml` entry is refused | Correct or move the named entry. The other Questions are asked meanwhile |
-| Admission is refused | Correct what the reason names. **The position stays**: no later Question is asked until this one is admitted or its file is moved out of the directory |
+| Admission is refused | Correct what the reason names. **The position stays**: no later Question is asked until this one is admitted or its file is moved out of the directory. A refused retry is not asked again |
 | An admission has no certain receipt | Keep the state file: the same request is sent again under its key. Do not change the Schedule's `project` meanwhile, which can drop the request |
 | The state file cannot be written | Repair the space or permissions of `<Host home>/schedules/`. Nothing is submitted until then |

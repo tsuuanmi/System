@@ -95,10 +95,11 @@ EOF
    ```sh
    copy=/var/root/system-backup.plist
    sudo install -o root -g wheel -m 0644 '<path of the list>' "$copy" &&
-   sudo /bin/chmod -N "$copy" && sudo plutil -lint "$copy" && sudo plutil -p "$copy" | cat -v
+   sudo /bin/chmod -N "$copy" && sudo plutil -lint "$copy" && sudo plutil -p "$copy" | cat -v &&
+   sudo plutil -extract UserName raw -expect string "$copy"
    ```
 
-3. Only when it is right, load it in the same shell. This refuses a list that would run as root, and replaces none that is there:
+3. Only when it is right and the last line is the Host's account, load it in the same shell. This refuses a list that would run as root, and replaces none that is there:
 
    ```sh
    [ "0$(id -u -- "$(sudo plutil -extract UserName raw -expect string "$copy")" 2>/dev/null)" -gt 0 ] &&
@@ -107,7 +108,7 @@ EOF
    sudo launchctl bootstrap system /Library/LaunchDaemons/system-backup.plist && echo loaded
    ```
 
-Without `loaded`, mend what failed. When a list is there, see whose it is before you remove it, and begin again at step 2.
+Without `loaded`, mend what failed. First unload a job that `launchctl print system/system-backup` still finds, unless you know that it is the one you want: `sudo launchctl bootout system/system-backup`. When a list is there, see whose it is before you remove it, and begin again at step 2.
 
 | To | Do |
 | --- | --- |

@@ -65,4 +65,5 @@ Open:
 - **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
 - **Reads of `/etc`, `/run` and `/var`**, so of a repository or secret there, and of what others leave readable in `/var/tmp`.
 - **Perhaps the machine's sockets** in `/run`, a [way out of the sandbox](sockets-and-temporary-directories.md), and the operator's personal skills. Not tried.
+- **Perhaps the operator's own allow rules**, beside those of the run. Not tried.
 - A web search that the model asks of the service.

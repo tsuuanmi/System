@@ -4,7 +4,7 @@ related: ["[[docs/architecture/system-architecture]]", "[[docs/operations/work-a
 ---
 # Work, evidence and the pull request
 
-An Attempt or a conversation can end while the Work goes on. So a Work has its own identity, its evidence is immutable, and a change is read and merged on one pull request.
+An Attempt or a conversation can end while the Work goes on. So a Work has its own identity, immutable evidence and one pull request.
 
 ## The Task
 
@@ -30,8 +30,8 @@ The tier, Workflow, repository, ref and Project are parameters of the submission
 ## The evidence
 
 - A Worker reports every criterion as `met`, `unmet`, `blocked` or `check`, with evidence a reader can open. A step is done only when each is `met` or `check`. The report is the Worker's statement, not a Verdict.
-- `check` leaves a criterion to the Check: the change is complete as far as the Worker could see, and only what the Check runs is left. It is not for a test the Worker could have run.
-- An Artifact is immutable and names its kind and producer. Its ID is no permission to read or export.
+- `check` leaves a criterion to the Check: the change is complete as far as the Worker could see, and only what the Check runs is left. It is not for a test the Worker could have run. Nothing verifies that the Check runs a test the criterion names.
+- An Artifact is immutable and names its kind and producer. Its ID is no permission to read or export. What is derived from it stays under the restrictions of its inputs.
 - A Verdict holds for the exact subject, criteria and version. Failures are not retried until green.
 - **A quotation that is found is not a claim that is proven**, and a finished Work is not an accepted one ([what a pass is](../requirements/pass.md)).
 
@@ -43,11 +43,11 @@ A Workflow is a file whose resolved form each Work pins ([format](../../packages
 - **A repair adds a commit to the same pull request.** It is a step of the Work, or a Task that names the Work.
 - **One comment of the Host** names each review and repair, and says whether the newest head is clean. The Host acts on no comment and changes none but its own.
 - **There is no milestone branch.** One Work is one pull request, merged by squash.
-- **Research on a round** is posted to one pull request that a Coordinator opened.
+- **Research on a round** is posted to one pull request that a Coordinator opened, which is never merged for it.
 
 ## Review and merge
 
-- **A review is made by an Account that wrote none of the change**, reads the exact head, and is about that head alone, except for joins that the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) names. The reviewer, not the Coordinator, says whether a fault is older than the change.
+- **A review is made on a login that wrote none of the change**, reads the exact head, and is about that head alone, except for joins that the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) names. The reviewer, not the Coordinator, says whether a fault is older than the change.
 - **What a session reviews itself is written on the pull request** as a comment review whose first line names its role and model. One without that line is the Operator's.
 - **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) for a pull request that is marked ready and that the [gate](../../packages/gate/README.md) answers `merge` for, or the [command of the dashboard](../../packages/ui/docs/merge-command.md) for exactly the head the Operator approved.
 - **That command passes over one thing the gate misses**: that the required check tested the join with an older integration branch. The Operator accepts that two pull requests that are each green can break the branch together.

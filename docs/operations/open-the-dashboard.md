@@ -27,7 +27,7 @@ Add to `cordis.patch.yml`, in place of a `[]` that stands there. The Host applie
 
 For a `tailscale` that is not on the Host's `PATH`, or a socket, add under `serve`: `command: [/home/me/.local/bin/tailscale, --socket=/home/me/run/tailscaled.sock]`.
 
-The Host's log then has the address, or the reason. It opens for that login only.
+The Host's log then has the address, or the reason. It worked when the address opens, for that login only: a command that serves nothing yet is logged too.
 
 ## Turn on more
 
@@ -47,7 +47,7 @@ Change `serve.https`. A change of the row, and a restart of the Host, [cuts a me
 
 ## Take it away
 
-Remove the row's lines. **When they were the only ones, leave `[]` in the file**: with an empty one the page stays, and the next start of the Host fails. `tailscale serve status` then lists nothing for the port.
+Remove the row's lines. **When they were the only ones, leave `[]` in the file**: with an empty one the page stays, and the next start of the Host fails. It is gone when `tailscale serve status --json` lists nothing for the port and the address no longer opens.
 
 ## With a proxy of your own
 

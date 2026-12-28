@@ -38,7 +38,7 @@ A review that `succeeded` brings [the comment](pull-request-text.md#the-comment-
 
 ## Read a diff without a checkout
 
-`diff-review` gives the change as one text to Workers without a checkout, such as a website. **It is no review**: the [gate](../../gate/README.md) does not count it. It has [one lane](workflows.md#lanes) for each provider of a regular Account that offers `review.diff`, which none does by default.
+`diff-review` gives the change as one text to Workers without a checkout, such as a website. **It is no review**: the [gate](../../gate/README.md) does not count it. It has [one lane](workflows.md#lanes) for each provider of a regular Account that offers `review.diff`, which none does by default. The text is cut to what the smallest website takes, and names each changed file it does not show.
 
 **What leaves the machine** is the Task of the reading, the Tasks of the Work and its repairs, and the diff; no Memory, report or Verdict. Lines of the Memory and absolute paths in the Tasks are [replaced](pull-request-text.md#paths-and-the-memory); in the diff only paths under the repository, the Host home, the home and the temporary directory are.
 
@@ -47,7 +47,7 @@ The same Accounts are barred. The submission is also refused when:
 - the git host does not say that the repository is public. This is asked once, at admission;
 - something secret stands in the title, a Task, the name of a changed file or a changed file read whole, before and after the change, also one that would not be shown;
 - the title holds an absolute path;
-- the diff is too large.
+- the diff is larger than 8 MiB.
 
 **What counts as secret:** a [login value](publish.md#what-refuses-it) of 20 characters or more; the form of a token, a private key, or a URL with a user and a password; a name with a word such as password or token, then `=` or `:`, then a value of 8 characters or more. A value inside a call is not found, and one without quotes only when it has a letter and a digit or stands on a line `NAME=value`. The forms are `FORMS` in `src/diff-text.ts`.
 

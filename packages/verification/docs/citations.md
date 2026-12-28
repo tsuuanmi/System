@@ -18,6 +18,7 @@ Source: https://example.org/page
 
 - Lines that follow each other and begin with `>` are one passage. An empty `>` line separates two passages of one quotation.
 - `Source:` follows after at most one empty line. Quotations share the `Source:` after the last, unless prose or a second empty line parts them.
+- A closed code fence holds no quotation, unless it is the whole text or its quotation has a `Source:` with an address.
 - One check reads at most 40 quotations and 20 addresses.
 
 ## The three Workers
@@ -47,9 +48,9 @@ The block behind the text begins with `Citation check` and gives the verdict, th
 
 ## When words count as found
 
-All words of a passage must stand on the page together, with nothing dropped between them. White space, the form of quotation marks and Markdown marks do not count. Case, dashes and every other character do.
+All words of a passage must stand on the page together, with nothing dropped between them. White space, the form of quotation marks and the marks `` ` ``, `*`, `|`, `[` and `]` do not count. Case, dashes, `_` and every other character do. Digits written side by side must stand so on the page: `35` is not found in two cells `3` and `5`.
 
-A match does not begin or end inside a word or a number: `5% of patients` is not found in `45% of patients`. An HTML element may cut a word.
+A match does not begin or end inside a word or a number: `5% of patients` is not found in `45% of patients`. A match may begin or end at an HTML element, also inside a word.
 
 A passage that is absent as written is looked for again without a pair of double quotation marks around it, its `<br>` tags, and its closing punctuation where the page too has a mark or a break.
 

@@ -12,9 +12,9 @@ Linux, and:
 | Need | Version and use |
 | --- | --- |
 | Node.js | 24.22.3 or a later 24 release, with Corepack |
-| bubblewrap | 0.4.0. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts |
-| Git | 2.31 for the Host ([one exception](../../packages/runtime/docs/what-a-capture-takes.md)), 2.38 for the [merge gate](../../packages/gate/README.md), 2.41 for this Check |
-| Python | 3.8, for the documentation checks |
+| bubblewrap | 0.4.0 or later. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts |
+| Git | At least 2.31 for the Host ([one exception](../../packages/runtime/docs/what-a-capture-takes.md)), 2.38 for the [merge gate](../../packages/gate/README.md), 2.41 for this Check |
+| Python | 3.8 or later, for the documentation checks |
 | A Worker's CLI | Signed in, to run a Work |
 | `gh` | Signed in, for a workspace with `pullRequest` |
 | `pdftotext` | Optional, for [citations of a PDF](../../packages/verification/docs/citations.md) |

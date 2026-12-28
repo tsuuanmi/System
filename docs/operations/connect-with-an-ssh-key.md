@@ -8,7 +8,7 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/mcp/README]]"]
 
 ## Before a key that submits
 
-**Its Work publishes without a question**: a pull request with its Task in it, or a comment on one, in a repository that may be public. And **what a Worker or a Check can read, the device can read** in the results and logs. Before the key is live:
+**Its Work publishes without a question**: a pull request with its Task in it, or a comment on one, in a repository that may be public. And **what a Worker or a Check can read, the device can read** in the results and logs, and what a session reads goes to the provider of its client. Before the key is live:
 
 1. [Turn the sandbox on](turn-on-the-sandbox.md), for the Checks too. Without it a command reads and writes whatever you can.
 2. Name each private file and directory in `denyRead` of the [`claude-code` row](../../packages/runtime/docs/settings.md). The rest of the disk stays readable.

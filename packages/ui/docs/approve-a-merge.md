@@ -10,7 +10,7 @@ Part of [ui](../README.md). With the setting `approve`, "Review" reads an open p
 
 ## How long an approval holds
 
-One press is enough. No time ends it, and closing the page stops nothing. It is tried again, at first each minute, later every 10, while the gate answers `not-yet`, `dev` is red or the evidence cannot be read. It ends when:
+One press is enough. No time ends it, and closing the page stops nothing. It is tried again, at first each minute, later every 10, while the gate answers `not-yet`, `dev` is red, the evidence cannot be read, another merge holds the lock or the command cannot start. It ends when:
 
 - the pull request is merged or closed, or has another head or base;
 - the gate gives an `ask:` line that was not shown: nothing is merged, and the dialog shows the new answer;

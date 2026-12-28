@@ -62,7 +62,7 @@ Its own row is [`machines`](docs/other-machines.md).
 | `src/unit.ts`, `src/awake.ts` | The unit, and keeping awake |
 | `src/backup.ts`, `src/scratch.ts` | The backup and the scratch Host |
 
-A source file is held by the test of its name in `tests/`. Otherwise `tests/boot.test.ts` holds the Profile, the home and the unit, `tests/readiness.test.ts` the report, `tests/update.test.ts` the update, and `tests/work.test.ts`, which takes minutes, the rest.
+A source file is held by the test of its name in `tests/`. Otherwise `tests/boot.test.ts` holds the Profile, the home and the unit, `tests/readiness.test.ts` the report, `tests/status.test.ts` the work list, `tests/update.test.ts` the update, and `tests/work.test.ts`, which takes minutes, the rest.
 
 ## Connected
 

@@ -13,7 +13,7 @@ The client contract: one table of the operations a client can ask of a Host, wit
 2. The route sends them as one line of JSON over `host.sock`, a Unix socket in the Host home.
 3. `perform` checks the parameters against the schema and fills in the defaults.
 4. The handler in [`host`](../host/src/handlers.ts) gets the answer, and `perform` checks it against its schema.
-5. The route gives the result, or one line `<code>: <message>`.
+5. The route gives the result, or [one line](docs/failures.md) that names the error.
 
 ## Contract
 

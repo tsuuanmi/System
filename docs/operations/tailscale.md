@@ -39,7 +39,7 @@ Every later `tailscale` command takes that `--socket`. SSH from this machine to 
 
 - **Keep the directories of the socket and the state closed (0700).** Only its directory protects the socket, and who opens it reaches every device of your network as this machine. The state holds the machine's key. After deleting a directory, restart the unit, which closes it again.
 - **Use no `--socks5-server` or `--outbound-http-proxy-listen`:** each opens a port that every account can use.
-- **A device of your network reaches every port of 127.0.0.1 here**, other accounts' too, even without `tailscale serve`. Sign in only your devices, and narrow them in the policy.
+- **A device of your network reaches every port of 127.0.0.1 here**, other accounts' too, even without `tailscale serve`. Sign in only your devices, and narrow them in the policy. **Every account on a device you sign in passes as your login.**
 
 ## The policy of the network
 
@@ -48,6 +48,6 @@ Every later `tailscale` command takes that `--socket`. SSH from this machine to 
 1. Edit the [policy](https://tailscale.com/docs/features/access-control/acls). A new network starts with a rule that allows all devices everything, and rules only add access: **remove that rule**.
 2. Allow your own devices to reach the Host's machine on the port of each address that `tailscale serve` gives ([the tools](mcp-over-tailnet.md#add-a-device), [the dashboard](open-the-dashboard.md)), on port 22 where a [job](other-devices.md#jobs-of-another-device) uses SSH, and nothing else to it.
 3. Where the Host's machine enters [another machine](add-a-machine.md), allow port 22 from it to that machine.
-4. See a port refused: while `nc -l 8799` runs on the Host's machine, `nc -vz -w 5 <Host's address> 8799` from another device must not connect, and an allowed port must.
+4. See a port refused: while `nc -l 8799` runs on the Host's machine, `nc -vz -w 5 <Host's address> 8799` from another device must not connect, and an allowed port must. Without the package install use `nc -l 127.0.0.1 8799`. Stop `nc` afterwards.
 
 A device's [key of the network expires](https://tailscale.com/docs/features/access-control/key-expiry) after 180 days by default, and its connections stop. Switch expiry off for the Host's machine alone, or sign in again before the date.

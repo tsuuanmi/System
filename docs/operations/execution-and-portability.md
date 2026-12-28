@@ -12,7 +12,7 @@ A Schedule asks Questions, in order, for one Project that is an approved workspa
 
 Put `.yml` Task files of the Workflow in `<Host home>/projects/<project>/schedules/<schedule>/` before you declare it. Names give the order ([the rule](../../packages/schedule/docs/a-firing.md#questions)), and changed files need no restart. When the Schedule has a `round`, its files hold none.
 
-Try one by hand, with the Schedule's own `--tier` and `--reports`, and a new `--key` to try an unchanged file again. Without `--project` no Memory goes to outside websites:
+Try one by hand, with the Schedule's own `--tier` and `--reports`, and a new `--key` to try an unchanged file again. Leave out `--project` when the Host does not serve the Project or its Memory may not go to outside websites:
 
 ```sh
 system work submit --workflow research --project <project> --task <file>

@@ -15,7 +15,7 @@ The system directories, the checkout and the tools on `PATH` are open. Name in `
 - files that a tool on `PATH` reads beside its `bin`, `lib`, `lib64` and `libexec`: not the whole directory when it holds a login;
 - the Unix socket of a service, by its path. **Who reaches the socket of a container daemon controls the machine: opening it ends the containment.**
 
-`HOME` is empty and new on every run. Give a package manager a cache that stays, in a directory made for yourself alone (`mkdir -m 700 <cache>`):
+`HOME` is empty and new on every run. Give a package manager a cache that stays, in a directory made for yourself alone (`mkdir -m 700 ~/.system-check-cache`):
 
 ```yaml
 - id: checks
@@ -24,6 +24,7 @@ The system directories, the checkout and the tools on `PATH` are open. Name in `
     sandbox: true
     writable: [/home/<operator>/.system-check-cache]
     env:
+      COREPACK_HOME: /home/<operator>/.system-check-cache/corepack
       npm_config_store_dir: /home/<operator>/.system-check-cache/store
 ```
 
@@ -42,6 +43,6 @@ Every Check that gets the cache can write in it for the next one. Give it only t
 - **`/usr` and `/etc`**, and files directly in `/`, are readable. Add secret directories to `hide`.
 - In a directory in view: a named pipe, and a socket that was bound to a relative path, moved, made in another network namespace or made after the Check began.
 - A `PATH` entry in a hidden directory that is no `bin`, or is a `bin` directly in a home or another hidden root (`~/bin`): it comes back with every file in it.
-- The history of the repository. Memory, processor and disk have no limit.
+- The history of the repository. Memory, processor and disk have no limit, and there is no seccomp filter.
 
 A repository with `objects/info/alternates` is not handled.

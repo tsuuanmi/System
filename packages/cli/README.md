@@ -45,7 +45,7 @@ In YAML a space and `#` begin a comment, which would not reach the Host. So a pl
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `SYSTEM_HOME` | `~/.system` | The environment variable that names the Host home, where the socket is. The installed `system` sets it to [its own home](../host/docs/host-home.md) |
+| `SYSTEM_HOME` | `~/.system` | The environment variable that names the Host home, where the socket is. The installed `system` sets it to [its own home](../host/docs/host-home.md), whatever the shell has |
 
 In the repository, run `pnpm system ...`.
 

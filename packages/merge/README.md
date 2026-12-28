@@ -43,4 +43,4 @@ Test it: `node --test packages/merge/tests/*.test.ts`.
 
 ## Connected
 
-It locks, comments and merges with the code of the [command of `ui`](../ui/docs/merge-command.md). Why: [why](../../docs/architecture/work-and-pull-request.md).
+It locks, comments and merges with the code of the [command of `ui`](../ui/docs/merge-command.md). Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).
