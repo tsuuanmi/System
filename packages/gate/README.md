@@ -83,8 +83,12 @@ the commits name, as far as this Host holds them. It opens eight Works at a time
   of an earlier head names is heard too, and no `development` Work that a commit of the pull request names still
   goes on [through its own review and repairs](../work/README.md#review-and-repairs-inside-a-work).
 - No repair Work of the pull request is still running or, having succeeded, has still to push its
-  commit: the line names it. One that failed or was cancelled, that ended without a commit, or of which a
-  try to push ended, refused or not, does not hold it. Of the `development` Works the command opens the
+  commit: the line names it. One whose tries to push all failed holds it for as long as the head is the commit
+  the repair started from: the line says that the push failed and that `system work publish --work <id>`
+  tries it again, which no timer does. A refusal that lasts, as by a rule of the remote or for a login value,
+  so holds it until the head moves, for example by a new repair; a Coordinator can still merge by hand. One that
+  failed or was cancelled, that ended without a commit, whose commit a try pushed, or whose push failed and whose
+  base is no longer the head does not hold it. Of the `development` Works the command opens the
   running ones, and the succeeded ones admitted since the first Work that the reviews and the
   commits of the pull request name.
 - A `review` Work, or the review step of a `development` Work that a commit of the pull request names, read the head and its text ends with the fixed line that the
