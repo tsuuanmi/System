@@ -21,6 +21,7 @@ const row = websiteRow({
   mode, defaultMode: 'k28-instant', defaultCapabilities: ['brainstorm.idea'],
   turn: kimiTurn,
 })
+export type KimiConfig = z.input<typeof row.schema>
 export const kimiWorkers = row.workers
 export const rowWorkers = row.rowWorkers
 export const spec = row.spec

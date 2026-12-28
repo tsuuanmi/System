@@ -70,6 +70,7 @@ const row = websiteRow({
     return true
   },
 })
+export type MuseConfig = z.input<typeof row.schema>
 export const museWorkers = row.workers
 export const rowWorkers = row.rowWorkers
 export const apply = row.apply
