@@ -733,9 +733,12 @@ function optionsAsked(project: string, before: string, parts: string[], omitted:
   return { count, row: { project, ...(when.at === undefined ? { ...when, changedAt } : when), question: oneLine(text), options: options.join('\n') || undefined, cut } }
 }
 
-/** The time a text says it was asked, or the date it begins with where that is none, and what follows it. */
+/**
+ * The time a text says it was asked, or the date it begins with where that is none, and what follows it. A note in
+ * brackets between the two is left out.
+ */
 function timed(item: string): { at?: string; said?: string; text: string } {
-  const [, said, day, time, after] = /^((\d{4}-\d\d-\d\d)(?: ([\dx?]{1,2}:[\dx?]{1,2}))?(?: UTC)?): ([\s\S]*)$/.exec(item) ?? []
+  const [, said, day, time, after] = /^((\d{4}-\d\d-\d\d)(?: ([\dx?]{1,2}:[\dx?]{1,2}))?(?: UTC)?)(?:\s+\((?:[^()]|\([^()]*\))*\))?: ([\s\S]*)$/.exec(item) ?? []
   if (said === undefined) return { text: item }
   const date = new Date(`${day}T${time}:00.000Z`)
   // A day the calendar does not have, such as 30 February, is no time.

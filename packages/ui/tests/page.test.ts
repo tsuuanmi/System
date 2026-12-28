@@ -39,6 +39,8 @@ class DateTimeFormat {
 const PHONE = '(max-width:820px),(max-height:500px) and (pointer:coarse)'
 /** The windows whose board is one list. */
 const LIST = '(max-width:1100px),(max-height:500px) and (pointer:coarse)'
+/** The windows of the wide layout: the two conditions of `LIST` denied together, so that each window has exactly one of the two. */
+const WIDE = 'not ((max-width:1100px) or ((max-height:500px) and (pointer:coarse)))'
 
 const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {}) =>
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
@@ -100,7 +102,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   /** What `document.querySelector` finds beside `main`. */
   const found = new Map<string, object>()
   let narrow = false
-  let width = 1280
+  // Below the wide layout; a test of that turns the window to it.
+  let width = 1000
   let turned = () => {}
   const context = createContext({
     location, history, NOW: AT, Intl: { Collator: Intl.Collator, DateTimeFormat }, URLSearchParams, AbortController, CSS: { escape: (s: string) => s }, document: { getElementById: (id: string) => (gone.has(id) || !there(id) ? null : byId(id)), querySelector: (selector: string) => (selector === 'main' ? byId('main') : found.get(selector) ?? (selector[0] === '#' && there(selector.slice(1)) ? byId(selector.slice(1)) : null)), querySelectorAll: (selector: string) => {
@@ -234,7 +237,7 @@ const titles = (html: string) => [...html.matchAll(/(?:<tr><td>|<a class="card"[
 /** The text of an attribute or of a line. */
 const plain = (html: string) => html.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
 /** A row of Home that waits for the operator: its key, its icon and its lines. */
-const waiting = (html: string) => [...html.matchAll(/<button class="it(?: now)?" id="[^"]*" data-(wait|acc)="([^"]*)"><svg[^>]*>([\s\S]*?)<\/svg><span>([\s\S]*?)<\/span>(?:<span class="st[^>]*>[^<]*<\/span>)?<svg[^>]*>[\s\S]*?<\/svg><\/button>/g)]
+const waiting = (html: string) => [...html.matchAll(/<button class="it(?: now)?" id="[^"]*" data-(wait|acc)="([^"]*)"><svg[^>]*>([\s\S]*?)<\/svg><span>([\s\S]*?)<\/span>(?:<span class="st[^>]*>[^<]*<\/span>)*<svg[^>]*>[\s\S]*?<\/svg><\/button>/g)]
   .map(([, kind, key, icon, lines]) => ({ [kind!]: plain(key!), icon: icon!, lines: [...lines!.matchAll(/<span (?:data-fit="" )?class="[td]">([\s\S]*?)<\/span>/g)].map(([, line]) => text(line!)) }))
 /** The dialogs of the questions of Home, in the order of their rows. */
 const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap(({ wait }) => (wait === undefined ? [] : [at.press({ wait: wait as string })]))
@@ -279,6 +282,12 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
   see(dialog + shown.byId('whole').innerHTML, 'answer', 'conclusion')
   see(shown('#system'), 'failure', 'pull')
   see(shown.press({ work: 'w-0000000000000004' }), 'failure', 'project')
+  shown.dialog().close()
+  shown.turn(false)
+  see(shown(), 'note', 'project')
+  see(shown('#tasks'), 'project', 'task')
+  see(shown('#research'), 'project', 'answer')
+  see(shown('#system'), 'failure', 'pull')
 })
 
 const asking = (...items: { project: string; text?: string; omitted?: number; unknown?: string }[]) => made((answer) => {
@@ -1099,9 +1108,12 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
   const storage = new Map<string, string>()
   const everything = (at: Awaited<ReturnType<typeof page>>) => {
     const seen: string[] = []
-    for (const hash of ['', '#tasks', '#research', '#system']) {
-      at(hash)
-      seen.push(at.chrome())
+    for (const width of [1280, 1000]) {
+      at.turn(false, width)
+      for (const hash of ['', '#tasks', '#research', '#system']) {
+        at(hash)
+        seen.push(at.chrome())
+      }
     }
     const presses: Record<string, string>[] = [...waiting(at('')).flatMap(({ wait }) => (wait === undefined ? [] : [{ wait: wait as string }])), { others: '1' }, { acc: 'claude-code/1' }, { acc: 'codex/1' }, { acc: 'gemini-website/2' }, { sch: 'shop-formats' }, { work: 'w-0000000000000004' }]
     for (const press of presses) seen.push(at.press(press))
@@ -1166,7 +1178,7 @@ test('the heading of each column sorts the table by it and turns it round, with 
   at.press({ mode: 'table' })
   assert.match(at('#tasks'), /<label class="sorter">Sort <select id="sort">/)
   const today = titles(at('#tasks'))
-  assert.deepEqual(today, ['Ask', 'Cut', 'Bake', '', 'Dig', 'Eat'])
+  assert.deepEqual(today, ['Cut', 'Bake', '', 'Ask', 'Dig', 'Eat'])
   assert.doesNotMatch(at('#tasks'), /aria-sort|data-usual/)
   const sorted = (column: string) => {
     at.press({ sort: column })
@@ -1180,13 +1192,13 @@ test('the heading of each column sorts the table by it and turns it round, with 
   assert.deepEqual(sorted('task'), ['descending', ['Eat', 'Dig', 'Cut', 'Bake', 'Ask', '']])
   assert.deepEqual(sorted('task'), ['ascending', ['Ask', 'Bake', 'Cut', 'Dig', 'Eat', '']])
   // The order of the columns of the board, not of their letters; Cut and Bake keep their order both ways.
-  assert.deepEqual(sorted('status'), ['ascending', ['Ask', 'Cut', 'Bake', '', 'Dig', 'Eat']])
-  assert.deepEqual(sorted('status'), ['descending', ['Eat', 'Dig', '', 'Cut', 'Bake', 'Ask']])
+  assert.deepEqual(sorted('status'), ['ascending', ['Cut', 'Bake', '', 'Ask', 'Dig', 'Eat']])
+  assert.deepEqual(sorted('status'), ['descending', ['Eat', 'Dig', 'Ask', '', 'Cut', 'Bake']])
   // By what is shown: a Work is "a Work", so Cut and Bake are equal.
   assert.deepEqual(sorted('why'), ['ascending', ['Cut', 'Bake', '', 'Eat', 'Ask', 'Dig']])
   assert.deepEqual(sorted('why'), ['descending', ['Ask', 'Eat', '', 'Cut', 'Bake', 'Dig']])
-  assert.deepEqual(sorted('worker'), ['ascending', ['Bake', 'Cut', 'Ask', '', 'Dig', 'Eat']])
-  assert.deepEqual(sorted('worker'), ['descending', ['Cut', 'Bake', 'Ask', '', 'Dig', 'Eat']])
+  assert.deepEqual(sorted('worker'), ['ascending', ['Bake', 'Cut', '', 'Ask', 'Dig', 'Eat']])
+  assert.deepEqual(sorted('worker'), ['descending', ['Cut', 'Bake', '', 'Ask', 'Dig', 'Eat']])
   // Now, then by the date, then other words. Read on 15 January, 30 December is the one just past.
   assert.deepEqual(sorted('due'), ['ascending', ['Bake', 'Cut', 'Ask', 'Eat', '', 'Dig']])
   assert.deepEqual(sorted('due'), ['descending', ['', 'Eat', 'Ask', 'Cut', 'Bake', 'Dig']])
@@ -1236,6 +1248,9 @@ test('the filters for status, Worker and due work alone and together on the tabl
   const set = (id: string, value: string) => at.emit('change', { id, value })
   const options = (id: string) => [...new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(at('#tasks'))![1]!.matchAll(/<option[^>]*>([^<]*)/g)].map(([, name]) => name)
   assert.deepEqual(options('status'), ['All statuses', 'Waiting', 'In progress', 'To do', 'Later'])
+  at.turn(false)
+  assert.deepEqual(options('status'), ['All statuses', 'In progress', 'To do', 'Waiting', 'Later'])
+  at.turn(false, 1000)
   assert.deepEqual(options('worker'), ['All Workers', 'claude-code/1', 'codex/1', 'Nobody'])
   assert.deepEqual(options('when'), ['Any time', 'Now', 'After stable'])
   for (const mode of ['board', 'table']) {
@@ -1437,23 +1452,24 @@ const states = (html: string) => html.split('<section class="col').slice(1).map(
 test('the board shows the first 30 tasks of a state in its column, a phone or a window without room for the columns the first 10 in one list that begins with what is in progress; the table shows every one', async () => {
   const many = [...Array.from({ length: 298 }, (_, n) => item(`t${n}`)), item('Ask', { state: 'waiting' }), item('Off', { when: 'after-stable' }), item('Bake', { state: 'in progress' }), item('Lost', { state: 'unknown' })]
   const at = await page(lists(many, {}, (answer) => { answer.todo.items[0].list.doneEarlier = 9 }))
-  assert.deepEqual(states(at('#tasks')), [['Waiting 1', 1], ['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 30], ['Later 1', 1], ['Done 0', 0], ['Not known 1', 1]])
+  at.turn(false)
+  assert.deepEqual(states(at('#tasks')), [['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 30], ['Waiting 1', 1], ['Later 1', 1], ['Done 0', 0], ['Not known 1', 1]])
   // A column without a task is marked as such.
   assert.match(at('#tasks'), /<section class="col none" id="col-stalled"><h2 class="ch">Stalled /)
   assert.match(at('#tasks'), /<section class="col" id="col-progress"><h2 class="ch">In progress /)
-  assert.match(at('#tasks'), /<div class="board">/)
+  assert.match(at('#tasks'), /<div class="board" id="board">/)
   assert.match(at('#tasks'), /<button data-mode="board" aria-pressed="true">Board</)
   assert.match(at('#tasks'), /<button data-more="todo">Show 268 more<\/button>/)
   // The columns have the room for their words only in a window of over 1100 px.
   for (const [wide, is] of [[1101, 'board'], [1100, 'board list'], [821, 'board list']] as const) {
     at.turn(false, wide)
-    assert.ok(at.byId('view').innerHTML.includes(`<div class="${is}">`), String(wide))
+    assert.ok(at.byId('view').innerHTML.includes(`<div class="${is}" id="board">`), String(wide))
   }
   // A window that becomes narrow, or a phone that is turned, is drawn for what it is now.
   at.turn(true)
   const list = at.byId('view').innerHTML
   assert.deepEqual(states(list), [['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 10], ['Waiting 1', 1], ['Later 1', 1], ['Done 0', 0], ['Not known 1', 1]])
-  assert.match(list, /<div class="board list">/)
+  assert.match(list, /<div class="board list" id="board">/)
   assert.match(list, /<button data-mode="board" aria-pressed="true">List</)
   assert.match(list, /<button data-more="todo">Show 288 more<\/button>/)
   // The button goes with its press: the focus is on the first row that the press brought.
@@ -1467,8 +1483,8 @@ test('the board shows the first 30 tasks of a state in its column, a phone or a 
   assert.deepEqual(states(at('#tasks'))[2], ['To do 298', 298])
   at.press({ mode: 'table' })
   assert.equal(titles(at('#tasks')).length, 302)
-  // The table keeps its order on a phone.
-  assert.equal(titles(at('#tasks'))[0], 'Ask')
+  // The table has the order of the list.
+  assert.equal(titles(at('#tasks'))[0], 'Bake')
   const done = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: { ...listed([item('a')]), doneEarlier: 4 } }] }))
   assert.match(text(done('#tasks')), /4 tasks done over 7 days ago are not shown\./)
 })
@@ -2204,7 +2220,10 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
 test('a view of an older release, without `askedMore` and `settings.workspaces`, draws every page', async () => {
   const { askedMore: _, settings: { workspaces: __, ...settings }, ...older } = scheduled()
   const at = await page({ ...older, settings })
-  assert.deepEqual(['#home', '#tasks', '#research', '#system'].map((hash) => headings(at(hash))[0]), ['1 2 things for you', '1 Tasks', '1 Research', '1 2+ to check'])
+  for (const width of [1000, 1280]) {
+    at.turn(false, width)
+    assert.deepEqual(['#home', '#tasks', '#research', '#system'].map((hash) => headings(at(hash))[0]), ['1 2 things for you', '1 Tasks', '1 Research', '1 2+ to check'])
+  }
 })
 
 test('a text, the Works of a task and those of a failed Work that never come end with a reason after the time of the server, and can be asked for again', async () => {
@@ -3753,6 +3772,13 @@ test('opened from the home screen, a link out of the page opens outside it; in a
   }
 })
 
+test('every window has either the wide layout or the list, in the style and in the script', () => {
+  assert.equal(WIDE, `not (${LIST.split(',').map((one) => (one.includes(' and ') ? `(${one})` : one)).join(' or ')})`)
+  assert.equal(occurrences(`@media ${WIDE}{`, STYLE), 1)
+  assert.equal(occurrences(`const LIST=matchMedia('${LIST}')`, SCRIPT), 1)
+  assert.equal(occurrences('const wide=()=>!LIST.matches;', SCRIPT), 1)
+})
+
 test('the style holds the rules that no browser of these tests can see: for a phone and a finger, the width of a line, long words and the colours', () => {
   assert.match(SOURCE, /<meta name="viewport" content="width=device-width,viewport-fit=cover">/)
   for (const [name, content] of [['theme-color', '#faf9f5" media="(prefers-color-scheme: light)'], ['theme-color', '#262624" media="(prefers-color-scheme: dark)'], ['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'System'], ['apple-mobile-web-app-status-bar-style', 'default']]) assert.ok(SOURCE.includes(`<meta name="${name}" content="${content}">`), name)
@@ -3779,11 +3805,40 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   ]) assert.ok(finger.includes(rule), rule)
   // A field is at least 16 px at every width, so that Safari does not zoom in on it.
   assert.ok(STYLE.includes('select{font-size:1rem;') && STYLE.includes('input{font:400 1rem system-ui'))
-  // An empty column of the board leaves its width to the others; the list of a phone is one column of whole rows, and
-  // neither it nor the row of the field scrolls sideways.
-  for (const rule of ['\n.board{display:flex;gap:12px}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}', '\n#view .board .card{display:grid;', '\n.card .d{grid-column:1;',
-    // In a column a title has three lines, and what does not fit beside the Project goes to the next line, where the dot is cut off.
-    '\n.board:not(.list) .t{-webkit-line-clamp:3}', '.board:not(.list) .card .d{flex-wrap:wrap;gap:0;margin-left:-1em;clip-path:inset(0 0 0 1em)}', '.board:not(.list) .card .d span{flex:0 1 auto;padding-left:1em;white-space:normal;overflow-wrap:anywhere}', '.board:not(.list) .card .d i{display:inline-block;width:1em;margin-left:-1em;',
+  // Each column of the board is at least 208 px wide and scrolls by itself, and the board scrolls sideways inside itself.
+  // Research, Home and System take the width of the window, a row is one line, and a dialog is as high as the window.
+  const wideLayout = under(WIDE)
+  for (const rule of ['\n.board{display:flex;gap:12px;overflow:auto hidden;max-height:', '\n.col{flex:1 0 208px;', 'overflow:hidden auto;', '.one,.home>section,', '\n#view .it:not(.new) .t{display:block;white-space:nowrap;text-overflow:ellipsis}', '\n.stack{table-layout:fixed}.stack :is(th,td){padding-right:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\ndialog{margin:0 0 0 auto;', 'height:100dvh;max-height:none;']) assert.ok(wideLayout.includes(rule), rule)
+  // A closed fold of Research is one line and one for its trouble, and open it says all; a pull request and a failed Work are cut.
+  for (const rule of ['\n.turns .head{display:inline-flex;justify-content:space-between;', '.turns summary>.d,.head>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '.head>.d{flex:none}', '.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}', '\n#pulls-in .li{flex-wrap:nowrap;', '\n#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}']) assert.ok(wideLayout.includes(rule), rule)
+  // The narrowest and the usual windows leave room for the name of an Account with a sign, and for some words of "Why".
+  const [, card] = /\n\.home\{grid-template-columns:minmax\(0,3fr\) minmax\((\d+)(?:px)?,2fr\)/.exec(wideLayout)!
+  const [, low, share, high] = /\n\.qh,\.q\{grid-template-columns:minmax\(0,1fr\) repeat\(2,(?:clamp|minmax)\((\d+)px,(?:(\d+)vw,)?(\d+)px\)\)\}/.exec(wideLayout)!
+  // A title of the table is underlined under the pointer and the keyboard alone, and "Why" is dim.
+  for (const rule of ['#view .stack .task:not(:hover,:focus-visible){text-decoration:none}', '.stack td:nth-child(4){color:var(--dim)}']) assert.ok(wideLayout.includes(rule), rule)
+  // A question has half of its row before what stands at its right, of which the Project is cut first, then the age, then the sign; up to 1300 px why it went wrong is cut before the question.
+  for (const rule of ['\n#view .home .it{gap:8px}#view [data-wait]>span:first-of-type{flex:1 0 50%}', '#view [data-wait]>.st{flex:0 1000000000 auto}#view [data-wait]>.st:last-of-type{flex-shrink:10000}#view .now[data-wait]>.st:nth-of-type(2){flex-shrink:1}', '\n@media(max-width:1300px){#view [data-wait] .t+.d{flex:0 1000000 auto}}']) assert.ok(wideLayout.includes(rule), rule)
+  const columns = [...wideLayout.matchAll(/\.stack th:nth-child\(\d\)\{width:([\d.]+)(%|px|rem)\}/g)]
+  assert.equal(columns.length, 5)
+  for (const wide of [1101, 1200, 1440]) {
+    const room = wide - 240 - 48
+    const quota = Math.max(Number(card), (room - 16) * 2 / 5) - 38
+    const meter = share === undefined ? Number(high) : Math.min(Math.max(Number(low), wide * Number(share) / 100), Number(high))
+    assert.ok(quota - 2 * meter - 28 >= 160, `a name has ${quota - 2 * meter - 28} px at ${wide}`)
+    // 121 px hold "Merge PR 41?" in letters 10% wider than those of the browser it was measured in.
+    const row = room - 16 - Math.max(Number(card), (room - 16) * 2 / 5) - 38
+    assert.ok(row / 2 >= 121 && row / 2 - 22 - 16 - 5 * 8 >= 77 * 1.1, `a question has ${row / 2} px at ${wide}`)
+    const why = columns.reduce((left, [, size, unit]) => left - Number(size) * (unit === '%' ? room / 100 : unit === 'rem' ? 16 : 1), room)
+    assert.ok(why >= 150, `Why has ${why} px at ${wide}`)
+  }
+  // "In progress" (84 px) beside its dot, and "Before 30 Sept" (112 px), the longest of the months, are whole in letters 10% wider too.
+  const fixed = columns.flatMap(([, size, unit]) => (unit === 'rem' ? [Number(size) * 16 - 16] : []))
+  assert.equal(fixed.length, 2)
+  assert.ok(fixed[0]! >= 84 * 1.1 + 16 && fixed[1]! >= 112 * 1.1, fixed.join())
+  // The list of a phone is one column of whole rows, and neither it nor the row of the field scrolls sideways.
+  for (const rule of ['\n#view .board .card{display:grid;', '\n.card .d{grid-column:1;',
+    // In a column a title has two lines, as in every card, and what does not fit beside the Project goes to the next line, where the dot is cut off.
+    '.board:not(.list) .card .d{flex-wrap:wrap;gap:0;margin-left:-1em;clip-path:inset(0 0 0 1em)}', '.board:not(.list) .card .d span{flex:0 1 auto;padding-left:1em;white-space:normal;overflow-wrap:anywhere}', '.board:not(.list) .card .d i{display:inline-block;width:1em;margin-left:-1em;',
     '\n.list{display:block}#view .list .card{max-width:none;']) assert.ok(STYLE.includes(rule), rule)
   assert.doesNotMatch(STYLE, /overflow-x:(auto|scroll)/)
   assert.ok(STYLE.includes('\n.row{display:flex;flex-wrap:wrap;'))
@@ -4837,7 +4892,7 @@ test('Home says what System found in itself today and where each repair stands, 
   }
 })
 
-test('Home with three questions, a sign-in, six Accounts and a fault that System found in itself has at most 110 words', async () => {
+test('Home with three questions, a sign-in, six Accounts and a fault that System found in itself has at most 110 words, and 125 in the wide layout', async () => {
   const windows = usual(45, 62)
   const until = '2026-01-17T12:39:00.000Z'
   const workers = [
@@ -4851,10 +4906,14 @@ test('Home with three questions, a sign-in, six Accounts and a fault that System
     answer.operator.asked.items = [{ project: 'shop', omitted: 0, text: ['Merge pull request 41?', 'May the nightly export run on the second machine as well, so that both shops have their files before eight in the morning?', 'Which of the two search engines should the library keep once the comparison of this month has ended?']
       .map((one) => `- 2026-01-15 07:00 UTC: ${one} Recommend: yes, both reviews found nothing.\n\n  ${'A long note. '.repeat(30)}`).join('\n') }]
   }, { workers: { result: { workers } as any }, lists: [['shop', { result: { project: 'shop', items: [{ ...item('fault'), title: 'A list that was cut reads as whole', found: '2026-01-15', works: [], pulls: [] }] } as any }]] }))
-  // What only a screen reader has takes no room.
-  const seen = text(at().replace(/<span class="rw">[^<]*<\/span>/g, ' ')).split(' ')
-  assert.ok(seen.length <= 110, `${seen.length} words: ${seen.join(' ')}`)
-  assert.match(seen.join(' '), /^4 things for you .* System found 1 fault in itself today .* 13 website accounts$/)
+  // The wide layout has the Project and age of each question too, and cuts by its style what the line does not hold.
+  for (const [width, most] of [[1000, 110], [1280, 125]] as const) {
+    at.turn(false, width)
+    // What only a screen reader has takes no room.
+    const seen = text(at().replace(/<span class="rw">[^<]*<\/span>/g, ' ')).split(' ')
+    assert.ok(seen.length <= most, `${seen.length} words: ${seen.join(' ')}`)
+    assert.match(seen.join(' '), /^4 things for you .* System found 1 fault in itself today .* 13 website accounts$/)
+  }
 })
 
 test('System with four things to look at, eight open pull requests and the row of the Changelog has at most 120 words, each row one link or button whose name has its sign, and its lists behind a press', async () => {
@@ -5708,4 +5767,232 @@ test('one row of System opens the Changelog, which leads back; GitHub is asked w
     assert.doesNotMatch(off.html(), /[Cc]hangelog/)
     assert.match(headings(off.html())[0]!, hash === '#system' ? /to check|well/ : /for you/)
   }
+})
+
+/** Each row of Home that opens something: its words, and what stands at its right. */
+const lined = (html: string) => [...html.matchAll(/<button class="it[^>]*>[\s\S]*?<\/button>/g)].map(([row]) => [text(row.split('<span class="st')[0]!), ...[...row.matchAll(/<span class="st[^>]*>([^<]*)</g)].map(([, one]) => plain(one!))])
+
+test('in the wide layout a question on Home is one line, the question alone with its Project and age at the right, and keeps what went wrong with its pull request', async () => {
+  const at = await page(asking(
+    { project: 'shop', text: '- 2026-01-15 07:00 UTC: Raise the limit? Recommend: yes.\n\n  It is old.\n- 2026-01-12: Which?\n- The release waits. Say when.' },
+    { project: 'attic', text: '2026-01-15 06:00 UTC: Which of these?\n1. Delete it.\n2. Keep it.' },
+    { project: 'garden', text: '- 2026-01-15 05:00 UTC: Raise it? Recommend: ye', omitted: 9 },
+  ))
+  at.turn(false)
+  assert.deepEqual(lined(at()), [
+    ['Raise the limit?', 'shop', '2 h ago'], ['Which of these?', 'attic', '3 h ago'], ['Raise it? …', 'garden', '4 h ago'], ['Which?', 'shop', '3 days ago'], ['The release waits. Say when.', 'shop', '1 h ago'],
+  ])
+  // A date is only in the dialog, and one that is no day that has been gives no age.
+  assert.ok(sheets(at).some((one) => text(one).startsWith('Which? shop, asked 3 days ago, on 2026-01-12')))
+  const dated = await page(asking({ project: 'shop', text: '- 2026-01-15 07:4x UTC: Today?\n- 2026-01-14 07:4x UTC: Before?\n- 2026-01-19: Later?\n- 2026-13-40: Never?' }))
+  dated.turn(false)
+  assert.deepEqual(lined(dated()).sort(), [['Before?', 'shop', '1 day ago'], ['Later?', 'shop'], ['Never?', 'shop'], ['Today?', 'shop', 'today']])
+  const signed = await page(made((answer) => { quiet(answer); answer.operator.signedOut.items = [{ account: 'codex/1', since: '2026-01-15T03:00:00.000Z' }] }, noAccounts))
+  signed.turn(false)
+  assert.deepEqual(lined(signed()), [['Sign in Codex 1', 'Signed out, seen 6 h ago']])
+  // A window that becomes narrow has the two lines again.
+  at.turn(false, 1000)
+  assert.deepEqual(lined(at())[0], ['Raise the limit? Recommend: yes. It is old.'])
+  const { shown } = await asks(['Merge PR 41? Recommend: yes.'])
+  const merge = await page({ ...shown, approve: { repository: 'example/shop', token: 'made-up', presses: [{ number: 41, at: AT, ended: AT, state: 'not-merged', reason: 'the head moved' }] } })
+  assert.deepEqual(lined(merge()), [['Merge PR 41? The head moved', 'Not merged']])
+  merge.turn(false)
+  assert.deepEqual(lined(merge()), [['Merge PR 41? The head moved', 'Not merged', 'shop', '2 h ago']])
+  const calm = await page(shown)
+  calm.turn(false)
+  assert.deepEqual(lined(calm()), [['Merge PR 41?', 'shop', '2 h ago']])
+})
+
+/** An entry with sentences between its question and what is recommended, so that the view gives it as a note. */
+const REFUSED = 'Sign in to Muse 1 again? The site refused its login at 21:00 UTC (w-1). Recommend: yes, with Kimi 1.'
+
+test('a question that asks only to sign in an Account again is left out, also of the count, while the row of that Account asks it, and any other question stays', async () => {
+  const home = async (asked: string, { out = ['muse-website/1'], omitted = 0, ...more }: { out?: string[]; omitted?: number; [key: string]: unknown } = {}) => {
+    const at = await page(made((answer) => {
+      quiet(answer)
+      answer.pullRequests.items[0].open.items = [pullOf(41)]
+      answer.operator.signedOut.items = out.map((account) => ({ account, since: '2026-01-15T03:00:00.000Z' }))
+      answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 07:00 UTC: ${asked}`, omitted }]
+    }, { workers: { result: { workers: [account('muse-website/1', out.includes('muse-website/1') ? 'signed-out' : 'headroom'), account('muse-website/2', 'headroom'), account('claude-code/2', 'headroom')] } as any }, ...more }))
+    const both = [1000, 1280].map((width) => {
+      at.turn(false, width)
+      return [waiting(at()).filter(({ wait }) => wait !== undefined).length, headings(at())[0]]
+    })
+    assert.deepEqual(both[0], both[1], asked)
+    return both[0]!
+  }
+  const once = [0, '1 1 thing for you']
+  const stays = [1, '1 2 things for you']
+  for (const asked of ['Sign in to Muse 1 again?', 'sign in to muse-website/1 again?', 'Sign in to Muse 1 again? Recommend: yes, today.\n\n  It was signed out in the night.', REFUSED, 'Sign in to Muse 1 again? the site refused its login.', 'Sign in to Muse 1 again? Raise its limit too.']) assert.deepEqual(await home(asked), once, asked)
+  assert.deepEqual(await home('Sign in to Claude 2 again?', { out: ['claude-code/2'] }), once)
+  assert.deepEqual(await home('Sign in to Web again?', names({ 'muse-website/1': { label: 'Web' } })), once)
+  for (const asked of [
+    'Sign in to Muse 2 again?', 'Sign in to Muse 1 and Muse 2 again?', 'Sign in to Muse 1 again or retire it?', 'Sign in to Muse 1 again? And raise its limit?', `${REFUSED} Or retire it?`, 'The site refused its login. Sign in to Muse 1 again?', 'Sign in to Muse 1 again?\n\n  Or shall it go?', 'Retire Muse 1?',
+    // One that names a pull request has its Review.
+    'Sign in to Muse 1 again?\n\n  See https://github.com/example/shop/pull/41.',
+  ]) assert.deepEqual(await home(asked), stays, asked)
+  // What the notes were cut before may ask more.
+  assert.equal((await home('Sign in to Muse 1 again? Recommend: ye', { omitted: 9 }))[0], 1)
+  // Without the row the question is the only thing that asks.
+  assert.deepEqual(await home('Sign in to Muse 1 again?', { out: [] }), [1, '1 1 thing for you'])
+  // A name that two Accounts have may mean the one that has no row.
+  assert.deepEqual(await home('Sign in to Web again?', names({ 'muse-website/1': { label: 'Web' }, 'muse-website/2': { label: 'Web' } })), stays)
+  // Also while the Accounts are not read: the labels tell it.
+  assert.deepEqual(await home('Sign in to Web again?', { workers: { failed: 'no' }, ...names({ 'muse-website/1': { label: 'Web' }, 'muse-website/2': { label: 'Web' } }) }), stays)
+  // An item without a date is a note too. The dialog of the Account has each entry whole, and that of another one has none.
+  const told = await page(made((answer) => {
+    quiet(answer)
+    answer.operator.signedOut.items = [{ account: 'muse-website/1', since: '2026-01-15T03:00:00.000Z' }]
+    answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-13 07:4x UTC: ${REFUSED}\n- Sign in to Muse 1 again? It <i>waits.\n- 2026-01-15 07:00 UTC: Sign in to Muse 1 again? Recommend: ${'yes, '.repeat(60)}today.\n\n  It was signed out in the night.`, omitted: 0 }]
+  }, { workers: { result: { workers: [account('codex/1', 'headroom')] } as any } }))
+  assert.equal(headings(told())[0], '1 1 thing for you')
+  const open = (ref: string) => text(told.press({ acc: ref }))
+  const entries = ['shop, asked 2 h ago Sign in to Muse 1 again? Recommend: ' + 'yes, '.repeat(60) + 'today. It was signed out in the night.', `shop, asked 2 days ago, on 2026-01-13 07:4x UTC ${REFUSED}`, 'shop Sign in to Muse 1 again? It <i>waits.']
+  for (const entry of entries) assert.ok(open('muse-website/1').includes(entry), `${entry}\n${open('muse-website/1')}`)
+  assert.doesNotMatch(open('codex/1'), /again\?/)
+  // One that the Accounts tell of has them too.
+  const read = await page(made((answer) => { quiet(answer); answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 07:00 UTC: ${REFUSED}`, omitted: 0 }] }, { workers: { result: { workers: [account('muse-website/1', 'signed-out')] } as any } }))
+  assert.ok(text(read.press({ acc: 'muse-website/1' })).includes(`shop, asked 2 h ago ${REFUSED}`))
+  // Options are a choice.
+  const choice = await page(made((answer) => { quiet(answer); answer.operator.asked.items = [{ project: 'shop', text: 'Sign in to Muse 1 again?\n1. Now.\n2. Never.', omitted: 0 }] }, { workers: { result: { workers: [account('muse-website/1', 'signed-out')] } as any } }))
+  assert.equal(headings(choice())[0], '1 2 things for you')
+})
+
+test('in the wide layout the table has a Project to sort by, a dot at the status and no "Written by hand", which the dialog of the task says beside its Workers and when it is due', async () => {
+  const list = (project: string, ...items: object[]) => [project, { result: { project, doneEarlier: 0, items: items.map((one) => ({ works: [], pulls: [], ...one })) } }]
+  const at = await page(made((answer) => { answer.todo.items = ['shop', 'Bakery'].map((project) => ({ project, list: listed([]) })) }, { shown: RUNS, lists: [
+    list('shop', item('Ask', { state: 'waiting', because: 'a word', byHand: 'waiting' }), item('Cut', { state: 'in progress', because: `${RUNNING} runs`, works: [{ id: RUNNING, workflow: 'development', status: 'running' }] })),
+    list('Bakery', item('Sweep')),
+  ] as any }))
+  at.press({ mode: 'table' })
+  assert.match(text(at('#tasks')), /Written by hand/)
+  assert.doesNotMatch(at('#tasks'), /data-sort="project"|class="dot/)
+  at.turn(false)
+  const rows = () => [...at('#tasks').matchAll(/<tr>(<td>[\s\S]*?)<\/tr>/g)].map(([, row]) => row!.split('</td>').slice(0, -1).map(text))
+  assert.deepEqual(rows(), [['Cut', 'In progress', 'shop', '1 Work runs', 'codex/1', 'Now'], ['Sweep', 'To do', 'Bakery', 'nothing is linked', '', 'Now'], ['Ask', 'Waiting', 'shop', 'a word', '', 'Now']])
+  assert.deepEqual([...at('#tasks').matchAll(/<td><i class="dot (\w+)"><\/i>/g)].map(([, state]) => state), ['progress', 'todo', 'waiting'])
+  const projects = () => { at.press({ sort: 'project' }); return rows().map((row) => row[2]) }
+  assert.deepEqual(projects(), ['Bakery', 'shop', 'shop'])
+  assert.deepEqual(projects(), ['shop', 'shop', 'Bakery'])
+  // A window without that column has its usual order.
+  at.turn(false, 1000)
+  assert.deepEqual(titles(at('#tasks')), ['Cut', 'Sweep', 'Ask'])
+  assert.doesNotMatch(at('#tasks'), /data-usual/)
+  at.turn(false)
+  assert.match(at('#tasks'), /data-usual/)
+  at.go(linkOf(at('#tasks'), 'Cut'))
+  assert.match(text(at.dialog().innerHTML), /^Cut shop, Cut codex\/1 · due now In progress: /)
+  at.dialog().close()
+  at.go(linkOf(at('#tasks'), 'Ask'))
+  assert.match(text(at.dialog().innerHTML), /^Ask shop, Ask due now Waiting: a word Written by hand /)
+})
+
+test('a read keeps where the board and each of its columns were scrolled to', async () => {
+  const at = await page(lists([item('a')]))
+  at.turn(false)
+  at('#tasks')
+  const ids = ['board', 'col-progress', 'col-stalled', 'col-todo', 'col-waiting', 'col-later', 'col-done']
+  const places = () => ids.map((id) => { const { scrollLeft, scrollTop } = at.byId(id) as any; return [scrollLeft, scrollTop] })
+  // As in a browser, what the page writes anew begins at its start.
+  let html = at.byId('view').innerHTML
+  Object.defineProperty(at.byId('view'), 'innerHTML', { get: () => html, set: (to: string) => { html = to; for (const id of ids) Object.assign(at.byId(id), { scrollLeft: 0, scrollTop: 0 }) } })
+  const put = ids.map((id, n) => { Object.assign(at.byId(id), { id, scrollLeft: n ? 0 : 90, scrollTop: n * 10 }); return [n ? 0 : 90, n * 10] })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(places(), put)
+})
+
+test('in the wide layout Research has the answers under what was learned, and the Questions beside them', async () => {
+  const at = await page({ ...scheduled(), learning: learning() })
+  at.turn(false)
+  const beside = (at('#research').split('<div class="pair">')[1] ?? '').split('</section></div>')[0]!.split(/(?=<section><h2>Questions)/)
+  assert.deepEqual(beside.map(headings), [['2 Insight and Learning', '2 Answers'], ['2 Questions']])
+  assert.match(beside[1]!, /data-note="schedule often"/)
+  at.turn(false, 1000)
+  assert.deepEqual(headings(at('#research')), ['1 Research', '2 Insight and Learning', '2 Questions', '2 Answers'])
+})
+
+test('in the wide layout the head of a Schedule is its name with the next time, and how many Questions come back how often; its trouble stands below, and the rest once it is unfolded', async () => {
+  const view = scheduled()
+  const DAY = 86_400_000
+  const next = { today: '2026-01-15T11:00:00.000Z', week: '2026-01-20T04:00:00.000Z', year: '2026-02-01T03:00:00.000Z', late: '2026-01-15T08:00:00.000Z' }
+  view.schedules = [...Object.entries(next).map(([name, nextAt]) => ({ name, nextAt, troubles: [] })), { name: 'asks', nextAt: next.today, troubles: [], last: 'running' }, { name: 'ill', nextAt: next.today, troubles: ['no <i>login'], last: 'running' }, { name: 'failed', nextAt: next.today, troubles: [], last: 'failed' }, { name: 'lost', troubles: [] }] as never
+  const names = [...view.schedules.map(({ name }: { name: string }) => name), 'fresh']
+  Object.assign(view.settings, {
+    entries: names.map((name) => ({ name, project: 'shop', at: 'daily' })),
+    turns: names.map((name) => (name === 'lost' ? { name, failed: 'no directory' } : { name, questions: [{ title: 'Alpha' }, { title: 'Beta' }], refused: [], resting: name === 'today' ? 3 : 0, every: 2 * DAY, ...(name === 'fresh' ? { nextAt: next.today } : {}) })),
+  })
+  const at = await page(view)
+  at.turn(false)
+  const line = (name: string) => text(planned(at('#research'), `schedule ${name}`)!.line)
+  const often = '2 questions · each about every 2 days'
+  assert.deepEqual(names.map(line), [
+    `today 11:00 ${often}`, `week Tue 04:00 ${often}`, `year 1 Feb 03:00 ${often}`, `late was due 08:00 ${often}`, `asks asking now ${often}`, `ill asking now ${often} no <i>login`, `failed 11:00 ${often} The last question failed`,
+    'lost next time not known questions not read', `fresh not read by the Host yet ${often}`,
+  ])
+  assert.match(text(planned(at('#research'), 'schedule today')!.rows), /^Daily at 00:00 · shop · 3 resting Open the Schedule /)
+  assert.match(text(planned(at('#research'), 'schedule week')!.rows), /^Daily at 00:00 · shop Open the Schedule /)
+  at.turn(false, 1000)
+  assert.equal(line('today'), 'today Daily at 00:00. Next at 11:00 shop · 2 questions, 3 resting · each about every 2 days')
+  assert.match(text(planned(at('#research'), 'schedule today')!.rows), /^Open the Schedule /)
+})
+
+test('in the wide layout one part of System is open, the pull requests first; a press or a link opens another in its place, and a window that changes keeps what was opened', async () => {
+  const shown = made(undefined, { host: { failed: 'no' } })
+  const at = await page(shown)
+  /** The parts that are open by their row, which are those that are seen. */
+  const open = () => {
+    const html = at.byId('view').innerHTML
+    const by = (form: RegExp) => [...html.matchAll(form)].map(([, id]) => id)
+    const rows = by(/data-part="(\w+)" aria-expanded="true"/g)
+    assert.deepEqual(by(/<section class="in" id="(\w+)-in">/g), rows)
+    assert.equal(by(/data-part="(\w+)" aria-expanded="(?:true|false)" aria-controls="\1-in"/g).length, by(/<section class="in" id="(\w+)-in"/g).length)
+    return rows
+  }
+  at('#system')
+  assert.deepEqual(open(), [])
+  at.turn(false)
+  assert.deepEqual(open(), ['pulls'])
+  // The parts stand beside the list of their rows.
+  assert.match(at.byId('view').innerHTML, /<div class="one parts"><div>(?:(?!<section).)*<\/div><div class="pane"><section class="in"/s)
+  assert.match(text(at.byId('view').innerHTML), / Works, 24 h 2 of 40 failed /)
+  // What nobody opened is closed in the list.
+  at.turn(false, 1000)
+  assert.deepEqual(open(), [])
+  assert.match(text(at.byId('view').innerHTML), / Failed Works 2 /)
+  at.turn(false)
+  for (const id of ['host', 'host', 'pulls', 'failed']) {
+    at.press({ part: id })
+    assert.deepEqual(open(), [id])
+  }
+  const follow = (to: string) => at.emit('click', { closest: (selector: string) => (selector === '[data-to]' ? { dataset: { to } } : null) }, { preventDefault() {} })
+  follow('host')
+  assert.deepEqual(open(), ['host'])
+  at('#research')
+  follow('unread')
+  at('#system')
+  assert.deepEqual(open(), ['unread'])
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(open(), ['unread'])
+  at.turn(true)
+  assert.deepEqual(open(), ['unread'])
+  at.press({ part: 'failed' })
+  assert.deepEqual(open(), ['unread', 'failed'])
+  at.turn(false)
+  assert.deepEqual(open(), ['failed'])
+  at.turn(true)
+  at.press({ part: 'failed' })
+  at.turn(false)
+  assert.deepEqual(open(), ['unread'])
+  // A part that a read takes away leaves its place to the pull requests.
+  const none = { succeeded: 0, failed: 0, notPublished: 0 }
+  Object.assign(shown, made((answer) => {
+    quiet(answer)
+    answer.todo.items = []
+    Object.assign(answer.ended, { submitted: none, schedules: none, failures: { items: [], omitted: 0 }, latest: { items: [], omitted: 0 } })
+  }, { ...noAccounts, works: { result: { works: [] } } }))
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(open(), ['pulls'])
 })
