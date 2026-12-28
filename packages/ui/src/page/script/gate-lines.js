@@ -44,6 +44,7 @@ const CLOSED = /^missing: the pull request is closed$/,
     [/^a review of this head by version \d+ or later of its Workflow is needed, /, 'It needs a review by the newer review rules'],
     [/^the repair Work \S+ is still running$/, 'A repair is still running'],
     [/^the repair Work \S+ succeeded and has still to push its commit$/, 'A repair is done but not yet pushed'],
+    [/^the repair Work \S+ succeeded and its push failed; /, 'A repair is done, and its push failed', true],
   ]
 
 // What is missing and waited for: an approval passes over a check that ran before the newest dev.

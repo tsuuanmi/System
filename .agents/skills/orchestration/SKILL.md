@@ -214,7 +214,10 @@ The conditions are:
   the [fixed line](../../../packages/work/README.md#review), the Coordinator posts its
   text on the pull request, and all else here about reviews holds for it;
 - no `review` Work of it still runs, whatever head it reads, and the `development` Work that opened it has ended;
-- no repair Work of it runs or has still to push its commit;
+- no repair Work of it runs or has still to push its commit. One whose push failed has still to
+  push it while the [gate](../../../packages/gate/README.md#what-it-reads) names it, and no timer
+  does: run `system work publish --work <id>`. When the refusal lasts, submit a new repair, or
+  merge by hand, which leaves that commit out;
 - no review that counts for the head names an important finding. A repair and a new
   review of its head close one, never the Coordinator's own answer; a disputed one goes to the
   operator. A fault that the review lists as older than the change and not made worse

@@ -2373,6 +2373,7 @@ const DEV = 'c3214f263763bde2a3c645318cee89016f3ebceb'
 const TESTED = '7f81e622917dc21e744a17daf44310536fff7e16'
 const REVIEWED_BY = 'w-9eea4a1eb5dbe233'
 const behind = `missing: the head does not hold the newest dev ${DEV}`
+const PUSH_FAILED = `missing: the repair Work ${REVIEWED_BY} succeeded and its push failed; \`system work publish --work ${REVIEWED_BY}\` tries it again`
 const MISSING: [string, string][] = [
   [`missing: the check \`check\` did not run on ${HEAD}`, 'Tests have not run yet'],
   ['missing: the check `check` is in_progress', 'Tests are still running'],
@@ -2395,6 +2396,7 @@ const MISSING: [string, string][] = [
   ['missing: reviews of this head by two Accounts are needed, and there is claude-code/1: the change touches the merge rule: packages/gate/src/rule.ts', 'It needs reviews by two Accounts'],
   [`missing: the repair Work ${REVIEWED_BY} is still running`, 'A repair is still running'],
   [`missing: the repair Work ${REVIEWED_BY} succeeded and has still to push its commit`, 'A repair is done but not yet pushed'],
+  [PUSH_FAILED, 'A repair is done, and its push failed'],
   ['missing: a review of this head that names no weakened test is needed: fewer tests are in packages/a/tests/one.test.ts', 'It needs a review of its tests'],
   ['missing: a review of this head is needed, whatever the size: the change touches what judges Research or Engineering, or a skill: packages/verification/src/citations.ts', 'It needs a review, however small it is'],
   [`missing: a review of this head by version 8 or later of its Workflow is needed, which says what to count of a line that names a skip; not counted: the review Work ${REVIEWED_BY} is of version 7: a new line names a skip or its guard: packages/a/tests/one.test.ts`, 'It needs a review by the newer review rules'],
@@ -2416,7 +2418,7 @@ const occurrences = (words: string, all: string) => all.split(words).length - 1
 const WAITING = 'You have nothing to do now.'
 const PERHAPS = 'It may wait for you: read the list, then look at the pull request.'
 /** The lines that may wait for the operator. */
-const YOURS = ['missing: a conversation is open on packages/a/b.ts', 'missing: the check `deploy` ended action_required', 'missing: the check `deploy` is waiting']
+const YOURS = [PUSH_FAILED, 'missing: a conversation is open on packages/a/b.ts', 'missing: the check `deploy` ended action_required', 'missing: the check `deploy` is waiting']
 
 test('each cause of a read stands once above the last fold, in the list and in short words, and the sentence says only who acts next', async () => {
   for (const [line, cause] of MISSING) {
