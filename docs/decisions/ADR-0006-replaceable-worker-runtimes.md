@@ -2,7 +2,7 @@
 id: ADR-0006
 type: decision
 status: accepted
-date: 2026-12-25
+date: 2026-12-28
 summary: "Keep every kind of Worker (CLI, website, API) behind one contract, with System choosing the Account."
 related: [architecture/component-boundaries, operations/execution-and-portability, RES-0013, RES-0018]
 ---
@@ -33,7 +33,7 @@ The same day the operator added the free quota of [muse.ai](https://muse.ai/), o
 - A step whose turn gave no answer may go to another Worker, or outside a pool once more to the same one when it is back, even when the website may have accepted the turn, because a website step only writes a text. The same holds after a usage limit. After a sign-out, a text too long or the first stop of the Host during the step it may go only to another Worker, after a text too long to one of another Provider. The rules are in [Routing](../../packages/work/README.md#routing).
 - A sign-out, a usage limit and a challenge that a row reads as a sign-out report the Worker unavailable. Gemini, ChatGPT, DeepSeek and Kimi read a login or challenge page in place of an answer so, the last three also a Cloudflare challenge, and ChatGPT a refusal for want of a Turnstile or `so` token. muse-cli names no challenge, so the Muse row reads only a refused login so.
 - The WAF challenge of DeepSeek is a plain failure, and so is a proof-of-work a row cannot answer: it ends the Work, or in a pool its lane while enough reports can still come.
-- After an unavailable Worker, Work's routing may give the step to another of the operator's registered Accounts, in the open and recorded. Never let a Worker move to another Account unseen, or create or buy Accounts to get around a limit. System's own code never solves a security challenge (WAF, JavaScript, Turnstile, attestation). A proof-of-work the website's own web client computes is part of its protocol and is answered.
+- After an unavailable Worker, Work's routing may give the step to another of the operator's registered Accounts, in the open and recorded. System and its Workers never create or obtain an Account themselves, and never move to another Account unseen. Which website Accounts are listed in the settings is the operator's own decision, whatever the origin of an Account, and at the operator's own risk: it may end at any time, and another person may still be able to open it (operator, 2026-12-28). An Account to which another person may still have access gets only Tasks that hold nothing private, and no kind of work may depend on such an Account alone. Not built: System checks neither of these two limits. System's own code never solves a security challenge (WAF, JavaScript, Turnstile, attestation). A proof-of-work the website's own web client computes is part of its protocol and is answered.
 - Session cookies and website tokens are credentials, held like every Account token: never in a result, log or Artifact.
 - Record the requested model and mode apart from those the website reports. Usage the website does not report is unknown, never guessed.
 
@@ -76,3 +76,4 @@ Verify provider-neutral mechanics with fixtures and real provider behavior separ
 - 2026-12-24: a block of one Account pauses its provider, because the same use can get the next Account blocked too.
 - 2026-12-24: the operator accepted this record.
 - 2026-12-25: versions of the Runtime configuration and the shadow comparison of a new read path are marked not built, because neither exists in the code.
+- 2026-12-28: the operator decides which website Accounts are listed, whatever their origin, and accepts the risk; System and its Workers still never create or obtain one, and an Account that another person may still open is limited to Tasks that hold nothing private.

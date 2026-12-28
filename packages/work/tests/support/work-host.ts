@@ -88,6 +88,9 @@ export const registerWorker = (ref = 'fake/1', capabilities = ['develop.implemen
       return behave.worker(request, ref).then(result => result.status === 'succeeded' && request.produces !== 'text' ? { ...result, report: result.report ?? report } : result)
     },
   })
+/** An Account that takes no step and has these login values, which no publication may hold. */
+export const registerLogin = (ref: string, values: () => string[]) =>
+  work.registerWorker({ ref, runtime: 'fake', capabilities: ['unused'], secrets: async () => values(), run: async () => ({ status: 'failed' }) })
 export const registerCheck = () =>
   work.registerCheck({
     run: (request) => {

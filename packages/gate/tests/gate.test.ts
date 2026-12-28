@@ -1,22 +1,28 @@
-/** The rules that only read the change, asked of `asks()`; and the command as a child process, against a stand-in Host on a real socket, a stand-in `gh`, and real git repositories. */
+/**
+ * The rules that only read the change, asked of `asks()`; and the command, against a stand-in Host on a real socket, a stand-in
+ * `gh`, and real git repositories. `run` calls the function of the command in this process; `start` runs the command as a child
+ * process, for what only a process shows.
+ */
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { describe, test, type TestContext } from 'node:test'
+import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
 import { evidenceOf } from '@system/api/evidence'
 import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
 import { workflows } from '../../work/src/workflows.ts'
+import { run as command } from '../src/index.ts'
 import { asks, isRead, judging, recounts, rereads } from '../src/rule.ts'
+import { standIn } from './support/gh.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'gate.ts')
-const GH = join(import.meta.dirname, 'fixtures', 'gh.ts')
 /** A bound for a run that hangs. One run takes seconds, and many times that on a machine others compute on. */
 const LIMIT = 10 * 60_000
 const ADDRESS = 'https://github.com/example/system.git'
@@ -106,24 +112,46 @@ interface Setup {
   reviews?: Review[]
 }
 
+/** A remote whose `dev` is BASE and a clone of it, which each site copies instead of making them. */
+const MODEL = mkdtempSync(join(tmpdir(), 'system-gate-model-'))
+const [MODEL_REMOTE, MODEL_CHECKOUT] = [join(MODEL, 'system.git'), join(MODEL, 'checkout')]
+git(MODEL_REMOTE, ['init', '--quiet', '--bare', '--template='])
+const FIRST = commitTree(MODEL_REMOTE, treeOn(MODEL_REMOTE, undefined, BASE), [], 'a commit')
+git(MODEL_REMOTE, ['update-ref', 'refs/heads/dev', FIRST])
+execFileSync('git', ['clone', '--quiet', '--template=', '--branch', 'dev', MODEL_REMOTE, MODEL_CHECKOUT], { stdio: 'pipe' })
+execFileSync('git', ['-C', MODEL_CHECKOUT, 'config', 'remote.origin.url', ADDRESS])
+
+/** What a call of the command's function writes. What anything else writes, as the report of the tests, goes its way. */
+const written = new AsyncLocalStorage<{ out: string; err: string }>()
+for (const [name, stream] of [['out', process.stdout], ['err', process.stderr]] as const) {
+  const write = stream.write.bind(stream) as (...args: unknown[]) => boolean
+  stream.write = ((...args: unknown[]) => {
+    const call = written.getStore()
+    if (call) call[name] += args[0]
+    return call ? true : write(...args)
+  }) as typeof stream.write
+}
+/** The calls in this process that have not ended. */
+let going = 0
+after(() => {
+  rmSync(MODEL, { recursive: true, force: true })
+  // One that outlasted the bound of its test would keep this process after its last test has been told.
+  if (going) setTimeout(() => process.exit(1), 1000).unref()
+})
+
 async function site(t: TestContext, { base: more = {}, change = { 'packages/api/src/a.ts': 'export const a = 2\n' }, reviews = [{}] }: Setup = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-gate-'))
-  const [home, bin, state, remote, checkout] = [join(dir, 'home'), join(dir, 'bin'), join(dir, 'gh.json'), join(dir, 'system.git'), join(dir, 'checkout')]
+  const [home, bin, remote, checkout] = [join(dir, 'home'), join(dir, 'bin'), join(dir, 'system.git'), join(dir, 'checkout')]
   mkdirSync(home)
   mkdirSync(bin)
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${GH}' "$@"\n`)
-  chmodSync(join(bin, 'gh'), 0o755)
-  git(remote, ['init', '--quiet', '--bare'])
-  const commit = (parents: string[], files: Files, tree = treeOn(remote, parents[0], files), message = 'a commit') => commitTree(remote, tree, parents, message)
-  const base = commit([], { ...BASE, ...more })
-  git(remote, ['update-ref', 'refs/heads/dev', base])
-  execFileSync('git', ['clone', '--quiet', remote, checkout], { stdio: 'pipe' })
+  cpSync(MODEL_REMOTE, remote, { recursive: true })
+  cpSync(MODEL_CHECKOUT, checkout, { recursive: true })
+  appendFileSync(join(checkout, '.git', 'config'), `[url "${remote}"]\n\tinsteadOf = ${ADDRESS}\n`)
   const local = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8', stdio: 'pipe' })
-  local('config', 'remote.origin.url', ADDRESS)
-  local('config', `url.${remote}.insteadOf`, ADDRESS)
-
+  const commit = (parents: string[], files: Files, tree = treeOn(remote, parents[0], files), message = 'a commit') => commitTree(remote, tree, parents, message)
+  const base = Object.keys(more).length ? commit([FIRST], more) : FIRST
+  git(remote, ['update-ref', 'refs/heads/dev', base])
   const head = commit([base], change)
-  git(remote, ['update-ref', 'refs/heads/topic', head])
   const github = {
     repository: 'example/system', remote,
     pull: { number: 7, created_at: OPENED, state: 'open', html_url: URL, head: { sha: head }, base: { ref: 'dev' } },
@@ -136,8 +164,13 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     /** What `gh` says is the tip of `dev`, when it is not that of the remote. */
     dev: undefined as string | undefined,
   }
-  const save = () => writeFileSync(state, JSON.stringify(github))
-  save()
+  const hub = standIn(bin, github)
+  /** Makes a commit the head of the pull request. */
+  const push = (commit: string) => {
+    git(remote, ['update-ref', 'refs/heads/topic', commit])
+    github.pull.head.sha = commit
+  }
+  push(head)
 
   const works = new Map<string, WorkView>()
   const artifacts = new Map<string, string>()
@@ -191,23 +224,44 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   const served = await serve(socketPath(home), (name, params) => perform(handlers, name, params))
   t.after(async () => {
     await served.close()
+    hub.close()
     rmSync(dir, { recursive: true, force: true })
   })
 
-  const run = (args: string[] = ['7'], env: Record<string, string> = {}): Promise<{ status: number | null; answer: string; out: string; err: string }> => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [ENTRY, ...args], { cwd: checkout, env: { ...process.env, HOME: dir, SYSTEM_HOME: home, GH_STATE: state, PATH: `${bin}${delimiter}${process.env.PATH}`, ...env }, timeout: LIMIT })
+  const env = { HOME: dir, SYSTEM_HOME: home, PATH: bin }
+  /** What a run gave, once nothing but reads was asked of `gh`. */
+  const ended = (status: number | null, out: string, err: string) => {
+    assert.deepEqual(hub.made.filter(call => !/^api --method (?:GET|POST graphql) /.test(call)), [], 'the command asks a write of `gh`')
+    return { status, answer: out.split('\n')[0]!, out, err }
+  }
+  const start = (args: string[] = ['7'], more: Record<string, string> = {}): Promise<ReturnType<typeof ended>> => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [ENTRY, ...args], { cwd: checkout, env: { ...process.env, ...env, ...more }, timeout: LIMIT })
     let out = ''
     let err = ''
     child.stdout.on('data', chunk => { out += chunk })
     child.stderr.on('data', chunk => { err += chunk })
     child.on('error', reject)
-    child.on('close', status => resolve({ status, answer: out.split('\n')[0]!, out, err }))
+    child.on('close', status => { try { resolve(ended(status, out, err)) } catch (error) { reject(error) } })
   })
-  let states = 0
+  /** One at a time: the directory and the environment are those of this process. The bound of the test is that of the run. */
+  const run = async (args: string[] = ['7']) => {
+    assert.equal(going, 0, 'another run has not ended')
+    const [from, was] = [process.cwd(), Object.keys(env).map(name => [name, process.env[name]] as const)]
+    const call = { out: '', err: '' }
+    process.chdir(checkout)
+    Object.assign(process.env, env)
+    going++
+    try {
+      return ended(await written.run(call, () => command(args)), call.out, call.err)
+    } finally {
+      going--
+      process.chdir(from)
+      for (const [name, value] of was) if (value === undefined) delete process.env[name]; else process.env[name] = value
+    }
+  }
 
   return {
-    dir, base, head, remote, checkout, github, save, review, works, shown, reading, commit, local, close: () => served.close(),
-    calls: () => (existsSync(`${state}.calls`) ? readFileSync(`${state}.calls`, 'utf8').trim().split('\n') : []),
+    dir, base, head, remote, github, push, review, works, shown, reading, commit, local, start, run, close: () => served.close(),
     /** A commit on `dev`. */
     advance: (files: Files): string => {
       const next = commit([tipOf(remote, 'dev')!], files)
@@ -216,13 +270,14 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     },
     /** The tree git's own merge of two commits gives. */
     merged: (one: string, other: string): string => git(remote, ['merge-tree', '--write-tree', one, other]).trim(),
-    run,
-    /** Runs of the command on a state of `gh` of its own, as `github` is now with `more`, so that runs can go side by side. */
-    apart: (more: Partial<typeof github>) => {
-      const own = join(dir, `gh-${++states}.json`)
-      writeFileSync(own, JSON.stringify({ ...github, ...more }))
-      return { run: () => run(['7'], { GH_STATE: own }) }
-    },
+    /** Runs of the command with `more` of `gh` changed for them alone. */
+    apart: (more: Partial<typeof github>) => ({
+      run: async () => {
+        const was = { ...github }
+        Object.assign(github, more)
+        try { return await run() } finally { Object.assign(github, was) }
+      },
+    }),
   }
 }
 type Site = Awaited<ReturnType<typeof site>>
@@ -241,6 +296,12 @@ async function answers(here: Pick<Site, 'run'>, answer: 'merge' | 'not-yet' | 'a
 function gives(lines: string[], reasons: RegExp[]): void {
   assert.equal(lines.length, reasons.length, lines.join('\n'))
   for (const [at, reason] of reasons.entries()) assert.match(lines[at]!, reason)
+}
+/** Every row is asked, and each one that fails is told by its name. */
+async function rows<Row extends readonly [string, ...unknown[]]>(cases: Row[], check: (...row: Row) => void | Promise<void>): Promise<void> {
+  const failed: string[] = []
+  for (const row of cases) try { await check(...row) } catch (error) { failed.push(`${row[0]}: ${(error as Error).message}`) }
+  assert.ok(!failed.length, failed.join('\n\n'))
 }
 /** What the rules say of files of `base` that become those of `change`; `undefined` removes one. */
 const asksOf = (base: Record<string, string>, change: Record<string, string | undefined>, rule = asks): string[] =>
@@ -480,7 +541,7 @@ describe('what the change itself asks', () => {
   })
 
   const guarded = "const systemd = process.platform !== 'linux' && 'needs systemd'\ntest('old title', { timeout: 1, skip: systemd }, () => {})\n"
-  const named: [string, string, string][] = [
+  const named: [string, string, string, string[]?][] = [
     ['an edited title before the same guard', guarded, guarded.replace('old title', 'new title')],
     ['a new named guard on a new test', guarded, `${guarded}test('new', { skip: systemd }, () => {})\n`],
     ['another condition of a named guard', guarded, guarded.replace('!==', '===')],
@@ -491,13 +552,12 @@ describe('what the change itself asks', () => {
     ['a skip behind other code', whole, `${whole}if (late) test.skip('d', () => {})\n`],
     ['the words in a string', whole, `${whole}const data = "test.skip('c', { skip: true })"\n`],
     ['a property of a value', whole, `${whole}answer.todo.items = []\n`],
+    ['the words in prose, and a declaration that is no guard', guarded, `${guarded}const linux = 1\ntest('only the newest counts, and a todo list may skip one', () => {})\n`, []],
   ]
-  for (const [name, before, after] of named) test(`${name} needs a review of the head and is not asked`, () => assert.deepEqual(both(before, after), [[], reviewed]))
+  test('any other new line that names a skip or its guard needs a review of the head and is not asked, and prose gives no reason', () =>
+    rows(named, (_, before, after, review = reviewed) => assert.deepEqual(both(before, after), [[], review])))
 
-  test('the words in prose, and a declaration that is no guard, give no reason', () => {
-    assert.deepEqual(both(guarded, `${guarded}const linux = 1\ntest('only the newest counts, and a todo list may skip one', () => {})\n`), [[], []])
-  })
-
+  const importer = `  packages/new:\n    dependencies:\n      yaml:\n        specifier: 'catalog:'\n        version: 2.9.1\n`
   const dependencies: [string, Record<string, string | undefined>, ...RegExp[]][] = [
     ['a lock file that is removed', { 'pnpm-lock.yaml': undefined }, /^pnpm-lock\.yaml is added or removed$/],
     ['a workspace file that is removed', { 'pnpm-workspace.yaml': undefined }, /^pnpm-workspace\.yaml is added or removed$/],
@@ -514,16 +574,12 @@ describe('what the change itself asks', () => {
     ['another key of the lock file', { 'pnpm-lock.yaml': lock({ more: 'overrides:\n  zod: 4.6.6\npatchedDependencies:\n  zod: abc\nsettings:\n  autoInstallPeers: true\n' }) }, /^pnpm-lock\.yaml: overrides changes/, /^pnpm-lock\.yaml: patchedDependencies changes/, /^pnpm-lock\.yaml: settings changes/],
     ['a document added to the lock file', { 'pnpm-lock.yaml': lock({ more: "---\nlockfileVersion: '9.0'\n" }) }, /^pnpm-lock\.yaml: the number of its documents changes/],
     ['a lock file that cannot be read', { 'pnpm-lock.yaml': '{\n' }, /^pnpm-lock\.yaml cannot be read/],
+    ['a workspace package that takes a version already in the lock file, which is no new dependency', { 'pnpm-lock.yaml': lock({ importer }), 'packages/new/package.json': '{ "dependencies": { "yaml": "catalog:" } }\n' }],
   ]
-  for (const [name, change, ...reasons] of dependencies) test(name, () => gives(asksOf(BASE, change), reasons))
-
-  test('a workspace package that takes a version already in the lock file is no new dependency', () => {
-    const importer = `  packages/new:\n    dependencies:\n      yaml:\n        specifier: 'catalog:'\n        version: 2.9.1\n`
-    assert.deepEqual(asksOf(BASE, { 'pnpm-lock.yaml': lock({ importer }), 'packages/new/package.json': '{ "dependencies": { "yaml": "catalog:" } }\n' }), [])
-  })
+  test('each change of what is installed, or how, is asked, and a version that the lock file has is not', () => rows(dependencies, (_, change, ...reasons) => gives(asksOf(BASE, change), reasons)))
 })
 
-// One after another: the setup runs `git` synchronously, and beside another test it would keep that test's stand-in Host from answering in time.
+// One after another: a run has the directory and the environment of this process, and the setup runs `git` synchronously, which would keep the stand-ins of another test from answering in time.
 describe('the command', () => {
   test('a pull request with all its evidence is `merge` with what was met, nothing is written, and the fetch reaches the ssh agent', { timeout: LIMIT }, async t => {
     // 199 lines added and 1 deleted are not large, and those of tests and documents do not count.
@@ -532,27 +588,26 @@ describe('the command', () => {
     writeFileSync(ssh, `printf %s "$SSH_AUTH_SOCK" > '${seen}'\nexec git upload-pack '${here.remote}'\n`)
     here.local('config', 'remote.origin.url', 'git@github.com:example/system.git')
     here.local('config', 'ssh.variant', 'simple')
-    const overSsh = { run: () => here.run(['7'], { GIT_SSH_COMMAND: `sh '${ssh}'`, SSH_AUTH_SOCK: '/run/agent.sock' }) }
+    const overSsh = { run: () => here.start(['7'], { GIT_SSH_COMMAND: `/bin/sh '${ssh}'`, SSH_AUTH_SOCK: '/run/agent.sock' }) }
     const held = () => [here.local('for-each-ref'), here.local('count-objects', '-v'), git(here.remote, ['for-each-ref'])]
     // The head is not in the checkout, so the command has to fetch it.
     const before = held()
     await answers(overSsh, 'merge', /met: .*`check`/, /met: .*newest dev/, /met: .*conversation/, /met: .*w-0000000000000001; 200 lines/)
     assert.equal(readFileSync(seen, 'utf8'), '/run/agent.sock')
     assert.deepEqual(held(), before, 'no ref and no object is written to the checkout or the remote')
-    assert.deepEqual(here.calls().filter(call => !call.startsWith('GET ') && call !== 'POST graphql'), [])
   })
 
   test('what cannot be read is a failure with its own exit status, never an answer', { timeout: LIMIT }, async t => {
     const here = await site(t)
-    const failed = async (args: string[], why: RegExp) => {
-      const got = await here.run(args)
+    const failed = async (args: string[], why: RegExp, run = here.run) => {
+      const got = await run(args)
       assert.deepEqual([got.status, got.out], [1, ''], got.err)
       assert.match(got.err, why)
       assert.doesNotMatch(got.err, CONTROL)
     }
-    await failed([], /usage: gate <pull request number>/)
+    await failed([], /usage: gate <pull request number>/, here.start)
     await failed(['7', '--merge'], /usage/)
-    await failed(['8'], /HTTP 404/)
+    await failed(['8'], /HTTP 404/, here.start)
     await here.close()
     await failed(['7'], /not.connected|no Host/i)
   })
@@ -573,7 +628,7 @@ describe('the command', () => {
     // The newest run of `check` counts, and so does its log.
     here.github.checks = [ran(5, 'check'), ran(2, 'check'), ran(1, 'docs')]
     here.github.logs['2'] = checkedOut(here.head, 'b'.repeat(40))
-    const tested = (base: string) => { here.github.logs['5'] = checkedOut(here.head, base); here.save() }
+    const tested = (base: string) => { here.github.logs['5'] = checkedOut(here.head, base) }
     tested(here.base)
     const dev = here.advance({ 'packages/web/src/b.ts': 'b\n', 'docs/package.json': '{}\n', 'packages/README.md': 'all\n' })
     await answers(here, 'merge', /met: /, new RegExp(`met: the run of \\\`check\\\` tested the join with dev ${here.base}, .*${dev}.* no package of the pull request`), /met: /, /met: /)
@@ -596,11 +651,10 @@ describe('the command', () => {
   test('a head that conflicts with dev outside packages is `not-yet`, with nothing written, and a git that cannot tell is a failure', { timeout: LIMIT }, async t => {
     const here = await site(t, { change: { 'README.md': 'Mine\n' } })
     here.github.logs['2'] = checkedOut(here.head, here.base)
-    here.save()
     const dev = here.advance({ 'README.md': 'Theirs\n' })
     const held = () => [here.local('for-each-ref'), here.local('count-objects', '-v'), here.local('status', '--porcelain'), git(here.remote, ['for-each-ref'])]
     const before = held()
-    await answers(here, 'not-yet', new RegExp(`missing: the head conflicts with the newest dev, ${dev}$`))
+    await answers({ run: here.start }, 'not-yet', new RegExp(`missing: the head conflicts with the newest dev, ${dev}$`))
     assert.deepEqual(held(), before)
 
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
@@ -611,8 +665,9 @@ describe('the command', () => {
       // The status of a conflict, without the tree that a conflict comes with.
       [1, 'merge-tree: a commit - not something we can merge', false],
     ] as const) {
-      writeFileSync(join(here.dir, 'bin', 'git'), `#!/bin/sh\ncase " $* " in *" merge-tree "*) echo '${said}' >&2; exit ${status};; esac\nexec '${real}' "$@"\n`)
-      chmodSync(join(here.dir, 'bin', 'git'), 0o755)
+      // A link to git itself, which a write would follow.
+      rmSync(join(here.dir, 'bin', 'git'))
+      writeFileSync(join(here.dir, 'bin', 'git'), `#!/bin/sh\ncase " $* " in *" merge-tree "*) echo '${said}' >&2; exit ${status};; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
       const got = await here.run()
       assert.deepEqual([got.status, got.out], [1, ''], got.err)
       assert.match(got.err, new RegExp(`conflict cannot be told${old ? ', which needs git 2\\.38 or later' : ''}: .*${said}`))
@@ -622,44 +677,36 @@ describe('the command', () => {
   test('when which dev `check` tested cannot be told, the answer is `not-yet` and says so', { timeout: LIMIT }, async t => {
     const here = await site(t)
     here.advance({ 'other.md': 'x\n' })
-    // The commit is made before the runs: `git` run here would keep the stand-in Host from answering them.
     const side = here.commit([here.base], { 'side.md': 'side\n' })
     git(here.remote, ['update-ref', 'refs/heads/side', side])
     here.local('fetch', '--quiet', 'origin')
-    const untold = async (log: string | undefined, why: RegExp, allows = true) => {
-      await answers(here.apart({ logs: log === undefined ? {} : { '2': log }, allows }), 'not-yet', new RegExp(`missing: the head does not hold the newest dev [0-9a-f]{40}, and which dev the run of \\\`check\\\` tested cannot be told: .*${why.source}`))
-    }
     const later = step(merging(here.head, here.base))
-    await Promise.all([
-    // No log, as when GitHub has removed it.
-    untold(undefined, /HTTP 404/),
-    // What a later step prints is not the checkout's, whether the checkout names no merge commit, did not run or names another head.
-    untold(checkout('HEAD is now at 1a2b3c4 a commit') + later, /names no merge commit/),
-    untold(later, /names no merge commit/),
-    untold(checkedOut('a'.repeat(40), here.base) + later, /of another head, a{40}/),
-    // The line in the middle of another, with its time.
-    untold(checkout(`Note: ${logged(merging(here.head, here.base)).trimEnd()}`), /names no merge commit/),
-    untold(checkedOut(here.head, side), new RegExp(`${side}, which is not a commit of dev`)),
-    untold(checkedOut(here.head, 'b'.repeat(40)), /b{40}, which is not a commit of dev/),
-    // An older `gh`: only the read of the log fails.
-    untold(checkedOut(here.head, here.base), /unknown flag: --allow-escape-sequences/, false),
-    ])
+    await rows<[string, string | undefined, RegExp, boolean?]>([
+      ['no log, as when GitHub has removed it', undefined, /HTTP 404/],
+      // What a later step prints is not the checkout's.
+      ['a checkout that names no merge commit', checkout('HEAD is now at 1a2b3c4 a commit') + later, /names no merge commit/],
+      ['a checkout that did not run', later, /names no merge commit/],
+      ['a checkout of another head', checkedOut('a'.repeat(40), here.base) + later, /of another head, a{40}/],
+      ['the line in the middle of another, with its time', checkout(`Note: ${logged(merging(here.head, here.base)).trimEnd()}`), /names no merge commit/],
+      ['a commit of another branch', checkedOut(here.head, side), new RegExp(`${side}, which is not a commit of dev`)],
+      ['a commit that is not at hand', checkedOut(here.head, 'b'.repeat(40)), /b{40}, which is not a commit of dev/],
+      ['an older `gh`, where only the read of the log fails', checkedOut(here.head, here.base), /unknown flag: --allow-escape-sequences/, false],
+    ], (_, log, why, allows = true) => answers(here.apart({ logs: log === undefined ? {} : { '2': log }, allows }), 'not-yet',
+      new RegExp(`missing: the head does not hold the newest dev [0-9a-f]{40}, and which dev the run of \\\`check\\\` tested cannot be told: .*${why.source}`)))
   })
 
   test('of several runs of one check only the newest counts, wherever it is in the list', { timeout: LIMIT }, async t => {
     const here = await site(t)
     here.github.checks = [ran(9, 'docs'), ran(3, 'docs', 'failure'), ran(4, 'check', 'cancelled'), ran(8, 'check'), ran(2, 'lint', null), ran(7, 'lint')]
-    here.save()
     await answers(here, 'merge', /met: .*`check`/, /met: /, /met: /, /met: /)
     here.github.checks = [ran(9, 'docs', 'failure'), ran(3, 'docs'), ran(4, 'check'), ran(8, 'check', 'skipped'), ran(2, 'lint'), ran(7, 'lint', null)]
-    here.save()
     await answers(here, 'not-yet', /missing: .*`docs` ended failure/, /missing: .*`check` ended skipped/, /missing: .*`lint` is in_progress/)
   })
 
   // Each kind of missing evidence is one line, and any one of them makes the answer `not-yet`: a kind that is not seen is a line less.
   const missing: [string, Setup, (here: Site) => void, ...RegExp[]][] = [
     [
-      'a closed pull request with a red `check`, others not green, an old dev, an open conversation and no review that counts, with what the operator would then be asked,',
+      'a closed pull request with a red `check`, others not green, an old dev, an open conversation and no review that counts, with what the operator would then be asked',
       { change: { '.github/workflows/check.yml': 'on: push\n' }, reviews: [{ url: 'https://github.com/example/other/pull/7' }, { status: 'failed' }] },
       here => {
         const { github } = here
@@ -674,15 +721,15 @@ describe('the command', () => {
       /missing: .*does not hold the newest dev [0-9a-f]{40}, and no run of `check` that succeeded/, /missing: .*conversation .*packages\/api\/src\/a\.ts/, /missing: no review Work/, /ask: .*CI or what `pnpm check` runs/,
     ],
     [
-      'no `check` at all, and only a review of another head,', { change: { 'packages/api/src/a.ts': lines(20) }, reviews: [{ head: 'a'.repeat(40) }] }, here => { here.github.checks = [ran(1, 'docs')] },
+      'no `check` at all, and only a review of another head', { change: { 'packages/api/src/a.ts': lines(20) }, reviews: [{ head: 'a'.repeat(40) }] }, here => { here.github.checks = [ran(1, 'docs')] },
       /missing: .*`check` did not run/, /missing: .*w-0000000000000001 read a{40}/,
     ],
     [
-      'a skipped `check`, and for a small change only a review without the fixed line,', { reviews: [{ text: 'No important finding.\n' }] }, here => { here.github.checks = [ran(2, 'check', 'skipped'), ran(1, 'docs', 'skipped')] },
+      'a skipped `check`, and for a small change only a review without the fixed line', { reviews: [{ text: 'No important finding.\n' }] }, here => { here.github.checks = [ran(2, 'check', 'skipped'), ran(1, 'docs', 'skipped')] },
       /missing: .*`check` ended skipped/, /missing: .*w-0000000000000001 .*fixed line/,
     ],
     [
-      'a large change that only one Account read with the fixed line, an important finding and a running review,',
+      'a large change that only one Account read with the fixed line, an important finding and a running review',
       {
         change: { 'packages/api/src/a.ts': lines(200) },
         reviews: [
@@ -696,14 +743,11 @@ describe('the command', () => {
       /missing: 201 lines .*two Accounts .* there is codex\/1$/,
     ],
   ]
-  for (const [name, setup, arrange, ...reasons] of missing) {
-    test(`${name} is \`not-yet\``, { timeout: LIMIT }, async t => {
-      const here = await site(t, setup)
-      arrange(here)
-      here.save()
-      await answers(here, 'not-yet', ...reasons)
-    })
-  }
+  test('each kind of missing evidence is told, and any one makes the answer `not-yet`', { timeout: LIMIT }, t => rows(missing, async (_, setup, arrange, ...reasons) => {
+    const here = await site(t, setup)
+    arrange(here)
+    await answers(here, 'not-yet', ...reasons)
+  }))
 
   test('no time leaves a review of the pull request out, also one stamped 90 minutes before the opening', { timeout: LIMIT }, async t => {
     const here = await site(t, { reviews: [] })
@@ -859,9 +903,7 @@ describe('the command', () => {
   /** The commit of an Attempt of the Work `id`, on `parent`, as the head of the pull request. */
   const repaired = (here: Site, id: string, files: Files, parent = here.head): string => {
     const head = here.commit([parent], files, undefined, `system: implement of ${id}\n\nWork: ${id}\nAttempt: ${id}.implement.1`)
-    git(here.remote, ['update-ref', 'refs/heads/topic', head])
-    here.github.pull.head.sha = head
-    here.save()
+    here.push(head)
     return head
   }
   /** A `development` Work that the Host holds; `more` says what became of it. */
@@ -974,9 +1016,7 @@ describe('the command', () => {
       const here = await site(t, { change: { 'packages/api/src/a.ts': lines(count) }, reviews: [] })
       const earlier = here.review({ worker: 'codex/3', text: line(0, 2, 'credentials, permissions, merge-rule, ci, dependency') })
       const head = here.commit([here.head], { 'more.md': 'more\n' })
-      git(here.remote, ['update-ref', 'refs/heads/topic', head])
-      here.github.pull.head.sha = head
-      here.save()
+      here.push(head)
       here.review({ worker: 'codex/1', head })
       here.review({ worker: 'codex/2', head })
       await answers(here, 'ask', new RegExp(`ask: the review Work ${earlier} \\(an earlier head\\) names 2 test`), new RegExp(`ask: the review Work ${earlier} \\(an earlier head\\) names .*: credentials, permissions, merge-rule, ci, dependency$`))
@@ -1134,9 +1174,7 @@ describe('the command', () => {
     const dev = here.advance({ 'packages/api/src/a.ts': 'export const a = 9\n', 'packages/web/src/big.ts': lines(300) })
     const joined = here.commit([earlier, dev], { 'packages/web/src/big.ts': lines(300) })
     const head = here.commit([joined], { 'packages/api/src/b.ts': 'b\n' }, undefined, `system: implement of ${repair}\n\nWork: ${repair}\nAttempt: ${repair}.implement.2`)
-    git(here.remote, ['update-ref', 'refs/heads/topic', head])
-    here.github.pull.head.sha = head
-    here.save()
+    here.push(head)
     here.review({ worker: 'codex/1', head: earlier, text: line(1, 0, 'none') })
     here.review({ worker: 'codex/2', head: earlier })
     const written = (worker: string, first = 'claude-code/9') => {
@@ -1200,12 +1238,10 @@ describe('the command', () => {
       git(here.remote, ['update-ref', `refs/heads/at-${sha}`, sha])
       return here.apart({ pull: { ...here.github.pull, head: { sha } }, ...more })
     }
-    const merge = at(second)
-    const others = [at(byHand), at(ordinary), at(aside), at(solved, { dev })]
-    await Promise.all([
-      answers(merge, 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001/),
-      ...others.map(other => answers(other, 'not-yet', unread)),
-    ])
+    await answers(at(second), 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001/)
+    await rows<[string, ReturnType<typeof at>]>([
+      ['a merge changed by hand', at(byHand)], ['an ordinary commit on a clean merge', at(ordinary)], ['a clean merge of another branch', at(aside)], ['a merge with a conflict solved', at(solved, { dev })],
+    ], (_, other) => answers(other, 'not-yet', unread))
   })
 
   test('a change read from git is `ask`: a listed file moved elsewhere, a part, a skipped test and a binary file, whatever colour git writes', { timeout: LIMIT }, async t => {
@@ -1222,7 +1258,6 @@ describe('the command', () => {
   test('what a review names, one without the fixed line beside it, and a base that is not dev are `ask`', { timeout: LIMIT }, async t => {
     const here = await site(t, { reviews: [{ text: line(0, 1, 'credentials, permissions, merge-rule, ci, dependency') }, { text: 'No important finding.\n' }] })
     here.github.pull.base.ref = 'main'
-    here.save()
-    await answers(here, 'ask', /ask: .*into main/, /ask: .*w-0000000000000001 names 1 test/, /ask: .*w-0000000000000001 names .*credentials, permissions, merge-rule, ci, dependency$/, /ask: .*w-0000000000000002 does not end with the fixed line/)
+    await answers({ run: here.start }, 'ask', /ask: .*into main/, /ask: .*w-0000000000000001 names 1 test/, /ask: .*w-0000000000000001 names .*credentials, permissions, merge-rule, ci, dependency$/, /ask: .*w-0000000000000002 does not end with the fixed line/)
   })
 })
