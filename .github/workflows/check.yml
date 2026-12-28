@@ -40,7 +40,7 @@ jobs:
       # is the one for which the shards take about as long as each other. Node runs the files of a shard by name, three at a
       # time, so a slow file with a late name, such as work/tests/work, goes with files that end early.
       - run: |
-          slow='work/tests/work host/tests/install verification/tests/remote runtime/tests/claude-code verification/tests/checks host/tests/work runtime/tests/worker-machine gate/tests/gate'
+          slow='runtime/tests/remote runtime/tests/claude-code runtime/tests/worker-machine website/tests/machine host/tests/install verification/tests/remote schedule/tests/faults work/tests/work ui/tests/row host/tests/work verification/tests/checks'
           files=$(printf '%s\n' packages/*/tests/*.test.ts | awk -v shard=${{ matrix.shard }} -v slow="$slow" '
             BEGIN { split(slow, names, " "); for (n in names) at["packages/" names[n] ".test.ts"] = n }
             ($0 in at ? at[$0] : ++others) % 4 == shard % 4')
