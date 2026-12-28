@@ -609,7 +609,7 @@ test('each branch of a Work waits out a fault of its repository, and nothing of 
 })
 
 test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged and its branch deleted, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
-  const { send } = await rounds(t)
+  const { send, register } = await rounds(t)
   const clock = heldClock(t)
   const all = Promise.withResolvers<void>()
   let waiting = 3
@@ -628,12 +628,16 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   const before = requests(reset, 'repair-1')[0]!.base!.commit
   await git(github().remote, ['update-ref', `refs/heads/system/${reset}`, before])
   setGithub(s => { delete s.mode })
+  // Only one form of the comment holds this value: it is written without any finding, and the repair says so.
+  const removeForm = register('form/login', { capabilities: ['other'], secrets: async () => ['This text is shown as written'] })
   // Past the time of the second try and not of a third: the first one that meets what happened has to settle each Work.
   clock.ahead(61_000)
   wakeLane()
   const views = await Promise.all(ids.map(finished))
   assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'failed', 'failed'], JSON.stringify(views.map(({ reason }) => reason)))
   assert.match(views[0]!.reason!, /was merged when its review was published$/)
+  assert.match(views[0]!.publication!.attempts.findLast(one => one.step === 'repair-1')!.reason ?? '', /^the comment on the reviews and repairs holds a credential of Worker form\/login[^]*; it was written without any finding$/)
+  removeForm()
   assert.match(views[1]!.reason!, /the pull request branch moved to/)
   assert.equal(await remoteHead(views[1]!), before, 'who took the commit off the branch meant to')
   assert.match(views[2]!.reason!, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/)
