@@ -7,7 +7,8 @@ import type { Input, OperationName } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
 import { ApiError } from '@system/api'
 import { readNames } from './names.ts'
-import { detail, view, type Answer, type View, type Work } from './view.ts'
+import { view, type Answer, type View } from './view.ts'
+import { detail, type Work } from './work.ts'
 
 /** The route to the Host for one read. */
 export interface Session {

@@ -2148,7 +2148,7 @@ Never push this repository to a public remote; any remote must be private.
 ## Agent tools
 
 [`.agents/README.md`](../../.agents/README.md) lists the skills a coding agent
-uses in this repository and the one plugin to install.
+uses in this repository.
 
 ## When something fails
 

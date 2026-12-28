@@ -1206,9 +1206,9 @@ The sandbox alone, through `codex sandbox` with no login and the permission prof
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-Neither adapter's Worker is offered a skill of a plugin that
-[`.agents/README.md`](../../.agents/README.md) names; those reach a session of the
-operator. This is a known limit of both rows.
+Neither adapter's Worker is offered a skill of a plugin from the operator's own setup. This is a known limit of both
+rows. A plugin that the repository itself brings or enables is refused by the `claude-code` row only with the sandbox on
+([Project settings](#project-settings)).
 
 With `--ignore-user-config`, which the row passes, neither Codex 0.171.0 nor 0.180.0 ran a program that the repository's own `.codex` directory names.
 

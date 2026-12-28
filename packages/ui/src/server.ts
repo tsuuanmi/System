@@ -10,14 +10,13 @@
  * asked under it is answered.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
-import { join } from 'node:path'
 import type { Approvals } from './approve-button.ts'
 import type { Changelogs } from './changelog-read.ts'
 import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
+import { readPage } from './page.ts'
 import { ownConnections } from './peer.ts'
 import { readLearning } from './learning.ts'
 import { read, readAnswer, readWorks, type Session } from './read.ts'
@@ -210,7 +209,7 @@ function allowed({ headers }: IncomingMessage, allow: string | undefined, onPort
 }
 
 export function createUi(options: Options): Server {
-  const page = readFileSync(join(import.meta.dirname, 'page.html'), 'utf8')
+  const page = readPage()
   const policy = policyOf(page)
   const view = keeper(options)
   options.approve?.onEnd(view.merged)
