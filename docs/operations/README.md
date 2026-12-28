@@ -11,8 +11,31 @@ and the pages under them describe the intended operating contract, not steps tha
 Publish provider commands, service units and release-specific troubleshooting only
 when they are supported and tested.
 
-- [Set up a development workspace](setup.md): install the toolchain, run the
-  Check, boot a Host from a checkout and carry one Work through it. This one is tested.
+- [Set up System](setup.md): which page sets up, runs, updates or repairs System on a machine.
+  - [Work on System itself](develop.md): the tools of a checkout, its Check, and a Host from it that carries one Work.
+  - [Install the Host](install.md): with one command or by hand, also on a machine that others use.
+  - [The Host on macOS](install-on-macos.md): load its launchd job, judge the property list, run and change it.
+  - [Start, stop and change the Host](run-the-host.md): the systemd unit, and what a restart does to running Works.
+  - [Connect a Coordinator](connect-a-coordinator.md): Claude Code and Antigravity, and the links to the skills.
+  - [Connect Codex as a Coordinator](connect-codex.md): a profile that keeps the logins from it.
+  - [Connect a device with an SSH key](connect-with-an-ssh-key.md): to read or to submit, and how to revoke the key.
+  - [Add a Project](add-a-project.md): approve a repository, try the settings, give it its Memory.
+  - [Run a Project's Check by hand](prove-a-check.md): before its first Task.
+  - [Remove a Project](remove-a-project.md): the order, what is refused afterwards and what stays.
+  - [Turn the sandbox on or off](turn-on-the-sandbox.md): the rows, and what a command can then reach.
+  - [Add an Account](add-an-account.md): a Claude Code or Codex login, its state, and renewing it.
+  - [Add a Muse Account](add-a-muse-account.md): muse-cli and its login.
+  - [Send a login to the Host's machine](send-a-login.md): without showing it.
+  - [Choose which steps an Account takes](give-an-account-work.md): reviews, brainstorms, reports, research results.
+  - [Carry findings through as runs](carry-findings-through.md): turn the `evolution` row on and off.
+  - [Open the dashboard](open-the-dashboard.md): turn the page on, add buttons, move it, take it away.
+  - [Update and go back](update.md): move the Host to another release, and the other machines after it.
+  - [What closes the way back](what-closes-the-way-back.md): records and settings an older release cannot take.
+  - [Go back with a backup](go-back-with-a-backup.md): when the older release cannot read the store.
+  - [Back up every day](back-up.md): a systemd timer.
+  - [Back up a Mac every day](back-up-on-macos.md): a launchd job.
+  - [Keep the Host home under version control](keep-the-host-home-in-git.md): settings and notes, and no login.
+  - [When something fails](when-something-fails.md): messages and symptoms, and what to do.
 - [Add another machine](add-a-machine.md): give the Host's machine a tested SSH
   connection to another Linux machine or Mac, and take it back.
 - [Sign in an Account](sign-in-an-account.md): add an Account or sign one in again,

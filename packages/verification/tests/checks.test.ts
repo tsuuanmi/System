@@ -1088,7 +1088,7 @@ test('a mistake in the config of the checks row is refused with the name of the 
 })
 
 /**
- * The shell block of "Add a Project" in the setup guide that runs a repository's Check before its first Task, run as the
+ * The shell block of docs/operations/prove-a-check.md that runs a repository's Check before its first Task, run as the
  * operator would: its setting lines replaced, `/bin/sh`, a HOME of its own with the unit file that names the Host's PATH.
  */
 function guideCheck(t: TestContext) {
@@ -1109,10 +1109,9 @@ function guideCheck(t: TestContext) {
   inRepo('add', 'file')
   inRepo('commit', '--quiet', '-m', 'first')
 
-  const guide = readFileSync(join(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
-  const section = /^## Add a Project\n[^]*?(?=^## )/m.exec(guide)![0]
-  const block = [...section.matchAll(/^( *)```sh\n([^]*?)^ *```$/gm)].map((found) => found[2]!.replaceAll(new RegExp(`^${found[1]}`, 'gm'), '')).find((code) => code.includes('env -i'))
-  assert.ok(block, '"Add a Project" has a shell block that runs the Check under env -i')
+  const guide = readFileSync(join(import.meta.dirname, '../../../docs/operations/prove-a-check.md'), 'utf8')
+  const block = [...guide.matchAll(/^( *)```sh\n([^]*?)^ *```$/gm)].map((found) => found[2]!.replaceAll(new RegExp(`^${found[1]}`, 'gm'), '')).find((code) => code.includes('env -i'))
+  assert.ok(block, 'the page has a shell block that runs the Check under env -i')
   const code = (settings: Record<string, string>) => {
     let code = block
     for (const [name, value] of Object.entries({ repo, ...settings })) {

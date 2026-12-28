@@ -83,11 +83,24 @@ test('a settings file that is gone is told and takes nothing away for some ten s
   assert.deepEqual(none.status(), { pendingRestart: [] })
 })
 
-test('the patches of the setup guide and a `disabled` expression give no reason', async (t) => {
+test('the patches of the setup guides and a `disabled` expression give no reason', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
-  const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
-  const examples = [...guide.matchAll(/^( *)```yaml\n([^]*?)^ *```/gm)].map(([, indent, text]) => text!.replaceAll(new RegExp(`^${indent}`, 'gm'), '')).filter((text) => text.startsWith('- id: '))
-  assert.ok(examples.length > 5, 'the guide has examples of patches')
+  // Each path is written whole: `scripts/tests.ts` finds by it that a change of the page reaches this test.
+  const examples = [
+    '../../../docs/operations/add-a-muse-account.md',
+    '../../../docs/operations/add-a-project.md',
+    '../../../docs/operations/add-an-account.md',
+    '../../../docs/operations/carry-findings-through.md',
+    '../../../docs/operations/connect-with-an-ssh-key.md',
+    '../../../docs/operations/develop.md',
+    '../../../docs/operations/give-an-account-work.md',
+    '../../../docs/operations/open-the-dashboard.md',
+    '../../../docs/operations/turn-on-the-sandbox.md',
+  ].flatMap((page) => {
+    const patches = [...readFileSync(resolve(import.meta.dirname, page), 'utf8').matchAll(/^( *)```yaml\n([^]*?)^ *```/gm)].map(([, indent, text]) => text!.replaceAll(new RegExp(`^${indent}`, 'gm'), '')).filter((text) => text.startsWith('- id: '))
+    assert.ok(patches.length > 0, `${page} has an example of a patch`)
+    return patches
+  })
   const wide = `- insert:
     - id: added
       name: cordis:group

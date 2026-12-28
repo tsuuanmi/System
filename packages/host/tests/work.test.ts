@@ -1916,8 +1916,8 @@ ${schedule('repo')}${schedule(secret)}- insert:
 
 test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', { timeout: 300_000, skip: process.platform === 'darwin' && 'macOS refuses the sandbox' }, async t => {
   const { home } = site(t)
-  const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
-  const example = /^## Turn the sandbox on or off\n[^]*?```yaml\n([^]*?)```/m.exec(guide)![1]!.replace(/^ {3}/gm, '')
+  const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/turn-on-the-sandbox.md'), 'utf8')
+  const example = /^## Turn it on\n[^]*?```yaml\n([^]*?)```/m.exec(guide)![1]!.replace(/^ {3}/gm, '')
   const line = 'sandbox: &sandbox true'
   assert.equal(example.split(line).length, 2, 'the example has the one line')
   const path = join(home, 'cordis.patch.yml')
