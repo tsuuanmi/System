@@ -168,6 +168,8 @@ export interface Worker {
    * answers from what is known. Without it, or without a repository, the Worker runs on the Host's own machine alone.
    */
   place?(needs: readonly string[], repository: string): Place | undefined
+  /** Every Attempt runs on another machine, of which nothing says what it offers: no Work with needs goes there. */
+  elsewhere?: true
   /**
    * Asks the Account how much quota is used, without an Attempt. It never throws: an Account it cannot read gives `{}`.
    * `unavailable` says the Account is signed out or out of quota.

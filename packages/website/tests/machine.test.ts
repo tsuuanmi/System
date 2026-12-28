@@ -398,7 +398,7 @@ test('a row refuses a machine with a missing or unknown field and names it, and 
   const deps = { credentials: { async resolve() { return undefined } } }
   for (const { workers, account } of Object.values(websites)) {
     const refuses = (given: object, field: RegExp) => assert.throws(() => workers({ accounts: [{ ...account, machine: given }] }, deps), field)
-    assert.equal(workers({ accounts: [{ ...account, machine }] }, deps).length, 1)
+    assert.deepEqual([{ ...account, machine }, account].map(one => workers({ accounts: [one] }, deps).map(({ elsewhere }) => elsewhere)), [[true], [undefined]], 'a Work with needs is kept from that machine')
     const { node: _, ...missing } = machine
     refuses(missing, /accounts\[0\]\.machine\.node/)
     refuses({ ...machine, port: 22 }, /"port"[^]*accounts\[0\]\.machine/)

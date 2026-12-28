@@ -1746,6 +1746,9 @@ test('a need that no machine meets, for a Worker or for the Check, is refused at
   await assert.rejects(submit({ needs: ['gpu', 'big-disk'] }), refused(/no machine of a Worker with develop\.implement offers big-disk and gpu together/))
   await assert.rejects(submit({ needs: ['gpu'], repository: stranger }), refused(/no machine of a Worker with develop\.implement offers gpu for this repository/))
   await assert.rejects(work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'G' }, needs: ['gpu'] }), refused(/no Worker with brainstorm/))
+  // The Host meets it, and this Worker does not run there.
+  work.registerWorker({ ref: 'site/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], elsewhere: true, run: async () => ({ status: 'failed' }) })
+  await assert.rejects(work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'G' }, needs: ['big-disk'] }), refused(/^needs: no machine of a Worker with brainstorm\.idea offers big-disk$/))
   unregister.check()
   unregister.check = runner(false)
   await assert.rejects(submit({ needs: ['gpu'] }), refused(/^needs: no machine that runs the Check offers gpu$/))

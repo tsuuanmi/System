@@ -1218,7 +1218,7 @@ answer of an Attempt that ran beside it rests the Account.
 means by it: nothing looks whether a machine has it. Who submits names no machine, and a refusal and `waiting` name none.
 
 Each Attempt of a Worker, a review [inside the Work](#review-and-repairs-inside-a-work) included, and the Check run on a machine that offers all the words.
-On the Host's own machine that is any Worker and the Check runner. On another one it is a port that has `place`: today an Account of
+On the Host's own machine that is the Check runner and any Worker but a website Account [with a `machine`](../website/README.md#turns-on-another-machine), which takes no Work with needs. On another one it is a port that has `place`: today an Account of
 `claude-code` that names such a machine, for a repository listed there, and the machines of the `checks` row. A step without a repository runs only on the Host's own.
 
 - **Refused at admission:** needs that no machine of a Worker for a step meets, or that no machine for the Check meets. The refusal begins with `needs:` and says which of the two.

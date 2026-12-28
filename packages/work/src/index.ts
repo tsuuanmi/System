@@ -457,7 +457,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const metHere = (needs: readonly string[] | undefined): boolean => needs === undefined || meets(config.offers, needs)
   /** Whether a Worker has a machine that meets what is asked, and why none takes an Attempt now. */
   const placeOf = (worker: Worker, place: Asked['place']): Place | undefined =>
-    metHere(place?.needs) ? {} : place!.repository === undefined ? undefined : worker.place?.(place!.needs, place!.repository)
+    place === undefined ? {} : worker.elsewhere ? undefined : metHere(place.needs) ? {} : place.repository === undefined ? undefined : worker.place?.(place.needs, place.repository)
   /** Whether a Worker has every capability, as a regular Worker or as a stand-by, and a machine that meets the needs. */
   const offers = (worker: Worker, { capabilities, place }: Asked): boolean => capabilities.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true) && placeOf(worker, place) !== undefined
   /** Whether a Worker offers something the step asks for only as a stand-by. */
