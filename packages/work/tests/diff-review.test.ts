@@ -4,16 +4,18 @@ import { spawn } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, perform, type Handlers, type Input, type WorkView } from '@system/api'
+import { perform, type Handlers, type Input, type WorkView } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { addWorktree, captureTree, git, removeWorktree, type GitTree } from '@system/git'
 import { websitePrompt } from '../../website/src/prompt.ts'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
 import { diffText, refuseSecrets } from '../src/diff-text.ts'
 import { diffFindingsOf, findingsOf, publicationGuard, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
+import { answerHere } from './support/gh-here.ts'
 import { ctx, finished, github, gitHost, home, publication, read, refused, registerWorker, repo, report, scratch, seen, behave, setGithub, start, submit, taskObject, unregister, until, work } from './support/work-host.ts'
 
 const TIME = { timeout: 300_000 }
+const TOKEN = `ghp_${'a1'.repeat(18)}`
 const lines = (count: number, word: string) => Array.from({ length: count }, (_, at) => `${word} ${at}\n`).join('')
 const found = (...findings: string[]) => `What I saw.\n\nShort findings:\n${(findings.length ? findings : ['none']).map(one => `- ${one}\n`).join('')}`
 
@@ -36,6 +38,7 @@ async function changing(base: GitTree, files: Record<string, string | Buffer>, g
 /** A Host with room for the lanes, its git host, and what makes a pull request and asks for its reading. */
 async function site(t: TestContext, row: Record<string, unknown> = {}) {
   await gitHost(t)
+  answerHere()
   await ctx.fiber.dispose()
   await start(4, [], true, undefined, 'fake/1', undefined, true, row)
   setGithub(s => { delete s.visibility })
@@ -166,44 +169,26 @@ test('a change larger than the limit is cut to it, each file that is not shown i
   for (const part of ['[The Task is cut here.]', `+${separated}`, `+${quoted}`, '+a small document']) assert.ok(text.includes(part), part)
   assert.match(comment(big.publication!.number!), /`muse-website` in .*; a part of the change was not shown to it$/m)
 
+  // The next change is on a base that has moved since the first commit, and edits a file that the base brought.
+  await git(repo, ['checkout', '--quiet', '-b', 'moved'])
+  t.after(() => git(repo, ['checkout', '--quiet', 'main']))
+  const moved = await changing({ repository: repo, commit: big.base!.commit } as GitTree, { 'src/base.ts': 'of the base\n' })
+  await git(repo, ['push', '--force', 'origin', `${moved.commit}:dev`])
+  t.after(() => git(repo, ['push', '--force', 'origin', `${big.base!.commit}:dev`]))
+  await git(repo, ['reset', '--hard', '--quiet', moved.commit])
+
   // Many files of middle size, whose characters grow when they are escaped, and small documents after them fill the room to its end.
-  const full = await opened(Object.fromEntries(Array.from({ length: 60 }, (_, at) => [[`src/middle-${at}.ts`, `${quoted}\n`], [`docs/small-${at}.md`, 'small\n']]).flat()))
+  const full = await opened({ 'src/base.ts': 'of the change\n', ...Object.fromEntries(Array.from({ length: 60 }, (_, at) => [[`src/middle-${at}.ts`, `${quoted}\n`], [`docs/small-${at}.md`, 'small\n']]).flat()) })
+  // The base goes on after the change was made: what it brought since is no part of the diff.
+  const later = await changing(moved, { 'src/later.ts': 'of the base later\n' })
+  await git(repo, ['push', 'origin', `${later.commit}:dev`])
   answers({ 'muse-website/1': found() })
   const filled = await posted((await reading(full.id)).work)
+  const { evidence } = asked(filled.id)[0]!
+  assert.deepEqual([evidence!.includes('\n-of the base\n+of the change'), evidence!.includes('src/later.ts')], [true, false], 'the diff is that from the merge base')
   // As Muse counts what muse-cli sends: JSON of printable ASCII.
   const sent = JSON.stringify(websitePrompt(asked(filled.id)[0]!)).replace(/[^ -~]/g, '\\u0000').length - 2
   assert.ok(sent > 63_000 && sent <= 64_511, `${sent}`)
-
-  // The widest context that fits: the whole function, and fewer lines where that is too much.
-  const long = (word: string, count: number) => `function ${word}() {\n${lines(count, `  ${word}`)}}\n`
-  await git(repo, ['checkout', '--quiet', '-b', 'context'])
-  t.after(() => git(repo, ['checkout', '--quiet', 'main']))
-  const token = `eyJ${'a1'.repeat(30)}.eyJ${'b2'.repeat(30)}.${'c3'.repeat(20)}`
-  const held = `const held = \u2028f('${token}')\n${lines(9_000, '  held')}`
-  const start = await changing({ repository: repo, commit: big.base!.commit } as GitTree, { 'src/held.ts': held, 'src/near.ts': long('near', 200).replace('  near 1\n', `  f('ghp_${'a1'.repeat(18)}')\n`), 'src/fits.ts': long('fits', 200), 'src/huge.ts': long('huge', 9_000) })
-  await git(repo, ['push', '--force', 'origin', `${start.commit}:dev`])
-  t.after(() => git(repo, ['push', '--force', 'origin', `${big.base!.commit}:dev`]))
-  await git(repo, ['reset', '--hard', '--quiet', start.commit])
-  const shown = async (file: string, word: string, count: number) => {
-    const change = await opened({ [file]: long(word, count).replace(`  ${word} 100\n`, '  changed\n') })
-    answers({ 'muse-website/1': found() })
-    return (await read((await posted((await reading(change.id)).work)).reviews!.diff))!
-  }
-  const fits = await shown('src/fits.ts', 'fits', 200)
-  assert.ok(fits.includes('\n   fits 0\n') && fits.includes('\n   fits 199\n'), 'the whole function')
-  // What stands around a change is given too, so it is looked at as well.
-  const near = await opened({ 'src/near.ts': long('near', 200).replace('  near 1\n', `  f('ghp_${'a1'.repeat(18)}')\n`).replace('  near 100\n', '  changed\n') })
-  await assert.rejects(reading(near.id), refused(/the diff of src\/near\.ts holds what has the form of a token/))
-  const removed = await opened({ 'src/near.ts': long('near', 200) }, 'Take the value out.')
-  await assert.rejects(reading(removed.id), refused(/the diff of src\/near\.ts holds what has the form of a token/))
-  // git writes the start of a line far above behind the second `@@`: cut, so that no search knows a value in it.
-  const above = await opened({ 'src/held.ts': held.replace('  held 5000\n', '  changed\n') })
-  answers({ 'muse-website/1': found() })
-  const under = (await read((await posted((await reading(above.id)).work)).reviews!.diff))!
-  assert.ok(!under.includes(token.slice(0, 12)), under.match(/^@@.*/gm)?.join('\n'))
-  assert.match(under, /^@@ -4942,121 \+4942,121 @@$/m)
-  const huge = await shown('src/huge.ts', 'huge', 9_000)
-  assert.ok(huge.includes('\n   huge 40\n') && huge.includes('\n   huge 159\n') && !huge.includes('\n   huge 39\n'), '60 lines')
 })
 
 test('one reading is published when the provider of the other fails, is out of quota or cannot take the text, and the Work says which is missing', TIME, async t => {
@@ -256,28 +241,22 @@ test('a reading that runs keeps no place of the Account that wrote the change', 
   unregister.worker = registerWorker()
 })
 
-test('a login value or the form of a secret in the change refuses the reading with the path and not the value, before any Worker is asked', TIME, async t => {
+test('a repository that the git host does not call public, and a login value or the form of a secret in the change, refuse the reading with the path and not the value, before any Worker is asked', TIME, async t => {
   const { opened, reading, posted, comment } = await site(t)
   website(t, 'muse-website/1')
   const login = 'the-login-value of-a-worker-1234'
-  const values: [string, string, RegExp][] = [
-    [`ghp_${'a1'.repeat(18)}`, `const t = f(VALUE)\n`, /form of a token/],
-    ['MIIEvQIBADANBg', `${'-----BEGIN'} RSA PRIVATE KEY-----\nVALUE\n`, /form of a private key/],
-    ['hunter2hunter2', `const password = 'VALUE'\n`, /form of a password assignment/],
-    ['hunter3hunter3', 'DB_PASSWORD=VALUE\n', /form of a password assignment/],
-  ]
   // A plain name of a token is none.
   const plain = await opened({ 'src/plain.ts': "const token = `${read()}`\nconst secret: string = read1(token2)\nconst password = '<your password>'\n// token: `A_NAME_IN_PROSE`\n" })
   const count = work.counts().total
-  for (const [index, [value, line, form]] of values.entries()) {
-    const path = `tests/holds-${index}.test.ts`
-    const change = await opened({ 'src/ok.ts': `ok ${index}\n`, [path]: line.replace('VALUE', value), [`src/large-${index}.ts`]: lines(9_000, 'large') })
-    await assert.rejects(reading(change.id), (error: unknown) => error instanceof ApiError && error.code === 'refused' && error.message.includes(path) && form.test(error.message) && !error.message.includes(value))
+  for (const [visibility, why] of [['private', /the git host does not call the repository test\/project public/], ['unknown', /whether the repository test\/project is public could not be learned from the git host.*HTTP 502/]] as const) {
+    setGithub(s => { s.visibility = visibility })
+    await assert.rejects(reading(plain.id), refused(why), visibility)
   }
-  const key = `ghp_${'a1'.repeat(18)}`
-  const refusedFor = (where: string) => (error: unknown) => refused(new RegExp(`${where} holds what has the form of a token`))(error) && !(error as Error).message.includes(key)
-  await assert.rejects(reading((await opened({ [`src/${key}.ts`]: 'x\n' }, 'Change it.', 'A name.')).id), refusedFor('the name of a changed file'))
-  await assert.rejects(reading((await opened({ 'src/ok.ts': 'ok\n', 'src/hidden.ts': `${lines(9_000, 'large')}f('${key}')\n` })).id), refusedFor('the diff of src/hidden\\.ts'))
+  setGithub(s => { delete s.visibility })
+  // Each form of a secret, and each place in a diff, has its row in the tests of the text below.
+  const path = 'tests/holds.test.ts'
+  const holds = await opened({ 'src/ok.ts': 'ok\n', [path]: `const t = f(${TOKEN})\n`, 'src/large.ts': lines(9_000, 'large') })
+  await assert.rejects(reading(holds.id), (error: unknown) => refused(/the diff of tests\/holds\.test\.ts holds what has the form of a token/)(error) && !(error as Error).message.includes(TOKEN), 'the form of a token')
   // The Worker is registered once its value is in a pull request: the Host pushes none that holds one.
   const held = await opened({ 'src/login.ts': `f("${login.replace(' ', '\n')}")\n` })
   const inTask = await opened({ 'src/task.ts': 'x\n' }, `Use ${login} for it.`)
@@ -287,7 +266,7 @@ test('a login value or the form of a secret in the change refuses the reading wi
   await assert.rejects(reading(plain.id, `Read ${login}`), refused(/the title holds a credential/))
   await assert.rejects(reading(plain.id, `Read ${home}/x`), refused(/the title names a path of the machine/))
   assert.equal(seen.worker.filter(({ produces }) => produces === 'text').length, 0)
-  assert.equal(work.counts().total, count + values.length + 4, 'only the changes were admitted')
+  assert.equal(work.counts().total, count + 3, 'only the changes were admitted')
   answers({ 'muse-website/1': found() })
   assert.equal((await finished((await reading(plain.id)).work)).status, 'succeeded')
 
@@ -302,7 +281,12 @@ test('a login value or the form of a secret in the change refuses the reading wi
 test('an assignment of a value to a name of a secret is refused whatever surrounds the name, and code that holds no value goes through', () => {
   const where = 'the diff of src/a.ts'
   const refusal = (text: string) => { try { refuseSecrets(text, where, () => {}) } catch (error) { return (error as Error).message } return undefined }
-  for (const [form, value] of [
+  for (const [form, value, kind = ''] of [
+    ['const t = f(VALUE)', TOKEN, 'a token'], [`${'-----BEGIN'} RSA PRIVATE KEY-----\nVALUE`, 'MIIEvQIBADANBg', 'a private key'],
+    ['authorization: Bearer VALUE', 'd4'.repeat(12), 'a token'], ['f(VALUE)', `github_pat_${'a1'.repeat(11)}`, 'a token'], ['f(VALUE)', `glpat-${'a1'.repeat(10)}`, 'a token'],
+    ['f(VALUE)', `npm_${'a1'.repeat(18)}`, 'a token'], ['f(VALUE)', `sk-${'a1'.repeat(10)}`, 'a token'], ['f(VALUE)', `xoxb-${'a1'.repeat(5)}`, 'a token'],
+    ['f(VALUE)', `AKIA${'A1'.repeat(8)}`, 'a token'], ['f(VALUE)', `AIza${'a1'.repeat(17)}b`, 'a token'],
+    ["const password = 'VALUE'", 'hunter2hunter2', 'a password assignment'], ['DB_PASSWORD=VALUE', 'hunter3hunter3', 'a password assignment'],
     ['password = VALUE', 'hunter2hunter2'], ['DB_PASSWORD_PROD="VALUE"', 'hunter3hunter3'], ['OTHER_PASSWORD=VALUE # prod', 'hunter4hunter4'],
     ['DB_PASSWORD=VALUE', 'Tr0ub4dor.3xyz'], ['DB_PASSWORD=VALUE', 'correcthorse'], ['password: VALUE', 'hunter2!hunter2'], ['password = "VALUE"', 'correct horse battery'],
     ['const password = `VALUE`', 'hunter2hunter2'], ['pwd="VALUE"', 'hunter2hunter2'], ['SECRET_KEY = "VALUE"', 'hunter2hunter2'],
@@ -315,9 +299,9 @@ test('an assignment of a value to a name of a secret is refused whatever surroun
     ['  - DB_PASSWORD=VALUE', 'correcthorse'], ['  - "DB_PASSWORD=VALUE"', 'correcthorse'], ['ENV DB_PASSWORD=VALUE', 'correcthorse'],
     ['password: |\n  VALUE', 'correcthorse'], ['password = """\nVALUE\n"""', 'correcthorse'], ['password = """VALUE"""', 'correcthorse'], ['password = "VALUE\nmore"', 'correct horse'],
     [`-----END ${'PRIVATE'} KEY-----`, 'VALUE'], ['f("x-VALUE")', `eyJ${'a1'.repeat(6)}.eyJ${'b2'.repeat(6)}.${'c3'.repeat(6)}`],
-  ] as const) {
+  ] as [string, string, string?][]) {
     const said = refusal(`one\n${form.replace('VALUE', () => value)}\ntwo\n`)
-    assert.ok(said?.startsWith(`${where} holds what has the form of `) && (value === 'VALUE' || !said.includes(value)), `${form}: ${said}`)
+    assert.ok(said?.startsWith(`${where} holds what has the form of ${kind}`) && (value === 'VALUE' || !said.includes(value)), `${form}: ${said}`)
   }
   for (const code of [
     'password: string', 'token = readToken()', 'const secret = process.env.SECRET', "passwordField = document.querySelector('#password-1')", 'tokens: number',
@@ -332,7 +316,7 @@ test('an assignment of a value to a name of a secret is refused whatever surroun
   assert.ok(user < 2_500_000, `${user} microseconds for 2 MiB of starts of a token`)
 })
 
-test('a value of which the diff shows only a part is refused with the path, on either side of the change', TIME, async () => {
+test('the lines around a change are the widest that fit, and a value in them, in a name, in a file that is not shown or of which the diff shows only a part is refused with the path', TIME, async () => {
   const body = Array.from({ length: 25 }, (_, at) => `MII${String(at).padStart(2, '0')}${'aB3'.repeat(15)}`)
   const key = [`${'-----BEGIN'} PRIVATE KEY-----`, ...body, `-----END ${'PRIVATE'} KEY-----`]
   // One line begins like a comment, as one of Base64 can.
@@ -341,17 +325,14 @@ test('a value of which the diff shows only a part is refused with the path, on e
   const guard = await publicationGuard([{ ref: 'holder/1', secrets: async () => [login.join('\n'), odd] } as never])
   const around = (...inner: string[]) => ['above', ...inner, 'one', 'two', 'three', 'four', 'five', 'six', '']
   const swap = (from: string, to: string) => (text: string) => { assert.ok(text.includes(from)); return text.replace(from, to) }
-  const path = 'tests/part.txt'
-  const read = async (files: Record<string, string>, change: Record<string, string>, gone: string[] = []): Promise<string> => {
-    const main = { repository: repo, commit: (await git(repo, ['rev-parse', 'main'])).trim() } as GitTree
-    const before = await changing(main, files)
+  const main = { repository: repo, commit: (await git(repo, ['rev-parse', 'main'])).trim() } as GitTree
+  const read = async (before: GitTree, change: Record<string, string>, gone: string[] = []): Promise<string> => {
     const after = await changing(before, change, gone)
     return diffText({ repository: repo, mergeBase: before.commit, head: after.commit, tasks: 'A Task.', room: 60_000, clean: text => text, guard })
   }
   const KEY = /form of a private key/
   const LOGIN = /holds a credential of Worker holder\/1/
-  const missed: string[] = []
-  for (const [name, lines, change, why] of [
+  const rows = [
     ['right after a key', around(...key), swap('one', 'changed'), KEY],
     ['two lines after a key', around(...key), swap('two', 'changed'), KEY],
     ['a line inside a key', around(...key), swap(body[12]!, body[12]!.toLowerCase()), KEY],
@@ -366,32 +347,45 @@ test('a value of which the diff shows only a part is refused with the path, on e
     ['a login value over the end of a file without a line feed', [...login.slice(0, 11), 'old'], swap('old', login[11]!), LOGIN],
     ['a value on the line below its name', around('const password =', `  '${'hunter2'.repeat(2)}'`), swap('three', 'changed'), /form of a password assignment/],
     ['a value in a block below its name', around('password: |', '  correcthorse', '  battery'), swap('three', 'changed'), /form of a password assignment/],
-  ] as [string, string[], (text: string) => string, RegExp][]) {
-    const text = lines.join('\n')
-    const said = await read({ [path]: text }, { [path]: change(text) }).then(() => 'it was sent', (error: Error) => error.message)
+  ] as [string, string[], (text: string) => string, RegExp][]
+  const long = (word: string, count: number) => `function ${word}() {\n${lines(count, `  ${word}`)}}\n`
+  const near = long('near', 200).replace('  near 1\n', `  f('${TOKEN}')\n`)
+  const jwt = `eyJ${'a1'.repeat(30)}.eyJ${'b2'.repeat(30)}.${'c3'.repeat(20)}`
+  const held = `const held = \u2028f('${jwt}')\n${lines(9_000, '  held')}`
+  const plain = lines(40, 'a line')
+  const large = lines(600_000, 'a large file')
+  // One commit holds every file as it was, and each row changes its own.
+  const before = await changing(main, {
+    ...Object.fromEntries(rows.map(([, inner], at) => [`tests/part-${at}.txt`, inner.join('\n')])),
+    'src/near.ts': near, 'src/held.ts': held, 'src/fits.ts': long('fits', 200), 'src/huge.ts': long('huge', 9_000), [`tests/${odd}`]: plain, 'tests/large.txt': large,
+  })
+  const missed: string[] = []
+  for (const [at, [name, inner, change, why]] of rows.entries()) {
+    const path = `tests/part-${at}.txt`
+    const said = await read(before, { [path]: change(inner.join('\n')) }).then(() => 'it was sent', (error: Error) => error.message)
     if (!said.startsWith(`the diff of ${path} `) || !why.test(said) || [...body, ...login, 'hunter2', 'correcthorse'].some(part => said.includes(part))) missed.push(`${name}: ${said}`)
   }
   assert.deepEqual(missed, [])
+  for (const [name, where, change] of [
+    ['around a change', 'the diff of src/near.ts', { 'src/near.ts': near.replace('  near 100\n', '  changed\n') }],
+    ['taken out', 'the diff of src/near.ts', { 'src/near.ts': long('near', 200) }],
+    ['in a name', 'the name of a changed file', { [`src/${TOKEN}.ts`]: 'x\n' }],
+    ['in a file that is not shown', 'the diff of src/hidden.ts', { 'src/ok.ts': 'ok\n', 'src/hidden.ts': `${lines(9_000, 'large')}f('${TOKEN}')\n` }],
+  ] as [string, string, Record<string, string>][]) await assert.rejects(read(before, change), (error: Error) => error.message.startsWith(`${where} holds what has the form of a token`) && !error.message.includes(TOKEN), name)
   // git writes the earlier name of a renamed file quoted, so it is looked at as it is.
-  const text = lines(40, 'a line')
-  await assert.rejects(read({ [`tests/${odd}`]: text }, { 'tests/plain.txt': text }, [`tests/${odd}`]), (error: Error) => /^the name of a changed file holds a credential/.test(error.message) && !error.message.includes(odd))
+  await assert.rejects(read(before, { 'tests/plain.txt': plain }, [`tests/${odd}`]), (error: Error) => /^the name of a changed file holds a credential/.test(error.message) && !error.message.includes(odd))
   // A line of a file that is too large to be looked at whole is not sent.
-  const large = lines(600_000, 'a large file')
-  await assert.rejects(read({ [path]: large }, { [path]: large.replace(' 300000\n', ' changed\n') }), /^Error: the changed files, each read whole, are larger than the 8 MiB the Host looks through$/)
-})
+  await assert.rejects(read(before, { 'tests/large.txt': large.replace(' 300000\n', ' changed\n') }), /^Error: the changed files, each read whole, are larger than the 8 MiB the Host looks through$/)
 
-test('only a repository that the git host calls public is read so', TIME, async t => {
-  const { opened, reading } = await site(t)
-  website(t, 'muse-website/1')
-  const change = await opened({ 'src/private.ts': 'private\n' })
-  for (const [visibility, why] of [['private', /the git host does not call the repository test\/project public/], ['unknown', /whether the repository test\/project is public could not be learned from the git host.*HTTP 502/]] as const) {
-    setGithub(s => { s.visibility = visibility })
-    await assert.rejects(reading(change.id), refused(why))
-  }
-  setGithub(s => { delete s.visibility })
-  assert.equal(seen.worker.filter(({ produces }) => produces === 'text').length, 0)
-  unregister.worker()
-  unregister.worker = registerWorker()
+  // The widest context that fits: the whole function, and fewer lines where that is too much.
+  const fits = await read(before, { 'src/fits.ts': long('fits', 200).replace('  fits 100\n', '  changed\n') })
+  assert.ok(fits.includes('\n   fits 0\n') && fits.includes('\n   fits 199\n'), 'the whole function')
+  const huge = await read(before, { 'src/huge.ts': long('huge', 9_000).replace('  huge 100\n', '  changed\n') })
+  assert.ok(huge.includes('\n   huge 40\n') && huge.includes('\n   huge 159\n') && !huge.includes('\n   huge 39\n'), '60 lines')
+  // git writes the start of a line far above behind the second `@@`: cut, so that no search knows a value in it.
+  const under = await read(before, { 'src/held.ts': held.replace('  held 5000\n', '  changed\n') })
+  assert.ok(!under.includes(jwt.slice(0, 12)), under.match(/^@@.*/gm)?.join('\n'))
+  assert.match(under, /^@@ -4942,121 \+4942,121 @@$/m)
 })
 
 test('the readings of the diff stand behind all that the comment says of the reviews and leave it as it was', () => {

@@ -179,18 +179,17 @@ test('a command ends only when all it started has, its output and exit status ar
   assert.equal(stderr(), `what stdin said ${hash.digest('hex')} ${secret} ${realpathSync(here.root)} `)
   assert.ok(size >= bytes)
   assert.deepEqual(await left(here, 'w-1/a-1', job!), [])
-  // As in a process namespace: 128 and the number of a signal, and 127 for a command that is not there.
-  assert.deepEqual(await start(t, here, 'w-1/a-2', ['/bin/sh', '-c', 'kill -KILL $$']).ended, { code: 137, signal: null })
-  const missing = start(t, here, 'w-1/a-3', ['no-such-command'])
-  assert.deepEqual(await missing.ended, { code: 127, signal: null })
-  assert.match(missing.stderr(), /not found/)
-  // A file the command makes gets the modes of the caller's umask, not those of launchd.
+  // Three more, each with one answer to give, run at once.
   const made = join(here.root, 'made')
+  const killed = start(t, here, 'w-1/a-2', ['/bin/sh', '-c', 'kill -KILL $$'])
+  const missing = start(t, here, 'w-1/a-3', ['no-such-command'])
   const umask = process.umask(0o077)
   let masked: ReturnType<typeof start>
   try { masked = start(t, here, 'w-1/a-4', ['/bin/sh', '-c', `: > '${made}'`]) } finally { process.umask(umask) }
-  assert.deepEqual(await masked.ended, { code: 0, signal: null }, masked.stderr())
-  assert.equal(statSync(made).mode & 0o777, 0o600)
+  // As in a process namespace: 128 and the number of a signal, and 127 for a command that is not there.
+  assert.deepEqual(await Promise.all([killed, missing, masked].map(({ ended }) => ended)), [137, 127, 0].map(code => ({ code, signal: null })), masked.stderr())
+  assert.match(missing.stderr(), /not found/)
+  assert.equal(statSync(made).mode & 0o777, 0o600, "a file the command makes gets the modes of the caller's umask, not those of launchd")
 })
 
 test('TERM and the settlement give the command its grace, one whose caller is gone ends or never runs, and a KILL of the outside or the inside part leaves nothing behind', BOUND, async t => {
@@ -414,30 +413,32 @@ test('the outside part removes the job only when it has handed on all the output
 })
 
 test('a look that fails once after the command costs nothing, and one that keeps failing is told after three, though a process that is left holds the output, and the settlement ends that process later', BOUND, async t => {
-  const other = watched(macosHere(t)).here
-  const strays = join(other.root, 'pid')
-  const passed = start(t, other, 'w-1', ['/bin/sh', '-c', `${strayed(strays)}; : > '${join(other.root, 'fail-once')}'; exit 3`])
-  assert.deepEqual([await passed.ended, passed.stderr()], [{ code: 3, signal: null }, ''])
-  assert.deepEqual([existsSync(join(other.root, 'fail-once')), alive(numberIn(strays) as number)], [false, false], 'a look failed, and a later one found what was left')
-
-  const { here } = watched(macosHere(t))
-  const attempt = 'w-1.implement.1'
-  const file = join(here.root, 'pid')
-  const fail = join(here.root, 'fail')
-  const { ended, stderr } = start(t, here, attempt, ['/bin/sh', '-c', `sleep 300 & echo $! > '${file}'; : > '${fail}'; exit 3`])
-  const bound = new AbortController()
-  const end = await Promise.race([ended, delay(60_000, 'still waiting for the output', { signal: bound.signal })])
-  bound.abort()
-  rmSync(fail, { force: true })
-  assert.deepEqual(end, { code: 125, signal: null })
-  assert.match(stderr(), /perl failed/)
-  assert.equal(readFileSync(join(here.root, 'failed'), 'utf8').length, 4, 'three looks of the inside part, then the one of the outside part')
-  const pid = numberIn(file) as number
-  assert.equal(alive(pid), true)
-  const [job] = jobs(here, attempt)
-  assert.equal(await settleAttempt(attempt, here.platform), true)
-  assert.equal(alive(pid), false)
-  await nothingLeft(here, attempt, job!)
+  await together([async () => {
+    const other = watched(macosHere(t)).here
+    const strays = join(other.root, 'pid')
+    const passed = start(t, other, 'w-1', ['/bin/sh', '-c', `${strayed(strays)}; : > '${join(other.root, 'fail-once')}'; exit 3`])
+    assert.deepEqual([await passed.ended, passed.stderr()], [{ code: 3, signal: null }, ''])
+    assert.deepEqual([existsSync(join(other.root, 'fail-once')), alive(numberIn(strays) as number)], [false, false], 'a look failed, and a later one found what was left')
+  }, async () => {
+    const { here } = watched(macosHere(t))
+    const attempt = 'w-1.implement.1'
+    const file = join(here.root, 'pid')
+    const fail = join(here.root, 'fail')
+    const { ended, stderr } = start(t, here, attempt, ['/bin/sh', '-c', `sleep 300 & echo $! > '${file}'; : > '${fail}'; exit 3`])
+    const bound = new AbortController()
+    const end = await Promise.race([ended, delay(60_000, 'still waiting for the output', { signal: bound.signal })])
+    bound.abort()
+    rmSync(fail, { force: true })
+    assert.deepEqual(end, { code: 125, signal: null })
+    assert.match(stderr(), /perl failed/)
+    assert.equal(readFileSync(join(here.root, 'failed'), 'utf8').length, 4, 'three looks of the inside part, then the one of the outside part')
+    const pid = numberIn(file) as number
+    assert.equal(alive(pid), true)
+    const [job] = jobs(here, attempt)
+    assert.equal(await settleAttempt(attempt, here.platform), true)
+    assert.equal(alive(pid), false)
+    await nothingLeft(here, attempt, job!)
+  }].map(part => part()))
 })
 
 test('an Attempt that lost both parts is settled by its record: true only after an empty look, false when nothing can look or a process stays, and no other Attempt is touched', BOUND, async t => {
@@ -455,9 +456,13 @@ test('an Attempt that lost both parts is settled by its record: true only after 
     process.kill(main, 'SIGKILL')
     return { pid, job: job! }
   }
+  type Orphan = Awaited<ReturnType<typeof orphaned>>
   const settle = (attempt: string, tools = {}) => settleAttempt(attempt, macosPlatform({ tools: { ...here.tools, ...tools }, records: here.records }))
-  const one = await orphaned('w-1.implement.1')
-  const other = await orphaned('w-1.implement.11')
+  // An ID longer than a file name can be.
+  const long = 'w-2.implement.'.padEnd(300, '1')
+  const made = ['w-1.implement.1', 'w-1.implement.11', long, 'w-3.implement.1'].map(orphaned)
+  await together(made)
+  const [one, other, { pid }, refusing] = await Promise.all(made) as [Orphan, Orphan, Orphan, Orphan]
   for (const tool of ['ps', 'perl', 'sysctl']) {
     assert.equal(await settle('w-1.implement.1', { [tool]: '/usr/bin/false' }), false, `${tool} fails`)
     assert.equal(alive(one.pid), true)
@@ -479,9 +484,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual(await left(here, 'w-1.implement.1', one.job), [])
   assert.equal(alive(other.pid), true, 'the other Attempt goes on')
 
-  // An ID longer than a file name can be, and one that differs only at its end.
-  const long = 'w-2.implement.'.padEnd(300, '1')
-  const { pid } = await orphaned(long)
+  // One that differs only at the end of the long ID.
   assert.equal(await settle(`${long}2`), true)
   assert.equal(alive(pid), true)
   assert.equal(await settle(long), true)
@@ -489,7 +492,6 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.notEqual(recordPath(here.records, long, 'x'), recordPath(here.records, `${long}2`, 'x'))
 
   // One process that refuses its KILL keeps no other from getting it.
-  const refusing = await orphaned('w-3.implement.1')
   const { pids } = await look(here.tools, [refusing.job.coalition!])
   assert.ok(pids.length > 1)
   const asked: number[] = []
@@ -543,16 +545,17 @@ test('an Attempt that lost both parts is settled by its record: true only after 
 
 test('a trial run says which program fails where no such job can be made, and a command whose caller names the profile `none` needs no sandbox-exec', BOUND, async t => {
   const here = macosHere(t)
-  await probeNamespace({}, here.platform)
-  for (const [tool, path, reason] of [['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const) {
-    await assert.rejects(probeNamespace({}, macosPlatform({ tools: { ...here.tools, [tool]: path }, records: here.records })), (error: Error) => {
-      assert.match(error.message, /^no launchd job can be made for a command: a trial run failed \(/)
-      assert.match(error.message, reason)
-      return true
-    })
-  }
   const without = macosPlatform({ tools: { ...here.tools, sandboxExec: '/no/sandbox-exec' }, records: here.records })
-  await probeNamespace({}, { ...without, argv: argv => without.argv(argv, [{ profile: 'none' }]) })
+  await together([
+    probeNamespace({}, here.platform),
+    probeNamespace({}, { ...without, argv: argv => without.argv(argv, [{ profile: 'none' }]) }),
+    ...([['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const).map(([tool, path, reason]) =>
+      assert.rejects(probeNamespace({}, macosPlatform({ tools: { ...here.tools, [tool]: path }, records: here.records })), (error: Error) => {
+        assert.match(error.message, /^no launchd job can be made for a command: a trial run failed \(/)
+        assert.match(error.message, reason)
+        return true
+      })),
+  ])
   assert.equal(existsSync(here.records), false, 'a trial of the Host itself records nothing')
 })
 
