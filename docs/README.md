@@ -12,6 +12,7 @@ for how it decides what to reuse and build, and the
 | Architectural decisions, accepted and proposed | [Decisions](decisions/README.md) |
 | Comparisons, evidence and experiments | [Research](research/README.md) |
 | Operating and recovery procedures | [Operations](operations/README.md) |
+| Where System keeps its files: the tree of `~/.system`, and what stays outside it | [The Host home](../packages/host/README.md#the-host-home) |
 | Documentation rules | [Governance](governance/README.md) |
 | Vocabulary and open steps | [Glossary](../GLOSSARY.md), [Plan](../PLAN.md) |
 

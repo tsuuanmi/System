@@ -28,7 +28,7 @@ System is doing has [its own order](#answer-how-system-is-doing).
 | `memory.md` | The Memory, which the Host gives to every Worker with its Task, but for the readers of a `diff-review`: facts about this machine and this Host that stay true and that a Worker needs, such as where the toolchain is and what never to touch. Nothing only a Coordinator needs. | When every Worker needs a fact, or one stops being true. |
 
 The operator and coordinating sessions write them. What the Host does there is in
-[The Host home](../../packages/host/README.md#the-host-home), and how `memory.md`
+[The files of a Project](../../packages/host/README.md#the-files-of-a-project), and how `memory.md`
 reaches a Worker in [Give a Project its Memory](setup.md#give-a-project-its-memory).
 
 Two files stand beside them:

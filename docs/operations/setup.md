@@ -2098,8 +2098,9 @@ The block removes the list at its `list=` only at its end. When that is gone or 
 
 ## Keep the Host home under version control
 
-Keep settings and Project files, including Questions, in a private local Git
-repository. This block works in the Host home:
+Where System keeps its files, what each is and which may be deleted, is in
+[the tree of the Host home](../../packages/host/README.md#the-host-home). Keep its settings and Project files, including
+Questions, in a private local Git repository. This block works in the Host home:
 
 ```sh
 (
@@ -2107,17 +2108,26 @@ set -e
 cd "${SYSTEM_HOME:-$HOME/.system}"
 git init
 cat > .gitignore <<'EOF'
-/.credentials.yaml
+/.credentials.yaml*
 /accounts/
 /attachments/
 /releases/
 /source/
+/source.set-aside-*/
 /current
+/.current-*
 /bin/
 /node/
 /host.sock
+/host*.lock
 /state.sqlite*
 /schedules/
+/elsewhere/
+/namespaces/
+/logs/
+/system-*.plist
+/ui/*
+!/ui/schedules-aside.yml
 /system-trial-*/
 /system-muse-*/
 __pycache__/
@@ -2134,9 +2144,9 @@ git commit -m "Track Host settings and Project files"
 
 Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
 Project. When the dashboard keeps paused or deleted Schedules, stage `ui/schedules-aside.yml`
-too. The ignored top-level `schedules/` holds runtime state. The ignored `system-trial-*/` (the boot trial of an
-update) and `system-muse-*/` (a turn of the Muse website) can hold a copy of a login: in a repository whose
-`.gitignore` lacks these two lines, add them. A value from
+too. The block ignores every entry that the table marks as a login, state or code, and `ui/names.json`, which can
+hold emails; the top-level `schedules/` is state, not Questions. In a repository whose `.gitignore` lacks a line of the
+block, add it: `system-trial-*/` and `system-muse-*/` too can hold a copy of a login. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.
 
