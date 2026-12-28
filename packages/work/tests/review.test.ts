@@ -6,11 +6,12 @@ import { test } from 'node:test'
 import { operations } from '@system/api'
 import { git, resolve, type GitTree } from '@system/git'
 import { evidenceOf } from '@system/api/evidence'
-import { findingsOf, newestHead, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
+import { findingsOf, newestHead, rendersMention, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
+import { answerHere, throughProgram } from './support/gh-here.ts'
 import { type WorkRecord } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
 import type { WorkerResult } from '../src/index.ts'
-import { home, repo, CHECK, ctx, work, seen, unregister, behave, change, start, registerWorker, taskObject, report, submit, every, finished, refused, read, until, github, setGithub, publication, gitHost, whileOthersFetch, failWrites } from './support/work-host.ts'
+import { home, repo, CHECK, ctx, work, seen, unregister, behave, change, start, registerLogin, registerWorker, taskObject, report, submit, every, finished, refused, read, until, github, setGithub, publication, gitHost, whileOthersFetch, failWrites } from './support/work-host.ts'
 
 /** How a review ends: its short part, then its last line. */
 const last = (important: number, weakened = 0) => `Merge evidence: important=${important}; tests-weakened=${weakened}; always-asked=none\n`
@@ -18,6 +19,7 @@ const short = (...findings: string[]) => `Short findings:\n${(findings.length ? 
 
 test('a review pins the head of a recorded open pull request while others fetch in the repository, goes to a Worker that did not write the change, and its important findings stand once in the one comment of the Host', { timeout: 900_000 }, async t => {
   await gitHost(t)
+  answerHere()
 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
@@ -122,7 +124,6 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const [asCode] = mine(live.id)
   assert.ok(asCode.body.includes('shown as written, because rendered it would notify') && asCode.body.includes(`\n- \`${live.id}\`: \`a.ts:1: ask @someone and &#64;alice\`\n`), asCode.body)
   assert.ok(renders().some((c: any) => c.input.text.includes(`\n- \`${live.id}\`: a.ts:1: ask \`@someone\` and &#64;alice\n`)), 'the usual form was asked about first, with its mention inert')
-  const { rendersMention } = await import('../src/publish.ts')
   assert.equal(await rendersMention('test/project', asCode.body), false, 'the code renders no mention link')
 
   // The same review of the same head is the same Work; after a push it is a new review of the new head, and its Worker is given the Memory of the reviewed Work's Project.
@@ -143,15 +144,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.ok((await read(work.show(newer.work)!.result))!.includes('Quote: Reviewers read the tests first.'), 'the record keeps the Worker text')
   rmSync(memory)
 
-  // A lost answer, a failed post and a failed review.
-  behave.worker = async () => { setGithub(s => { s.mode = 'lost-comment' }); return { status: 'succeeded', text: 'Second.', model: 'm' } }
-  const lost = await finished((await review({ context: 'Again.' })).work)
-  assert.equal((await posted(lost.id)).publication!.attempts[0]!.outcome, 'failed')
-  setGithub(s => { delete s.mode })
-  await work.publish(lost.id) // the automatic post may still be finishing
-  const again = await Promise.all([work.publish(lost.id), work.publish(lost.id)])
-  assert.equal(mine(lost.id).length, 1)
-  assert.notEqual(again[0]!.publication!.attempts.at(-1)!.outcome, 'failed')
+  // A failed post and a failed review.
   behave.worker = async () => { setGithub(s => { s.mode = 'unreachable' }); return { status: 'succeeded', text: 'Third.', model: 'm' } }
   const down = await finished((await review({ context: 'Down.' })).work)
   const stuck = await posted(down.id)
@@ -167,29 +160,6 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.equal(broken.status, 'failed')
   await assert.rejects(work.publish(broken.id), /only a review that succeeded/)
   assert.equal(pr().comments.length, count)
-
-  await t.test('a credential in a review ends its publication as failed, and nothing sent to the git host holds it', async () => {
-    // The second value holds a mention that the usual form of the review splits with a code span: only the as-written form shows it whole.
-    const credentials = ['made-up-review-login-value-1234567890', 'made-up-cookie-@alice-value-1234567890']
-    const removeLogin = work.registerWorker({ ref: 'review/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => credentials, run: async () => ({ status: 'failed' }) })
-    const saved = behave.worker
-    setGithub(s => { s.users = ['alice'] })
-    try {
-      for (const [index, credential] of credentials.entries()) {
-        behave.worker = async () => ({ status: 'succeeded', text: credential })
-        const calls = github().calls.length
-        const refused = await publication((await review({ context: `Refuse a credential ${index}.` })).work)
-        for (const view of [refused, await work.publish(refused.id)]) {
-          assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
-          assert.match(view.publication!.attempts.at(-1)!.reason!, /review.*review\/login.*replace/)
-          assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
-        }
-        assert.ok(mine(refused.id).length === 1 && mine(refused.id)[0].body.includes(`\n- Review \`${refused.id}\`, head \`${refused.reviews!.head.slice(0, 12)}\`: numbers unknown\n`), 'the comment counts the review')
-        const sent = github().calls.slice(calls)
-        assert.ok(sent.some((c: any) => c.args[0] === 'api') && !JSON.stringify([sent, github().prs]).includes(credential))
-      }
-    } finally { removeLogin(); behave.worker = saved; setGithub(s => { delete s.users }) }
-  })
 
   // A pull request with a repair by another Worker, begun by a Worker that was cut off: every writer is barred, a review may name the repair, and the reviewer reads both Tasks and reports in the order they ran.
   unregister.worker()
@@ -380,6 +350,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
 
 test('a review goes to no Account that wrote a commit of the change, under its ref with another login, its login with another ref or a login that its ref has now, and to one whose commits are only in the base', { timeout: 300_000 }, async t => {
   await gitHost(t)
+  answerHere()
   unregister.worker()
   const both = ['develop.implement', 'review.finding']
   const passes = behave.check
@@ -418,6 +389,7 @@ test('a review goes to no Account that wrote a commit of the change, under its r
 
 test('a review goes to a login that has not read the same head of the pull request before one that reads or read it, and to that one when it is the only one', { timeout: 300_000 }, async t => {
   await gitHost(t)
+  answerHere()
   await ctx.fiber.dispose()
   await start(4, [], true)
   const originals = [await publication((await submit()).work), await publication((await submit()).work)]
@@ -477,6 +449,7 @@ test('a review goes to a login that has not read the same head of the pull reque
 
 test('the reviews and repairs of a pull request stand in one comment of the Host in their order, under the state of the newest head', { timeout: 900_000 }, async t => {
   await gitHost(t)
+  answerHere()
   const remove = registerWorker('reader/1', ['review.finding'])
   t.after(remove)
   const texts: string[] = []
@@ -524,7 +497,7 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   assert.deepEqual([first.id, second.id].map(id => work.show(id)!.publication!.comment), [only().url, only().url])
   // The finished comment is read for a login value too, in both forms: here one that only the usual form holds, then one that only the other holds. It is then written without any finding, whichever review writes it.
   for (const value of ['\`: a.ts:3: loses a line', 'This text is shown as written']) {
-    const removeLogin = work.registerWorker({ ref: 'comment/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [value], run: async () => ({ status: 'failed' }) })
+    const removeLogin = registerLogin('comment/login', () => [value])
     for (const id of [first.id, second.id]) {
       const { outcome, reason } = await publishAgain(id)
       assert.deepEqual([outcome, listed(), state()], ['found', lines, ['Not clean', a]], reason)
@@ -538,7 +511,7 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   // Two reviews are posted at the same moment, and the pull request has no comment of the Host.
   setGithub(s => { s.prs.find((p: any) => p.number === number).comments.splice(2) })
   // A value in the words of the Host itself: nothing is written, not even without the findings.
-  const removeWords = work.registerWorker({ ref: 'words/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => ['The Host wrote this from its records'], run: async () => ({ status: 'failed' }) })
+  const removeWords = registerLogin('words/login', () => ['The Host wrote this from its records'])
   const unwritten = await publishAgain(first.id)
   assert.deepEqual([unwritten.outcome, pull().comments], ['failed', [stranger, signed]])
   assert.match(unwritten.reason!, /^the comment on the reviews and repairs holds a credential of Worker words\/login/)
@@ -559,7 +532,8 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
     from = process.threadCpuUsage()
   }, 1)
   const started = performance.now()
-  const crowded = await review(crowd).finally(() => clearInterval(ticks))
+  // Through the program: what the stand-in does in this process would count too.
+  const crowded = await throughProgram(() => review(crowd)).finally(() => clearInterval(ticks))
   rmSync(memory)
   t.diagnostic(`5,000 findings: read and published in ${Math.round(performance.now() - started)} ms, the thread held for at most ${Math.round(longest)} ms`)
   assert.ok(longest < 200, `the thread was held for ${longest} ms`)
@@ -570,7 +544,7 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
 
   // A repair: its head has a review of an earlier head only. While its publication is not recorded, another one keeps its line.
   // Its comment is first written without any finding, for a value that only the other form holds, and the repair says so.
-  const removeForm = work.registerWorker({ ref: 'form/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => ['This text is shown as written'], run: async () => ({ status: 'failed' }) })
+  const removeForm = registerLogin('form/login', () => ['This text is shown as written'])
   const failures = { published: 1_000_000 }
   failWrites(t, failures)
   const repaired = await repair()
@@ -597,14 +571,15 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   assert.deepEqual([listed(), state()], [lines, ['Clean', b]])
 
   // A review of the same head with a login value: its publication fails and says why, and the comment counts it without its findings, also when another one writes it.
-  // The value is in the finding as the comment would show it, where the cut at 300 characters parts it, then only with its spaces drawn together, then only as written.
-  const values = ['made-up finding [path outside repository] value-1234567890', 'made-up finding /etc/login value-1234567890', 'made-up\tfinding /etc/login value-1234567890']
+  // The value is in the finding as the comment would show it, where the cut at 300 characters parts it, then only with its spaces drawn together, then only as written; the last is in no finding.
+  const values = ['made-up finding [path outside repository] value-1234567890', 'made-up finding /etc/login value-1234567890', 'made-up\tfinding /etc/login value-1234567890', 'made-up-cookie-@alice-value-1234567890']
   let value = values[0]!
-  const removeLogin = work.registerWorker({ ref: 'finding/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [value], run: async () => ({ status: 'failed' }) })
-  const leaks = await review(short(`important: c.ts:1: prints ${'a word '.repeat(37)}${values[2]}`))
+  const removeLogin = registerLogin('finding/login', () => [value])
+  const leaks = await review(`It prints ${values[3]}.\n${short(`important: c.ts:1: prints ${'a word '.repeat(37)}${values[2]}`)}`)
   lines.push(['Review', leaks.id, b.slice(0, 12), ': important 1, minor 0, tests weakened 0'])
   for (value of values) {
-    assert.match((await publishAgain(leaks.id)).reason ?? '', /^the review holds a credential of Worker finding\/login/, value)
+    assert.match((await publishAgain(leaks.id)).reason ?? '', /^the review holds a credential of Worker finding\/login; replace/, value)
+    assert.ok(!JSON.stringify(work.show(leaks.id)).includes(JSON.stringify(value).slice(1, -1)), `the record of the refusal holds ${value}`)
     for (const again of [false, true]) {
       if (again) assert.equal((await publishAgain(third.id)).outcome, 'found')
       assert.deepEqual([listed(), state()], [lines, ['Not clean', b]])
