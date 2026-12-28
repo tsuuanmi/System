@@ -1,10 +1,11 @@
 /** Publishing a Work to the git host, on the Host of [work-host.ts](support/work-host.ts). */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
-import { before, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
 import { destinationRepository, findingsOf, ghRun, postRound, postSummary, REMOTE_LIMIT, rendersMention, SUMMARY, summaryBody } from '../src/publish.ts'
@@ -22,17 +23,23 @@ const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).
 
 /** What a `gh` that never answers was told. Its 20 seconds pass beside the tests, on a state of its own: it holds the lock. */
 let unanswered: Promise<unknown>
+let hanging: ChildProcess | undefined
 before(() => {
   const { PATH, FAKE_GH_STATE } = process.env
   const state = join(scratch, 'hanging.json')
   writeState(state, { prs: [], calls: [], mode: 'hang' })
   Object.assign(process.env, { PATH: programPath(), FAKE_GH_STATE: state })
-  // The call takes its environment as it begins.
+  const started = (message: unknown) => { hanging = (message as { process: ChildProcess }).process }
+  subscribe('child_process', started)
+  // The call takes its environment as it begins, and starts its process then.
   unanswered = ghRun(['pr', 'comment', '1', '--repo', 'test/project']).then(() => 'answered', (error: unknown) => error)
+  unsubscribe('child_process', started)
   process.env.PATH = PATH
   if (FAKE_GH_STATE === undefined) delete process.env.FAKE_GH_STATE
   else process.env.FAKE_GH_STATE = FAKE_GH_STATE
 })
+// A run of other tests alone ends before the 20 seconds do.
+after(() => { hanging?.kill('SIGKILL') })
 
 test('a remote names its GitHub repository by an HTTPS or an SSH address, and no other address does', async () => {
   const at = join(scratch, 'addresses')
@@ -76,9 +83,9 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   const opens = async (ref: string) => {
     const { prs } = github()
     const published = await publication((await submit({ ref })).work)
-    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
     setGithub(s => { s.prs = prs })
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
   }
   const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
 
@@ -607,7 +614,7 @@ exec '${realGit}' "$@"
       setGithub(s => { s.mode = 'fail-create' })
       const failed = await published(taskObject(`Asked again ${held}.`))
       setGithub(s => { delete s.mode })
-      assert.equal(failed.publication!.attempts[0]!.commit, failed.candidate!.commit)
+      assert.equal(failed.publication!.attempts[0]!.commit, failed.candidate!.commit, `${held ? 'with' : 'without'} its commit: the push is recorded`)
       const from = held ? failed.candidate! : failed.base!
       const tip = (await git(remote, ['commit-tree', from.tree, '-p', from.commit, '-m', 'added there'])).trim()
       await git(remote, ['update-ref', '-d', `refs/heads/system/${failed.id}`])
