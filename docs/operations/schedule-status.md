@@ -1,39 +1,31 @@
 ---
-summary: Read how a Schedule is doing, find its answers, and act on each kind of trouble and each reason
-related: ["[[docs/operations/execution-and-portability]]", "[[docs/operations/recovery-and-releases]]"]
+summary: Read how a Schedule is doing, find its answers, and act on its trouble and reasons
+related: ["[[docs/operations/execution-and-portability]]", "[[packages/schedule/docs/failures]]"]
 ---
 # Read a Schedule's status
 
-For a Schedule that is [declared](execution-and-portability.md#declare-it). `system host status` gives `schedules`: each name, `nextAt` when known, `last` with the Work ID, its status and whether it was a retry, and a `reason` when there is one.
-
-- A reason never stops the Host serving or the other Schedules firing. One of a refused Question or admission stands until a Firing is admitted, also after the file is corrected.
-- A Firing is not evidence that its Work finished.
-- Read the answer of a `research` Firing with `system research show --work <the Work of last>`. Those not handled yet: `system research list --topic <Schedule name> --handled no`. [Mark each](ask-for-research.md) once it was used.
+`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and a `reason` and `trouble` when there are any. Its unread answers: `system research list --topic <Schedule name> --handled no`, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used.
 
 ## Trouble
 
-`trouble` is absent when empty. [What each kind means and when it ends](../../packages/schedule/docs/failures.md#trouble).
+[What each kind means and when it ends](../../packages/schedule/docs/failures.md#trouble).
 
-| Kind | What to do |
-| --- | --- |
-| `overrun` | Inspect `work` with `system work show --work <id>`. Reduce the Question's scope or widen the cadence |
-| `missed` | Check the service logs, and keep the Host serving at due times |
-| `failing` | Inspect `work` and any `reason`. Correct the Question or its Project, Workflow or Worker setup |
+- `overrun`: inspect `work`. Reduce the Question's scope or widen the cadence.
+- `missed`: check the service logs, and keep the Host serving at due times.
+- `failing`: inspect `work` and any `reason`. Correct the Question or the setup.
 
-Trouble clears, so it does not tell how a past period went. `system work report --since <time> --until <time>` does, under [`dueTimes`](../../packages/api/docs/report-schedules.md), from the [record of due times](../../packages/schedule/docs/due-times.md). An `unreported` above 0 means that the Host lost a due time without saying so: inspect `unreportedAt` against the service logs.
+Trouble clears. For a past period read [`dueTimes`](../../packages/api/docs/report-schedules.md) of [the work report](answer-how-system-is-doing.md#read-the-work-report). An `unreported` above 0 is a due time the Host lost: compare `unreportedAt` with the service logs.
 
 ## Reasons
 
-| Reason | What to do |
-| --- | --- |
-| The expression is refused | Correct `at`; the Host applies it live. Use one systemd calendar expression, on macOS in [the form read there](../../packages/schedule/docs/a-firing.md) |
-| The expression never elapses | Choose one with a future time in the machine's time zone |
-| `systemd-analyze` cannot run (Linux) | Install systemd's analysis tool and make it reachable on the Host's `PATH`. The lookup is tried again |
-| The Question directory is missing | Create the Project's `schedules/<name>/` directory and add its Questions |
-| The Question directory is empty | Add `.yml` Task files; other extensions are ignored |
-| A `.yml` entry is refused: not a file, not a YAML map, without a title, or with `round` beside the Schedule's | Correct or move the named entry. The other Questions are asked meanwhile, and the reason stays until a later Firing finds it repaired |
-| Admission is refused | Correct the Task, Project, Workflow or Worker availability named in the reason. **The position stays**: each Firing asks this same Question and none after it, until it is admitted or its file is moved out of the directory. A refused retry is not asked again |
-| An admission has no certain receipt | Keep the state file: the same request is sent again under its original key. After the Schedule's `project` changes it is not: a Work already admitted is kept, otherwise the request is dropped |
-| The state file cannot be written | Repair what the reason names, such as the space or the permissions of `<Host home>/schedules/`. Nothing is submitted until then; writing is tried again every second |
+A reason stops neither the Host nor other Schedules. One of a refused Question or admission stands until a Firing is admitted, also after the file is corrected.
 
-For a Host that was interrupted: [Recover Work or change a release](recovery-and-releases.md).
+| Reason | Do |
+| --- | --- |
+| The expression is refused or never elapses | Correct `at`: one systemd calendar expression with a future time, on macOS in [the form read there](../../packages/schedule/docs/a-firing.md) |
+| `systemd-analyze` cannot run (Linux) | Make it reachable on the Host's `PATH` |
+| The Question directory is missing or empty | Add `.yml` Task files in the Project's `schedules/<name>/` |
+| A `.yml` entry is refused | Correct or move the named entry. The other Questions are asked meanwhile |
+| Admission is refused | Correct what the reason names. **The position stays**: no later Question is asked until this one is admitted or its file is moved out of the directory |
+| An admission has no certain receipt | Keep the state file: the same request is sent again under its key. Do not change the Schedule's `project` meanwhile, which can drop the request |
+| The state file cannot be written | Repair the space or permissions of `<Host home>/schedules/`. Nothing is submitted until then |

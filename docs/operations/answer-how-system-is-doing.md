@@ -1,34 +1,41 @@
 ---
-summary: Answer the operator's "How is System doing?" - what to call, what to say, and how to read `status`
-related: ["[[docs/operations/coordinator-notes]]"]
+summary: Answer the operator's "How is System doing?", and read `status` and the report over a period
+covers: [packages/work/src/report.ts]
+related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/README]]"]
 ---
 # Answer how System is doing
 
-For "How is System doing?", "System đang thế nào?" or "Có gì cần mình không?". You need the tools of System, or the command `system`, and the [project's notes](coordinator-notes.md).
+1. Call `status` (`system status`).
+2. Read the first page of the project's [`HANDOFF.md`](coordinator-notes.md#the-notes), its `## Asked of the operator` and `TODO.yml`.
 
-1. Call `status` (`system status`). On a Host without it: `host_status`, `work_list`, `worker_list` and the open pull requests.
-2. Read the first page of `HANDOFF.md`, its `## Asked of the operator` and `TODO.yml`, not the whole of a long file.
-3. Open a single Work only when the answer needs it.
+Answer in the operator's language and time zone, in at most about 120 words: what waits for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read. The live state wins over a note.
 
-Answer in the operator's language and time zone, in at most about 120 words unless they ask for more: what waits for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read, such as why CI failed where `gh` is denied: `status` says only whether the checks passed.
-
-The live state wins over a note; when the answer rests on a note, tell its age. Reading for an answer submits, changes and merges nothing, except a line you have just shown to be wrong, when you own it or it is on the first page.
+**Reading for an answer submits, changes and merges nothing**, except a line just shown to be wrong, when you own it or it is on the first page. What `todo.unlisted` names goes into the `works` or `pulls` of an item, by [`todo_change` or `todo_add`](coordinator-notes.md#change-the-list).
 
 ## Read `status`
 
 | It says | It means |
 | --- | --- |
-| A failure group with `lastAt` before `host.servingSince` | It last happened before the Host started. Tell it as that: not as a present fault, and not as repaired, which `status` cannot know |
-| `not-published` | The Work succeeded, but its pull request or comment was not posted. `reason` says why |
+| A failure group with `lastAt` before `host.servingSince` | It last happened before the Host started: neither a present fault nor known to be repaired |
 | `unknown` | System cannot tell. Not that nothing is open or waits |
 | `signedOutSince` | It stays after a new sign-in until an Attempt or quota probe succeeds |
-| `omitted` above 0 | Something was cut |
-| `omittedNotDone` above 0 | The open work shown is not whole: [`todo_list`](../../packages/api/docs/work-list.md#read-the-whole-list) gives the whole list of a Project, with the Works and pull requests of each item |
+| `omitted` above 0 | Something was cut: read `work_list`, `worker_list` or `host_status` |
+| `omittedNotDone` above 0 | The open work shown is not whole: [`todo_list`](../../packages/api/docs/work-list.md#read-the-whole-list) gives it |
 
-`todo` is the board. First what is `waiting` or `in progress`, with each `unknown` item that is known to wait, to be worked on by hand or to have stopped short; then `to do`, the other `unknown` ones, and the last 5 `done`. Everything else in the answer: [the status](../../packages/api/docs/status.md).
+The rest: [the status](../../packages/api/docs/status.md).
 
-When something was cut and the answer needs it, read Works in `work_list` and `work_show`, Accounts in `worker_list`, the Host and Schedules in `host_status`, pull requests on the git host, and what a Project asked in its own `HANDOFF.md`.
+## Read the work report
 
-## Keep the list right
+```sh
+system work report [--since <time>] [--until <time>]     # MCP: work_report
+```
 
-While answering, correct only a line shown to be wrong. Never write a state. Set `waiting`, `doing` or `done` only for what the Host cannot see. What `todo.unlisted` names goes into the `works` or `pulls` of an item, or of a new one, by [`todo_change` or `todo_add`](change-the-work-list.md).
+It covers the Works admitted in the period, or all. A bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#names).
+
+- The Works, by end, cause and Workflow: `works`, `failures`, `criteria`, `workflows`.
+- The pull requests and their cost: `pullRequests`, `acceptedOutcomes`, `timeToMerge`.
+- The Accounts, their unused quota, and the share of each Project: `workers`, `weeks`, `projects`.
+- The Schedules: `schedules`, `scheduleDuration`, `dueTimes`.
+- Two labels of [replays](submit-and-follow.md#run-a-recorded-task-again) compared: `replays`.
+
+[What each part counts](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.

@@ -1,36 +1,22 @@
 ---
-summary: What must be there before System can take a Work, and what to do when it is not
-related: ["[[docs/operations/work-and-clients]]", "[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
+summary: What must be there before System can take a Work, and how to try an environment that is new here
+related: ["[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
 ---
 # Before you submit
 
-Four things must hold. Each says what to do when it does not.
+1. **The Host is on this machine.** A session elsewhere needs [a token for its device](mcp-over-tailnet.md) or [an SSH key](connect-with-an-ssh-key.md#before-a-key-that-submits). When the tools are missing, try `system host status`. When a call says `not connected`, ask again for a minute or longer, then tell the operator and stop.
+2. **The repository is approved**, where the Workflow needs it.
 
-## 1. The Host is on this machine
+   - `development`, `investigate` and `engineering` need a repository the operator listed on the Host.
+   - `review` and `diff-review` need a Work that opened a pull request.
+   - The others need nothing; a `project`, when given, is an approved one.
 
-The MCP server reaches the Host through a local socket. A session elsewhere, such as a cloud session, cannot call it, except with [a token for its device](mcp-over-tailnet.md) or, for a Host's machine without Tailscale, [an SSH key](connect-with-an-ssh-key.md#before-a-key-that-submits).
+   You prepare the row; the operator approves it and the restart: [Add a Project](add-a-project.md), [Remove a Project](remove-a-project.md).
 
-- The tools are missing: try `system host status`.
-- A call says `not connected`: ask again first, because a Host that was just started can say so for a minute or longer. Then tell the operator and stop.
+   **An approved repository holds no sensitive data**, with a sandbox or without ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does, [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say).
+3. **The Check passes before the first `development` Task.** [Run it by hand](prove-a-check.md), which runs the repository's code with the operator's access, and repair what it reports.
+4. **The work is committed.** A Worker starts from the commit `ref`, by default `HEAD`, and sees nothing uncommitted.
 
-## 2. The repository is approved, where the Workflow needs it
+## Try a new environment
 
-| Workflow | Needs |
-| --- | --- |
-| `development`, `investigate`, `engineering` | A repository the operator listed on the Host |
-| `review`, `diff-review` | A Work that opened a pull request |
-| `research`, `attest`, `sort`, `brainstorm` | Nothing, unless `project` is given: that names an approved one. A Schedule always gives it |
-
-To register a repository, follow [Add a Project](add-a-project.md): you prepare the row and try it; the operator approves it and the restart. To take one off: [Remove a Project](remove-a-project.md).
-
-**An approved repository holds no sensitive data**, with a sandbox (`status`, `host.sandbox`) or without ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does, [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say): work without System.
-
-## 3. The Check passes before the first Task
-
-Before a repository's first `development` Task, [run its Check by hand](prove-a-check.md) and repair what it reports. A red Check found on a Worker's result reads as the Worker's fault. The block runs the repository's code with the operator's access.
-
-## 4. The work is committed
-
-A Worker starts from a commit: `ref`, by default `HEAD` of the repository path you give. It sees nothing uncommitted.
-
-When all four hold, [write the Task](write-a-task.md).
+Before real material goes to an environment or runtime that is new here, try it with made-up input in a disposable workspace: a whole Work, reading its evidence back, recovery after a restart, and the refusal of an unauthorized change. Report what was run, where, and what does not work. A listed device has no permission by that to be enrolled.

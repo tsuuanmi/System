@@ -1,41 +1,29 @@
 ---
-summary: Begin or complete the notes of a project - find its directory name, write the missing notes from templates, point sessions to them
-related: ["[[docs/operations/coordinator-notes]]", "[[docs/operations/coordinator-clients]]", "[[docs/operations/setup]]"]
+summary: How to begin the notes of a project and point each client to them
+related: ["[[docs/operations/coordinator-notes]]", "[[docs/operations/connect-a-coordinator]]"]
 ---
 # Begin a project's notes
 
-You need a session on the Host's machine and the [Host home](coordinator-notes.md#which-directory). What each note holds: [Keep a project's notes](coordinator-notes.md#the-notes).
+On the Host's machine:
 
-1. **Find the directory.** Take [its name](#the-name), run `mkdir -p <Host home>/projects/<name>` and read what it holds. It may hold only some notes, such as a `memory.md` written when the Project was [added](add-a-project.md#give-it-its-memory). With `HANDOFF.md`, `coordinator.md` and `TODO.yml` there, and an `AGENTS.md` that points sessions to them, change nothing and continue from them. A missing `memory.md` alone is no reason to begin again.
-2. **Write each note that is missing** from the [templates](#templates), `HANDOFF.md` first, with what you verified in this session. Keep what is there. Leave out an empty section, except `## Asked of the operator`: write `- Nothing.` there. Write `memory.md` only for an approved Project with a fact for its Workers, never a heading alone: the Host skips only a missing or blank file, so a heading reaches every Worker.
+1. **Find the directory**, `projects/<name>` in the [Host home](coordinator-notes.md#which-directory), by [its name](#the-name). Make it, or read what it holds.
+2. **Write each note that is missing** from the [templates](#templates), `HANDOFF.md` first, with what you verified in this session. Keep what is there. Write `memory.md` only for an approved Project with a fact for its Workers, never a heading alone, which would reach every Worker.
 3. **Point the sessions to them**, with [these lines](#the-lines-for-agentsmd).
-4. **Check [each client you use](coordinator-clients.md)** and [connect it](connect-a-coordinator.md) to the Host.
-
-It worked when a new session in the repository reads the notes before it does anything else.
+4. **Check [each client you use](#clients)** and [connect it](connect-a-coordinator.md) to the Host.
 
 ## The name
 
-**An approved repository** is a Project of the Host and takes its name, also where its `AGENTS.md` gives another: the Host reads `projects/<name>/memory.md` by it. No operation gives a Project's path, so read the rows under `workspaces` of the `work` row in `cordis.patch.yml` of the Host home. A row's name is its `name`, else the last segment of its `path` ([Add a Project](add-a-project.md)). The right row is the first of:
+**An approved repository** takes the name of its Project, also where its `AGENTS.md` gives another: the `name` of its row under `workspaces` of the `work` row in `<Host home>/cordis.patch.yml`, else the last segment of the row's `path`. Of several rows, take the one whose `path` you give `work_submit` as `repository`.
 
-1. the one whose `path` you give `work_submit` as `repository`, as a rule the top of your checkout (`git rev-parse --show-toplevel`);
-2. the one of the first path that `git worktree list` prints;
-3. the first whose `path` is a checkout or worktree of the repository.
+**Any other repository** takes the first of: the name its `AGENTS.md` gives; the last segment of its `origin` URL without `.git`; the folder name of the first path of `git worktree list`, without `.git`. Where that is no [Project name](add-a-project.md), take the segment above it.
 
-**Any other repository** takes the first of:
+**Do not adopt a directory of another repository.** When a Project has the name, or the directory holds files and the `Repository:` line of its `HANDOFF.md` does not name this repository, use `<owner>-<name>`.
 
-1. the name its `AGENTS.md` gives;
-2. the last segment of its `origin` URL (`git remote get-url origin`) without `.git`;
-3. without an `origin`, the folder name of the first path of `git worktree list`, without a trailing `.git`.
-
-Where 2 or 3 gives a hidden name, such as `.github` or `.bare`, or otherwise no [Project name](add-a-project.md), take the nearest one above it that is: the segment before it in the URL, or the parent folder.
-
-**A name from 2 or 3 can be taken**: a Project of the Host has it, or `projects/<name>/` holds files and none identifies this repository. Do not adopt such a directory; use `<owner>-<name>`, where the owner stands before the name in the URL, or is the folder above. The `Repository:` line of `HANDOFF.md` identifies a directory. To compare two `origin` URLs, drop the scheme, any login or token and a trailing `.git`, and read `host:owner/name` as `host/owner/name`. Without an `origin`, compare the `realpath` of the first checkouts.
-
-**A repository that is not approved is no Project.** A Work that reads or changes it is refused, and so is `--project` with its name, so no Worker gets a `memory.md` for it: write none. Keep the other notes in the same way. If it is approved later, give its row the directory's name; a `memory.md` there then reaches Workers.
+A repository that is not approved gets no `memory.md`, since no Work reads it.
 
 ## The lines for `AGENTS.md`
 
-Add them when the repository's `AGENTS.md` does not yet point sessions to `projects/<name>/`, in these words or others. A repository may be public, so they hold nothing else.
+A repository may be public, so add nothing else:
 
 ```markdown
 ## Coordinator notes
@@ -43,27 +31,40 @@ Add them when the repository's `AGENTS.md` does not yet point sessions to `proje
 A session that coordinates work here reads the notes in `projects/<name>/` of
 the System Host home first and writes them as the work moves, by
 `current/docs/operations/coordinator-notes.md` there. The home is
-`SYSTEM_HOME` when set; else the one that the `root` of `system host status`
-names, when `root` is `<home>/releases/<commit>`; else, when `root` is a
-checkout or no Host answers, the `SYSTEM_HOME` that the configuration of the
-MCP server or of the Host's service sets, and `~/.system` where neither sets
-one. A Worker that a System Host started skips this.
+`SYSTEM_HOME` when set; else the `<home>` in the `root` of `system host status`,
+when that is `<home>/releases/<commit>`; else the `SYSTEM_HOME` that the
+configuration of the MCP server or of the Host's service sets; else
+`~/.system`. A Worker that a System Host started skips this.
 ```
 
-First look at the branch the pull requests target and at the open pull requests: a session on another branch may not see lines that are there. Commit the lines on a branch and bring them in by a pull request or, in an approved repository, a `development` Work. Ask the operator before the merge.
+Bring them in by a pull request, and ask the operator before the merge.
+
+## Clients
+
+- **Claude Code:** put the line `@AGENTS.md` in a `CLAUDE.md` ([why](https://code.claude.com/docs/en/memory.md#agents-md)).
+- **Antigravity** [loads `AGENTS.md`](https://antigravity.google/docs/rules).
+- **Codex** [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md), or an `AGENTS.override.md` in its place ([connect it](connect-codex.md)).
+- **A Claude Project:** put them in its [project instructions](https://code.claude.com/docs/en/claude-projects.md), and work in [a thread on the Host's computer](#a-thread-of-a-claude-project).
+- **Another one:** put them in its standing instructions, or in your first message.
+
+### A thread of a Claude Project
+
+A cloud thread reads no notes: have it, by the project's instructions, start a thread on the Host's machine for work with System. A thread [there](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer) needs Claude Code 2.1.302 or later, the computer awake and [Remote Control](reopen-remote-control.md), which an Owner turns on for Team and Enterprise plans.
+
+**It runs commands and edits files without asking.** To be asked, start `claude remote-control` (2.1.321 or later) with `--settings` and a file that sets `disableAutoMode` to `"disable"` and `permissions.defaultMode` to `"default"`.
 
 ## Templates
 
-`HANDOFF.md`:
+Leave out an empty section of `HANDOFF.md`, except `## Asked of the operator`: write `- Nothing.` there.
 
 ```markdown
 # Handoff: <name>
 
-Updated <date, time, zone>. The work, in order: TODO.yml.
-Repository: <its `origin` URL without any login, else the first path of `git worktree list`>
+Updated <date, time, zone>.
+Repository: <its `origin` URL without any login, else its path>
 
 ## In progress
-- <branch or pull request at its head commit, or Work ID>: <what it waits for>
+- <branch, pull request or Work ID>: <what it waits for>
 
 ## Asked of the operator
 - <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
@@ -72,41 +73,8 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
 - <date, time, zone>: <the question> - <their words>
 
 ## Next step
-<the one thing to do first>
 ```
 
-`coordinator.md`:
-
-```markdown
-# Coordinating <name>
-
-## The operator's decisions
-- <date>: <the rule, in their words, and what it covers>
-
-## Preferences
-- <how they want to be asked and told>
-
-## Machine and method
-- <fact>
-```
-
-`memory.md`:
-
-```markdown
-# Memory of the project <name>
-
-- <one fact a Worker needs, on one line>
-```
-
-`TODO.yml`, with [these fields](coordinator-notes.md#the-list-of-the-work); without any work, `items: []`:
-
-```yaml
-items:
-  - id: <slug>
-    title: <the most urgent, on one line>
-    when: <slug>
-  - id: <another slug>
-    title: <the next>
-    when: <slug>
-    waiting: <the question or the cause>
-```
+- `coordinator.md`: the sections `## The operator's decisions`, each dated, in their words,, `## Preferences` and `## Machine and method`.
+- `memory.md`: one fact a line.
+- `TODO.yml`: `items:` with [these fields](coordinator-notes.md#the-list-of-the-work), or `items: []`.

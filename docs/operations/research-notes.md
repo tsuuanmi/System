@@ -1,82 +1,28 @@
 ---
-summary: A loop on a timer that turns a Topic's research results into one short note for a person and keeps the Topic's Questions up to date - what it does by itself, what it asks first, how to look at it and how to turn it off.
-related: ["[[docs/operations/work-and-clients]]", "[[docs/operations/execution-and-portability]]", "[[docs/operations/other-devices]]"]
+summary: A program on a timer that turns research results into short notes and keeps the Questions
+related: ["[[docs/operations/execution-and-portability]]"]
 ---
-
 # Turn research results into short notes
 
-A Topic that is asked again and again gives more results than a person reads. This loop keeps one short note a Topic,
-and rests or narrows the Topic's Questions by what the results say.
+This loop is a program of the operator's own, on a timer beside the Host: **this repository ships none**. One pass:
 
-**This repository ships no program for it.** The loop is a program of the operator beside the Host. This page describes
-the pattern, as it runs on one Host, and the operations of System it stands on.
+1. **Submit** one [`investigate`](ask-for-research.md) Work for each Topic with new results, with at most five of them and the present note in `context`. These and the Project's Memory go to the provider of the Account that answers. Make the key from the Topic and the results.
+2. **Check** by program the form, the lengths, and that every address in the note stands in a result. Ask once more, under a new key, for a refused answer; then leave it out and say so.
+3. **Write** the note to `<Host home>/projects/<project>/learning/<topic>.yml` by a rename. The Host does not read it.
 
-## What one pass does
+A note is no proof.
 
-A timer of the user (systemd) starts it every six hours, at a time when the Topics' Schedule does not fire.
+## What it may do by itself
 
-1. **Read.** It lists the succeeded results of one Project with `research list`, takes the result's Artifact ID from
-   `research show`, reads the text with `artifact read`, and remembers which Works it has used. For a Schedule's result
-   the list gives [the Schedule's name](../../packages/api/docs/research-results.md) as `topic`: where one Schedule
-   carries several Topics, the program has to tell them apart. A Topic with nothing new gets no Work.
-2. **Submit.** For each other Topic it submits one [`investigate`](ask-for-research.md) Work with at
-   most five results and the present note in `context`. The Task asks for the new note, a few lessons and a few wishes
-   about Questions, in a fixed form, and says to read no file.
-   - *Why `investigate`:* its step reads a repository, which a website Worker refuses, so a Claude Code or Codex Account
-     answers. The text still goes to that Account's provider.
-   - `repository` is an approved workspace. The Host sends the Memory of that workspace's Project along.
-   - The key is made from the Topic and the results. The same request under it finds the same Work, also after the
-     repository moved on. The Host refuses the key for another request, so the pass sends the Task again unchanged.
-3. **Check.** The program, not the Worker, checks the answer before it writes: the form, the lengths, and that every
-   address in the note stands in one of the results. A refused answer is asked for once more, under a new key. After a
-   second refusal those results are left out, and the pass says so.
-4. **Write.** One file a Topic, put in place by a rename: `<Host home>/projects/<project>/learning/<topic>.yml`.
+**Ask the operator before the loop starts,** for each Schedule, naming these steps and limits. [Notes on another machine](private-data.md#bring-notes-to-that-machine) are a question of their own.
 
-   | Field | Holds |
-   | --- | --- |
-   | `topic`, `title`, `updated`, `work` | Which Topic, when, and the Work the note came from. |
-   | `insights` | The lessons, each with `learned`, `why`, `do` (or null), `source` and `since`. |
-   | `note` | Markdown of at most 300 words, each fact tied to its source. |
+- **Rest a Question** after two answers that do not differ, until a written day, at most 30 days ahead. The program wakes it, not the Host.
+- **Add a follow-up**: one narrower Question, once a Question; at most 2 a call and 6 a day.
+- Keep at least 4 and at most 20 Questions active.
+- **Ask first**, at most three at a time, for a new subject, a rewritten Question or stopping one for good.
 
-   Like the [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list), it is a file of the
-   project that the Host neither reads nor writes; `system backup` copies it with the rest of `projects/`. Its `insights`
-   are not the Insights of the [glossary](../../GLOSSARY.md), which rest on Findings and are kept with `research.record`.
-
-A note is no proof: the Works of the results are.
-
-## What it does by itself, and what it asks first
-
-A program with fixed rules changes the Questions, from the results only.
-
-| Step | Rule |
-| --- | --- |
-| Rest a Question: by itself | After two answers that do not differ, until a day that is written down, at most 30 days ahead. The program wakes it, not the Host. |
-| Add a follow-up: by itself | One narrower Question for a point that was missing, once a Question; at most 2 a call and 6 a day. |
-| Limits | At most 20 active Questions, and at least 4 stay active. |
-| A new subject, a rewritten Question, stopping one for good | **Asked first.** At most three such proposals wait at a time. |
-
-A rest is a move into `retired/` of the Schedule's directory, where [the Host asks nothing](../../packages/schedule/docs/questions.md).
-Each step is one commit in the [repository of the Host home](keep-the-host-home-in-git.md).
-
-**Ask the operator before the loop starts,** for each Schedule, as for
-[any Schedule](../../.agents/skills/research/schedules.md#give-the-topic-a-purpose): approval for one covers no other.
-Say which steps it takes by itself, with these limits. Writing the notes on another machine is
-[a question of its own](private-data.md#bring-notes-to-that-machine).
-
-## Look at it
-
-- `systemctl --user list-timers` shows the next pass, and `journalctl --user -u <service>` what the last one said.
-- `system work list` shows its Works by title; `work` in a Topic's file names the one behind the note.
-- `git log -- projects/<project>` in the Host home shows each step on the Questions, and `system host status` the Schedule.
+A rest is a move into `retired/` of the Schedule's directory. Each step is one commit in the [repository of the Host home](keep-the-host-home-in-git.md).
 
 ## Turn it off, or take a step back
 
-Each part has its own switch, and the others go on:
-
-- **The pass:** `systemctl --user disable --now <timer>`. The Schedule goes on asking; to stop that too, see
-  [Schedules](execution-and-portability.md#schedule-as-a-coordinator).
-- **The steps on Questions:** the switch of that program. A Question at rest then stays so until someone moves it back.
-- **The writing on another machine:** the job on that machine.
-
-To undo a rest, move the file from `retired/` back; to undo a follow-up, move its file into `retired/`; or `git revert`
-the commit of the step. The next Firing reads the files as they are then.
+Stop its timer, with systemd by `systemctl --user disable --now <timer>`. The Schedule [goes on asking](execution-and-portability.md#remove-it), and a resting Question stays so. To undo a rest, move the file back; to undo a follow-up, move it into `retired/`; or `git revert` the step's commit.
