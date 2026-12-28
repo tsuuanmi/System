@@ -22,7 +22,7 @@ Carries one finding through the existing Workflows as one run: `investigate` che
 - At most three runs are open.
 - Each step is an ordinary Work whose key follows from the run, so a stop at any point submits none twice.
 - What a check wrote is made fit to publish before it enters a Task.
-- A change that touches a decision record or this package, or that the merge rule asks the operator about, never becomes `ready`.
+- A change that touches a [recorded decision](../../docs/architecture/findings-loop.md#never-under-the-grant) or this package, or that the merge rule asks the operator about, never becomes `ready`.
 - `ready` is not leave to merge.
 
 ## Find what you need
