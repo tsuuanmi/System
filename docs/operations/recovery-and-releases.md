@@ -245,7 +245,9 @@ stays unverified.
 ### Rehearse a release on a machine
 
 A commit is fit to release when a Host booted from it, on its own home, carried
-one Work on each enabled Runtime ([evidence map](../../.agents/project.md#evidence-map)).
+one Work on each enabled Runtime that a scratch Host takes ([evidence map](../../.agents/project.md#evidence-map)).
+It [refuses the Accounts of the `antigravity` row](../../packages/host/README.md#a-scratch-host): where that
+row is enabled, name its Runtime in the release question as not tested.
 Steps, with `<...>` for what differs between machines:
 
 1. **Host from the commit.** Make a worktree of the repository at `<commit>`,
