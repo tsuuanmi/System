@@ -45,7 +45,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `ui/schedules-aside.yml` | If no [paused or deleted Schedule](../../ui/docs/change-schedules.md) is to return |
 | `ui/approvals.*` | While no dashboard runs: [approvals](../../ui/docs/approve-a-merge.md) that wait are lost |
 | `.credentials.yaml`, yours | No: sign in again |
-| `accounts/`, filled by [signing in](../../../docs/operations/send-a-login.md) | No: sign in again, and earlier sessions are lost |
+| `accounts/`, filled by [signing in](../../../docs/operations/sign-in-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
 | `state.sqlite`, `-wal`, `-shm` | No: every record |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule ([when lost](../../schedule/docs/after-a-restart.md#when-the-state-file-is-lost)) |

@@ -35,7 +35,7 @@ what does not, and the sources to open, by name.
 | Result | Home |
 | --- | --- |
 | A finding a later session or decision needs | A record `docs/research/RES-NNNN-<name>.md` by a pull request: question, sources or method, findings and limits, and what would justify adoption. Copy the front matter of the newest record; take the next ID that neither `dev` nor an open pull request holds |
-| A decision the finding changes | The [ADR of its area](../../../docs/governance/documentation.md#decisions-by-functional-area), in its own pull request |
+| A decision the finding changes | The [page of its subject](../../../docs/governance/documentation.md#a-lasting-choice), in its own pull request |
 | An answer for the operator now | A [page the reply links](../../../AGENTS.md#coordinator-notes), or the reply itself without a page tool |
 
 Run [`verify`](../verify/SKILL.md) before reporting a finding.

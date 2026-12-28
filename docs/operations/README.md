@@ -12,16 +12,16 @@ Each page answers one task. They describe the intended way; what was not tried s
 - [Install the Host](install.md), or [on a Mac](install-on-macos.md); [work on System itself](develop.md)
 - [Start, stop and change the Host](run-the-host.md)
 - [Connect a Coordinator](connect-a-coordinator.md), or [Codex as one](connect-codex.md)
-- [Add a Project](add-a-project.md), [run its Check by hand](prove-a-check.md), [remove it](remove-a-project.md)
+- [Add a Project](add-a-project.md), [run its Check by hand](prove-a-check.md), [remove it](add-a-project.md#remove-a-project)
 - [Turn the sandbox on or off](turn-on-the-sandbox.md)
 - [Open the dashboard](open-the-dashboard.md)
-- [Carry findings through as runs](carry-findings-through.md)
+- [Carry findings through as runs](give-an-account-work.md#carry-findings-through)
 
 ## Accounts
 
 - [Sign in an Account](sign-in-an-account.md): every kind of login, step by step
-- [Add an Account](add-an-account.md) with a command line, or [for Muse](add-a-muse-account.md)
-- [Send a login to the Host's machine](send-a-login.md) without showing it
+- [Add an Account](add-an-account.md) with a command line, or [for Muse](add-an-account.md#a-muse-account)
+- [Send a login to the Host's machine](sign-in-an-account.md#steps) without showing it
 - [Choose which steps an Account takes](give-an-account-work.md)
 
 ## Give System work

@@ -33,7 +33,7 @@ Take it out of `cordis.patch.yml` and keep its number. **An Attempt that ran whe
 
 ## Renew a login
 
-Store the new value under the same credential name, or sign in again into the same directory. The next step uses it, unless the Account has [another mark than `signed-out`](../../packages/host/docs/account-marks.md).
+Store the new value under the same credential name, or sign in again into the same directory. The next step uses it, unless the Account has [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account).
 
 ## A Claude Code Account
 

@@ -1,6 +1,6 @@
 ---
 name: docs
-description: Use in this repository when writing, changing, moving or deleting a document, a README, an ADR or a skill, and when a code change moves a fact a document states.
+description: Use in this repository when writing, changing, moving or deleting a document, a README or a skill, and when a code change moves a fact a document states.
 ---
 
 # Documents
@@ -37,7 +37,7 @@ a Coordinator, the pull request says it was not tried.
 ## 3. Check
 
 Commit, then run the [checks](../../../docs/governance/documentation.md#check-a-change) against `origin/dev`. Read each page
-that `impact` names. If it is still true, waive it on one line of a commit, or as a Worker in the `reason` of your report:
+that `impact` names. If it is still true, waive it on one line of a commit, or as a Worker in the `reason` of your report. A repair does not rewrite the text of the pull request: there the Coordinator adds the line.
 
 ```text
 Docs-Unchanged: <path> — <why it is still true>

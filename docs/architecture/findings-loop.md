@@ -1,6 +1,6 @@
 ---
 summary: The Operator's grant that lets a program start Work from a finding and open a draft pull request, with its limits and stops
-related: ["[[packages/evolution/README]]", "[[packages/research/README]]", "[[docs/requirements/philosophy]]", "[[docs/operations/carry-findings-through]]"]
+related: ["[[packages/evolution/README]]", "[[packages/research/README]]", "[[docs/requirements/philosophy]]", "[[docs/operations/give-an-account-work]]"]
 ---
 # The findings loop
 

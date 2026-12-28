@@ -6,7 +6,7 @@ related: ["[[docs/operations/what-closes-the-way-back]]"]
 
 The boot trial of `system update` uses an empty store. So open a copy of the Host's own records with a release first.
 
-**A Host continues the unfinished Works of its store, and publishes a succeeded one that has no recorded try, even without a Worker.** On a copy that would happen twice: until the copy is made, keep the installed Host at rest: `works.running` is 0 in `system host status`, each Schedule there shows no `reason` and a `nextAt` after the copy, and neither you nor a [run of a finding](carry-findings-through.md) submits.
+**A Host continues the unfinished Works of its store, and publishes a succeeded one that has no recorded try, even without a Worker.** On a copy that would happen twice: until the copy is made, keep the installed Host at rest: `works.running` is 0 in `system host status`, each Schedule there shows no `reason` and a `nextAt` after the copy, and neither you nor a [run of a finding](give-an-account-work.md#carry-findings-through) submits.
 
 1. Copy the store, with Node 24, into a directory that only you can read. The last line is that directory, `<copy-home>` below:
 

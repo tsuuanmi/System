@@ -51,7 +51,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
   that too: on a scratch home, never with the installed `system`, which would move the installed Host.
 - **A change at a boundary with the outside** needs its [one real run](../../project.md#evidence-map), within the operator's
   limit.
-- **[Rehearse the way back](../../../docs/operations/rehearse-the-way-back.md)**, and note which new event kind, Workflow or
+- **[Rehearse the way back](../../../docs/operations/open-a-copy-of-the-store.md#rehearse-the-way-back)**, and note which new event kind, Workflow or
   setting [closes it](../../../docs/operations/what-closes-the-way-back.md), which it does not show.
 
 ## 4. Move `main`, update the Host
@@ -61,7 +61,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
 3. Until step 9, submit nothing and stop what submits:
    - the timer, where there is one: `systemctl --user stop system-reports.timer system-reports.service`;
    - an open run of the `evolution` row: see that none submits, or
-     [turn the row off](../../../docs/operations/carry-findings-through.md). That needs a restart, which cancels running
+     [turn the row off](../../../docs/operations/give-an-account-work.md#carry-findings-through). That needs a restart, which cancels running
      Attempts: only at `works.running` 0;
    - the Schedules, when one is due before step 8 is done or shows no `nextAt` in `system host status`: set them aside as
      [steps 3 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.

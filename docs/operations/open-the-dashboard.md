@@ -35,7 +35,7 @@ Each stands beside `allow` and is off by default ([all settings](../../packages/
 
 | Setting | What the page then does | What it needs |
 | --- | --- | --- |
-| `changelog: owner/name` | Shows [each release](../../packages/ui/docs/changelog.md) | `gh` on the Host's `PATH`, signed in under its `HOME` |
+| `changelog: owner/name` | Shows [each release](../../packages/ui/docs/what-it-shows.md#changelog) | `gh` on the Host's `PATH`, signed in under its `HOME` |
 | `schedules: true` | [Changes and deletes Schedules](../../packages/ui/docs/change-schedules.md), and asks Questions, whose text goes to outside websites | `serve` |
 | `approve: { repository: owner/name, checkout: /home/me/name }` | [Merges a pull request](../../packages/ui/docs/approve-a-merge.md) you approve | Linux, `serve`, `git`, and `gh` as above, with leave to merge |
 

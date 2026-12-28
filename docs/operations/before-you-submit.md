@@ -11,7 +11,7 @@ related: ["[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
    - `review` and `diff-review` need a Work that opened a pull request.
    - The others need nothing; a `project`, when given, is an approved one.
 
-   You prepare the row; the operator approves it and the restart: [Add a Project](add-a-project.md), [Remove a Project](remove-a-project.md).
+   You prepare the row; the operator approves it and the restart: [Add a Project](add-a-project.md), [Remove a Project](add-a-project.md#remove-a-project).
 
    **An approved repository holds no sensitive data**, with a sandbox or without ([the Development phase](../architecture/development-phase.md#what-is-on-and-off)). If this one does, [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say).
 3. **The Check passes before the first `development` Task.** [Run it by hand](prove-a-check.md), which runs the repository's code with the operator's access, and repair what it reports.

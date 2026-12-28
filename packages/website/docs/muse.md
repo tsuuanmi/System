@@ -1,11 +1,11 @@
 ---
 summary: How a Muse turn runs, which reply is the answer, how long it waits, where the login is kept
 covers: [packages/website/src/providers/muse/index.ts]
-related: ["[[docs/operations/add-a-muse-account]]", "[[packages/website/docs/failures]]"]
+related: ["[[docs/operations/add-an-account]]", "[[packages/website/docs/failures]]"]
 ---
 # Muse
 
-Part of [website](../README.md). The row reaches [muse.ai](https://muse.ai/), a personal agent, through the command [muse-cli](https://github.com/nikships/muse-cli). [Install it](../../../docs/operations/add-a-muse-account.md).
+Part of [website](../README.md). The row reaches [muse.ai](https://muse.ai/), a personal agent, through the command [muse-cli](https://github.com/nikships/muse-cli). [Install it](../../../docs/operations/add-an-account.md#a-muse-account).
 
 **Muse acts on the apps that the Account has connected. An Account for System has none.**
 

@@ -11,7 +11,7 @@ For a checkout: [Work on System itself](develop.md).
 curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
 ```
 
-[What it needs and does](install.md). A Mac is a trial: [its page](install-on-macos.md), [what was tried](macos-trials.md).
+[What it needs and does](install.md). A Mac is a trial: [its page](install-on-macos.md), [what was tried](add-a-machine.md#on-a-mac).
 
 ## Install the Host
 
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 ## Back up every day
 
-[On Linux](back-up.md) or [macOS](back-up-on-macos.md), and [the settings in Git](keep-the-host-home-in-git.md).
+[On Linux](back-up.md) or [macOS](back-up.md#a-job-on-a-mac), and [the settings in Git](keep-the-host-home-in-git.md).
 
 ## When something fails
 

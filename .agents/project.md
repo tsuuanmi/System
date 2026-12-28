@@ -6,8 +6,6 @@ Rules live in [AGENTS.md](../AGENTS.md).
 
 From the root.
 
-
-
 | Purpose | Command |
 |---|---|
 | Toolchain | `nvm use` for the Node of `.nvmrc`; `corepack enable` once, for the pinned pnpm |
@@ -16,10 +14,8 @@ From the root.
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | `tests=$(node scripts/tests.ts) && echo "$tests" \| xargs -r node --test`; it also takes changed files. It [can miss a file](../scripts/tests.ts) |
 | Full checks | `pnpm check`: the documentation check, the typecheck, then the tests ([fewer for documents alone](../docs/architecture/development-phase.md#tests-of-documents)); `pnpm test` runs every test. They need `python3`, `bwrap`, git 2.41 or later and a user that is not root |
-
-
 | Docs checks | `python3 scripts/docs.py check` and `python3 scripts/docs.py impact origin/dev`; CI runs both |
-| Stack upgrades | By a Task: `pnpm outdated -r`, then the catalog of `pnpm-workspace.yaml`; [for DSH](../docs/architecture/dsh-and-cordis.md#raising-a-version) |
+| Stack upgrades | By a Task: `pnpm outdated -r`, then the catalog of `pnpm-workspace.yaml`; [for DSH](../docs/architecture/dsh-and-cordis.md#raise-a-version) |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check`; without `SYSTEM_HOME` it is the operator's Host home |
 | Serve and call a Host | `pnpm host serve`, then `pnpm --silent system <operation>` with the same `SYSTEM_HOME`; `pnpm system help` lists the operations |
 | The installed Host | `system <operation>` from any directory. `system update` [moves it](../docs/operations/update.md); never update or restart it to try a change |
@@ -29,7 +25,7 @@ The compile cache of the tests, `node_modules/.cache/compile`, can be deleted at
 ## Where tests live
 
 - `packages/<package>/tests/*.test.ts`. The helper that boots a Host in a temporary home is in [boot.test.ts](../packages/host/tests/boot.test.ts), the whole path of a Work in [work.test.ts](../packages/host/tests/work.test.ts).
-- Shared stand-ins: the agent CLI `packages/runtime/tests/fixtures/fake-claude.mjs` , the MCP client `packages/mcp/tests/support/client.ts`, `gh` and `ssh` in `packages/work/tests/fixtures/`.
+- Shared stand-ins: the agent CLI `packages/runtime/tests/fixtures/fake-claude.mjs`, the MCP client `packages/mcp/tests/support/client.ts`, `gh` and `ssh` in `packages/work/tests/fixtures/`.
 
 ## Evidence map
 
@@ -38,12 +34,10 @@ The compile cache of the tests, `node_modules/.cache/compile`, can be deleted at
 | A Worker's change passes | The affected tests and the typecheck exit 0 on the final tree |
 | The Check passes on a commit | The Host's Check Verdict names it, `pnpm check` exits 0 on a clean tree at it, or the `check` run of the pull request is green for it |
 | The tests pass on macOS | A green `macos` run [started by hand](#the-run-on-macos) on that commit |
-
 | A Work ran, and how it ended | `pnpm --silent system work show --work <id>`: `status`, the `check` result with its `subject` commit, `integration` |
 | The Host boots; a plugin is mounted or disabled | `pnpm host check` exits 0 and its JSON has `"ready": true` and the `state` of each row; never the Profile file |
 | Which code a Host runs | `root` in `system host status`, not `~/.system/current` |
 | Merged into `dev` | After `git fetch`, `git merge-base --is-ancestor <commit> origin/dev` with the squash commit of `gh pr view <number> --json state,mergeCommit`, not the head |
-
 | A change at a boundary with the outside works: an agent CLI, the machine's processes, the git host, the update path | One real run on a Host with its own `SYSTEM_HOME`, its output in the pull request; no stand-in |
 | A commit is fit to release | A Host booted from it on its own `SYSTEM_HOME` carried one Work on each enabled Runtime that a scratch Host takes; the release question names each other one as not tested ([steps](../docs/operations/rehearse-a-release.md)). When the update path changed: `system update` and the way back ran on a scratch home |
 

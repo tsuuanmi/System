@@ -11,7 +11,7 @@ repository.
 ## 1. Take over
 
 Read the [notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects-notes);
-[when a takeover is complete](../../../docs/operations/reopen-a-work.md).
+[when a takeover is complete](../../../docs/operations/submit-and-follow.md#reopen-a-work).
 
 ## 2. Choose who does it
 
@@ -19,7 +19,7 @@ A change to an approved repository is a `development` Work, a case of a running 
 the pull request of a Work `review`; [the rest](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
 
 All work with a fitting Workflow goes to System, a repair too, but for work with sensitive data
-([the limit](../../../docs/decisions/ADR-0009-development-phase.md#decision)). By hand you do only:
+([the limit](../../../docs/architecture/development-phase.md#what-is-on-and-off)). By hand you do only:
 
 - what carries this loop: reading, one aimed test in a scratch worktree, comments, answers,
   [clearing a conflict with `dev`](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev);
@@ -46,7 +46,7 @@ Task, the Memory and a checkout; a website Worker no checkout.
 
 ## 4. Follow it
 
-Act by [what the record says](../../../docs/operations/reopen-a-work.md); after a failure
+Act by [what the record says](../../../docs/operations/submit-and-follow.md#reopen-a-work); after a failure
 [find the cause first](../../../docs/operations/after-a-failure.md). After two failures of a Task for the same cause, stop
 submitting it, record the cause in `HANDOFF.md` and give the operator a recommendation; an unavailable Account or a stopped Host
 does not count.
@@ -231,7 +231,7 @@ Always asked, whatever the size:
   a skip, is none once a review says so, as above;
 - every release and every step on the installed Host;
 - a pull request of the
-  [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)
+  [findings loop](../../../docs/architecture/findings-loop.md)
   while that grant says it waits for the operator.
 
 What a review of an earlier head names of these is asked too, also when the reviews of the
@@ -248,5 +248,5 @@ when it is given, and read there what a refusal holds.
 ## 7. Hand over
 
 Write the notes, so that a new session could continue from them alone, and tell the operator what
-[a handover](../../../docs/operations/reopen-a-work.md) tells. A correction needed twice goes into the repository by a pull
+[a handover](../../../docs/operations/submit-and-follow.md#reopen-a-work) tells. A correction needed twice goes into the repository by a pull
 request.

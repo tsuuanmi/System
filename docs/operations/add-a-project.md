@@ -9,7 +9,7 @@ You need an [installed Host](install.md), its user, and [Node 24 on `PATH`](inst
 
 Workers run commands in worktrees of the repository, and the Host runs its Check and opens draft pull requests. **With the sandbox off, the default, those commands have your disk, home and network.** [With it on](turn-on-the-sandbox.md) a Worker's can still read most of the disk.
 
-- Approve only a repository that holds nothing sensitive ([ADR-0009](../decisions/ADR-0009-development-phase.md)).
+- Approve only a repository that holds nothing sensitive ([the Development phase](../architecture/development-phase.md#what-is-on-and-off)).
 - Keep secrets out of Tasks and the Memory: they reach Workers, website Workers too.
 - With the sandbox on, fill its package store under `commandHome` first: Workers reach [few hosts or none](turn-on-the-sandbox.md#what-each-can-reach).
 

@@ -16,7 +16,7 @@ For an [installed Host](install.md) under systemd; [launchd](install-on-macos.md
 
 ## What a restart does to running Works
 
-It cancels their Attempts and keeps their changes. Afterwards each such step opens once more. [A second stop, or no other Worker for the step](after-a-host-stop.md), fails the Work.
+It cancels their Attempts and keeps their changes. Afterwards each such step opens once more. [A second stop, or no other Worker for the step](recovery-and-releases.md#after-a-host-stop), fails the Work.
 
 ## After a failure
 

@@ -29,7 +29,7 @@ Carries one finding through the existing Workflows as one run: `investigate` che
 
 | You want to | Read |
 | --- | --- |
-| Turn the row on or off | [Carry findings through as runs](../../docs/operations/carry-findings-through.md) |
+| Turn the row on or off | [Carry findings through as runs](../../docs/operations/give-an-account-work.md#carry-findings-through) |
 | Start a run, or see why it stopped or waits | [A run](docs/a-run.md) |
 
 ## Settings

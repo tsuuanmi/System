@@ -4,7 +4,7 @@ covers: [install.sh, packages/host/src/unit.ts]
 ---
 # The Host on macOS
 
-A trial, not supported: [what was tried](macos-trials.md). launchd keeps the Host by [the job `system-host`](../../packages/host/docs/launchd.md).
+A trial, not supported: [what was tried](add-a-machine.md#on-a-mac). launchd keeps the Host by [the job `system-host`](../../packages/host/docs/launchd.md).
 
 ## Install
 
@@ -18,7 +18,7 @@ The Host's account, and what its Workers run, can change the list in the Host ho
 - **`ProgramArguments`** starts programs of that Host: for `system-host` a Node and `current/packages/host/bin/host.ts` in the Host home, for `system-backup` `bin/system` there with `backup`.
 - **`StandardOutPath` and `StandardErrorPath`** are in `logs/` of the Host home.
 - **`EnvironmentVariables`**, only in the list of `system-host`, holds `PATH` and `SYSTEM_HOME`, the Host home.
-- **No other key** is there than those of the [Host's list](../../packages/host/docs/launchd.md#install-the-job) or the [backup's](back-up-on-macos.md).
+- **No other key** is there than those of the [Host's list](../../packages/host/docs/launchd.md#install-the-job) or the [backup's](back-up.md#a-job-on-a-mac).
 
 Answer `n` to a `^[`, or to a key or value over several lines, and scroll back to the `{` that begins the list. One Host at a time.
 

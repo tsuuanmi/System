@@ -37,7 +37,7 @@ system artifact read --artifact <result>    # the `result` that `work show` name
 
 The `evolution` row takes a finding that you or a Coordinator start [up to a reviewed draft pull request](../../packages/evolution/README.md). It is off by default. It needs:
 
-- the Project System, which alone has [the grant](../decisions/ADR-0003-host-and-caller.md#the-findings-loop), with a `pullRequest`;
+- the Project System, which alone has [the grant](../architecture/findings-loop.md), with a `pullRequest`;
 - Accounts that offer `investigate.report`, `develop.implement` with a model for `frontier`, and `review.finding`;
 - for a finding with `proposedBy`, an Account of another Provider than the one that proposed it.
 

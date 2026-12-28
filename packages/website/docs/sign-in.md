@@ -16,12 +16,12 @@ Part of [website](../README.md). The whole order of work: [Sign in an Account](.
    | --- | --- |
    | Gemini | The Cookie header of a request to `gemini.google.com` |
    | ChatGPT | The Cookie header, and the User-Agent of the same browser for `userAgent` |
-   | Muse | The Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/add-a-muse-account.md)) |
+   | Muse | The Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/add-an-account.md#a-muse-account)) |
    | DeepSeek | In the page's local storage: the `value` inside the JSON of `userToken` |
    | Kimi | In the page's local storage: `refresh_token` |
 
 3. Close the window at once, **without signing out**: signing out ends the session that the Host was given. Only then go on to the next Account.
-4. [Send it to the Host's machine](../../../docs/operations/send-a-login.md) and store it under the name in `cookiesRef` or `tokenRef`, keeping the others. It is kept in `.credentials.yaml` in the Host home, a secret that only its owner may read (`chmod 600`).
+4. [Send it to the Host's machine](../../../docs/operations/sign-in-an-account.md#steps) and store it under the name in `cookiesRef` or `tokenRef`, keeping the others. It is kept in `.credentials.yaml` in the Host home, a secret that only its owner may read (`chmod 600`).
 5. Run `system account list`.
 
 Nothing renews a session; one can end within hours. When an Attempt is `signed-out`, sign in with the email that `account list` names, replace the value under the same name and keep the `ref`. No restart is needed.

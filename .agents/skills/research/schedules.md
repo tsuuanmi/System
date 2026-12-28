@@ -15,7 +15,7 @@ A project that the Host does not serve asks by one-off `research` Works without 
 chooses, whose Memory goes along. One with [sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say)
 must not be served and asks only in general terms that name nothing of it.
 
-To post results on a pull request, follow [research on a Round](../../../docs/operations/follow-a-round.md).
+To post results on a pull request, follow [research on a Round](../../../docs/operations/ask-for-research.md#follow-a-round).
 
 ## Write a research Question
 
@@ -36,7 +36,7 @@ Schedule none that only asks to judge code: start from a recorded failure, with 
 ## Write a brainstorm Question
 
 Ask for one proposal in at most 400 words, with “No new component”, the candidates to choose among, and the Host's figures from
-the [Work report](../../../docs/operations/read-the-work-report.md), dated and refreshed at each reuse.
+the [Work report](../../../docs/operations/answer-how-system-is-doing.md#read-the-work-report), dated and refreshed at each reuse.
 
 ## Try and order Questions
 
@@ -61,7 +61,7 @@ it; the smallest change; what shows it done; the event that admits it; its sourc
   [Add on evidence](../../../docs/requirements/philosophy.md#add-on-evidence).
 - `propose`: ready for the operator to decide.
 - `doing`: the operator said to do it, or the
-  [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop) took it under its grant.
+  [findings loop](../../../docs/architecture/findings-loop.md) took it under its grant.
 - `done`: its evidence was seen after the release.
 - `closed`: in the project already, against a decision, disproved, or set aside by the operator.
 
