@@ -1,0 +1,28 @@
+packages/schedule/README.md#schedule	packages/schedule/README.md	
+packages/schedule/README.md#settings-and-questions	packages/schedule/docs/questions.md	The fields of a Schedule: README.md#settings; an edit of them: docs/a-firing.md#an-edit-of-the-settings; a refused state file: docs/after-a-restart.md#a-refused-state-file; the state file's fields, and what each entry needs: State and STATE in src/index.ts
+packages/schedule/README.md#time-and-state	packages/schedule/docs/a-firing.md	The expressions of at: docs/calendar.md; the state file: docs/after-a-restart.md; the language, colour and output limit of the calendar command, both words for a later time, and a reason changed by another release: src/calendar.ts, src/index.ts and tests/schedule.test.ts
+packages/schedule/README.md#when-the-clock-or-the-zone-changes	packages/schedule/docs/calendar.md#when-the-clock-or-the-zone-changes	
+packages/schedule/README.md#when-the-state-file-is-lost	packages/schedule/docs/after-a-restart.md#when-the-state-file-is-lost	The empty file and request in last: src/index.ts
+packages/schedule/README.md#trouble	packages/schedule/docs/failures.md#trouble	
+packages/schedule/README.md#the-record-of-due-times	packages/schedule/docs/due-times.md	The names of its fields in the file (cadences, dueFrom, recordedSince, seal): State in src/index.ts; the arguments of the calendar command for a period: src/calendar.ts
+packages/schedule/README.md#waits	packages/schedule/docs/a-firing.md#waits	Unchanged state is not rewritten: src/index.ts
+packages/schedule/README.md#the-schedule-case	packages/schedule/docs/measure.md	What the source of a value says when the Host reports no classes or steps: bin/measure.ts and tests/measure.test.ts
+packages/schedule/README.md#the-faults	packages/schedule/docs/faults.md	What stderr says of each fault, and the fixture that holds an admission: bin/faults.ts
+packages/schedule/README.md#growth	packages/schedule/docs/measure.md#growth	
+packages/schedule/README.md#tests	packages/schedule/README.md#code	What each test stands in for and injects: the tests
+packages/research/README.md#research	packages/research/README.md	
+packages/research/README.md#what-is-here	packages/research/docs/results.md	The files: README.md#code; the tables of the store: src/index.ts
+packages/research/README.md#findings-and-insights	packages/research/docs/findings.md	
+packages/research/README.md#settings	packages/research/README.md#settings	
+packages/research/README.md#what-cleaning-removes	packages/research/docs/cleaning.md	
+packages/research/README.md#tests	packages/research/README.md#code	
+packages/evolution/README.md#evolution	packages/evolution/README.md	
+packages/evolution/README.md#settings	packages/evolution/README.md#settings	
+packages/evolution/README.md#what-is-here	packages/evolution/README.md#code	
+packages/evolution/README.md#a-run	packages/evolution/docs/a-run.md	The fields kept of a run: runSchema in src/run.ts; the reader of the last review: src/run.ts
+packages/evolution/README.md#how-a-run-that-pauses-goes-on	packages/evolution/docs/a-run.md#how-a-run-goes-on	That nothing is read, parsed or redacted meanwhile: tests/row.test.ts
+packages/evolution/README.md#what-stops-a-run	packages/evolution/docs/limits.md#what-stops-a-run	
+packages/evolution/README.md#what-a-run-waits-for	packages/evolution/docs/limits.md#what-a-run-waits-for	
+packages/evolution/README.md#ready-is-not-may-be-merged	packages/evolution/docs/a-run.md#the-states	
+packages/evolution/README.md#starting	packages/evolution/docs/a-run.md	
+packages/evolution/README.md#tests	packages/evolution/README.md#code	How the stand-in of row.test.ts counts what is read: the test
