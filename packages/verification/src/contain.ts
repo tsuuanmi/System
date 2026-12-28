@@ -12,7 +12,7 @@
 import { isUtf8 } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path'
 
 /** The directories of the root that hold the installed system. They stay in view. */
 const SYSTEM = ['/bin', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/sbin', '/sys', '/usr']

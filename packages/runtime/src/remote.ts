@@ -8,7 +8,7 @@
  * Host's own.
  */
 import { git, GitError, type GitTree, pin, resolve } from '@system/git'
-import type { Left, Worker, WorkerRequest, WorkerResult } from '@system/work'
+import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { there } from '@system/work/elsewhere'
 import { absolute, bundle, BYTES_PER_MS, callMachine, pauses, Refused, repositoryName, Silence, type SshMachine, sshMachineSchema } from '@system/work/ssh'
 import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { clip, FILES_STAY, filesStayAt, hostHome, keepChange, resolved, setEarlierAside } from './index.ts'
-import { ANOTHER_MACHINE, answers, CHANGE_BYTES, type Outcome, PROTOCOL, type Request, type Start, TEXT_BYTES } from './machine-protocol.ts'
+import { ANOTHER_MACHINE, answers, CHANGE_BYTES, type Outcome, PROTOCOL, type Request, TEXT_BYTES } from './machine-protocol.ts'
 
 /** What the row says of paths and the sandbox, for that machine. Absent, the default of the row there: nothing is taken from the Host's machine. */
 const settings = {

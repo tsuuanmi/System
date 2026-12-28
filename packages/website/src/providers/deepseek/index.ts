@@ -21,7 +21,6 @@ const row = websiteRow({
   turn: deepseekTurn,
   email: deepseekEmail,
 })
-export type DeepseekConfig = z.input<typeof row.schema>
 export const deepseekWorkers = row.workers
 export const rowWorkers = row.rowWorkers
 export const spec = row.spec

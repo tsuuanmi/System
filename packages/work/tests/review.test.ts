@@ -8,7 +8,7 @@ import { git, resolve, type GitTree } from '@system/git'
 import { evidenceOf } from '@system/api/evidence'
 import { findingsOf, newestHead, rendersMention, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
 import { answerHere, throughProgram } from './support/gh-here.ts'
-import { type WorkRecord } from '../src/record.ts'
+import type { WorkRecord } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
 import type { WorkerResult } from '../src/index.ts'
 import { home, repo, CHECK, ctx, work, seen, unregister, behave, change, start, registerLogin, registerWorker, taskObject, report, submit, every, finished, refused, read, until, github, setGithub, publication, gitHost, whileOthersFetch, failWrites } from './support/work-host.ts'
@@ -181,7 +181,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.equal(repaired.status, 'succeeded')
   const cutAgain = registerWorker('cut/1', both)
   let firstAgain = registerWorker('first/1', [...both, 'tier.frontier'])
-  behave.worker = async (request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
+  behave.worker = async (_request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
   const barred = await finished((await review({ reviews: repaired.id, context: 'Barred.' })).work)
   assert.equal(barred.status, 'failed')
   assert.match(barred.reason!, /cut\/1 \(wrote the change/)
@@ -454,7 +454,7 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   t.after(remove)
   const texts: string[] = []
   const develop = behave.worker
-  behave.worker = async (request, ref) => {
+  behave.worker = async (request) => {
     if (request.produces !== 'text') return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report }
     return { status: 'succeeded', text: texts.shift()!, model: 'm' }
   }

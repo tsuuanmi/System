@@ -30,7 +30,7 @@ interface Waiting { key: string; looks: number; answer(own: boolean): void }
  * that waits for its next read holds up no other.
  */
 export function ownConnections(table: string, uid: number, open = (path: string) => createReadStream(path, { encoding: 'latin1' })): (socket: Socket) => Promise<boolean> {
-  let waiting: Waiting[] = []
+  const waiting: Waiting[] = []
   let reading = false
 
   async function look(batch: Waiting[]): Promise<void> {

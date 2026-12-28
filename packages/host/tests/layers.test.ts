@@ -12,7 +12,7 @@ import { test } from 'node:test'
 import { type CallExpression, type Identifier, type Node, type SourceFile, SyntaxKind } from 'typescript/ast'
 import {
   isAsExpression, isBinaryExpression, isBindingElement, isBlock, isCallExpression, isExportDeclaration, isFunctionLikeDeclaration, isIdentifier, isImportDeclaration,
-  isImportSpecifier, isImportTypeNode, isNewExpression, isNonNullExpression, isParameterDeclaration, isParenthesizedExpression, isPropertyAccessExpression, isSourceFile,
+  isImportSpecifier, isImportTypeNode, isNewExpression, isNonNullExpression, isParameterDeclaration, isParenthesizedExpression, isPropertyAccessExpression,
   isStringLiteralLikeNode, isTemplateExpression, isVariableDeclaration,
 } from 'typescript/ast/is'
 import { API } from 'typescript/sync'

@@ -9,7 +9,7 @@ import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
-import { validateSchedules, type Declaration } from './declaration.ts'
+import { validateSchedules } from './declaration.ts'
 
 export { parseTimes, validateSchedules }
 
