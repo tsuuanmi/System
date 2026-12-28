@@ -384,7 +384,7 @@ edit shows without a restart. A key that is no Account of System changes no text
 
 The file is for the operator alone: mode 0600, outside any repository. Whoever [can reach the page](#what-can-still-reach-it)
 can read its emails, so on a shared machine use `--names` with a port only on Linux and with `--allow`.
-[`host backup`](../host/README.md#backup) does not copy the file of the row.
+A backup [does not hold](../host/README.md#the-host-home) the file of the row.
 
 ### Save a label on the page
 
@@ -429,7 +429,7 @@ An edit by another program in the instant between the last look and the replacem
 
 A paused or deleted entry is kept as it was written in `<Host home>/ui/schedules-aside.yml` (mode 0600). It is written there
 before it leaves the settings, and leaves it only when it is in the settings again: after a stop between the two it is in
-both, and shown as running. A name that has an entry again is not overwritten. `host backup` does not copy this file.
+both, and shown as running. A name that has an entry again is not overwritten.
 
 ### Ask and rest Questions on the page
 
