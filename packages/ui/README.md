@@ -913,6 +913,38 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 - **Time.** All of it ends within 120 seconds, or those of `--limit <seconds>`, given before the repository. At the limit and on a
   signal it ends the `gh` that runs; SIGKILL ends nothing.
 
+## Change the page
+
+A browser gets the page as one answer. [`src/page.ts`](src/page.ts) joins it when the server starts, from the files of
+[`src/page/`](src/page), which it names in their order: `index.html`, the markup, with those of `style/` and `script/` in
+their places. The scripts are one scope, so each uses the names of the others.
+
+| Subject | In `style/` | In `script/` |
+| --- | --- | --- |
+| Every page: colours, text, times, hidden emails, the words of a reason, icons | `base.css`, `parts.css` (boxes, rows, tables, fields) | `base.js`, `reasons.js`, `icons.js` |
+| [Home](#home) | `home.css`, `quota.css` | `home.js`, `questions.js` (what waits), `accounts.js` and `quota.js`, `faults.js` |
+| [Tasks](#tasks) | `tasks.css` | `board.js`, `tasks.js`, `works.js` (Works that run, published changes) |
+| [Research](#research) | `research.css`, `answer.css` | `research.js`, `answer.js` (the text of an answer), `schedules.js` |
+| [System](#system), [Changelog](#changelog) | `system.css` | `looks.js` (what needs a look), `failures.js`, `changelog.js` |
+| Dialogs | `dialogs.css`, `question.css` (also text for a screen reader alone) | `dialogs.js` (opens one, and what each button does), `task-dialog.js`, `steps.js`, `schedule-dialog.js`, `question-form.js` |
+| [Approve a merge](#approve-a-merge-on-the-page) | `dialogs.css` | `approve-dialog.js`, `gate-lines.js` (the gate's lines in plain words), `fates.js` (what became of a pull request) |
+| Layouts | `narrow.css`, `phone.css`, `wide.css`, `finger.css` | `board.js`, which asks for the wide one |
+| Drawing, reading, sending, events | | `pages.js` (each page put together), `draw.js`, `read.js`, `press.js`, `events.js` |
+
+A new rule or function goes into the file of its subject; one that several pages use, into those of every page. A rule for
+one layout alone goes into the file of that layout. Of two rules that weigh the same the later one holds, so `phone.css`,
+`wide.css` and `finger.css` stay last. What runs at once, outside a function, can use only what stands before it. A new file
+is also named in `src/page.ts`, at its place in the order.
+
+Its design, after the skill `frontend-design` of [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) (Apache-2.0):
+
+- Name a thing as the operator knows it, not as the code does.
+- Give each word one job, and say a thing once.
+- A line, a border or a sign says something about the content, or is left out.
+- Keep the pages quiet, and let one thing on each stand out.
+- An action keeps its name from the button to its result, and a fault says what is wrong and what to do.
+- Before you are done, look at a picture of the page at a phone and at a computer, and take one thing away.
+
 ## Limits
 
 - Two pages started in the same instant on a socket that an ended one left can both start; only the later is reached.
@@ -926,7 +958,8 @@ packages/ui/bin/changelog.ts <owner/name>`. It prints one JSON line. With `ok` t
 
 Each file of `tests/` has the name of what it holds: `view`, `names`, `schedules`, `questions`, `peer` (the guard),
 `row`, `socket`, `server`, `approve-button` (the server's side of an approval), `approve` (the command, with a stand-in
-`gh` and gate) and `changelog`. `page.test.ts` runs the script of the page against a stand-in DOM; it also holds that a
-usual Home, with one fault that System found, has at most 110 words, on a computer 125, and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a
-real Host with the row. No test calls GitHub or uses a browser: how the page looks is checked by hand in WebKit at 402 x
-714 and 874 x 340 with touch, and at 1470 x 820 and 1710 x 976.
+`gh` and gate) and `changelog`. `page.test.ts` runs the script of the page against a stand-in DOM; it also holds that
+each file of [the page](#change-the-page) is joined once, and that a usual Home, with one fault that System found, has
+at most 110 words, on a computer 125, and a usual System 120. [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots
+a real Host with the row. No test calls GitHub or uses a browser: how the page looks is checked by hand in WebKit at 402
+x 714 and 874 x 340 with touch, and at 1470 x 820 and 1710 x 976.
