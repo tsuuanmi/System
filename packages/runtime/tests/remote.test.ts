@@ -287,6 +287,50 @@ describe('an Account that names a machine', LINUX, () => {
     assert.deepEqual([one.left(), two.left()], [[], []])
   })
 
+  test('runs an Attempt with needs only on a machine that offers them all, or here where the Host does; starts none while those are full or away, and says so until one can take it', async (t) => {
+    const plain = await site(t, { entry: { name: 'plain', offers: ['big-disk'] } })
+    const gpu = await site(t, { entry: { name: 'gpu', attempts: 1, offers: ['big-disk', 'gpu'], repositories: [plain.repo] } })
+    const worker = plain.workerOf({ machines: [plain.entry, gpu.entry] }, { machine: ['plain', 'gpu'] })
+    const words = ['gpu']
+    const run = async (needs: object, plan: object = { mode: 'edit' }) => worker.run(await plain.request(plan, { needs } as Partial<WorkerRequest>))
+    assert.equal(firstLine(await run({ words, host: false })), '[this Attempt ran on the machine gpu]')
+    assert.deepEqual([plain.calls(), plain.ran()], [[], ['here']], 'the machine without it was not asked')
+    assert.deepEqual([worker.place!(words, plain.repo), worker.place!(['gpu', 'macos'], plain.repo), worker.place!(words, '/another')], [{}, undefined, undefined])
+
+    const release = join(plain.out, 'release')
+    const taken = run({ words, host: false }, { mode: 'write', files: { 'new.txt': 'new\n' }, until: release })
+    await until(() => plain.ran().length === 2, 'the start of the first')
+    assert.deepEqual(worker.place!(words, plain.repo), { waits: 'every place there is taken' })
+    const second = await run({ words, host: false })
+    assert.deepEqual([second.status, second.unplaced, second.unavailable], ['failed', true, undefined], second.reason)
+    assert.equal(firstLine(await run({ words, host: true })), "[this Attempt ran on the Host's machine, because the machine gpu did not take it: all its places (1) are taken]")
+    writeFileSync(release, '')
+    assert.equal((await taken).status, 'succeeded')
+
+    const before = plain.ran().length
+    for (const [planned, why] of [[{ hello: 'down' }, 'it could not be reached'], [{ hello: { patch: { unable: 'no namespace' } } }, 'it cannot run an Attempt: no namespace']] as const) {
+      gpu.faults(planned)
+      const away = await run({ words, host: false })
+      assert.deepEqual([away.status, away.unplaced], ['failed', true], away.reason)
+      assert.deepEqual(worker.place!(words, plain.repo), { waits: why })
+      // While somebody waits the machine is asked again, and is there again once it answers.
+      await until(() => { worker.place!(words, plain.repo); return gpu.asked('hello') > 2 }, 'another question')
+      assert.deepEqual(worker.place!(words, plain.repo), { waits: why })
+      gpu.faults()
+      await until(() => worker.place!(words, plain.repo)?.waits === undefined, 'the machine')
+    }
+    // Not a machine that is away: waiting would ask it without an end.
+    gpu.faults({ start: { answer: '{"refused":"the disk is full"}' } })
+    const refused = await run({ words, host: false })
+    assert.deepEqual([refused.status, refused.unplaced], ['failed', undefined])
+    assert.match(refused.reason!, /it refused start: the disk is full/)
+    gpu.faults()
+    const unsigned = plain.workerOf({ machines: [gpu.entry] }, { machine: 'gpu', tokenRef: 'NONE' })
+    const { unavailable, reason } = await unsigned.run(await plain.request({ mode: 'edit' }, { needs: { words, host: false } }))
+    assert.deepEqual([unavailable, reason], ['signed-out', 'the credential NONE of the Account claude-code/1 is not set, so no machine that meets the needs of the Work gets its Attempt'], 'it is not given to the Host, where a login could be set by then')
+    assert.equal(plain.ran().length, before, 'nothing ran elsewhere instead')
+  })
+
   test('sends nothing to a machine that its Account does not name or that does not list its repository', async (t) => {
     const named = await site(t, { entry: { name: 'named' } })
     const unlisted = await site(t, { entry: { name: 'unlisted' } })
@@ -659,6 +703,7 @@ test('a mistake in the machines of the claude-code row is refused with the name 
     [{ machines: [{ ...entry, repositories: [] }] }, /at machines\[0\]\.repositories/],
     [{ machines: [{ ...entry, repositories: undefined }] }, /at machines\[0\]\.repositories/],
     [{ machines: [{ ...entry, sandbox: true }] }, /sandbox/],
+    [{ machines: [{ ...entry, offers: ['macos'] }] }, /leave macos out\s+→ at machines\[0\]\.offers\[0\]/],
   ]
   for (const [config, message] of bad) assert.throws(() => claudeCodeWorkers(config, { platform: 'linux' } as Deps), message)
   assert.throws(() => claudeCodeWorkers({ machines: [entry] }, { platform: 'darwin' } as Deps), /macOS\s+→ at machines/)

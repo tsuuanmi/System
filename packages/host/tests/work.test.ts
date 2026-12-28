@@ -622,6 +622,35 @@ test('a pass on another machine is the Verdict of a Work; a Check that fails or 
   ])
 })
 
+test('a Work that needs `gpu` has its Attempt and its failing Check on the machine that offers it, and never on that of the Host; one after it waits for the only place there, and says so', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, there } = builder(t)
+  checkWith(home, 'sh check.sh')
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  const [entry] = settings[1].config.machines
+  Object.assign(entry, { offers: ['gpu'], attempts: 1 })
+  settings.push({ id: 'checks', config: { machines: [{ name: 'builder', ssh: entry.ssh, checkout: entry.checkout, node: entry.node, checks: 1, offers: ['gpu'] }] } })
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  await serve(t, home)
+  const [ran, release] = [join(there, 'ran'), join(there, 'release')]
+  const files = { 'check.sh': `echo ran >> '${ran}'; exit 3` }
+  const submit = async (words: string, plan: object) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { mode: 'write', files, ...plan }), needs: ['gpu'] })).work as string
+  const show = (id: string): Promise<any> => call(socketPath(home), 'work.show', { work: id })
+  const first = await submit('Be first.', { until: release })
+  await until(async () => (await show(first)).steps[0].state === 'running', () => 'the first Attempt runs', 60_000)
+  const second = await submit('Be second.', {})
+  await until(async () => /a machine that offers gpu: every place there is taken/.test((await show(second)).waiting ?? ''), () => 'the second waits for the place', 60_000)
+  writeFileSync(release, '')
+  for (const id of [first, second]) {
+    const view: any = await finished(home, id)
+    const attempts = view.steps[0].attempts
+    const { text } = await call(socketPath(home), 'artifact.read', { artifact: attempts.at(-1).log })
+    assert.deepEqual([view.needs, attempts.length, attempts[0].worker, text.split('\n')[0]], [['gpu'], 1, 'claude-code/1', '[this Attempt ran on the machine builder]'])
+    assert.deepEqual([view.status, view.check?.verdict, view.check?.exitCode, view.check?.machine], ['failed', 'fail', 3, 'builder'], view.reason)
+  }
+  assert.equal(readFileSync(ran, 'utf8'), 'ran\nran\n', 'no Check ran a second time')
+  await assert.rejects(call(socketPath(home), 'work.submit', { repository: repo, task: task('Be nowhere.', adds), needs: ['macos'] }), /no machine of a Worker with develop\.implement offers macos/)
+})
+
 test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
   const { dir, home, repo } = site(t)
   // No answer until three Checks have asked: one place here and three there.

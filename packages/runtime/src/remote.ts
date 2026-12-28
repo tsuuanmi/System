@@ -5,11 +5,12 @@
  * An Attempt may write what its Worker decides, so it never runs twice: from the first `start` on, only an answer of its
  * machine ends it (ADR-0004). A file in the Host home says which machine that is, so the next Host asks the same one. Until
  * that `start`, whatever is wrong leads to the next machine that the Account names, and after the last one to a run on the
- * Host's own.
+ * Host's own. For a Work with needs only the machines that offer them count, and the Host's own where it does.
  */
 import { git, GitError, type GitTree, pin, resolve } from '@system/git'
 import type { Left, Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { there } from '@system/work/elsewhere'
+import { machinesAway, meets, offersThere, placeOn, TAKEN, Unplaced } from '@system/work/needs'
 import { absolute, bundle, BYTES_PER_MS, callMachine, pauses, Refused, repositoryName, Silence, type SshMachine, sshMachineSchema } from '@system/work/ssh'
 import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,6 +36,8 @@ export const workerMachineSchema = sshMachineSchema.extend({
   repositories: z.array(absolute).min(1),
   /** How many Attempts it carries at once, of all Accounts together. Absent: as many as the Accounts have. */
   attempts: z.number().int().positive().optional(),
+  /** What it offers a Work that has needs. */
+  offers: offersThere,
   ...settings,
 })
 type WorkerMachine = z.infer<typeof workerMachineSchema>
@@ -299,9 +302,25 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     return { ...said, ...(change && { change }) }
   }
 
+  const away = machinesAway(clocks.askMostMs)
+  const grantedFor = (repository: string, needs: readonly string[] = []) => machines.filter(({ repositories, offers }) => meets(offers, needs) && repositories.some((path) => resolved(path) === resolved(repository)))
+  /** The first question to a machine. It throws `Unplaced` when the machine is away or cannot run an Attempt, and notes that. */
+  async function greet(at: WorkerMachine, repository: string, config: Start['config'], options: { signal?: AbortSignal; quiet?: boolean }) {
+    try {
+      const hello = await call(at, { request: 'hello', protocol: PROTOCOL, repository, config }, { ...options, timeoutMs: clocks.callMs })
+      if (hello.unable !== undefined) throw new Error(`it cannot run an Attempt: ${hello.unable}`)
+      return hello
+    } catch (error) {
+      options.signal?.throwIfAborted()
+      const why = silent(error) ? 'it could not be reached' : message(error)
+      if (!options.quiet) away.note(at.name, clip(why), () => greet(at, repository, config, { quiet: true }))
+      throw new Unplaced(why)
+    }
+  }
+
   /** What `start` asks, once the machine has said that it can run the Attempt. */
   async function prepared(at: WorkerMachine, request: WorkerRequest, token: string): Promise<{ to: Kept; start: Question<'start'> }> {
-    const { attempt, signal, base, ...worker } = request
+    const { attempt, signal, base, needs: _, ...worker } = request
     const { repository: path, ...named } = base!
     const from = worker.kept ?? named.commit
     const lfs = await namesLfs(path, from, signal)
@@ -312,10 +331,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     // Without the `configDir` of the Account, a path of the Host's machine: the program there has a place for it.
     const config = { ...own, sandbox, timeoutMinutes, model, accounts: [{ ref, tokenRef, models, sessionDays }] }
     const repository = repositoryName(path)
-    const hello = await call(at, { request: 'hello', protocol: PROTOCOL, repository, config }, { signal, timeoutMs: clocks.callMs }).catch((error: unknown) => {
-      throw silent(error) ? new Error('it could not be reached') : error
-    })
-    if (hello.unable !== undefined) throw new Error(`it cannot run an Attempt: ${hello.unable}`)
+    const hello = await greet(at, repository, config, { signal })
     // The kept commit is one on the base, so its bundle holds both.
     const sending = await bundle(path, from, hello.has, 'refs/system/attempt', { attempt, signal, limitMs: clocks.bundleMs })
     // An Attempt here does so too: nothing under this ID may be taken for what this one left.
@@ -325,19 +341,19 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     return { to, start: { request: 'start', attempt, repository, config, token, worker: { ...worker, base: named }, ...(sending && { bundle: sending.toString('base64') }) } }
   }
 
-  /** The Attempt on `machine`, or why nothing was started there. */
-  async function onMachine(machine: WorkerMachine, request: WorkerRequest, token: string): Promise<WorkerResult | string> {
+  /** The Attempt on `machine`, or why nothing was started there; `waits` when that is because the machine is full or away. */
+  async function onMachine(machine: WorkerMachine, request: WorkerRequest, token: string): Promise<WorkerResult | { passed: string; waits: boolean }> {
     const { attempt, base, signal } = request
     let at: Kept
     let start: Question<'start'>
     try {
-      if (full(machine)) return `all its places (${machine.attempts}) are taken`
+      if (full(machine)) return { passed: `all its places (${machine.attempts}) are taken`, waits: true }
       // Nothing is awaited since the look, so no other Attempt took the place.
       chosen.set(attempt, machine)
       ;({ to: at, start } = await prepared(machine, request, token))
     } catch (error) {
       forget(attempt)
-      return message(error)
+      return { passed: message(error), waits: error instanceof Unplaced }
     } finally {
       chosen.delete(attempt)
     }
@@ -358,7 +374,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
         // An answer to an earlier `start` can be lost. After a `stop` none begins any more.
         if (!(await stopped(at, attempt, signal))) {
           forget(attempt)
-          return message(error)
+          return { passed: message(error), waits: false }
         }
         return lost(`the start on the machine ${at.name} failed: ${message(error)}`, await bring(at, attempt, base, signal))
       }
@@ -399,27 +415,40 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
   return {
     ...here,
     async run(request) {
-      const { base, signal } = request
-      const granted = !base || signal.aborted ? [] : machines.filter(({ repositories }) => repositories.some((path) => resolved(path) === resolved(base.repository)))
-      if (granted.length === 0) return here.run(request)
+      const { base, signal, needs } = request
+      // The run here only says that it is cancelled.
+      if (signal.aborted) return here.run(request)
+      const notHere = needs !== undefined && !needs.host
+      const granted = base ? grantedFor(base.repository, needs?.words) : []
+      if (granted.length === 0) return notHere ? { status: 'failed', unplaced: true, reason: 'no machine of the Account meets the needs of the Work' } : here.run(request)
       // Read anew for each Attempt. Without one, the run here says how to sign in.
       const [token] = await here.secrets!()
-      if (token === undefined) return here.run(request)
+      if (token === undefined) return notHere ? { status: 'failed', unavailable: 'signed-out', reason: `the credential ${account!.tokenRef} of the Account ${here.ref} is not set, so no machine that meets the needs of the Work gets its Attempt` } : here.run(request)
       const passed: string[] = []
+      let waits = true
       const because = () => (passed.length ? `, because ${passed.join('; ')}` : '')
       for (const machine of granted) {
         try {
           const result = await onMachine(machine, request, token)
-          if (typeof result !== 'string') return told(`this Attempt ran on the machine ${machine.name}${because()}`, result)
+          if (!('passed' in result)) return told(`this Attempt ran on the machine ${machine.name}${because()}`, result)
           // Cancelled before it ran: no other machine is asked, and the run here only says so.
           if (signal.aborted) return await here.run(request)
-          passed.push(`the machine ${machine.name} did not take it: ${clip(result)}`)
+          passed.push(`the machine ${machine.name} did not take it: ${clip(result.passed)}`)
+          waits &&= result.waits
         } catch (error) {
           return { status: 'failed', reason: clip(`the Attempt on the machine ${machine.name} could not be followed: ${message(error)}`) }
         }
       }
+      if (notHere) return { status: 'failed', ...(waits ? { unplaced: true } : {}), reason: passed.join('; ') }
       return told(`this Attempt ran on the Host's machine${because()}`, await here.run(request))
     },
+    place: (needs, repository) => placeOn(grantedFor(repository, needs).map((machine) => {
+      try {
+        return away.why(machine.name) ?? (full(machine) ? TAKEN : undefined)
+      } catch (error) {
+        return `its places cannot be counted: ${message(error)}`
+      }
+    })),
     async settle(attempt, ended) {
       // It throws where that cannot be read: then nothing is proven.
       if (!there(fileOf(attempt))) return here.settle!(attempt, ended)

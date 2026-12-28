@@ -21,6 +21,7 @@ import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold, type WorkRecord } from '../src/record.ts'
 import { workIdOf } from '../src/index.ts'
+import { Interrupted, Unplaced } from '../src/needs.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { status } from '../../host/src/status.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
@@ -1699,6 +1700,104 @@ test('only a development Work without a tier gets frontier, and its key and requ
   behave.worker = async () => ({ status: 'succeeded', text: 'An idea.', model: 'm' })
   const other = await finished((await work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: `Untiered ${nextSerial()}` } })).work)
   assert.deepEqual([other.status, other.tier, seen.worker.at(-1)!.tier], ['succeeded', undefined, undefined], other.reason)
+})
+
+/** A Host with the Worker `there/1` and a Check runner that have a machine with `gpu`, for `repo` alone, besides `here/1`. `say` is what stands in the way there now. */
+async function withNeeds(t: TestContext, row: Record<string, unknown> = {}) {
+  await ctx.fiber.dispose()
+  await start(4, [], false, 2, 'here/1', undefined, true, row)
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const say: { worker?: string; check?: string } = {}
+  const place = (kind: 'worker' | 'check') => (needs: readonly string[]) => needs.every(need => need === 'gpu') ? say[kind] === undefined ? {} : { waits: say[kind]! } : undefined
+  const asked: string[] = []
+  const run = (ref: string) => (request: WorkerRequest) => { asked.push(ref); seen.worker.push(request); return behave.worker(request, ref).then(result => result.status === 'succeeded' ? { ...result, report } : result) }
+  work.registerWorker({ ref: 'there/1', runtime: 'fake', capabilities: ['develop.implement'], run: run('there/1'), place: (needs, repository) => repository === repo ? place('worker')(needs) : undefined })
+  unregister.check()
+  const runner = (placed: boolean) => work.registerCheck({ ...(placed ? { place: place('check') } : {}), run: request => { seen.check.push(request); return behave.check(request) } })
+  unregister.check = runner(true)
+  return { say, asked, runner }
+}
+
+test('a Work with needs goes only to a Worker and a Check runner with a machine that meets them all, or to the Host where that does, and its record keeps them', async t => {
+  const { asked } = await withNeeds(t, { offers: ['big-disk'] })
+  const there = await finished((await submit({ needs: ['gpu', 'gpu'] })).work)
+  assert.deepEqual([there.status, there.needs, asked], ['succeeded', ['gpu'], ['there/1']], there.reason)
+  const told = { words: ['gpu'], host: false }
+  assert.deepEqual([seen.worker[0]!.needs, seen.check[0]!.needs], [told, told])
+  const { events: [admitted] } = ctx.storageDomain.get('system_work')!.table('work').get(there.id) as WorkRecord
+  assert.deepEqual(admitted.needs, ['gpu'])
+
+  // The Host's own machine meets it, so any Worker may: the one used least recently.
+  const here = await finished((await submit({ needs: ['big-disk'] })).work)
+  assert.deepEqual([here.status, here.steps[0]!.attempts[0]!.worker, seen.check.at(-1)!.needs], ['succeeded', 'here/1', { words: ['big-disk'], host: true }], here.reason)
+
+  const task = taskObject(`Needs ${nextSerial()}`)
+  const [none, one, two, again] = [await submit({ task }), await submit({ task, needs: ['gpu'] }), await submit({ task, needs: ['big-disk'] }), await submit({ task, needs: ['gpu'] })]
+  assert.deepEqual([new Set([none.work, one.work, two.work]).size, again.duplicate], [3, true], 'other needs are another request')
+  const plain = await finished(none.work)
+  assert.deepEqual(['needs' in plain, 'needs' in seen.worker.find(({ work: id }) => id === none.work)!, 'needs' in seen.check.find(({ work: id }) => id === none.work)!], [false, false, false])
+  for (const { work: id } of [one, two]) await finished(id)
+})
+
+test('a need that no machine meets, for a Worker or for the Check, is refused at admission with the reason, and nothing is recorded', async t => {
+  const { runner } = await withNeeds(t, { offers: ['big-disk'] })
+  const total = work.counts().total
+  await assert.rejects(submit({ needs: ['macos'] }), refused(/^needs: no machine of a Worker with develop\.implement offers macos for this repository$/))
+  await assert.rejects(submit({ needs: ['gpu', 'big-disk'] }), refused(/no machine of a Worker with develop\.implement offers big-disk and gpu together/))
+  await assert.rejects(submit({ needs: ['gpu'], repository: stranger }), refused(/no machine of a Worker with develop\.implement offers gpu for this repository/))
+  await assert.rejects(work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'G' }, needs: ['gpu'] }), refused(/no Worker with brainstorm/))
+  unregister.check()
+  unregister.check = runner(false)
+  await assert.rejects(submit({ needs: ['gpu'] }), refused(/^needs: no machine that runs the Check offers gpu$/))
+  assert.deepEqual([work.counts().total, seen], [total, { worker: [], check: [] }])
+  const { needs } = operations['work.submit'].params.shape
+  for (const wrong of [[], ['Two words'], 'gpu', Array.from({ length: 9 }, (_, index) => `n${index}`)]) assert.equal(needs.safeParse(wrong).success, false, JSON.stringify(wrong))
+})
+
+test('a Work whose machines are full or away waits without an Attempt, says for which need, and goes on by itself; one that found them so counts none', { timeout: 120_000 }, async t => {
+  const { say, asked } = await withNeeds(t)
+  say.worker = 'every place is taken'
+  const { work: id } = await submit({ needs: ['gpu'] })
+  assert.match(await soon(() => work.show(id)!.waiting) ?? '', /a machine that offers gpu: every place is taken/)
+  // One without needs goes past it, and no Slot is held.
+  assert.equal((await finished((await submit()).work)).status, 'succeeded')
+  assert.deepEqual([work.show(id)!.steps[0]!.attempts, asked.includes('there/1') && seen.worker.some(({ work: one }) => one === id)], [[], false])
+
+  // Another Attempt took the place between the look and the run.
+  let runs = 0
+  behave.worker = async request => {
+    if (++runs > 1) return { status: 'succeeded', change: await change(request.base!) }
+    say.worker = 'it could not be reached'
+    return { status: 'failed', unplaced: true, reason: 'it could not be reached' }
+  }
+  let checks = 0
+  behave.check = async request => {
+    if (++checks > 2) return passing(request)
+    say.check = 'it could not be reached'
+    throw checks === 1 ? new Unplaced('it could not be reached') : new Interrupted('it gave no answer')
+  }
+  delete say.worker
+  assert.ok(await soon(() => runs === 1 && /offers gpu: it could not be reached/.test(work.show(id)!.waiting ?? '')), work.show(id)!.waiting)
+  assert.deepEqual(work.show(id)!.steps[0]!.attempts, [])
+  delete say.worker
+  assert.ok(await soon(() => checks === 1 && /a Check on a machine that offers gpu: it could not be reached/.test(work.show(id)!.waiting ?? '')), work.show(id)!.waiting)
+  delete say.check
+  assert.ok(await soon(() => checks === 2 && say.check !== undefined && work.show(id)!.steps[1]!.state === 'pending'))
+  delete say.check
+  const view = await finished(id)
+  assert.equal(view.status, 'succeeded', view.reason)
+  // An ID is never given twice: something of the earlier Attempt can still be there.
+  assert.deepEqual(view.steps.slice(0, 2).map(step => step.attempts.map(attempt => [attempt.id, attempt.status])), [[[`${id}.implement.2`, 'succeeded']], [[`${id}.check.2`, 'cancelled'], [`${id}.check.3`, 'succeeded']]])
+})
+
+test('a repair has the needs of the Work it repairs, whether or not it names others', { timeout: 120_000 }, async t => {
+  await gitHost(t)
+  await ctx.fiber.dispose()
+  await start(1, [], true, 1, 'fake/1', undefined, true, { offers: ['big-disk', 'gpu'] })
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const { id } = await publication((await submit({ needs: ['gpu'] })).work)
+  const repaired = async (needs?: string[]) => (await finished((await work.submit({ workflow: 'development', repository: repo, task: { ...taskObject(`Repair ${nextSerial()}`), repairs: id }, ...(needs ? { needs } : {}) })).work)).needs
+  assert.deepEqual([await repaired(), await repaired(['big-disk'])], [['gpu'], ['big-disk', 'gpu']])
 })
 
 test('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', { timeout: 300_000 }, async (t) => {

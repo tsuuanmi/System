@@ -454,9 +454,10 @@ never calls the Host, listens on no port of its own and holds no queue.
         node: /home/checks/node/bin/node       # its Node
         checks: 4                              # Checks at once there; positive whole number
         readable: [/home/checks/.local/share/git-core]  # optional: paths there that a contained Check may read
+        offers: [gpu]                          # optional: what it offers a Work with needs
 ```
 
-Every field but `readable` is required; `readable` is a list of absolute paths and takes effect only [with the sandbox on](#the-sandbox-there). The Host reads the row [at its next restart](../host/README.md#edits-while-the-host-serves).
+Every field but `readable` and `offers` is required; `readable` is a list of absolute paths and takes effect only [with the sandbox on](#the-sandbox-there). The Host reads the row [at its next restart](../host/README.md#edits-while-the-host-serves).
 The number of Checks at once is then `checks` of the [`work` row](../work/README.md#config) plus the places elsewhere,
 and never more than `checks` of them run on the Host's own machine.
 
@@ -578,6 +579,11 @@ at once when the machine cannot be reached before the start or gives an answer t
 waits there for a place like every other. An unclean answer is another protocol, platform, git or Node, a refusal, a Check that
 could not run, was lost, was ended from outside or runs 300 s past its limit, broken or overlong JSON, and a result of another Check or commit.
 Before anything was started, the next machine with a free place is asked first.
+
+For a Work with [needs](../work/README.md#needs-of-a-work) only the machines count whose entry has all of them in `offers`, and the Host's own only where the
+`work` row offers them: there all of the above holds. Where it does not, no run on the Host's own machine follows. A command that failed or timed out there gives the Verdict, with `machine`.
+While each machine is full, away or cannot run a Check, the Check waits, and one that is not full is asked again up to every 10 s. One whose machine fell silent after the start
+[is made once more](../work/README.md#needs-of-a-work). Any other end without a clean result gives no Verdict, and the Work fails.
 
 After a start the next machine is not asked. A late result is never asked for. The place there
 stays taken until the machine confirms the stop, or the limit of the Check and 300 s have passed.

@@ -17,6 +17,7 @@ const workerResult = z.object({
   unavailable: unavailable.optional(),
   blocked: z.boolean().optional(),
   timedOut: z.boolean().optional(),
+  unplaced: z.boolean().optional(),
   text,
   reason: text,
   summary: text,

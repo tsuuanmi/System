@@ -5,11 +5,13 @@
  * Only a pass of the exact Check on the exact commit is taken from another machine. Anything else, a command that failed
  * and silence too, ends in a run on the Host's own machine: a failure may come from a difference between the machines. A
  * Check writes nothing outside its own checkout, and one result is taken for an Attempt, so a second run is harmless
- * (ADR-0004).
+ * (ADR-0004). For a Work with needs only the machines that offer them count, and the Host's own where it does. Where it does not,
+ * no run here follows: a command that failed there gives the Verdict.
  */
 import { git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'
 import { exitStatus } from '@system/work/processes'
+import { Interrupted, machinesAway, meets, offersThere, placeOn, TAKEN, Unplaced } from '@system/work/needs'
 import { absolute, bundle, BYTES_PER_MS, callMachine, pauses, Refused, repositoryName, Silence, sshMachineSchema } from '@system/work/ssh'
 import { execFile } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -22,6 +24,8 @@ export const machineSchema = sshMachineSchema.extend({
   checks: z.number().int().positive(),
   /** Paths there that a contained Check may read, as `readable` of the row opens paths of the Host's machine. */
   readable: z.array(absolute).optional(),
+  /** What it offers a Work that has needs. */
+  offers: offersThere,
 })
 export type Machine = z.infer<typeof machineSchema>
 
@@ -45,11 +49,16 @@ export const CLOCKS = {
 class Returned extends Error {
   /** What the command printed there, when it is known how this Check ended there. Kept beside the message, never in it. */
   readonly printed: Pick<CheckResult, 'returnedStdout' | 'returnedStderr'>
-  constructor(message: string, result?: CheckResult) {
+  /** The result, when the command ended there by itself or by its limit. */
+  readonly failed: CheckResult | undefined
+  constructor(message: string, result?: CheckResult, ended = false) {
     super(message)
     this.printed = result ? { returnedStdout: result.stdout, returnedStderr: result.stderr } : {}
+    this.failed = ended ? result : undefined
   }
 }
+/** The machine did not answer, or cannot run a Check. */
+class Away extends Returned {}
 
 /** The first `parts` numbers of a version. */
 const release = (version: string, parts: number) => /\d+(\.\d+)*/.exec(version)?.[0].split('.').slice(0, parts).join('.')
@@ -69,6 +78,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
   const clocks = { ...CLOCKS, ...given }
   const used = new Map(machines.map((machine) => [machine, 0]))
   const waits = () => pauses(clocks.askMs, clocks.askMostMs)
+  const sandboxOn = (machine: Machine) => contained && { sandbox: { network, readable: machine.readable ?? [] } }
 
   /** The machines and Attempts whose files left there were told: a stop is asked again, and refused again. */
   const told = new Set<string>()
@@ -100,31 +110,42 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
     }
   }
 
+  const away = machinesAway(clocks.askMostMs)
+  /** Marks a machine as away until it says again that it can run a Check. */
+  const noteAway = (machine: Machine, repository: string, why: string) => away.note(machine.name, why, () => greet(machine, repository, new AbortController().signal, { quiet: true }))
+  /** The first question to a machine: whether it can run a Check whose result counts here. */
+  async function greet(machine: Machine, repository: string, signal: AbortSignal, options: { attempt?: string; quiet?: boolean }) {
+    const sandbox = sandboxOn(machine)
+    const hello = await call(machine, { request: 'hello', protocol: PROTOCOL, repository, ...sandbox }, { ...options, signal, timeoutMs: clocks.callMs }).catch((error: unknown) => {
+      signal.throwIfAborted()
+      // Nothing was started, so there is nothing to wait for.
+      throw new Away(error instanceof Silence ? 'it could not be reached' : error instanceof Error ? error.message : String(error))
+    })
+    if (hello.unable !== undefined) throw new Away(`it cannot run a Check: ${hello.unable.slice(0, 500)}`)
+    const platform = `${process.platform}-${process.arch}`
+    if (hello.platform !== platform) throw new Away(`it is ${hello.platform.slice(0, 50)}, and this Host ${platform}`)
+    // A test that skips itself for want of a feature would pass there and mean nothing here.
+    const own = { git: await git('/', ['--version']), node: await nodeOnPath(signal) }
+    signal.throwIfAborted()
+    for (const [what, there, here, parts] of [['git', hello.git, own.git, 2], ['Node', hello.node, own.node, 1]] as const) {
+      const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50) || 'none'
+      if (release(there, parts) !== release(here, parts)) throw new Away(`it has ${what} ${named(there)}, and this Host ${named(here)}`)
+    }
+    return hello
+  }
+
   /** The Check on `machine`, whose place is held until nothing of the Attempt can run there. `sent` is called before the first start. */
   async function onMachine(machine: Machine, request: CheckRequest, sent: () => void): Promise<CheckResult> {
     const { attempt, subject, check, signal } = request
     const options = { signal, attempt }
-    const sandbox = contained && { sandbox: { network, readable: machine.readable ?? [] } }
+    const sandbox = sandboxOn(machine)
     let started = false
     let parting = false
     used.set(machine, used.get(machine)! + 1)
     const free = () => used.set(machine, used.get(machine)! - 1)
     try {
       const repository = repositoryName(subject.repository)
-      const hello = await call(machine, { request: 'hello', protocol: PROTOCOL, repository, ...sandbox }, { ...options, timeoutMs: clocks.callMs }).catch((error: unknown) => {
-        // Nothing was started, so there is nothing to wait for.
-        throw error instanceof Silence ? new Returned('it could not be reached') : error
-      })
-      if (hello.unable !== undefined) throw new Returned(`it cannot run a Check: ${hello.unable.slice(0, 500)}`)
-      const platform = `${process.platform}-${process.arch}`
-      if (hello.platform !== platform) throw new Returned(`it is ${hello.platform.slice(0, 50)}, and this Host ${platform}`)
-      // A test that skips itself for want of a feature would pass there and mean nothing here.
-      const own = { git: await git('/', ['--version']), node: await nodeOnPath(signal) }
-      signal.throwIfAborted()
-      for (const [what, there, here, parts] of [['git', hello.git, own.git, 2], ['Node', hello.node, own.node, 1]] as const) {
-        const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50) || 'none'
-        if (release(there, parts) !== release(here, parts)) throw new Returned(`it has ${what} ${named(there)}, and this Host ${named(here)}`)
-      }
+      const hello = await greet(machine, repository, signal, { attempt })
       const sending = await bundle(subject.repository, subject.commit, hello.has, BUNDLE_REF, { attempt, signal, limitMs: clocks.bundleMs })
 
       /** The last answer. Nothing was asked while the bundle was made. */
@@ -143,7 +164,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
           }
           await delay(Math.min(pause, clocks.silenceMs), undefined, { signal })
         }
-        throw new Returned(`it gave no answer to ${question.request} for ${Math.round(clocks.silenceMs / 1000)} s`)
+        throw new Away(`it gave no answer to ${question.request} for ${Math.round(clocks.silenceMs / 1000)} s`)
       }
 
       started = true
@@ -163,7 +184,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
       if (!result.timedOut && (result.exitCode === null || result.signal !== null)) throw new Returned('the Check was ended there from outside', result)
       if (result.timedOut || result.exitCode !== 0) {
         const status = result.exitCode === null ? undefined : exitStatus(result.exitCode)
-        throw new Returned(`the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`, result)
+        throw new Returned(`the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`, result, true)
       }
       parting = true
       return result
@@ -180,23 +201,30 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
   return {
     elsewhere: machines.reduce((sum, machine) => sum + machine.checks, 0),
     async run(request) {
-      const { signal } = request
+      const { signal, needs } = request
+      const notHere = needs !== undefined && !needs.host
+      /** Whether each machine passed over was full or away. */
+      let waits = true
       const back: string[] = []
       let printed: Returned['printed'] = {}
       let sent = false
       for (const machine of machines) {
         if (sent) break
-        if (used.get(machine)! >= machine.checks) continue
+        if ((needs && !meets(machine.offers, needs.words)) || used.get(machine)! >= machine.checks) continue
         try {
           const result = await onMachine(machine, request, () => (sent = true))
           return { ...result, machine: machine.name, ...(back.length ? { returned: back.join('; ') } : {}) }
         } catch (error) {
           signal.throwIfAborted()
           if (error instanceof Returned) printed = error.printed
+          if (error instanceof Away) noteAway(machine, repositoryName(request.subject.repository), error.message)
+          else waits = false
+          if (notHere && error instanceof Returned && error.failed) return { ...error.failed, machine: machine.name, ...(back.length ? { returned: back.join('; ') } : {}) }
           back.push(`${machine.name}: ${error instanceof Error ? error.message : String(error)}`)
         }
       }
       const returned = back.join('; ')
+      if (notHere) throw !waits ? new Error(returned) : sent ? new Interrupted(returned) : new Unplaced(returned || 'no machine that meets the needs of the Work has a free place')
       const leave = await request.hostPlace?.(signal)
       try {
         return { ...(await local.run(request)), ...(returned ? { returned } : {}), ...printed }
@@ -207,6 +235,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
         leave?.()
       }
     },
+    place: (needs) => placeOn(machines.filter(({ offers }) => meets(offers, needs)).map((machine) => away.why(machine.name) ?? (used.get(machine)! >= machine.checks ? TAKEN : undefined))),
     /**
      * An Attempt of an earlier Host. The record does not say which machine had its Check, so each is asked once to stop it.
      * One that is away costs the time of that one call, and the Attempt counts as ended all the same. That is safe: what may

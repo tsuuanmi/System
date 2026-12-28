@@ -26,6 +26,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. `groupFailures`, which groups failures by reason, is shared with `status` of the Host through `@system/work/report`. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
+| `src/needs.ts` | What the controller and the rows with other machines share of the [needs of a Work](#needs-of-a-work), exported as `@system/work/needs`. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
@@ -45,6 +46,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
   config:
     slots: 1                # positive whole number; default 1
     checks: 1               # Checks at once on this machine; positive whole number; default 1
+    offers: [big-disk]      # words for what this machine offers a Work with needs; default none
     quotaCeilingPercent: 80 # percent used at which an Account takes no step (Routing); 1 to 100; default 80
     workspaces:
       - path: /home/me/workspaces/System
@@ -110,7 +112,7 @@ record](../../docs/operations/setup.md#update-and-go-back).
 
 `work.submit` takes a Task object that matches the `task` declaration of the pinned
 Workflow ([the fields of each](../../docs/operations/work-and-clients.md#the-fields-of-each-workflow)).
-The tier, Workflow, repository, ref and Project are submission parameters, and Memory
+The tier, needs, Workflow, repository, ref and Project are submission parameters, and Memory
 stays separate.
 
 Admission names every wrong path and its reason in one refusal, followed by the
@@ -188,7 +190,7 @@ is outside the wait; a Work that [goes on through its review](#review-and-repair
    and that commit, the Task, the Workflow's steps and the Check are pinned in the
    first event. The Work ID is derived from the idempotency key, so the same request finds its Work.
    The key is the client's `key`, or one made of the repository (else the Project, when there is one), the
-   Task, the Workflow, the pinned commit when there is one, and the tier, the `replay` label and
+   Task, the Workflow, the pinned commit when there is one, and the tier, the `replay` label, the `needs` and
    `reports` when given. One key for two different requests is refused.
    A **replay** of the same Task on the same commit is a Work of its own under each label. It pins no
    destination, whatever the workspace names: nothing is pushed, no pull request is opened, no comment is
@@ -502,7 +504,7 @@ Checks of Works on the same repository. A Check runner with places on
 [other machines](../verification/README.md#checks-on-other-machines) says how many (`Checker.elsewhere`), and that many
 Checks more are dispatched. When it runs one of them here after all, it first waits for one of the `checks` places
 (`CheckRequest.hostPlace`), in the order of asking; its Attempt is running meanwhile. The Check Verdict then
-names the machine (`machine`), or why the Check came back (`returned`) and the Artifacts with the end of what it printed there (`returnedStdout`, `returnedStderr`); one that did not pass elsewhere comes back too, so a failure is always of the Host's own machine. Branch creation stays inside the
+names the machine (`machine`), or why the Check came back (`returned`) and the Artifacts with the end of what it printed there (`returnedStdout`, `returnedStderr`); one that did not pass elsewhere comes back too, so a failure is of the Host's own machine, except for a Work whose [needs](#needs-of-a-work) that machine does not meet. Branch creation stays inside the
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
@@ -546,7 +548,7 @@ ledger. What a record folds to is kept until the record is replaced, and the lis
 running Attempts until a record or the Workers change, so a pass of the lane costs
 what the unfinished Works cost, however many ended Works are stored. `waiting` names
 what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`, or
-`a Check: k of k running`; or the Worker a step waits for to be
+`a Check: k of k running`; or [a machine that offers what the Work needs](#needs-of-a-work); or the Worker a step waits for to be
 [back](#waiting-for-a-worker-to-be-back): `the Worker fake/2 for step implement, until <time>`.
 An unconfirmed Attempt is named when it prevents progress. While no Worker is registered under the `ref` that ran it, once every
 row is mounted, `: its Account <ref> is not in the settings` follows. One of an earlier Host keeps its Slot until a Worker of that `ref` is there again and settles it.
@@ -1207,6 +1209,27 @@ The records do not say whether a failure after `quota` had a named end, so after
 answer of an Attempt that ran beside it rests the Account.
 `worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the newest reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
+
+### Needs of a Work
+
+`needs` of `work.submit` are one to eight words, such as `gpu`, for what a Work needs of a machine. The operator gives the words to machines as
+`offers`: on an entry of `machines` of the rows [`claude-code`](../runtime/README.md#where-an-attempt-runs) and
+[`checks`](../verification/README.md#when-it-comes-back), and on the [`work` row](#config) for the Host's own machine. A word means what the operator
+means by it: nothing looks whether a machine has it. Who submits names no machine, and a refusal and `waiting` name none.
+
+Each Attempt of a Worker, a review [inside the Work](#review-and-repairs-inside-a-work) included, and the Check run on a machine that offers all the words.
+On the Host's own machine that is any Worker and the Check runner. On another one it is a port that has `place`: today an Account of
+`claude-code` that names such a machine, for a repository listed there, and the machines of the `checks` row. A step without a repository runs only on the Host's own.
+
+- **Refused at admission:** needs that no machine of a Worker for a step meets, or that no machine for the Check meets. The refusal begins with `needs:` and says which of the two.
+  Whether that machine is there is not asked. Other machines run Attempts and Checks on Linux only, so `macos` in their `offers` is refused as a mistake of the settings.
+- **Waiting:** while each machine that meets the needs is full or away, the step waits, without a limit of time and without a Slot. `waiting` says for what, as in
+  `an Account: <login> runs 0 of 2 Attempts, and waits for a machine that offers gpu: every place there is taken`, or `a Check on a machine that offers gpu: it could not be reached`.
+  The lane looks again every two seconds. An Attempt that was dispatched and found no such machine free was started nowhere: the view does not have it, and its number is not given again.
+- **A Check whose machine went silent** after the start is made once more, as an Attempt of its own; after the second one the Work fails without a Verdict.
+- **The record** has the needs, and `work.show` gives them, so each later Attempt of the Work has them too. A repair has those of the Work it repairs, and what it names itself besides. A record without them has none.
+
+Needs say where a Work runs and keep nothing private: the Host stores the Task, the logs and the result of every Work, wherever it ran. Give System no private text on the ground that a machine is trusted.
 
 ### How long an Account rests
 

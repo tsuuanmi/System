@@ -4,6 +4,7 @@
  */
 import type { Quota, Tier, Unavailable, WorkerReport } from '@system/api'
 import type { GitTree } from '@system/git'
+import type { Needs, Place } from './needs.ts'
 import type { Task } from './task.ts'
 
 /** The one Check of a repository, as the operator approved it in the Host Profile. */
@@ -55,6 +56,8 @@ export interface WorkerRequest {
   inputs?: { step: string; text: string }[]
   /** The tier the Work asks for; absent, the Worker uses its standard model. */
   tier?: Tier
+  /** Absent for a Work without needs. With `host: false` the Attempt runs on another machine that meets them or not at all. */
+  needs?: Needs
   /**
    * Aborted when the Attempt must stop: the Host is stopping. Aborted before `run` or while the command or website is
    * answering, the result is `cancelled`; after a complete answer, `run` may return that answer. Either way it returns
@@ -84,6 +87,8 @@ export interface WorkerResult {
   blocked?: boolean
   /** The Attempt failed because it reached its time limit. The controller then has the change of a change step gone on from, once for the step. */
   timedOut?: boolean
+  /** With `failed`, for a Work with needs: nothing was started, because the machines that meet them are full or away. The controller then has the step wait for one, and counts no Attempt. */
+  unplaced?: boolean
   /** The Worker's own closing words. */
   summary?: string
   /** What the Worker printed, and the prompt it was given; the controller stores both as Artifacts. */
@@ -159,6 +164,11 @@ export interface Worker {
   /** Never throws or rejects: a failed Attempt is a `failed` result with a reason. */
   run(request: WorkerRequest): Promise<WorkerResult>
   /**
+   * Whether other machines that may take the Attempts for a repository meet all these needs, and why none takes one now. Asked often, so it
+   * answers from what is known. Without it, or without a repository, the Worker runs on the Host's own machine alone.
+   */
+  place?(needs: readonly string[], repository: string): Place | undefined
+  /**
    * Asks the Account how much quota is used, without an Attempt. It never throws: an Account it cannot read gives `{}`.
    * `unavailable` says the Account is signed out or out of quota.
    */
@@ -177,6 +187,8 @@ export interface CheckRequest {
    * runner with `elsewhere` calls it before it runs a Check there; for any other runner the controller has counted already.
    */
   hostPlace?(signal: AbortSignal): Promise<() => void>
+  /** Absent for a Work without needs. With `host: false` the Check runs on another machine that meets them or not at all. */
+  needs?: Needs
 }
 
 /** What happened when the Check's command ran. The controller turns it into the Check Verdict. */
@@ -203,7 +215,8 @@ export interface CheckResult {
 
 /**
  * Runs a Check on an exact commit under enforced containment. It rejects when the command could not be run as required,
- * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
+ * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt. For a Work with
+ * needs it rejects with `Unplaced` or `Interrupted` (`needs.ts`) when a machine that meets them is waited for.
  */
 export interface Checker {
   /** How many Checks it runs at once on other machines, besides those of the Host's own. Absent, none. */
@@ -211,6 +224,8 @@ export interface Checker {
   /** End processes left by an earlier Host; true only when none remain. `repository` is the one the Work records, for a port that also removes a checkout. */
   settle?(attempt: string, repository?: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
+  /** As `place` of a Worker, for a Check. */
+  place?(needs: readonly string[]): Place | undefined
 }
 
 /** The part of `ctx.work` a contributing row uses. Each call returns the function that takes the port out again. */

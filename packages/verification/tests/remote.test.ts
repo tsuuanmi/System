@@ -13,6 +13,7 @@ import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { git, type GitTree } from '@system/git'
 import type { Check, Checker, CheckRequest } from '@system/work'
+import { Interrupted, Unplaced } from '@system/work/needs'
 import { apply, checkRunner } from '../src/checks.ts'
 import { resolveBwrap } from '../src/contain.ts'
 import { withMachines, type Machine } from '../src/remote.ts'
@@ -490,6 +491,52 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   assert.ok(performance.now() - began < 45_000, 'the wait is not longer for a large bundle')
 })
 
+test('a Check with needs runs only on a machine that offers them all, whose failure is its Verdict, or here where the Host does; it starts nowhere while those are full or away', LINUX, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const [plain, gpu] = [elsewhere(t), elsewhere(t)]
+  const machines = [{ ...plain.machine, offers: ['big-disk'] }, { ...gpu.machine, name: 'gpu', offers: ['big-disk', 'gpu'] }]
+  const checks = runner(machines, { silenceMs: 1_000 })
+  const file = join(gpu.dir, 'ran')
+  const words = ['gpu']
+  const run = (host: boolean, command = where(file)) => checks.run(request(trees[0]!, check(command), { needs: { words, host } }))
+  const passed = await run(false)
+  assert.deepEqual([passed.stdout, passed.machine], ['elsewhere\n', 'gpu'])
+  assert.deepEqual([checks.place!(words), checks.place!(['gpu', 'macos'])], [{}, undefined])
+
+  const failing = `${where(file)}; exit 3`
+  const failed = await run(false, failing)
+  assert.deepEqual([failed.exitCode, failed.stdout, failed.machine, runs(file)], [3, 'elsewhere\n', 'gpu', 2], 'it is not run again here')
+  await until(() => checks.place!(words)?.waits === undefined, 'the end there')
+  const again = await run(true, failing)
+  assert.deepEqual([again.stdout, again.machine, again.returned, runs(file)], ['here\n', undefined, 'gpu: the command did not pass there: exit status 3', 4], 'where the Host meets them, it is')
+  await until(() => checks.place!(words)?.waits === undefined, 'the end there')
+
+  const release = join(gpu.dir, 'release')
+  const taken = run(false, `until [ -e ${release} ]; do sleep 0.05; done`)
+  assert.deepEqual(checks.place!(words), { waits: 'every place there is taken' })
+  await assert.rejects(run(false), Unplaced)
+  writeFileSync(release, '')
+  assert.equal((await taken).machine, 'gpu')
+  await until(() => checks.place!(words)?.waits === undefined, 'the end there')
+
+  for (const [faults, why] of [[{ hello: 'down' }, 'it could not be reached'], [{ hello: { patch: { git: 'git version 1.9.5' } } }, /^it has git 1\.9\.5, and this Host /]] as const) {
+    gpu.faults(faults)
+    await assert.rejects(run(false), Unplaced)
+    assert.match(checks.place!(words)!.waits!, new RegExp(why))
+    await until(() => { checks.place!(words); return gpu.calls('hello') > 2 }, 'another question')
+    assert.match(checks.place!(words)!.waits!, new RegExp(why))
+    gpu.faults()
+    await until(() => checks.place!(words)?.waits === undefined, 'the machine')
+  }
+  // Without a result there is no Verdict, and none is made up here.
+  gpu.faults({ fetch: { patch: { result: { signal: 'SIGTERM', exitCode: null } } } })
+  await assert.rejects(run(false, 'true'), { message: 'gpu: the Check was ended there from outside' })
+  gpu.faults({ status: 'down' })
+  await until(() => checks.place!(words)?.waits === undefined, 'the end there')
+  await assert.rejects(run(false, 'true'), Interrupted)
+  assert.deepEqual([plain.requests(), runs(file)], [[], 4], 'nothing ran on a machine without it')
+})
+
 test("with the sandbox on a Check elsewhere is contained there: it sees what its machine's own `readable` opens and nothing else of that home, no path of the row applies there, and `network` does; a machine that cannot contain it, or whose program is of the earlier protocol, takes none: it runs contained here, and the record says why", LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const other = elsewhere(t)
@@ -628,6 +675,7 @@ test('a mistake in the machines of the checks row is refused with the name of th
     [{ machines: [{ ...machine, checkout: 'System' }] }, /machines\.0\.checkout: must be an absolute path/],
     [{ machines: [{ ...machine, checks: 0 }] }, /machines\.0\.checks: /],
     [{ machines: [machine, machine] }, /checks: machines: must have distinct names/],
+    [{ machines: [{ ...machine, offers: ['macos'] }] }, /machines\.0\.offers\.0: .*leave macos out/],
     [{ machines: [{ ...machine, readable: ['/data', 'templates'] }] }, /machines\.0\.readable\.1: must be an absolute path/],
   ]
   for (const [config, message] of bad) assert.throws(() => apply({} as never, config, { platform: 'linux' }), message)

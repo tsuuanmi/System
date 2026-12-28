@@ -92,6 +92,8 @@ const admitted = z
     memory: id.optional(),
     /** The tier the Coordinator asked for, or the one the Host gave a development Work submitted without one; absent when there is neither. */
     tier: tier.optional(),
+    /** What the Work needs of the machines it runs on; absent for none, as in a record of a release that knew no needs. */
+    needs: z.array(id).min(1).optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema.optional(),
     destination: pullRequestDestination.optional(),
@@ -148,6 +150,8 @@ export const laterEvent = z.discriminatedUnion('type', [
       blocked: z.boolean().optional(),
       /** The Attempt reached its time limit. */
       timedOut: z.boolean().optional(),
+      /** Nothing was started: no machine that meets the needs of the Work could take the Attempt. */
+      unplaced: z.boolean().optional(),
       summary: z.string().optional(),
       report: storedReportSchema.optional(),
       log: id.optional(),
@@ -257,6 +261,8 @@ export interface WorkState {
   admitted: Admitted
   /** Whether a client asked for the end of the Work. */
   cancelled: boolean
+  /** By step, how many Attempts were dispatched and started nowhere. They are not in the view, and their IDs are not given again. */
+  unplaced: ReadonlyMap<string, number>
   /** The Work as a client sees it, without `waiting`: that depends on what the Host is doing now. */
   view: WorkView
 }
@@ -317,8 +323,10 @@ export function fold(stored: WorkRecord): WorkState {
     admittedAt: first.at,
     updatedAt: record.events.at(-1)!.at,
     ...(first.tier === undefined ? {} : { tier: first.tier }),
+    ...(first.needs === undefined ? {} : { needs: first.needs }),
   }
   let cancelled = false
+  const unplaced = new Map<string, number>()
   const find = (stepId: string, attemptId: string): { step: StepView; attempt: AttemptView } => {
     const step = steps.find((candidate) => candidate.id === stepId)
     const attempt = step?.attempts.find((candidate) => candidate.id === attemptId)
@@ -338,6 +346,12 @@ export function fold(stored: WorkRecord): WorkState {
       }
       case 'observed': {
         const { step, attempt } = find(event.step, event.attempt)
+        if (event.unplaced) {
+          step.attempts.pop()
+          step.state = 'pending'
+          unplaced.set(step.id, (unplaced.get(step.id) ?? 0) + 1)
+          break
+        }
         // A step that leaves the commit it was given has produced nothing to check or integrate. Of a repair the report says why.
         const from = view.candidate ?? first.base
         const same = from !== undefined && event.change?.commit === from.commit
@@ -466,7 +480,7 @@ export function fold(stored: WorkRecord): WorkState {
     if (writer !== undefined) for (const step of steps) if (member.steps.includes(step.id)) step.writer = writer
   }
   view.steps = steps.slice(0, reached)
-  return { admitted: first, cancelled, view, ...(rounds ? { rounds } : {}) }
+  return { admitted: first, cancelled, unplaced, view, ...(rounds ? { rounds } : {}) }
 }
 
 type Pool = NonNullable<Workflow['pools']>[number]
@@ -492,12 +506,20 @@ function textName(workflow: Workflow, view: WorkView, stepId: string): string {
   return lane === undefined || writer === undefined ? stepId : `${writer}${stepId.slice(lane.length)}`
 }
 
+/** For a Work with needs, what a Worker step asks of the machine: the needs, and that it takes Attempts for this repository, when the step is given one. */
+export interface AskedPlace { needs: readonly string[]; repository?: string }
+export const askedPlace = (needs: readonly string[] | undefined, trees: { base?: GitTree | undefined; source?: GitTree | undefined; review?: { head: GitTree } | undefined }, step: { produces?: 'text' | 'change' | undefined; repository?: 'read' | undefined }): { place?: AskedPlace } => {
+  if (needs === undefined) return {}
+  const tree = step.produces === 'text' && step.repository !== 'read' ? undefined : trees.base ?? trees.source ?? trees.review?.head
+  return { place: { needs, ...(tree === undefined ? {} : { repository: tree.repository }) } }
+}
+
 export type Move =
   | { kind: 'none' }
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers this step does not ask again: see `triedOf`. */
-  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; instructions?: string; skills?: string[]; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; place?: AskedPlace; provider?: string; instructions?: string; skills?: string[]; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   /** Put the result of this step on the pull request; `again` when tries of it failed, the last one then. */
@@ -635,7 +657,7 @@ function movesOf(state: WorkState): Move[] {
     const reads = definition.kind === 'worker' ? (definition.reads ?? []).filter((read) => !pools.steps.has(read)) : []
     if (prose && !reads.every((read) => view.steps.find((one) => one.id === read)!.state === 'succeeded')) continue
     // A reopened step retains every Attempt.
-    const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
+    const attempt = `${view.id}.${step.id}.${step.attempts.length + (state.unplaced.get(step.id) ?? 0) + 1}`
     if (definition.kind === 'worker') {
       // The tier is of who writes; a review of the change is read by the standard model.
       const asked = rounds && definition.produces === 'text' ? undefined : admitted.tier
@@ -644,6 +666,7 @@ function movesOf(state: WorkState): Move[] {
         kind: 'worker',
         step: step.id,
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
+        ...askedPlace(admitted.needs, admitted, definition),
         ...(definition.provider === undefined ? {} : { provider: definition.provider }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
         ...(definition.skills === undefined ? {} : { skills: definition.skills }),

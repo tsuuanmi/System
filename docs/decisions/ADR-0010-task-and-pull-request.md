@@ -45,7 +45,7 @@ The Task of the `development` Workflow:
 | `repairs` | no | The ID of the Work this Task repairs. |
 | `branch` | no | A purpose for the branch, following the [Host's branch rule](../../packages/work/README.md#branch-names); omitted on a repair. |
 
-The tier, the Workflow, the repository with its ref and the Project are parameters
+The tier, the needs, the Workflow, the repository with its ref and the Project are parameters
 of the submission, not fields. No Task names a Check: the Check belongs to the
 approved workspace. The Host records the version of the schema itself.
 

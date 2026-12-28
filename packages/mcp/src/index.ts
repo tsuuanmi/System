@@ -30,7 +30,7 @@ const choosing = `Choose the Workflow by the kind of work:
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.
 - diff-review: more readers of it, without a checkout, that do not count for the merge.`
-const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields.`
+const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, needs, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields.`
 
 /**
  * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096

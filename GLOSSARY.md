@@ -49,6 +49,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Headroom | How much of an Account's quota System may still use: what the fullest window of its Quota reading leaves below the Account's quota ceiling ([routing](packages/work/README.md#routing)). |
 | Slot | Room on a Host for one Attempt of a Worker to run. The `work` row sets any positive whole number of Slots, default 1; a Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |
+| Need | A word for what a Work needs of the Machine that runs its Attempts and its Check, such as `gpu`. The operator gives the words to Machines, and who submits a Work names needs, never a Machine ([needs](packages/work/README.md#needs-of-a-work)). |
 | Release | One commit of the release branch, installed in a Host home. A Host runs one release at a time; an update moves it to another one and back. |
 | Account | A configured identity with its own access and service limits. Credentials are not Work artifacts. |
 | Tier | How strong a model a step asks for: economy, standard or frontier. Each Account maps the tiers it offers to its own models. |

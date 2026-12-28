@@ -49,7 +49,8 @@ const worker = z
     produces: z.enum(['text', 'change']).optional(),
     inputs: z.array(z.object({ step: z.string(), text: z.string() }).strict()).optional(),
     tier: tier.optional(),
-  } satisfies Record<Exclude<keyof WorkerRequest, 'attempt' | 'signal'>, z.ZodType>)
+    // Without `needs`: the Host chose this machine by them.
+  } satisfies Record<Exclude<keyof WorkerRequest, 'attempt' | 'signal' | 'needs'>, z.ZodType>)
   .strict()
   .refine(({ base, produces }) => base !== undefined || produces === 'text', { path: ['base'], message: 'a change needs one' })
 
@@ -112,7 +113,7 @@ export const answers = {
       quota: quota.optional(),
       usage: usage.optional(),
       model: z.string().optional(),
-    } satisfies Record<Exclude<keyof WorkerResult, 'blocked'>, z.ZodType>).strict(),
+    } satisfies Record<Exclude<keyof WorkerResult, 'blocked' | 'unplaced'>, z.ZodType>).strict(),
     /** The commit of `change` as a git bundle on its parent, in base64; absent when there is none or it is the base itself. */
     bundle: z.string().optional(),
   }).strict(),
