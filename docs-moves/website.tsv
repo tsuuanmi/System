@@ -1,0 +1,20 @@
+website-workers	packages/website/README.md	
+boundaries-and-entry-points	packages/website/README.md#code	Names of the exported types and of `websiteRow`: src/row.ts, src/providers/*/index.ts. What `secrets()` gives: packages/website/docs/sign-in.md#what-is-redacted
+the-rows	packages/website/docs/settings.md	That a missing `userAgent` or a wrong mode names the field: tests/chatgpt.test.ts, tests/gemini.test.ts
+website-credential	packages/website/docs/sign-in.md#copy-a-login	Exchange of the Kimi token at every turn: packages/website/docs/kimi.md. That the Host ignores short values too: src/secrets.ts
+which-login-an-account-holds	packages/website/docs/sign-in.md#see-whose-login-it-is	
+two-accounts-with-one-login	packages/website/docs/sign-in.md#two-accounts-with-one-login	A refused login says `api/session -> 401`: the program on that page
+one-attempt	packages/website/docs/run-a-turn.md	The kinds of failure: packages/website/docs/failures.md. That a 401 or 403 before a turn has its body unread, and the reason of a bad login hides the character: tests/chatgpt.test.ts, src/row.ts
+turns-on-another-machine	packages/website/docs/other-machine.md	End of the program after 30 seconds without a whole request, and when nobody reads its answer: tests/machine.test.ts, bin/website-machine.ts
+protocol-and-qualification	packages/website/docs/gemini.md	The names `isTemporaryChat` and `c_…`: src/providers/gemini/protocol.ts
+chatgpt	packages/website/docs/chatgpt.md	How deltas, patches, a string without a place, `is_complete` and error objects are read, and that the body of a 5xx is not: src/providers/chatgpt/protocol.ts, src/providers/chatgpt/http.ts, tests/chatgpt.test.ts
+deepseek	packages/website/docs/deepseek.md	The hashed string, the header of the answer, the empty line between two fragments, the check against `sha3-256`: src/providers/deepseek/protocol.ts, tests/deepseek.test.ts
+kimi	packages/website/docs/kimi.md	The content type and the empty line between two blocks: src/providers/kimi/index.ts, src/answer.ts, tests/kimi.test.ts
+muse	packages/website/docs/muse.md	The arguments of the commands, and the pause when 30 seconds no longer fit before the end of the wait: src/providers/muse/index.ts, tests/muse.test.ts
+when-a-read-fails	packages/website/docs/muse.md#when-a-command-fails	
+the-private-home	packages/website/docs/muse.md#the-private-home	
+the-text-is-not-on-a-command-line	packages/website/docs/muse.md#the-text-is-not-on-a-command-line	`-c`, `__main__` and the module path of the launcher, and that the other commands start the command itself: src/providers/muse/index.ts. The longest text: packages/website/docs/muse.md#the-longest-text
+when-an-answer-is-no-answer	packages/website/docs/failures.md#when-an-answer-is-no-report	The counts by provider (12 of 375 from Gemini, 35 of 758 from Muse): history. The reason of a card: src/providers/gemini/index.ts
+known-limits	packages/website/docs/run-a-turn.md#limits	The chat left by a cut turn: packages/website/docs/run-a-turn.md#after-a-restart. Research steps: packages/website/docs/settings.md#research-steps. Turnstile: packages/website/docs/chatgpt.md#turnstile-and-so-are-not-answered
+other-research-websites-and-clients	packages/website/README.md#connected	The websites that are allowed: packages/website/README.md#contract
+tests	packages/website/README.md#code	What each test covers: the names of the tests
