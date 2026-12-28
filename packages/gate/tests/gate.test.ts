@@ -1033,7 +1033,7 @@ describe('the command', () => {
     }
   })
 
-  test('a repair that runs or has still to push its commit holds the merge, and one that ended otherwise does not', { timeout: LIMIT }, async t => {
+  test('a repair that runs, has still to push its commit or can still push it after a failed try holds the merge, and one that ended otherwise does not', { timeout: LIMIT }, async t => {
     const here = await site(t, { reviews: [] })
     const [root, repair] = [`w-${'a'.repeat(16)}`, `w-${'b'.repeat(16)}`]
     const candidate = { repository: '/repo', commit: 'c'.repeat(40), tree: 'd'.repeat(40) }
@@ -1051,6 +1051,23 @@ describe('the command', () => {
     for (const ended of [
       { ...unmade, status: 'failed' as const }, { ...unmade, status: 'failed' as const, reason: 'cancelled; the Worker was stopped' }, unmade,
       pushing([{ at, outcome: 'failed', reason: 'the pull request branch moved; a new repair is needed' }]), pushing([{ at, outcome: 'found', commit: candidate.commit }]),
+    ]) {
+      development(here, repair, 'codex/3', ended)
+      await answers(here, 'merge', ...four)
+    }
+    // Its push failed, and the head is still the commit it started from: `work.publish` can push it.
+    const failed = { at, outcome: 'failed' as const, reason: '502 Bad Gateway' }
+    const from = (commit: string) => ({ base: { repository: '/repo', commit, tree: 'd'.repeat(40) } })
+    for (const tries of [[failed], [failed, failed]]) {
+      development(here, repair, 'codex/3', { ...pushing(tries), ...from(head) })
+      await answers(here, 'not-yet', new RegExp(`missing: the repair Work ${repair} succeeded and its push failed; \`system work publish --work ${repair}\` tries it again$`))
+    }
+    for (const ended of [
+      // The head is another commit than its base.
+      { ...pushing([failed]), ...from(candidate.commit) },
+      // A try succeeded, or pushed the commit before it failed, and somebody took the commit off the branch.
+      { ...pushing([failed, { at, outcome: 'found', commit: candidate.commit }]), ...from(head) },
+      { ...pushing([{ ...failed, commit: candidate.commit }, failed]), ...from(head) },
     ]) {
       development(here, repair, 'codex/3', ended)
       await answers(here, 'merge', ...four)

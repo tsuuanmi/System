@@ -1063,7 +1063,7 @@ What to know about the unit:
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker (a step of a program for the same one, a review or repair step inside a `development` Work for any), or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
-| Remove | `systemctl --user disable --now system-host`, then delete the unit file ([on macOS](#the-host-on-macos)). The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
+| Remove | `systemctl --user disable --now system-host`, then delete the unit file ([on macOS](#the-host-on-macos)). The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. The [links to the skills](#connect-a-coordinator) then open nothing: delete them too. |
 
 #### Write the unit again
 
@@ -1207,19 +1207,40 @@ named, then start the Host: `sudo launchctl bootstrap system /Library/LaunchDaem
 A Coordinator is a session of a client on the Host's machine. It needs the MCP
 server, the skills `system` and `intent` ([what they hold](../../packages/mcp/README.md#what-is-here))
 and a setting that makes the client ask before it runs a command. Do this for each
-client you use. The skills are reached through `current`, so they follow each update
-and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
+client you use. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
 With a Host home other than `~/.system`, put the real one in place of `~/.system`
-below: in the skill links, the Codex profile, the `auth.json` link and the skill's
-path in `~/.codex/AGENTS.md`.
+below: in the Codex profile, the `auth.json` link and the skill's path in `~/.codex/AGENTS.md`.
 
-**Claude Code.** Register the server and link the skills:
+**The skills** need no step of yours: with the Host home `~/.system`, the install and each
+update, also one to an earlier release, link them where the clients look:
+
+| Link | For |
+| --- | --- |
+| `~/.agents/skills/<name>` | Codex and Antigravity |
+| `~/.claude/skills/<name>` | Claude Code, when `~/.claude` is there |
+| `~/.gemini/config/skills/<name>` | Antigravity, when `~/.gemini/config` is there |
+| `~/.agents/AGENTS.md` | The [common instructions](../../.agents/shared/AGENTS.md) that Workers get too |
+
+The names are `system`, `intent` and each other skill of `packages/mcp/skills`, and `test` and `verify`, which
+[Workers of other repositories get](../../packages/work/README.md#what-system-gives-every-worker). The links lead
+through `current`, so what they open follows each update and each way back. A client that you install later
+gets its links with the next update: `system update --to "$(basename "$(readlink ~/.system/current)")"`
+makes them without a move to another release. The same command makes them after an update from a release that
+made none, because an update runs the code of the release before it.
+
+So your sessions are offered `test` and `verify` in every repository. Where a repository has a skill of its own with one
+of these names, as this one has, the client decides which of the two a session follows, and that can be the linked one
+([Claude Code's order](https://code.claude.com/docs/en/skills)): not tried. A Worker gets the repository's own.
+
+What stands at such a path already, as a skill of your own with one of these names, stays as it is, and the update
+names it. To have the link instead, move it away and update again. An update removes a link only when it leads into
+`~/.system/current` and opens nothing there ([host](../../packages/host/README.md#the-install)). For another Host
+home nothing is linked: make the links yourself, as `mkdir -p ~/.agents/skills && ln -s <Host home>/current/packages/mcp/skills/system ~/.agents/skills/system`.
+
+**Claude Code.** Register the server:
 
 ```sh
 claude mcp add --scope user system -- ~/.local/bin/system mcp
-mkdir -p ~/.claude/skills
-ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
-ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.claude/skills/intent
 ```
 
 To be asked, start in Manual mode, with this in `~/.claude/settings.json`
@@ -1230,14 +1251,11 @@ To be asked, start in Manual mode, with this in `~/.claude/settings.json`
 ```
 
 **Antigravity CLI.** [Sign in](#sign-in-to-the-antigravity-cli), then register the
-server, which writes `~/.gemini/config/mcp_config.json`, and link the skills into its
+server, which writes `~/.gemini/config/mcp_config.json`. The links are among its
 [personal skills](https://antigravity.google/docs/skills/):
 
 ```sh
 agy mcp add system ~/.local/bin/system mcp
-mkdir -p ~/.gemini/config/skills
-ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/system
-ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.gemini/config/skills/intent
 ```
 
 Without settings the CLI can start in the mode `auto`, which can run commands
@@ -1307,11 +1325,12 @@ that keeps one Project's notes, name `~/.system/projects/<name>` instead.
 Only the listed paths are denied: any other login file on the machine needs a line of its own.
 Not tried in a session: the `write` line.
 
-The skills are for a Coordinator. A Claude Code Worker is offered no personal skill, and a link
-in `~/.agents/skills` reaches your own Codex sessions but no Codex Worker: the Host
-[turns off each skill in that directory](../../packages/runtime/README.md#personal-skills-and-codex).
-Instead of a link you can name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
-home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
+Codex finds the skills by the links in `~/.agents/skills`. They reach your own Codex sessions but no Codex Worker: the Host
+[turns off each skill in that directory](../../packages/runtime/README.md#personal-skills-and-codex). A Claude Code
+Worker is offered no personal skill either. An Antigravity Worker
+[may be offered them](../../packages/runtime/README.md#the-antigravity-row): not tried.
+Without the links, name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
+home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)) and no update writes:
 tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
 System; that skill leads to `intent`. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
@@ -1729,7 +1748,7 @@ no way to force it, until the Host has no unfinished Work; one that waits for a 
 Then it switches and, when the unit `system-host` runs the Host, restarts it, and goes back by itself
 when the Host does not come up on the new release within five minutes. It keeps the release before, for `--to`, and removes
 the older ones; it removes none when no ready Host answered from a release before the switch, or when the release before is
-not known ([Removal](../../packages/host/README.md#the-install)). It switches code only and never
+not known ([Removal](../../packages/host/README.md#the-install)). It switches code, keeps the [links to the skills](#connect-a-coordinator) in step with it, and never
 reads or rewrites the store or the unit file ([when to write that again](#install-the-host)), so it does not make it safe to go back to a release that cannot read what
 a newer one wrote. Interrupting it while it waits for the Works is safe: running it again finishes it.
 One interrupted after the switch, as while it waits for the new Host, does not go back, and neither does the next run:
