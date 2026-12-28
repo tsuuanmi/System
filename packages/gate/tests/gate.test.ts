@@ -451,7 +451,8 @@ describe('what the change itself asks', () => {
 
   test('another part of such a file, and an edited test, give no reason', () => {
     const others: [string, string[]][] = [
-      ['docs/operations/work-and-clients.md', ['Write a Task', 'Submit once', 'Read the report']],
+      ['docs/architecture/work-and-pull-request.md', ['The Task', 'The evidence']],
+      ['docs/architecture/development-phase.md', ['The condition']],
       ['.agents/project.md', ['Where tests live', 'Evidence map']],
       ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],
       ['AGENTS.md', ['Documents']],
