@@ -534,6 +534,8 @@ test("with the sandbox on, a commandHome in a hidden path is no read-only path o
   symlinkSync(real, home)
   const house = join(real, 'workers', 'claude')
   mkdirSync(house, { recursive: true })
+  // A path of `allowWrite` in the same hidden path.
+  const store = join(real, 'store')
   const outside = scratch(t, undefined, '/var/tmp')
   const settingsOf = async (config: ClaudeCodeConfig) => {
     const [worker] = claudeCodeWorkers({ command: fakeClaude, root: shortRoot(t), sandbox: true, denyRead: [`${real}/`], ...config }, { subprocess: answered })
@@ -550,17 +552,19 @@ test("with the sandbox on, a commandHome in a hidden path is no read-only path o
     return stdout.split('\n').filter(Boolean).map((path) => `/${path}`)
   }
 
-  const settings = await settingsOf({ commandHome: join(home, 'workers', 'claude') })
-  assert.ok(settings.sandbox.filesystem.allowWrite.includes(house))
-  assert.deepEqual(readOnly(settings).filter((path) => house === path || house.startsWith(`${path.replace(/\/$/, '')}/`) || path === home), [], 'no rule makes the commandHome read-only')
+  const settings = await settingsOf({ commandHome: join(home, 'workers', 'claude'), allowWrite: [store] })
+  for (const open of [house, store]) {
+    assert.ok(settings.sandbox.filesystem.allowWrite.includes(open))
+    assert.deepEqual(readOnly(settings).filter((path) => open === path || open.startsWith(`${path.replace(/\/$/, '')}/`) || path === home), [], `no rule makes ${open} read-only`)
+  }
   for (const path of [home, `${real}/`, homes[0]!]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `commands are denied ${path}`)
-  const beside = ['state.sqlite', '.credentials.yaml', 'cordis.patch.yml', 'accounts/claude-code/1/.credentials.json', 'made-later', 'made-later/file', 'workers/made-later'].flatMap((name) => [join(home, name), join(real, name)])
+  const beside = ['state.sqlite', '.credentials.yaml', 'cordis.patch.yml', 'accounts/claude-code/1/.credentials.json', 'made-later', 'made-later/file', 'workers/made-later', 'store/file'].flatMap((name) => [join(home, name), join(real, name)])
   for (const tool of ['Edit', 'Read'] as const) assert.deepEqual(refusedTo(tool, settings, [...beside, join(outside, 'file')]), beside, `${tool} is refused all that is beside the commandHome, and no file elsewhere`)
   assert.ok(readOnly(settings).includes(homes[0]!), 'a hidden path that does not hold the commandHome keeps its rules')
 
-  // Where nothing opens a hidden path, each is refused to both tools as it is written.
+  // Where no commandHome is in a hidden path, each is refused to both tools as it is written, also around a path of `allowWrite`.
   const asWritten = (settings: any) => assert.deepEqual(patternsOf('Edit', settings), patternsOf('Read', settings))
-  asWritten(await settingsOf({ commandHome: outside }))
+  asWritten(await settingsOf({ commandHome: outside, allowWrite: [store] }))
   asWritten(await settingsOf({ sandbox: false, commandHome: house }))
   // A commandHome that is itself an entry stays closed.
   assert.ok(readOnly(await settingsOf({ denyRead: [house], commandHome: house })).includes(house))
