@@ -1,21 +1,89 @@
-const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,shownSch,asking=0,inflight=false,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,sending=false,moving,kept=[],aired='',presses=0,followed,turn=0,shownPull,shownAsk,opener,pressed,want,fresh,away;
+const $ = (i) => document.getElementById(i),
+  e = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt() + ';'),
+  link = (u) => (/^https:\/\//.test(u || '') ? u : '')
+
+let D,
+  R,
+  shownSch,
+  asking = 0,
+  inflight = false,
+  reading = false,
+  awaited = false,
+  twice = false,
+  timer,
+  hide = false,
+  shownAcc,
+  edits = 0,
+  sending = false,
+  moving,
+  kept = [],
+  aired = '',
+  presses = 0,
+  followed,
+  turn = 0,
+  shownPull,
+  shownAsk,
+  opener,
+  pressed,
+  want,
+  fresh,
+  away
+
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
-try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
+try {
+  hide = localStorage.getItem('hide-emails') === '1'
+} catch {}
+
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
-const MAIL=/(?<![^\s@<>()\[\]{}",;:\\\/])[^\s@<>()\[\]{}",;:\\\/]+@(?:(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]+|[\p{L}\p{N}.-]*…)/gu;
+const MAIL = /(?<![^\s@<>()\[\]{}",;:\\\/])[^\s@<>()\[\]{}",;:\\\/]+@(?:(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]+|[\p{L}\p{N}.-]*…)/gu
+
 // A label is hidden whole, also for an address without a dot or one with a character that is not drawn.
-const holds=s=>/\S@\S/.test(s.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu,''));
-const veil=d=>{if(!hide||!d)return d;
-const known=(d.accounts||[]).map(a=>a.email).filter(x=>x?.includes('@')),text=s=>{for(const m of known)s=s.split(m).join('hidden');return s.includes('@')?s.replace(MAIL,'hidden'):s},
-walk=v=>typeof v==='string'?text(v):Array.isArray(v)?v.map(walk):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[text(k),walk(x)])):v,out=walk(d);
-for(const a of out.accounts||[])if(a.email)a.email='hidden';
-if(d.labels)out.labels=Object.fromEntries(Object.entries(d.labels).map(([r,l])=>[r,holds(l)?'hidden':text(l)]));
-return out};
-const clock=()=>new Date();
-const z=o=>new Intl.DateTimeFormat('en-GB',o),hm=t=>z({hour:'2-digit',minute:'2-digit'}).format(new Date(t)),dm=t=>z({day:'numeric',month:'short',year:new Date(t).getFullYear()===clock().getFullYear()?undefined:'numeric'}).format(new Date(t)),
-till=t=>!t?'at an unknown time':dm(t)===dm(clock())?hm(t):hm(t)+', '+dm(t),n=(c,w)=>`${c} ${w}${c===1?'':'s'}`,
-lasts=ms=>{const m=Math.max(1,Math.round(ms/6e4));return m<60?m+' min':m<2880?Math.round(m/60)+' h':Math.round(m/1440)+' days'},ago=t=>lasts(clock()-new Date(t));
+const holds = (s) => /\S@\S/.test(s.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, ''))
+const veil = (d) => {
+  if (!hide || !d) return d
+  const known = (d.accounts || []).map((a) => a.email).filter((x) => x?.includes('@')),
+    text = (s) => {
+      for (const m of known) s = s.split(m).join('hidden')
+      return s.includes('@') ? s.replace(MAIL, 'hidden') : s
+    },
+    walk = (v) =>
+      typeof v === 'string'
+        ? text(v)
+        : Array.isArray(v)
+          ? v.map(walk)
+          : v && typeof v === 'object'
+            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), walk(x)]))
+            : v,
+    out = walk(d)
+  for (const a of out.accounts || []) if (a.email) a.email = 'hidden'
+  if (d.labels) out.labels = Object.fromEntries(Object.entries(d.labels).map(([r, l]) => [r, holds(l) ? 'hidden' : text(l)]))
+  return out
+}
+
+const clock = () => new Date()
+const z = (o) => new Intl.DateTimeFormat('en-GB', o),
+  hm = (t) => z({ hour: '2-digit', minute: '2-digit' }).format(new Date(t)),
+  dm = (t) =>
+    z({ day: 'numeric', month: 'short', year: new Date(t).getFullYear() === clock().getFullYear() ? undefined : 'numeric' }).format(
+      new Date(t),
+    ),
+  till = (t) => (!t ? 'at an unknown time' : dm(t) === dm(clock()) ? hm(t) : hm(t) + ', ' + dm(t)),
+  n = (c, w) => `${c} ${w}${c === 1 ? '' : 's'}`,
+  lasts = (ms) => {
+    const m = Math.max(1, Math.round(ms / 6e4))
+    return m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'
+  },
+  ago = (t) => lasts(clock() - new Date(t))
+
 // An ISO time in a text of the Host is said as every time of the page is.
-const times=t=>String(t).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)/g,m=>isNaN(new Date(m))?m:till(m));
-const cap=s=>{const m=/^(before|after)-(\d\d)-(\d\d)$/.exec(s||'');return m?`${m[1]==='before'?'Before':'After'} ${+m[3]} ${z({month:'short'}).format(new Date(2000,m[2]-1))}`:s?s[0].toUpperCase()+s.slice(1).replace(/[-_]/g,' '):''};
+const times = (t) =>
+  String(t).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)/g, (m) => (isNaN(new Date(m)) ? m : till(m)))
+
+const cap = (s) => {
+  const m = /^(before|after)-(\d\d)-(\d\d)$/.exec(s || '')
+  return m
+    ? `${m[1] === 'before' ? 'Before' : 'After'} ${+m[3]} ${z({ month: 'short' }).format(new Date(2000, m[2] - 1))}`
+    : s
+      ? s[0].toUpperCase() + s.slice(1).replace(/[-_]/g, ' ')
+      : ''
+}
