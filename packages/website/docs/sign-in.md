@@ -1,68 +1,46 @@
 ---
 summary: Copy a website login for the Host, see which email it belongs to, and find one that two Accounts share
 covers: [packages/website/src/secrets.ts]
-related: ["[[docs/operations/sign-in-an-account]]", "[[docs/operations/setup]]", "[[packages/website/docs/settings]]"]
+related: ["[[docs/operations/sign-in-an-account]]", "[[packages/website/docs/settings]]"]
 ---
 # Sign in
 
-Part of [website](../README.md). Code: `src/secrets.ts`. The whole order of work is in [Sign in an Account](../../../docs/operations/sign-in-an-account.md). You sign in yourself in a browser; System never does, and it writes no login back.
+Part of [website](../README.md). The whole order of work: [Sign in an Account](../../../docs/operations/sign-in-an-account.md). System never signs in, and writes no login back.
 
 ## Copy a login
 
-Private windows of one browser that are open together share one session, so a second sign-in can give the login of the first (seen 2026-12-23). For every website:
-
-1. Close every private window, open one and sign in there with one account only.
-2. Copy the value:
+1. Close every private window: open ones share a session, which can give the login of another Account. Open one and sign in there with one account only.
+2. Copy the value. A Cookie header is copied complete, without the prefix `Cookie:`.
 
    | Website | What to copy |
    | --- | --- |
-   | Gemini | The complete Cookie header of a request to `gemini.google.com` |
-   | ChatGPT | The complete Cookie header, and the User-Agent of the same browser for `userAgent`: `cf_clearance` is bound to it |
-   | Muse | The complete Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/add-a-muse-account.md)) |
-   | DeepSeek | From the local storage of the page: the `value` inside the JSON of the entry `userToken` |
-   | Kimi | From the local storage of the page: the entry `refresh_token` |
+   | Gemini | The Cookie header of a request to `gemini.google.com` |
+   | ChatGPT | The Cookie header, and the User-Agent of the same browser for `userAgent` |
+   | Muse | The Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/add-a-muse-account.md)) |
+   | DeepSeek | In the page's local storage: the `value` inside the JSON of `userToken` |
+   | Kimi | In the page's local storage: `refresh_token` |
 
-   A Cookie header is copied without the prefix `Cookie:`, and complete, since a website may need more than the login cookies AGX names for Google: `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PSIDTS` and `__Secure-1PSIDCC`. In the developer tools, local storage is under Application or Storage; that path was not tried.
 3. Close the window at once, **without signing out**: signing out ends the session that the Host was given. Only then go on to the next Account.
-4. [Send it to the Host's machine](../../../docs/operations/send-a-login.md), which shows it to nobody. It is kept in `.credentials.yaml` in the Host home, readable only by its owner (`chmod 600`). Keep the other credentials in that file:
-
-   ```yaml
-   version: 1
-   refs:
-     GEMINI_WEBSITE_COOKIES_1: '<the Cookie header value copied from the browser>'
-     DEEPSEEK_WEBSITE_TOKEN_1: '<the token>'
-   ```
-
+4. [Send it to the Host's machine](../../../docs/operations/send-a-login.md) and store it under the name in `cookiesRef` or `tokenRef`, keeping the others. It is kept in `.credentials.yaml` in the Host home, a secret that only its owner may read (`chmod 600`).
 5. Run `system account list`.
 
-The name is the one in `cookiesRef` or `tokenRef`; further Accounts take `_2`, `_3`. To sign in again, use the email that `account list` names, replace the value under the same name and keep the `ref`. Every Attempt reads the login anew, so no restart is needed. That file and the browser's login files are secrets.
-
-## How long it lasts
-
-It is not known. A copied Google login can end within hours, as Muse logins have: Google replaces the cookie `__Secure-1PSIDTS` while a browser has the session open. With a second Google login in the browser, the header can hold another Account than the one on screen. A Kimi token was valid for 90 days on 2026-12-21. Nothing renews a session. When an Attempt is `signed-out`, copy a fresh login.
+Nothing renews a session; one can end within hours. When an Attempt is `signed-out`, sign in with the email that `account list` names, replace the value under the same name and keep the `ref`. No restart is needed.
 
 ## See whose login it is
 
-`system account list` (MCP: `account_list`) shows for each website Account the declared email, the email the website says, and whether it is signed in. It asks anew each time, without a turn, and stores nothing. It warns when:
+`system account list` (MCP: `account_list`) asks each website anew, without a turn, and shows the declared email and the one the website says. It warns of two Accounts with one login, which adds no quota, of an email other than the declared one, and of an Account that is signed out.
 
-- two Accounts of one provider hold the same login, which adds no quota;
-- an Account is signed in as another email than the declared one;
-- an Account is signed out. It then names the email to sign in with, or those already taken.
+- DeepSeek masks the email, so its warning is a likely duplicate, not a certain one.
+- Kimi and Muse are not asked: the state is `unknown`, and only a declared `email` is compared.
+- No answer within 20 seconds, or a [machine](other-machine.md) that is away, gives `unknown`.
 
-| Row | Where the email comes from |
-| --- | --- |
-| Gemini | The signed-in page. A page that names no email is signed out |
-| ChatGPT | The session call. An access token past its `exp` is signed out |
-| DeepSeek | `GET /api/v0/users/current`, masked (`ab****yz@example.org`). It matches every email it fits, so a warning is a likely duplicate, not a certain one |
-| Kimi, Muse | Not asked: the state is `unknown`, and only a declared `email` is compared |
-
-No answer within 20 seconds, or a [machine](other-machine.md) that is away, gives `unknown`. An email is a personal detail: it is only in the settings and in this answer, never in the reason or log of an Attempt, which can be published.
+An email is a personal detail: it is only in the settings and in this answer, never in the reason or log of an Attempt, which can be published.
 
 ## Two Accounts with one login
 
-A login that another Account holds is not kept; the operator is told which number holds it. `account list` finds it for Gemini, ChatGPT and DeepSeek once the Account is listed. For Kimi no check is known, and Claude Code and Codex are not asked: the operator says which login it is.
+Do not keep a login that another Account holds. For Kimi no check is known: the operator says which login it is.
 
-For Muse, `muse-cli status` (0.3.35) prints a `vm_id`, one for each person whatever cookies the login has. This program runs it for the sent login file and for each stored login you name, each in a temporary home, and prints a short hash, never the value. Equal hashes are one person: a new login must match none, a renewed one only its own number.
+For Muse, `muse-cli status` prints a `vm_id`, one for each person whatever cookies the login has. This program prints a short hash of it for the sent login file and each stored login you name. Equal hashes are one person: a new login must match none, a renewed one only its own number.
 
 ```sh
 node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_1 <<'EOF'
@@ -91,14 +69,12 @@ for (const [name, cookie] of [['new', sent], ...names.map(name => [name, refs[na
 EOF
 ```
 
-It was run only against a stand-in of `muse-cli`. The same comparison by hand found one such pair on 2026-12-23.
-
 ## What is redacted
 
-From the prompt and every recorded string, also from what a website echoes:
+From the prompt and every recorded string:
 
-- the whole Cookie header or token, and each cookie value of 20 characters or more, with and without its double quotes;
+- the whole credential, and each cookie value of 20 characters or more. **A shorter one is not redacted**: it is taken for a setting;
 - what the turn learned, such as an access token;
-- the value, of 20 characters or more, of a JSON field named `token`, `…_token` or `…Token`, because the streams carry such tokens. An answer that writes such a field is redacted too.
+- the value, of 20 characters or more, of a JSON field named `token`, `…_token` or `…Token`.
 
-A shorter value is a setting such as `true`, and redacting it would corrupt the answer. The Worker's `secrets()` gives the Host the credential and the same cookie values, to withhold from what it publishes. It never throws; a login that cannot be read gives none.
+The Host withholds the credential and the same cookie values from what it publishes.

@@ -31,7 +31,7 @@ const BATCH = 1_000
  * prefix at most `difficulty`. Returns the base64 string, or rejects after 500,000 tries.
  * The search gives the thread back to the Host after every batch, and rejects once the signal is aborted.
  * The hex-prefix comparison is the form a live turn accepted on 2026-12-20 (see
- * `docs/chatgpt.md` of the package).
+ * `docs/research/RES-0013-website-workers.md`).
  */
 async function solveProof(seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> {
   for (let i = 0; i < 500_000; i++) {
