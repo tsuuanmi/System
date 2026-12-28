@@ -612,7 +612,7 @@ test('each branch of a Work waits out a fault of its repository, and nothing of 
   assert.equal(await resolve(repo, `refs/heads/system/${id}-repair-2`), view.candidate!.commit)
 })
 
-test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged and its branch deleted, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
+test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged with it and its branch deleted, one merged without it fails, and one too large to look through is tried once', { timeout: 300_000 }, async t => {
   const { send, register } = await rounds(t)
   const clock = heldClock(t)
   const all = Promise.withResolvers<void>()
@@ -652,10 +652,22 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   assert.deepEqual([large.status, failedTries(large.id, 'repair-1')], ['failed', 1])
   assert.match(large.reason!, /larger than the 32 MiB/)
 
-  // Merged with a commit that only the git host has, and its branch deleted.
+  // One merged with a commit that only the git host has, and its branch deleted; one merged before the push, which its branch still holds.
   clock.hold()
-  const withMore = await send({ reviews: [verdictOf(1)], repairs: [async request => { setGithub(s => { s.mode = 'fail-render' }); return { status: 'succeeded', change: await change(request.base!, 'more.txt'), report } }] })
-  await soon(() => failedTries(withMore, 'repair-1') === 1, 90)
+  waiting = 2
+  const both = Promise.withResolvers<void>()
+  const last = async (request: WorkerRequest): Promise<WorkerResult> => {
+    const made = await change(request.base!, `${request.work}.txt`)
+    if (--waiting === 0) { setGithub(s => { s.mode = 'fail-render' }); both.resolve() }
+    await both.promise
+    return { status: 'succeeded', change: made, report }
+  }
+  const [withMore, without] = [await send({ reviews: [verdictOf(1)], repairs: [last] }), await send({ reviews: [verdictOf(1)], repairs: [last] })]
+  await soon(() => [withMore, without].every(id => failedTries(id, 'repair-1') === 1), 90)
+  const lost = work.show(without)!.candidate!.commit
+  assert.equal(await remoteHead(work.show(without)!), lost)
+  setPr(without, 'MERGED')
+  setGithub(s => { s.prs.find((one: any) => one.number === work.show(without)!.publication!.number).staleHead = requests(without, 'repair-1')[0]!.base!.commit })
   const { commit, tree } = work.show(withMore)!.candidate!
   const more = (await git(github().remote, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit-tree', tree, '-p', commit, '-m', 'more'])).trim()
   await mergeAndDelete(withMore, more)
@@ -665,6 +677,9 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   const outside = await finished(withMore)
   assert.deepEqual([outside.status, failedTries(withMore, 'repair-1')], ['failed', 2])
   assert.ok(outside.reason!.includes(`the pull request branch moved to ${more}`), outside.reason)
+  const left = await finished(without)
+  assert.deepEqual([left.status, failedTries(without, 'repair-1')], ['failed', 2], left.reason)
+  assert.ok(left.reason!.includes(`pull request ${left.publication!.url} is merged, and the pushed commit ${lost} is not in it`), left.reason)
 })
 
 test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, one merged by a merge commit ends without a review of nothing, and one whose pull request is open without its branch fails', { timeout: 300_000 }, async t => {

@@ -85,7 +85,7 @@ const shown = pr => {
   const current = flag('--json').includes('headRefOid') && !pr.isCrossRepository ? head(pr.headRefName) : undefined
   const changed = flag('--json').includes('files') && pr.files === undefined ? spawnSync('git', ['--git-dir', state.remote, 'diff', '--name-only', `${pr.baseRefName}...${pr.headRefName}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(path => ({ path })) : pr.files
   // As the real one: at most 100 files of each, and how many there are.
-  return select({ statusCheckRollup: [], isCrossRepository: false, ...pr, ...(pr.comments ? { comments: pr.comments.map(comment => ({ viewerDidAuthor: true, ...comment })) } : {}), files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: state.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid), closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
+  return select({ statusCheckRollup: [], isCrossRepository: false, ...pr, ...(pr.comments ? { comments: pr.comments.map(comment => ({ viewerDidAuthor: true, ...comment })) } : {}), files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: state.staleHead ?? pr.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid), closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
 }
 const command = args[1]
 // The git host takes a body of at most 65536 characters.

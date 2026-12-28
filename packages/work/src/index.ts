@@ -28,7 +28,7 @@ import { diffText, PROMPT_ROOM, refuseSecrets, saysPart, sentSize } from './diff
 import { places } from './places.ts'
 import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readsDiff, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, PUBLISH_AGAIN_MS, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows, type WorkflowFile } from './workflows.ts'
-import { destinationRepository, diffFindingsOf, isPublic, machinePaths, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
+import { destinationRepository, diffFindingsOf, isPublic, machinePaths, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, refuseLeftOut, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { NO_WORKER, report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { sharedText } from './shared.ts'
@@ -2044,9 +2044,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const url = step === undefined ? undefined : view.publication!.attempts.findLast(one => one.step === step && one.commit !== undefined)?.url
     if (url !== undefined) {
       // An earlier try pushed this repair. Who took it off the branch since meant to: as for a repair Work, only the comment is left.
-      let pull: Seen | undefined
-      const { comment: posted, reason } = await comment(work, into!, guard, found => { pull = found })
-      if (pull!.state === 'CLOSED') throw new Refused(`pull request ${url} is closed, not merged; the commit ${view.candidate!.commit} was pushed to its branch`)
+      const { comment: posted, reason } = await comment(work, into!, guard)
+      await refuseLeftOut(admitted.repository!, admitted.destination!.remote, await readPullRequest(target, into!.number), view.candidate!.commit)
       return { outcome: 'found' as const, commit: view.candidate!.commit, number: into!.number, url, comment: posted, ...(reason === undefined ? {} : { reason }), repository: target }
     }
     const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard, () => {

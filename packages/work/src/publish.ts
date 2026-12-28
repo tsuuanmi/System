@@ -889,6 +889,12 @@ async function mergedWith(repository: string, remote: string, pr: PullRequest, c
   return git(repository, ['merge-base', '--is-ancestor', commit, pr.headRefOid]).then(() => true, () => false)
 }
 
+/** Refuse a repair whose commit was pushed and whose pull request, as it is now, was closed or was merged without that commit. */
+export async function refuseLeftOut(repository: string, remote: string, pr: PullRequest, pushed: string): Promise<void> {
+  if (pr.state === 'CLOSED') throw new Refused(`pull request ${pr.url} is closed, not merged; the commit ${pushed} was pushed to its branch`)
+  if (pr.state !== 'OPEN' && !await mergedWith(repository, remote, pr, pushed)) throw new Refused(`pull request ${pr.url} is merged, and the pushed commit ${pushed} is not in it; a new Work is needed`)
+}
+
 /** Push the candidate, then open its draft pull request. That of a repair goes `into` the pull request it repairs, where `comment` names it. */
 export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, comment: () => Promise<{ comment: string; reason?: string }>, into?: { branch: string; number: number }): Promise<Omit<Outcome, 'at'> & { refused?: boolean }> {
   const { view, admitted } = work
@@ -929,9 +935,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
     }
     pushed = view.candidate!.commit
     if (into) {
-      const now = await readPullRequest(repository, pr!.number)
-      if (now.state === 'CLOSED') throw new Refused(`pull request ${now.url} is closed, not merged; the commit ${pushed} was pushed to its branch`)
-      if (now.state !== 'OPEN' && !await mergedWith(admitted.repository!, destination.remote, now, pushed)) throw new Refused(`pull request ${now.url} is merged, and the pushed commit ${pushed} is not in it; a new Work is needed`)
+      await refuseLeftOut(admitted.repository!, destination.remote, await readPullRequest(repository, pr!.number), pushed)
       const { comment: posted, reason } = await comment()
       return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: posted, ...(reason === undefined ? {} : { reason }) }
     }
