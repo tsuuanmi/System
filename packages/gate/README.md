@@ -276,10 +276,10 @@ at most 20 lines without a review the Coordinator's own reading.
 and parts of the table are read from the repository, so a part that is renamed there fails the
 test until the list follows, and so does a file of the runtime that is neither listed nor left out
 with a reason. For each answer, each kind of missing evidence and a change read
-from git, it runs the real entry as a child process in a checkout of a bare git repository,
+from git, it calls the function of the command in a checkout of a bare git repository,
 with a stand-in Host on a real socket and a stand-in `gh` that refuses a write and gives the
-job logs. No test calls
-GitHub.
+job logs. It runs the real entry as a child process for each exit status, and for what a fetch over ssh is
+given. No test calls GitHub.
 
 `tests/workflow.test.ts` holds [`check.yml`](../../.github/workflows/check.yml) to what the gate
 takes from it: `check` succeeds only when every other job of the workflow did and begins with
