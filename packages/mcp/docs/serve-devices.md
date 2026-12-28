@@ -5,31 +5,18 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/ui/README]]", "[[p
 ---
 # Serve devices over HTTP
 
-Part of [mcp](../README.md). Code: `src/row.ts`, `src/http.ts`, `bin/http.ts`. The row `mcp` of the [Profile](../../host/docs/rows.md) serves the read-only and the submit [mode](connect-a-client.md#modes) to other devices of the tailnet, by [its settings](../README.md#settings). The steps, and [who can reach the address](../../../docs/operations/device-access.md#what-is-left-open), are in [the guide](../../../docs/operations/mcp-over-tailnet.md).
+Part of [mcp](../README.md). The row `mcp` serves the read-only and the submit [mode](connect-a-client.md#modes) to other devices of the tailnet, by [its settings](../README.md#settings). [The steps](../../../docs/operations/mcp-over-tailnet.md); [who can reach the address](../../../docs/operations/device-access.md#what-is-left-open).
 
-## The process
-
-1. The Host checks the config when it mounts the row. `host check` starts nothing.
-2. Once the Host serves, the row starts `bin/http.ts` on a free port of 127.0.0.1. It gives it `SYSTEM_HOME`, the Host's `TZ`, a new random path and the entries, all by the environment.
-3. The row runs `tailscale serve` for it, which gives it the address. The log says `mcp: the server …` and `mcp: the address …`.
-
-Both are started again and ended as [the dashboard's page](../../ui/README.md#settings) and [its address](../../ui/docs/settings.md#the-address) are.
+Once the Host serves, the row starts `bin/http.ts` on a free port of 127.0.0.1, under a random path, and runs `tailscale serve`, which gives it the address. Both are kept running as [the dashboard's](../../ui/README.md#settings) are.
 
 | You change | Then |
 | --- | --- |
-| The config, on a running Host | The process ends and another starts, under a new path. Clients keep their address |
+| The config, on a running Host | The process ends and another starts. Clients keep their address |
 | `disabled: true` on the row | The process ends at once, although `pendingRestart` names the row |
-| The config to one that does not fit, or with an unknown setting | A Host does not boot with it. A running Host keeps the server it has, [refuses each request made for a machine](../../host/docs/other-machines.md) and says why in `host.status`, without a value of the config |
+| The config to one that does not fit | **A Host does not boot with it.** A running Host keeps the server it has, [refuses each request made for a machine](../../host/docs/other-machines.md) and says why in `host.status` |
 
-## A request
-
-| It | Gets |
+| A request | Gets |
 | --- | --- |
-| Is outside the path | 403 |
-| Has no token of an entry, or comes past that entry's last day | 401 |
-| Has a body over 4 MiB | 413, from the SDK |
-| Is accepted | The tools of the entry's mode. With `submit` the Host is asked under the entry's name |
-
-The answers 403 and 401 are given before the body is read and are empty. The SHA-256 of the token is compared with that of every entry, in constant time.
-
-Each accepted request gets a server of its own, by `createMcpHandler` of the SDK. So clients of the 2025 handshake are served without a session.
+| Outside the path | 403 |
+| Without a token of an entry, or past that entry's last day | 401, before its body is read |
+| Accepted | The tools of the entry's mode. With `submit` the Host is asked under the entry's name |
