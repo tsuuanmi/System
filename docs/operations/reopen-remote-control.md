@@ -1,38 +1,27 @@
 ---
-summary: Move the `claude remote-control` server of every project on a Linux machine to the installed Claude Code with one command
+summary: Move the `claude remote-control` server of every project on a Linux machine to the installed Claude Code, and act on an ERROR of that run
 covers: [scripts/reopen-remote-control.sh]
-related: ["[[docs/operations/remote-control-errors]]", "[[docs/operations/remote-control-servers]]", "[[docs/operations/open-a-project-directory]]"]
+related: ["[[docs/operations/coordinator-clients]]"]
 ---
 # Reopen Remote Control
 
-`scripts/reopen-remote-control.sh` moves the `claude remote-control` server of each listed project to the Claude Code that `~/.local/bin/claude` leads to, one project at a time. Do it when:
-
-- Claude Code was updated: a running server stays on the program it started from;
-- a suspended thread of a Claude Project does not wake, while open threads go on. An update can remove the program file a server started from, and the server then fails with "program not found" each time it opens a session;
-- [another version](#go-to-another-version) is wanted.
+`scripts/reopen-remote-control.sh` moves the `claude remote-control` server of each listed project to the Claude Code that `~/.local/bin/claude` leads to, one project at a time. Do it after an update of Claude Code, since a running server stays on its old program, or when a suspended thread of a Claude Project does not wake.
 
 ## Three rules
 
-- **`claude` stays a link.** The installer makes `~/.local/bin/claude` a link to the program of one version. Never replace it with a wrapper script.
-- **Never start a server with `--no-create-session-in-dir`.** Claude Code archives the sessions of such a server when it stops. The script refuses to stop one.
-- **Sessions come back only within about four hours of the stop.** Do not leave a project stopped.
-
-The last two are [only documented](remote-control-servers.md#what-is-known-and-from-where), not tried here.
+- **`~/.local/bin/claude` stays the link** that the installer made. Never replace it with a wrapper script.
+- **Never start a server with `--no-create-session-in-dir`.** Claude Code archives its sessions when it stops.
+- **Sessions come back only within about four hours of the stop**, by the [documentation](https://code.claude.com/docs/en/remote-control). Do not leave a project stopped.
 
 ## Once, on each machine
 
-You need Linux, `tmux`, `python3`, `flock`, `pgrep` and a checkout of System. Write `remote-control.txt` in the Host home (`$SYSTEM_HOME`, else `~/.system`): each project's directory, one absolute path on a line, the one to move last at the end. Put there the project you are working through, when you work through one.
-
-```text
-/home/someone/projects/first-project
-/home/someone/projects/last project
-```
+You need Linux, `tmux`, `python3`, `flock`, `pgrep` and a checkout of System. Write `remote-control.txt` in the Host home: each project's directory, one absolute path on a line, the project you are working through last.
 
 ## Before
 
-1. Tell the threads of every listed project to save their work: commits and notes. **A stop interrupts what runs in them.**
+1. Have the threads of every listed project save their work: commits and notes. **A stop interrupts what runs in them.**
 2. Wait for running merges, and for any other command that changes something outside the machine.
-3. End by hand a server that [the script does not find](remote-control-servers.md#which-servers-it-does-not-move) in a listed directory: it would start a second one beside it.
+3. End by hand a server that the script [does not find](#which-servers-it-does-not-move): it would start a second one beside it.
 
 ## Run
 
@@ -40,40 +29,43 @@ You need Linux, `tmux`, `python3`, `flock`, `pgrep` and a checkout of System. Wr
 bash <checkout>/scripts/reopen-remote-control.sh
 ```
 
-Type it in a terminal of your own. It attaches to the tmux session `claude-rc`: the window `move` shows the run, and the window `rc` has one pane for each server it started, labelled with its directory. The run goes on when the terminal closes. Without a terminal, as in an agent's shell, it ends with `open terminal failed: not a terminal` and the run goes on all the same: read it with `tmux -u capture-pane -p -S -100 -t claude-rc:move`.
+It runs in the tmux session `claude-rc`, on after your terminal closes: the window `move` shows the run, the window `rc` each new server. Without a terminal it prints `open terminal failed` and goes on: read it with `tmux -u capture-pane -p -S -100 -t claude-rc:move`.
 
-For each directory the script:
+It leaves a server of the installed version alone. Otherwise it copies the server's [record](#which-servers-it-does-not-move) to `~/.local/share/claude-backup/rc-<time>-<process>/`, stops the server, starts plain `claude remote-control`, also where none ran, and waits until the open threads are back. **Not brought back:** the old server's options and environment, a command that ran in a session, and maybe a session that the record does not name.
 
-1. finds the server that works there, and leaves one that runs the installed version alone;
-2. copies its [record](remote-control-servers.md#the-record) to `~/.local/share/claude-backup/rc-<time>-<process>/<line, from 0>.json`;
-3. stops the server with one SIGINT;
-4. starts plain `claude remote-control`, with the environment of the tmux server, also when there was none to stop. A pane of an earlier run is used again, its history cleared;
-5. waits until the new server is ready, its record shows the threads that were open, and it still runs.
+The run ends with `DONE`. Then wake a suspended thread in the Claude app, and look there for the threads of a project whose line names missing ones or no count.
 
-## What right looks like
+## When it ends with ERROR
 
-```text
-/home/someone/projects/first-project: stopping the old server <process>
-/home/someone/projects/first-project: done, 3 open threads are back; suspended threads missing: 0
-/home/someone/projects/last project: runs the installed version, left alone
-DONE
-```
+The projects after the one named are not touched. Fix the cause and run it again. **The next run does not check the threads of a new server that runs:** after `not ready` or `does not show every thread`, look for them in the Claude app first.
 
-- `N open threads are back`: the new record names each thread that was open. One that came back suspended is counted too.
-- `done` without a count: no open thread was waited for.
-- `suspended threads could not be checked`: the server has no running session, and its record cannot be read, is missing, is another directory's or is older than 3.5 hours. The run goes on.
+| The line says | What to do |
+| --- | --- |
+| `--no-create-session-in-dir` | Ending this server archives its sessions. Have them save their work, end it by hand, start it without the option |
+| `does not have the form` | Do not stop the server until you know what changed in the record |
+| `would not come back here` | The directory was renamed since the server started, or the record is another's. Give it its old name for the move, or end the server by hand when its threads have finished |
+| `names process …, which still runs` | A second server would serve the same threads. Have them save their work and end that process by hand |
+| `older than 3.5 hours`, `running sessions and …` | The threads may not come back. Stop the server by hand only when their work is saved |
+| `did not end`, `another server is there` | Find what holds or restarts the server |
+| `no pane could be opened`, `new server ended`, `not ready` | The old server may be stopped: read the pane and, where no server runs, start `claude remote-control` within the four hours |
 
-Then wake one suspended thread from the Claude app. A line that begins with `ERROR` ends the run: [what to do](remote-control-errors.md).
+## Which servers it does not move
 
-**Not brought back:** the options and environment the old server had, a command that ran in a session at the stop, and maybe a session that the record of its server does not name.
+It finds your processes named `claude`, with `remote-control` as first argument, that work in a listed directory under its present name. It misses one started in another way or in a directory renamed since. A server's record, `~/.claude/projects/<directory>/bridge-pointer.json`, names its process, directory and threads. **It is undocumented**: when a later Claude Code changes its form, the script stops.
 
 ## Go to another version
 
-The script never chooses a version. Point the link at an installed one, then run it:
+Point the link at an installed version, then run the script:
 
 ```sh
 ls ~/.local/share/claude/versions
 ln -sfn ~/.local/share/claude/versions/<version> ~/.local/bin/claude
 ```
 
-An update of Claude Code moves the link again.
+## Open a new project directory
+
+1. Make the directory and start plain `claude remote-control` in it, inside the tmux session of the other servers. **A thread there can run commands without asking**: [how to be asked](coordinator-clients.md#a-thread-of-a-claude-project).
+2. Add its path to [`remote-control.txt`](#once-on-each-machine).
+3. With System's MCP server [registered for the user](connect-a-coordinator.md), have a session there call `status`.
+
+Where a project's [data must stay elsewhere](private-data.md), the directory holds none of it.
