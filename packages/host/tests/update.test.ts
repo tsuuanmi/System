@@ -8,7 +8,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
@@ -20,10 +20,13 @@ import { commit, git } from './fixtures/origin.ts'
 
 const fixtures = resolve(import.meta.dirname, 'fixtures')
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
-/** A scratch home (its name has a space and a quote) with `source/` cloned from a scratch origin holding one release. */
-function site(t: TestContext) {
+/**
+ * A scratch home (its name has a space and a quote, unless `name` gives another) with `source/` cloned from a scratch origin
+ * holding one release. The home directory of its user is the directory it is in.
+ */
+function site(t: TestContext, name = "h o'me") {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-update-')))
-  const home = join(dir, "h o'me")
+  const home = join(dir, name)
   const origin = join(dir, 'origin')
   // An update removes old trials from the temporary directory, so each test has its own.
   const tmp = join(dir, 'tmp')
@@ -32,7 +35,7 @@ function site(t: TestContext) {
   git(origin, 'init', '--quiet', '--initial-branch=main')
   const first = commit(origin)
   git(dir, 'clone', '--quiet', origin, join(home, 'source'))
-  const env: Record<string, string | undefined> = { ...process.env, SYSTEM_HOME: home, TMPDIR: tmp, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
+  const env: Record<string, string | undefined> = { ...process.env, HOME: dir, SYSTEM_HOME: home, TMPDIR: tmp, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
   t.after(async () => {
     try {
       const named = pid(home)
@@ -43,7 +46,7 @@ function site(t: TestContext) {
     await until('the processes of the home to end', () => killOfHome(home) === 0)
     rmSync(dir, { recursive: true, force: true })
   })
-  return { home, origin, first, env, tmp }
+  return { dir, home, origin, first, env, tmp }
 }
 
 /** Kills every process started with this Host home, whoever its parent is by now, and returns how many there were. Linux alone tells them. */
@@ -141,6 +144,7 @@ test('a first update installs a release and writes a launcher that runs it; one 
   assert.deepEqual(JSON.parse(run.stdout), { release: s.first, previous: null, restarted: false })
   assert.equal(statSync(s.home).mode & 0o777, 0o700, 'a home that was open to others is closed')
   assert.equal(run.stderr.split('open to other users').length, 2, run.stderr)
+  assert.doesNotMatch(run.stderr, /skills/, 'without a ~/.system there is nothing to link and nothing to say')
 
   const release = join(s.home, 'releases', s.first)
   assert.equal(current(s.home), `releases/${s.first}`, 'current is a relative symlink')
@@ -184,6 +188,121 @@ test('a first update installs a release and writes a launcher that runs it; one 
   assert.equal(current(s.home), `releases/${target}`)
   assert.ok(unwritten.stderr.includes(`current names ${target}, but the launcher bin/system could not be written: `), unwritten.stderr)
   assert.ok(existsSync(fallbackRelease), 'the release before it is kept')
+})
+
+/** A commit on the origin's `main` whose fake release has these skills in `packages/mcp/skills`, and what this repository keeps in `.agents`. */
+function commitSkills(s: Site, skills: string[], workflow = readFileSync(resolve(import.meta.dirname, '../../work/workflows/development.yml'), 'utf8')): string {
+  commit(s.origin)
+  const files = [...skills.map((name) => `packages/mcp/skills/${name}/SKILL.md`), ...['test', 'verify', 'development'].map((name) => `.agents/skills/${name}/SKILL.md`), '.agents/shared/AGENTS.md']
+  for (const [path, text] of [...files.map((path) => [path, path]), ['packages/mcp/skills/README.md', 'no skill'], ['packages/work/workflows/development.yml', workflow]] as [string, string][]) {
+    mkdirSync(dirname(join(s.origin, path)), { recursive: true })
+    writeFileSync(join(s.origin, path), text)
+  }
+  git(s.origin, 'add', '--all')
+  git(s.origin, 'commit', '--quiet', '-m', 'skills')
+  return git(s.origin, 'rev-parse', 'HEAD')
+}
+
+/** Every entry of the directories of skills and `.agents/AGENTS.md`, with what it is: the target of a link, the text of a file, or a directory. */
+function linked(dir: string): Record<string, string> {
+  const places = ['.agents', '.agents/skills', '.claude/skills', '.gemini/config/skills'].filter((place) => statSync(join(dir, place), { throwIfNoEntry: false })?.isDirectory())
+  return Object.fromEntries(places.flatMap((place) => readdirSync(join(dir, place), { withFileTypes: true }).map((entry) => {
+    const path = join(place, entry.name)
+    return [path, entry.isSymbolicLink() ? readlinkSync(join(dir, path)) : entry.isDirectory() ? 'directory' : readFileSync(join(dir, path), 'utf8')]
+  })).filter(([path]) => path !== '.agents/skills'))
+}
+
+const SOURCES: Record<string, string> = { system: 'packages/mcp/skills/system', intent: 'packages/mcp/skills/intent', test: '.agents/skills/test', verify: '.agents/skills/verify' }
+/** The links an update makes in these directories of skills, and the one of the common instructions. */
+const links = (s: Site, places: string[], names = Object.keys(SOURCES)) => Object.fromEntries([
+  ['.agents/AGENTS.md', join(s.home, 'current/.agents/shared/AGENTS.md')],
+  ...places.flatMap((place) => names.map((name) => [`${place}/${name}`, join(s.home, 'current', SOURCES[name]!)])),
+])
+
+test('an update links each common skill and the common instructions in the home directory, for the clients that are there, removes the link of a skill the release lacks, and one that cannot says so in a line and succeeds', async (t) => {
+  const s = site(t, '.system')
+  const first = commitSkills(s, ['system', 'intent'])
+  const run = async (...args: string[]) => {
+    const done = await update(s, ...args).done
+    assert.equal(done.status, 0, done.stderr)
+    return done.stderr
+  }
+  // Of Antigravity only its other directory is there.
+  mkdirSync(join(s.dir, '.gemini'))
+  await run()
+  assert.deepEqual(linked(s.dir), links(s, ['.agents/skills']), 'without the other clients')
+  assert.deepEqual([existsSync(join(s.dir, '.claude')), readdirSync(join(s.dir, '.gemini'))], [false, []])
+
+  for (const client of ['.claude', '.gemini/config']) mkdirSync(join(s.dir, client), { recursive: true })
+  const places = ['.agents/skills', '.claude/skills', '.gemini/config/skills']
+  const quiet = await run()
+  const all = links(s, places)
+  assert.deepEqual(linked(s.dir), all)
+  assert.doesNotMatch(quiet, /skills|AGENTS/, 'a link that is right is not named')
+  for (const [path, target] of Object.entries<string>(all)) {
+    const file = path.endsWith('.md') ? '' : 'SKILL.md'
+    assert.equal(readFileSync(join(s.dir, path, file), 'utf8'), join(target.slice(join(s.home, 'current/').length), file), path)
+  }
+
+  // Forward to a release without `intent`, and back to the one that has it.
+  symlinkSync('/nowhere/intent', join(s.dir, '.claude/skills/mine'))
+  symlinkSync('../../.system/current/packages/mcp/skills/gone', join(s.dir, '.claude/skills/gone'))
+  const mine = { '.claude/skills/mine': '/nowhere/intent' }
+  commitSkills(s, ['system'], 'steps: [{ skills: [test, verify, absent] }, {}]')
+  await run()
+  assert.deepEqual(linked(s.dir), { ...links(s, places, ['system', 'test', 'verify']), ...mine })
+  await run('--to', first)
+  assert.deepEqual(linked(s.dir), { ...all, ...mine })
+
+  // The same home directory by another name: its links are right as they are.
+  symlinkSync(s.dir, join(s.dir, 'alias'))
+  const aliased = await update({ ...s, env: { ...s.env, HOME: join(s.dir, 'alias') } }, '--to', first).done
+  assert.deepEqual(linked(s.dir), { ...all, ...mine })
+  assert.doesNotMatch(aliased.stderr, /skills|AGENTS/)
+  // An earlier release that has none of it.
+  const bare = await run('--to', s.first)
+  assert.deepEqual(linked(s.dir), mine)
+  assert.doesNotMatch(bare, /skills|AGENTS/)
+
+  // One place that cannot be written does not keep the others from their links.
+  for (const place of places.slice(0, 2)) rmSync(join(s.dir, place), { recursive: true })
+  writeFileSync(join(s.dir, '.agents/skills'), 'a file')
+  const failed = await run()
+  assert.equal(failed.split('\n').filter((line) => line.includes('.agents/skills')).length, 1, failed)
+  assert.deepEqual(linked(s.dir), links(s, places.slice(1), ['system', 'test', 'verify']))
+  commitSkills(s, ['system'], 'steps: [\n  {')
+  const unread = await run()
+  assert.match(unread, /^host update: could not [^\n]*skills[^\n]*$/m)
+  assert.doesNotMatch(unread, /^(?!host update: )./m, 'one line each')
+})
+
+test('what stands where a link to a skill belongs stays as it is and is named by the update, and an update of a home other than ~/.system changes nothing in the home directory', async (t) => {
+  const s = site(t, '.system')
+  commitSkills(s, ['system', 'intent'])
+  mkdirSync(join(s.dir, '.agents/skills/system'), { recursive: true })
+  mkdirSync(join(s.dir, '.claude/skills'), { recursive: true })
+  writeFileSync(join(s.dir, '.agents/skills/system/SKILL.md'), 'mine')
+  writeFileSync(join(s.dir, '.claude/skills/intent'), 'mine')
+  symlinkSync(s.origin, join(s.dir, '.agents/skills/test'))
+  symlinkSync('/nowhere/AGENTS.md', join(s.dir, '.agents/AGENTS.md'))
+  symlinkSync(join(s.home, 'current/.agents/skills/development'), join(s.dir, '.claude/skills/verify'))
+  mkdirSync(join(s.dir, '.claude/skills/own'))
+  const before = linked(s.dir)
+
+  const other = { ...s, env: { ...s.env, SYSTEM_HOME: join(s.dir, 'other') } }
+  mkdirSync(join(s.dir, 'other'))
+  git(s.dir, 'clone', '--quiet', s.origin, join(s.dir, 'other/source'))
+  const apart = await update(other).done
+  assert.equal(apart.status, 0, apart.stderr)
+  assert.deepEqual(linked(s.dir), before, 'a home other than ~/.system')
+  assert.doesNotMatch(apart.stderr, /skills|AGENTS/)
+
+  const run = await update(s).done
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(linked(s.dir), { ...links(s, ['.agents/skills', '.claude/skills']), ...before })
+  assert.equal(readFileSync(join(s.dir, '.agents/skills/system/SKILL.md'), 'utf8'), 'mine')
+  const named = run.stderr.split('\n').filter((line) => line.includes('left as it is'))
+  assert.deepEqual(named.map((line) => line.split(' ')[2]).sort(), ['.agents/AGENTS.md', '.agents/skills/system', '.agents/skills/test', '.claude/skills/intent', '.claude/skills/verify'].map((path) => join(s.dir, path)))
 })
 
 test('an update waits for the running Works, then restarts the Host on the new release, also one that went away and came back meanwhile, and fails when it stays away; older releases are pruned, --to goes back, waits alike and is followed by an update forward, and an update that knows no release before, or finds no Host, removes none', { timeout: 300_000, skip: systemd }, async (t) => {

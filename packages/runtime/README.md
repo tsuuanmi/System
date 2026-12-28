@@ -1336,6 +1336,9 @@ What stays open:
 
 - **The operator's own customizations of the CLI**: what `~/.gemini/config/hooks.json` and `~/.gemini/config/mcp_config.json`
   name loads in a review too. Those hooks run and those MCP servers start, outside the sandbox; only the calls of an MCP server are refused.
+- **The operator's personal skills, perhaps**: the CLI keeps the operator's `HOME`, where
+  [an update of the Host links skills](../host/README.md#the-install), and nothing here turns them off. Whether the CLI offers them in such a run was
+  not tried. If it does and the model opens one, that may be a refused read of the home, which ends the turn.
 - **A web search** that the model asks of the service itself: no rule of the settings refuses it.
 - **A subagent** that the model starts in the same session.
 - **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.

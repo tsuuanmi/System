@@ -2,18 +2,20 @@
  * The install in the Host home and its one command, `host update`: a clone of the repository (`source/`), one detached
  * worktree per release (`releases/<commit>/`), the symlink `current` that a Host start runs, and the launcher
  * `bin/system`. An update switches `current` to a release only when that release boots, and switches back when the Host
- * does not come up on it. It changes code only: the store, the attachments and the Accounts are never touched.
+ * does not come up on it. It changes code, and the links to its skills in the home directory: the store, the attachments and the
+ * Accounts are never touched.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { addWorktree, git, GitError, removeWorktree, resolve } from '@system/git'
 import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { parse } from 'yaml'
 import { acquireLock, LockHeld } from './lock.ts'
 import { serviceFor, type Known, type Service } from './service.ts'
 
@@ -144,6 +146,55 @@ function point(home: string, commit: string): void {
   rmSync(temporary, { force: true })
   symlinkSync(join('releases', commit), temporary)
   renameSync(temporary, join(home, 'current'))
+}
+
+/**
+ * Keep the links in the home directory that bring the common skills and instructions of `release`, which `current` names, to
+ * the clients of this machine. Only for the Host home `~/.system`. A link that is missing is made, one that leads into
+ * `current` and opens nothing is removed, and anything else stays. What cannot be done is said, and never fails the update.
+ */
+function linkSkills(home: string, release: string): void {
+  const failed = (what: string, error: unknown) => say(`could not ${what}: ${(error as Error).message.split('\n')[0]}`)
+  const user = homedir()
+  const current = join(user, '.system', 'current')
+  /** Where in `current` the link `path` leads; undefined when it leads elsewhere or is no link. */
+  const leads = (path: string): string | undefined => {
+    const text = readlinkOrNull(path)
+    if (text === null) return undefined
+    const target = resolvePath(realpathSync(dirname(path)), text)
+    return [current, join(home, 'current')].map((from) => relative(from, target)).find((inside) => inside !== '' && !inside.startsWith('..'))
+  }
+  try {
+    if (!existsSync(dirname(current)) || realpathSync(dirname(current)) !== home) return
+    const own = join('packages', 'mcp', 'skills')
+    const workflow = join(release, 'packages', 'work', 'workflows', 'development.yml')
+    // An earlier release can lack either.
+    const steps = existsSync(workflow) ? (parse(readFileSync(workflow, 'utf8')) as { steps: { skills?: string[] }[] }).steps : []
+    const skills = [
+      ...(existsSync(join(release, own)) ? readdirSync(join(release, own), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(own, entry.name)) : []),
+      ...steps.flatMap((step) => step.skills ?? []).map((name) => join('.agents', 'skills', name)),
+    ]
+    const clients = ['.agents', '.claude', join('.gemini', 'config')].filter((client) => client === '.agents' || existsSync(join(user, client)))
+    for (const [dir, sources] of [[join(user, '.agents'), [join('.agents', 'shared', 'AGENTS.md')]], ...clients.map((client) => [join(user, client, 'skills'), skills])] as [string, string[]][]) {
+      try {
+        for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+          const path = join(dir, name)
+          if (leads(path) !== undefined && !statSync(path, { throwIfNoEntry: false })) rmSync(path)
+        }
+        for (const source of sources.filter((source) => existsSync(join(release, source)))) {
+          const path = join(dir, basename(source))
+          if (!lstatSync(path, { throwIfNoEntry: false })) {
+            mkdirSync(dir, { recursive: true })
+            symlinkSync(join(current, source), path)
+          } else if (leads(path) !== source) say(`${path} is not the link to ${join(current, source)}; it is left as it is`)
+        }
+      } catch (error) {
+        failed(`keep the links in ${dir}`, error)
+      }
+    }
+  } catch (error) {
+    failed(`keep the links to the skills of ${release}`, error)
+  }
 }
 
 async function writeLauncher(home: string, node: string, release: string): Promise<void> {
@@ -489,6 +540,8 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   } catch (error) {
     throw new UpdateFailed(`current names ${commit}, but the launcher bin/system could not be written: ${(error as Error).message}. Fix that and run the update again`)
   }
+
+  linkSkills(home, release)
 
   const keep = new Set([commit, previous])
   // Without a release that served and a known release before, one of the others may be the way back: all stay.
