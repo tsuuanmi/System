@@ -1,0 +1,10 @@
+packages/gate/docs/conditions.md#what-is-read	packages/gate/README.md#how-it-works
+packages/gate/docs/listed-files.md#other-parts-that-are-not-listed	packages/gate/docs/listed-files.md#place-a-new-file
+packages/merge/docs/read-a-run.md	packages/merge/docs/what-a-run-does.md#what-it-prints
+packages/merge/docs/read-a-run.md#the-exit-status	packages/merge/docs/what-a-run-does.md#what-it-prints
+packages/merge/docs/read-a-run.md#a-head-that-was-tried	packages/merge/docs/what-a-run-does.md#a-head-that-was-tried
+packages/merge/docs/read-a-run.md#which-comment-counts	packages/merge/docs/what-a-run-does.md#a-head-that-was-tried
+packages/merge/docs/run-it-from-a-timer.md	packages/merge/docs/what-a-run-does.md#run-it-from-a-timer
+packages/merge/docs/run-it-from-a-timer.md#turn-merging-on-and-off	packages/merge/docs/what-a-run-does.md#turn-merging-on-and-off
+packages/merge/docs/run-it-from-a-timer.md#stop-the-program	packages/merge/docs/what-a-run-does.md#stop-the-program
+packages/merge/docs/what-a-run-does.md#how-long-it-takes	packages/merge/docs/what-a-run-does.md#time-limits

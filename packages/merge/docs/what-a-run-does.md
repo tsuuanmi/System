@@ -1,52 +1,97 @@
 ---
-summary: What one run of the merge program does, in which order, within which time, and what it cannot tell
-covers: [packages/merge/src/index.ts]
-related: ["[[packages/merge/docs/read-a-run]]", "[[packages/gate/docs/what-it-cannot-tell]]", "[[packages/ui/README]]"]
+summary: What a run of the merge program does and prints, how to free a head it tried, and its timer
+covers: [packages/merge/src/index.ts, packages/merge/bin/merge.ts]
+related: ["[[packages/gate/docs/what-it-cannot-tell]]", "[[packages/ui/README]]"]
 ---
 # What a run does
 
-Part of [merge](../README.md). Code: `src/index.ts`.
+Part of [merge](../README.md), which has the steps. What holds in them:
 
-1. **Lock.** With `--merge` it takes the lock of the merges of the repository, the one that [`bin/approve.ts`](../../ui/docs/merge-command.md) takes, and holds it to its end. So neither merges while the other works. It waits up to 120 seconds, then ends and has written nothing.
-2. **`dev`.** It reads `check` on the newest `dev`. Unless it succeeded, nothing is merged and nothing joined.
-3. **Judge.** It asks the gate about each ready pull request into `dev` that is not from another repository, the lowest number first, and reads whether a run [tried the head](read-a-run.md#a-head-that-was-tried) that the gate judged.
-4. **Merge.** The first that may be merged and whose head no run tried is merged at once.
-   - The pull request and `check` on `dev` are read again.
-   - A comment names this program, the head and the `met:` lines.
-   - The squash merge has the head as its condition.
-   - One that changed since the gate answered, or whose merge GitHub refused, is passed over for the next number.
-   - A merge starts a new `check` on `dev`, so after it, or when its outcome is not known, nothing more is merged or joined in this run.
-5. **Join.** When nothing was merged, it joins the newest `dev` into the lowest number that needs only that, with GitHub's [update-branch](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch) and the expected head. One that changed, or that GitHub refused with status 422, is passed over for the next number.
-
-It joins none:
-
-- while the head of another ready pull request into `dev` is a merge commit whose `check` has not run or still runs, unless this run found that head tried: that join is not to go out of date;
-- after the time for judging;
-- into a head branch named `main` or `dev`, because the join is a commit on that branch.
+- With `--merge` it holds the lock of the [command of `ui`](../../ui/docs/merge-command.md), so neither merges while the other works.
+- Before it writes, it reads the pull request and `check` on `dev` again. One that changed, or that GitHub refused, is passed over for the next.
+- After a merge or join, or one whose outcome is not known, it merges and joins nothing more.
+- It joins none while another ready pull request was joined and its `check` has not ended, unless that head was [tried](#a-head-that-was-tried).
+- It never joins into a head branch named `main` or `dev`, because the join is a commit on it.
 
 ## The ready mark
 
-The Host opens pull requests as drafts, and a draft is never touched, only counted. The mark gives a pull request to the program, also for what is pushed later. What a Coordinator says with it, and what stays with them, is in [step 6 of the `orchestration` skill](../../../.agents/skills/orchestration/SKILL.md#6-merge). A pull request from another repository is never written to and holds no join back: its author can mark it ready.
+The Host opens pull requests as drafts, which the program only counts. Marking one ready gives it to the program, **also what is pushed later**. When to mark: [step 6 of the `orchestration` skill](../../../.agents/skills/orchestration/SKILL.md#6-merge).
 
-## How long it takes
+## What it prints
 
-| What | At most |
+```text
+#<number> <head> <what>: <reason>
+```
+
+| `<what>` | Means |
 | --- | --- |
-| `git` | 30 seconds |
-| Each call of `gh` | 60 seconds |
-| Each run of the gate | 120 seconds |
-| Judging | 8 minutes. After that no further pull request is judged; each of the rest gets a line that says so |
-| The run | 15 minutes, then it stops where it is |
+| `merge`, with `--merge` `merged` | The gate answers `merge`, and it goes first |
+| `join`, with `--merge` `joined` | Only a run of `check` that covers the join with `dev` is missing, and it goes first |
+| `wait` | Something is missing or failed, another goes first, or an earlier run tried this head |
+| `ask` | The gate answers `ask`, or it goes into another branch or comes from another repository, where its author can mark it ready |
 
-At its end, or on SIGTERM, SIGINT or SIGHUP, it kills the processes it started. A gate that is killed can leave its directory `system-gate-objects-*` in the temporary directory.
+The exit status is 1 when something was not read or judged, a merge or join failed or its outcome is not known, the lock was not free, or the run was stopped. A join that GitHub refuses, as for a conflict, and a head that was tried leave it 0.
+
+## A head that was tried
+
+The comment is written before the merge. A later run that finds it for the present head writes nothing for that pull request and says `wait`, whatever the gate answers. A Coordinator then merges it by hand, pushes a new head or joins `dev` into it, or deletes the comment, after which the same head is tried again.
+
+Only a comment by the program's own account or by an owner, member or collaborator of the repository counts. An edit of its first line or of the words that name the head acts as a deletion.
+
+## Time limits
+
+The wait for the lock and each run of the gate take at most 120 seconds, `git` 30 and a call of `gh` 60. After 8 minutes no further pull request is judged, and after 15 the run stops where it is.
+
+## Run it from a timer
+
+The Host does not install these units of systemd. Write them by hand, with a `PATH` that finds `node`, `gh` and `git`:
+
+```ini
+# ~/.config/systemd/user/system-merge.service
+[Service]
+Type=oneshot
+TimeoutStartSec=20min
+Environment=PATH=/path/to/node/bin:/path/to/gh/bin:/usr/bin:/bin
+ExecStart=/path/to/node/bin/node %h/.system/current/packages/merge/bin/merge.ts /path/to/checkout
+
+# ~/.config/systemd/user/system-merge.timer
+[Timer]
+OnCalendar=*:0/5
+[Install]
+WantedBy=timers.target
+```
+
+Start it and read its lines:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now system-merge.timer
+journalctl --user -u system-merge
+```
+
+### Turn merging on and off
+
+**Only the operator turns `--merge` on**, and only on a release whose [gate lists this program](../../gate/docs/listed-files.md#asked): an older gate lets a change of tests only through without a review.
+
+- **On:** add `--merge` before the checkout in `ExecStart`, then `systemctl --user daemon-reload`.
+- **Off:** take it out again and reload. A run that still goes ends as it began.
+
+### Stop the program
+
+The second command stops a run that still goes:
+
+```sh
+systemctl --user disable --now system-merge.timer
+systemctl --user stop system-merge.service
+```
+
+The last line of a run stopped during a merge or join names the pull request: look at it.
 
 ## What it cannot tell
 
 - What [the gate cannot tell](../../gate/docs/what-it-cannot-tell.md), but for what the ready mark says.
-- Who marked a pull request ready, and at which head. A tool that opens one from a branch of the repository without the draft state has given it to the program.
-- The order in `HANDOFF.md`, and a group that shares one CI run: it goes by the number.
-- Whether a joined pull request will ever get its run of `check`. One that never does holds every other join until it is a draft or closed.
-- Which `dev` a run of `check` tested, when the gate cannot tell. It joins nothing then; a Coordinator does.
-- Whether a merge or join whose answer was lost went through. It says so, does nothing more in that run, and the next run reads GitHub anew: it leaves a head that was tried, and joins one that still needs it.
-- Pull requests before the newest 1000 open ones.
-- A merge made in another way: the lock holds only this program and `approve.ts`, on one machine.
+- Who marked a pull request ready, and at which head. One opened without the draft state is given to the program.
+- The merge order in `HANDOFF.md`, and a group that shares one CI run.
+- Whether a joined pull request will get its run of `check`. Without one it holds every other join: make it a draft or close it.
+- Which `dev` was tested, when the gate cannot tell: a Coordinator joins there.
+- A merge made in another way or on another machine: the lock does not hold it.
