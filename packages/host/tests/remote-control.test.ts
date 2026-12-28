@@ -123,7 +123,7 @@ while True:
     if os.fork(): continue
     status = 1
     try:
-        for fd in (1, 2): os.dup2(os.open('/proc/%s/fd/%d' % (pid, fd), os.O_WRONLY | os.O_APPEND), fd)
+        for fd, its in ((1, 3), (2, 2)): os.dup2(os.open('/proc/%s/fd/%d' % (pid, its), os.O_WRONLY | os.O_APPEND), fd)
         cwd, option, program, *args = map(os.fsdecode, open('%s.%s.args' % (root, pid), 'rb').read().split(b'\\0')[:-1])
         assert option == '-c', option
         os.chdir(cwd)
@@ -212,7 +212,8 @@ case "$*" in *claude-backup*)
 esac
 call=$TMPDIR/python.$$
 mkfifo "$call" 2>/dev/null; printf '%s\\0' "$PWD" "$@" > "$call.args"
-echo $$ > "$TMPDIR/python"; read -r -t 240 status <> "$call"; exit "$status"
+# While \`echo\` writes, the output of this shell is the pipe itself: 3 stays that of the caller.
+exec 3>&1; echo $$ > "$TMPDIR/python"; read -r -t 240 status <> "$call"; exit "$status"
 `)
   for (const name of ['tmux', 'sleep', 'python3']) chmodSync(join(bin, name), 0o755)
   writeFileSync(pids, '')
