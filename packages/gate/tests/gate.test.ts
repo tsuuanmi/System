@@ -1058,8 +1058,10 @@ describe('the command', () => {
     // Its push failed, and the head is still the commit it started from: `work.publish` can push it.
     const failed = { at, outcome: 'failed' as const, reason: '502 Bad Gateway' }
     const from = (commit: string) => ({ base: { repository: '/repo', commit, tree: 'd'.repeat(40) } })
-    development(here, repair, 'codex/3', { ...pushing([failed, failed]), ...from(head) })
-    await answers(here, 'not-yet', new RegExp(`missing: the repair Work ${repair} succeeded and its push failed; \`system work publish --work ${repair}\` tries it again$`))
+    for (const tries of [[failed], [failed, failed]]) {
+      development(here, repair, 'codex/3', { ...pushing(tries), ...from(head) })
+      await answers(here, 'not-yet', new RegExp(`missing: the repair Work ${repair} succeeded and its push failed; \`system work publish --work ${repair}\` tries it again$`))
+    }
     for (const ended of [
       // The head is another commit than its base.
       { ...pushing([failed]), ...from(candidate.commit) },
