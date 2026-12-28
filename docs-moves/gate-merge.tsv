@@ -1,0 +1,15 @@
+packages/gate/README.md#gate	packages/gate/README.md	
+packages/gate/README.md#run-it	packages/gate/README.md#how-it-works	
+packages/gate/README.md#what-it-reads	packages/gate/docs/conditions.md	How many reviews, which count (also over merges of dev) and what one names: packages/gate/docs/reviews.md. That a row of work.list names the pull request, that rows without one are opened too, and eight Works at a time: tests/gate.test.ts. Status 1 with a tree as the sign of a conflict, and the line that names git 2.38: mergeOf in src/index.ts and tests/gate.test.ts
+packages/gate/README.md#the-commit-of-dev-that-check-tested	packages/gate/docs/conditions.md#the-commit-of-dev-that-check-tested	That other groups between the two marks are the checkout's own: src/index.ts. That every job has the same checkout: tests/workflow.test.ts
+packages/gate/README.md#skipped-and-isolated-tests	packages/gate/docs/listed-files.md#skipped-and-isolated-tests	
+packages/gate/README.md#listed-files-and-parts	packages/gate/docs/listed-files.md	The name of each listed declaration: PARTS in src/rule.ts, and PARTS in tests/gate.test.ts, which goes red when one is not there. Why single files and parts are listed (perform, projectName, project, readList, admit for another machine, unit.ts, todo-edit.ts, home.ts, publish.ts, transport.ts): the comments in src/rule.ts. That files of the runtime take a token to another machine: packages/runtime/src/remote.ts. That the gateway decides on which address it listens: packages/mcp/src/gateway.ts
+packages/gate/README.md#what-it-cannot-tell	packages/gate/docs/what-it-cannot-tell.md	
+packages/gate/README.md#tests	packages/gate/README.md#code	How the tests call the command, and what each asks: the head of tests/gate.test.ts and the names of the tests in tests/gate.test.ts and tests/workflow.test.ts
+packages/merge/README.md#merge	packages/merge/README.md	
+packages/merge/README.md#the-ready-mark	packages/merge/docs/what-a-run-does.md#the-ready-mark	
+packages/merge/README.md#run-it	packages/merge/README.md#how-it-works	The lines and the exit status: packages/merge/docs/read-a-run.md
+packages/merge/README.md#what-a-run-does	packages/merge/docs/what-a-run-does.md	The rule that each head is tried once, and which comment counts: packages/merge/docs/read-a-run.md#a-head-that-was-tried. That gh hands over only who wrote the comments: src/index.ts
+packages/merge/README.md#run-it-from-a-timer	packages/merge/docs/run-it-from-a-timer.md	
+packages/merge/README.md#what-it-cannot-tell	packages/merge/docs/what-a-run-does.md#what-it-cannot-tell	
+packages/merge/README.md#tests	packages/merge/README.md#code	The files of the stand-ins: tests/support

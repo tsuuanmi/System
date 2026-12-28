@@ -335,7 +335,7 @@ const FILES: Record<string, string[]> = {
     'packages/mcp/bin/gateway.ts', 'packages/mcp/bin/http.ts', 'packages/mcp/bin/mcp.ts', 'packages/mcp/src/gateway.ts', 'packages/mcp/src/http.ts', 'packages/mcp/src/row.ts',
     'packages/runtime/bin/worker-machine.ts', ...['antigravity', 'claude-code', 'codex', 'index', 'remote'].map(name => `packages/runtime/src/${name}.ts`),
   ],
-  [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/merge/README.md', 'packages/merge/bin/merge.ts', 'packages/merge/package.json', 'packages/merge/src/index.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
+  [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/docs/new.md', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/merge/README.md', 'packages/merge/bin/merge.ts', 'packages/merge/docs/new.md', 'packages/merge/package.json', 'packages/merge/src/index.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
   // Some are listed above too, or in part below, and lead to that as well.
   [JUDGES]: [
@@ -346,7 +346,7 @@ const FILES: Record<string, string[]> = {
   ],
 }
 /** Files the repository may hold and does not. */
-const ABSENT = ['.claude/settings.json', 'cases/small.yml', 'scripts/new.sh', ...FILES[INSTALL]!]
+const ABSENT = ['.claude/settings.json', 'cases/small.yml', 'packages/gate/docs/new.md', 'packages/merge/docs/new.md', 'scripts/new.sh', ...FILES[INSTALL]!]
 /** Every listed part: what it holds, its file and its name, which is a Markdown heading, a declaration or a key of a `package.json`. */
 const PARTS: [string, string, string[]][] = [
   [CI, '.agents/project.md', ['Commands']],
@@ -436,17 +436,17 @@ describe('what the change itself asks', () => {
     assert.deepEqual([...reached].filter(path => !touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))[CHECK]?.includes(path)), [])
   })
 
-  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the README says why not', () => {
+  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the page of the lists says why not', () => {
     const files = ['packages/runtime/src', 'packages/runtime/bin'].flatMap(directory =>
       readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => relative(ROOT, join(entry.parentPath, entry.name))))
     const unlisted = files.filter(path => {
       const kinds = touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))
       return !kinds[LOGINS] && !kinds[PERMISSIONS]
     })
-    const reasoned = [...source('packages/gate/README.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
+    const reasoned = [...source('packages/gate/docs/listed-files.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
     const without = (paths: string[], others: string[]) => paths.filter(path => !others.includes(path))
-    assert.deepEqual(without(unlisted, reasoned), [], 'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the table of packages/gate/README.md and FILES of this test; any other gets a line with its reason under that table')
-    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/README.md the reason for a file that is listed or is not there')
+    assert.deepEqual(without(unlisted, reasoned), [], 'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the tables of packages/gate/docs/listed-files.md and FILES of this test; any other gets a line with its reason under those tables')
+    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/docs/listed-files.md the reason for a file that is listed or is not there')
   })
 
   test('another part of such a file, and an edited test, give no reason', () => {

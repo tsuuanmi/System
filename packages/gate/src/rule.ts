@@ -67,7 +67,7 @@ const FILES: [string, { test(path: string): boolean }][] = [
   // runs as. The files of the runtime and `scratch.ts` hold the settings of a sandbox beside a login; the others, what
   // another device may ask, and `todo-edit.ts` where it may write.
   [PERMISSIONS, /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit|unit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:gateway|http|mcp)|src\/(?:gateway|http|row))\.ts)$)/],
-  [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
   [JUDGES, /^(?:packages\/(?:verification\/src|work\/workflows|schedule\/bin|mcp\/skills)|\.agents\/skills)\/|(?:^|\/)cases\/[^/]+\.yml$/],
