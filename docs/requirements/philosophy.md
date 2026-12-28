@@ -1,8 +1,5 @@
 ---
-type: requirement
-status: active
-reviewed: 2026-12-20
-related: [requirements/vision, requirements/purpose, architecture/system-architecture, architecture/component-boundaries, ADR-0001, ADR-0009]
+related: ["[[docs/requirements/vision]]", "[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[docs/architecture/component-boundaries]]", "[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0009-development-phase]]"]
 ---
 
 # Philosophy

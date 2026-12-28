@@ -1,8 +1,5 @@
 ---
-type: requirement
-status: active
-decided-by: [ADR-0001, ADR-0009]
-related: [requirements/vision, requirements/philosophy, requirements/stability, architecture/system-architecture, governance/documentation]
+related: ["[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0009-development-phase]]", "[[docs/requirements/vision]]", "[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/architecture/system-architecture]]"]
 ---
 
 # Purpose

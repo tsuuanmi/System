@@ -1,10 +1,9 @@
 ---
 id: ADR-0006
-type: decision
 status: accepted
 date: 2026-12-28
 summary: "Keep every kind of Worker (CLI, website, API) behind one contract, with System choosing the Account."
-related: [architecture/component-boundaries, operations/execution-and-portability, RES-0013, RES-0018]
+related: ["[[docs/architecture/component-boundaries]]", "[[docs/operations/execution-and-portability]]", "[[docs/research/RES-0013-website-workers]]", "[[docs/research/RES-0018-free-research-websites]]"]
 ---
 
 # Use one Worker registry for every kind of Worker

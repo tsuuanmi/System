@@ -1,10 +1,9 @@
 ---
 id: ADR-0002
-type: decision
 status: accepted
 date: 2026-12-25
 summary: "Resume by exact Work and Artifact identity, not by session or model judgment."
-related: [architecture/system-architecture]
+related: ["[[docs/architecture/system-architecture]]"]
 ---
 
 # Pin Work and bind acceptance to immutable evidence

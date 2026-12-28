@@ -1,10 +1,9 @@
 ---
 id: ADR-0001
-type: decision
 status: accepted
 date: 2026-12-20
 summary: "System builds on DSH, Cordis and the MCP SDK; Work, evidence and authority stay its own."
-related: [architecture/system-architecture, architecture/component-boundaries, requirements/philosophy]
+related: ["[[docs/architecture/system-architecture]]", "[[docs/architecture/component-boundaries]]", "[[docs/requirements/philosophy]]"]
 ---
 
 # Build on DSH and Cordis; keep Work independent of them

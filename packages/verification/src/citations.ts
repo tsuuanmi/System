@@ -324,7 +324,7 @@ const xmlText = (body: string) => plainText(body.replace(/&(?:(amp|lt|gt|quot|ap
 export const readers = { pageText, jsonStrings, xmlText }
 /** The parser never pauses. A page up to this length holds the Host for up to half a second on a loaded machine. */
 const shortPage = 64 * 1024
-/** Room for the hungriest pages of 8 MiB tried: a heap that runs out can end the Host ([measured](../README.md#citation-workers)). */
+/** Room for the hungriest pages of 8 MiB tried: a heap that runs out can end the Host ([measured](../docs/open-a-page.md#the-request)). */
 const threadHeapMb = 1024
 /**
  * What the reader makes of the page; for a longer page in a thread that ends with the Attempt or after 20 seconds of its

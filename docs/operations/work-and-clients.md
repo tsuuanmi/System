@@ -1,9 +1,7 @@
 ---
-type: operations
 status: draft
 summary: Submit and reopen Work by ID, find its evidence, and recover without retrying blindly.
-decided-by: [ADR-0009, ADR-0010]
-related: [governance/documentation]
+related: ["[[docs/decisions/ADR-0009-development-phase]]", "[[docs/decisions/ADR-0010-task-and-pull-request]]"]
 ---
 
 # Use System through a client

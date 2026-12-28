@@ -1,8 +1,6 @@
 ---
-type: operations
-status: active
 summary: Use System's MCP tools from any device of your Tailscale network, at an HTTPS address with a token for each device; turn it on, get a token, register the clients, give a first Work, see what a token may do, renew it, take a device back and find what is wrong.
-related: [operations/setup, operations/other-devices]
+related: ["[[docs/operations/setup]]", "[[docs/operations/other-devices]]"]
 ---
 
 # Use System's MCP tools from a device of your tailnet

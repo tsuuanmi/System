@@ -1,9 +1,6 @@
 ---
-type: operations
-status: active
 summary: Move the `claude remote-control` server of every project on a Linux machine to the installed Claude Code with one command, read what it says, and open a new project directory with a server of its own.
 covers: [scripts/reopen-remote-control.sh]
-verified-by: [packages/host/tests/remote-control.test.ts]
 ---
 
 # Reopen Remote Control

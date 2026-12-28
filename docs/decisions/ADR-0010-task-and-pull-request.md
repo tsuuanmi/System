@@ -1,10 +1,9 @@
 ---
 id: ADR-0010
-type: decision
 status: accepted
 date: 2026-12-26
 summary: "The Task is the unit of work: a structured request the Host checks. A Work that changed a repository has one pull request: its record, the place it is reviewed and what is merged."
-related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
+related: ["[[docs/requirements/philosophy]]", "[[docs/operations/work-and-clients]]", "[[docs/decisions/ADR-0002-pin-work-and-evidence]]", "[[docs/decisions/ADR-0003-host-and-caller]]", "[[docs/decisions/ADR-0005-verified-integration-and-release]]", "[[docs/decisions/ADR-0009-development-phase]]"]
 ---
 
 # Make the Task the unit of work and its pull request the record

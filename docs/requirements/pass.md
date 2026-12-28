@@ -1,7 +1,5 @@
 ---
-type: requirement
-status: active
-related: [requirements/purpose, requirements/stability, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0010]
+related: ["[[docs/requirements/purpose]]", "[[docs/requirements/stability]]", "[[docs/operations/work-and-clients]]", "[[docs/decisions/ADR-0002-pin-work-and-evidence]]", "[[docs/decisions/ADR-0003-host-and-caller]]", "[[docs/decisions/ADR-0005-verified-integration-and-release]]", "[[docs/decisions/ADR-0010-task-and-pull-request]]"]
 ---
 
 # What a pass is

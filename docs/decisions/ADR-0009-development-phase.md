@@ -1,10 +1,9 @@
 ---
 id: ADR-0009
-type: decision
 status: accepted
 date: 2026-12-27
 summary: "Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval until it is needed, keep the sandbox of the Worker and of the Check a setting that is off by default and on for the Host that carries Works, and leave the dedicated DSH Sandbox row off."
-related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005, ADR-0008]
+related: ["[[docs/architecture/component-boundaries]]", "[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0004-authorization-and-isolation]]", "[[docs/decisions/ADR-0005-verified-integration-and-release]]", "[[docs/decisions/ADR-0008-mcp-tasks-events-and-operator-approval]]"]
 ---
 
 # Use a lean gate during the Development phase

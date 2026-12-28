@@ -1,8 +1,6 @@
 ---
-type: architecture
-status: active
 summary: How to find a fact about DSH or Cordis in the installed packages, where to read, the traps the packages do not confess and how a stack version is raised.
-related: [RES-0010]
+related: ["[[docs/research/RES-0010-dsh-0-3-stack-qualification]]"]
 ---
 
 # DSH and Cordis, as installed

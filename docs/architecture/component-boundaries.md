@@ -1,10 +1,7 @@
 ---
-type: architecture
 status: draft
 summary: Distinguish logical components, runtime composition, packages and plugins, map responsibilities to candidate owners, and define the Profile and the Development phase.
-related: [architecture/system-architecture, ADR-0001, ADR-0004, ADR-0006, ADR-0008]
-covers: [packages/verification/src/index.ts, packages/verification/src/citations.ts, packages/verification/src/engineering.ts]
-decided-by: [ADR-0001, ADR-0009]
+related: ["[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0009-development-phase]]", "[[docs/architecture/system-architecture]]", "[[docs/decisions/ADR-0004-authorization-and-isolation]]", "[[docs/decisions/ADR-0006-replaceable-worker-runtimes]]", "[[docs/decisions/ADR-0008-mcp-tasks-events-and-operator-approval]]"]
 ---
 
 # Component Boundaries

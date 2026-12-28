@@ -1,10 +1,9 @@
 ---
 id: ADR-0005
-type: decision
 status: accepted
 date: 2026-12-26
 summary: "Pin the tested candidate and approval, and separate integration from release."
-related: [requirements/stability, operations/recovery-and-releases]
+related: ["[[docs/requirements/stability]]", "[[docs/operations/recovery-and-releases]]"]
 ---
 
 # Integrate only the candidate that passed its checks

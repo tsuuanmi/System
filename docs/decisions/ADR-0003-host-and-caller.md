@@ -1,10 +1,9 @@
 ---
 id: ADR-0003
-type: decision
 status: accepted
 date: 2026-12-27
 summary: "Keep Work recovery in the Host and selection of work in the Coordinator."
-related: [architecture/system-architecture, operations/recovery-and-releases]
+related: ["[[docs/architecture/system-architecture]]", "[[docs/operations/recovery-and-releases]]"]
 ---
 
 # Resume admitted Work without letting the Host invent it

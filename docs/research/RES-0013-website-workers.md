@@ -1,10 +1,9 @@
 ---
 id: RES-0013
-type: research
 status: active
 date: 2026-12-20
 summary: What was seen of website Workers - account risk, ChatGPT's token requirements, single live runs of the rows and the counts of an earlier runtime.
-related: [ADR-0001, ADR-0006, architecture/component-boundaries]
+related: ["[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0006-replaceable-worker-runtimes]]", "[[docs/architecture/component-boundaries]]"]
 ---
 
 # Website Workers

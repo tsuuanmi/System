@@ -1,10 +1,9 @@
 ---
 id: RES-0018
-type: research
 status: active
 date: 2026-12-21
 summary: Free research websites not yet used, what the live trials of 2026-12-21 and 2026-12-22 showed, and which website clients to keep away from.
-related: [ADR-0006, RES-0013, architecture/component-boundaries]
+related: ["[[docs/decisions/ADR-0006-replaceable-worker-runtimes]]", "[[docs/research/RES-0013-website-workers]]", "[[docs/architecture/component-boundaries]]"]
 ---
 
 # Free-first research websites

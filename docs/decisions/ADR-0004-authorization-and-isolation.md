@@ -1,10 +1,9 @@
 ---
 id: ADR-0004
-type: decision
 status: accepted
 date: 2026-12-27
 summary: "Keep protected operations separate from untrusted Work and candidate code."
-related: [operations/execution-and-portability, ADR-0009]
+related: ["[[docs/operations/execution-and-portability]]", "[[docs/decisions/ADR-0009-development-phase]]"]
 ---
 
 # Enforce operator authority at the execution boundary

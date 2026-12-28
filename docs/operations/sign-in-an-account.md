@@ -1,8 +1,6 @@
 ---
-type: operations
-status: active
 summary: Add an Account or sign one in again, step by step - which section holds each kind's commands, who does each step and when to stop - and renew the operator's own Claude Code login.
-related: [operations/setup]
+related: ["[[docs/operations/setup]]"]
 ---
 
 # Sign in an Account

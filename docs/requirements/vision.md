@@ -1,7 +1,6 @@
 ---
-type: requirement
 status: draft
-related: [requirements/purpose, requirements/philosophy, architecture/system-architecture, governance/documentation]
+related: ["[[docs/requirements/purpose]]", "[[docs/requirements/philosophy]]", "[[docs/architecture/system-architecture]]"]
 ---
 
 # Vision

@@ -1,8 +1,6 @@
 ---
-type: operations
-status: active
 summary: The notes a Coordinator of any product continues a project from - what each holds, when it is written, and how to begin in a project.
-related: [operations/setup, operations/work-and-clients]
+related: ["[[docs/operations/setup]]", "[[docs/operations/work-and-clients]]"]
 ---
 
 # Keep a project's notes

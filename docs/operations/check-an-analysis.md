@@ -1,9 +1,7 @@
 ---
-type: operations
-status: active
 summary: A Check for a project's own analysis - the run on the exact commit must give the recorded outputs.
-related: [operations/setup, operations/work-and-clients]
 covers: [scripts/analysis-check.py]
+related: ["[[docs/operations/setup]]", "[[docs/operations/work-and-clients]]"]
 ---
 
 # Run an analysis again as a Check

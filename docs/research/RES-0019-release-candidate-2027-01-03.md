@@ -1,10 +1,9 @@
 ---
 id: RES-0019
-type: research
 status: active
 date: 2026-12-26
 summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
-related: [requirements/stability, requirements/pass, ADR-0009, architecture/component-boundaries, operations/recovery-and-releases]
+related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/decisions/ADR-0009-development-phase]]", "[[docs/architecture/component-boundaries]]", "[[docs/operations/recovery-and-releases]]"]
 ---
 
 # Release candidate of 1 January 2027

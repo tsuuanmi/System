@@ -1,9 +1,7 @@
 ---
-type: operations
 status: draft
 summary: Protect durable state, reconcile interrupted attempts and effects, and verify controlled releases.
-decided-by: [ADR-0009]
-related: [governance/documentation]
+related: ["[[docs/decisions/ADR-0009-development-phase]]"]
 ---
 
 # Recovery and releases

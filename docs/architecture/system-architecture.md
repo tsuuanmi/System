@@ -1,9 +1,7 @@
 ---
-type: architecture
 status: draft
 summary: Logical architecture for durable Work, evidence, authority and recovery, and the stack System reuses.
-related: [architecture/component-boundaries, ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005, ADR-0008]
-decided-by: [ADR-0001, ADR-0009]
+related: ["[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0009-development-phase]]", "[[docs/architecture/component-boundaries]]", "[[docs/decisions/ADR-0002-pin-work-and-evidence]]", "[[docs/decisions/ADR-0003-host-and-caller]]", "[[docs/decisions/ADR-0004-authorization-and-isolation]]", "[[docs/decisions/ADR-0005-verified-integration-and-release]]", "[[docs/decisions/ADR-0008-mcp-tasks-events-and-operator-approval]]"]
 ---
 
 # System Architecture

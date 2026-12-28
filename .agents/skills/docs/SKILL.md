@@ -6,18 +6,18 @@ description: Use in this repository when writing, changing, moving or deleting a
 # Documents
 
 Every fact has one home, and the change that moves the fact updates that home. The
-rules are in the [documentation profile](../../../docs/governance/documentation.md);
-this is the order to work in.
+rules, the format of a package's README and the fields of a page are in
+[Write documents](../../../docs/governance/documentation.md); this is the order to work in.
 
 ## 1. Find the home
 
-`python3 scripts/docs.py trace <path-or-ID>` lists the documents connected to a file
-under `docs/`. For the rest, `grep` the fact's own words across `docs/`,
-`packages/*/README.md`, `AGENTS.md` and `.agents/`.
+`python3 scripts/docs.py trace <file>` lists the pages that describe a source file, and for a
+page those related to it. `git grep '^summary:' -- '*.md'` lists what every page answers. For the
+rest, `grep` the fact's own words across `docs/`, `packages/`, `AGENTS.md` and `.agents/`.
 
 | The text is | Its home |
 | --- | --- |
-| How a package behaves, its settings and limits | The package's README |
+| How a package behaves, its settings and limits | The package's README, or the page in its `docs/` that the README names for it |
 | How a person or Coordinator does something | `docs/operations/` |
 | A lasting choice and why | The ADR of its area, amended in place with a line under `## Changes` |
 | What was found out, with sources | `docs/research/`, by the [`research`](../research/SKILL.md) skill |
@@ -33,8 +33,7 @@ one and link to it from the other.
 
 Describe System as it is now: no history of the change, no plan stated as a
 feature. Use the glossary's words. Prefer changing a sentence to adding one, and delete
-what the change made untrue. Never edit a generated block by hand:
-`python3 scripts/docs.py sync` writes it. The report holds, in a Work in the evidence of the criteria:
+what the change made untrue. A new source file goes into the `covers` of the page that describes it. The report holds, in a Work in the evidence of the criteria:
 
 - for each new or changed sentence about what the program does, the file and line of the code, or the test, that shows it; a sentence that says what always, never, only, every, all, no or nothing does, or names an exception, also has the case that was tried to make it false, and is made narrower where one is found or none can be tried;
 - for each command a reader pastes, that you ran it, or that it was not run;
@@ -53,17 +52,16 @@ skill of a Coordinator, the pull request says it was not tried.
 ## 3. Check
 
 Commit, then run the [documentation checks](../../../docs/governance/documentation.md#check-a-change)
-against `origin/dev`. `pnpm check` runs `check` and `sync --check`; CI also runs `impact`,
-on a pull request that touches documents.
+against `origin/dev`. `pnpm check` runs `check`; CI also runs `impact`, on every pull request.
 
-`impact` names a document that covers a path you changed and that you did not touch.
-Read that document. If it is still true, waive it with a trailer in a commit:
+`impact` names a page that covers a file you changed and that you did not touch.
+Read that page. If it is still true, waive it with a trailer in a commit:
 
 ```text
 Docs-Unchanged: <path> — <why it is still true>
 ```
 
-The checker follows relative links in `docs/`, `README.md` and `AGENTS.md` only. Open each
-link and heading anchor you wrote anywhere else, package READMEs and skills included.
+The checker follows each relative link and heading in every Markdown file. Open yourself each
+link to the web you wrote.
 
 Done when every command exits 0 and each link you wrote opens what it names.

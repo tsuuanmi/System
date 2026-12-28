@@ -1,9 +1,6 @@
 ---
-type: operations
-status: active
 summary: Try a new environment before real material goes there; declare a Schedule, write its Questions, read its status and act on each reason.
-decided-by: [ADR-0003, ADR-0004]
-related: [architecture/component-boundaries, governance/documentation]
+related: ["[[docs/decisions/ADR-0003-host-and-caller]]", "[[docs/decisions/ADR-0004-authorization-and-isolation]]", "[[docs/architecture/component-boundaries]]"]
 ---
 
 # New environments and Schedules

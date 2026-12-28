@@ -1,8 +1,6 @@
 ---
-type: operations
-status: active
 summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout, carry one Work through it, then install the Host in its home, keep it serving and update it.
-related: [operations/mcp-over-tailnet, operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/documentation]
+related: ["[[docs/operations/mcp-over-tailnet]]", "[[docs/operations/execution-and-portability]]", "[[docs/architecture/component-boundaries]]", "[[docs/research/RES-0010-dsh-0-3-stack-qualification]]"]
 ---
 
 # Set up a development workspace

@@ -1,8 +1,5 @@
 ---
-type: requirement
-status: active
-decided-by: [ADR-0009]
-related: [requirements/purpose, architecture/system-architecture, governance/documentation, RES-0019]
+related: ["[[docs/decisions/ADR-0009-development-phase]]", "[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[docs/research/RES-0019-release-candidate-2027-01-03]]"]
 ---
 
 # Stable release qualification

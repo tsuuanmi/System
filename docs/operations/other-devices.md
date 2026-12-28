@@ -1,8 +1,6 @@
 ---
-type: operations
-status: active
 summary: Know the two roles of a machine, reach a Host from other devices over Tailscale so that nobody else can, install it with or without administrator rights, choose a token or a key, ask a machine that holds private data and bring notes to it, take a device away and check that nothing is open.
-related: [operations/mcp-over-tailnet, operations/setup, operations/add-a-machine]
+related: ["[[docs/operations/mcp-over-tailnet]]", "[[docs/operations/setup]]", "[[docs/operations/add-a-machine]]"]
 ---
 
 # Reach a Host from other devices

@@ -1,8 +1,6 @@
 ---
-type: operations
-status: active
 summary: A loop on a timer that turns a Topic's research results into one short note for a person and keeps the Topic's Questions up to date - what it does by itself, what it asks first, how to look at it and how to turn it off.
-related: [operations/work-and-clients, operations/execution-and-portability, operations/other-devices]
+related: ["[[docs/operations/work-and-clients]]", "[[docs/operations/execution-and-portability]]", "[[docs/operations/other-devices]]"]
 ---
 
 # Turn research results into short notes

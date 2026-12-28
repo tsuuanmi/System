@@ -1,10 +1,9 @@
 ---
 id: RES-0010
-type: research
 status: active
 date: 2026-12-19
 summary: DSH 0.3.0-rc.4, Cordis 4.2.1 and MCP SDK 2.6.0 resolve together and boot a Host unpatched from one Cordis configuration file; four known DSH faults remain and none needs a patch yet.
-related: [ADR-0001, ADR-0009, architecture/system-architecture, operations/setup, governance/documentation]
+related: ["[[docs/decisions/ADR-0001-control-plane-boundaries]]", "[[docs/decisions/ADR-0009-development-phase]]", "[[docs/architecture/system-architecture]]", "[[docs/operations/setup]]"]
 ---
 
 # DSH 0.3 Stack Qualification

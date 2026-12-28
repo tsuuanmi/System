@@ -1,8 +1,6 @@
 ---
-type: operations
-status: active
 summary: Give the Host's machine a tested SSH connection to another Linux machine or Mac of the operator, choose what comes next, and take it back.
-related: [operations/setup, operations/recovery-and-releases]
+related: ["[[docs/operations/setup]]", "[[docs/operations/recovery-and-releases]]"]
 ---
 
 # Add another machine
