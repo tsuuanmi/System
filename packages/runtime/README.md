@@ -686,7 +686,16 @@ place where it would hold [a login](#the-logins-that-are-hidden).
   Edit(...) deny permission rules", "Glob patterns in Edit/Read rules and in sandbox.filesystem.denyWrite may be ignored by the
   sandbox" on Linux and WSL, and "Skipping glob write pattern on Linux". By the same text a `Read` rule refuses the Edit and
   Write tools as well: "File is covered by a Read deny rule in your permission settings and cannot be written".
-  **Not tried with the real CLI**: these glob rules, with commands and with the tools.
+- **Seen with the real CLIs** on Linux, 2026-12-28, with `workers` in the Host home of a scratch Host as the `commandHome`:
+  - Claude Code 2.1.358, with `sandbox: true`, `allowLocalSockets: true` and `allowWrite: [/var/tmp]`: its commands wrote in
+    `$HOME`, and `pnpm install --frozen-lockfile --offline` from the store there and the typecheck ended with 0. `ls -A $HOME/..` showed only `workers`, and the settings file beside it could not be opened. A `touch` beside it
+    reported no error and left no file in the real Host home.
+  - Its Write tool was refused a new file in the Host home, one in a new directory there and one in `accounts/`, and its Read and Edit
+    tools a file that was there, each with "File is in a directory that is denied by your permission settings."
+  - In the sandbox of Codex CLI 0.171.0 alone, with the arguments of the row (`codex sandbox`, no turn of a model), the same writes, install and
+    typecheck worked, and the rest of the Host home could not be opened.
+- **Not shown with a real CLI**: that the `Edit` globs refuse the tools without the `Read` rules beside them; a path of `allowWrite` in the
+  Host home; a `commandHome` in a directory that only `denyRead` names, or on another machine.
 
 ### The process namespace
 
