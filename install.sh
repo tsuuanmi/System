@@ -182,12 +182,12 @@ need_packages() {
 # The programs that go before the system's own, in a directory for PATH. Not beside Node: System puts that directory before
 # every other, also before the stand-ins of its own tests.
 link_tools() {
-  TOOLS=$HOME_DIR/tools/bin
+  TOOLS=$PROGRAMS/tools/bin
   local link links=()
   [[ $BWRAP != "$OWN_BWRAP" ]] || links+=("bwrap=$OWN_BWRAP")
   # The timeout that Ubuntu ships since 25.10 kills at once where it is to ask first; GNU's is there by this name.
   [[ ! -x /usr/bin/gnutimeout ]] || links+=("timeout=/usr/bin/gnutimeout")
-  git_fits || links+=("git=$HOME_DIR/git/bin/git")
+  git_fits || links+=("git=$PROGRAMS/git/bin/git")
   [[ ${#links[@]} -gt 0 ]] || return 0
   (umask 022 && mkdir -p "$TOOLS")
   for link in "${links[@]}"; do ln -sfn "${link#*=}" "$TOOLS/${link%%=*}"; done
@@ -197,13 +197,13 @@ link_tools() {
 
 # The Host's own Node, unpacked beside its place and renamed, so no half of one is ever used.
 need_node() {
-  NODE_DIR=$HOME_DIR/node/v$NODE_VERSION
+  NODE_DIR=$PROGRAMS/node/v$NODE_VERSION
   [[ ! -x $NODE_DIR/bin/node ]] || return 0
   local name=node-v$NODE_VERSION-linux-$ARCH sum=NODE_SHA256_$ARCH type=tar.xz check=sha256sum unpack
   # A Mac may have neither xz nor sha256sum.
   [[ $OS != Darwin ]] || { name=node-v$NODE_VERSION-darwin-$ARCH sum=NODE_SHA256_darwin_$ARCH type=tar.gz check='shasum -a 256'; }
-  (umask 077 && mkdir -p "$HOME_DIR/node")
-  unpack=$(mktemp -d "$HOME_DIR/node/.unpack.XXXXXX")
+  (umask 077 && mkdir -p "$PROGRAMS/node")
+  unpack=$(mktemp -d "$PROGRAMS/node/.unpack.XXXXXX")
   TEMPORARY+=("$unpack")
   say "downloading Node $NODE_VERSION"
   curl -fsSL -o "$unpack/$name.$type" "https://nodejs.org/dist/v$NODE_VERSION/$name.$type" </dev/null || die "Node could not be downloaded: run this again."
@@ -608,8 +608,8 @@ worker_account() {
 # The rest of a worker, in the account itself: no sudo. Run again with another commit it moves the checkout.
 worker_install() {
   local work=$HOME_DIR/worker commit why
-  mkdir -p "$HOME_DIR"
-  chmod 700 "$HOME_DIR"
+  mkdir -p "$HOME_DIR" "$PROGRAMS"
+  chmod 700 "$HOME_DIR" "$PROGRAMS"
   need_node
   BWRAP=bwrap
   [[ ! -x $OWN_BWRAP ]] || BWRAP=$OWN_BWRAP
@@ -619,8 +619,8 @@ worker_install() {
   mkdir -p "$TOOLS"
   why=$(namespace_works bwrap nested 2>&1) || die "bubblewrap makes no namespace inside another here (${why:-it exited with an error}): the operator runs this first, with --role worker --key."
   # Programs of a Host's request find the tools only through the Node it names, which this is.
-  printf '#!/bin/sh\nPATH=%q:"$PATH" exec %q "$@"\n' "$TOOLS" "$NODE_DIR/bin/node" >"$HOME_DIR/tools/node"
-  chmod 755 "$HOME_DIR/tools/node"
+  printf '#!/bin/sh\nPATH=%q:"$PATH" exec %q "$@"\n' "$TOOLS" "$NODE_DIR/bin/node" >"$PROGRAMS/tools/node"
+  chmod 755 "$PROGRAMS/tools/node"
   if ! git --git-dir="$work/.git" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null 2>&1; then
     [[ ! -e $work ]] || die "$work is there and is no whole clone of System: move it away and run this again."
     git clone --quiet "$REPOSITORY" "$work" </dev/null
@@ -629,7 +629,7 @@ worker_install() {
   commit=$(git -C "$work" rev-parse --verify --quiet "${TO:-origin/main}^{commit}") || die "--to $TO names no commit of System."
   git -C "$work" checkout --quiet --detach "$commit"
   (cd "$work" && corepack pnpm install --frozen-lockfile </dev/null >&2)
-  node --input-type=module - "$work" "$HOME_DIR/tools/node" <<'EOF' || die "the program for Checks does not run here."
+  node --input-type=module - "$work" "$PROGRAMS/tools/node" <<'EOF' || die "the program for Checks does not run here."
 import { spawnSync } from 'node:child_process'
 const work = process.argv[2]
 const { PROTOCOL } = await import(`${work}/packages/verification/src/protocol.ts`)
@@ -644,7 +644,7 @@ This machine can carry Checks. For the settings of the Host (cordis.patch.yml), 
 - name: $(uname -n)
   ssh: <its name in ~/.ssh/config of the Host's user>
   checkout: $work
-  node: $HOME_DIR/tools/node
+  node: $PROGRAMS/tools/node
 Attempts need the command line of their provider here too: https://github.com/tsuuanmi/System/blob/main/packages/runtime/README.md#set-up-a-machine-for-attempts
 EOF
 }
@@ -652,15 +652,15 @@ EOF
 build_git() {
   local build
   [[ $(minor_of "$GIT_BUILD") == "$(minor_of "$GIT")" ]] ||
-    die "the git here is $(git_version git), and this script builds $GIT_BUILD only: install a git $(minor_of "$GIT") at $HOME_DIR/git and run this again."
-  git_fits "$HOME_DIR/git/bin/git" && return 0
+    die "the git here is $(git_version git), and this script builds $GIT_BUILD only: install a git $(minor_of "$GIT") at $PROGRAMS/git and run this again."
+  git_fits "$PROGRAMS/git/bin/git" && return 0
   build=$(mktemp -d)
   TEMPORARY+=("$build")
   say "building git $GIT_BUILD, which takes some minutes"
   curl -fsSL -o "$build/git.tar.xz" "https://www.kernel.org/pub/software/scm/git/git-$GIT_BUILD.tar.xz" </dev/null || die "git could not be downloaded: run this again."
   printf '%s  %s\n' "$GIT_SHA256" "$build/git.tar.xz" | sha256sum --check --status || die "the checksum of the downloaded git differs from the one this script names, so nothing was unpacked: run this again."
   tar -xf "$build/git.tar.xz" -C "$build"
-  make -C "$build/git-$GIT_BUILD" -j4 prefix="$HOME_DIR/git" NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 all install </dev/null >"$build/log" 2>&1 ||
+  make -C "$build/git-$GIT_BUILD" -j4 prefix="$PROGRAMS/git" NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 all install </dev/null >"$build/log" 2>&1 ||
     { tail -n 20 "$build/log" >&2; die "git could not be built."; }
 }
 
@@ -671,9 +671,9 @@ check_worker() {
     look 'a bubblewrap for the account' 'the script makes it, with sudo' bwrap_for_worker "$(id -gn "$ACCOUNT" 2>/dev/null)"
     return
   fi
-  local node=$HOME_DIR/node/v$NODE_VERSION/bin
+  local node=$PROGRAMS/node/v$NODE_VERSION/bin
   look "Node $NODE_VERSION" 'the script downloads it' test -x "$node/node"
-  PATH=$HOME_DIR/tools/bin:$node:$PATH
+  PATH=$PROGRAMS/tools/bin:$node:$PATH
   look 'bubblewrap, with a namespace inside another' 'the operator runs the script with --key, and then it is linked here' namespace_works bwrap nested
   look "git${GIT:+ $(minor_of "$GIT")}" 'the script builds it' git_fits
   look "System in $HOME_DIR/worker${TO:+ at $TO}" 'the script puts it there' worker_at
@@ -744,6 +744,10 @@ main() {
   # Step 2: what the Host home holds.
   HOME_DIR=${SYSTEM_HOME:-$HOME/.system}
   [[ $HOME_DIR == /* ]] || HOME_DIR=$PWD/$HOME_DIR
+  # Node and what goes before the system's programs. On a worker the commands of an Attempt run them too, and System hides
+  # its home from those.
+  PROGRAMS=$HOME_DIR
+  [[ $ROLE != worker ]] || PROGRAMS=$HOME/system-worker
   case $ROLE:$CHECK in
     worker:1) check_worker; finish_check; return ;;
     client:1) check_client; finish_check; return ;;

@@ -28,7 +28,7 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
    ssh builder 'curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash -s -- --role worker --git <version> --to <commit>'
    ```
 
-   It puts Node, a git of the Host's major and minor version where the system's differs, and the checkout into `~/.system`, tries the program for Checks and prints the entry. `--check` only looks. Run it again when the Host moves to a release with another protocol: until then its Checks run on the Host's machine.
+   It puts the checkout into `~/.system/worker`, and Node and, where the system's differs, a git of the Host's major and minor version into `~/system-worker`. It tries the program for Checks and prints the entry. `--check` only looks. Run it again when the Host moves to a release with another protocol: until then its Checks run on the Host's machine.
 3. Install what the Check itself uses. By hand instead of step 2: `git`, `bwrap`, coreutils, a Node of the Host's major version, and in a clone `PATH=<directory>:$PATH corepack pnpm install --frozen-lockfile`, with the directory of the real Node.
 4. Where the machine ends the processes of a user who logs out, run `loginctl enable-linger <user>`.
 5. Try it as the user of the Host. Leave `sandbox` out when it is off, and put the machine's `readable` in when it has one:
