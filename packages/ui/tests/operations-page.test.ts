@@ -17,7 +17,7 @@ const text = (html: string) =>
     .trim()
 
 /** Opens the page at `hash` on what System answers and these files of Operations. */
-async function open(operations: unknown, { hash = '#operations', width = 1280, hide = false, tasks = [] as string[] } = {}) {
+async function open(operations: unknown, { hash = '#operations', width = 1280, hide = false, tasks = [] as string[], title = '' } = {}) {
   const shown = {
     ...view({
       status: {
@@ -28,7 +28,13 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
             list: {
               items: tasks
                 .filter((one) => one.startsWith(`${project}/`))
-                .map((one) => ({ id: one.split('/')[1], title: `Mend ${one}`, when: 'now', state: 'to do', because: 'nothing is linked' })),
+                .map((one) => ({
+                  id: one.split('/')[1],
+                  title: title || `**Mend** \`${one}\`: it keeps its limit again.`,
+                  when: 'now',
+                  state: 'to do',
+                  because: 'nothing is linked',
+                })),
               omitted: 0,
               omittedNotDone: 0,
               doneEarlier: 0,
@@ -313,11 +319,36 @@ test('what is spent for each $1 of writing has a row for each kind of work, the 
 test('an opened limit links to the task that mends it where its own Project has one', async () => {
   const shown = files(product({ measures: [measure('errors'), measure('missed'), measure('costs')] }))
   const { html } = await open(shown, { tasks: ['shop/broken-limit-errors', 'library/broken-limit-missed', 'shop/costs'] })
+  // By its whole name, as a row of Tasks has it.
   assert.deepEqual(
     [...pane(html()).matchAll(/<a href="([^"]*task=[^"]*)">([^<]*)<\/a>/g)].map(([, to, name]) => [plain(to!), plain(name!)]),
-    [['#tasks?task=shop/broken-limit-errors', 'Mend shop/broken-limit-errors']],
+    [['#tasks?task=shop/broken-limit-errors', 'Mend shop/broken-limit-errors: it keeps its limit again']],
   )
   assert.match(String(limits(html())[0]![2]), /^Mend shop/)
+  // A title of which nothing is left as a name is shown as it is written.
+  const bare = await open(shown, { tasks: ['shop/broken-limit-errors'], title: '.' })
+  assert.equal(limits(bare.html())[0]![2], '.')
+})
+
+test('with Hide emails on, an address that only the marks in a title interrupt is hidden in the link of a limit and in the row, the table and the heading of its task', async () => {
+  // Each address as its title writes it, and as the name has it with the switch off: some marks stay in a name.
+  const cases = [
+    ['desk@**example.com**', 'desk@example.com'],
+    ['desk@**`example.com`**', 'desk@**example.com**'],
+    ['desk@exam*ple*.com', 'desk@exam*ple*.com'],
+    ['night\\_desk@**example.com**', 'night\\_desk@example.com'],
+  ].flatMap(([written, open]) => [false, true].map((hide) => ({ hide, written, name: `Ask ${hide ? 'hidden' : open} for a reading` })))
+  for (const { hide, written, name } of cases) {
+    const as = { hide, tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading` }
+    const at = await open(files(product()), as)
+    const link = limits(at.html())[0]![2]
+    const row = (html: string) => text(/<a class="(?:card|task)"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
+    const list = row(at.go('#tasks'))
+    const table = row(at.press({ mode: 'table' }))
+    const opened = await open(files(product()), { ...as, hash: '#tasks?task=shop/broken-limit-errors' })
+    const heading = text(/<h2><span class="d who">[\s\S]*?<\/span>([^<]*)<\/h2>/.exec(opened.html())![1]!)
+    assert.deepEqual({ link, list, table, heading }, { link: name, list: name, table: name, heading: name })
+  }
 })
 
 test('a Project without a file is not measured, one whose file is left out is named with why, and a Project chosen in the head shows only what is of it', async () => {
