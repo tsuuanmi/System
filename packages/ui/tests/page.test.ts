@@ -10440,7 +10440,7 @@ test('a read keeps the place of each column, and another page or topic begins at
   )
 })
 
-test('every size of text in the style is one of the three of the scale, but for fields, the bar of pages and what stands inside a note', () => {
+test('every size of text in the style is one of the three of the scale, but for fields and what stands inside a note', () => {
   for (const [name, size] of [
     ['title', '1.5rem'],
     ['body', '.875rem'],
@@ -10450,7 +10450,7 @@ test('every size of text in the style is one of the three of the scale, but for 
   const phone = STYLE.slice(STYLE.indexOf(`@media${PHONE}{`))
   assert.match(phone, /^[^{]*\{\s*:root\{--body:\.9375rem;--field:1rem\}/)
   const other = [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, heads, set]) =>
-    /^(.*(input|select|textarea|#tabs|\.whole).*)$/.test(heads!.trim())
+    /^(.*(input|select|textarea|\.whole).*)$/.test(heads!.trim())
       ? []
       : [...set!.matchAll(/(?:^|;)font(?:-size)?:([^;]*)/g)]
           .map(([, size]) => size!)
