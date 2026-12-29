@@ -158,7 +158,7 @@ const published = (w) => {
 }
 
 // A row of a Work: what the list says of it, and what was read of it once that is there.
-const workRow = (info, w, under) => {
+const workRow = (info, w, under, t) => {
   const k = `work ${info.id}`,
     read = w && !w.failed ? w : {},
     x = { ...info, admittedAt: info.at, ...read },
@@ -168,11 +168,11 @@ const workRow = (info, w, under) => {
   const stale = read.status === 'running' && x.status !== 'running'
   const head = `<b>${e(kind)}</b>${kind.toLowerCase() === x.workflow ? '' : ` <span class="d">${e(x.workflow)}</span>`}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''} ${e(bare(x.title))}<br><span class="d">${e([own(ENDED, x.status) || x.status, x.admittedAt && 'began ' + till(x.admittedAt), x.took !== undefined && 'took ' + dur(x.took)].filter(Boolean).join(', '))}</span>`
   const body = !w
-    ? T.busy
+    ? t.busy
       ? '<p class="d">Reading its steps…</p>'
-      : T.failed
+      : t.failed
         ? ''
-        : `<p class="d">Its steps were not read: open ${T.work ? 'it' : 'the task'} again.</p>`
+        : `<p class="d">Its steps were not read: open ${t.work ? 'it' : 'the task'} again.</p>`
     : w.missing
       ? `<p class="d">${e(cap1(OPS['work.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
       : w.failed

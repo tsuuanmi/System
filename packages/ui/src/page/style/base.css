@@ -131,9 +131,6 @@ h1 {
     serif;
   margin: 0;
 }
-h1.ill {
-  color: var(--clay);
-}
 
 /* A heading of a group is a few small dim words. */
 h2,

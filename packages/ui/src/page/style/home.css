@@ -1,4 +1,30 @@
-/* Home: what waits and the quota. */
+/* Home: groups of rows, and beside them what was chosen. */
 section[id] {
   scroll-margin-top: 16px;
+}
+.home section > h2 {
+  margin-top: 36px;
+}
+.home .lane > section:first-child > h2 {
+  margin-top: 4px;
+}
+
+/* What was chosen: whose it is, its short name, when it began, then its text. */
+.who {
+  margin-bottom: 10px;
+}
+.home .pane > * {
+  max-width: 760px;
+}
+.home .pane > :is(.note, div) {
+  margin-bottom: 22px;
+}
+
+/* Quiet, at the end. */
+[data-hide] {
+  margin-left: -12px;
+  padding: 6px 12px;
+  border-color: #0000;
+  background: none;
+  color: var(--dim);
 }

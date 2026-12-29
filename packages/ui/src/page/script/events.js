@@ -6,21 +6,12 @@ const outside = (a) => {
   }
 }
 
-// A link to a part of the page System, from that page or another one, opens it.
-const jump = (v, to) => {
-  v.preventDefault()
-  want = to.dataset.to
-  openPart(want)
-  if (view0() === 'system') draw()
-  else location.hash = 'system'
-}
-
 addEventListener('click', (v) => {
-  const to = v.target.closest('[data-to]')
-  if (to) return jump(v, to)
   const a = v.target.closest('a')
   outside(a)
-  followed = a?.getAttribute('href')?.includes('?task=') ? key(a) : undefined
+  const to = a?.getAttribute('href') || ''
+  if (to.includes('?part=')) S.row = a.id
+  followed = /\?(task|part)=/.test(to) ? key(a) : undefined
   const t = v.target.closest('button')
   if (!t) return
   if (!waits0(t) && $('swhy')) $('swhy').textContent = ''
@@ -58,8 +49,15 @@ addEventListener(
 settle()
 let last = location.hash
 
+// The task or the part of System in the address goes out of it: with the entry of the history that its link made, or `here` in its place.
+const leave = (here) => {
+  if (!here && history.state?.task) return history.back()
+  history.replaceState(null, '', `#${view0()}`)
+  last = location.hash
+}
+
 // The page is drawn again while a dialog is open, so the browser may not find what opened it, or it is gone: then the heading has the focus.
-// Closing the dialog of a task goes back where its link was followed, and else takes the task out of the address.
+// Closing the dialog of a task, or on a phone that of a part of System, takes it out of the address. What was opened over a part leads back to it.
 addEventListener(
   'close',
   (v) => {
@@ -69,13 +67,18 @@ addEventListener(
       s?.focus?.()
       opener = undefined
     }
-    if (v.target.id === 'dlg' && !$('dlg').open && T?.work) T = undefined
-    if (v.target.id !== 'dlg' || $('dlg').open || !named0()) return
-    T = undefined
-    if (history.state?.task) history.back()
-    else {
-      history.replaceState(null, '', `#${view0()}`)
-      last = location.hash
+    if (v.target.id !== 'dlg' || $('dlg').open) return
+    const part = shownPiece
+    shownPiece = undefined
+    if (T?.work) T = undefined
+    if (named0()) {
+      T = undefined
+      leave()
+    } else if (partNamed() && !wide()) {
+      if (part) return leave()
+      syncPart()
+      if (inPiece) document.querySelector(inPiece)?.focus?.()
+      inPiece = undefined
     }
   },
   true,
@@ -85,11 +88,16 @@ addEventListener('hashchange', () => {
   settle()
   const from = last
   last = location.hash
-  // Only the task in the address changed: the page under the dialog stays as it is.
+  // Only the task in the address changed: the page under the dialog stays as it is. A part of System stands on the page of a wide window.
   const at = (h) => h.slice(1).split('?')[0] || 'home'
-  if (at(from) === at(last) && (from + last).includes('?task=')) {
-    if (named0() && !from.includes('?task=')) history.replaceState({ task: true }, '')
-    return sync()
+  const over = (h) => /\?(task|part)=/.test(h)
+  if (at(from) === at(last) && (over(from) || over(last))) {
+    if (over(last) && !over(from)) history.replaceState({ task: true }, '')
+    if (!(from + last).includes('?part=')) return sync()
+    // A dialog of neither address goes, as one whose text led to a part.
+    if ($('dlg').open && !named0() && !(shownPiece && partNamed())) $('dlg').close()
+    draw()
+    return readLog(true)
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
@@ -107,7 +115,7 @@ addEventListener('hashchange', () => {
   const part = want
   draw()
   readLog(true)
-  if (part) return
+  if (part || $('dlg').open) return
   scrollTo(0, 0)
   const h = $('view').querySelector('h1')
   if (h) {

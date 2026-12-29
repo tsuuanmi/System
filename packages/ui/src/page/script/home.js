@@ -19,13 +19,24 @@ const waits = () => {
 }
 
 // That an Account is signed out, and since when that is known.
+const signedOutAt = (r) => D.signedOut.find((x) => x.account === r)?.since ?? D.accounts.find((a) => a.ref === r)?.signedOutSince
 const gone = (r) => {
-  const since = D.signedOut.find((x) => x.account === r)?.since ?? D.accounts.find((a) => a.ref === r)?.signedOutSince
+  const since = signedOutAt(r)
   return since ? `Signed out, seen ${ago(since)} ago` : 'Signed out'
 }
 
-const signRow = (r) =>
-  item('signin-' + r, `acc="${e(r)}"`, '', `Sign in ${title(r)}`, wide() ? '' : gone(r), undefined, [wide() && gone(r)])
+const signRow = (r, at) => {
+  const since = signedOutAt(r)
+  return item(
+    'signin-' + r,
+    `sign="${e(r)}"`,
+    '',
+    `Sign in ${title(r)}`,
+    since ? ago(since) + ' ago' : '',
+    undefined,
+    at?.kind === 'sign' && at.key === r,
+  )
+}
 
 // What a question may call an Account: its ref, "Muse 1" for muse-website/1, and its label, which may be that of another one
 // too where the Accounts were not read. It is the label as it was read: hidden ones are all the same word.
@@ -53,3 +64,115 @@ const twinHtml = (r) =>
         `<p class="d gap">${e([a.project, askedAt(a)].filter(Boolean).join(', '))}</p><div class="note say">${prose([a.question || a.note, a.recommend && 'Recommend: ' + a.recommend, a.rest].filter(Boolean).join('\n'))}</div>`,
     )
     .join('')
+
+// The questions that wait, in the order of the notes; the Accounts to sign in come after them.
+const questionsNow = () => D.asked.filter((a) => mine(a) && !leaves(a) && !twins(a).length)
+
+// The running Work that the pane shows, with what was read of it, as T is of the dialog.
+let P
+
+// What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits. A question whose
+// pull requests are over and a Work that ended stay until another is chosen, so that what became of them is seen.
+const atNow = () => {
+  const k = named0() ? S.under : partNamed(),
+    at = S.at
+  if (k && partIs(k)) return { kind: 'part', key: k }
+  if (at?.kind === 'wait') {
+    const now = D.asked.find((a) => askId(a) === at.key)
+    if (now) at.a = now
+    if (mine(at.a) && (now ? !twins(now).length : settled(at.a))) return at
+  }
+  if (at?.kind === 'sign' && out().includes(at.key)) return at
+  if (at?.kind === 'run') {
+    const w = rowOf(at.key) || P?.row
+    if (w && mine(w)) return at
+  }
+  const [a] = questionsNow(),
+    [r] = out()
+  return a ? { kind: 'wait', key: askId(a), a } : r && { kind: 'sign', key: r }
+}
+
+// In the wide layout a choice takes the place of the part of System that the address names.
+const pick = (at) => {
+  S.at = at
+  if (!wide()) return
+  if (partNamed()) leave(true)
+  draw()
+}
+
+// Whose it is, its short name and when it began: what stands above the text of the pane.
+const paneHead = (who, name, when) =>
+  `${who ? `<p class="who d">${who}</p>` : ''}<h2>${e(name)}</h2>${when ? `<p class="d">${e(when)}</p>` : ''}`
+
+const paneHtml = (at) =>
+  !at
+    ? ''
+    : at.kind === 'part'
+      ? partHtml(at.key)
+      : at.kind === 'wait'
+        ? askPane(at.a)
+        : at.kind === 'sign'
+          ? accHtml(at.key, true)
+          : workHtml(P, true)
+
+// A line that opens a part of System: a link, with one fact at its right.
+const partRow = ([id, k, name, value], bad, now) =>
+  `<a class="it" id="${id}" href="#home?part=${k}"${now === id ? ' aria-current="true"' : ''}><span class="t">${name}</span>${value === '' ? '' : ` <span class="st${bad}">${e(value)}</span>`}</a>`
+
+const group = (id, name, h) => (h ? `<section id="${id}"><h2>${name}</h2>${h}</section>` : '')
+
+const home = () => {
+  const at = wide() ? atNow() : undefined,
+    asked = questionsNow(),
+    name = naming(asked.map(asks)),
+    runs = runningNow(),
+    title0 = (r) => r.title || r.id,
+    runName = naming(runs.map(title0)),
+    check = looks().map(([id, ...x]) => ['look-' + id, ...x]),
+    lines = [
+      ['at-pulls', 'pulls', 'Pull requests', openPulls()],
+      ['at-works', 'failed', `Done in ${period()}`, D.ended.succeeded],
+      ['at-host', 'host', 'Release', releaseNow()],
+    ],
+    // Of the rows that open one part, the one that was pressed is marked, and else the first.
+    same = [...check, ...lines].filter(([, k]) => at?.kind === 'part' && at.key === k).map(([id]) => id),
+    now = same.includes(S.row) ? S.row : same[0],
+    waiting =
+      asked.map((a) => askRow(a, name, at)).join('') +
+      out()
+        .map((r) => signRow(r, at))
+        .join(''),
+    working =
+      runs
+        .map((r) =>
+          item(
+            'run-' + r.id,
+            `run="${e(r.id)}"`,
+            r.project,
+            runName(title0(r)),
+            lasts(clock() - new Date(r.since)),
+            title0(r),
+            at?.kind === 'run' && at.key === r.id,
+          ),
+        )
+        .join('') + left()
+  if (at?.kind === 'run' && P?.work !== at.key) P = reader({ work: at.key })
+  // Where the title says that it is not known what waits, no line says that nothing does.
+  const list =
+      group('waits', 'For you', waiting || (hidden() ? '' : none('Nothing waits for you.'))) +
+      group('runs', 'Running', working || (D.error || late() ? '' : none('Nothing runs.'))) +
+      group('check', 'To check', check.map((x) => partRow(x, ' bad', now)).join('')),
+    system =
+      `<section id="quota" tabindex="-1">${quota()}</section>` +
+      group('system', 'System', lines.map((x) => partRow(x, '', now)).join('')) +
+      (D.accounts.length || hide
+        ? `<p class="end2"><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>`
+        : ''),
+    top = `<h1>${waits()}</h1><div class="cols home">${lane('lane-list', 'What waits and what runs', list)}`,
+    last = () => lane('lane-system', 'Quota and System', system)
+  if (!wide()) return `${top}${last()}</div>`
+  // In a window without room for three columns the last two are one, which scrolls by itself.
+  const k = at ? `${at.kind}-${at.key}` : 'none'
+  lanes.push('beside-' + k)
+  return `${top}<div class="beside" id="${e('beside-' + k)}">${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div></div>`
+}

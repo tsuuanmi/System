@@ -81,4 +81,4 @@ const lacks = (o) => D.missing?.includes(o),
   cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1)
 
 // Where a part that was not read is said to be not known: a link to why.
-const WHY = '<a href="#system" data-to="unread">System says why.</a>'
+const WHY = '<a href="#home?part=unread">System says why.</a>'

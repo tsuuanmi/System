@@ -1,11 +1,4 @@
-/* The line that says how System is, and what a row holds: a dot, a name, and at the right a fact. */
-.sign {
-  margin: 0 0 14px;
-}
-.sign a {
-  text-decoration: none;
-}
-
+/* What a row holds: a dot, a name, and at the right a fact. */
 .it {
   display: flex;
   align-items: center;
@@ -58,14 +51,4 @@
 .two > :last-child {
   flex: none;
   white-space: pre;
-}
-
-/* What System found in itself. */
-.it + .found {
-  margin-top: 28px;
-}
-
-/* What is out of use. */
-.off {
-  color: var(--dim);
 }

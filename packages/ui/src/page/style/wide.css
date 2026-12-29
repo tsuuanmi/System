@@ -42,17 +42,12 @@
       min-height: 0;
       border-top: 1px solid var(--line);
     }
-    .cols.home {
-      grid-template-columns: minmax(0, 3fr) minmax(364px, 2fr);
-    }
-    .cols.parts {
-      grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
-    }
     .lane {
       overflow: auto;
       padding: 20px 20px 32px;
     }
-    .lane + .lane {
+    .lane + .lane,
+    .beside {
       border-left: 1px solid var(--line);
     }
     .lane:focus-visible {
@@ -64,13 +59,52 @@
     .pane {
       padding: 24px 30px 40px;
     }
-    .pane > h2:first-child {
+    .pane > :is(h2:first-child, .who + h2) {
       font:
         400 var(--title) / 1.3 Georgia,
         serif;
       color: var(--ink);
       margin: 0 0 12px;
     }
+    /* Home: the list, beside it what was chosen, and quota and System below that, or in a column of their own where there is room. */
+    .cols.home {
+      grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
+    }
+    .beside {
+      overflow: auto;
+    }
+    .beside .lane {
+      overflow: visible;
+      border: 0;
+    }
+    .home .pane {
+      padding: 32px 44px 48px;
+    }
+    .home .pane > :is(h2:first-child, .who + h2) {
+      margin-bottom: 6px;
+    }
+    .home .pane > :is(h2:first-child, .who + h2) + .d {
+      margin-bottom: 24px;
+    }
+    #lane-system {
+      padding: 0 44px 32px;
+    }
+    @media (min-width: 1320px) {
+      .cols.home {
+        grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr) minmax(290px, 3.6fr);
+      }
+      .beside {
+        display: contents;
+      }
+      .beside .lane {
+        overflow: auto;
+        border-left: 1px solid var(--line);
+      }
+      #lane-system {
+        padding: 20px 20px 32px;
+      }
+    }
+
     /* What became of a press lies over the end of the columns. */
     html:has(#told p) .lane {
       padding-bottom: 33vh;
@@ -81,14 +115,6 @@
     .text,
     .pane .li > div {
       max-width: none;
-    }
-
-    .qh,
-    .q {
-      grid-template-columns: minmax(0, 1fr) repeat(2, clamp(66px, 6vw, 140px));
-    }
-    #others {
-      grid-template-columns: minmax(0, 1fr) auto;
     }
 
     /* A row: its words, one line of them, and at the right what belongs to them. */
@@ -108,14 +134,6 @@
       max-width: 40%;
       margin-left: auto;
     }
-    #view .look .t {
-      flex: none;
-    }
-    #view .look .t + .d {
-      flex: 0 1 auto;
-      max-width: none;
-      margin: 0;
-    }
 
     /* An insight in the pane is read whole, with its Topic and day below it. */
     #view .full:not(.new) > span:first-of-type:not(.t) {
@@ -133,23 +151,6 @@
       max-width: 50%;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    /* A question has half of its row or more. At its right the age is cut first, then what became of its pull request. */
-    #view [data-wait] > span:first-of-type {
-      flex: 1 0 50%;
-    }
-    #view [data-wait] > .st {
-      flex: 0 10000 auto;
-    }
-    #view .now[data-wait] > .st:nth-of-type(2) {
-      flex-shrink: 1;
-    }
-
-    @media (max-width: 1300px) {
-      #view [data-wait] .t + .d {
-        flex: 0 1000000 auto;
-      }
     }
 
     /* The board scrolls sideways by itself where its columns do not fit, and each column by itself. */
@@ -228,14 +229,14 @@
       max-width: none;
     }
 
+    /* A pull request: its title, its checks below it, and the button at the right of both. */
     #pulls-in .li {
-      flex-wrap: nowrap;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0 16px;
     }
-    #pulls-in .li > * {
-      flex: none;
-    }
-    #pulls-in .li > div:first-child {
-      flex: 1;
+    #pulls-in .li > button {
+      grid-area: 1 / 2 / span 2;
     }
 
     #pulls-in .li > div:first-child,

@@ -47,6 +47,7 @@ const SCRIPT = [
   'page/script/quota.js',
   'page/script/changelog.js',
   'page/script/faults.js',
+  'page/script/system.js',
   'page/script/pages.js',
   'page/script/draw.js',
   'page/script/read.js',

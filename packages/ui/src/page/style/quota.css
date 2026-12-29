@@ -1,70 +1,28 @@
-/* An Account: one line of its name with its signs, and its two windows, or why it cannot work in their place. */
-.qh,
+/* An Account: its name, a thin meter and the percent of its fullest window. */
 .q {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(2, clamp(66px, 22vw, 88px));
-  gap: 0 14px;
-}
-.qh {
-  min-height: 32px;
+  grid-template-columns: minmax(0, 1fr) 84px 3em;
   align-items: center;
-  color: var(--dim);
-  font-size: var(--small);
-}
-.qh span {
-  text-align: end;
-}
-.qh h2 {
-  margin: 0;
-}
-
-.q {
-  align-items: center;
+  gap: 12px;
 }
 .nm {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nm > :first-child {
-  flex: 0 99 auto;
-  min-width: 4em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nm .d {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.w {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  font-size: var(--small);
-  font-variant-numeric: tabular-nums;
-}
-.w .meter {
-  flex: 1;
-  height: 5px;
+.q .meter {
+  grid-area: auto;
+  height: 4px;
   border: 0;
-  border-radius: 3px;
+  background: var(--line);
 }
-.w .meter i {
-  border-radius: 3px;
+.q .meter i {
+  background: var(--mid);
 }
-.w > :last-child {
-  min-width: 2.5em;
+.q .meter.bad i {
+  background: var(--clay);
+}
+.q .st {
   text-align: end;
-  font-size: inherit;
-}
-
-.end {
-  grid-column: 2 / -1;
-  display: flex;
-  justify-content: flex-end;
-  font-size: var(--small);
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

@@ -32,8 +32,9 @@
   cursor: default;
 }
 
-/* The button of a dialog that merges, and the one that opens Review. */
-dialog :is(.main, [data-merge]) {
+/* The button of a dialog that merges, and the one that opens Review, beside the list too. */
+dialog :is(.main, [data-merge]),
+.home .main {
   background: var(--clay);
   border-color: var(--clay);
   color: var(--bg);

@@ -47,7 +47,7 @@ const failures = () => {
   )
 }
 
-// A line of the page System begins with the operation that failed: it is named as the page names it.
+// A line of the part of what was not read begins with the operation that failed: it is named as the page names it.
 const line0 = (x) =>
   x.replace(
     /^(host\.status|worker\.list|research\.list|work\.list|work\.show|todo\.list)(?: ([^:,]+))?/,

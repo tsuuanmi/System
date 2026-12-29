@@ -1,10 +1,10 @@
 const CLOSE = '<p class="end2"><button class="round" data-close="1" aria-label="Close">' + svg('close') + '</button></p>'
 const show = (h) => {
-  if (!$('dlg').open) {
-    opener = key(pressed) || followed || key(document.activeElement) || 'h1'
-    followed = undefined
-  }
-  shownAcc = shownForm = shownAsk = undefined
+  const from = key(pressed) || followed || key(document.activeElement) || 'h1'
+  if (!$('dlg').open) opener = from
+  else if (shownPiece) inPiece = from
+  followed = undefined
+  shownAcc = shownForm = shownAsk = shownPiece = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
   bars()
@@ -34,11 +34,6 @@ const act = {
     return load(true)
   },
   save,
-  part: (k) => {
-    if (!wide() && isOpen(k)) S.parts = S.parts.filter((x) => x !== k)
-    else openPart(k)
-    draw()
-  },
   filters: () => {
     S.filters = !S.filters
     draw()
@@ -92,7 +87,7 @@ const act = {
     first()
   },
   more: (k) => {
-    const L = () => [...$('view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.an,.acc)`)],
+    const L = () => [...$($('dlg').open ? 'dlg' : 'view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.an,.acc)`)],
       was = new Set(L().map(key))
     S.more[k] = true
     draw()
@@ -100,9 +95,11 @@ const act = {
       .find((x) => !was.has(key(x)))
       ?.focus()
   },
+  // While a dialog is open nothing behind it can be pressed.
   older: () => {
-    if (T.asked >= T.want) T.want += 10
-    readWorks()
+    const t = $('dlg').open ? T : P
+    if (t.asked >= t.want) t.want += 10
+    readWorks(t)
   },
   clear: () => {
     S.find = S.status = S.worker = S.when = S.project = ''
@@ -112,10 +109,20 @@ const act = {
   close: () => $('dlg').close(),
   wait: (k) => {
     const a = D.asked.find((x) => askId(x) === k)
-    if (a) {
-      show(askHtml(a))
-      shownAsk = [k, a]
-    }
+    if (!a) return
+    pick({ kind: 'wait', key: k, a })
+    if (wide()) return
+    show(askHtml(a))
+    shownAsk = [k, a]
+  },
+  sign: (r) => {
+    pick({ kind: 'sign', key: r })
+    if (!wide()) act.acc(r)
+  },
+  run: (v) => {
+    P = reader({ work: v })
+    pick({ kind: 'run', key: v })
+    if (!wide()) act.work(v)
   },
   others: () => show(othersHtml()),
   acc: (r) => {
@@ -202,7 +209,7 @@ const act = {
     write({ do: 'change', name: x.name, ...x.meant, was: { at: x.at, reports: x.reports } }, turn)
   },
   work: (v) => {
-    T = { work: v, want: 10, asked: 0, full: new Map(), busy: false, failed: '' }
+    T = reader({ work: v })
     S.open[`work ${v}`] = true
     paint(true)
     readWorks()

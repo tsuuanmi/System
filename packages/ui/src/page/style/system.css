@@ -1,26 +1,13 @@
-/* System: rows, and below a row that is open what it holds. */
-#view a.it[href] {
+/* A row that is a link, also in a dialog and under a finger. */
+:is(#view, #dlg) a.it[href] {
   display: flex;
   text-decoration: none;
-}
-.part {
-  margin: 0;
-  font-size: inherit;
-  color: inherit;
 }
 .it {
   scroll-margin-top: 16px;
 }
-[aria-expanded='true'].it {
-  background: var(--on);
-}
 
-.part .st {
-  max-width: min(45vw, 300px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* A part of System. */
 .in {
   padding: 8px 0 18px;
   overflow-wrap: anywhere;
@@ -28,8 +15,14 @@
 .in .box {
   display: block;
 }
+.in details {
+  margin-top: 0;
+}
+.in > h3 {
+  margin: 22px 0 4px;
+}
 
-/* The Changelog: a row is one link, with its number and time at the right. A sentence stands whole, a title has two lines. */
+/* The way back to the list of a page. */
 .back a {
   display: inline-flex;
   align-items: center;
@@ -42,6 +35,7 @@
   height: 16px;
 }
 
+/* The Changelog: a row is one link, with its number and time at the right. A sentence stands whole, a title has two lines. */
 .it.new .t:not(:last-child) {
   -webkit-line-clamp: 2;
 }

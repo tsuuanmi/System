@@ -15,7 +15,10 @@ const S = {
   sort: '',
   open: {},
   more: {},
-  parts: [],
+  // What was chosen on Home, the row that opened a part of System, and that part while the dialog of a task has the address.
+  at: undefined,
+  row: '',
+  under: undefined,
   num: '',
   numWhy: '',
 }

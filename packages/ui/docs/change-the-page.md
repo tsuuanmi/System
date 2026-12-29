@@ -23,4 +23,4 @@ Part of [ui](../README.md). `src/page.ts` joins the page when the server starts:
 
 The [`frontend-design` skill](../../../.agents/skills/frontend-design/SKILL.md) has the steps and the rules of the look and the words.
 
-`page.test.ts` limits the words of Home and System, and reads the frame, the scale and the contrast in the style. No test uses a browser.
+`page.test.ts` limits the words of Home, and reads the frame, the scale and the contrast in the style. No test uses a browser.

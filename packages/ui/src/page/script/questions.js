@@ -32,13 +32,9 @@ const askId = (a) => {
   return k(a) + (nth > 0 ? ` ${nth + 1}` : '')
 }
 
-// A row that opens something: the dot of its Project, a name of at most two lines, or one line and a second below it, and what goes on. In
-// the wide layout all of it is one line, with each of `at` at its right. `whole` is what the name was made from.
-const item = (id, data, project, first, second, now, at = [], whole = first) =>
-  `<button class="it${now ? ' now' : ''}" id="${e(id)}" data-${data}${tip(whole)}>${dot(project)}<span><span data-fit="" class="t">${e(first)}</span>${second ? `<span class="d">${e(second)}</span>` : ''}</span>${now ? `<span class="st${now.bad ? ' bad' : ''}">${e(now.says)}</span>` : ''}${at
-    .filter(Boolean)
-    .map((x) => `<span class="st">${e(x)}</span>`)
-    .join('')}</button>`
+// A row of Home that opens something: the dot of its Project, its name and one fact. `whole` is what the name was made from.
+const item = (id, data, project, name, fact, whole = name, now = false, bad = false) =>
+  `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${dot(project)}<span><span data-fit="" class="t">${e(name)}</span></span>${fact ? `<span class="st${bad ? ' bad' : ''}">${e(fact)}</span>` : ''}</button>`
 
 // The one linked pull request of a question that is nothing else than whether to merge it.
 const only = (a) => {
@@ -65,20 +61,19 @@ const says0 = (a) => a.question || [a.note, a.rest].filter(Boolean).join(' ') + 
     return !y ? says0(a) : /^May /.test(says0(a)) ? `May PR ${y.number} be merged?` : `Merge PR ${y.number}?`
   }
 
-// Such a question has the title of its pull request below it. In the wide layout that is in the dialog alone, and the age at the right.
-const askRow = (a, name) => {
-  const y = !wide() && only(a),
-    k = askId(a),
-    now = rowFate(a)
+// Its fact is what became of its pull requests, where that is known, and else how long ago it was asked.
+const askRow = (a, name, at) => {
+  const k = askId(a),
+    f = rowFate(a)
   return item(
     k,
     `wait="${e(k)}"`,
     a.project,
     name(asks(a)),
-    now?.why || (y && bare(D.pulls.find((x) => x.repository === y.repository && x.number === y.number)?.title)),
-    now,
-    [wide() && ageOf(a)],
+    f?.says || ageOf(a),
     flat(says0(a)),
+    at?.kind === 'wait' && at.key === k,
+    f?.bad,
   )
 }
 
@@ -124,4 +119,16 @@ const askHtml = (a) => {
       note(a.rest) +
       (a.cut ? '<p class="d gap">There is more in this Project’s notes than is shown here.</p>' : '')
   return `<h2 class="ask0 say">${say(a.question || a.note)}</h2><p class="d">${[whose(a.project), e(askedAt(a))].filter(Boolean).join(', ')}</p>${listed.map((p) => `<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes ? `<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>` : ''}${a.recommendCut ? '<p class="gap">The recommendation was cut; see “Why”.</p>' : ''}${note(a.options)}<div id="fates">${reviews(a)}</div>${rest ? fold('why ' + askId(a), 'Why', rest) : ''}<p class="d gap">You answer in your chat with the Coordinator.</p>`
+}
+
+// The same in the pane: its short name and when it was asked, then the question, what is recommended, the rest, and what can be
+// pressed. A question that its name says whole is not said again.
+const askPane = (a) => {
+  const L = a.linked || [],
+    say = (t) => prose(t, L),
+    note = (t) => (t ? `<div class="note say">${say(t)}</div>` : ''),
+    q = a.question || a.note,
+    name = naming(D.asked.map(asks))(asks(a)),
+    listed = L.map((y) => D.pulls.find((x) => x.repository === y.repository && x.number === y.number)).filter(Boolean)
+  return `${paneHead(whose(a.project), name, cap1(askedAt(a)))}${cap1(unmarked(q).trim()) === name ? '' : note(q)}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<div>${reviews(a)}</div><p class="d">You answer in your chat with the Coordinator.</p>`
 }

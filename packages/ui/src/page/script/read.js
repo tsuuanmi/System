@@ -1,15 +1,15 @@
-// The Changelog is asked for only by the page that shows it and by System, while they are seen, and is answered at once with what
-// is known. `read` has GitHub read now; else the dashboard reads it when its last read is five minutes old, which it is at the next ask.
+// The Changelog is asked for only while Home is seen, which names the release that runs, and is answered at once with what is
+// known. `read` has GitHub read now where the part that shows it is open; else the dashboard reads it when its last read is five minutes old, which it is at the next ask.
 const readLog = async (read) => {
   clearTimeout(logTimer)
   const mine = ++logAsk,
-    here = view0()
-  if (document.visibilityState !== 'visible' || (here !== 'system' && here !== 'changelog')) return
+    here = partNamed() === 'host'
+  if (document.visibilityState !== 'visible' || view0() !== 'home') return
   let next,
     lost = false
   try {
     next = await within(LIMIT, async (signal) => {
-      const a = await fetch('changelog.json' + (read && here === 'changelog' ? '?read' : ''), { cache: 'no-store', signal })
+      const a = await fetch('changelog.json' + (read && here ? '?read' : ''), { cache: 'no-store', signal })
       if (!a.ok && a.status !== 404) throw 0
       return a.ok ? a.json() : null
     })
@@ -18,7 +18,7 @@ const readLog = async (read) => {
     next = Log === null ? null : { ...Log, reading: undefined, failed: 'the dashboard did not answer' }
   }
   if (mine !== logAsk) return
-  const moved = (next || Log || here === 'changelog') && JSON.stringify(next) !== JSON.stringify(Log)
+  const moved = (next || Log || here) && JSON.stringify(next) !== JSON.stringify(Log)
   Log = next
   if (next) logTimer = setTimeout(() => readLog(), next.reading ? 3000 : lost ? 15000 : 301000)
   if (moved && D?.at) draw()

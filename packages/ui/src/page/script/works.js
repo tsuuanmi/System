@@ -1,20 +1,20 @@
-// A row of a Work that opens it. In the dialog of an Account a running one is words alone.
+// A row of a published change opens its Work.
 const opening = (id, h) => `<button class="open" data-work="${e(id)}">${h}</button>`
-const work = (r, opens, name = brief) => {
-  const h = `${dot(r.project)}<span${tip(r.title || r.id)}>${e(name(r.title || r.id))}</span><br><span class="d">${e(r.waiting ? `Waiting for ${because(r.waiting)}` : r.atCheck ? 'At the Check' : r.step ? stepName(r.step) : 'Step not known')}, the Work began ${ago(r.since)} ago${r.project ? '' : ', no project'}</span>`
-  return `<div class="li"><div>${opens ? opening(r.id, h) : h}</div><div>${tags(r.workers, r.waiting || r.atCheck ? '' : /^check(-\d+)?$/.test(r.step) ? '<span class="tag">Host</span>' : '')}</div></div>`
-}
+
+// What a running Work waits for or does now, and who works on it; and the Work in the dialog of an Account, which is words alone.
+const doing = (r) =>
+    r.waiting ? `Waiting for ${because(r.waiting)}` : r.atCheck ? 'At the Check' : r.step ? stepName(r.step) : 'Step not known',
+  workersOf = (r) => tags(r.workers, r.waiting || r.atCheck ? '' : /^check(-\d+)?$/.test(r.step) ? '<span class="tag">Host</span>' : ''),
+  work = (r) =>
+    `<div class="li"><div>${dot(r.project)}<span${tip(r.title || r.id)}>${e(brief(r.title || r.id))}</span><br><span class="d">${e(doing(r))}, the Work began ${ago(r.since)} ago${r.project ? '' : ', no project'}</span></div><div>${workersOf(r)}</div></div>`
 
 // What `status` left out may be of any Project and on any Account, so then none is not said.
 const left = () => (D.runningLeft ? `<p class="d gap">${n(D.runningLeft, 'running Work')} not shown.</p>` : '')
 
-// The running Works, newest first, and the published changes that no task shown here names: folds of Tasks, that say what they leave out.
-const running = (p) => {
-  const L = D.running.filter((r) => !p || r.project === p).sort((a, b) => b.since.localeCompare(a.since)),
-    name = naming(L.map((r) => r.title || r.id))
-  return L.length ? fold('running', cap1(running0(L.length)), box(L.map((r) => work(r, true, name)).join('')) + left()) : left()
-}
+// The running Works that Home shows, the newest first.
+const runningNow = () => D.running.filter(mine).sort((a, b) => b.since.localeCompare(a.since))
 
+// The published changes that no task shown here names: a fold of Tasks, that says what it leaves out.
 // With only the words of `status` a task tells its pull requests by their numbers; `unsure` is where a task may have more than
 // it tells; of those under Later, only one that waits, whose words are by hand.
 const changed = (p) => {
