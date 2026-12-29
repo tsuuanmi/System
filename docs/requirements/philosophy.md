@@ -41,8 +41,8 @@ A Worker writes a change in minutes; reading and proving it takes longer. So the
 
 Every plan takes them in order, before its Task is written.
 
-1. **Question each requirement.** Name who asked for it and what happens without it. The Operator's too is questioned, with a number or case; only they drop it.
-2. **Delete.** Before adding, look for what to delete: how often and by whom it was used, and when last. A new part that does an old one's work replaces it in the same change. When nothing ever has to be added back, too little was deleted. Ask the Operator once, for all of them, before deleting a feature, a test, data or a protection.
+1. **Question each requirement.** Name who asked and what happens without it. The Operator's too is questioned, with a number or case; only they drop it.
+2. **Delete.** Before adding, look for what to delete: how often and by whom it was used, and when last. A new part that does an old one's work replaces it in the same change. When nothing ever needs adding back, too little was deleted. Before a plan deletes a feature, test, data or protection, ask the Operator once for all; a change's [surplus](../../.agents/skills/test/lean.md#delete-the-surplus) needs no asking.
 3. **Simplify** only what is left.
 4. **Make faster** the longest part, measured first, waiting counted.
 5. **Automate last** what was done by hand several times and was worth doing, with a day to check it is still used.
