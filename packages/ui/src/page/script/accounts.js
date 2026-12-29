@@ -94,7 +94,7 @@ const accHtml = (r, pane) => {
         .join('') + left() || none('Nothing is running.')),
     name = heads(r),
     who = ids(a || { ref: r }, name),
-    top = pane && paneHead('', `Sign in ${name}`, gone(r)) + dim(who)
+    top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who)
   if (!a)
     return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>`}${twinHtml(r)}${D.accountsUnknown || lacks('worker.list') ? `<p class="d gap">The Accounts are not known. ${WHY}</p>` : ''}${works}${readAt()}`
   const most = fuller(a),

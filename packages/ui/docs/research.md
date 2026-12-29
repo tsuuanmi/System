@@ -4,7 +4,7 @@ covers: [packages/ui/src/learning.ts, packages/ui/src/page/script/research.js, p
 ---
 # Research
 
-Part of [ui](../README.md). The list has "What is new", which holds every insight, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. A topic whose file of learning was left out has "Report not read" in the colour of a fault, and its page says why; a file whose name no topic has stands below the topics with the reason. Without the setting `schedules` there are no insights, reports, cadences or Questions, and a topic says that its report is not known. "What is new" says that what was learned is not known, then and where a file of learning was left out or not read, and why.
+Part of [ui](../README.md). The list has "What is new", which holds every insight, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. A topic whose file of learning was left out has "Report not read" in the colour of a fault, and its page says why; a file whose name no topic has stands below the topics with the reason. Without the setting `schedules` there are no insights, reports, cadences or Questions, and a topic says that its report is not known. "What is new" says that what was learned is not known, then and where a file of learning was left out or not read, and why. Its row has the number of insights, but none where that would be 0 and a file was left out or not read.
 
 A Worker wrote the answers and the notes, with words of websites. So HTML is shown as letters, and only an `http` or `https` address is a link. An answer shows the whole address of a link, a report its site.
 

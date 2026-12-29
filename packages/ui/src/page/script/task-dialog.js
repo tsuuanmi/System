@@ -1,8 +1,9 @@
-// The Works in the dialog of one, as rows.
-const workRows = (X, all, full) => {
+// The Works in the dialog of one, as rows. `said` is the title that the heading says.
+const workRows = (X, all, full, said) => {
   const rows = all.slice(0, X.want)
   return (
-    (rows.some((w) => full.get(w.id)?.total?.costUsd !== undefined) ? PRICES : '') + rows.map((w) => workRow(X, w, full.get(w.id))).join('')
+    (rows.some((w) => full.get(w.id)?.total?.costUsd !== undefined) ? PRICES : '') +
+    rows.map((w) => workRow(X, w, full.get(w.id), said)).join('')
   )
 }
 
@@ -42,7 +43,7 @@ const rowOf = (id) => {
 
 // One that ran, or was a published change, and is in no list any more keeps what was read of it, its end too.
 const ENDS = ['succeeded', 'failed', 'cancelled']
-// `t` holds what was read of the Work. In the pane its short name stands above its whole title.
+// `t` holds what was read of the Work.
 const workHtml = (t, pane) => {
   const now = rowOf(t.work),
     was = t.row,
@@ -57,13 +58,11 @@ const workHtml = (t, pane) => {
       ),
     })
   if (!b) return '<h2>Work</h2><p class="d">This Work is no longer listed.</p>'
-  const whole = bare(b.title || b.id),
-    name = brief(b.title || b.id),
+  const name = wholeName(b.title || b.id),
     head = pane
-      ? paneHead(whose(b.project, 'No project'), name, [runs && `Began ${ago(runs.since)} ago`, b.id].filter(Boolean).join(', ')) +
-        (whole === name ? '' : `<p class="wrap">${e(whole)}</p>`)
-      : `<h2>${e(whole)}</h2><p class="d">${whose(b.project, 'No project')}, ${e(b.id)}${b.works.length > 1 ? `, ${b.works.length} times` : ''}</p>`
-  return `${head}${runs ? `<p class="gap">${e(doing(runs))} ${workersOf(runs)}</p>` : ''}${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(t, b.works, read0(t))}${rest(t, b.works.length)}${worksAt(t)}`
+      ? paneHead(whose(b.project, 'No project'), e(name), [runs && `Began ${ago(runs.since)} ago`, b.id].filter(Boolean).join(', '))
+      : `<h2>${e(name)}</h2><p class="d">${whose(b.project, 'No project')}, ${e(b.id)}${b.works.length > 1 ? `, ${b.works.length} times` : ''}</p>`
+  return `${head}${runs ? `<p class="gap">${e(doing(runs))} ${workersOf(runs)}</p>` : ''}${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(t, b.works, read0(t), b.title)}${rest(t, b.works.length)}${worksAt(t)}`
 }
 
 // The reason of a task in sentences, one for each of its parts. A name that begins one, as `owner/name#41`, stays as it is.
@@ -77,8 +76,8 @@ const sentences = (t) =>
       .join(' '),
   )
 
-// A task, in its dialog and beside the list: its Project and short name, how it stands with its pull requests, its whole title where
-// the name lacks some of it, its Works as steps from the first to the last, and all else in a fold.
+// A task, in its dialog and beside the list: its Project and whole name, how it stands with its pull requests, its Works as steps
+// from the first to the last, and all else in a fold.
 const taskHtml = (X) => {
   const t = D.tasks.find((t) => t.project === X.project && t.id === X.id)
   // Not in a list that was read whole, or of a Project that no list could be of.
@@ -103,9 +102,8 @@ const taskHtml = (X) => {
             .map((w) => workStep(X, w, full.get(w.id)))
             .join('')}</div>`,
     k = `${t.project} ${t.id}`,
-    name = taskName(t),
     state = GROUPS.find(([g]) => g === groupOf(t))[1]
-  return `<h2><span class="d who">${whose(t.project)}</span>${e(name)}</h2><p class="d stands">${[state, ...still].join(', ')}</p>${shortened(t.title, name) ? `<p class="wrap whole-title">${e(bare(t.title))}</p>` : ''}${works}<div class="about">${fold(
+  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><p class="d stands">${[state, ...still].join(', ')}</p>${works}<div class="about">${fold(
     'about ' + k,
     'About this task',
     `${dim(t.id)}${dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)]))}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${sentences(t)}${t.byHand ? ' <span class="tag">Written by hand</span>' : ''}</p>${over.length ? `<div class="shut">${fold('prs ' + k, over.length + ' merged or closed', `<ul class="prs">${over.map((x) => `<li>${x}</li>`).join('')}</ul>`)}</div>` : ''}${worksAt(X)}`,

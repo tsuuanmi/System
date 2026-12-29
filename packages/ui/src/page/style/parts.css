@@ -124,6 +124,19 @@ summary::after {
 [open] > summary::after {
   content: none;
 }
+/* The ring of a fold stands beside its words as that of a row does, and what it holds begins apart from its line. */
+:is(#view, #dlg) summary {
+  margin-inline: -12px;
+  padding-inline: 12px;
+  border-radius: 10px;
+}
+:is(#view, #dlg) [open] > summary {
+  margin-bottom: 10px;
+}
+/* Rows have room of their own. */
+#view .g > summary {
+  margin-bottom: 0;
+}
 
 input {
   font:

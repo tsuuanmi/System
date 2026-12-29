@@ -123,6 +123,9 @@ const moreOf = (k, c, dotted) =>
 const insightRow = (x) =>
   `<button class="it an full" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span class="t">${e(bare(x.learned))}</span><span class="d">${dayOf(x.since)}</span></span></button>`
 
+// Why some of what was learned is not known.
+const unlearned = () => leftOut((x) => !x.project || mine(x))
+
 // All insights as sentences; a press opens the Topic. Then what is not known, and why.
 const news = () => {
   if (!D.learning) return none('What was learned is not known: this page does not read it.')
@@ -132,7 +135,7 @@ const news = () => {
           `<a class="it an full nw" id="insight-${e(x.key)}" href="${e(topicTo({ project: x.topic.project, id: x.topic.topic }))}"><span><span class="t">${e(bare(x.learned))}</span><span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span></span></a>`,
       )
       .join(''),
-    unread = leftOut((x) => !x.project || mine(x))
+    unread = unlearned()
   return (
     rows + (unread ? none(`What ${rows ? 'else ' : ''}was learned is not known.`) + unread : rows ? '' : none('Nothing was learned yet.'))
   )
@@ -348,7 +351,7 @@ const research = () => {
   if (!t && !wide() && location.hash === NEW)
     return `${back}<h1>What is new</h1><div class="cols">${lane('lane-new', 'What is new', news())}</div>`
   const top = `<div class="top"><h1>Research</h1>${askable().length ? `<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>` : ''}</div>`,
-    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${D.learning ? insights().length : ''}</span></span></a>`,
+    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a>`,
     // Without the Project of a file its line stands by itself.
     list = lane(
       'lane-topics',

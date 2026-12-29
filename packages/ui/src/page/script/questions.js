@@ -140,14 +140,11 @@ const askHtml = (a) => {
   return `<h2 class="ask0 say">${say(a.question || a.note)}</h2><p class="d">${[whose(a.project), e(askedAt(a))].filter(Boolean).join(', ')}</p>${listed.map((p) => `<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes ? `<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>` : ''}${a.recommendCut ? '<p class="gap">The recommendation was cut; see “Why”.</p>' : ''}${note(a.options)}<div id="fates">${reviews(a)}</div>${rest ? fold('why ' + askId(a), 'Why', rest) : ''}<p class="d gap">You answer in your chat with the Coordinator.</p>`
 }
 
-// The same in the pane: its short name and when it was asked, then the question, what is recommended, the rest, and what can be
-// pressed. A question that its name says whole is not said again, unless it has an address to press.
+// The same in the pane: the whole question and when it was asked, then what is recommended, the rest, and what can be pressed.
 const askPane = (a) => {
   const L = a.linked || [],
     say = (t) => prose(t, L),
     note = (t) => (t ? `<div class="note say">${say(t)}</div>` : ''),
-    q = a.question || a.note,
-    name = naming(D.asked.map(asks))(asks(a)),
     listed = L.map((y) => D.pulls.find((x) => x.repository === y.repository && x.number === y.number)).filter(Boolean)
-  return `${paneHead(whose(a.project), name, cap1(askedAt(a)))}${cap1(unmarked(q).trim()) === name && !q.includes('https://') ? '' : note(q)}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<div>${reviews(a)}</div><p class="d">You answer in your chat with the Coordinator.</p>`
+  return `${paneHead(whose(a.project), `<span class="say">${say(a.question || a.note)}</span>`, cap1(askedAt(a)))}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<div>${reviews(a)}</div><p class="d">You answer in your chat with the Coordinator.</p>`
 }

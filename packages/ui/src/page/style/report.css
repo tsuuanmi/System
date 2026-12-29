@@ -147,11 +147,14 @@
   border-radius: 14px;
   overflow: hidden;
 }
+#view .report > .toc summary {
+  margin: 0;
+  padding: 0 18px;
+}
 .whole.report > .toc summary {
   display: flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 18px;
   font-size: 0.9375rem;
 }
 .whole.report > .toc button {

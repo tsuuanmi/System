@@ -195,13 +195,13 @@ const workFold = (info, kind, head, body) => {
   return `<details class="work${kind}" data-note="${e(k)}"${S.open[k] ? ' open' : ''}><summary>${head}</summary>${body}</details>`
 }
 
-// A row of a Work in the dialog of one.
-const workRow = (X, info, w) => {
+// A row of a Work in the dialog of one, with its title where the heading `said` another.
+const workRow = (X, info, w, said) => {
   const x = known(info, w)
   return workFold(
     info,
     '',
-    `<b>${e(x.kind)}</b>${x.adds ? ` <span class="d">${e(x.adds)}</span>` : ''}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''} ${e(bare(x.title))}<br><span class="d">${e(x.says)}</span>`,
+    `<b>${e(x.kind)}</b>${x.adds ? ` <span class="d">${e(x.adds)}</span>` : ''}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''}${x.title === said ? '' : ' ' + e(bare(x.title))}<br><span class="d">${e(x.says)}</span>`,
     workBody(X, info, w, x),
   )
 }

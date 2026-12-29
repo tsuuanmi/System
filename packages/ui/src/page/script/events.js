@@ -29,8 +29,8 @@ addEventListener('click', (v) => {
     }
 })
 
-// The ring of focus is for the keyboard: a press of a mouse or finger takes it away, the next key brings it back. A
-// column, which has the focus after a press in it too, shows it only after Tab.
+// The ring of focus is for the keyboard: a press of a mouse or finger takes it away, and the next key that moves the
+// focus or presses brings it back. A column, which has the focus after a press in it too, shows it only after Tab.
 addEventListener('pointerdown', () => {
   document.documentElement.classList.add('ptr')
   document.documentElement.classList.remove('tab')
@@ -49,8 +49,13 @@ for (const k of ['scroll', 'resize'])
   )
 
 addEventListener('keydown', (v) => {
-  document.documentElement.classList.remove('ptr')
-  if (v.key === 'Tab' && !v.altKey && !v.ctrlKey && !v.metaKey) document.documentElement.classList.add('tab')
+  // With another key held it is the browser's or the system's, and in a field Enter and space write.
+  if (!v.altKey && !v.ctrlKey && !v.metaKey) {
+    const tab = v.key === 'Tab'
+    if (tab || (['Enter', ' '].includes(v.key) && !/^(INPUT|TEXTAREA)$/.test(v.target.tagName)))
+      document.documentElement.classList.remove('ptr')
+    if (tab) document.documentElement.classList.add('tab')
+  }
   if (v.key === 'Escape' && popped) {
     v.preventDefault?.()
     return popOff(true)

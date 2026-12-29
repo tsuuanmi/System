@@ -49,8 +49,7 @@
   margin-bottom: 4px;
   font-family: system-ui, sans-serif;
 }
-.stands,
-.whole-title {
+.stands {
   margin-bottom: 18px;
 }
 .stands a {
@@ -121,4 +120,8 @@
 }
 .held {
   margin: 2px 0 16px 27px;
+}
+/* The title of the Work stands apart from when it ran and what it cost. */
+.held > p:first-child:not(.d) {
+  margin-bottom: 10px;
 }

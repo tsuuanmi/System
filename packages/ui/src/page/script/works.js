@@ -14,7 +14,7 @@ const left = () => (D.runningLeft ? `<p class="d gap">${n(D.runningLeft, 'runnin
 // The running Works that Home shows, the newest first.
 const runningNow = () => D.running.filter(mine).sort((a, b) => b.since.localeCompare(a.since))
 
-// The published changes that no task shown here names: the last group of Tasks, which says what it leaves out. While words are
+// The published changes that no task shown here names: the last group of Tasks, which says where there may be more. While words are
 // typed it has only those with them. With only the words of `status` a task tells its pull requests by their numbers; `unsure` is
 // where a task may have more than it tells; of those under Later, only one that waits, whose words are by hand.
 const changed = (p, typed) => {
@@ -45,18 +45,10 @@ const changed = (p, typed) => {
         !urls.has(w.url) &&
         urls.add(w.url),
     ),
-    some = L.some(unsure),
     name = naming(L.map((w) => w.title || w.id)),
-    notes = [
-      some && 'Some may belong to a task: not every task tells its Works here.',
-      D.ended.cutAt && 'More Works ended than the Host lists.',
-      D.ended.scheduled &&
-        `A change that a Work of a Schedule published is not listed: ${n(D.ended.scheduled, 'Work')} of Schedules that succeeded since ${till(D.ended.since)} may have published one.`,
-    ]
-      .filter(Boolean)
-      .map((x) => `<p class="d gap">${x}</p>`)
-      .join('')
-  return L.length || (notes && !typed.length)
+    // Some may belong to a task, the Host lists not all that ended, or a Work of a Schedule may have published one.
+    perhaps = L.some(unsure) || D.ended.cutAt || D.ended.scheduled
+  return L.length
     ? groupOfRows(
         { k: 'changes', name: 'Other published changes', open: false, dotted: L.some((w) => dot(w.project)) },
         L.length,
@@ -64,7 +56,7 @@ const changed = (p, typed) => {
           (w) =>
             `<div class="li"><div>${opening(w.id, `${dot(w.project)}<span${tip(w.title || w.id)}>${e(name(w.title || w.id))}</span><br><span class="d">Published${w.project ? '' : ', no project'}, ended ${till(w.at)}</span>`)}</div>${pr({ url: w.url, number: at(w)[2] ?? '' })}</div>`,
         ),
-        notes,
+        perhaps ? '<p class="d gap">There may be more.</p>' : '',
       )
     : ''
 }

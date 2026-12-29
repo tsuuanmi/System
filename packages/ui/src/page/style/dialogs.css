@@ -10,7 +10,7 @@
   margin-top: 2px;
 }
 #appr summary {
-  padding: 2px 0;
+  padding-block: 2px;
 }
 
 /* The parts of the dialog of a pull request stand apart, and what is held together stays on one line. */

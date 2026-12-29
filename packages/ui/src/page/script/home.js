@@ -100,9 +100,9 @@ const pick = (at) => {
   draw()
 }
 
-// Whose it is, its short name and when it began: what stands above the text of the pane.
+// Whose it is, its whole name, as HTML, and when it began: what stands above the text of the pane.
 const paneHead = (who, name, when) =>
-  `${who ? `<p class="who d">${who}</p>` : ''}<h2>${e(name)}</h2>${when ? `<p class="d">${e(when)}</p>` : ''}`
+  `${who ? `<p class="who d">${who}</p>` : ''}<h2>${name}</h2>${when ? `<p class="d">${e(when)}</p>` : ''}`
 
 const paneHtml = (at) =>
   !at

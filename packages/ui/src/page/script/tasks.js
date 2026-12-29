@@ -107,11 +107,9 @@ const tasks = (p) => {
     lists = D.listsLeft
       ? `<p class="d gap">The task lists of ${D.listsLeft} more ${D.listsLeft === 1 ? 'Project' : 'Projects'} are not shown.</p>`
       : ''
+  // Those done over 7 days ago.
   const early = names.reduce((s, x) => s + (own(D.doneEarlier || {}, x) || 0), 0),
-    gone =
-      more(left, 'tasks') +
-      (early ? `<p class="d gap">${n(early, 'task')} done over 7 days ago ${early === 1 ? 'is' : 'are'} not shown.</p>` : '') +
-      (p && all.length ? '' : lists),
+    gone = more(left, 'tasks') + (p && all.length ? '' : lists),
     others = all.length && D.listsUnknown ? `<p class="d gap">Other task lists are not known. ${WHY}</p>` : ''
   const unread = !all.length && D.listsUnknown && `The task lists are not known. ${WHY}`
   const count = !total ? '' : held ? `${L.length} of ${n(total, 'task')} shown` : n(total, 'task'),
@@ -122,7 +120,14 @@ const tasks = (p) => {
       ? table
         ? tableOf(L)
         : inGroups(L)
-            .map((g) => groupOfRows(g, g.tasks.length, g.tasks.map(taskRow)))
+            .map((g) =>
+              groupOfRows(
+                g,
+                g.tasks.length,
+                g.tasks.map(taskRow),
+                g.k === 'done' && early ? `<p class="d gap">${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.</p>` : '',
+              ),
+            )
             .join('')
       : all.length
         ? none('No task here.')

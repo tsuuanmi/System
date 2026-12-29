@@ -27,9 +27,6 @@ const oneSentence = (t) => {
   // The first sentence whole, for two that would have the same short name.
   lead = (t) => cap1(oneSentence(unmarked(t)))
 
-// Whether a short name lacks words of its text, and not only marks, a small first letter or the full stop.
-const shortened = (t, name) => cap1(unmarked(t).trim().replace(/\s+/g, ' ')).replace(/(?<!\.)\.$/, '') !== name
-
 const NAMED = 48,
   REF = /(?:(?:PRs?|pull requests?) #?|#)?\d+/.source,
   MERGES = RegExp(`^May ((?=\\D)${REF}(?:(?:, and |, | and )${REF})*) be merged\\?`, 'i'),
@@ -43,6 +40,15 @@ const trimmed = (t) => {
     if (m[0] === ': ') return trimmed(t.slice(m.index + 2))
   }
   return t
+}
+
+// The whole name, which heads a thing where it is opened, without marks and a full stop at its end.
+const wholeName = (t) => {
+  const s = unmarked(t)
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/(?<!\.)\.$/, '')
+  return COMMIT.test(s) ? s : cap1(s)
 }
 
 const brief = (t) => {

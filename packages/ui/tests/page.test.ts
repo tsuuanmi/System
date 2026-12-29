@@ -1354,6 +1354,11 @@ test('What is new lists every insight as a sentence, the newest first, with its 
       one.turn(phone)
       one.go(phone ? '#research?new' : '#research')
       if (project) one.press({ project })
+      // Its row says a number only where it is known: with nothing to show, that every file was read.
+      const row = text(/<a class="it one" id="new"[\s\S]*?<\/a>/.exec(phone ? one('#research') : one.byId('view').innerHTML)![0])
+      const unread = project !== 'library' && ('refused' in given || 'more' in given)
+      assert.equal(row, `What is new${'topics' in given ? ' 6' : unread ? '' : ' 0'}`)
+      if (phone) one.go('#research?new')
       const html = one.byId('view').innerHTML
       return text(phone ? html : paneOf(html)).replace(/^Research /, '')
     }
@@ -3235,10 +3240,24 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
       answer.todo.omitted = 1
     }),
   )
-  assert.match(
-    text(early('#tasks')),
-    /To do 1 A 2 more tasks not shown\. 4 tasks done over 7 days ago are not shown\. The task lists of 1 more Project are not shown\. Other published changes /,
-  )
+  assert.match(text(early('#tasks')), /To do 1 A 2 more tasks not shown\. The task lists of 1 more Project are not shown\.$/)
+  // How many are older is said at the end of the group Done alone, which a press unfolds.
+  for (const [older, says] of [
+    [1, '1 older task is not shown.'],
+    [4, '4 older tasks are not shown.'],
+  ] as const) {
+    const gone = await page(
+      made((answer) => {
+        answer.todo.items = [{ project: 'shop', list: { ...listed([item('a'), item('End', { state: 'done' })]), doneEarlier: older } }]
+      }),
+    )
+    const html = gone('#tasks')
+    assert.match(html, new RegExp(`<details class="g" id="col-done" data-note="group done"><summary>.*?</summary>.*<p class="d gap">${says}</p></details>`))
+    assert.equal(occurrences(' older ', text(html)), 1)
+    gone.turn(false)
+    gone.press({ mode: 'table' })
+    assert.doesNotMatch(text(gone('#tasks')), / older /)
+  }
   // A folded heading is a press like every other: large under a finger.
   assert.ok(STYLE.includes(':is(#view,#dlg) summary{min-height:44px}'))
 })
@@ -3374,10 +3393,7 @@ test('a task shows its Works as steps from the first to the last, each with its 
     at.go('#tasks?task=shop/a')
     await at.settle()
     const html = () => (phone ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML))
-    assert.match(
-      text(html()),
-      /^shop Sell the stock In progress, PR 41 open, PR 7 merged Sell the \*stock\*: all that is left of it on the shelves Change 40 min 4 h ago /,
-    )
+    assert.match(text(html()), /^shop Sell the stock: all that is left of it on the shelves In progress, PR 41 open, PR 7 merged Change 40 min 4 h ago /)
     assert.match(
       html(),
       /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a> open, <a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a> merged/,
@@ -7964,7 +7980,7 @@ const change = (n: number, more: object = {}) => ({
   ...more,
 })
 
-test('Tasks holds in a fold the published changes that no task there names, once each, and says what it may leave out', async () => {
+test('Tasks holds in a fold the published changes that no task there names, once each, and says in one line where there may be more', async () => {
   const task = item('a', {
     state: 'done',
     works: [{ id: ref(1), workflow: 'development', status: 'succeeded' }],
@@ -7993,12 +8009,12 @@ test('Tasks holds in a fold the published changes that no task there names, once
     bare,
   ]
   assert.equal(await fold(works), 'Other published changes 2 Change 3 Published, ended 08:00 PR 3 Change 7 Published, no project, ended 08:00 PR 7')
-  assert.match(await fold([change(3), change(4, { project: 'garden' })], { p: 'garden' }), /^Other published changes 1 .*Change 4 .*Some may/)
-  assert.match(await fold([change(1)], { omitted: 2 }), /^Other published changes More Works ended than the Host lists\.$/)
-  assert.match(
-    await fold([], { scheduled: 1 }),
-    /A change that a Work of a Schedule published is not listed: 1 Work of Schedules that succeeded since .* may have published one\.$/,
-  )
+  assert.match(await fold([change(3), change(4, { project: 'garden' })], { p: 'garden' }), /^Other published changes 1 .*Change 4 .* PR 4 There may be more\.$/)
+  // One line for each reason and for all of them, and without a change neither the group nor the line.
+  for (const why of [{ omitted: 2 }, { scheduled: 1 }, { omitted: 2, scheduled: 1 }]) {
+    assert.match(await fold([change(3)], why), /^Other published changes 1 Change 3 .* PR 3 There may be more\.$/)
+    for (const works of [[], [change(1)]]) assert.equal(await fold(works, why), '')
+  }
   assert.equal(await fold([change(1)]), '')
 })
 
@@ -8028,7 +8044,7 @@ test('with todo.list failed, it is said that a published change may belong to a 
   for (const because of ['#4 is merged, the last on 2026-01-15', 'done on 2026-01-15, says the list; example/shop#4 is merged'])
     assert.equal(await fold(because), '', because)
   // Where the numbers cannot tell, or a list is not here, the fold says that some may be a task's.
-  const may = /^Other published changes 1 Change 4 .* Some may belong to a task: /
+  const may = /^Other published changes 1 Change 4 .* PR 4 There may be more\.$/
   for (const because of [
     'done on 2026-01-15, says the list',
     '#1, #2, #3 and 1 more are merged, the last on 2026-01-15',
@@ -8052,14 +8068,14 @@ test('with todo.list failed, it is said that a published change may belong to a 
     fold('', change(4), (answer) => {
       answer.todo.items[0].list.items = [item('a', { state, when: 'after-stable', because: 'x' })]
     })
-  assert.match(await off('to do'), /^Other published changes 1 Change 4 (?!.*Some may)/)
+  assert.match(await off('to do'), /^Other published changes 1 Change 4 (?!.*There may)/)
   assert.match(await off('waiting'), may)
   // Whole numbers without that of the Work say that it is not of this task, and a Work of another Project is not.
   for (const [because, one] of [
     ['#9 is merged, the last on 2026-01-15', change(4)],
     ['done on 2026-01-15, says the list', change(4, { project: 'garden' })],
   ] as const)
-    assert.match(await fold(because, one), /^Other published changes 1 Change 4 (?!.*Some may)/, because)
+    assert.match(await fold(because, one), /^Other published changes 1 Change 4 (?!.*There may)/, because)
 })
 
 test('the most common reasons read as words, only those that came twice, and a long one is cut at a word', async () => {
@@ -8842,10 +8858,10 @@ test('an address in the text of a question is a link that ends before the mark a
       at.dialog().close()
     }
   }
-  // A short question is its own name beside the list; one with an address stands there again, so that it can be pressed.
+  // The heading beside the list is the question, whose address can be pressed.
   const { at } = await asks(['Use https://example.com/a?'])
   at.turn(false)
-  assert.ok(paneOf(at()).includes(`<div class="note say">Use ${link('https://example.com/a')}?</div>`), at())
+  assert.ok(paneOf(at()).includes(`<h2><span class="say">Use ${link('https://example.com/a')}?</span></h2>`), at())
 })
 
 test('a question that names a pull request that a cut list does not hold, by its link or as owner/name#41, has "Review" and is a link in the text', async () => {
@@ -10745,30 +10761,38 @@ test('a row has a short name made from its text, and two that would have the sam
   for (const [title] of cases.slice(-2)) assert.equal(occurrences(`>${title.split('. ')[0]}<`, bread), 2, title)
 })
 
-test('the whole title of a thing stands in the title of its row and where it is opened', async () => {
+test('the whole title of a thing stands in the title of its row and is the heading where it is opened, said once', async () => {
   const long = 'Sort the shelf: by the name of the author, by the year and then by the colour'
   const question = 'Shall the shelf be sorted: by the name of the author, by the year or by the colour?'
-  const at = await page(
-    made((answer) => {
-      quiet(answer)
-      answer.todo.items = [
-        {
-          project: 'shop',
-          list: listed([item('t', { title: long }), item('short', { title: 'sweep the floor.' }), item('marked', { title: '**Sweep** the `back` room' })]),
-        },
-      ]
-      answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 08:00 UTC: ${question} Recommend: by the year.`, omitted: 0 }]
-    }),
-  )
+  const running = 'feat(shop): paint the shelf: first the boards, then the sides and at the end the back of it'
+  const heading = (html: string) => text(/<h2[^>]*>([\s\S]*?)<\/h2>/.exec(html)![1]!)
+  const view = made((answer) => {
+    quiet(answer)
+    answer.todo.items = [
+      {
+        project: 'shop',
+        list: listed([item('t', { title: long }), item('short', { title: 'sweep the floor.' }), item('marked', { title: '**Sweep** the `back` room' })]),
+      },
+    ]
+    answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 08:00 UTC: ${question} Recommend: by the year.`, omitted: 0 }]
+  })
+  const run = { ...made().running[0]!, title: running }
+  const at = await page({ ...view, running: [run] })
   for (const width of [820, 1280]) {
     at.turn(false, width)
     const [asks] = rowsOf(at('')).filter(({ tag }) => tag.includes('data-wait'))
     assert.ok(asks!.tag.includes(` title="${question}"`), asks!.tag)
     assert.match(text(asks!.held), /^Shall the shelf be sorted( |$)/)
     const sheet = at.press({ wait: waiting(at(''))[0]!.wait as string })
-    // The whole of it heads the dialog, and beside the list it stands first below its short name.
-    if (width === 820) assert.ok(text(sheet).startsWith(question))
-    else assert.equal(occurrences(question, text(paneOf(at.byId('view').innerHTML))), 1)
+    // The whole of it is the heading, in the dialog and beside the list.
+    const here = (dialog = at.dialog().innerHTML) => (width === 820 ? dialog : paneOf(at.byId('view').innerHTML))
+    for (const [whole, html] of [
+      [question, here(sheet)],
+      [running, (at.dialog().close(), at.press({ run: run.id }), await at.settle(), here())],
+    ] as const) {
+      assert.equal(heading(html), whole)
+      assert.equal(occurrences(whole, text(html)), 1, text(html))
+    }
     at.dialog().close()
     for (const mode of ['list', 'table']) {
       at.press({ mode })
@@ -10779,7 +10803,7 @@ test('the whole title of a thing stands in the title of its row and where it is 
     at.go('#tasks?task=shop/t')
     await at.settle()
     const opened = width === 820 ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML)
-    assert.ok(text(opened).startsWith(`shop Sort the shelf To do ${long} The Works are not known`), opened)
+    assert.ok(text(opened).startsWith(`shop ${long} To do The Works are not known`), opened)
     assert.equal(occurrences(long, text(opened)), 1)
     assert.match(text(opened), /About this task t due now /)
     at.dialog().close()
@@ -10833,7 +10857,7 @@ test('the ID of a Work in the text of a question or a task reads "a Work", and s
   assert.equal(text(at.byId('whole').innerHTML), `Of the answer ${reads} .`)
 })
 
-test('a press of the pointer takes the ring of focus away, and a key brings it back; a column has a quiet line, and only after Tab', async () => {
+test('a press of the pointer takes the ring of focus away, and a key that moves the focus or presses brings it back; a column has a quiet line, and only after Tab', async () => {
   const at = await page(projects())
   assert.equal(at.root.has('ptr'), false)
   at.emit('pointerdown', {})
@@ -10842,12 +10866,25 @@ test('a press of the pointer takes the ring of focus away, and a key brings it b
   assert.equal(at.root.has('ptr'), false)
   assert.match(declared(':focus-visible'), /outline:2px solid/)
   assert.match(declared('html.ptr :focus-visible'), /outline:none/)
+  // That of a fold stands as far from its words as that of a row, and as round; what the fold holds begins apart from its line.
+  assert.match(declared('.it'), /margin:0 -12px;padding:5px 12px;.*border-radius:10px/)
+  assert.match(declared(':is(#view,#dlg) summary'), /margin-inline:-12px;padding-inline:12px;border-radius:10px/)
+  assert.match(declared(':is(#view,#dlg) [open]>summary'), /margin-bottom:10px/)
+  assert.match(declared('.held>p:first-child:not(.d)'), /margin-bottom:10px/)
   // A column takes the focus from a press in it, and keeps it with a key that scrolls it.
   assert.equal(at.root.has('tab'), true)
-  at.emit('pointerdown', {})
-  for (const event of [{ key: 'ArrowDown' }, { key: ' ' }, { key: 'Tab', altKey: true }, { key: 'Tab', ctrlKey: true }, { key: 'Tab', metaKey: true }]) {
-    at.emit('keydown', {}, event)
-    assert.deepEqual([at.root.has('ptr'), at.root.has('tab')], [false, false], JSON.stringify(event))
+  for (const [event, quiet, tagName] of [
+    ...['Shift', 'Control', 'Alt', 'Meta', 'PrintScreen', 'ArrowDown', 'a'].map((key) => [{ key }, true] as const),
+    ...['Tab', 'Enter', ' '].flatMap((key) => ['altKey', 'ctrlKey', 'metaKey'].map((held) => [{ key, [held]: true }, true] as const)),
+    // In a field they write.
+    [{ key: ' ' }, true, 'INPUT'],
+    [{ key: 'Enter' }, true, 'TEXTAREA'],
+    [{ key: ' ' }, false],
+    [{ key: 'Enter' }, false],
+  ] as [object, boolean, string?][]) {
+    at.emit('pointerdown', {})
+    at.emit('keydown', { tagName }, event)
+    assert.deepEqual([at.root.has('ptr'), at.root.has('tab')], [quiet, false], JSON.stringify([event, tagName]))
   }
   at.emit('keydown', {}, { key: 'Tab', shiftKey: true })
   at.emit('keydown', {}, { key: 'ArrowDown' })
@@ -11027,7 +11064,7 @@ test('in the wide layout the first that waits stands beside the list, and a pres
   assert.match(pane(), asked)
   assert.deepEqual(marked(at), [limit])
   for (const [id, says] of [
-    [merge, /^shop Merge PR 41\? Asked 3 h ago Recommended: yes\. .*Pull 41 example\/shop PR 41 Review PR 41 You answer in your chat/],
+    [merge, /^shop Merge PR 41 \? Asked 3 h ago Recommended: yes\. .*Pull 41 example\/shop PR 41 Review PR 41 You answer in your chat/],
     [sign, /^Sign in Codex 2 Signed out, seen 6 h ago codex\/2 .*Running Nothing is running/],
     [run, /^shop The export command writes CSV Began 19 min ago, w-0{15}1 .*Steps /],
     ['look-stalled', /^Stalled tasks Nobody works on it\. A$/],
