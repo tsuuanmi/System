@@ -10,7 +10,8 @@ import { z } from 'zod'
 const id = z.string().min(1)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const count = z.number().int().nonnegative()
-const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const slug = z.string().regex(SLUG, 'not a slug')
 /** A bound of a period: a date alone (the start of that day in UTC), or a date and a time that ends with `Z` or an offset. */
 const time = z
   .string()
@@ -331,14 +332,36 @@ export const projectName = z
 export const machineName = slug.max(40)
 
 const line = z.string().trim().min(1)
+const WORK_ID = /^w-[0-9a-f]{16}$/
+const workId = z.string().regex(WORK_ID, 'not a Work ID')
+/** What an entry of `until` names; undefined for one of no such form. One with the form of a day or of a Work ID is never the id of an item. */
+export function awaitedOf(entry: string): { day: string } | { pull: number } | { work: string } | { item: string } | undefined {
+  if (/^\d{4}-\d\d-\d\d$/.test(entry)) return z.iso.date().safeParse(entry).success ? { day: entry } : undefined
+  if (WORK_ID.test(entry)) return { work: entry }
+  if (SLUG.test(entry)) return { item: entry }
+  const pull = Number(/^#([1-9]\d*)$/.exec(entry)?.[1])
+  // A larger number makes the git host refuse the whole question it stands in.
+  return pull < 2 ** 31 ? { pull } : undefined
+}
+/** Refused where an item is read and where one is given: it would never come. */
+export const waitsForItself = {
+  holds: ({ id, until }: { id: string; until?: string[] | undefined }) => until?.includes(id) === true && 'item' in (awaitedOf(id) ?? {}),
+  error: 'an item does not wait for itself',
+}
+const notForItself = (item: Parameters<typeof waitsForItself.holds>[0]) => !waitsForItself.holds(item)
 /** The fields of an item in the `TODO.yml` of a Project; `docs/operations/coordinator-notes.md` says what each holds. */
 export const todoFields = {
   id: slug,
   title: line,
   when: slug,
-  works: z.array(z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')).optional(),
+  works: z.array(workId).optional(),
   pulls: z.array(z.int32().positive()).optional(),
   waiting: line.optional(),
+  until: z
+    .array(
+      z.string().refine((entry) => awaitedOf(entry) !== undefined, 'not a day such as 2027-01-08, a pull request such as #688, a Work ID or the id of an item'),
+    )
+    .optional(),
   doing: line.optional(),
   more: z.boolean().optional(),
   done: z.iso.date().optional(),
@@ -354,7 +377,14 @@ const todoParams = {
   pulls: todoFields.pulls.describe(
     'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
   ),
-  waiting: z.string().trim().optional().describe('The question or the cause it waits for; empty for none.'),
+  waiting: z
+    .string()
+    .trim()
+    .optional()
+    .describe('The question or the cause it waits for; it holds until it is removed, unless until says what ends it. Empty for none.'),
+  until: todoFields.until.describe(
+    'The whole list of what ends the wait by itself, once all of it has come: a day (2027-01-08) when it begins on the Host, a pull request of the repository the Project publishes to (#688) when it is merged, a Work ID when that Work succeeded, the id of another item of the list when that is done. Until then the item is waiting, with or without the text of waiting; afterwards that text counts no more. Not a place in the list, which before and after give. Empty for none. On the command line, with commas between them.',
+  ),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
   more: todoFields.more.describe('true when a merge does not finish the item; false for not.'),
   found: z
@@ -404,7 +434,6 @@ const researchFields = {
   /** That it succeeded without a finding that could be read, or that a text of it could not be read or searched, and why. */
   note: z.string().optional(),
 }
-const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
 const findingId = z.string().regex(/^[a-z0-9-]+\/F[1-9][0-9]*$/, 'a finding ID is <topic>/F<number>')
 /** One finding of a Topic, as a sort of its results wrote it: a statement, not a fact. */
 export const researchFinding = z
@@ -701,7 +730,7 @@ export const operations = {
     summary:
       'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
       'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
-      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
+      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page, and of what its items wait for, in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
     params: z
       .object({
@@ -728,7 +757,7 @@ export const operations = {
                 byHand: z.enum(['waiting', 'doing', 'done']).optional(),
                 /** The day System found it by itself, as the list has it. */
                 found: todoFields.found,
-                /** When a done item was done: the time of its last merge or its last Work that stopped, or the day in the list, the latest of them. */
+                /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list; packages/api/README.md says which. */
                 doneAt: z.string().optional(),
                 /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read. A result that is still being published is `running`, as in `status`. */
                 works: z.array(z.object({ id, workflow: z.string(), status: workStatus, repairs: id.optional(), reviews: id.optional() }).strict()),
@@ -771,7 +800,8 @@ export const operations = {
         ...place(''),
       })
       .strict()
-      .refine(onePlace, twoPlaces),
+      .refine(onePlace, twoPlaces)
+      .refine(notForItself, { path: ['until'], error: waitsForItself.error }),
     result: todoResult,
   }),
   'todo.change': operation({
@@ -795,6 +825,7 @@ export const operations = {
       })
       .strict()
       .refine(onePlace, twoPlaces)
+      .refine(notForItself, { path: ['until'], error: waitsForItself.error })
       .refine(({ project: _project, id: _id, remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), {
         path: ['remove'],
         error: 'an item that is removed takes no other field and no place',

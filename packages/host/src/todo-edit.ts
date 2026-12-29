@@ -14,6 +14,8 @@ import { parseList, type Item } from './todo.ts'
 export interface Edited {
   path: string
   item: Item
+  /** The items of the list after the change. */
+  items: Item[]
   removed?: true
 }
 type Place = { before?: string | undefined; after?: string | undefined }
@@ -143,7 +145,7 @@ const idOf = (map: YAMLMap) => map.get('id')
 /** One field on lines of its own, the first without the spaces before it. `short` keeps a text of several lines on one. */
 function field(key: string, value: unknown, indent: number, eol: string, short = false): string {
   const text = Array.isArray(value)
-    ? `${key}: [${value.join(', ')}]`
+    ? `${key}: [${value.map((one) => stringify(one).trimEnd()).join(', ')}]`
     : stringify(
         { [key]: value },
         {
@@ -242,7 +244,11 @@ const given = (fields: object) =>
 const itemOf = (fields: ReturnType<typeof given>) => Object.fromEntries(fields.filter(([, value]) => value !== undefined)) as Item
 
 /** Read the list, make the text and the items of the new one, and write it when the text says exactly those items. */
-function edit(home: string, project: string, change: (text: string, items: Item[], path: string) => { text: string; items: Item[] }): string {
+function edit(
+  home: string,
+  project: string,
+  change: (text: string, items: Item[], path: string) => { text: string; items: Item[] },
+): Pick<Edited, 'path' | 'items'> {
   const path = pathOf(home, project)
   const before = read(path)
   if (!isUtf8(before.bytes)) throw refused(`${path} is not UTF-8`)
@@ -256,18 +262,18 @@ function edit(home: string, project: string, change: (text: string, items: Item[
     if (error instanceof ApiError && error.code === 'refused') throw refused(error.message.includes(path) ? error.message : `${path}: ${error.message}`)
     throw error
   }
-  if (isDeepStrictEqual(after.items, list.items)) return path
+  if (isDeepStrictEqual(after.items, list.items)) return { path, items: list.items }
   const written = parseList(after.text)
   if (!('items' in written) || !isDeepStrictEqual(written.items, after.items))
     throw refused(`${path} is written in a way that this change would break, such as with an anchor that another item uses; change it by hand`)
   write(path, after.text, before)
-  return path
+  return { path, items: after.items }
 }
 
 export function addItem(home: string, { project, before, after, ...fields }: Params<'todo.add'>): Edited {
   const set = given(fields).filter(([, value]) => value !== undefined)
   const item = itemOf(set)
-  const path = edit(home, project, (text, items, path) => {
+  const edited = edit(home, project, (text, items, path) => {
     if (items.some(({ id }) => id === item.id)) throw refused(`id: ${item.id} is already an item of ${path}`)
     const n = placeOf(path, items, { before, after }) ?? (items.findLastIndex(({ when }) => when === item.when) + 1 || items.length)
     const { indent } = layoutOf(text)
@@ -276,12 +282,12 @@ export function addItem(home: string, { project, before, after, ...fields }: Par
     const block = `${' '.repeat(indent)}- ${set.map(([key, value]) => field(key, value, indent + 2, eol)).join(eol + inner)}${eol}`
     return { text: put(text, block, n), items: items.toSpliced(n, 0, item) }
   })
-  return { path, item }
+  return { ...edited, item }
 }
 
 export function changeItem(home: string, { project, id, before, after, remove, ...fields }: Params<'todo.change'>): Edited {
   let item!: Item
-  const path = edit(home, project, (text, items, path) => {
+  const edited = edit(home, project, (text, items, path) => {
     const at = items.findIndex((one) => one.id === id)
     if (at === -1) throw new ApiError('not_found', `id: ${path} has no item ${id}`)
     const others = items.toSpliced(at, 1)
@@ -299,5 +305,5 @@ export function changeItem(home: string, { project, id, before, after, remove, .
     }
     return { text, items: others.toSpliced(n, 0, item) }
   })
-  return { path, item, ...(remove ? { removed: true as const } : {}) }
+  return { ...edited, item, ...(remove ? { removed: true as const } : {}) }
 }
