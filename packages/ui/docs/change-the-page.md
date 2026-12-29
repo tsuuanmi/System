@@ -1,5 +1,5 @@
 ---
-summary: Which file of the page holds what, and the design to keep
+summary: Which file of the page holds what, and where a new rule or function goes
 covers: [packages/ui/src/page.ts, packages/ui/src/page/index.html, packages/ui/src/page/script/pages.js, packages/ui/src/page/script/events.js, packages/ui/src/page/style/base.css, packages/ui/src/page/style/parts.css, packages/ui/src/page/style/dialogs.css, packages/ui/src/page/style/narrow.css, packages/ui/src/page/style/tasks.css, packages/ui/src/page/style/home.css, packages/ui/src/page/style/rows.css, packages/ui/src/page/style/system.css, packages/ui/src/page/style/quota.css, packages/ui/src/page/style/question.css, packages/ui/src/page/style/phone.css, packages/ui/src/page/style/wide.css, packages/ui/src/page/style/finger.css]
 ---
 # Change the page
@@ -14,10 +14,6 @@ Part of [ui](../README.md). `src/page.ts` joins the page when the server starts:
 
 ## The design
 
-After the skill `frontend-design` of [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) (Apache-2.0):
+The [`frontend-design` skill](../../../.agents/skills/frontend-design/SKILL.md) has the steps and the rules of the look and the words.
 
-- Name a thing as the operator knows it, not as the code does.
-- A line, a border or a sign says something about the content, or is left out.
-- An action keeps its name from the button to its result, and a fault says what to do.
-
-`page.test.ts` limits the words of Home and System. No test uses a browser: look at the page yourself, at the size of a phone and of a computer.
+`page.test.ts` limits the words of Home and System. No test uses a browser.
