@@ -212,13 +212,15 @@ async function page(
   let scrolls = 0
   // Below the wide layout; a test of that turns the window to it.
   let width = 800
-  let turned = () => {}
+  const turned: (() => void)[] = []
   /** The classes of the root element. */
   const root = new Set<string>()
   const context = createContext({
     location,
     history,
     NOW: AT,
+    innerWidth: 1440,
+    innerHeight: 810,
     Intl: { Collator: Intl.Collator, DateTimeFormat },
     URLSearchParams,
     AbortController,
@@ -296,9 +298,11 @@ async function page(
     },
     matchMedia: (query: string) => ({
       get matches() {
-        return query === '(display-mode: standalone)' ? standalone : query === LIST && (narrow || width <= 820)
+        return query === '(display-mode: standalone)'
+          ? standalone
+          : (query === LIST && (narrow || width <= 820)) || (query === '(min-width:1320px)' && !narrow && width >= 1320)
       },
-      addEventListener: (_: string, listener: () => void) => void (turned = listener),
+      addEventListener: (_: string, listener: () => void) => void turned.push(listener),
     }),
   })
   CLOCK.runInContext(context)
@@ -359,7 +363,7 @@ async function page(
   const turn = (to: boolean, wide = 1280) => {
     narrow = to
     width = wide
-    turned()
+    for (const listener of turned) listener()
   }
   const passTo = (time: string) => {
     ;(context as { NOW?: string }).NOW = time
@@ -436,7 +440,7 @@ const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap((
 const groups = (html: string) =>
   [...html.matchAll(/<section class="proj"><h2>([\s\S]*?)<\/h2><section id="[^"]*">([\s\S]*?)<\/section>/g)].map(([, name, rows]) => [
     text(name!),
-    ...[...rows!.matchAll(/<a class="it an"[^>]*>([\s\S]*?)<\/a>/g)].map(([, row]) => text(row!)),
+    ...[...rows!.matchAll(/<a class="it an one"[^>]*>([\s\S]*?)<\/a>/g)].map(([, row]) => text(row!)),
   ])
 /** The address of a Topic. */
 const topicAt = (project: string, topic: string) => `#research?topic=${encodeURIComponent(project)}/${encodeURIComponent(topic)}`
@@ -867,9 +871,9 @@ test('an answer stands under the topic whose file names it, else that of the Que
   assert.deepEqual(
     groups(at('#research')).map(([name, ...rows]) => [name, rows.at(-1)]),
     [
-      ['library', 'Host answered 15 Jan'],
-      ['shop', 'Without a topic answered 15 Jan'],
-      ['No project', 'Without a topic answered 15 Jan'],
+      ['library', 'Host 15 Jan'],
+      ['shop', 'Without a topic 15 Jan'],
+      ['No project', 'Without a topic 15 Jan'],
     ],
   )
   // One that is kept aside is not read: its answers stand under the topic whose file names them, else under what the Host says.
@@ -896,7 +900,7 @@ test('the answers of a topic are the newest first, 5 and a button for the rest, 
   const tax = topicAt('shop', 'tax')
   const rows = () =>
     [...at(tax).matchAll(/<button class="it an" id="answer-(w-\d+)" data-answer="\1" title="[^"]*">([\s\S]*?)<\/button>/g)].map(([, , row]) => text(row!))
-  assert.match(text(at(tax)), /^Research Tax shop Answers 2 still running Question 20 Question 21 Which format\? 4 h ago .* Show 1 more$/)
+  assert.match(text(at(tax)), /^Research Tax shop No report yet\. Answers 2 still running Question 20 Question 21 Which format\? 4 h ago .* Show 1 more$/)
   const five = [
     'Which format? 4 h ago',
     'Question 23 4 h ago Failed',
@@ -919,7 +923,7 @@ test('the answers of a topic are the newest first, 5 and a button for the rest, 
     schedules: [],
     learning: { topics: [], refused: [], more: [] },
   })
-  assert.equal(text(none('#research')), 'Research Insight and Learning Nothing was learned yet. No topic yet.')
+  assert.equal(text(none('#research')), 'Research What is new 0 No topic yet.')
   const failed = await page(made(undefined, { research: { failed: 'no' } }))
   // Said on the page and on that of a topic, which else would seem to have no answer.
   for (const hash of ['#research', topicAt('shop', 'shop-formats')]) assert.match(text(failed(hash)), / The answers are not known\. System says why\.$/, hash)
@@ -1068,8 +1072,11 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   ]
   // Without the settings of the Host home its Questions are not known.
   const bare = await page(made(undefined, { host: { result: { ...hostStatus(), schedules } } }))
-  assert.deepEqual(groups(bare('#research')).at(-1), ['No project', 'Fine next 11:00', 'Held In trouble'])
-  assert.equal(text(bare(topicAt('', 'held'))), 'Research Held No project Questions Edit <b>no calendar</b> Next time not known Its questions are not known.')
+  assert.deepEqual(groups(bare('#research')).at(-1), ['No project', 'Fine', 'Held In trouble'])
+  assert.equal(
+    text(bare(topicAt('', 'held'))),
+    'Research Held No project No report yet. Questions Edit <b>no calendar</b> Next time not known Its questions are not known.',
+  )
   assert.doesNotMatch(bare(topicAt('', 'held')), /<b>/)
   const view = scheduled({ aside: [] })
   view.results = []
@@ -1100,7 +1107,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   const at = await page(view)
   assert.equal(
     text(at(topicAt('shop', 'tax'))),
-    'Research Tax shop Questions Edit often: late often: Asking now often: 5 more questions not read. ' +
+    'Research Tax shop No report yet. Questions Edit often: late often: Asking now often: 5 more questions not read. ' +
       '<i>Gamma 11:00 tax--big.yml is over 1 MiB about Fri 13:00 Delta the Host <i>refuses it tax--c<i>.yml is not asked: is not a YAML map',
   )
   assert.doesNotMatch(at(topicAt('shop', 'tax')), /<i>/)
@@ -1108,14 +1115,14 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   // A time that has passed is no next one, also before the next read.
   at.passTo('2026-01-15T12:00:00.000Z')
   assert.match(text(at(topicAt('shop', 'tax'))), / tax--big\.yml is over 1 MiB about Fri 13:00 <i>Gamma Delta /)
-  assert.ok(groups(at('#research')).flat().includes('Tax next Fri 13:00 In trouble'))
+  assert.ok(groups(at('#research')).flat().includes('Tax In trouble'))
   at.passTo(AT)
-  assert.equal(text(at(topicAt('shop', 'five'))), 'Research Five shop Questions Edit Was due at 08:55 Late')
+  assert.equal(text(at(topicAt('shop', 'five'))), 'Research Five shop No report yet. Questions Edit Was due at 08:55 Late')
   // One the Host has not read yet gives no times, and one whose Questions could not be read has the topic of its name.
-  assert.equal(text(at(topicAt('library', 'tax'))), 'Research Tax library Questions Edit Not read by the Host yet Only')
+  assert.equal(text(at(topicAt('library', 'tax'))), 'Research Tax library No report yet. Questions Edit Not read by the Host yet Only')
   assert.equal(
     text(at(topicAt('library', 'odd'))),
-    'Research Odd library Questions Edit Not read by the Host yet The questions are not shown: no <i>directory.',
+    'Research Odd library No report yet. Questions Edit Not read by the Host yet The questions are not shown: no <i>directory.',
   )
   // With two Schedules in one topic each button and each line has the name of its own.
   view.settings.entries[2]!.project = 'shop'
@@ -1123,7 +1130,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   await at.settle()
   assert.match(
     text(at(topicAt('shop', 'tax'))),
-    /^Research Tax shop Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
+    /^Research Tax shop No report yet\. Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
   )
   // "Edit" opens the dialog of the Schedule, which says how it repeats. The page does not, but of one kept aside, which has no dialog.
   assert.match(text(at.press({ sch: 'often' })), /^Beta often\. Every 15 minutes\. 2 questions resting\. Next at 11:00 .*Questions/)
@@ -1180,33 +1187,51 @@ const learning = (note = '') => ({
   more: [] as { project: string; count: number }[],
 })
 
-test('Insight and Learning has the newest insights of all topics, 3 on a phone, and a press on one says why, what to do, its source and the note of its Topic', async () => {
+test('What is new lists every insight as a sentence, the newest first, with its topic and day, and a press opens the topic: in the middle on a computer, on a page of its own on a phone', async () => {
   const at = await page({ ...scheduled(), learning: learning('# Why it <b>matters') })
-  const rows = () =>
-    [...at('#research').matchAll(/<button class="it an" id="insight-[^"]*" data-insight="([^"]*)" title="[^"]*">([\s\S]*?)<\/button>/g)].map(([, key, row]) => [
-      key,
-      text(row!),
-    ])
-  assert.match(
-    text(at('#research')),
-    /^Research Insight and Learning Use <i> twice Retries <i> · 14 Jan Lesson 5 Tax · 12 Jan Lesson 4 Tax · 10 Jan Show 3 more library /,
-  )
-  assert.equal(rows().length, 3)
-  at.press({ more: 'insights' })
-  assert.deepEqual([rows().length, rows().at(-1)![1]], [6, 'Lesson 3 Retries <i> · 30 Dec 2025'])
-  const html = at.press({ insight: rows()[0]![0]! })
-  assert.equal(
-    text(html),
-    'Use <i> twice Retries <i> · shop · 14 Jan Why: Reason 2 What to do: Set <i> one Source: https://example.com/2 Note Why it <b>matters',
-  )
-  assert.match(html, /<a href="https:\/\/example\.com\/2">https:\/\/example\.com\/2<\/a>/)
-  assert.doesNotMatch(at('#research') + html, /<i>|<b>matters/)
+  const rows = (html: string) =>
+    [...html.matchAll(/<a class="it an full nw" id="([^"]*)" href="([^"]*)">([\s\S]*?)<\/a>/g)].map(([, id, to, row]) => [id, plain(to!), text(row!)])
+  const retries = topicAt('shop', 'retries')
+  const tax = topicAt('library', 'tax')
+  const all = [
+    ['insight-shop/retries/1', retries, 'Use <i> twice Retries <i> · 14 Jan'],
+    ['insight-library/tax/1', tax, 'Lesson 5 Tax · 12 Jan'],
+    ['insight-library/tax/0', tax, 'Lesson 4 Tax · 10 Jan'],
+    ['insight-shop/retries/0', retries, 'Lesson 1 Retries <i> · 2 Jan'],
+    ['insight-library/tax/2', tax, 'Lesson 6 Tax · 1 Jan'],
+    ['insight-shop/retries/2', retries, 'Lesson 3 Retries <i> · 30 Dec 2025'],
+  ]
+  // On a phone it is the first row of the list, with the number of its insights, and none of them stands there.
+  const list = at('#research')
+  assert.match(text(list), /^Research What is new 6 library Tax 12 Jan /)
+  assert.match(list, /<a class="it one" id="new" href="#research\?new"><span>/)
+  assert.deepEqual(rows(list), [])
+  // Back from it is to its row, and back from a topic opened there to the insight that was pressed.
+  const did: string[] = []
+  for (const id of ['new', 'insight-library/tax/1']) Object.assign(at.byId(id), { focus: () => did.push(id) })
+  const shown = () => at.byId('view').innerHTML
+  at.go('#research')
+  at.go('#research?new')
+  assert.match(shown(), /^<p class="back"><a href="#research">/)
+  assert.deepEqual([headings(shown()), rows(shown())], [['1 What is new'], all])
+  assert.doesNotMatch(shown(), /<i>|<i class="dot/)
+  const followed = { id: 'insight-library/tax/1', tagName: 'A', getAttribute: () => tax }
+  at.emit('click', { closest: (selector: string) => (selector === 'a' ? followed : null) })
+  at.go(tax)
+  assert.equal(headings(shown())[0], '1 Tax')
+  at.history.back()
+  assert.deepEqual([at.location.hash, headings(shown())[0], did.splice(0)], ['#research?new', '1 What is new', ['insight-library/tax/1']])
+  at.history.back()
+  assert.deepEqual([at.location.hash, headings(shown())[0], did.splice(0)], ['#research', '1 Research', ['new']])
+  // On a computer it stands in the middle until a topic is chosen.
+  at.turn(false)
+  const pane = paneOf(at('#research'))
+  assert.deepEqual([headings(pane), rows(pane)], [['2 What is new'], all])
+  assert.match(at('#research'), /<a class="it one" id="new" href="#research" aria-current="true"><span><span class="t">What is new<\/span><span class="d">6</)
+  assert.doesNotMatch(paneOf(at(tax)), /What is new|class="[^"]* nw"/)
   // A long title of a Topic is cut, and never the day after it.
-  assert.match(at('#research'), /<span class="d two"><span>Tax<\/span><span> · 12 Jan<\/span><\/span>/)
+  assert.match(pane, /<span class="d two"><span>Tax<\/span><span> · 12 Jan<\/span><\/span>/)
   assert.match(SOURCE, /\.it \.two\{display:flex\}\.two>:first-child\{overflow:hidden;text-overflow:ellipsis\}\.two>:last-child\{flex:none;white-space:pre\}/)
-  noSkip(`<h1>Research</h1>${html}`, 'insight')
-  // Nothing to do is not said.
-  assert.doesNotMatch(text(at.press({ insight: rows()[1]![0]! })), /What to do/)
   // A file left out, and those past the limit, are said in their Project, also in one that has nothing else, and one of none before all.
   const view = { ...scheduled({ entries: [], aside: [] }), schedules: [], results: [], learning: learning() }
   Object.assign(view.learning, {
@@ -1221,13 +1246,17 @@ test('Insight and Learning has the newest insights of all topics, 3 on a phone, 
   })
   assert.match(
     text((await page(view))('#research')),
-    / Show 3 more projects is left out: could not be read \(EACCES\) attic attic\/bad<i>\.yml is left out: is not a YAML map library Tax answered 12 Jan 1 file of library\/learning is not read\. shop Retries <i> answered 14 Jan 2 files of shop\/learning are not read\.$/,
+    / What is new 6 projects is left out: could not be read \(EACCES\) attic attic\/bad<i>\.yml is left out: is not a YAML map library Tax 12 Jan 1 file of library\/learning is not read\. shop Retries <i> 14 Jan 2 files of shop\/learning are not read\.$/,
   )
-  // A page that reads no file of the Host home does not say that nothing was learned.
-  assert.match(text((await page(made()))('#research')), /Insight and Learning What was learned is not known: this page does not read it\. shop /)
+  // A page that reads no file of the Host home does not say that nothing was learned, and gives no number.
+  const unread = await page(made())
+  assert.match(text(unread('#research')), /^Research What is new shop /)
+  assert.match(text(unread('#research?new')), /What is new What was learned is not known: this page does not read it\.$/)
+  const none = await page({ ...made(), learning: { topics: [], refused: [], more: [] } })
+  assert.match(text(none('#research?new')), /What is new Nothing was learned yet\.$/)
 })
 
-test('Research has a heading for each Project by name and a row for each topic, those with a question to come first, then by the newest answer or insight, each with one time, and six before a button', async () => {
+test('Research has a heading for each Project by name and a row for each topic, those with a question to come first, then by the newest answer or insight, each with the day of that, and six before a button', async () => {
   const day = (n: number) => `2026-01-${n}T09:00:00.000Z`
   const research = researchList()
   const first = research.results[0]!
@@ -1262,10 +1291,10 @@ test('Research has a heading for each Project by name and a row for each topic, 
     ],
   })
   const at = await page(view)
-  const shop = ['Soon next 12:00', 'Five next 13:00', 'Later next Fri 12:00', 'Retries <i> answered 14 Jan', 'New answered 13 Jan', 'Old answered 10 Jan']
+  const shop = ['Soon', 'Five', 'Later', 'Retries <i> 14 Jan', 'New 13 Jan', 'Old 10 Jan']
   const all = [
-    ['library', 'Tax answered 12 Jan'],
-    ['My Shop', 'Runs answered 13 Jan'],
+    ['library', 'Tax 12 Jan'],
+    ['My Shop', 'Runs 13 Jan'],
     ['shop', ...shop],
   ]
   for (const width of [800, 1280]) {
@@ -1278,13 +1307,13 @@ test('Research has a heading for each Project by name and a row for each topic, 
   at.press({ now: '1' })
   await at.settle()
   assert.deepEqual(groups(at('#research')), all)
-  assert.match(text(at('#research')), / Old answered 10 Jan Show 1 more /)
+  assert.match(text(at('#research')), / Old 10 Jan Show 1 more /)
   at.press({ more: 'topics shop' })
   assert.deepEqual(groups(at('#research')).at(-1), ['shop', ...shop, 'Bare'])
   const seventh = await page(view, { hash: topicAt('shop', 'bare') })
-  assert.equal(text(seventh.byId('view').innerHTML), 'Research Bare shop Nothing is here yet.')
+  assert.equal(text(seventh.byId('view').innerHTML), 'Research Bare shop No report yet.')
   seventh.turn(false)
-  assert.match(seventh.byId('view').innerHTML, /href="#research\?topic=shop\/bare" aria-current="true"/)
+  assert.match(seventh.byId('view').innerHTML, /href="#research\?topic=shop\/bare" title="Bare" aria-current="true"/)
   // On a phone the way back from it is to its row too.
   const back = await page(view, { hash: topicAt('shop', 'bare') })
   back.go('#research')
@@ -1297,61 +1326,525 @@ test('Research has a heading for each Project by name and a row for each topic, 
   assert.match(text(troubled('#research')), / Zero In trouble Show 1 more$/)
 })
 
-test('a topic has what was learned, whole, its note, its questions and its answers together: beside the list on a computer, on a page of its own with a way back on a phone', async () => {
-  const view = { ...scheduled(), learning: learning('# Why <b>') }
+/** The report of the topic `retries` of the Project shop in a window of this width, with this note. */
+const reported = async (note: string, width = 1440, change: (view: any) => void = () => {}) => {
+  const view = { ...scheduled(), learning: learning(note) }
   Object.assign(view.settings, {
     turns: [{ name: 'often', questions: [{ title: 'Which?', topic: 'retries', at: '2026-01-15T11:00:00.000Z' }], refused: [], resting: 0 }],
   })
-  const at = await page(view)
+  change(view)
   const hash = topicAt('shop', 'retries')
-  const all =
-    'Learned Use <i> twice 14 Jan Lesson 1 2 Jan Lesson 3 30 Dec 2025 Note Why <b> Questions Edit Which? 11:00 Answers How do shops round tax? 4 h ago'
-  const phone = at(hash)
-  assert.equal(text(phone), `Research Retries <i> shop ${all}`)
-  assert.match(phone, /^<p class="back"><a href="#research">/)
-  assert.deepEqual(headings(phone), ['1 Retries <i>', '2 Learned', '3 Why <b>', '2 Questions', '2 Answers'])
-  // An insight there is not cut, by the script or by the style.
-  const insightsOf = (html: string) =>
-    [...html.matchAll(/<button class="([^"]*)" id="insight-[^>]*>(?:<i class="dot[^>]*><\/i>)?<span><span ([^>]*)>/g)].map(([, kind, how]) => [kind, how])
-  const whole = Array.from({ length: 3 }, () => ['it an full', 'class="t"'])
-  assert.deepEqual(insightsOf(phone), whole)
-  at.turn(false)
-  const wide = at(hash)
-  assert.equal(text(paneOf(wide)), `Retries <i> ${all}`)
-  assert.deepEqual(insightsOf(wide), whole)
-  assert.deepEqual(headings(wide), ['1 Research', '2 library', '2 shop', '2 Retries <i>', '3 Learned', '3 Why <b>', '3 Questions', '3 Answers'])
-  assert.match(wide, /<a class="it an" id="topic-shop\/retries" href="#research\?topic=shop\/retries" aria-current="true">/)
-  assert.equal(occurrences('aria-current', wide), 1)
-  // Without one, the newest of all topics, each whole and with the name of its topic: eight before the button.
-  const pane = at('#research')
-  assert.match(text(paneOf(pane)), /^Insight and Learning Use <i> twice Retries <i> · 14 Jan Lesson 5 Tax · 12 Jan .* Lesson 3 Retries <i> · 30 Dec 2025$/)
-  assert.deepEqual(insightsOf(pane), [...whole, ...whole])
-  assert.match(pane, /<a class="it an" href="#research" aria-current="true"><span><span class="t">Insight and Learning</)
-  view.learning.topics[0]!.insights = Array.from({ length: 9 }, (_, n) => LEARNED(n, '2026-01-14'))
-  const cut = await page(view)
-  cut.turn(false)
-  assert.match(text(paneOf(cut('#research'))), /Lesson 7 Retries <i> · 14 Jan Show 4 more$/)
+  const at = await page(view, { hash })
+  at.turn(false, width)
+  return { at, view, hash, shown: () => at.byId('view').innerHTML }
+}
+const articleOf = (html: string) => /<article class="whole report">([\s\S]*)<\/article>/.exec(html)![1]!
+/** The HTML with the signs that `e` writes as numbers, but for those of a tag. */
+const signs = (html: string) => html.replace(/&#(38|40|41|34|39);/g, (_, code) => String.fromCharCode(Number(code)))
+/** What a report holds after its line with the day and the minutes, up to its sources. */
+const bodyOf = (html: string) =>
+  signs(articleOf(html))
+    .replace(/^[\s\S]*? min to read<\/p>/, '')
+    .replace(/<(details id="sources"|div class="beh")[\s\S]*$/, '')
+/** The mark of a footnote, by its number and its place among the marks of that number. */
+const cite = (nth: number, place = 1) =>
+  `<button class="c" id="cite-${nth}-${place}" data-foot="${nth}-${place}" aria-haspopup="dialog" aria-expanded="false" aria-label="Source ${nth}">${nth}</button>`
+const kept = (held: string) => `<span class="keep">${held}</span>`
+const NOTE = [
+  '> [!summary] Conclusion',
+  '> Wait **twice**[^1].',
+  '',
+  '## What was tried',
+  '',
+  '1. Once[^b]',
+  '2. Twice',
+  '   - and longer',
+  '',
+  '### The numbers[^1]',
+  '',
+  '| Way | Time | Cost | Who | Where |',
+  '|---|---|---|---|---|',
+  '| once | 1 s[^b] | 2 | a shop | here |',
+  '',
+  'See [the page](https://www.example.com/a).',
+  '',
+  '#### Small',
+  '',
+  '## Limits',
+  '',
+  'Few.',
+  '',
+  '[^1]: [Tries \\[2\\] <i>](https://www.example.com/tries?a=1), mở ngày 2026-01-10',
+  '[^b]: A talk, see [notes](https://example.org/n)',
+].join('\n')
+
+test('a topic opens as its report: a line with the day and the minutes, a box with the callout or what stands under the first heading, then its headings, lists, links and tables, each in a frame', async () => {
+  const { at, hash, shown } = await reported(NOTE)
+  assert.match(text(articleOf(shown())), /^Retries <i> Updated 15 Jan, 1 min to read Conclusion Wait twice 1 \. What was tried /)
+  assert.equal(
+    bodyOf(shown()),
+    [
+      `<div class="top0"><p class="name">Conclusion</p><p>Wait <b>twice</b>${kept(`${cite(1)}.`)}</p></div>`,
+      '<h3 id="head-1" class="s2" tabindex="-1">What was tried</h3>',
+      `<ol><li value="1">${kept(`Once${cite(2)}`)}</li><li value="2">Twice<ul><li>and longer</li></ul></li></ol>`,
+      `<h4 id="head-2" class="s3" tabindex="-1">The ${kept(`numbers${cite(1, 2)}`)}</h4>`,
+      '<div class="tb" id="grid-1-shop/retries" role="region" aria-label="Table 1" tabindex="0"><table><thead><tr><th>Way</th><th>Time</th><th>Cost</th><th>Who</th><th>Where</th></tr></thead>',
+      `<tbody><tr><td>once</td><td>1 ${kept(`s${cite(2, 2)}`)}</td><td>2</td><td>a shop</td><td>here</td></tr></tbody></table></div>`,
+      '<p>See <a href="https://www.example.com/a">the page</a> (example.com).</p>',
+      '<h5 class="s4">Small</h5>',
+      '<h3 id="head-3" class="s2" tabindex="-1">Limits</h3><p>Few.</p>',
+    ].join(''),
+  )
+  noSkip(shown(), 'report')
+  at.turn(true)
+  noSkip(shown(), 'report on a phone')
+  assert.match(text(at(hash)), /^Research Retries <i> shop Updated 15 Jan, 1 min to read Conclusion /)
+  // The column, the text, the box and the frame of a table.
+  assert.match(declared('.whole.report'), /max-width:690px;[^}]*font-size:1\.03125rem/)
+  assert.match(declared('.whole.report .tb'), /overflow:auto/)
+  assert.match(declared('.whole.report .top0'), /background:var\(--side\)/)
+  // A note that begins with a heading has what stands under it in the box, also below headings with nothing under them, and without a line across at its end.
+  const boxed = async (note: string) =>
+    /^(.*?)<div class="top0">(.*?)<\/div>(.*)$/s
+      .exec(bodyOf((await reported(note)).shown()))
+      ?.slice(1)
+      .map(text)
+  assert.deepEqual(await boxed('## Short answer\n\nTwice.\n\n- so\n\n---\n\n## Why\n\nWords'), ['', 'Short answer Twice. so', 'Why Words'])
+  assert.match((await reported('## Short\nTwice.\n\n---\n\n## Why')).shown(), /<p>Twice\.<\/p><\/div>/)
+  assert.deepEqual(await boxed('# All\n## Short\nTwice.\n### Why'), ['All', 'Short Twice.', 'Why'])
+  assert.deepEqual(await boxed('# All\n> [!tip]-\n> Twice.\n\nWords'), ['All', 'Tip Twice.', 'Words'])
+  assert.deepEqual(await boxed('Twice.\n```\n# code\n```\n## Why'), ['', 'Twice. # code', 'Why'])
+  // Words without a heading are no box, nor is a note of headings, a line across or a footnote alone.
+  for (const note of ['Only words', '## One\n## Two', '---\n\n## One', '[^1]: x']) assert.equal(await boxed(note), undefined, note)
+  // One minute for 220 words, without the marks and the sources.
+  for (const [words, minutes] of [
+    [1, 1],
+    [329, 1],
+    [331, 2],
+    [1320, 6],
+  ] as const) {
+    const read = text((await reported(`${'word '.repeat(words)}[^1] -\n[^1]: ${'x '.repeat(500)}`)).shown())
+    assert.ok(read.includes(`, ${minutes} min to read`), `${words}`)
+  }
 })
 
-test('a topic has an address: it is there after a reload, back leaves it, one that is not there shows the page, and a read keeps it with its open folds', async () => {
-  const view = { ...scheduled(), learning: learning('Words') }
-  const hash = topicAt('shop', 'retries')
-  const shows = (at: Awaited<ReturnType<typeof page>>) => headings(at.byId('view').innerHTML)[0]
-  // Opened by its address, as a reload does.
-  const at = await page(view, { hash })
-  assert.equal(shows(at), '1 Retries <i>')
-  at.emit('toggle', { dataset: { note: 'note shop/retries' }, open: true })
-  assert.deepEqual(await at.refresh({ tagName: 'SUMMARY', parentElement: { dataset: { note: 'note shop/retries' } } }), [
-    '[data-note="note shop/retries"]>summary',
-  ])
-  assert.equal(shows(at), '1 Retries <i>')
-  assert.match(at.byId('view').innerHTML, /<details data-note="note shop\/retries" open>/)
-  // A dialog that closes is back at the topic.
-  at.press({ insight: 'shop/retries/1' })
+test('the contents of a report are its headings of the levels 2 and 3, beside it from 1320 px on and else folded under the box; a press leads to a heading, and the one being read is marked', async () => {
+  const { at, hash, shown } = await reported(NOTE, 1320)
+  const entries = (html: string) =>
+    [...html.matchAll(/<button( class="deep")? id="to-(\d)" data-head="\2">([^<]*)<\/button>/g)].map(([, deep, n, name]) => [n, name, !!deep])
+  const all = [
+    ['1', 'What was tried', false],
+    ['2', 'The numbers', true],
+    ['3', 'Limits', false],
+  ]
+  const right = () => shown().split('id="lane-contents-shop/retries"')[1]
+  assert.deepEqual(entries(right()!), all)
+  assert.deepEqual(entries(articleOf(shown())), [])
+  assert.match(shown(), /<div class="cols res broad">/)
+  assert.match(declared('.cols.broad'), /grid-template-columns:minmax\(260px,320px\) minmax\(0,1fr\) 260px/)
+  // What scrolls, and where each heading stands in it.
+  const tops: Record<number, number> = { 1: 300, 2: 700, 3: 1200 }
+  const pane: any = Object.assign(at.byId('lane-topic-shop/retries'), { scrollTop: 0, getBoundingClientRect: () => ({ top: 70 }) })
+  const did: string[] = []
+  for (const n of [1, 2, 3])
+    Object.assign(at.byId(`head-${n}`), {
+      getBoundingClientRect: () => ({ top: 70 + tops[n]! - pane.scrollTop }),
+      // The last one cannot reach the top.
+      scrollIntoView: () => void (pane.scrollTop = Math.min(tops[n]! - 26, 900)),
+      focus: () => did.push(`head-${n}`),
+    })
+  const marked = () => [1, 2, 3].filter((n) => (at.byId(`to-${n}`) as any).ariaCurrent === 'true')
+  const scroll = (to: number) => {
+    pane.scrollTop = to
+    at.emit('scroll', {})
+    return marked()
+  }
+  assert.deepEqual([scroll(0), scroll(290), scroll(690), scroll(1190)], [[], [1], [2], [3]])
+  at.press({ head: '2' })
+  assert.deepEqual([pane.scrollTop, did.splice(0), marked()], [674, ['head-2'], [2]])
+  at.press({ head: '3' })
+  at.emit('scroll', {})
+  assert.deepEqual([pane.scrollTop, did.splice(0), marked()], [900, ['head-3'], [3]])
+  assert.deepEqual(scroll(899), [2])
+  // From a part behind the report a press leads back to the heading.
+  at.go(`${hash}&part=answers`)
+  assert.deepEqual(entries(right()!), all)
+  at.press({ head: '1' })
+  assert.equal(at.location.hash, hash)
+  at.emit('hashchange', {})
+  assert.deepEqual(did.splice(0), ['head-1'])
+  // Narrower, and on a phone, they are folded under the box, and marked there too.
+  for (const [phone, width] of [
+    [false, 1319],
+    [true, 402],
+  ] as const) {
+    at.turn(phone, width)
+    assert.equal(right(), undefined)
+    const [, fold] =
+      /<\/div><nav class="toc" aria-label="Contents"><details data-note="contents shop\/retries"><summary>Contents<\/summary>(.*?)<\/details><\/nav><h/.exec(
+        shown(),
+      )!
+    assert.deepEqual(entries(fold!), all)
+    at.press({ head: '2' })
+    assert.deepEqual([did.splice(0), marked()], [['head-2'], [2]])
+  }
+  // A box under a heading is the first that is read. Without a heading there are no contents, and what stands behind is at the end.
+  const headed = await reported('## Short\nTwice.\n## Why')
+  assert.equal((headed.at.byId('to-1') as any).ariaCurrent, 'true')
+  const bare = await reported('Only words')
+  assert.doesNotMatch(bare.shown(), /Contents/)
+  assert.match(articleOf(bare.shown()), /<div class="beh"/)
+})
+
+test('a mark of a footnote shows its source to a resting pointer and to a press, with all sources and the way back, and Escape or a press elsewhere closes it with the focus on the mark', async () => {
+  const { at, shown } = await reported(NOTE, 1440, (view) => (view.learning.topics[1].note = 'Other[^1]\n[^1]: other'))
+  const pop = at.byId('pop') as any
+  const did: string[] = []
+  for (const id of ['cite-1-1', 'cite-1-2', 'cite-2-1', 'cite-2-2', 'source-1', 'source-2', 'pop']) Object.assign(at.byId(id), { focus: () => did.push(id) })
+  /** What a press or the pointer meets: a mark, the source that is shown, or a line of the text. */
+  const on = (foot?: string, inside = false) => ({
+    closest: (selector: string) =>
+      foot && (selector === 'button' || selector === '[data-foot]') ? { id: `cite-${foot}`, dataset: { foot } } : inside && selector === '#pop' ? pop : null,
+  })
+  const state = () => [pop.hidden ? 'closed' : text(pop.innerHTML), did.splice(0)]
+  const leave = () => at.emit('keydown', {}, { key: 'Escape' })
+  const tries = 'Tries [2] <i> example.com, opened 10 Jan Open source All sources'
+  const talk = 'A talk, see notes (example.org) All sources'
+  // Before a full stop, in a heading, in a line of a list and in a cell.
+  for (const [foot, says] of [
+    ['1-1', tries],
+    ['1-2', tries],
+    ['2-1', talk],
+    ['2-2', talk],
+  ] as const) {
+    at.emit('click', on(foot))
+    assert.deepEqual(state(), [says, ['pop']])
+    assert.equal((at.byId(`cite-${foot}`) as any).ariaExpanded, 'true')
+    at.emit('click', on(undefined, true))
+    assert.deepEqual(state(), [says, []])
+    leave()
+    assert.deepEqual(state(), ['closed', [`cite-${foot}`]])
+    assert.equal((at.byId(`cite-${foot}`) as any).ariaExpanded, 'false')
+    at.emit('click', on(foot))
+    at.emit('click', on())
+    assert.deepEqual(state(), ['closed', ['pop', `cite-${foot}`]])
+  }
+  at.emit('click', on('1-1'))
+  assert.match(signs(pop.innerHTML), /<a class="go" href="https:\/\/www\.example\.com\/tries\?a=1">Open source<\/a>/)
+  did.splice(0)
+  // A second press closes it, and a press on something that takes the focus leaves it there.
+  at.emit('click', on('1-1'))
+  assert.deepEqual(state(), ['closed', ['cite-1-1']])
+  at.emit('click', on('1-1'))
+  at.emit('click', { closest: (selector: string) => (selector.startsWith('a,button') ? {} : null) })
+  assert.deepEqual(state(), ['closed', ['pop']])
+  // A mouse that rests, not one that passes nor a finger; it closes when the mouse has left the mark and the source.
+  const over = (target: object, pointerType = 'mouse') => at.emit('pointerover', target, { pointerType })
+  over(on('2-1'), 'touch')
+  await at.later()
+  assert.equal(pop.hidden, true)
+  over(on('2-1'))
+  over(on())
+  await at.later()
+  assert.equal(pop.hidden, true)
+  over(on('2-1'))
+  await at.later()
+  assert.deepEqual(state(), [talk, []])
+  over(on())
+  over(on(undefined, true))
+  await at.later()
+  assert.equal(pop.hidden, false)
+  over(on())
+  await at.later()
+  assert.equal(pop.hidden, true)
+  // Beside the mark and inside the window, above the mark where there is no room below, and from below on a phone.
+  const place = (left: number, bottom: number) => {
+    Object.assign(at.byId('cite-1-1'), { getBoundingClientRect: () => ({ left, bottom, top: bottom - 15 }) })
+    Object.assign(pop, { offsetHeight: 120, offsetWidth: 330, style: {} })
+    at.emit('click', on('1-1'))
+    leave()
+    return [pop.style.left, pop.style.top]
+  }
+  assert.deepEqual(
+    [place(500, 300), place(1400, 300), place(5, 790)],
+    [
+      ['480px', '310px'],
+      ['1098px', '310px'],
+      ['12px', '645px'],
+    ],
+  )
+  assert.match(STYLE.slice(STYLE.indexOf(`@media${PHONE}{`)), /#pop\{inset:auto 0 0!important/)
+  // A read keeps it open, beside the mark that was drawn anew.
+  at.press({ now: '1' })
+  at.emit('click', on('1-1'))
+  ;(at.byId('cite-1-1') as any).ariaExpanded = 'false'
+  await at.settle()
+  assert.deepEqual([pop.hidden, (at.byId('cite-1-1') as any).ariaExpanded], [false, 'true'])
+  // "All sources" opens the fold at the source, which leads back to the first mark in the text.
+  const sources = () => /<details id="sources"[^>]*>.*?<\/details>/.exec(shown())![0]
+  assert.match(sources(), /^<details id="sources" class="src" data-note="sources shop\/retries"><summary>/)
+  at.emit('click', on('1-2'))
+  did.splice(0)
+  at.emit('click', { closest: (selector: string) => (selector === 'button' ? { dataset: { sources: '1' } } : selector === '#pop' ? pop : null) })
+  assert.deepEqual([state(), (at.byId('sources') as any).open], [['closed', ['source-1']], true])
+  at.press({ cite: '1' })
+  assert.deepEqual(did.splice(0), ['cite-1-1'])
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(sources(), /data-note="sources shop\/retries" open>/)
+  assert.equal(text(sources()), 'Sources 2 1 Tries [2] <i> example.com, opened 10 Jan To the text 2 A talk, see notes (example.org) To the text')
+  assert.match(signs(sources()), /<a href="https:\/\/www\.example\.com\/tries\?a=1">Tries \[2\] &#60;i&#62;<\/a>/)
+  // Another topic closes what is shown, also one that has a mark of the same number.
+  at.emit('click', on('1-1'))
+  at.go(topicAt('library', 'tax'))
+  assert.match(shown(), /id="cite-1-1"/)
+  assert.equal(pop.hidden, true)
+})
+
+test('a footnote of another form keeps its text and its link, and a source shows the site that its link leads to', async () => {
+  const listed = async (...notes: string[]) => {
+    const { shown } = await reported(`Words${notes.map((_, n) => `[^${n}]`).join('')}\n${notes.map((x, n) => `[^${n}]: ${x}`).join('\n')}`)
+    return [...shown().matchAll(/<li id="source-\d+" tabindex="-1"><span class="d">\d+<\/span><div>(.*?)<\/div>/g)].map(([, one]) => text(one!))
+  }
+  assert.deepEqual(
+    await listed(
+      '[A](https://example.com/a), geöffnet am 2026-01-02.',
+      '[A [b] c](https://good.example@example.com:81/a_(b)), read 2025-12-29',
+      '[A](https://example.com/a), opened 2026-02-30',
+      '[A](https://example.com/a), 2026-01-02',
+      '[A](https://example.com/a)',
+      '[A](http://example.com/a), opened 2026-01-02',
+      '[A](https://example.com/a) and [B](https://example.org/b), opened 2026-01-02',
+      '[A](javascript:alert(1)), opened 2026-01-02',
+      'Words, and [^1]',
+      'First\n  and more',
+    ),
+    [
+      'A example.com, opened 2 Jan',
+      'A [b] c example.com:81, opened 29 Dec 2025',
+      'A (example.com), opened 2026-02-30',
+      'A (example.com), 2026-01-02',
+      'A (example.com)',
+      'A (example.com), opened 2026-01-02',
+      'A (example.com) and B (example.org), opened 2026-01-02',
+      '[A](javascript:alert(1)), opened 2026-01-02',
+      'Words, and [^1]',
+      'First and more',
+    ],
+  )
+  // A browser takes what stands before a backslash for the site.
+  assert.match(text(bodyOf((await reported('[A](https://evil.example\\x@good.example/)')).shown())), /^A \(evil\.example\)$/)
+  // Marks are counted in the order of the footnotes. One that no mark names has no way back; a mark without a footnote, one in code and one after a backslash stay letters.
+  const { shown } = await reported(
+    'a[^y][^x] [^x] [^gone] `[^x]` \\[^x]\nhttps://example.com/x[^x].\n```\n[^c]: code\n```\n- ~~~\n  x\n[^c]: too\n  ~~~\n\n[^x]: one\n[^y]: two\n[^z]: three',
+  )
+  assert.equal(
+    bodyOf(shown()),
+    `<p>${kept(`a${cite(2)}${cite(1)}`)} ${kept(cite(1, 2))} [^gone] <code>[^x]</code> [^x]<br><a href="https://example.com/x">https://example.com/x</a>${kept(`${cite(1, 3)}.`)}</p><pre>[^c]: code</pre><ul><li><pre>  x\n[^c]: too</pre></li></ul>`,
+  )
+  assert.deepEqual(
+    [...shown().matchAll(/data-cite="(\d)"/g)].map(([, n]) => n),
+    ['1', '2'],
+  )
+  // A quotation with a mark that is not at the top begins with its title, or without one with its word, and a line with a bar and no table under it stays.
+  assert.equal(
+    bodyOf((await reported('Words\n\n> [!note] The <i>title\n> More\n\n> [!tip]-\n> [!note] as it is\n\n[!summary] No quotation\n\na | b\nc | d')).shown()),
+    '<p>Words</p><blockquote><b>The &#60;i&#62;title</b><br>More</blockquote><blockquote><b>tip</b><br>[!note] as it is</blockquote><p>[!summary] No quotation</p><p>a | b<br>c | d</p>',
+  )
+  // The cells of a row beyond its head stand in its last one, and those it lacks are empty.
+  assert.match(
+    bodyOf((await reported('| a | b |\n|:---|---:|\n| 1 | 2 | <i> | 4 |\n| x \\| y |')).shown()),
+    /<tbody><tr><td>1<\/td><td>2 \| &#60;i&#62; \| 4<\/td><\/tr><tr><td>x \| y<\/td><td><\/td><\/tr><\/tbody>/,
+  )
+})
+
+test('questions, answers and what was learned stand behind the report with their numbers; each opens in its place with all that belongs to it, and "Report" leads back', async () => {
+  const { at, hash, shown } = await reported(NOTE)
+  const behind = (html: string) =>
+    [...html.split('<div class="beh"')[1]!.matchAll(/<a href="([^"]*)"( aria-current="true")?>(.*?)<\/a>/g)].map(([, to, now, name]) => [
+      plain(to!),
+      !!now,
+      text(name!),
+    ])
+  const parts = (now?: string) =>
+    [
+      ['questions', 'Questions 1'],
+      ['answers', 'Answers 1'],
+      ['learned', 'Learned 3'],
+    ].map(([part, name]) => [`${hash}&part=${part}`, part === now, name])
+  assert.deepEqual(behind(shown()), parts())
+  const middle = () => shown().split('<div class="behind">')[1]!.split('<div class="lane" id="lane-contents')[0]!
+  for (const [part, says] of [
+    ['questions', 'Questions Edit Which? 11:00'],
+    ['answers', 'Answers How do shops round tax? 4 h ago'],
+    ['learned', 'Learned Use <i> twice 14 Jan Lesson 1 2 Jan Lesson 3 30 Dec 2025'],
+  ] as const) {
+    at.go(`${hash}&part=${part}`)
+    assert.equal(text(middle()), `Retries <i> Report ${says}`)
+    assert.doesNotMatch(shown(), /<article/)
+    assert.deepEqual(behind(shown()), parts(part))
+    noSkip(shown(), part)
+    at.history.back()
+    assert.match(shown(), /<article/)
+    at.go(`${hash}&part=${part}`)
+    at.go(plain(/<a class="rep" href="([^"]*)">/.exec(shown())![1]!))
+    assert.match(shown(), /<article/)
+  }
+  // Each opens as it does without a report: a Schedule to edit, pause or delete, an answer to read, and why an insight holds.
+  at.go(`${hash}&part=questions`)
+  at.press({ sch: 'often' })
+  assert.match(at.byId('sact').innerHTML, /data-spause.*data-sedit.*data-sdelete/)
   at.dialog().close()
-  assert.deepEqual([at.location.hash, shows(at)], [hash, '1 Retries <i>'])
+  at.go(`${hash}&part=answers`)
+  assert.match(text(at.press({ answer: 'w-0000000000000005' })), /^How do shops round tax\? shop, /)
+  at.dialog().close()
+  at.go(`${hash}&part=learned`)
+  const html = at.press({ insight: 'shop/retries/1' })
+  assert.equal(text(html), 'Use <i> twice Retries <i> · shop · 14 Jan Why: Reason 2 What to do: Set <i> one Source: https://example.com/2')
+  assert.match(html, /<a href="https:\/\/example\.com\/2">https:\/\/example\.com\/2<\/a>/)
+  assert.doesNotMatch(html, /<i>/)
+  noSkip(`<h1>Research</h1>${html}`, 'insight')
+  // Nothing to do is not said.
+  assert.doesNotMatch(text(at.press({ insight: 'shop/retries/0' })), /What to do/)
+  at.dialog().close()
+  // On a phone they stand at the end of the report, and each opens on the page.
+  at.turn(true)
+  at.go(hash)
+  assert.deepEqual(behind(articleOf(shown())), parts())
+  at.go(`${hash}&part=questions`)
+  assert.equal(text(shown()), 'Research Retries <i> shop Report Questions Edit Which? 11:00')
+  // A part that is not there is the report.
+  at.go(`${hash}&part=gone`)
+  assert.match(shown(), /<article/)
+  // What is not known is not told as none, and what is none is said.
+  const count = async (change: (view: any) => void) => behind((await reported(NOTE, 1440, change)).shown()).map(([, , name]) => name)
+  assert.deepEqual(await count((view) => Object.assign(view, { results: [], unknown: ['research.list: no'] })), [
+    'Questions 1',
+    'Answers not known',
+    'Learned 3',
+  ])
+  assert.deepEqual(await count((view) => Object.assign(view, { resultsMore: true })), ['Questions 1', 'Answers 1+', 'Learned 3'])
+  assert.deepEqual(await count((view) => (view.settings.turns[0].more = 5)), ['Questions 1+', 'Answers 1', 'Learned 3'])
+  const none = await reported(NOTE, 1440, (view) => {
+    view.results = []
+    view.settings.turns = []
+    view.learning.topics[0].insights = []
+  })
+  assert.deepEqual(
+    behind(none.shown()).map(([, , name]) => name),
+    ['Questions 0', 'Answers 0', 'Learned 0'],
+  )
+  for (const [part, says] of [
+    ['questions', 'No question yet.'],
+    ['answers', 'No answer yet.'],
+    ['learned', 'Nothing was learned yet.'],
+  ]) {
+    none.at(`${hash}&part=${part}`)
+    assert.ok(text(none.shown()).includes(` ${says} `), says)
+  }
+})
+
+test('a topic without a note says so and shows its questions, answers and insights at once, and one in trouble says it in its row and above its report', async () => {
+  const all = 'Questions Edit Which? 11:00 Answers How do shops round tax? 4 h ago Learned Use <i> twice 14 Jan Lesson 1 2 Jan Lesson 3 30 Dec 2025'
+  const { at, shown } = await reported(' \n')
+  assert.equal(text(paneOf(shown())), `Retries <i> No report yet. ${all}`)
+  assert.deepEqual(headings(shown()), ['1 Research', '2 library', '2 shop', '2 Retries <i>', '3 Questions', '3 Answers', '3 Learned'])
+  assert.match(shown(), /<a class="it an one" id="topic-shop\/retries" href="#research\?topic=shop\/retries" title="Retries &#60;i&#62;" aria-current="true">/)
+  assert.equal(occurrences('aria-current', shown()), 1)
+  at.turn(true)
+  assert.equal(text(shown()), `Research Retries <i> shop No report yet. ${all}`)
+  assert.match(shown(), /^<p class="back"><a href="#research">/)
+  assert.deepEqual(headings(shown()), ['1 Retries <i>', '2 Questions', '2 Answers', '2 Learned'])
+  // An insight there is not cut, by the script or by the style.
+  assert.equal([...shown().matchAll(/<button class="it an full" id="insight-[^>]*><span><span class="t">/g)].length, 3)
+  const troubled = (note: string) =>
+    reported(note, 1440, (view) => {
+      view.schedules = [{ name: 'often', nextAt: AT, troubles: ['the <b>calendar is late'] }]
+    })
+  const one = await troubled(NOTE)
+  assert.ok(groups(one.shown()).at(-1)!.includes('Retries <i> 15 Jan In trouble'))
+  assert.match(text(articleOf(one.shown())), /^Retries <i> Updated 15 Jan, 1 min to read the <b>calendar is late Conclusion /)
+  assert.doesNotMatch(one.shown(), /<b>calendar/)
+  assert.match(text(paneOf((await troubled('')).shown())), /^Retries <i> No report yet\. Questions Edit the <b>calendar is late /)
+})
+
+test('a backslash before a sign of punctuation is not shown in a note or an answer, and HTML and script addresses in them, also in a footnote, stay letters', async () => {
+  const source = 'About \\$3, \\*not\\* **a\\*b**, 1\\. \\<b\\> C:\\dir `\\$` [a \\] b](https://example.com/a\\_b) https://example.com/c\\_d.'
+  const link = (to: string, label = to) => `<a href="${to}">${label}</a>`
+  const said = (named: string) => `<p>About $3, *not* <b>a*b</b>, 1. &#60;b&#62; C:\\dir <code>\\$</code> ${named} ${link('https://example.com/c_d')}.</p>`
+  assert.equal(bodyOf((await reported(source)).shown()), said(`${link('https://example.com/a_b', 'a ] b')} (example.com)`))
+  const at = await page(made(), { whole: async () => ({ body: { text: source } }) })
+  at('#research')
+  at.press({ answer: 'w-0000000000000005' })
+  await at.settle()
+  assert.equal(signs(at.byId('whole').innerHTML), said(`a ] b (${link('https://example.com/a_b')})`))
+  // In a table, and before what would be a heading, an item or a quotation.
+  assert.equal(text(bodyOf((await reported('| a \\| b | \\# |\n|---|---|\n\n\\# no\n\n1\\. no\n\n\\> no')).shown())), 'a | b # # no 1. no > no')
+  const evil = [
+    '# <img src=x onerror="a()"> [^1]',
+    '',
+    '<script>a()</script> [x](javascript:alert(1)) [<u>](https://example.com/"onclick="a()) \\<u\\>',
+    '',
+    '| <u> | b |',
+    '|---|---|',
+    '| [^2] | <script> |',
+    '',
+    '[^1]: [<img src=x> **b**](https://example.com/"onclick="a()), opened 2026-01-02',
+    '[^2]: [<s>](javascript:alert(2)), opened 2026-01-02',
+    '[^3]: [\\<s\\>](https://example.com/"><script>), opened 2026-01-02',
+  ].join('\n')
+  const { at: drawn, shown } = await reported(evil)
+  drawn.press({ foot: '1-1' })
+  const pop = drawn.byId('pop').innerHTML
+  assert.equal(text(pop), '<img src=x> b example.com, opened 2 Jan Open source All sources')
+  assert.doesNotMatch(shown() + pop, /<(img|script|u|s)\b|href="(?!https:|#)|<[^>]*"onclick/)
+  for (const letters of [
+    '<img src=x onerror="a()">',
+    '<script>a()</script> [x](javascript:alert(1)) <u> (example.com) <u>',
+    '[<s>](javascript:alert(2)), opened 2026-01-02',
+    '"><script>), opened 2026-01-02',
+  ])
+    assert.ok(text(shown()).includes(letters), letters)
+})
+
+test('a topic has an address: it is there after a reload, back leaves it, one that is not there shows the page, and a read keeps it with its open folds and the place in the report', async () => {
+  const { at, view, hash, shown } = await reported(NOTE)
+  const shows = (at: Awaited<ReturnType<typeof page>>) => headings(at.byId('view').innerHTML)[0]
+  // Opened by its address, as a reload does. What the page writes anew begins at its start, as in a browser.
+  assert.match(text(articleOf(shown())), /^Retries <i> Updated /)
+  let html = shown()
+  Object.defineProperty(at.byId('view'), 'innerHTML', {
+    get: () => html,
+    set: (to: string) => {
+      html = to
+      for (const [, id] of to.matchAll(/id="((?:lane|grid)-[^"]*)"/g)) Object.assign(at.byId(id!), { id, scrollLeft: 0, scrollTop: 0 })
+    },
+  })
+  const ids = ['lane-topics', 'lane-topic-shop/retries', 'lane-contents-shop/retries', 'grid-1-shop/retries']
+  for (const [n, id] of ids.entries()) Object.assign(at.byId(id), { id, scrollLeft: n, scrollTop: 70 + n })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(
+    ids.map((id) => [(at.byId(id) as any).scrollLeft, (at.byId(id) as any).scrollTop]),
+    ids.map((_, n) => [n, 70 + n]),
+  )
+  // On a phone the window scrolls, and a read leaves it.
+  const phone = await page(view, { hash })
+  assert.equal(shows(phone), '1 Retries <i>')
+  phone.emit('toggle', { dataset: { note: 'contents shop/retries' }, open: true })
+  const scrolled = phone.scrolls()
+  assert.deepEqual(await phone.refresh({ tagName: 'SUMMARY', parentElement: { dataset: { note: 'contents shop/retries' } } }), [
+    '[data-note="contents shop/retries"]>summary',
+  ])
+  assert.deepEqual([shows(phone), phone.scrolls()], ['1 Retries <i>', scrolled])
+  assert.match(phone.byId('view').innerHTML, /<details data-note="contents shop\/retries" open>/)
+  // A part behind the report has an address too, and a dialog that closes is back there.
+  const part = await page(view, { hash: `${hash}&part=learned` })
+  part.press({ insight: 'shop/retries/1' })
+  part.dialog().close()
+  assert.deepEqual([part.location.hash, headings(part.byId('view').innerHTML)], [`${hash}&part=learned`, ['1 Retries <i>', '2 Learned']])
   for (const gone of ['shop/gone', 'gone/retries', 'shop', '%/x', 'shop/%'])
-    assert.match(text((await page(view, { hash: `#research?topic=${gone}` })).byId('view').innerHTML), /^Research Insight and Learning Use /, gone)
+    assert.match(text((await page(view, { hash: `#research?topic=${gone}` })).byId('view').innerHTML), /^Research What is new 6 /, gone)
   // On a phone the way back is to its row.
   const other = await page(view, { hash: '#research' })
   const did: string[] = []
@@ -1373,60 +1866,11 @@ test('a topic has an address: it is there after a reload, back leaves it, one th
   other.history.back()
   assert.match(other.byId('view').innerHTML, /href="#research" aria-current/)
   assert.equal(other.scrolls() - before, 0)
-})
-
-test('a note has its tables of at most 3 columns and its footnotes as a list of links at the end, and HTML or a javascript: address in them is text', async () => {
-  const drawn = async (note: string) => {
-    const at = await page({ ...scheduled(), learning: learning(note) })
-    at('#research')
-    return /<div id="note"[^>]*>([\s\S]*)<\/div>/
-      .exec(at.press({ insight: 'shop/retries/1' }))![1]!
-      .replace(/&#(38|40|41|34|39);/g, (_, code) => String.fromCharCode(code))
-  }
-  const link = (to: string) => `<a href="${to}">${to}</a>`
-  assert.equal(
-    await drawn(
-      [
-        'One[^1] and **two[^b]**, not[^gone] or `[^1]`; https://example.com/x[^1].',
-        '[^1]: [The <i>manual](https://example.com/a)',
-        '',
-        '| Way | <img src=x> |',
-        '|:---|---:|',
-        '| a \\| b | [x](javascript:alert(1)) |',
-        '| one |',
-        'After <u>',
-        '',
-        '[^b]: <script>a()</script> javascript:alert(2) https://example.com/b',
-      ].join('\n'),
-    ),
-    [
-      `<p>One<sup>1</sup> and <b>two<sup>2</sup></b>, not[^gone] or <code>[^1]</code>; ${link('https://example.com/x')}<sup>1</sup>.</p>`,
-      '<table><thead><tr><th>Way</th><th>&#60;img src=x&#62;</th></tr></thead><tbody><tr><td>a | b</td><td>[x](javascript:alert(1))</td></tr><tr><td>one</td><td></td></tr></tbody></table>',
-      '<p>After &#60;u&#62;</p>',
-      `<hr><ol><li>The &#60;i&#62;manual (${link('https://example.com/a')})</li><li>&#60;script&#62;a()&#60;/script&#62; javascript:alert(2) ${link('https://example.com/b')}</li></ol>`,
-    ].join(''),
-  )
-  // What stands in a block of code is no footnote, also in one that a list opens.
-  assert.equal(
-    await drawn('```\n[^1]: code\n```\n- ~~~\n  x\n[^1]: too\n  ~~~\n\n[^1]: text'),
-    '<pre>[^1]: code</pre><ul><li><pre>  x\n[^1]: too</pre></li></ul><hr><ol><li>text</li></ol>',
-  )
-  // A quotation with a mark begins with its title, or without one with its word. Footnotes side by side are kept apart.
-  assert.equal(
-    await drawn('> [!summary] The <i>title\n> Words\n\n> [!tip]-\n> [!note] as it is\n\n[!summary] No quotation'),
-    '<blockquote><b>The &#60;i&#62;title</b><br>Words</blockquote><blockquote><b>tip</b><br>[!note] as it is</blockquote><p>[!summary] No quotation</p>',
-  )
-  assert.equal(await drawn('a[^x][^y] [^x]\n[^x]: one\n[^y]: two'), '<p>a<sup>1</sup><sup>, 2</sup> <sup>1</sup></p><hr><ol><li>one</li><li>two</li></ol>')
-  // The cells of a row beyond its head stand in its last one.
-  assert.equal(
-    await drawn('| a | b |\n|---|---|\n| 1 | 2 | <i> | 4 |'),
-    '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2 | &#60;i&#62; | 4</td></tr></tbody></table>',
-  )
-  // A wider table, and a line with a bar and no table under it, stay as they are written.
-  assert.equal(await drawn('| a | b | c | d |\n|---|---|---|---|\n| 1 | 2 | 3 | 4 |'), '<p>| a | b | c | d |<br>|---|---|---|---|<br>| 1 | 2 | 3 | 4 |</p>')
-  assert.equal(await drawn('a | b\nc | d'), '<p>a | b<br>c | d</p>')
-  // The columns share the width of a phone, and no word is wider than its own.
-  assert.match(STYLE, /\.whole table\{table-layout:fixed\}\.whole :is\(th,td\)\{border-bottom:1px solid var\(--line\);white-space:normal\}/)
+  // From anywhere else, as from "What is new", it goes to the heading of what is shown.
+  Object.assign(other.byId('mid'), { focus: () => did.push('mid') })
+  other.focus({ tagName: 'A', id: 'insight-shop/retries/1', dataset: {}, getAttribute: () => hash, closest: () => null })
+  other.go(hash)
+  assert.equal(did.at(-1), 'mid')
 })
 
 test('what could not be read is said to be not known, not to be none', async () => {
@@ -1454,7 +1898,7 @@ test('what could not be read is said to be not known, not to be none', async () 
   const untold = await page(view)
   assert.equal(
     text(untold(topicAt('shop', 'often'))),
-    'Research Often shop Questions Edit Next time not known Alpha Beta The schedules are not known. System says why.',
+    'Research Often shop No report yet. Questions Edit Next time not known Alpha Beta The schedules are not known. System says why.',
   )
   assert.doesNotMatch(text(untold('#research') + untold.press({ sch: 'often' })), /11:00/)
   const pulls = await page(
@@ -7280,7 +7724,7 @@ test('System counts a result that was not published and each Schedule that canno
   assert.ok(looks(held('#system')).includes('2 Schedules in trouble #research'))
   assert.ok(looks(held('#system')).includes('1 result not published #failed'))
   // Its topic has a sign in the list, so that it is found there.
-  assert.deepEqual(groups(held('#research')).at(-1), ['No project', 'Fine next 09:00', 'Held In trouble', 'Troubled In trouble'])
+  assert.deepEqual(groups(held('#research')).at(-1), ['No project', 'Fine', 'Held In trouble', 'Troubled In trouble'])
   assert.match(held(topicAt('', 'held')), /<p class="bad">&#60;b&#62;no calendar&#60;\/b&#62;<\/p>/)
   assert.doesNotMatch(held(topicAt('', 'fine')), /class="bad"/)
   const none = await page(
@@ -7316,7 +7760,7 @@ test('System counts a result that was not published and each Schedule that canno
   at.press({ now: '1' })
   await at.settle()
   assert.match(text(at('#system')), /Trouble: 1 Schedule in trouble often next 09:00 /)
-  assert.ok(groups(at('#research')).some((rows) => rows.includes('Often next 09:00 In trouble')))
+  assert.ok(groups(at('#research')).some((rows) => rows.includes('Often In trouble')))
   assert.equal(at(topicAt('shop', 'often')).match(/class="bad">The last question failed</g)?.length, 1)
   // One kept aside, whatever its reason.
   view.schedules = [{ name: 'gone', nextAt: AT, reason: 'calendar', troubles: [] }] as never

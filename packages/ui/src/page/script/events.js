@@ -16,10 +16,14 @@ const jump = (v, to) => {
 }
 
 addEventListener('click', (v) => {
+  // A press elsewhere closes the source of a mark. The focus goes back to the mark, unless the press gave it to something.
+  if (popped && !v.target.closest('#pop') && !v.target.closest('[data-foot]'))
+    popOff(!v.target.closest('a,button,summary,input,select,textarea'))
   const to = v.target.closest('[data-to]')
   if (to) return jump(v, to)
   const a = v.target.closest('a')
   outside(a)
+  if (a?.id?.startsWith('insight-')) came = a.id
   followed = a?.getAttribute('href')?.includes('?task=') ? key(a) : undefined
   const t = v.target.closest('button')
   if (!t) return
@@ -37,8 +41,24 @@ addEventListener('click', (v) => {
 // The ring of focus is for the keyboard: a press of a mouse or finger takes it away, the next key brings it back.
 addEventListener('pointerdown', () => document.documentElement.classList.add('ptr'))
 
+// The source of a mark comes to a resting pointer, and what scrolls moves it and the mark in the contents.
+addEventListener('pointerover', rests)
+for (const k of ['scroll', 'resize'])
+  addEventListener(
+    k,
+    () => {
+      spot()
+      popAt()
+    },
+    true,
+  )
+
 addEventListener('keydown', (v) => {
   document.documentElement.classList.remove('ptr')
+  if (v.key === 'Escape' && popped) {
+    v.preventDefault?.()
+    return popOff(true)
+  }
   if (v.key === 'Enter' && v.target.id === 'label' && !v.isComposing) return save(v.target.dataset.ref)
   if (v.key === 'Enter' && v.target.id === 'num' && !v.isComposing) {
     v.preventDefault?.()
@@ -56,7 +76,9 @@ addEventListener(
 )
 
 settle()
-let last = location.hash
+let last = location.hash,
+  // The insight that was pressed under "What is new".
+  came
 
 // The page is drawn again while a dialog is open, so the browser may not find what opened it, or it is gone: then the heading has the focus.
 // Closing the dialog of a task goes back where its link was followed, and else takes the task out of the address.
@@ -93,15 +115,24 @@ addEventListener('hashchange', () => {
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
-  // Another Topic changes the pane alone. On a phone the way back is to the row that was pressed.
+  popOff()
+  // Another Topic changes the pane alone: the focus stays in the list, or goes to what the pane shows. On a phone the way back
+  // is to the row that was pressed.
   const topics = D?.at && at(from) === 'research' && at(last) === 'research'
-  if (topics && wide()) return draw()
+  if (topics && wide()) {
+    if (!/^(topic-|new$)/.test(document.activeElement?.id)) want ??= 'mid'
+    return draw()
+  }
   if (topics) {
     const T = tree(),
       left = topicOf(T, from)
-    if (left && !topicOf(T)) {
-      reach(T, left)
-      want = 'topic-' + left.key
+    if (!topicOf(T)) {
+      if (last === NEW) want = left && came
+      else if (from === NEW) want = 'new'
+      else if (left) {
+        reach(T, left)
+        want = 'topic-' + left.key
+      }
     }
   }
   const part = want

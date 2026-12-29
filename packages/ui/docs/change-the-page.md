@@ -14,7 +14,7 @@ Part of [ui](../README.md). `src/page.ts` joins the page when the server starts:
 
 ## The frame and the scale
 
-- **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together.
+- **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. `BROAD` there says from which width the contents of a report have a column.
 - **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. It is positioned, so what stands apart for a screen reader scrolls with it and does not make the window longer.
 - **Three sizes of text** in `base.css`: `--title` (24 px), `--body` (14 px, on a phone 15 px) and `--small` (13 px). `--field` is that of a field: 16 px on a phone and under a finger. Only the bar of pages of a phone and what stands in a note have others.
 - **The colours of the Projects** are `--p1` to `--p8` in `base.css`, for light and for dark.

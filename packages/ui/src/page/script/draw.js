@@ -15,7 +15,7 @@ const bars = () => {
 }
 
 const key = (x) => {
-  if (!x || x === document.body) return
+  if (!x || x === document.body || x.closest?.('#pop')) return
   if (x.tagName === 'H1') return 'h1'
   if (x.id) return '#' + CSS.escape(x.id)
   if (x.tagName === 'A') return `a[href="${CSS.escape(x.getAttribute('href'))}"]`
@@ -116,6 +116,8 @@ const draw = () => {
   }
   sync()
   if (want) bring()
+  spot()
+  repop()
 }
 
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.

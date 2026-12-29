@@ -134,6 +134,26 @@ const act = {
     questions()
   },
   insight: (k) => show(insightHtml(insights().find((x) => x.key === k))),
+  // A press in the contents leads to its heading, also from a part behind the report.
+  head: (k) => {
+    aim = { k, of: paper.key }
+    want = 'head-' + k
+    if ($(want)) {
+      bring()
+      spot()
+    } else location.hash = paper.to
+  },
+  foot: (at) => (popped?.at === at && popped.pressed ? popOff(true) : popUp(at, true)),
+  sources: (k) => {
+    popOff()
+    S.open['sources ' + paper.key] = $('sources').open = true
+    want = 'source-' + k
+    bring()
+  },
+  cite: (k) => {
+    want = `cite-${k}-1`
+    bring()
+  },
   ask: () => {
     const L = askable()
     openForm(L[0], L)

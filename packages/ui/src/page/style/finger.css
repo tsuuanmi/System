@@ -26,6 +26,20 @@
     min-width: 44px;
   }
 
+  /* In a line of a report what is pressed is higher than what is seen, so that the lines stay as they are. */
+  #view .report :is(p, td, th, li, h2, h3, h4, h5, h6, blockquote, b, .src div) > a[href] {
+    display: inline;
+    padding-block: 13px;
+  }
+  .whole.report .c::after {
+    inset: -15px -14px;
+  }
+  .rep,
+  .toc button,
+  #pop :is(.go, button) {
+    min-height: 44px;
+  }
+
   .work details summary {
     padding: 10px 0;
   }
