@@ -37,10 +37,12 @@ A timer of the user (systemd) starts it every six hours, at a time when the Topi
    | Field | Holds |
    | --- | --- |
    | `topic`, `title`, `updated`, `work` | Which Topic, when, and the Work the note came from. |
+   | `answers` | The Works whose answers belong to the Topic, so that the dashboard shows them there. |
    | `insights` | The lessons, each with `learned`, `why`, `do` (or null), `source` and `since`. |
    | `note` | Markdown of at most 300 words, each fact tied to its source. |
 
-   Like the [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list), it is a file of the
+   [The files of learning](../../packages/ui/docs/research.md#the-files-of-learning) says which of these may be left out. A file
+   of them is, as the [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list), one of the
    project that the Host neither reads nor writes; `system backup` copies it with the rest of `projects/`. Its `insights`
    are not the Insights of the [glossary](../../GLOSSARY.md), which rest on Findings and are kept with `research.record`.
 

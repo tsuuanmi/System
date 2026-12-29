@@ -35,9 +35,6 @@ import { codeOf, MOST_FILE, parsed, read, refused, Refused, shown, type Schedule
 
 /** The most files of one directory the page is given; the rest are counted. */
 export const MOST_LISTED = 200
-/** The times the calendar is asked for: a whole week of a cadence of every 5 minutes, and the time that ends it. */
-const TIMES = 7 * 24 * 12 + 1
-const WEEK = 7 * 86_400_000
 /** The most characters of a field of a new Question. */
 const MOST_FIELD = 20_000
 const MOST_TITLE = 300
@@ -53,20 +50,20 @@ interface Made {
   directories: string[]
   file?: { path: string; ino: number }
 }
+type Asked = { topic: string } & ({ title: string; why?: string } | { file: string; why: string })
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
- * time where that can be told, or why the Host stops at it; how many more there are; the files that are none; and about how
- * often each comes back, in milliseconds.
+ * time where that can be told, or why the Host stops at it; how many more there are; and the files that are none. Each has its
+ * topic.
  */
 export type Turn = { name: string } & (
   | { failed: string }
   | {
       nextAt?: string
-      questions: (({ title: string; why?: string } | { file: string; why: string }) & { at?: string })[]
+      questions: (Asked & { at?: string })[]
       more?: number
-      refused: Listed[]
+      refused: { file: string; why: string; topic: string }[]
       resting: number
-      every?: number
     }
 )
 export interface Listing {
@@ -206,24 +203,8 @@ function brief(given: Record<string, unknown>): Record<string, unknown> {
   return task
 }
 
-/**
- * The average time between two of these times: from the first to the first after as many whole weeks as they hold, at most
- * 52, so that it is the same wherever in the week they begin. Nothing where they hold no whole week, or hold less than a year
- * and their weeks differ by more than a change of the clock makes, as those of a cadence of certain days of the month do.
- */
-function averageGap(given: string[]): number | undefined {
-  const times = given.map((time) => Date.parse(time))
-  const from = times[0] ?? 0
-  const weeks = Math.min(52, Math.floor(((times.at(-1) ?? 0) - from) / WEEK))
-  if (weeks < 1) return undefined
-  const end = times.findIndex((time) => time >= from + weeks * WEEK)
-  if (weeks < 52) {
-    const counts = Array.from({ length: weeks }, () => 0)
-    for (const time of times) if (time < from + weeks * WEEK) counts[Math.floor((time - from) / WEEK)]!++
-    if (Math.max(...counts) - Math.min(...counts) > Math.max(...counts) / 10) return undefined
-  }
-  return (times[end]! - from) / end
-}
+/** The topic that a file name gives, by the rule of `@system/reports` (`namesOf`): one that is no `<topic>--<question>` is of the topic named as the Schedule. */
+const topicOf = (file: string, schedule: string) => /^([a-z0-9]+(?:-[a-z0-9]+)*)--[a-z0-9]+(?:-[a-z0-9]+)*\.yml$/.exec(file)?.[1] ?? schedule
 
 /** Why the Host would not admit a Question for the Workflow of the entry of its Schedule; nothing where it would. */
 function refusal(entry: Record<string, unknown>, task: Record<string, unknown>): string | undefined {
@@ -384,7 +365,7 @@ export function createQuestions(schedules: Schedules) {
     const asked = {
       until: Infinity,
       times: schedules
-        .times(at, TIMES)
+        .times(at, MOST_LISTED)
         .catch((): string[] => [])
         .then((times) => {
           asked.until = times.length ? Date.parse(times[0]!) : schedules.now() + 60_000
@@ -403,22 +384,22 @@ export function createQuestions(schedules: Schedules) {
       const last = typeof state.lastQuestion === 'string' ? state.lastQuestion : ''
       const files = ymls(directory)
       const order = [...files.filter((file) => file > last), ...files.filter((file) => file <= last)]
-      const asked: ({ title: string; why?: string } | { file: string; why: string })[] = []
-      const none: Listed[] = []
+      const asked: Asked[] = []
+      const none: { file: string; why: string; topic: string }[] = []
       // The place of the first that the Host refuses at admission: it asks that one again each time, and none after it.
       let stop = Infinity
       for (const file of order.slice(0, MOST_LISTED)) {
         const one = await question(within, join(directory!, file), entry.round !== undefined)
+        const topic = topicOf(file, name)
         if ('title' in one) {
           const why = stop === Infinity ? refusal(entry, one.task) : undefined
           if (why !== undefined) stop = asked.length
-          asked.push({ title: shown(one.title)!, ...(why === undefined ? {} : { why: shown(`the Host refuses it, and asks none after it: ${why}`)! }) })
-        } else (one.unread ? asked : none).push({ file, why: one.why })
+          asked.push({ title: shown(one.title)!, topic, ...(why === undefined ? {} : { why: shown(`the Host refuses it, and asks none after it: ${why}`)! }) })
+        } else (one.unread ? asked : none).push({ file, why: one.why, topic })
       }
       const more = Math.max(0, order.length - MOST_LISTED)
       // With more files than are read, how many of them have a turn is not known.
       const times = asked.length && !more ? await timesOf(entry.at) : []
-      const gap = stop === Infinity ? averageGap(times) : undefined
       const nextAt = state.at === entry.at && typeof state.nextAt === 'string' && !Number.isNaN(Date.parse(state.nextAt)) ? state.nextAt : undefined
       const ahead = nextAt !== undefined && Date.parse(nextAt) > schedules.now()
       // The times after the stored one follow it only where the calendar gives that one too.
@@ -434,7 +415,6 @@ export function createQuestions(schedules: Schedules) {
         ...(more ? { more } : {}),
         refused: none,
         resting: ymls(directory && readable(directory, 'retired')).length,
-        ...(gap === undefined ? {} : { every: asked.length * gap }),
       }
     } catch (error) {
       return { name, failed: error instanceof Refused ? error.message : `the Questions could not be read (${codeOf(error)})` }

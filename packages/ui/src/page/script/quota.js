@@ -1,9 +1,5 @@
-const WINDOWS = [
-    ['five_hour', '5 h'],
-    ['seven_day', 'Week'],
-  ],
-  OLD = 36e5,
-  DEFAULT = 80
+const WINDOWS = ['five_hour', 'seven_day'],
+  OLD = 36e5
 
 // At the ceiling of System by its own reading, also where the Host does not say so yet; and whether it can take work.
 const full = (a) => a.ceiling !== undefined && a.windows.some((w) => live(w) && w.used >= a.ceiling),
@@ -15,10 +11,10 @@ const dated = (a) => {
   return t && (a.state === 'blind' || new Date(D.at) - new Date(t) > OLD) ? t : undefined
 }
 
-// A window that the row has no column for, and that is fuller than the two it has.
+// A window that is fuller than the two usual ones: it stands first in the dialog.
 const fuller = (a) => {
   const L = a.windows.filter(live),
-    two = L.filter((w) => WINDOWS.some(([k]) => k === w.name))
+    two = L.filter((w) => WINDOWS.includes(w.name))
   return L.filter((w) => !two.includes(w) && two.every((x) => x.used < w.used)).sort((x, y) => y.used - x.used)[0]
 }
 
@@ -37,37 +33,29 @@ const soon = (t) => {
   return day.endsWith(time) ? day : day + ' ' + time
 }
 
-// One line: the name with its signs, then its windows, or in their place why there are none. A ceiling that is the Host's own
-// default has no mark, and "~" stands before a number that is old.
+// Why an Account cannot work.
+const halted = (a) =>
+  a.state === 'signed-out'
+    ? 'signed out'
+    : !ready(a) && a.until && new Date(a.until) > clock()
+      ? 'back ' + again(a.until)
+      : full(a) || reserve(a)
+        ? 'at its ceiling'
+        : !ready(a)
+          ? (ST[a.state] || cap(a.state)).toLowerCase()
+          : ''
+
+// One line: the name, a meter and the percent of the fullest window, in the colour of a fault where the Account cannot work. A
+// screen reader and a resting pointer get why. A free reset that is about to expire stands below the name. "~" stands before a
+// number that is old.
 const quotaRow = (a) => {
-  const b = busy(a.ref).length,
-    W = a.windows.filter(live),
+  const [top] = a.windows.filter(live).sort((x, y) => y.used - x.used),
     old = dated(a),
     ends = expiring(a),
-    top = fuller(a),
-    pct = (w) => Math.round(w.used) + '%',
-    end =
-      a.state === 'signed-out'
-        ? 'signed out'
-        : !ready(a) && a.until && new Date(a.until) > clock()
-          ? 'back ' + again(a.until)
-          : full(a) || reserve(a)
-            ? 'at its ceiling'
-            : !ready(a)
-              ? (ST[a.state] || cap(a.state)).toLowerCase()
-              : W.length || a.windows.length
-                ? ''
-                : a.state === 'blind'
-                  ? 'quota not known'
-                  : 'no number'
-  return `<button class="q${able(a) ? '' : ' off'}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span>${e(title(a.ref))}</span>${b ? `<i class="dot"></i><span class="rw">, ${running0(b)}</span>` : ''}${ends ? `<span class="d">reset expires<span class="rw"> ${again(ends)}</span></span>` : ''}${top ? `<span class="d">other ${pct(top)}</span>` : ''}${old && !end ? `<span class="rw">, read ${again(old)}</span>` : ''}</span>${
-    end
-      ? `<span class="end"><span class="rw">, </span>${end}</span>`
-      : WINDOWS.map(([k, h]) => {
-          const w = W.find((x) => x.name === k)
-          return `<span class="w"><span class="rw">, ${h} </span>${w ? `<span class="meter"><i data-w="${Math.round(w.used)}"></i>${a.ceiling === undefined || a.ceiling === DEFAULT ? '' : `<b data-c="${e(a.ceiling)}"></b>`}</span><span${old ? ' class="d"' : ''}>${old ? '~' : ''}${pct(w)}</span>` : '<span aria-hidden="true">–</span><span class="rw">not known</span>'}</span>`
-        }).join('')
-  }</button>`
+    why = [halted(a) || (top ? '' : 'quota not known'), old && 'read ' + again(old)].filter(Boolean).join(', '),
+    used = top && Math.round(top.used),
+    hot = able(a) ? '' : ' bad'
+  return `<button class="q" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"${why ? ` title="${e(why)}"` : ''}><span class="nm">${e(title(a.ref))}${ends ? `<br><span class="d">reset expires ${e(again(ends))}</span>` : ''}</span>${top ? `<span class="meter${hot}"><i data-w="${used}"></i></span>` : '<span></span>'}<span class="st${hot}">${top ? `${old ? '~' : ''}${used}%` : '–'}</span>${why ? `<span class="rw">, ${e(why)}</span>` : ''}</button>`
 }
 
 const quota = () => {
@@ -79,5 +67,5 @@ const quota = () => {
         : D.accounts.length
           ? ''
           : none('No account is ready.')
-  return `<div class="qh"><h2>Quota</h2>${L.length ? WINDOWS.map(([, h]) => `<span aria-hidden="true">${h}</span>`).join('') : ''}</div>${unknown || [...L.filter(able), ...L.filter((a) => !able(a))].map(quotaRow).join('') + (others().length ? `<button class="q off" id="others" data-others="1"><span>${othersName()}</span><span class="end">${svg('go')}</span></button>` : '')}`
+  return `<h2>Quota used</h2>${unknown || [...L.filter(able), ...L.filter((a) => !able(a))].map(quotaRow).join('') + (others().length ? `<button class="it" id="others" data-others="1"><span class="t">${othersName()}</span></button>` : '')}`
 }

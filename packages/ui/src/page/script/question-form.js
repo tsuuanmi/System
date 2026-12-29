@@ -129,6 +129,7 @@ const qsend = async () => {
   if (here(mine)) show(`<h2>Question added</h2><p class="wrap" role="status">${e(when)}</p>`)
   else {
     S.said = `Saved. ${when}`
+    S.saidOn = 'research'
     if (same && shownForm && $('dlg').open) {
       const f = key(document.activeElement),
         fold = () => $('qform').querySelector('details'),

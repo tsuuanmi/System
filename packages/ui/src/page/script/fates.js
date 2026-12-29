@@ -18,7 +18,7 @@ const UNSENT = /^the approval was taken back$/
 // One found closed that a later view lists is open again. A press that goes on stands before one of this page that did not go well.
 const fate = (n) => {
     const [p, x] = facts(n, D),
-      own = sent.get(n),
+      own = veiled(sent.get(n)),
       shut = x && (x.merged || D.began <= x.at || !D.pulls.some((y) => y.number === n && may(y))) && x,
       f =
         own && (moves(own) || !moves(p))

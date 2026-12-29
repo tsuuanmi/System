@@ -1,9 +1,10 @@
 // The part of the page that a link or an address names comes into view, with the focus.
 const bring = () => {
   const s = $(want)
+  if (!s) return
   want = undefined
-  s?.scrollIntoView?.()
-  s?.focus?.({ preventScroll: true })
+  s.scrollIntoView?.()
+  s.focus?.({ preventScroll: true })
 }
 
 // A text of a row that its two lines do not hold loses its last words, so that it never ends inside one.
@@ -15,7 +16,7 @@ const bars = () => {
 }
 
 const key = (x) => {
-  if (!x || x === document.body) return
+  if (!x || x === document.body || x.closest?.('#pop')) return
   if (x.tagName === 'H1') return 'h1'
   if (x.id) return '#' + CSS.escape(x.id)
   if (x.tagName === 'A') return `a[href="${CSS.escape(x.getAttribute('href'))}"]`
@@ -23,29 +24,13 @@ const key = (x) => {
     const k = x.parentElement.dataset.note
     if (k) return `[data-note="${CSS.escape(k)}"]>summary`
   }
-  for (const k of [
-    'filters',
-    'mode',
-    'sort',
-    'clear',
-    'usual',
-    'more',
-    'older',
-    'acc',
-    'sch',
-    'sback',
-    'work',
-    'hide',
-    'close',
-    'unsay',
-    'qsend',
-  ])
+  for (const k of ['project', 'sort', 'clear', 'usual', 'more', 'older', 'acc', 'sch', 'sback', 'work', 'hide', 'close', 'unsay', 'qsend'])
     if (k in x.dataset) return `[data-${k}="${CSS.escape(x.dataset[k])}"]`
 }
 
 const state0 = () => {
   const said = D?.error
-  return `<h1>${said ? 'System was not read' : 'Reading System'}</h1><p class="empty d">${said ? `System could not be read: ${e(said)}. The round arrow asks again.` : 'The first read can take a minute.'}</p>`
+  return `<h1>${said ? 'System was not read' : 'Reading System'}</h1><div class="cols">${lane('lane-first', 'The first read', `<p class="empty d">${said ? `System could not be read: ${e(said)}. The round arrow asks again.` : 'The first read can take a minute.'}</p>`)}</div>`
 }
 
 // While a letter is put together from several keys, as one with an accent can be, the page waits to be drawn: a new field would cut it off.
@@ -57,10 +42,10 @@ const lapse = () => {
   if (held) composing === document.activeElement ? setTimeout(lapse, 500) : draw()
 }
 
-// What scrolls inside the page of Tasks: the board and each of its columns. It stays where it was when the page is drawn again.
-const rolls = () => ['board', ...COL.map(([k]) => 'col-' + k)].map($).filter(Boolean)
+// What scrolls inside the page: its columns. Each stays where it was when the page is drawn again.
+const rolls = () => lanes.map($).filter(Boolean)
 
-// A row of System that a read took away leaves the focus to the heading.
+// A row of what is to check that a read took away leaves the focus to the heading.
 const draw = () => {
   if (composing && composing === document.activeElement) {
     if (!held) setTimeout(lapse, 500)
@@ -73,10 +58,11 @@ const draw = () => {
     f = key(x),
     caret = ['num', 'find'].includes(x?.id) ? [x.selectionStart, x.selectionEnd] : undefined,
     side = document.activeElement?.closest?.('aside'),
-    bar = document.activeElement?.closest?.('#tabs')
+    bar = document.activeElement?.closest?.('#tabs'),
+    head = document.activeElement?.closest?.('#pj')
   let r = view0()
   if (!D?.at) {
-    $('nav').innerHTML = '<b>System</b>'
+    $('nav').innerHTML = $('pj').innerHTML = ''
     $('view').innerHTML = state0()
     $('tabs').innerHTML = ''
     document.title = 'System'
@@ -84,14 +70,25 @@ const draw = () => {
     $('old').hidden = true
     return
   }
-  if (!own(V, r) || (r === 'changelog' && Log === null)) r = 'home'
-  $('nav').innerHTML = '<b>System</b>' + ($('tabs').innerHTML = tabs(r === 'changelog' ? 'system' : r))
+  if (!own(V, r)) r = 'home'
+  projectsNow = projectNames()
+  // A part of System that is not there, or no more, leaves the address.
+  if (partNamed() && !partIs(partNamed())) leave(true)
+  if (!named0()) S.under = partNamed()
+  // What stands beside the list of Home has no dialog over it there.
+  const now = wide() && r === 'home' && $('dlg').open && atNow()
+  if (now && now.key === { part: shownPiece, wait: shownAsk?.[0], run: T?.work }[now.kind]) $('dlg').close()
+  $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
+  // A Topic that is a page of its own on a phone names its Project itself.
+  $('pj').innerHTML = !wide() && r === 'research' && topicOf(tree()) ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
+  lanes = []
   try {
     $('view').innerHTML = V[r]()
   } catch (x) {
-    $('view').innerHTML = `<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`
+    $('view').innerHTML =
+      `<h1>This page could not be drawn</h1><div class="cols">${lane('lane-fault', 'What went wrong', `<p class="empty">${e(x.message)}</p>`)}</div>`
   }
   document.title = ($('view').querySelector('h1')?.textContent || '') + ' · System'
   says()
@@ -101,15 +98,20 @@ const draw = () => {
   air()
   refate()
   const back =
-    (f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : 'view')).querySelector(f)) ||
-    (/^#(look-|unread$)/.test(f) && $('view').querySelector('h1'))
+    (f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)) ||
+    (/^#look-/.test(f) && $('view').querySelector('h1'))
   if (back) {
     if (back.tagName === 'H1') back.tabIndex = -1
     back.focus({ preventScroll: true })
     if (caret) back.setSelectionRange?.(...caret)
   }
   sync()
+  syncPart()
   if (want) bring()
+  // The steps of the Work in the pane are read once.
+  if (wide() && r === 'home' && W && !W.asked && !W.busy && !W.failed && atNow()?.key === W.work) readWorks(W)
+  spot()
+  repop()
 }
 
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
@@ -127,7 +129,7 @@ const says = () => {
   if (D?.at && late() !== agedAs) return draw()
   const on = reading || fresh || R?.reading
   $('sync').textContent =
-    (D?.at && on ? `Updated ${till(D.at)} · ` : '') + (on || (view0() === 'changelog' && Log?.reading) ? 'Reading…' : '')
+    (D?.at && on ? `Updated ${till(D.at)} · ` : '') + (on || (partNamed() === 'host' && Log?.reading) ? 'Reading…' : '')
   if (!D?.at) return
   const o = $('old'),
     t = D.error

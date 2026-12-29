@@ -1,10 +1,10 @@
 const CLOSE = '<p class="end2"><button class="round" data-close="1" aria-label="Close">' + svg('close') + '</button></p>'
 const show = (h) => {
-  if (!$('dlg').open) {
-    opener = key(pressed) || followed || key(document.activeElement) || 'h1'
-    followed = undefined
-  }
-  shownAcc = shownForm = shownAsk = undefined
+  const from = key(pressed) || followed || key(document.activeElement) || 'h1'
+  if (!$('dlg').open) opener = from
+  else if (shownPiece) inPiece = from
+  followed = undefined
+  shownAcc = shownForm = shownAsk = shownPiece = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
   bars()
@@ -17,12 +17,8 @@ const show = (h) => {
   t.focus()
 }
 
-// The first filter, or on a phone, where the filters are folded away, their button.
-const first = () => {
-  const s = $('view').querySelector('.bar select')
-  s?.focus({ preventScroll: true })
-  if (s?.offsetParent === null) $('view').querySelector('.bar .fold')?.focus({ preventScroll: true })
-}
+// The first filter, or in the list, which has none, the field.
+const first = () => ($('view').querySelector('.bar select') || $('find'))?.focus({ preventScroll: true })
 
 const act = {
   unsay: (i) => {
@@ -34,15 +30,6 @@ const act = {
     return load(true)
   },
   save,
-  part: (k) => {
-    if (!wide() && isOpen(k)) S.parts = S.parts.filter((x) => x !== k)
-    else openPart(k)
-    draw()
-  },
-  filters: () => {
-    S.filters = !S.filters
-    draw()
-  },
   review: (v) => {
     const n = +v
     show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`)
@@ -74,6 +61,15 @@ const act = {
     D = veil(R)
     draw()
   },
+  project: (p) => {
+    S.project = S.project === p ? '' : p
+    // A task of another Project does not stay beside the list of this one.
+    if (S.project && beside() && named0() && named0()[0] !== p) {
+      history.replaceState(null, '', '#tasks')
+      last = location.hash
+    }
+    draw()
+  },
   mode: (v) => {
     S.mode = v
     draw()
@@ -88,7 +84,7 @@ const act = {
     first()
   },
   more: (k) => {
-    const L = () => [...$('view').querySelectorAll(`#col-${k} :is(.card,.an,.acc)`)],
+    const L = () => [...$($('dlg').open ? 'dlg' : 'view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.open,.an,.acc)`)],
       was = new Set(L().map(key))
     S.more[k] = true
     draw()
@@ -96,9 +92,13 @@ const act = {
       .find((x) => !was.has(key(x)))
       ?.focus()
   },
-  older: () => {
-    if (T.asked >= T.want) T.want += 10
-    readWorks()
+  // Of the open dialog, else of what stands beside the list: nothing behind an open dialog can be pressed. "again" reads the
+  // newest Works once more.
+  older: (v) => {
+    const X = $('dlg').open ? T : beside() ? P : W
+    if (v === 'again') return readWorks(X, 0)
+    if (X.asked >= X.want) X.want += 10
+    readWorks(X)
   },
   clear: () => {
     S.find = S.status = S.worker = S.when = S.project = ''
@@ -108,10 +108,21 @@ const act = {
   close: () => $('dlg').close(),
   wait: (k) => {
     const a = D.asked.find((x) => askId(x) === k)
-    if (a) {
-      show(askHtml(a))
-      shownAsk = [k, a]
-    }
+    if (!a) return
+    const read = R.asked[D.asked.indexOf(a)]
+    pick({ kind: 'wait', key: askId(read, R.asked), a: read })
+    if (wide()) return
+    show(askHtml(a))
+    shownAsk = [k, a]
+  },
+  sign: (r) => {
+    pick({ kind: 'sign', key: r })
+    if (!wide()) act.acc(r)
+  },
+  run: (v) => {
+    W = reader({ work: v })
+    pick({ kind: 'run', key: v })
+    if (!wide()) act.work(v)
   },
   others: () => show(othersHtml()),
   acc: (r) => {
@@ -122,7 +133,7 @@ const act = {
     const s = plans().find((x) => x.name === k),
       x = s.entry
     show(
-      `<h2>${e(s.title || s.name)}</h2><p class="d">${s.title && s.title !== s.name ? e(s.name) + '. ' : ''}${x ? e(cap1(cadence(x.at))) + '. ' : ''}${nextSays(s)}${s.reason ? ': ' + e(told(s.reason)) : ''}</p>${[...s.troubles, ...(s.last === 'failed' ? ['The last question failed'] : [])].map((x) => `<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${readAt()}${x && changes() ? '<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>' : ''}${x ? '<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div><p id="qread" class="d gap"></p>' : ''}`,
+      `<h2>${e(s.title || s.name)}</h2><p class="d">${s.title && s.title !== s.name ? e(s.name) + '. ' : ''}${x ? `${e(cap1(cadence(x.at)))}. <span id="srest">${restSays(s.turn?.resting)}</span>` : ''}${nextSays(s)}${s.reason ? ': ' + e(told(s.reason)) : ''}</p>${[...s.troubles, ...(s.last === 'failed' ? ['The last question failed'] : [])].map((x) => `<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${readAt()}${x && changes() ? '<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>' : ''}${x ? '<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div><p id="qread" class="d gap"></p>' : ''}`,
     )
     if (!x) return
     shownSch = { ...x, title: s.title || s.name, readAt: till(D.at) }
@@ -130,6 +141,26 @@ const act = {
     questions()
   },
   insight: (k) => show(insightHtml(insights().find((x) => x.key === k))),
+  // A press in the contents leads to its heading, also from a part behind the report.
+  head: (k) => {
+    aim = { k, of: paper.key }
+    want = 'head-' + k
+    if ($(want)) {
+      bring()
+      spot()
+    } else location.hash = paper.to
+  },
+  foot: (at) => (popped?.at === at && popped.pressed ? popOff(true) : popUp(at, true)),
+  sources: (k) => {
+    popOff()
+    S.open['sources ' + paper.key] = $('sources').open = true
+    want = 'source-' + k
+    bring()
+  },
+  cite: (k) => {
+    want = `cite-${k}-1`
+    bring()
+  },
   ask: () => {
     const L = askable()
     openForm(L[0], L)
@@ -198,9 +229,9 @@ const act = {
     write({ do: 'change', name: x.name, ...x.meant, was: { at: x.at, reports: x.reports } }, turn)
   },
   work: (v) => {
-    T = { work: v, want: 10, asked: 0, full: new Map(), busy: false, failed: '' }
+    T = reader({ work: v })
     S.open[`work ${v}`] = true
     paint(true)
-    readWorks()
+    readWorks(T)
   },
 }

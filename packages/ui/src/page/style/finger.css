@@ -1,15 +1,17 @@
 /* A finger, at any width: what can be pressed has 44 px of its own, and a field text that Safari does not zoom in on. */
 @media (pointer: coarse) {
+  :root {
+    --field: 1rem;
+  }
   button,
+  .it,
   .q,
+  .acc,
+  .card,
   select,
   input,
   aside a,
   :is(#view, #dlg) summary {
-    min-height: 44px;
-  }
-
-  .seg button {
     min-height: 44px;
   }
 
@@ -18,6 +20,31 @@
     align-items: center;
     min-height: 44px;
     min-width: 44px;
+  }
+
+  /* The number of a pull request, in the line of its title: a line that is cut has the room for it too. */
+  #pulls-in .li > div:first-child > a[href] {
+    display: inline;
+    min-width: 0;
+    padding-block: 14px;
+  }
+  #pulls-in .li > div:first-child {
+    padding-block: 14px;
+    margin-block: -14px;
+  }
+
+  /* In a line of a report what is pressed is higher than what is seen, so that the lines stay as they are. */
+  #view .report :is(p, td, th, li, h2, h3, h4, h5, h6, blockquote, b, .src div) > a[href] {
+    display: inline;
+    padding-block: 13px;
+  }
+  .whole.report .c::after {
+    inset: -15px -14px;
+  }
+  .rep,
+  .toc button,
+  #pop :is(.go, button) {
+    min-height: 44px;
   }
 
   .work details summary {
@@ -32,7 +59,6 @@
   #sact select,
   #sact ~ .end2 button {
     min-height: 44px;
-    font-size: 1rem;
   }
 }
 
@@ -42,6 +68,5 @@
   #qform :is(button, summary, input, select),
   #qform ~ .end2 button {
     min-height: 44px;
-    font-size: 1rem;
   }
 }

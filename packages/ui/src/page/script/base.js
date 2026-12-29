@@ -60,6 +60,9 @@ const veil = (d) => {
   return out
 }
 
+// What the page keeps of an earlier read is kept as it was read, and is shown through this.
+const veiled = (x) => veil({ x, accounts: R.accounts }).x
+
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),
   hm = (t) => z({ hour: '2-digit', minute: '2-digit' }).format(new Date(t)),

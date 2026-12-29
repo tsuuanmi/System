@@ -55,9 +55,11 @@ question, as one item of a list:
 - 2026-12-24 07:30 UTC: <question?> Recommend: <answer>.
 ```
 
-The time is when it was asked, in UTC. The question ends with `?` and is worded so
-that the operator can answer it without the notes; `Recommend:` and the answer may
-be left out. Further detail goes below, after an empty line and indented. The
+The time is when it was asked, in UTC. The question is one short sentence that ends
+with `?` and names what is decided, such as "Keep two search engines?": its row on
+the dashboard has only a [short name](../../packages/ui/docs/rows-and-projects.md#short-names).
+`Recommend:` and the answer may be left out. What the operator needs to decide
+without the notes follows the recommendation, after an empty line and indented. The
 [dashboard](../../packages/ui/README.md#what-it-shows) shows such an item as a
 question, and an item in another form by its first sentence.
 
@@ -138,8 +140,8 @@ it only when a Coordinator [asks for a change](#change-the-list).
 | Field of an item | Holds |
 | --- | --- |
 | `id` | A lower-case slug, unique in the file. Works are linked by it, so keep it. |
-| `title` | What the work is, on one line. |
-| `when` | A slug of your choice, such as `now` or `before-12-30`. The order in the file is the priority. One that begins with `after-`, such as `after-stable`, puts an item that is waiting or to do under Later on the [board of the dashboard](../../packages/ui/README.md#tasks), also once a date in it has passed. |
+| `title` | The result of the work, on one line of up to about 50 characters, such as "Exports open in a spreadsheet": a row of the dashboard has only its [short name](../../packages/ui/docs/rows-and-projects.md#short-names). The rest goes into `note`. |
+| `when` | A slug of your choice, such as `now` or `before-12-30`. The order in the file is the priority. One that begins with `after-`, such as `after-stable`, puts an item that is waiting or to do under Later on the [page Tasks of the dashboard](../../packages/ui/README.md#tasks), also once a date in it has passed. |
 | `works` | Optional: a list of Work IDs that no Project and key bring to the item. |
 | `pulls` | Optional: a list of numbers of pull requests that no Work of the item made, in the repository the Project publishes to. |
 | `waiting` | Optional: the question or the cause it waits for. Remove it when that is settled, unless `until` says what ends it. |
