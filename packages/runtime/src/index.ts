@@ -1000,7 +1000,7 @@ const KEEP = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ']
 /**
  * The environment of a Worker: nothing of the Host's own but `KEEP`, the commit identity of System, the
  * settings by which its git flushes what it stores, and a `GIT_SSH_COMMAND` that refuses. A precaution against accident, not
- * a guarantee: a Worker that unsets the variables gets past it. `HOME` is the real home in this slice (README, "Known limits").
+ * a guarantee: a Worker that unsets the variables gets past it. `HOME` is the real home in this slice (docs/confinement.md).
  */
 export function workerEnv(): Record<string, string> {
   const env: Record<string, string> = {}

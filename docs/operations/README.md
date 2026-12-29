@@ -1,45 +1,58 @@
 ---
-related: [governance/documentation]
+summary: Which guide to read for a task on a machine
+related: ["[[docs/README]]", "[[docs/governance/documentation]]"]
 ---
-
 # Operations
 
-Guides for setting up, running, observing and recovering System.
-Two are drafts, as their `status` says: [Use System through a client](work-and-clients.md) and
-[Recover Work or change a release](recovery-and-releases.md) describe the intended operating
-contract, not steps that have all been tried.
-Publish provider commands, service units and release-specific troubleshooting only
-when they are supported and tested.
+Each page answers one task. They describe the intended way; what was not tried says so.
 
-- [Set up a development workspace](setup.md): install the toolchain, run the
-  Check, boot a Host from a checkout and carry one Work through it. This one is tested.
-- [Add another machine](add-a-machine.md): give the Host's machine a tested SSH
-  connection to another Linux machine or Mac, and take it back.
-- [Sign in an Account](sign-in-an-account.md): add an Account or sign one in again,
-  step by step, for every kind of login, and renew your own Claude Code login.
-- [Reopen Remote Control](reopen-remote-control.md): move every project's
-  `claude remote-control` server to the installed Claude Code with one command, or open a
-  new project directory with a server of its own.
-- [Use System through a client](work-and-clients.md): submit or reopen Work,
-  follow evidence and hand off safely.
-- [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
-  first and writes as the work moves, and how to begin in a project.
-- [Reach a Host from other devices](other-devices.md): the two roles of a machine, Tailscale on
-  an own or a shared machine, tokens and keys, asking a machine that holds private data, taking a device away and a
-  check that nothing is open to others.
-- [Use System's MCP tools from a device of your tailnet](mcp-over-tailnet.md): the way for a
-  device to read and to give work, at an HTTPS address with a token for each device, the three
-  clients, and what to do when it fails.
-- [Turn research results into short notes](research-notes.md): a loop on a timer that writes one
-  note a Topic for a person and keeps its Questions up to date; what it may do by itself.
-- [Run an analysis again as a Check](check-an-analysis.md): a project's Work passes only
-  when the Host's own run of its analysis gives the recorded outputs.
-- [Try a new environment](execution-and-portability.md#try-a-new-environment): prove it with
-  made-up input before real material goes there, and report what does not work.
-- [Schedules](execution-and-portability.md#schedule-as-a-coordinator): declare one, write its
-  Questions, read its status and act on each reason.
-- [Recover Work or change a release](recovery-and-releases.md): reconcile
-  interrupted operations, protect the store and verify a release or rollback.
+## Install and set up
 
-See [documentation policy](../governance/documentation.md) for changes to these
-runbooks.
+- [Set up System](setup.md): the order of everything below
+- [Install the Host](install.md), or [on a Mac](install-on-macos.md); [work on System itself](develop.md)
+- [Start, stop and change the Host](run-the-host.md)
+- [Connect a Coordinator](connect-a-coordinator.md), or [Codex as one](connect-codex.md)
+- [Add a Project](add-a-project.md), [run its Check by hand](prove-a-check.md), [remove it](add-a-project.md#remove-a-project)
+- [Turn the sandbox on or off](turn-on-the-sandbox.md)
+- [Open the dashboard](open-the-dashboard.md)
+- [Carry findings through as runs](give-an-account-work.md#carry-findings-through)
+
+## Accounts
+
+- [Sign in an Account](sign-in-an-account.md): every kind of login, step by step
+- [Add an Account](add-an-account.md) with a command line, or [for Muse](add-an-account.md#a-muse-account)
+- [Send a login to the Host's machine](sign-in-an-account.md#steps) without showing it
+- [Choose which steps an Account takes](give-an-account-work.md)
+
+## Give System work
+
+- [Use System through a client](work-and-clients.md): the way of a Work to `dev`, with the merge rule
+- [Before you submit](before-you-submit.md), [write a Task](write-a-task.md), [submit and follow a Work](submit-and-follow.md)
+- [Cancel a Work](cancel-a-work.md), or go on [after a failure](after-a-failure.md)
+- [Ask for research](ask-for-research.md), and [read a citation check](read-a-citation-check.md)
+- [Judge a running system](judge-a-running-system.md), or [a project's own analysis](check-an-analysis.md)
+- [Declare a Schedule](execution-and-portability.md), and [see how one is doing](schedule-status.md)
+- [Turn research into notes](research-notes.md)
+
+## Coordinate a project
+
+- [Keep a project's notes](coordinator-notes.md), and [begin them](begin-project-notes.md)
+- [Answer "How is System doing?"](answer-how-system-is-doing.md), also over a period
+
+## Update, back up and recover
+
+- [Recover Work or change a release](recovery-and-releases.md): what to do first
+- [When something fails](when-something-fails.md): messages and symptoms
+- [Update and go back](update.md), [what closes the way back](what-closes-the-way-back.md), [go back with a backup](go-back-with-a-backup.md)
+- [Rehearse a release](rehearse-a-release.md), [open a copy of the store](open-a-copy-of-the-store.md), [remake the previous store](remake-the-previous-store.md)
+- [Back up every day](back-up.md), [restore a backup](restore-a-backup.md), [keep the Host home in Git](keep-the-host-home-in-git.md)
+- [Move the Host to another machine](move-the-host.md)
+
+## Other machines and devices
+
+- [Add another machine](add-a-machine.md) that carries out steps
+- [Use System from another device](other-devices.md): which way fits
+- [Join your devices with Tailscale](tailscale.md), then [MCP over the tailnet](mcp-over-tailnet.md); or [an SSH key](connect-with-an-ssh-key.md)
+- [Renew or take back a device's access](device-access.md), and [check what is open](check-what-is-open.md)
+- [Use a machine with private data](private-data.md)
+- [Reopen Remote Control](reopen-remote-control.md) after an update of the agent

@@ -408,7 +408,7 @@ test('no Host on the socket is "not connected", which says that one may still be
     call(socketPath(home), 'host.status', {}),
     (error: unknown) =>
       code('not_connected')(error) &&
-      /^not connected: no Host is listening on \S+host\.sock; a Host that just started can take a minute or longer.* ask again.*"When something fails"/.test(
+      /^not connected: no Host is listening on \S+host\.sock; a Host that just started can take a minute or longer.* ask again.*when-something-fails\.md/.test(
         (error as Error).message,
       ),
   )

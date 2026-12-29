@@ -1,6 +1,6 @@
 /**
  * The `evolution` row: provides `ctx.evolution`, which carries one finding through `investigate` and `development`
- * as one run, within the grant of ADR-0003. Each step is an ordinary Work whose key follows from the run, so
+ * as one run, within the grant of `docs/architecture/findings-loop.md`. Each step is an ordinary Work whose key follows from the run, so
  * a run is found again from its Works after any stop. It merges nothing and chooses no finding.
  */
 import type { Context } from '@deepseek-ai/cordis'

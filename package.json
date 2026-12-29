@@ -11,7 +11,7 @@
     "lint": "biome ci --error-on-warnings",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "NODE_COMPILE_CACHE=\"$PWD/node_modules/.cache/compile\" node --test \"packages/*/tests/*.test.ts\"",
-    "docs": "python3 scripts/docs.py check && python3 scripts/docs.py sync --check",
+    "docs": "python3 scripts/docs.py check",
     "check": "node --run docs && node --run lint && node --run typecheck && node scripts/check-tests.ts",
     "host": "node packages/host/bin/host.ts",
     "system": "node packages/cli/bin/system.ts"

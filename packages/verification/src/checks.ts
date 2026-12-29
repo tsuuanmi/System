@@ -27,7 +27,7 @@ const paths = z.array(absolute).optional()
 /** What the operator may set on the row. Every field is optional. */
 const configSchema = z
   .object({
-    /** Run the Check contained: under bubblewrap, on macOS under a `sandbox-exec` profile. Default false: off in the Development phase (ADR-0009). The fields from `readable` to `bwrap` take effect only when it is on. */
+    /** Run the Check contained: under bubblewrap, on macOS under a `sandbox-exec` profile. Default false: off in the Development phase. The fields from `readable` to `bwrap` take effect only when it is on. */
     sandbox: z.boolean().optional(),
     /** Extra variables for the Check. It may not set what the runner sets itself (`RESERVED`). */
     env: z

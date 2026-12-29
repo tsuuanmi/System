@@ -490,11 +490,13 @@ const FILES: Record<string, string[]> = {
     'packages/api/src/evidence.ts',
     'packages/gate/README.md',
     'packages/gate/bin/gate.ts',
+    'packages/gate/docs/new.md',
     'packages/gate/package.json',
     'packages/gate/src/index.ts',
     'packages/gate/src/rule.ts',
     'packages/merge/README.md',
     'packages/merge/bin/merge.ts',
+    'packages/merge/docs/new.md',
     'packages/merge/package.json',
     'packages/merge/src/index.ts',
     'packages/reports/src/github.ts',
@@ -533,7 +535,7 @@ const FILES: Record<string, string[]> = {
   ],
 }
 /** Files the repository may hold and does not. */
-const ABSENT = ['.claude/settings.json', 'cases/small.yml', 'scripts/new.sh', ...FILES[INSTALL]!]
+const ABSENT = ['.claude/settings.json', 'cases/small.yml', 'packages/gate/docs/new.md', 'packages/merge/docs/new.md', 'scripts/new.sh', ...FILES[INSTALL]!]
 /** Every listed part: what it holds, its file and its name, which is a Markdown heading, a declaration or a key of a `package.json`. */
 const PARTS: [string, string, string[]][] = [
   [CI, '.agents/project.md', ['Commands']],
@@ -572,7 +574,7 @@ const PARTS: [string, string, string[]][] = [
       'service',
     ],
   ],
-  [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
+  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off', 'The full set of Checks']],
   [PERMISSIONS, 'packages/api/package.json', ['exports']],
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations', 'projectName', 'project', 'perform']],
   [PERMISSIONS, 'packages/host/bin/host.ts', ['machines', 'served']],
@@ -588,7 +590,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
-  [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
+  [RULE, 'docs/architecture/work-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   [
@@ -685,7 +687,7 @@ describe('what the change itself asks', () => {
     )
   })
 
-  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the README says why not', () => {
+  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the page of the lists says why not', () => {
     const files = ['packages/runtime/src', 'packages/runtime/bin'].flatMap((directory) =>
       readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true })
         .filter((entry) => !entry.isDirectory())
@@ -695,19 +697,20 @@ describe('what the change itself asks', () => {
       const kinds = touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))
       return !kinds[LOGINS] && !kinds[PERMISSIONS]
     })
-    const reasoned = [...source('packages/gate/README.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
+    const reasoned = [...source('packages/gate/docs/listed-files.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
     const without = (paths: string[], others: string[]) => paths.filter((path) => !others.includes(path))
     assert.deepEqual(
       without(unlisted, reasoned),
       [],
-      'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the table of packages/gate/README.md and FILES of this test; any other gets a line with its reason under that table',
+      'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the tables of packages/gate/docs/listed-files.md and FILES of this test; any other gets a line with its reason under those tables',
     )
-    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/README.md the reason for a file that is listed or is not there')
+    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/docs/listed-files.md the reason for a file that is listed or is not there')
   })
 
   test('another part of such a file, and an edited test, give no reason', () => {
     const others: [string, string[]][] = [
-      ['docs/operations/work-and-clients.md', ['Write a Task', 'Submit once', 'Read the report']],
+      ['docs/architecture/work-and-pull-request.md', ['The Task', 'The evidence']],
+      ['docs/architecture/development-phase.md', ['The condition']],
       ['.agents/project.md', ['Where tests live', 'Evidence map']],
       ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],
       ['AGENTS.md', ['Documents']],
@@ -1322,15 +1325,15 @@ describe('the command', () => {
   test('a small change of permissions or of the code that runs the Check needs clean reviews of the head by two Accounts, also when a review names `check`, and is `ask` when one names `permissions`', {
     timeout: LIMIT,
   }, async (t) => {
-    const record = 'docs/decisions/ADR-0009-development-phase.md'
+    const record = 'docs/architecture/development-phase.md'
     const here = await site(t, {
       base: { [record]: source(record) },
-      change: { [record]: edited(source(record), 'Decision'), 'packages/git/src/new.ts': 'new\n' },
+      change: { [record]: edited(source(record), 'What is on and off'), 'packages/git/src/new.ts': 'new\n' },
       reviews: [],
     })
     here.local('config', 'color.ui', 'always')
     const what =
-      'permissions: docs/decisions/ADR-0009-development-phase\\.md \\(Decision\\); the change touches the code that runs or contains the Check: packages/git/src/new\\.ts'
+      'permissions: docs/architecture/development-phase\\.md \\(What is on and off\\); the change touches the code that runs or contains the Check: packages/git/src/new\\.ts'
     const lacks = (there: string) => new RegExp(`missing: reviews of this head by two Accounts are needed, and there is ${there}: the change touches ${what}$`)
     await answers(here, 'not-yet', /missing: no review Work/, lacks('none'))
     // Neither a second review by one Account nor one of an earlier head is the second.

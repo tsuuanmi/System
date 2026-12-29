@@ -106,7 +106,7 @@ test('the choice of the tests of a change still reaches what no import shows, an
 
   const reaches = (from: string, file: string) => reached(`packages/${from}.test.ts`).has(file)
   assert.ok(reaches('runtime/tests/contract', 'packages/evolution/src/index.ts'), 'through the rows of a Host')
-  assert.ok(reaches('host/tests/work', 'docs/operations/setup.md'), 'a document that the test reads')
+  assert.ok(reaches('host/tests/work', 'docs/operations/turn-on-the-sandbox.md'), 'a document that the test reads')
   assert.ok(reaches('work/tests/work', 'packages/work/workflows/development.yml'))
   for (const file of ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md']) {
     for (const from of ['host/tests/work', 'work/tests/rounds'])
@@ -334,8 +334,8 @@ test('a test file that reads a document of this repository is chosen when that d
   const documents = (file: string) => known.get(file) ?? known.set(file, named(file)).get(file)!
   // What is read in each of these ways is found, so that an empty answer below says something.
   for (const [file, document] of [
-    ['packages/verification/tests/checks.test.ts', 'docs/operations/setup.md'],
-    ['packages/ui/tests/approve.test.ts', 'packages/ui/README.md'],
+    ['packages/verification/tests/checks.test.ts', 'docs/operations/prove-a-check.md'],
+    ['packages/ui/tests/approve.test.ts', 'packages/ui/docs/merge-command.md'],
     ['packages/host/tests/layers.test.ts', 'packages/README.md'],
     ['packages/website/tests/muse.test.ts', '.agents/shared/AGENTS.md'],
     ['packages/mcp/tests/mcp.test.ts', 'packages/mcp/skills/intent/SKILL.md'],

@@ -1,4 +1,4 @@
-/** The documentation check, `scripts/docs.py`, on a small repository of its own: some of what it refuses, with which exit status. */
+/** The documentation check, `scripts/docs.py`, on a small repository of its own: what each rule refuses, and what `impact` asks about. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -7,6 +7,37 @@ import { dirname, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 
 const script = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'docs.py')
+
+const README = `---
+summary: Counts
+covers: [packages/count/src/index.ts]
+related: ["[[docs/use]]"]
+---
+# count
+
+## How it works
+
+## Contract
+
+## Find what you need
+
+[Run](docs/run.md)
+
+## Settings
+
+| Field | Default |
+| --- | --- |
+| \`limit\` | 1 |
+
+## Code
+
+| Path | Held by |
+| --- | --- |
+| \`src/index.ts\` | \`tests/count.test.ts\` |
+
+## Connected
+`
+const RUN = '---\nsummary: Run it\ncovers: [packages/count/src/run.ts]\n---\n# Run\n\n## The first step\n\n[Count](../README.md#how-it-works)\n'
 
 /** A repository on which every command of the script succeeds, with a copy of the script, which checks the tree it is in. */
 function site(t: TestContext) {
@@ -17,95 +48,119 @@ function site(t: TestContext) {
     writeFileSync(join(root, path), text)
   }
   write('scripts/docs.py', readFileSync(script, 'utf8'))
-  write('README.md', '# Site\n')
-  write('AGENTS.md', '# Agents\n')
-  write('src/README.md', '# Source\n')
-  write('src/a.ts', 'export {}\n')
-  write(
-    'docs/README.md',
-    '# Documents\n\n[Governance](governance/README.md) [Profile](governance/documentation.md) [Guide](guide/README.md) [Decisions](decisions/README.md)\n',
-  )
-  write('docs/governance/README.md', '# Governance\n')
-  write(
-    'docs/governance/documentation.md',
-    '---\nlevel: 1\nareas: [decisions=decision, guide=guide, governance=governance]\nid-prefixes: [decision=ADR]\nsource-roots: [src]\nforbidden-names: [misc]\nledger: governance/retired.md\nrelated: [guide/use]\n---\n# Profile\n\n[Retired](retired.md)\n',
-  )
-  write('docs/governance/retired.md', '# Retired\n\n| id | was |\n| --- | --- |\n| ADR-0009 | gone |\n')
-  write('docs/guide/README.md', '# Guide\n\n[Use](use.md)\n')
-  write('docs/guide/use.md', '---\ncovers: [src/a.ts]\n---\n# Use\n')
-  write('docs/decisions/README.md', '# Decisions\n\n<!-- docs:begin index:decision -->\n<!-- docs:end index:decision -->\n')
+  write('AGENTS.md', '# Agents\n\n[Step](packages/count/docs/run.md#the-first-step)\n')
+  write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use](use.md)\n')
+  write('docs/use.md', '---\nsummary: Use it\n---\n# Use\n')
+  write('packages/count/README.md', README)
+  write('packages/count/docs/run.md', RUN)
+  write('packages/count/src/index.ts', 'export interface Config { limit: number }\n')
+  write('packages/count/src/run.ts', 'export {}\n')
+  write('packages/count/tests/count.test.ts', 'export {}\n')
   const git = (...args: string[]) =>
     void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgSign=false', ...args], { cwd: root, timeout: 120_000 })
+  const commit = (message: string) => (git('add', '.'), git('commit', '--quiet', '--allow-empty', '-m', message))
   git('init', '--quiet')
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'site')
-  const run = (...args: string[]) => {
+  commit('site')
+  const run = (args: string[], body = '') => {
     const { status, stdout, stderr } = spawnSync('python3', [join(root, 'scripts', 'docs.py'), ...args], {
       cwd: root,
       encoding: 'utf8',
       timeout: 120_000,
-      env: { ...process.env, PR_BODY: '' },
+      env: { ...process.env, PR_BODY: body },
     })
     return { status, stdout, stderr }
   }
-  return { root, write, run }
+  return { root, write, commit, run }
 }
 
-test('`check` succeeds on a sound tree, and on a faulty one fails naming, for one condition of each of its rule IDs, the rule and the path', {
-  timeout: 300_000,
-}, (t) => {
-  const { write, run } = site(t)
-  const sound = run('check')
+test('`check` succeeds on a sound tree and names each fault of another', { timeout: 300_000 }, (t) => {
+  const { root, write, run } = site(t)
+  const sound = run(['check'])
   assert.equal(sound.status, 0, sound.stderr)
 
-  write('README.md', '# Site\n\n[gone](gone.md)\n')
-  write('src/inner/b.ts', 'export {}\n')
-  write('docs/guide/deep/note.md', '# Note\n')
-  write('docs/guide/misc.md', '---\nrelated: [guide/use]\n---\n# Misc\n\n[[nothing]]\n')
-  write('docs/guide/lone.md', '---\ncolour: red\nstatus: finished\nimplements: [nothing]\n---\n# Lone\n')
-  write('docs/guide/bare.md', '# Bare\n')
-  write('docs/decisions/ADR-0009-back.md', '---\nid: ADR-0001\nstatus: accepted\nrelated: [guide/use]\n---\n# Back\n')
-  write('docs/decisions/ADR-0001-again.md', '---\nid: ADR-0009\nstatus: accepted\nrelated: [guide/use]\n---\n# Again\n')
-  write('docs/src/README.md', '# Mirror\n')
-
-  const faulty = run('check')
-  assert.equal(faulty.status, 1, faulty.stderr)
-  for (const fault of [
-    'DOC-LNK-001 README.md: broken link gone.md',
-    'DOC-LNK-002 docs/guide/misc.md: unresolved [[nothing]]',
-    'DOC-LNK-005 docs/guide/lone.md: unresolved implements: nothing',
-    'DOC-STR-001 missing docs/guide/deep/README.md',
-    'DOC-STR-002 missing src/inner/README.md',
-    'DOC-STR-003 docs/src mirror is forbidden',
-    'DOC-STR-004 forbidden name docs/guide/misc.md',
-    'DOC-ID-001 docs/guide/lone.md: unknown field colour',
-    'DOC-ID-002 docs/decisions/ADR-0009-back.md: id must prefix filename',
-    'DOC-ID-003 docs/guide/lone.md: invalid guide status finished',
-    'DOC-GRF-001 docs/guide/bare.md: no typed edge',
-    'DOC-GRF-002 docs/guide/lone.md: unreachable',
-    'DOC-RET-002 docs/governance/retired.md: ADR-0009 is also a live document',
-  ])
-    assert.ok(faulty.stderr.includes(fault), `${fault}\n${faulty.stderr}`)
+  const readme = 'packages/count/README.md'
+  const page = 'packages/count/docs/run.md'
+  const faults: [string, string, string, string][] = [
+    ['a broken link, also outside the pages', 'AGENTS.md', '[gone](gone.md)\n', 'AGENTS.md: broken link gone.md'],
+    ['a heading that is not there', 'AGENTS.md', '[no](docs/use.md#no)\n', 'AGENTS.md: no such heading docs/use.md#no'],
+    ['a broken link with a space', 'AGENTS.md', '[gone](<my gone.md>)\n', 'AGENTS.md: broken link my gone.md'],
+    ['a broken link with a title', 'AGENTS.md', "[gone](gone.md 'Gone')\n", 'AGENTS.md: broken link gone.md'],
+    ['a broken link with a title in parentheses', 'AGENTS.md', '[gone](gone.md (Gone))\n', 'AGENTS.md: broken link gone.md'],
+    ['no summary', 'docs/use.md', '# Use\n', 'docs/use.md: no `summary`'],
+    ['`related` to nothing', page, RUN.replace('covers:', 'related: ["[[docs/gone]]"]\ncovers:'), `${page}: \`related\` names no page: docs/gone.md`],
+    ['`covers` of nothing', page, RUN.replace('run.ts', '*.ts, packages/count/src/gone.ts'), `${page}: \`covers\` names no file: packages/count/src/gone.ts`],
+    ['`covers` of a whole directory', page, RUN.replace('run.ts', '*'), `${page}: \`covers\` names files, not a whole directory: packages/count/src/*`],
+    [
+      'a field over several lines',
+      page,
+      RUN.replace('covers: [packages/count/src/run.ts]', 'covers:\n  - packages/count/src/run.ts'),
+      `${page}: a field is \`name: value\``,
+    ],
+    ['a source file of no page', 'packages/count/src/new.ts', 'export {}\n', 'packages/count/src/new.ts: no page has it in `covers`'],
+    [
+      'a page without a link from its README',
+      'packages/count/docs/lone.md',
+      '---\nsummary: Lone\n---\n',
+      'packages/count/docs/lone.md: no link from packages/count/README.md',
+    ],
+    ['a page without a link in `docs`', 'docs/lone.md', '---\nsummary: Lone\n---\n', 'docs/lone.md: no link from docs/README.md'],
+    ['a link that is only in a code span', readme, README.replace('[Run](docs/run.md)', '`[Run](docs/run.md)`'), `${page}: no link from ${readme}`],
+    [
+      'a record without its ID',
+      'docs/research/RES-0001-a.md',
+      '---\nsummary: A\nid: RES-0002\nstatus: active\n---\n',
+      'docs/research/RES-0001-a.md: a record has `id: RES-0001`',
+    ],
+    ['a setting that the source has not', readme, README.replace('`limit`', '`most`'), `${readme}: the setting \`most\` is not in the source`],
+    ['a file that is not there', readme, README.replace('count.test', 'gone.test'), `${readme}: no such file: tests/gone.test.ts`],
+    ['a file named by its beginning', readme, README.replace('`src/index.ts`', '`src/inde`'), `${readme}: no such file: src/inde`],
+    ['sections in another order', readme, README.replace('## Contract', '## Rows'), `${readme}: its sections are not How it works, Contract`],
+    ['a section that is missing', readme, README.replace('## Contract\n', ''), `${readme}: no section Contract`],
+    ['a README over its length', readme, README + 'word '.repeat(700), `${readme}: 7`],
+    ['a page over its length', page, RUN + 'word '.repeat(900), `${page}: 9`],
+  ]
+  const kept: Record<string, string> = { 'AGENTS.md': '# Agents\n', 'docs/use.md': '---\nsummary: Use it\n---\n# Use\n', [readme]: README, [page]: RUN }
+  for (const [what, path, text, fault] of faults) {
+    write(path, text)
+    const { status, stderr } = run(['check'])
+    assert.ok(status === 1 && stderr.split('\n').some((line) => line.startsWith(fault)), `${what}: ${stderr}`)
+    if (path in kept) write(path, kept[path]!)
+    else rmSync(join(root, path))
+  }
+  // A record keeps its length, and a check of some paths reads only those.
+  write('docs/research/README.md', `---\nsummary: Records\n---\n${'word '.repeat(2000)}`)
+  assert.doesNotMatch(run(['check']).stderr, /research\/README\.md: \d+ words/)
+  rmSync(join(root, 'docs/research'), { recursive: true })
+  write('AGENTS.md', '# Agents\n\nCall f[0](a, b).\n')
+  assert.equal(run(['check', '.']).status, 0, 'a call is no link, and `.` is the whole tree')
+  assert.equal(run(['check', './docs/use.md']).status, 0)
+  assert.equal(run(['check', 'nowhere/']).status, 2)
 })
 
-test('`sync --check` fails on a stale block and leaves it, `impact` on a covering document that was not updated, and `trace` on an unknown name', {
+test('`impact` asks for the one page that describes the change, until it changes too or a commit or the pull request says why not; `trace` names it', {
   timeout: 300_000,
 }, (t) => {
-  const { root, write, run } = site(t)
-  assert.deepEqual([run('sync', '--check').status, run('impact', 'HEAD').status, run('trace', 'guide/use').status], [0, 0, 0])
+  const { write, commit, run } = site(t)
+  assert.deepEqual(run(['trace', 'packages/count/src/run.ts']), { status: 0, stdout: 'packages/count/docs/run.md\n', stderr: '' })
+  assert.deepEqual(run(['trace', 'docs/use.md']).stdout, 'packages/count/README.md\n')
+  assert.equal(run(['trace', 'gone.ts']).status, 3)
+  assert.equal(run(['impact', 'HEAD']).status, 0)
 
-  write('docs/decisions/ADR-0001-first.md', '---\nid: ADR-0001\nstatus: accepted\n---\n# First\n')
-  const index = () => readFileSync(join(root, 'docs/decisions/README.md'), 'utf8')
-  const before = index()
-  const stale = run('sync', '--check')
-  assert.deepEqual([stale.status, stale.stdout], [1, 'Stale generated blocks: docs/decisions/README.md\n'], stale.stderr)
-  assert.equal(index(), before)
-
-  write('src/a.ts', 'export const a = 1\n')
-  const missed = run('impact', 'HEAD')
-  assert.equal(missed.status, 1, missed.stderr)
-  assert.match(missed.stderr, /^DOC-IMP-001 docs\/guide\/use\.md: covered path changed \(src\/a\.ts\)/)
-
-  const unknown = run('trace', 'ADR-0042')
-  assert.deepEqual([unknown.status, unknown.stderr], [3, 'Unknown document or ID: ADR-0042\n'])
+  write('packages/count/src/run.ts', 'export const a = 1\n')
+  commit('a change')
+  const missed = run(['impact', 'HEAD~1'])
+  assert.equal(missed.status, 1)
+  assert.match(missed.stderr, /^packages\/count\/docs\/run\.md: describes packages\/count\/src\/run\.ts, which changed\.[^\n]*\n$/)
+  const waiver = 'Docs-Unchanged: packages/count/docs/run.md — a private name'
+  assert.equal(run(['impact', 'HEAD~1'], waiver).status, 0)
+  assert.equal(run(['impact', 'HEAD~1'], waiver.replace('— ', '—\n')).status, 0, 'the Host wraps a long line')
+  for (const none of ['', '\n\n- another point', '\n- another point', ' —\n- another point', ' —\nCo-Authored-By: a name', ' — <reason>']) {
+    assert.equal(run(['impact', 'HEAD~1'], `Docs-Unchanged: packages/count/docs/run.md${none}`).status, 1, 'a waiver gives a reason')
+  }
+  assert.equal(run(['impact', 'HEAD~1'], missed.stderr).status, 1, 'the message of `impact` is no waiver')
+  write('packages/count/docs/run.md', `${RUN}More.\n`)
+  assert.equal(run(['impact', 'HEAD~1']).status, 0)
+  write('packages/count/docs/run.md', RUN)
+  commit(`why\n\n${waiver}`)
+  assert.equal(run(['impact', 'HEAD~2']).status, 0)
 })

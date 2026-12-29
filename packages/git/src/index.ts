@@ -28,7 +28,7 @@ const run = promisify(execFile)
 const SIGNING = ['commit.gpgSign', 'tag.gpgSign', 'push.gpgSign']
 /**
  * The events git has a hook for. `core.hooksPath` stops the files in the hooks directory, and `hook.<event>.enabled` those that a
- * configuration names (`hook.<name>.event`), whatever their names (README, "Hooks and signing").
+ * configuration names (`hook.<name>.event`), whatever their names (docs/call-git.md, "Hooks and signing").
  */
 const EVENTS = [
   'applypatch-msg',
@@ -54,7 +54,7 @@ const EVENTS = [
   'pre-auto-gc',
   'post-index-change',
 ]
-/** With these git flushes the objects and refs that it writes to the disk (README, "What is flushed to the disk"). */
+/** With these git flushes the objects and refs that it writes to the disk (docs/call-git.md, "What is flushed to the disk"). */
 export const FLUSHED = { 'core.fsync': 'committed', 'core.fsyncMethod': 'batch' }
 const FLUSH = Object.entries(FLUSHED).flatMap(([name, value]) => ['-c', `${name}=${value}`])
 /** Never run repository hooks or sign, nor refuse a file because its line ends would not come back as they are (`core.safecrlf`). */

@@ -1,510 +1,216 @@
 #!/usr/bin/env python3
-"""Dependency-free documentation bootstrap checker for System (level 1).
+"""Holds the documents to docs/governance/documentation.md, which says what each rule is for.
 
-The normative standard is docs/governance/documentation-architecture.md.
-This checker implements level 1 plus limited graph and generator checks; it
-does not claim complete level 2/3 conformance. Run from any directory with Python 3.8+.
+  docs.py check [path...]  every rule, or only on the Markdown files under these paths
+  docs.py trace <file>     the pages that describe a source file; for a page, the pages related to it
+  docs.py impact <base>    the pages whose source changed since <base>, and that neither changed nor were waived
 
-Exit codes: 0 success; 1 a check failed or a document could not be read; 2 a
-usage error (argparse); 3 `trace` of a path or ID no document knows (callers
-branch on it, not on the message).
+Exit codes: 0 success, 1 a fault, 2 a usage error, 3 `trace` of a file that no page covers.
+Python 3.8 or later and Git; no other dependency.
 """
-from __future__ import annotations
-
-import argparse
 import fnmatch
 import os
 import re
 import subprocess
 import sys
-from collections import defaultdict, deque
-from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ROOT / "docs"
-PROFILE = "governance/documentation.md"
-EXIT_UNKNOWN = 3  # `trace` of a path or ID no document knows
-RELATIONS = ("implements", "decided-by", "covers", "verified-by",
-             "supersedes", "evidence", "related")
-FIELDS = {"id", "type", "status", "date", "created", "summary", "owners",
-          "reviewed", "implementation", "family", "family-labels", "unverified",
-          *RELATIONS}
-PROFILE_FIELDS = {"level", "areas", "id-prefixes", "source-roots",
-                  "forbidden-names", "ledger", "reachability-depth",
-                  "review-days", "max-lines", "reviewed", *RELATIONS}
-STATUSES = {
-    "proposal": {"draft", "proposed", "accepted", "rejected", "implementing",
-                 "implemented", "superseded", "withdrawn"},
-    "research": {"active", "concluded", "promoted"},
-    "decision": {"proposed", "accepted", "rejected", "superseded",
-                 "superseded-in-part", "deprecated"},
-}
-LIVING = {"draft", "active", "deprecated"}
-MARKDOWN_LINK = re.compile(r"!?\[[^\]]+\]\(([^)\n]+)\)")
-WIKILINK = re.compile(r"\[\[([^\]]+)\]\]")
-BLOCK = re.compile(r"(<!-- docs:begin ([^ ]+) -->\n)(.*?)(<!-- docs:end \2 -->)",
-                   re.DOTALL)
-HEADER = re.compile(r"^# (.+)$", re.MULTILINE)
-ID_PATTERN = re.compile(r"^[A-Z][A-Z0-9]*-\d{4}$")
-WAIVER = re.compile(r"docs-unchanged:\s*(\S+)\s*[-—–]+\s*(\S.*)", re.IGNORECASE)
-TRAILER = re.compile(r"\s*(\S+)\s*[-—–]+\s*(\S.*)")
-
-def prose_only(text: str) -> str:
-    """Ignore examples and code when checking authored document links."""
-    text = re.sub(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$", "", text)
-    text = re.sub(r"(?m)^(?: {4}|\t).*?$", "", text)
-    return re.sub(r"`[^`\n]*`", "", text)
+SECTIONS = ["How it works", "Contract", "Find what you need", "Settings", "Code", "Connected"]
+REQUIRED = ["How it works", "Contract", "Code", "Connected"]
+README_WORDS, PAGE_WORDS = 700, 900
+# Records keep their whole reasoning, and `gate` reads the merge rule from sections of the last one.
+ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
+PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
+SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
+LINK = re.compile(r"\]\((<[^>\n]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)")
+RECORD = re.compile(r"docs/research/([A-Z]+-\d+)-")
+# A page and a reason, which the Host may have wrapped to the next line but not to a trailer, and not the `<reason>` of the message below.
+WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+(?:[ \t]+|[ \t]*\n(?![\w-]+:))[^\s<*#-]")
 
 
-def front_matter(text: str, path: str, errors: list[str]) -> tuple[dict[str, list[str]], str]:
-    if not text.startswith("---\n"):
-        return {}, text
-    closing = text.find("\n---\n", 4)
-    if closing == -1:
-        errors.append(f"DOC-ID-003 {path}: unclosed front matter")
-        return {}, text
-    fm: dict[str, list[str]] = {}
-    current = ""
-    for number, line in enumerate(text[4:closing].splitlines(), 2):
-        match = re.fullmatch(r"([a-z][a-z-]*):(?:\s*(.*))?", line)
-        if match:
-            current = match.group(1)
-            if current in fm:
-                errors.append(f"DOC-ID-001 {path}:{number}: duplicate {current}")
-            raw = (match.group(2) or "").strip()
-            if raw.startswith("[") and raw.endswith("]"):
-                value = [part.strip() for part in raw[1:-1].split(",") if part.strip()]
-            elif raw:
-                value = [raw.strip("\"'")]
-            else:
-                value = []
-            fm[current] = value
-        elif line.startswith("  - ") and current:
-            fm[current].append(line[4:].strip())
-        elif line.strip():
-            errors.append(f"DOC-ID-001 {path}:{number}: expected flat YAML field/list")
-    return fm, text[closing + 5:]
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
 
 
-def first(meta: dict[str, list[str]], key: str, default: str = "") -> str:
-    return next(iter(meta.get(key, [])), default)
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
 
 
-@dataclass
-class Document:
-    rel: str
-    path: Path
-    meta: dict[str, list[str]]
-    body: str
-    kind: str
-    identity: str
-    doc_id: str
-    router: bool
-
-
-class Graph:
-    def __init__(self) -> None:
-        self._repository_files: list[str] | None = None
-        self.errors: list[str] = []
-        if not (DOCS / PROFILE).is_file():
-            raise ValueError(f"missing docs/{PROFILE}")
-        self.profile, _ = front_matter(
-            (DOCS / PROFILE).read_text(encoding="utf-8"), f"docs/{PROFILE}", self.errors
-        )
-        self.areas = dict(self.pairs("areas"))
-        self.prefixes = dict(self.pairs("id-prefixes"))
-        self.forbidden = set(self.profile.get("forbidden-names", []))
-        self.docs: list[Document] = []
-        self.by_id: dict[str, Document] = {}
-        self.by_identity: dict[str, Document] = {}
-        self.by_name: dict[str, list[Document]] = defaultdict(list)
-        self.scan()
-
-    def pairs(self, field: str) -> list[tuple[str, str]]:
-        result = []
-        for pair in self.profile.get(field, []):
-            if "=" not in pair:
-                self.errors.append(f"DOC-ID-001 docs/{PROFILE}: bad {field} value: {pair}")
-            else:
-                result.append(tuple(pair.split("=", 1)))
-        return result
-
-    def scan(self) -> None:
-        for path in sorted(DOCS.rglob("*.md")):
-            rel = path.relative_to(DOCS).as_posix()
-            text = path.read_text(encoding="utf-8")
-            meta, body = front_matter(text, f"docs/{rel}", self.errors)
-            area = rel.split("/", 1)[0]
-            kind = first(meta, "type", self.areas.get(area, ""))
-            router = path.name == "README.md"
-            identity = path.parent.relative_to(DOCS).as_posix() if router else rel[:-3]
-            if identity == ".":
-                identity = ""
-            doc = Document(rel, path, meta, body, kind, identity,
-                           first(meta, "id"), router)
-            self.docs.append(doc)
-            self.by_identity[identity] = doc
-            self.by_name[path.stem].append(doc)
-            if doc.doc_id:
-                if doc.doc_id in self.by_id:
-                    self.errors.append(f"DOC-ID-002 docs/{rel}: duplicate {doc.doc_id}")
-                self.by_id[doc.doc_id] = doc
-
-    def resolve(self, target: str) -> Document | None:
-        target = target.split("|", 1)[0].split("#", 1)[0].strip()
-        if target in self.by_id:
-            return self.by_id[target]
-        if target in self.by_identity:
-            return self.by_identity[target]
-        matches = self.by_name.get(target, [])
-        return matches[0] if len(matches) == 1 else None
-
-    def links(self, doc: Document) -> set[str]:
-        linked: set[str] = set()
-        for raw in MARKDOWN_LINK.findall(prose_only(doc.body)):
-            target = unquote(raw.split("#", 1)[0].strip().strip("<>").split(" ", 1)[0])
-            if not target or re.match(r"^[A-Za-z]+:", target):
+def split(path):
+    """The fields of a page, each a list, and its text."""
+    text, fields = read(path), {}
+    front = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if front:
+        for line in front[1].splitlines():
+            key, _, value = line.partition(":")
+            value = value.strip()
+            if not value or line[0] in " \t-":
+                fields.setdefault("unread", []).append(line.strip())
                 continue
-            dest = (doc.path.parent / target).resolve()
-            if dest.is_file() and dest.suffix == ".md" and DOCS in dest.parents:
-                linked.add(dest.relative_to(DOCS).as_posix())
-        for raw in WIKILINK.findall(prose_only(doc.body)):
-            resolved = self.resolve(raw)
-            if resolved is not None:
-                linked.add(resolved.rel)
-        return linked
+            listed = value.startswith("[") and value.endswith("]") and not value.startswith("[[")
+            fields[key] = [v.strip().strip("\"'") for v in (value[1:-1].split(",") if listed else [value]) if v.strip()]
+        text = text[front.end():]
+    return fields, text
 
-    @staticmethod
-    def source_directories(source: Path) -> list[Path]:
-        """Directories under a source root that hold files git does not ignore."""
-        try:
-            listed = subprocess.run(
-                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", str(source)],
-                cwd=ROOT, check=True, capture_output=True, text=True,
-            ).stdout.splitlines()
-        except (OSError, subprocess.CalledProcessError):
-            return [source, *(p for p in source.rglob("*") if p.is_dir())]
-        directories = {source}
-        for file in listed:
-            parent = (ROOT / file).parent
-            while parent != source and source in parent.parents:
-                directories.add(parent)
-                parent = parent.parent
-        return sorted(directories)
 
-    def check_structure(self) -> None:
-        for name in ("README.md", "AGENTS.md", "docs/README.md"):
-            if not (ROOT / name).is_file():
-                self.errors.append(f"DOC-STR-001 missing {name}")
-        if (DOCS / "src").exists():
-            self.errors.append("DOC-STR-003 docs/src mirror is forbidden")
-        for directory in [DOCS, *(p for p in DOCS.rglob("*") if p.is_dir())]:
-            rel = directory.relative_to(DOCS).as_posix()
-            if directory != DOCS and directory.name.lower() in self.forbidden:
-                self.errors.append(f"DOC-STR-004 forbidden directory docs/{rel}")
-            if not (directory / "README.md").is_file():
-                self.errors.append(f"DOC-STR-001 missing docs/{rel}/README.md")
-            sibling = directory.with_suffix(".md")
-            if directory != DOCS and sibling.is_file():
-                self.errors.append(f"DOC-STR-003 duplicate router {sibling}")
-        for file in DOCS.rglob("*"):
-            if file.is_file() and file.stem.lower() in self.forbidden:
-                self.errors.append(f"DOC-STR-004 forbidden name {file.relative_to(ROOT)}")
-        for root in self.profile.get("source-roots", []):
-            roots = sorted(ROOT.glob(root))
-            if not roots:
-                self.errors.append(f"DOC-STR-002 unmatched source-root: {root}")
-            for source in roots:
-                if source.is_dir():
-                    for directory in self.source_directories(source):
-                        if not (directory / "README.md").exists():
-                            self.errors.append(
-                                f"DOC-STR-002 missing {directory.relative_to(ROOT)}/README.md"
-                            )
-        files = [ROOT / "README.md", ROOT / "AGENTS.md",
-                 *(p for p in DOCS.rglob("*.md"))]
-        for file in files:
-            if not file.exists():
-                continue
-            text = file.read_text(encoding="utf-8")
-            for raw in MARKDOWN_LINK.findall(prose_only(text)):
-                target = unquote(raw.split("#", 1)[0].strip().strip("<>").split(" ", 1)[0])
-                if not target or re.match(r"^[A-Za-z]+:", target):
+def prose(text):
+    return re.sub(r"(?ms)^[ \t]*(```+|~~~+).*?^[ \t]*\1[ \t]*$", "", text)
+
+
+def links(text):
+    """The targets of the links in the words of a text: not in code or a comment."""
+    words = re.sub(r"(?s)<!--.*?-->", "", re.sub(r"`[^`\n]*`", "", prose(text)))
+    return [raw.strip("<>") for raw in LINK.findall(words)]
+
+
+def anchors(path):
+    """The anchors GitHub gives the headings of a file."""
+    found, seen = set(), {}
+    for heading in re.findall(r"(?m)^ {0,3}#{1,6} +(.+?)(?: +#+)? *$", prose(split(path)[1])):
+        heading = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+        slug = re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-")
+        found.add(f"{slug}-{seen[slug]}" if slug in seen else slug)
+        seen[slug] = seen.get(slug, 0) + 1
+    return found | set(re.findall(r'<a (?:id|name)="([^"]+)"', read(path)))
+
+
+def section(text, name):
+    found = re.search(rf"(?ms)^## {re.escape(name)}\n(.*?)(?=^## |\Z)", text)
+    return found[1] if found else ""
+
+
+def covered(path, fields):
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in fields.get("covers", []))
+
+
+class Docs:
+    def __init__(self):
+        listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+        self.files = sorted({path for path in listed if path and (ROOT / path).is_file()})
+        self.markdown = [path for path in self.files if path.endswith(".md") and not (ROOT / path).is_symlink()]
+        self.pages = {path: split(path) for path in self.markdown if PAGE.match(path)}
+
+    def related(self, page):
+        return [re.sub(r"^\[\[|\]\]$", "", raw).split("|")[0] + ".md" for raw in self.pages[page][0].get("related", [])]
+
+    def check(self, under):
+        faults = []
+        chosen = lambda path: not under or any(u == "." or path == u or path.startswith(u + "/") for u in under)
+        known = {}
+        for path in filter(chosen, self.markdown):
+            for raw in links(split(path)[1]):
+                if re.match(r"[A-Za-z][\w+.-]*:", raw):
                     continue
-                path = (file.parent / target).resolve()
-                inside_root = path == ROOT or ROOT in path.parents
-                if not inside_root or not path.exists():
-                    self.errors.append(
-                        f"DOC-LNK-001 {file.relative_to(ROOT)}: broken link {raw}"
-                    )
+                file, _, anchor = unquote(raw).partition("#")
+                target = os.path.relpath((ROOT / path).parent.joinpath(file) if file else ROOT / path, ROOT)
+                if target.startswith("..") or not (ROOT / target).exists():
+                    faults.append(f"{path}: broken link {raw}")
+                elif anchor and (ROOT / target).is_dir():
+                    faults.append(f"{path}: no such heading {raw}")
+                elif anchor and target.endswith(".md"):
+                    if target not in known:
+                        known[target] = anchors(target)
+                    if anchor not in known[target]:
+                        faults.append(f"{path}: no such heading {raw}")
+        for page in filter(chosen, self.pages):
+            faults += [f"{page}: {fault}" for fault in self.page(page)]
+        for file in filter(SOURCE.match, filter(chosen, self.files)):
+            if not any(covered(file, fields) for fields, _ in self.pages.values()):
+                faults.append(f"{file}: no page has it in `covers`")
+        return faults
 
-    def repository_files(self) -> list[str]:
-        """Repository-relative paths git does not ignore, listed once (a walk per document took 108 s on CI)."""
-        if self._repository_files is None:
-            try:
-                out = subprocess.run(
-                    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                    cwd=ROOT, check=True, capture_output=True, text=True,
-                ).stdout
-                self._repository_files = [n for n in out.split("\0") if n]
-            except (OSError, subprocess.CalledProcessError):
-                self._repository_files = [
-                    p.relative_to(ROOT).as_posix()
-                    for p in ROOT.rglob("*") if p.is_file() and ".git" not in p.parts
-                ]
-        return self._repository_files
+    def page(self, page):
+        fields, text = self.pages[page]
+        package = re.match(r"packages/[^/]+(?=/)", page)
+        front = package and page == f"{package[0]}/README.md"
+        if not fields.get("summary"):
+            yield "no `summary`"
+        for line in fields.get("unread", []):
+            yield f"a field is `name: value` or `name: [a, b]` on one line: {line}"
+        record = RECORD.match(page)
+        if record and (fields.get("id") != [record[1]] or not fields.get("status")):
+            yield f"a record has `id: {record[1]}` and a `status`"
+        for target in self.related(page):
+            if target not in self.files:
+                yield f"`related` names no page: {target}"
+        for pattern in fields.get("covers", []):
+            if pattern.endswith("*"):
+                yield f"`covers` names files, not a whole directory: {pattern}"
+            elif not fnmatch.filter(self.files, pattern):
+                yield f"`covers` names no file: {pattern}"
+        words, most = len(text.split()), README_WORDS if front else PAGE_WORDS
+        if words > most and not ANY_LENGTH.match(page):
+            yield f"{words} words, at most {most}"
+        door = f"{package[0]}/README.md" if package else os.path.dirname(page) + "/README.md"
+        doors = [door] if package else sorted({door, "docs/README.md"} - {page})
+        if page != (door if package else "docs/README.md") and page != "packages/README.md" and not any(self.links(d, page) for d in doors):
+            yield f"no link from {' or '.join(doors)}"
+        if package:
+            yield from self.names(package[0], section(text, "Settings") if front else text if page.endswith("/settings.md") else "")
+        if front:
+            names = re.findall(r"(?m)^## (.+)$", prose(text))
+            if names != [s for s in SECTIONS if s in names]:
+                yield f"its sections are not {', '.join(SECTIONS)}, in this order: {', '.join(names)}"
+            for name in REQUIRED:
+                if name not in names:
+                    yield f"no section {name}"
+            for file in re.findall(r"`((?:src|bin|tests|workflows)/[^`\s]+)`", section(text, "Code")):
+                if not any(fnmatch.filter(self.files, f"{package[0]}/{file.rstrip('/')}{end}") for end in ("", "/*")):
+                    yield f"no such file: {file}"
 
-    def check_identity_links(self) -> None:
-        for doc in self.docs:
-            path = f"docs/{doc.rel}"
-            allowed = PROFILE_FIELDS if doc.rel == PROFILE else FIELDS
-            for key in doc.meta:
-                if key not in allowed:
-                    self.errors.append(f"DOC-ID-001 {path}: unknown field {key}")
-            if doc.kind == "":
-                if doc.rel != "README.md":
-                    self.errors.append(f"DOC-ID-001 {path}: no document type")
-            elif doc.kind != self.areas.get(doc.rel.split("/")[0], doc.kind):
-                self.errors.append(f"DOC-ID-001 {path}: type conflicts with area")
-            prefix = self.prefixes.get(doc.kind)
-            if prefix and not doc.router:
-                if not doc.doc_id or not doc.path.stem.startswith(doc.doc_id + "-"):
-                    self.errors.append(f"DOC-ID-002 {path}: id must prefix filename")
-                if not doc.doc_id or not ID_PATTERN.fullmatch(doc.doc_id):
-                    self.errors.append(f"DOC-ID-002 {path}: missing/invalid ID")
-                if not doc.doc_id.startswith(prefix + "-"):
-                    self.errors.append(f"DOC-ID-002 {path}: wrong prefix")
-                if not first(doc.meta, "status"):
-                    self.errors.append(f"DOC-ID-003 {path}: status required")
-            status = first(doc.meta, "status", "active")
-            valid = STATUSES.get(doc.kind, LIVING)
-            if not doc.router and status not in valid:
-                self.errors.append(f"DOC-ID-003 {path}: invalid {doc.kind} status {status}")
-            if not doc.router and doc.kind == "proposal" and not (first(doc.meta, "created") or first(doc.meta, "date")):
-                self.errors.append(f"DOC-ID-003 {path}: creation date required")
-            for raw in WIKILINK.findall(prose_only(doc.body)):
-                if self.resolve(raw) is None:
-                    self.errors.append(f"DOC-LNK-002 {path}: unresolved [[{raw}]]")
-            for relation in RELATIONS:
-                for target in doc.meta.get(relation, []):
-                    if relation in ("covers", "verified-by") and any(
-                        fnmatch.fnmatch(name, target) for name in self.repository_files()
-                    ):
-                        continue
-                    if self.resolve(target) is None:
-                        self.errors.append(f"DOC-LNK-005 {path}: unresolved {relation}: {target}")
+    def links(self, door, page):
+        return door in self.pages and any(
+            os.path.normpath(os.path.join(os.path.dirname(door), raw.split("#")[0])) == page for raw in links(self.pages[door][1]))
 
-    def check_typed_edges(self) -> None:
-        """Every document under docs/ declares at least one typed edge; routers and the ledger are excepted."""
-        ledger = first(self.profile, "ledger")
-        for doc in self.docs:
-            if doc.router or doc.rel == ledger:
-                continue
-            if not any(doc.meta.get(relation) for relation in RELATIONS):
-                self.errors.append(
-                    f"DOC-GRF-001 docs/{doc.rel}: no typed edge in front matter ({', '.join(RELATIONS)})")
+    def names(self, package, text):
+        """The settings a table names, in the first column under `Field` or `Setting`, are words of the package's source."""
+        source = "\n".join(read(f) for f in self.files if f.startswith(package + "/") and SOURCE.match(f) and f.endswith((".ts", ".yml")))
+        for table in re.findall(r"(?m)^\| (?:Field|Setting) \|.*\n\|.*\n((?:\|.*\n?)*)", text):
+            for cell in re.findall(r"(?m)^\| (.+?) \|", table):
+                for name in re.findall(r"\w+", " ".join(re.findall(r"`([^`]+)`", cell))):
+                    if not re.search(rf"\b{name}\b", source):
+                        yield f"the setting `{name}` is not in the source"
 
-    def check_ledger_ids(self) -> None:
-        """An ID in the first column of a ledger row is retired: no live document may still carry it."""
-        ledger = first(self.profile, "ledger")
-        if not ledger:
-            return
-        path = ROOT / "docs" / ledger
-        if not path.is_file():
-            return
-        for line in path.read_text(encoding="utf-8").splitlines():
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            if not line.lstrip().startswith("|") or not cells or cells[0] in ("id", "") or set(cells[0]) <= {"-", ":"}:
-                continue
-            live = self.by_id.get(cells[0])
-            if live and live.rel != ledger:
-                self.errors.append(f"DOC-RET-002 docs/{ledger}: {cells[0]} is also a live document docs/{live.rel}")
+    def trace(self, file):
+        if file in self.pages:
+            return sorted({*self.related(file), *(page for page in self.pages if file in self.related(page))})
+        return [page for page, (fields, _) in self.pages.items() if covered(file, fields)]
 
-    def check_reachability(self) -> None:
-        index = self.by_identity.get("")
-        if not index:
-            return
-        depth = int(first(self.profile, "reachability-depth", "3"))
-        visited = {index.rel}
-        pending = deque([(index, 0)])
-        by_rel = {doc.rel: doc for doc in self.docs}
-        while pending:
-            node, hops = pending.popleft()
-            if hops >= depth:
-                continue
-            for rel in self.links(node):
-                if rel in by_rel and rel not in visited:
-                    visited.add(rel)
-                    pending.append((by_rel[rel], hops + 1))
-        for doc in self.docs:
-            if doc.rel not in visited:
-                self.errors.append(f"DOC-GRF-002 docs/{doc.rel}: unreachable from docs/README.md")
-
-    def generate(self, doc: Document, name: str) -> str:
-        if not name.startswith("index:"):
-            raise ValueError(f"unsupported generated block: {name}")
-        kind = name[len("index:"):]
-        entries = sorted(
-            (d for d in self.docs if d.kind == kind and not d.router and d.doc_id),
-            key=lambda d: d.doc_id
-        )
-        rows = []
-        for entry in entries:
-            title_match = HEADER.search(entry.body)
-            title = title_match.group(1) if title_match else entry.doc_id
-            summary = first(entry.meta, "summary")
-            target = os.path.relpath(entry.path, doc.path.parent).replace(os.sep, "/")
-            row = (f"- [{entry.doc_id} — {title}]({target}) — "
-                   f"{first(entry.meta, 'status', 'active')} — {summary}")
-            rows.append(row)
-        return "\n".join(rows) + ("\n" if rows else "")
-
-    def sync(self, check: bool) -> int:
-        changed = []
-        for doc in self.docs:
-            text = doc.path.read_text(encoding="utf-8")
-            def replace(match: re.Match[str]) -> str:
-                try:
-                    generated = self.generate(doc, match.group(2))
-                except ValueError as exc:
-                    self.errors.append(f"DOC-GEN-001 docs/{doc.rel}: {exc}")
-                    return match.group(0)
-                return match.group(1) + generated + match.group(4)
-            updated = BLOCK.sub(replace, text)
-            if updated != text:
-                changed.append(f"docs/{doc.rel}")
-                if not check:
-                    doc.path.write_text(updated, encoding="utf-8")
-        if changed:
-            print(("Stale" if check else "Updated") + " generated blocks: " + ", ".join(changed))
-        if self.errors:
-            print("\n".join(self.errors), file=sys.stderr)
-        return int(bool(self.errors or (check and changed)))
-
-    def trace(self, target: str) -> int:
-        name = target[len("docs/"):] if target.startswith("docs/") else target
-        name = name[: -len(".md")] if name.endswith(".md") else name
-        source = self.resolve(name)
-        if source is None:
-            covering = list(
-                d for d in sorted(self.docs, key=lambda d: d.rel)
-                if any(fnmatch.fnmatch(target, pattern) for pattern in d.meta.get("covers", []))
-            )
-            if covering:
-                for doc in covering:
-                    print(f"docs/{doc.rel}" + (f" [{doc.doc_id}]" if doc.doc_id else ""))
-                return 0
-            print(f"Unknown document or ID: {target}", file=sys.stderr)
-            return EXIT_UNKNOWN
-        adjacency: dict[str, set[str]] = defaultdict(set)
-        for doc in self.docs:
-            for field in RELATIONS:
-                for name in doc.meta.get(field, []):
-                    dest = self.resolve(name)
-                    if dest:
-                        adjacency[doc.rel].add(dest.rel)
-                        adjacency[dest.rel].add(doc.rel)
-        seen = {source.rel}
-        queue = deque([source.rel])
-        while queue:
-            rel = queue.popleft()
-            for nxt in sorted(adjacency[rel]):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    queue.append(nxt)
-        for rel in sorted(seen):
-            doc = next(d for d in self.docs if d.rel == rel)
-            print(f"docs/{rel}" + (f" [{doc.doc_id}]" if doc.doc_id else ""))
-        return 0
-
-    def impact(self, base: str) -> int:
-        try:
-            diff_out = subprocess.check_output(
-                ["git", "diff", "-z", "--name-only", base],
-                cwd=ROOT, text=True, stderr=subprocess.PIPE
-            )
-            untracked_out = subprocess.check_output(
-                ["git", "ls-files", "-z", "--others", "--exclude-standard"],
-                cwd=ROOT, text=True, stderr=subprocess.PIPE
-            )
-            # ADR-0019 decision 4: a waiver is a `Docs-Unchanged: <path> — <reason>` trailer of a commit in base..HEAD.
-            trailers = subprocess.check_output(
-                ["git", "log", f"{base}..HEAD", "--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)"],
-                cwd=ROOT, text=True, stderr=subprocess.PIPE
-            )
-        except subprocess.CalledProcessError as exc:
-            print(exc.stderr.strip(), file=sys.stderr)
-            return 1
-        changed = {p for p in diff_out.split("\0") + untracked_out.split("\0") if p}
-        pr_body = os.environ.get("PR_BODY")
-        waivers = {m.group(1) for m in WAIVER.finditer(pr_body or "")}
-        waivers |= {m.group(1) for line in trailers.splitlines() if (m := TRAILER.fullmatch(line))}
-        errors = []
-        for doc in self.docs:
-            patterns = doc.meta.get("covers", [])
-            hits = sorted(
-                path for path in changed
-                if any(fnmatch.fnmatch(path, pattern) for pattern in patterns)
-            )
-            if hits:
-                doc_path = f"docs/{doc.rel}"
-                if doc_path not in changed and doc_path not in waivers:
-                    where = (
-                        "a `Docs-Unchanged: <path> — <reason>` trailer of a commit, or the PR body"
-                        if pr_body is not None
-                        else "a `Docs-Unchanged: <path> — <reason>` trailer of a commit; a PR body does not reach this check"
-                    )
-                    errors.append(
-                        f"DOC-IMP-001 {doc_path}: covered path changed ({', '.join(hits)}); "
-                        f"update it or waive it ({where})"
-                    )
-        if errors:
-            print("\n".join(errors), file=sys.stderr)
-        return int(bool(errors))
-
-    def check(self) -> int:
-        self.check_structure()
-        self.check_identity_links()
-        self.check_typed_edges()
-        self.check_ledger_ids()
-        self.check_reachability()
-        if self.errors:
-            print("\n".join(self.errors), file=sys.stderr)
-            return 1
-        print(f"Documentation validated: {len(self.docs)} documents (profile level "
-              f"{first(self.profile, 'level', '?')})")
-        return 0
+    def impact(self, base):
+        base = git("merge-base", base, "HEAD").strip()
+        changed = {p for p in (git("diff", "-z", "--name-only", "--no-renames", base) + git("ls-files", "-z", "--others", "--exclude-standard")).split("\0") if p}
+        waived = set(WAIVER.findall(git("log", f"{base}..HEAD", "--format=%B") + "\n" + os.environ.get("PR_BODY", "")))
+        for page, (fields, _) in self.pages.items():
+            hits = [path for path in sorted(changed) if covered(path, fields)]
+            if hits and page not in changed and page not in waived:
+                yield (f"{page}: describes {', '.join(hits)}, which changed. Read it and correct it; if it is still true, "
+                       f"say so in a commit: Docs-Unchanged: {page} — <reason>")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check")
-    sync = sub.add_parser("sync")
-    sync.add_argument("--check", action="store_true")
-    trace = sub.add_parser("trace")
-    trace.add_argument("target")
-    impact = sub.add_parser("impact")
-    impact.add_argument("base")
-    opts = parser.parse_args()
-    try:
-        graph = Graph()
-        if opts.command == "check":
-            return graph.check()
-        if opts.command == "sync":
-            return graph.sync(opts.check)
-        if opts.command == "trace":
-            return graph.trace(opts.target)
-        if opts.command == "impact":
-            return graph.impact(opts.base)
-    except (OSError, ValueError) as exc:
-        print(f"docs: {exc}", file=sys.stderr)
+def main(args):
+    command, rest = (args[0], args[1:]) if args else ("", [])
+    if command not in ("check", "trace", "impact") or (command != "check" and len(rest) != 1):
+        print(__doc__, file=sys.stderr)
+        return 2
+    docs = Docs()
+    if command == "trace":
+        found = docs.trace(rest[0])
+        print("\n".join(found) if found else f"no page covers {rest[0]}", file=sys.stdout if found else sys.stderr)
+        return 0 if found else 3
+    paths = [os.path.relpath(path, ROOT) if os.path.isabs(path) else os.path.normpath(path) for path in rest] if command == "check" else []
+    for path in paths:
+        if path != "." and not any(file == path or file.startswith(path + "/") for file in docs.files):
+            print(f"no file of the repository: {path}", file=sys.stderr)
+            return 2
+    faults = docs.check(paths) if command == "check" else list(docs.impact(rest[0]))
+    if faults:
+        print("\n".join(faults), file=sys.stderr)
         return 1
-    return 2
+    print(f"{len(docs.pages)} pages, no fault")
+    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main(sys.argv[1:]))
