@@ -75,8 +75,9 @@ const draw = () => {
   // A part of System that is not there, or no more, leaves the address.
   if (partNamed() && !partIs(partNamed())) leave(true)
   if (!named0()) S.under = partNamed()
-  // What stands on Home itself in the wide layout has no dialog over it there.
-  if (wide() && $('dlg').open && (shownPiece || shownAsk || (T?.work && T.work === S.at?.key))) $('dlg').close()
+  // What stands beside the list of Home has no dialog over it there.
+  const now = wide() && r === 'home' && $('dlg').open && atNow()
+  if (now && now.key === { part: shownPiece, wait: shownAsk?.[0], run: T?.work }[now.kind]) $('dlg').close()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
   // A Topic that is a page of its own on a phone names its Project itself.
   $('pj').innerHTML = !wide() && r === 'research' && topicOf(tree()) ? '' : projectBar()

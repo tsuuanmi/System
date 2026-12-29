@@ -68,8 +68,9 @@ const twinHtml = (r) =>
 // The questions that wait, in the order of the notes; the Accounts to sign in come after them.
 const questionsNow = () => D.asked.filter((a) => mine(a) && !leaves(a) && !twins(a).length)
 
-// What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits. A question whose
-// pull requests are over and a Work that ended stay until another is chosen, so that what became of them is seen.
+// What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits, which stays
+// while it is in the list, whatever a read brings before it. A chosen question whose pull requests are over and a Work that ended
+// stay until another is chosen, so that what became of them is seen.
 const atNow = () => {
   const k = named0() ? S.under : partNamed(),
     at = S.at
@@ -84,9 +85,11 @@ const atNow = () => {
     const w = rowOf(at.key) || W?.row
     if (w && mine(w)) return at
   }
-  const [a] = questionsNow(),
-    [r] = out()
-  return a ? { kind: 'wait', key: askId(a), a } : r && { kind: 'sign', key: r }
+  const L = [...questionsNow().map((a) => ({ kind: 'wait', key: askId(a), a })), ...out().map((key) => ({ kind: 'sign', key }))],
+    id = (x) => `${x.kind} ${x.key}`,
+    now = L.find((x) => id(x) === S.first) || L[0]
+  S.first = now && id(now)
+  return now
 }
 
 // In the wide layout a choice takes the place of the part of System that the address names.
@@ -156,6 +159,7 @@ const home = () => {
   if (at?.kind === 'run' && W?.work !== at.key) W = reader({ work: at.key })
   // Where the title says that it is not known what waits, no line says that nothing does.
   const list =
+      saidHere() +
       group('waits', 'For you', waiting || (hidden() ? '' : none('Nothing waits for you.'))) +
       group('runs', 'Running', working || (D.error || late() ? '' : none('Nothing runs.'))) +
       group('check', 'To check', check.map((x) => partRow(x, ' bad', now)).join('')),

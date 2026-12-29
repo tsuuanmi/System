@@ -33,4 +33,6 @@ A paused or deleted entry is kept in `<Host home>/ui/schedules-aside.yml`, mode 
 
 ## A press until its answer
 
+That a change of a Schedule was saved is said on the page where you pressed, until a read shows what the Host took over or why it refused.
+
 **When the page says that it is not known** whether a label, a Schedule or a Question was changed, it sends nothing again: look before you press again.

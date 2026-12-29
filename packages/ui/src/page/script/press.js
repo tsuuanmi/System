@@ -16,6 +16,7 @@ const SENDS = 'button:is([data-save],[data-spause],[data-ssure],[data-ssave],[da
       w.className = bad ? 'bad' : 'd'
     } else if (!$('dlg').open) {
       S.said = t
+      S.saidOn = view0()
       draw()
     }
   },

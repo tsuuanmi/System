@@ -11253,3 +11253,277 @@ test('with a part that was not read, a Host that is not ready and a view that is
       if (what === 'an old view' || what === 'a read that failed') assert.doesNotMatch(said, /Nothing runs/, what)
     }
 })
+
+/** Go to a page by its link in the bar of pages. */
+const byBar = (at: Awaited<ReturnType<typeof page>>, name: string) =>
+  at.go(plain(new RegExp(`<a href="([^"]*)"[^>]*><svg[^>]*>(?:<path[^>]*>)+</svg><span>${name}<`).exec(at.nav())![1]!))
+
+test('the chosen task and the open topic stand there again after another page of the bar, while they are in the list and until the page is loaded anew; on a phone the list stands there', async () => {
+  const tasks = [item('First', { state: 'in progress', works: [oneWork(1)] }), item('Other')]
+  const shown = { ...lists(tasks), learning: learning(NOTE) }
+  const storage = new Map<string, string>()
+  const at = await page(shown, { storage })
+  at.turn(false)
+  const task = '#tasks?task=shop/Other'
+  const topic = `${topicAt('library', 'tax')}&part=learned`
+  const away = async (name: string) => {
+    byBar(at, 'Home')
+    await at.settle()
+    byBar(at, name)
+    await at.settle()
+    return [
+      at.location.hash,
+      text(paneOf(at.byId('view').innerHTML))
+        .split(' ')
+        .slice(0, 2)
+        .join(' '),
+    ]
+  }
+  byBar(at, 'Tasks')
+  assert.deepEqual(await away('Tasks'), ['#tasks', 'shop First'])
+  at.go(task)
+  assert.deepEqual(await away('Tasks'), [task, 'shop Other'])
+  byBar(at, 'Research')
+  assert.deepEqual(await away('Research'), ['#research', 'What is'])
+  at.go(topic)
+  assert.deepEqual(await away('Research'), [topic, 'Tax Report'])
+  assert.deepEqual(await away('Tasks'), [task, 'shop Other'])
+  // "What is new" is a choice too, and a Project that is shown alone has no task of another.
+  byBar(at, 'Research')
+  at.go('#research')
+  assert.deepEqual(await away('Research'), ['#research', 'What is'])
+  at.go(topic)
+  byBar(at, 'Home')
+  at.press({ project: 'shop' })
+  byBar(at, 'Research')
+  assert.equal(at.location.hash, '#research')
+  at.press({ project: 'library' })
+  byBar(at, 'Tasks')
+  assert.equal(at.location.hash, '#tasks')
+  at.press({ project: 'library' })
+  at.go(task)
+  // The table has no place beside it.
+  byBar(at, 'Tasks')
+  at.press({ mode: 'table' })
+  at.dialog().close()
+  at.go(task)
+  assert.deepEqual([(byBar(at, 'Home'), byBar(at, 'Tasks'), at.location.hash), at.dialog().open], ['#tasks', false])
+  at.press({ mode: 'list' })
+  // On a phone the link of a page leads to its list.
+  for (const [open, name] of [
+    [task, 'Tasks'],
+    [topic, 'Research'],
+  ] as const) {
+    at.go(open)
+    byBar(at, 'Home')
+    at.turn(true)
+    byBar(at, name)
+    assert.deepEqual([at.location.hash, at.dialog().open], [`#${name.toLowerCase()}`, false])
+    assert.match(text(at.byId('view').innerHTML), new RegExp(`^${name} `))
+    at.turn(false)
+  }
+  // What is gone from the list leaves its place to what stands there by itself.
+  at.go(task)
+  at.go(topic)
+  byBar(at, 'Home')
+  Object.assign(shown, lists([tasks[0]!]), { learning: { ...learning(NOTE), topics: [] } })
+  at.press({ now: '1' })
+  await at.settle()
+  byBar(at, 'Tasks')
+  assert.deepEqual([at.location.hash, current(at.byId('view').innerHTML).length], ['#tasks', 1])
+  byBar(at, 'Research')
+  assert.equal(at.location.hash, '#research')
+  assert.equal(storage.size, 0)
+})
+
+test('a task that was opened from a part of Home leads back to that part, by the button, Escape and the back button, in both layouts and over a read', async () => {
+  const shown = lists([item('Fault', { state: 'in progress', because: 'nothing further is linked', found: '2026-01-15' })])
+  for (const phone of [false, true])
+    for (const part of ['stalled', 'found'])
+      for (const [way, close] of [
+        ['button', (at) => void at.press({ close: '1' })],
+        ['Escape', (at) => at.dialog().close()],
+        ['back', (at) => at.history.back()],
+      ] as [string, (at: Awaited<ReturnType<typeof page>>) => void][]) {
+        const says = `${part} by ${way}${phone ? ' on a phone' : ''}`
+        const at = await page(shown)
+        at.turn(phone)
+        at.go('#home')
+        pressRow(at, `look-${part}`)
+        const seen = () => (phone ? (at.dialog().open ? at.dialog().innerHTML : '') : at.byId('view').innerHTML)
+        const isThere = (when: string) => {
+          assert.equal(at.location.hash, `#home?part=${part}`, `${says} ${when}`)
+          assert.ok(seen().includes(`id="${part}-in"`), `${says} ${when}`)
+          assert.equal(at.dialog().open, phone, `${says} ${when}`)
+        }
+        isThere('before')
+        const row = `${part}-shop-Fault`
+        const href = plain(new RegExp(`id="${row}" href="([^"]*)"`).exec(seen())![1]!)
+        at.emit('click', { closest: (selector: string) => (selector === 'a' ? { id: row, tagName: 'A', dataset: {}, getAttribute: () => href } : null) })
+        at.go(href)
+        await at.settle()
+        assert.match(text(at.dialog().innerHTML), /^shop Fault Stalled/, says)
+        // What was pressed in the part has the focus again.
+        let focused = 0
+        at.found.set(`#${row}`, { focus: () => focused++ })
+        close(at)
+        await at.settle()
+        assert.equal(focused, 1, says)
+        isThere('after')
+        at.press({ now: '1' })
+        await at.settle()
+        isThere('after a read')
+        // One more step back leaves the part.
+        at.history.back()
+        assert.deepEqual([at.location.hash, at.dialog().open], ['#home', false], says)
+      }
+})
+
+test('a press on a Schedule that was opened from Home is said to be saved on Home, also in the open part of a phone and when its answer comes late, and on no other page', async () => {
+  const saved = /Saved\. The Host takes it over within seconds\./
+  for (const phone of [false, true]) {
+    const view = scheduled()
+    Object.assign(view.schedules[0]!, { troubles: ['late'] })
+    let answer = () => {}
+    const at = await page(view, {
+      schedule: async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return { status: 200, body: {} }
+      },
+    })
+    at.turn(phone)
+    const home = () => text(at.byId('view').innerHTML)
+    const pause = async () => {
+      at.go('#home')
+      pressRow(at, 'look-schedules')
+      at.press({ sch: 'often' })
+      at.press({ spause: '1' })
+      await at.settle()
+    }
+    await pause()
+    assert.doesNotMatch(home(), saved)
+    answer()
+    await at.settle()
+    assert.match(home(), saved)
+    if (phone) assert.match(text(at.dialog().innerHTML), /^Schedules in trouble Saved\. The Host /)
+    else assert.equal(at.dialog().open, false)
+    at.go('#research')
+    assert.doesNotMatch(home(), saved)
+    // The Host took it over.
+    view.schedules = []
+    at.go('#home')
+    at.press({ now: '1' })
+    await at.settle()
+    assert.doesNotMatch(home(), saved)
+    // The answer comes on another page.
+    view.schedules = scheduled().schedules
+    Object.assign(view.schedules[0]!, { troubles: ['late'] })
+    at.press({ now: '1' })
+    await at.settle()
+    await pause()
+    at.go('#research')
+    answer()
+    await at.settle()
+    assert.doesNotMatch(home(), saved)
+    at.go('#home')
+    assert.match(home(), saved)
+  }
+})
+
+test('the answers without the operation, and the report and the insights of a topic whose file was not read, are said to be not known on its page, with why', async () => {
+  const opened = async (note: string, phone: boolean, change: (view: any) => void, part = '') => {
+    const { at, hash, shown } = await reported(note, 1440, change)
+    at.turn(phone)
+    at.go(hash + part)
+    return phone ? text(shown()) : text(shown().split(/<div class="lane pane"[^>]*>/)[1]!)
+  }
+  const older = (view: any) => Object.assign(view, { results: [], missing: ['research.list'] })
+  const leftOut = (one: object) => (view: any) => {
+    view.learning.topics = view.learning.topics.filter((t: any) => t.topic !== 'retries')
+    Object.assign(view.learning, { refused: [], more: [] }, one)
+  }
+  const bad = { project: 'shop', file: 'retries.yml', why: 'title is no <b>text' }
+  for (const phone of [false, true]) {
+    assert.match(await opened(NOTE, phone, older), /Answers not known/)
+    assert.match(await opened(NOTE, phone, older, '&part=answers'), /Report Answers Not known\./)
+    assert.match(await opened('', phone, older), /No report yet\. .*Answers Not known\. Learned /)
+    for (const [one, why] of [
+      [{ refused: [bad] }, 'shop/retries.yml is left out: title is no <b>text'],
+      [{ refused: [{ project: 'shop', file: 'learning', why: 'is a link' }] }, 'shop/learning is left out: is a link'],
+      [{ refused: [{ project: '', file: 'projects', why: 'could not be read (EACCES)' }] }, 'projects is left out: could not be read (EACCES)'],
+      [{ more: [{ project: 'shop', count: 2 }] }, '2 files of shop/learning are not read.'],
+    ] as const) {
+      const says = await opened('', phone, leftOut(one))
+      assert.ok(says.includes(`Retries ${phone ? 'shop ' : ''}The report is not known. ${why} Questions `), says)
+      assert.match(says, / Learned Not known\./)
+      assert.doesNotMatch(says, /No report yet/)
+    }
+    // The file of another topic, or of another Project, says nothing of this one.
+    for (const other of [
+      { ...bad, file: 'other.yml' },
+      { ...bad, project: 'library' },
+    ])
+      assert.match(await opened('', phone, leftOut({ refused: [other] })), /No report yet\. (?!.*Learned Not known)/)
+  }
+})
+
+test('what Home put beside the list by itself stays when a read brings a newer question, and goes when it is no longer in the list', async () => {
+  const view = (asked: string[], signs = true) =>
+    busy((answer) => {
+      answer.operator.asked.items = [{ project: 'shop', text: asked.map((one) => `- ${one} Recommend: yes.`).join('\n'), omitted: 0 }]
+      if (!signs) answer.operator.signedOut.items = []
+    })
+  const [newer, older] = ['2026-01-15 08:30 UTC: Paint it?', '2026-01-15 07:00 UTC: Raise the limit?']
+  const shown = view([older!])
+  const at = await page(shown)
+  at.turn(false, 1320)
+  const pane = () => text(paneOf(at.byId('view').innerHTML))
+  const read = async (next: object) => {
+    Object.assign(shown, next)
+    at.press({ now: '1' })
+    await at.settle()
+    assert.equal(marked(at).length, 1)
+  }
+  assert.match(pane(), /^shop Raise the limit\?/)
+  await read(view([newer!, older!]))
+  assert.match(pane(), /^shop Raise the limit\?/)
+  await read(view([newer!]))
+  assert.match(pane(), /^shop Paint it\?/)
+  // A sign-in too.
+  await read(view([]))
+  assert.match(pane(), /^Sign in Codex 2 /)
+  await read(view([newer!]))
+  assert.match(pane(), /^Sign in Codex 2 /)
+})
+
+test('the dialog of a failed Work stays open over a read where another thing stands beside the list, also when that Work was chosen on Home before, and goes where it stands there itself', async () => {
+  const shown = busy()
+  const at = await page(shown)
+  at.turn(false, 1320)
+  pressRow(at, `run-${RUNNING}`)
+  // It failed since.
+  const [failed] = failing([[1, 'failed', 'The export command writes CSV', 7]]).failures.rows
+  Object.assign(
+    shown,
+    busy((answer) => (answer.running.items = [])),
+  )
+  shown.failures.rows = [{ ...failed!, id: RUNNING, works: [{ ...failed!.works[0]!, id: RUNNING }] }]
+  at.press({ now: '1' })
+  await at.settle()
+  at.go('#home?part=failed')
+  at.press({ work: RUNNING })
+  assert.equal(at.dialog().open, true)
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(at.dialog().open, true)
+  assert.match(text(at.dialog().innerHTML), /^The export command writes CSV /)
+  at.dialog().close()
+  // Opened on a phone, it stands beside the list once the window is wide.
+  at.turn(true)
+  at.go('#home')
+  at.press({ run: RUNNING })
+  assert.equal(at.dialog().open, true)
+  at.turn(false)
+  assert.equal(at.dialog().open, false)
+  assert.match(text(paneOf(at.byId('view').innerHTML)), /^shop The export command writes CSV /)
+})

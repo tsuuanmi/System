@@ -78,6 +78,7 @@ const stalledHtml = () => {
 }
 
 const schedulesHtml = () =>
+  (wide() ? '' : saidHere()) +
   troubled()
     .map(
       (s) =>
@@ -119,8 +120,12 @@ const syncPart = () => {
   if ($('dlg').open && !shownPiece) return
   const h = partHtml(k)
   if (!$('dlg').open || shownPiece !== k) {
+    const back = inPiece
     show(h)
     shownPiece = k
+    // The way back is to what was pressed in the part.
+    if (back) document.querySelector(back)?.focus?.()
+    inPiece = undefined
   } else if (h !== pieceHtml) rewrite(h)
   pieceHtml = h
 }

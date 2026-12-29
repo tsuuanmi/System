@@ -10,7 +10,7 @@ A Worker wrote the answers and the notes, with words of websites. So HTML is sho
 
 ## A topic is its report
 
-The report is the note of the topic. Its line says the day of the last answer or insight, and one minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it.
+The report is the note of the topic. Its line says the day of the last answer or insight, and one minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it. Where its file was left out, or may be one that was not read, it says that the report and what was learned are not known, and why.
 
 - **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
 - **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source. "Sources" at the end has them all, and each that has a number in the text leads back to the first.

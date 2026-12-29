@@ -22,14 +22,20 @@ const S = {
   at: undefined,
   row: '',
   under: undefined,
+  // What Home put beside the list by itself, and the address that each other page was left at.
+  first: '',
+  left: {},
+  // What is said of a press on a Schedule, and the page where it was made.
+  said: '',
+  saidOn: '',
   num: '',
   numWhy: '',
 }
 
 // The address is the view and, after "?task=", the Project and ID of the task whose dialog is open. The one of a Topic of Research is in research.js.
 const view0 = () => location.hash.slice(1).split('?')[0] || 'home'
-const named0 = () => {
-  const m = /\?task=([^/]*)\/(.*)$/.exec(location.hash)
+const named0 = (hash = location.hash) => {
+  const m = /\?task=([^/]*)\/(.*)$/.exec(hash)
   if (m)
     try {
       return [decodeURIComponent(m[1]), decodeURIComponent(m[2])]

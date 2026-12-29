@@ -143,11 +143,14 @@ const insightHtml = (x) =>
     .map(([k, h]) => (h ? `<p class="note say gap"><b>${k}:</b> ${h}</p>` : ''))
     .join('')}`
 
-// That a press is sent or was saved, why the settings are not known, and what the Host says of an edit it refused.
+// That a press is sent or was saved, on the page where it was made.
+const saidHere = () => (S.said && S.saidOn === view0() ? `<p class="d" role="status">${e(S.said)}</p>` : '')
+
+// The same, why the settings are not known, and what the Host says of an edit it refused.
 const said = () =>
   !D.settings
     ? ''
-    : (S.said ? `<p class="d" role="status">${e(S.said)}</p>` : '') +
+    : saidHere() +
       [D.settings.failed, ...D.host.problems.filter((x) => x.startsWith('an edit of the settings'))]
         .filter(Boolean)
         .map((x) => `<p class="bad">${e(x)}</p>`)
@@ -248,7 +251,7 @@ const BEHIND = [
     'answers',
     'Answers',
     (t) => t.answers.filter((r) => r.status !== 'running').length,
-    () => D.resultsMore || D.unknown.some((x) => x.startsWith('research.list: ')),
+    () => D.resultsMore || lacks('research.list') || D.unknown.some((x) => x.startsWith('research.list: ')),
     (t, h) => (t.answers.length ? answers(t, h) : ''),
     'No answer yet.',
   ],
@@ -256,7 +259,7 @@ const BEHIND = [
     'learned',
     'Learned',
     (t) => t.insights.length,
-    () => false,
+    (t) => unreadOf(t),
     (t, h) => (t.insights.length ? `<${h} class="hh">Learned</${h}><section>${t.insights.map(insightRow).join('')}</section>` : ''),
     'Nothing was learned yet.',
   ],
@@ -270,11 +273,13 @@ const behind = (t, now) =>
 
 // What the middle shows of a Topic, `title` its heading there: its report, a part behind it, or without a report all the parts.
 const topicHtml = (t, title, h, part, broad) => {
+  const unread = unreadOf(t),
+    empty = (name, says) => `<${h} class="hh">${name}</${h}>${none(says)}`
   if (!t.note.trim())
-    return `<div class="behind">${title}<p class="empty">No report yet.</p>${BEHIND.map(([, , , , html]) => html(t, h)).join('')}</div>`
+    return `<div class="behind">${title}<p class="empty">${unread ? 'The report is not known.' : 'No report yet.'}</p>${unread}${BEHIND.map(([k, name, , open, html]) => html(t, h) || (k !== 'questions' && open(t) ? empty(name, 'Not known.') : '')).join('')}</div>`
   if (!part) return reportHtml(t, title, broad)
   const [, name, , open, html, nothing] = part
-  return `<div class="behind">${title}<p><a class="rep" href="${e(topicTo(t))}">${svg('back')}Report</a></p>${html(t, h) || `<${h} class="hh">${name}</${h}>${none(open(t) ? 'Not known.' : nothing)}`}</div>`
+  return `<div class="behind">${title}<p><a class="rep" href="${e(topicTo(t))}">${svg('back')}Report</a></p>${html(t, h) || empty(name, open(t) ? 'Not known.' : nothing)}</div>`
 }
 
 // Its row, which says so where the Questions of a Schedule of it could not be read.
@@ -300,15 +305,22 @@ const projects = (T, now) => {
   }).join('')
 }
 
-const leftOut = (p) =>
+// The files of learning of a Project that are left out, or those of `is`, with why, and how many more were not read.
+const leftOut = (p, is = (x) => x.project === p) =>
   (D.learning?.refused || [])
-    .filter((x) => x.project === p)
-    .map((x) => bad(`${[p, x.file].filter(Boolean).join('/')} is left out: ${x.why}`))
+    .filter(is)
+    .map((x) => bad(`${[x.project, x.file].filter(Boolean).join('/')} is left out: ${x.why}`))
     .join('') +
   (D.learning?.more || [])
     .filter((x) => x.project === p)
     .map((x) => bad(`${n(x.count, 'file')} of ${p}/learning ${x.count === 1 ? 'is' : 'are'} not read.`))
     .join('')
+
+// Why the file of a Topic was not read, or may be one that was not: nothing where it was, or where there is none.
+const unreadOf = (t) =>
+  !t.project || !t.id || D.learning?.topics.some((x) => x.project === t.project && x.topic === t.id)
+    ? ''
+    : leftOut(t.project, (x) => (x.project === t.project ? [t.id + '.yml', 'learning'].includes(x.file) : !x.project))
 
 // What is not known of the questions and of the answers, which may be of any Topic.
 const untold = () =>

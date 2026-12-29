@@ -91,31 +91,37 @@ addEventListener(
     }
     if (v.target.id !== 'dlg' || $('dlg').open) return
     const part = shownPiece
-    shownPiece = undefined
-    if (T?.work) T = undefined
-    if (named0() && !beside()) {
-      T = undefined
-      leave()
-    } else if (partNamed() && !wide()) {
-      if (part) return leave()
-      syncPart()
-      if (inPiece) document.querySelector(inPiece)?.focus?.()
-      inPiece = undefined
-    }
+    shownPiece = T = undefined
+    if (named0() && !beside()) leave()
+    else if (partNamed() && !wide()) part ? leave() : syncPart()
   },
   true,
 )
 
+// A page of the wide layout that is come to by its own address shows again what was chosen there, as far as that is still in its list.
+const again0 = (page) => {
+  const to = S.left[page]
+  if (!to || location.hash !== '#' + page || !wide() || !D?.at) return
+  const [project, id] = named0(to) || []
+  if (page === 'tasks' ? !tabled() && D.tasks.some((t) => mine(t) && t.project === project && t.id === id) : topicOf(tree(), to))
+    history.replaceState(history.state, '', to)
+}
+
 addEventListener('hashchange', () => {
   settle()
   const from = last
-  last = location.hash
   // Only the task in the address changed: the page under the dialog stays as it is, and beside the list stands another. A part of
   // System stands on the page of a wide window.
   const at = (h) => h.slice(1).split('?')[0] || 'home'
   const over = (h) => /\?(task|part)=/.test(h)
+  if (at(from) !== at(location.hash)) {
+    S.left[at(from)] = from
+    again0(at(location.hash))
+  }
+  last = location.hash
   if (at(from) === at(last) && (over(from) || over(last))) {
-    if (over(last) && !over(from)) history.replaceState({ task: true }, '')
+    // A task that was opened from a part of System goes back to it.
+    if (over(last) && (!over(from) || (named0() && !named0(from)))) history.replaceState({ task: true }, '')
     if (!(from + last).includes('?part=') && !beside()) return sync()
     // A dialog of neither address goes, as one whose text led to a part.
     if ($('dlg').open && !named0() && !(shownPiece && partNamed())) $('dlg').close()

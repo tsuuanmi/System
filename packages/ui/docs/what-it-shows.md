@@ -8,7 +8,7 @@ Part of [ui](../README.md). The pages are Home, Tasks and [Research](research.md
 
 ## Home
 
-A press on a row shows the whole: beside the list, or on a phone in a dialog, as an Account of the quota does everywhere. Until then the first that waits for you stands beside the list.
+A press on a row shows the whole: beside the list, or on a phone in a dialog, as an Account of the quota does everywhere. Until then the first that waits for you stands beside the list, and stays while it is in the list. Closing a task that you opened from a part of Home leads back to that part.
 
 **For you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out, each by its [label](names.md) or a name such as "Muse 1", with its reference where it is open. You answer in the chat with the Coordinator.
 
@@ -48,7 +48,7 @@ In the wide layout a task stands beside the list, the first in progress that has
 
 ## Layouts and the phone
 
-From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a row of Home, on a task or on a topic shows the whole beside the list; an Account of the quota, a published change and an answer open in a dialog. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
+From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a row of Home, on a task or on a topic shows the whole beside the list; an Account of the quota, a published change and an answer open in a dialog. What you chose on Tasks or Research stands there again when you come back from another page, while it is in the list and until the page is loaded anew; on a phone you come back to the list. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
 
 ## Hide emails
 

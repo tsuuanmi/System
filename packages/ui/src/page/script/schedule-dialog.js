@@ -29,13 +29,15 @@ const write = async (body, mine) => {
     what = body.id ? pressed.ariaLabel : `${cap(body.do)} ${shownSch.title}`
   S.said = ''
   S.wrote = undefined
-  const a = await once(k, () => postSchedule(body)),
+  const on = view0(),
+    a = await once(k, () => postSchedule(body)),
     open = here(mine)
   if (a.why) {
     settled0(open, { k, what, said: missed(a) })
     return load(a.unknown)
   }
   S.said = 'Saved. The Host takes it over within seconds.'
+  S.saidOn = on
   S.wrote = wrote
   if (open) $('dlg').close()
   draw()
