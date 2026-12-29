@@ -39,7 +39,7 @@ There are no approvals or holds. Only a [Schedule](../schedule/docs/a-firing.md)
 - [Workflows](docs/workflows.md): their files and lanes
 - [A change and its review](docs/development.md)
 - [Repairs](docs/repairs.md) of a pull request
-- [Review](docs/review.md) of a pull request, or of its diff alone
+- [Review](docs/review.md) of a pull request
 - [Research](docs/research.md)
 - [Publish](docs/publish.md): what is pushed, and what refuses it
 - [The text on a pull request](docs/pull-request-text.md)

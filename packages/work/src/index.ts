@@ -2941,7 +2941,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       complete = true
       for (const [, record] of table.entries()) {
         const work = stateOf(record)
-        if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length)
+        const publishes = work.admitted.destination || (work.admitted.review && !readsDiff(work.admitted))
+        if (work.view.status === 'succeeded' && publishes && !work.view.publication?.attempts.length)
           void publish(work.view.id).catch((error) => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
       }
       kick()
