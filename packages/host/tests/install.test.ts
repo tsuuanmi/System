@@ -122,7 +122,11 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  const text = script.replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`).replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
+  const text = script
+    .replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`)
+    .replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
+    // This machine may have copies of its own.
+    .replace(/^OWN_BWRAPS=.*$/m, `OWN_BWRAPS='${join(dir, 'libexec', 'system')}'`)
   return {
     dir,
     user,
@@ -596,16 +600,17 @@ test('a Node whose checksum differs is not unpacked', async (t) => {
 
 /**
  * A machine where AppArmor lets the bubblewrap of the system make no namespace inside another, as on Ubuntu 26.04, and
- * the script with `own` and `rule` in place of the copy and its profile. Its `sudo` runs what the script gives it, without
+ * the script with `own` and `rule` in place of the copy and its profile. With `one` it makes a single one. Its `sudo` runs what the script gives it, without
  * the owner, and the copy works once a profile was loaded for it, unless `works` is false.
  */
-function restricted(t: TestContext, { works = true, at = '' } = {}) {
-  const m = machine(t, { at })
-  const own = join(m.dir, 'libexec', 'system', 'bwrap')
+function restricted(t: TestContext, { works = true, one = false } = {}) {
+  const m = machine(t)
+  const own = join(m.dir, 'libexec', 'system', `bwrap-${userInfo().gid}`)
   const rule = join(m.dir, 'system-bwrap')
   const system = join(m.bin, 'bwrap')
   const loaded = join(m.dir, 'loaded')
-  m.standIn('bwrap', `case "$0" in *libexec*) ${works ? `[ -e '${loaded}' ]` : 'false'} ;; *) false ;; esac`)
+  const single = `[ ${one ? '$#' : 99} -lt 20 ]`
+  m.standIn('bwrap', `case "$0" in *libexec*) ${works ? `[ -e '${loaded}' ]` : 'false'} ;; *) ${single} ;; esac`)
   m.standIn('cat', '[ "$1" = /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && echo 1 || exec /bin/cat "$@"')
   m.standIn(
     'sudo',
@@ -613,10 +618,7 @@ function restricted(t: TestContext, { works = true, at = '' } = {}) {
     if [ "$1 $2 $3" = 'install -p -o' ]; then shift 8; exec install -p -m 0750 "$@"; fi
     exec "$@"`,
   )
-  const text = script
-    .replace(/^OWN_BWRAP=.*$/m, `OWN_BWRAP='${own}'`)
-    .replace(/^PROFILE=.*$/m, `PROFILE='${rule}'`)
-    .replaceAll('/usr/bin/bwrap', system)
+  const text = m.text.replace(/^PROFILE=.*$/m, `PROFILE='${rule}'`).replaceAll('/usr/bin/bwrap', system)
   return { ...m, text, own, rule, system }
 }
 
@@ -628,23 +630,30 @@ test('where AppArmor stops nested namespaces, a copy of bubblewrap with a profil
   for (const answer of ['n', '']) {
     const run = await onTerminal(m, answer)
     assert.equal(run.status, 1, run.output)
-    assert.match(run.output, /only the group \S+ can run; the restriction stays on[^]*Run them now\? \[y\/N\] [^]*this command again/)
+    assert.match(run.output, /only one group can run; the restriction stays on[^]*Run them now\? \[y\/N\] [^]*this command again/)
     assert.doesNotMatch(m.called(), /^sudo/m)
   }
   const yes = await onTerminal(m, 'y')
   assert.equal(yes.status, 0, yes.output)
-  const group = spawnSync('id', ['-gn'], { encoding: 'utf8' }).stdout.trim()
   assert.deepEqual(
     m
       .called()
       .match(/^sudo .*$/gm)
-      ?.slice(0, 2),
-    [`sudo install -d -m 0755 ${join(m.own, '..')}`, `sudo install -p -o root -g ${group} -m 0750 ${m.system} ${m.own}`],
+      ?.sort(),
+    [
+      `sudo apparmor_parser -r ${m.rule}`,
+      `sudo install -d -m 0755 ${join(m.own, '..')}`,
+      `sudo install -p -o root -g ${userInfo().gid} -m 0750 ${m.system} ${m.own}`,
+      `sudo tee ${m.rule}`,
+    ],
   )
-  assert.equal(readFileSync(m.rule, 'utf8'), `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`)
+  assert.equal(
+    readFileSync(m.rule, 'utf8'),
+    `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-bwrap ${join(m.own, '..')}/bwrap* flags=(unconfined) {\n  userns,\n}\n`,
+  )
   // The Host's programs find it before the bubblewrap of the system.
   assert.equal(readlinkSync(join(m.home, 'tools', 'bin', 'bwrap')), m.own)
-  assert.match(readFileSync(unitFile(m), 'utf8'), new RegExp(`"PATH=[^:]*/node/[^:]*/bin:${m.home}/tools/bin:`))
+  assert.match(readFileSync(unitFile(m), 'utf8'), new RegExp(`"PATH=[^:]*:${m.home}/tools/bin:`))
   const again = await install(m)
   assert.equal(again.status, 0, again.stderr)
   assert.doesNotMatch(again.stderr, asked)
@@ -658,6 +667,25 @@ test('where AppArmor stops nested namespaces, a copy of bubblewrap with a profil
   const updated = await install(m)
   assert.equal(updated.status, 1, updated.stderr)
   assert.ok(updated.stderr.includes(`-m 0750 ${m.system} ${m.own}\n`), updated.stderr)
+
+  // A unit from before does not name the directory of the copy, which the look says.
+  writeFileSync(unitFile(m), readFileSync(unitFile(m), 'utf8').replace(`${m.home}/tools/bin:`, ''))
+  assert.match((await install(m, ['--check'])).stdout, /^missing  the bubblewrap that the Host finds: put /m)
+
+  // A run cut before the profile was loaded has left no copy, so the next one makes both.
+  const cut = restricted(t)
+  const sudo = readFileSync(join(cut.bin, 'sudo'), 'utf8')
+  writeFileSync(join(cut.bin, 'sudo'), sudo.replace('case "$1" in apparmor_parser) ', 'case "$1" in apparmor_parser) exit 1; '))
+  assert.equal((await onTerminal(cut, 'y')).status, 1)
+  assert.equal(existsSync(cut.own), false)
+
+  // Where the system's makes one namespace, which is enough for a Host, no answer goes on without the copy.
+  const one = restricted(t, { one: true })
+  const without = await install(one)
+  assert.equal(without.status, 0, without.stderr)
+  assert.ok(without.stderr.includes(`-m 0750 ${one.system} ${one.own}\n`), without.stderr)
+  assert.match(without.stderr, /going on without it/)
+  assert.doesNotMatch(one.called(), /^sudo/m)
 
   const failing = restricted(t, { works: false })
   const still = await onTerminal(failing, 'y')
@@ -782,20 +810,18 @@ test('for a worker the operator makes an account that the key of the Host opens,
 }, async (t) => {
   const m = restricted(t)
   const home = join(m.dir, 'worker')
-  const group = spawnSync('id', ['-gn'], { encoding: 'utf8' }).stdout.trim()
-  const me = userInfo().username
-  // The account is there once useradd ran, and has the group of this test, so that install may name it.
+  // The account is there once useradd ran, and has the group of this test.
   m.standIn('useradd', `mkdir '${home}'`)
   m.standIn('getent', `[ -e '${home}' ] && echo 'worker-account:x:1:1:System:${home}:/bin/bash'`)
-  m.standIn('id', `case "$*" in *worker-account*) [ -e '${home}' ] && echo '${group}' ;; *) exec /usr/bin/id "$@" ;; esac`)
-  for (const name of ['socat', 'xz', 'chown']) m.standIn(name)
+  m.standIn('id', `case "$*" in *worker-account*) [ -e '${home}' ] && echo '${userInfo().gid}' ;; *) exec /usr/bin/id "$@" ;; esac`)
+  for (const name of ['socat', 'xz']) m.standIn(name)
+  // Becomes the account by its home alone.
+  const sudo = readFileSync(join(m.bin, 'sudo'), 'utf8')
+  writeFileSync(join(m.bin, 'sudo'), `${sudo.replace('exec "$@"\n', '')}if [ "$1 $2" = '-H -u' ]; then shift 3; HOME='${home}' exec "$@"; fi\nexec "$@"\n`)
   const keys = join(m.dir, 'ssh')
   mkdirSync(keys)
   assert.equal(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(keys, 'ssh_host_ed25519_key')]).status, 0)
-  const text = m.text
-    .replace('\nACCOUNT=system\n', '\nACCOUNT=worker-account\n')
-    .replace('\nSSH_KEYS=/etc/ssh\n', `\nSSH_KEYS='${keys}'\n`)
-    .replaceAll('-o $ACCOUNT', `-o ${me}`)
+  const text = m.text.replace('\nACCOUNT=system\n', '\nACCOUNT=worker-account\n').replace('\nSSH_KEYS=/etc/ssh\n', `\nSSH_KEYS='${keys}'\n`)
   const args = ['--role', 'worker', '--key', PUBLIC_KEY]
   const run = (extra: string[] = []) => install(m, [...args, ...extra], text)
 
@@ -812,22 +838,32 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.equal(first.status, 0, first.output)
   assert.match(m.called(), /^sudo useradd --create-home --shell \/bin\/bash --comment System --password \* worker-account$/m)
   const authorized = join(home, '.ssh', 'authorized_keys')
-  assert.equal(readFileSync(authorized, 'utf8'), `${PUBLIC_KEY}\n`)
+  assert.equal(readFileSync(authorized, 'utf8'), `\n${PUBLIC_KEY}\n`)
   assert.equal(statSync(authorized).mode & 0o777, 0o600)
 
   const again = await onTerminal(m, 'y', text, args)
   assert.equal(again.status, 0, again.output)
   assert.match(again.output, /the account worker-account is there[^]*BEGIN[^]*256 SHA256:[^]*END/)
   assert.equal(readFileSync(m.own, 'utf8'), readFileSync(m.system, 'utf8'))
-  assert.equal(readFileSync(authorized, 'utf8'), `${PUBLIC_KEY}\n`)
+  assert.equal(readFileSync(authorized, 'utf8'), `\n${PUBLIC_KEY}\n`)
   assert.equal(m.called().match(/^sudo useradd/gm)?.length, 1)
-  assert.equal((await run(['--check'])).status, 0)
+  const looked = await run(['--check'])
+  assert.equal(looked.status, 0, looked.stdout)
+  // Only the account can read whether the key is there, and the look does not say that nothing is missing.
+  assert.match(looked.stdout, /^unknown  whether the key of the Host opens the account[^]*\nAll that could be looked at is there/m)
+  assert.doesNotMatch(looked.stdout, /Nothing is missing/)
 
-  // The one copy of a machine is not taken from the group it was made for.
-  m.standIn('stat', `[ "$2" = %G ] && echo others || exec /usr/bin/stat "$@"`)
-  const taken = await onTerminal(m, 'y', text, args)
-  assert.equal(taken.status, 1, taken.output)
-  assert.match(taken.output, /is there for the group others/)
+  // Another key goes on a line of its own, and root touches nothing in the home that the account may have made a link.
+  writeFileSync(authorized, PUBLIC_KEY)
+  const other = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIother other-machine'
+  const before = m.called().length
+  assert.equal((await onTerminal(m, 'y', text, ['--role', 'worker', '--key', other])).status, 0)
+  assert.deepEqual(readFileSync(authorized, 'utf8').split('\n').filter(Boolean), [PUBLIC_KEY, other])
+  const asRoot = m
+    .called()
+    .slice(before)
+    .match(/^sudo (?!-H -u worker-account ).*$/gm)
+  assert.equal(asRoot, null)
   // Where the bubblewrap of the system may do it already, no copy is made.
   rmSync(m.own)
   m.standIn('bwrap')
@@ -835,7 +871,7 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.equal(existsSync(m.own), false)
 
   // Somebody else's account of that name is not touched.
-  m.standIn('getent', `echo 'worker-account:x:1:1:A person:${home}:/bin/bash'`)
+  m.standIn('getent', `echo 'worker-account:x:1:1:System Administrator:${home}:/bin/bash'`)
   assert.match((await run()).stderr, /that this script did not make/)
 })
 
@@ -872,16 +908,18 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   )
   assert.deepEqual(installs(m), [{ cwd: work, args: ['pnpm', 'install', '--frozen-lockfile'] }])
   assert.doesNotMatch(m.called(), /^sudo/m)
-  mkdirSync(join(work, 'node_modules'))
   assert.equal((await worker('--check', '--to', right)).status, 0)
 
   // A later commit is one that a Host's request finds something missing for.
   const newer = answers(false)
   assert.equal((await worker('--check', '--to', newer)).status, 1)
+  assert.equal((await worker('--to', right.slice(0, 10))).status, 0)
   const failing = await worker('--to', newer)
   assert.equal(failing.status, 1)
   assert.match(failing.stderr, /no socat[^]*the program for Checks does not run here/)
   assert.equal(git(work, 'rev-parse', 'HEAD'), newer)
+  // What did not answer is not said to be there.
+  assert.equal((await worker('--check', '--to', newer)).status, 1)
   assert.equal((await worker('--to', right)).status, 0)
   assert.equal(git(work, 'rev-parse', 'HEAD'), right)
 
@@ -893,6 +931,18 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.match(built.stderr, /checksum of the downloaded git differs/)
   assert.match((await worker('--git', '2.54')).stderr, /builds 2\.55\.1 only/)
   assert.doesNotMatch(m.called(), /^make/m)
+
+  // One that somebody put there is taken, in its own directory on PATH, and no longer once the system's fits.
+  const own = join(m.user, 'system-worker', 'git', 'bin')
+  mkdirSync(own, { recursive: true })
+  writeFileSync(join(own, 'git'), `#!/bin/sh\n[ "$1" != --version ] || { echo 'git version 2.54.1'; exit; }\nexec /usr/bin/git "$@"\n`)
+  chmodSync(join(own, 'git'), 0o755)
+  const wrapper = () => readFileSync(join(m.user, 'system-worker', 'tools', 'node'), 'utf8')
+  assert.equal((await worker('--git', '2.54', '--to', right)).status, 0)
+  assert.ok(wrapper().includes(`/tools/bin:${own}:`), wrapper())
+  assert.equal((await worker('--git', '2.54', '--check')).status, 0)
+  assert.equal((await worker('--git', '2.53', '--to', right)).status, 0)
+  assert.ok(!wrapper().includes(own), wrapper())
 })
 
 test('a script cut before its last line changes and calls nothing', async (t) => {

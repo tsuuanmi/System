@@ -92,4 +92,4 @@ The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone
 | `~/.ssh/system-machine` | Reaches [another machine](../../../docs/operations/add-a-machine.md). **This private key has no passphrase: it is a login** |
 | `~/.ssh/authorized_keys` | A line for each [device](../../../docs/operations/connect-with-an-ssh-key.md), bound to one command |
 | Another machine | An account `system`, with `~/.system-workers`, `~/.system-checks` and `~/system-worker`: the Node, git and other programs that the commands of Attempts run too, which cannot see the home |
-| `/usr/local/libexec/system/bwrap` and `/etc/apparmor.d/system-bwrap`, on Ubuntu | [A bubblewrap that may make namespaces](../../../docs/operations/when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu), for one group |
+| `/usr/local/libexec/system/` and `/etc/apparmor.d/system-bwrap`, on Ubuntu | [A bubblewrap that may make namespaces](../../../docs/operations/when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu), for one group each |

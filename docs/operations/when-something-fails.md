@@ -34,11 +34,13 @@ Most failures leave `current` and the Host as they were. Mend [what the message 
 
 Where `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` holds 1, AppArmor lets no program make namespaces inside one another, which a sandboxed command does. [`install.sh`](../../install.sh) shows the commands and runs them after a `y`:
 
-- a copy of `/usr/bin/bwrap` at `/usr/local/libexec/system/bwrap`, which only the group of the Host's user, or of the account of a worker, can run;
-- the profile `/etc/apparmor.d/system-bwrap`, which allows user namespaces to that copy. **Any program of that group can then make them through it**; for all others the restriction stays.
+- a copy of `/usr/bin/bwrap` at `/usr/local/libexec/system/bwrap-<group ID>`, which only the group of the Host's user, or of the account of a worker, can run;
+- the profile `/etc/apparmor.d/system-bwrap`, which allows user namespaces to these copies. **Any program of that group can then make them through its copy**; for all others the restriction stays.
 
-System finds the copy through `~/.system/tools/bin`, second on the `PATH` of the unit. **No package updates the copy.** After an update of bubblewrap `install.sh --check` says so, and the script makes it again.
+Where `/usr/bin/bwrap` can make one namespace, the Host works without this, and another answer than `y` goes on. A sandboxed Worker or Check that itself makes a namespace then fails.
 
-It worked when `B=/usr/local/libexec/system/bwrap; $B --dev-bind / / --unshare-pid --proc /proc $B --dev-bind / / --unshare-pid --proc /proc true` exits 0. To undo it: `sudo apparmor_parser -R /etc/apparmor.d/system-bwrap; sudo rm -r /etc/apparmor.d/system-bwrap /usr/local/libexec/system`.
+System finds the copy through `~/.system/tools/bin`, second on the `PATH` of a unit that the script wrote. An older unit needs that directory added: `install.sh --check` says so. **No package updates the copy.** After an update of bubblewrap `--check` says that too, and the script makes it again.
+
+It worked when this, run by a user of the group, exits 0: `B=/usr/local/libexec/system/bwrap-$(id -g); $B --dev-bind / / --unshare-pid --proc /proc $B --dev-bind / / --unshare-pid --proc /proc true`. To undo it for every group: `sudo apparmor_parser -R /etc/apparmor.d/system-bwrap; sudo rm -r /etc/apparmor.d/system-bwrap /usr/local/libexec/system`.
 
 An earlier install can have a profile of this name for `/usr/bin/bwrap` itself, which allows namespaces to every program. While it works the script leaves it.
