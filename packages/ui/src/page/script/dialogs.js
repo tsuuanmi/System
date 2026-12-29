@@ -161,6 +161,15 @@ const act = {
     want = `cite-${k}-1`
     bring()
   },
+  quote: (k) => {
+    $('quoted').open = true
+    want = 'quoted-' + k
+    bring()
+  },
+  unquote: (k) => {
+    want = `quote-${k}-1`
+    bring()
+  },
   ask: () => {
     const L = askable()
     openForm(L[0], L)

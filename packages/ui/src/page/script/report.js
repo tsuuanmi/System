@@ -93,9 +93,17 @@ const framed = (html, note) => {
 const together = (h) =>
   h.replace(/(?:(?<=^|[\s>])[^\s<>]{1,24})?(?:<button class="c"[^>]*>\d+<\/button>)+[.,;:!?)]*/g, '<span class="keep">$&</span>')
 
+// Each heading of the contents with what stands under it, up to the next one.
+const sections = (h) =>
+  h.replace(
+    /(<h\d id="head-.*?<\/h\d>)(.*?)(?=<h\d id="head-|$)/gs,
+    (_, head, rest) => `<section>${head}${rest && `<div>${rest}</div>`}</section>`,
+  )
+
 const paperOf = (t) => {
   feet = new Map()
   cites = new Map()
+  noted = true
   const all = footnotes(anon(t.note).split(/\r?\n/)),
     note = { key: t.key, to: topicTo(t), base: wide() ? 2 : 1, levels: [], heads: [], grids: 0 },
     [from, to] = boxOf(all),
@@ -116,7 +124,7 @@ const paperOf = (t) => {
     before,
     box: together(box),
     inBox,
-    rest: together(rest),
+    rest: sections(together(rest)),
     minutes: Math.max(1, Math.round(words / 220)),
     sources: texts.map(([k, text]) => ({ k, seen: cites.has(k), ...sourceOf(text) })),
   }

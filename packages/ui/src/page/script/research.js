@@ -283,11 +283,14 @@ const BEHIND = [
   ],
 ]
 
+// Nothing for a topic that nothing asks, whose report is written elsewhere.
 const behind = (t, now) =>
-  `<div class="beh" role="group" aria-label="Behind the report">${BEHIND.map(([k, name, count, open]) => {
-    const c = count(t)
-    return `<a href="${e(topicTo(t, k))}"${k === now ? ' aria-current="true"' : ''}>${name}<span class="d">${open(t) ? (c ? c + '+' : 'not known') : c}</span></a>`
-  }).join('')}</div>`
+  !(unasked(t) || t.schedules.length || t.answers.length || t.insights.length)
+    ? ''
+    : `<div class="beh" role="group" aria-label="Behind the report">${BEHIND.map(([k, name, count, open]) => {
+        const c = count(t)
+        return `<a href="${e(topicTo(t, k))}"${k === now ? ' aria-current="true"' : ''}>${name}<span class="d">${open(t) ? (c ? c + '+' : 'not known') : c}</span></a>`
+      }).join('')}</div>`
 
 // What the middle shows of a Topic, `title` its heading there: its report, a part behind it, or without a report all the parts.
 const topicHtml = (t, title, h, part, broad) => {

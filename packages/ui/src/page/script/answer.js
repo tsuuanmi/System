@@ -16,10 +16,11 @@ const TO = /https?:\/\/(?:\\[()]|[^\s<>()])+(?:\([^\s<>()]*\)[^\s<>()]*)*/.sourc
   ),
   freed = (t) => t.replace(RegExp(SIGN, 'g'), '$1')
 
-// Of the note that is drawn: the number and the text of each footnote by its name, and how many marks each number has so far.
-// An answer has none.
+// Of the text that is drawn: the number and the text of each footnote by its name, how many marks each number has so far, and
+// whether it is a report.
 let feet = new Map(),
-  cites
+  cites = new Map(),
+  noted
 
 // The site of an address, as a browser takes it: what stands before an "@" is not it.
 const siteOf = (u) => /^https?:\/\/(?:[^\\/?#]*@)?([^\\/?#]*)/i.exec(u)[1].replace(/^www\./, '')
@@ -27,13 +28,14 @@ const siteOf = (u) => /^https?:\/\/(?:[^\\/?#]*@)?([^\\/?#]*)/i.exec(u)[1].repla
 const linked = (label, to) =>
   label === to
     ? `<a href="${e(to)}">${e(to)}</a>`
-    : cites
+    : noted
       ? `<a href="${e(to)}">${e(label)}</a> (${e(siteOf(to))})`
       : `${e(label)} (<a href="${e(to)}">${e(to)}</a>)`
 
 const cited = (nth) => {
   const at = `${nth}-${(cites.get(nth) || 0) + 1}`
   cites.set(nth, (cites.get(nth) || 0) + 1)
+  if (!noted) return `<button class="c" id="quote-${at}" data-quote="${nth}" aria-label="Source ${nth}">${nth}</button>`
   return `<button class="c" id="cite-${at}" data-foot="${at}" aria-haspopup="dialog" aria-expanded="false" aria-label="Source ${nth}">${nth}</button>`
 }
 
@@ -119,9 +121,10 @@ const outsideCode = (all) => {
 const HEAD = /^(#{1,6})\s+(.*)$/,
   RULE = /^([-*_])(?:\s*\1){2,}$/
 
-const marked = (text) => {
-  feet = new Map()
-  cites = undefined
+const marked = (text, marks = new Map()) => {
+  feet = marks
+  cites = new Map()
+  noted = false
   return blocks(anon(text).split(/\r?\n/))
 }
 
@@ -241,12 +244,135 @@ const blocks = (all, note) => {
   return out
 }
 
+// The words of a passage as text: the cells of a row of a table with a dot between them, and no marks of Markdown. A sign after a
+// backslash is no mark, so it is another character until the marks are gone.
+const wordsOf = (t) =>
+    unmarked(
+      t
+        .split('\n')
+        .map((x) => (x[0] !== '|' ? x : /^[|:\s-]+$/.test(x) ? '' : cells(x).filter(Boolean).join(' · ')))
+        .join(' ')
+        .replace(RegExp(SIGN, 'g'), (_, c) => String.fromCharCode(0xe000 + c.charCodeAt())),
+    )
+      .replace(/[\ue021-\ue07e]/g, (c) => String.fromCharCode(c.charCodeAt() - 0xe000))
+      .replace(/\s+/g, ' ')
+      .trim() || t,
+  // How bad it is, the worst first, and what a passage says of it. Of a page that was not opened its source says so.
+  RANK = { 'not found': 0, 'not opened': 1, unchecked: 1, found: 2 },
+  MISSED = { 'not found': 'Not found', unchecked: 'Not checked' },
+  worst = (x) => Math.min(...x.states.map(([, state]) => RANK[state]))
+
+// The sources of an answer by their addresses, numbered in the order of the citations, each with its passages as they are
+// written and, by their words, what became of them.
+const sourcesOf = (citations) => {
+  const all = new Map()
+  for (const { quote, source, state, reason } of citations.filter((x) => x.source)) {
+    if (!all.has(source)) all.set(source, { k: all.size + 1, source, written: new Set(), states: new Map(), beside: new Set() })
+    const s = all.get(source),
+      words = wordsOf(quote)
+    s.written.add(quote)
+    if (!(RANK[s.states.get(words)] <= RANK[state])) s.states.set(words, state)
+    s.reason ??= reason
+  }
+  return [...all.values()]
+}
+
+// The source that a line `Source:` names, where all these passages are cited from it. The address in the text can have more marks at
+// its end. What else the line says goes to the source.
+const sourceIn = (line, passages, sources) => {
+  const to = /^Source:.*?(https?:\/\/[^\s<>[\]"]+)/.exec(line)?.[1],
+    [s] = sources
+      .filter((x) => to?.startsWith(x.source) && /^[.,;:!?)*_`']*$/.test(to.slice(x.source.length)))
+      .sort((a, b) => b.source.length - a.source.length)
+  if (!s || !passages.length || !passages.every((x) => s.written.has(x))) return
+  const more = wordsOf(line.slice(7).replace(s.source, '')).replace(/^[\s.,;:<>–—-]+|[\s,;:<>(]+$/g, '')
+  if (/[\p{L}\p{N}]/u.test(more)) s.beside.add(more)
+  return s
+}
+
+// The text without the quotations that the list of the sources shows, each with a mark at the end of the words before it. The name
+// of a mark begins with a sign that was taken out of the text, so the text has no such mark of its own.
+const MARK = '\u2066'
+const unquoted = (text, sources) => {
+  const all = text.split(/\r?\n/),
+    out = outsideCode(all),
+    kept = []
+  // The last line that can end in a mark; of a quotation its passages, where it begins and that line before it; and whether the
+  // next line goes on with a passage.
+  let end,
+    open,
+    goesOn = false
+  all.forEach((raw, i) => {
+    const line = raw.trim()
+    if (line[0] === '>') {
+      const said = line.slice(1).trim()
+      open ??= { passages: [], from: kept.length, end }
+      if (goesOn && said) open.passages.push(`${open.passages.pop()}\n${said}`)
+      else if (said) open.passages.push(said)
+      goesOn = !!said
+    } else {
+      goesOn = false
+      if (line || !out[i]) {
+        const { from, end: before, passages } = open ?? {},
+          s = open && out[i] && sourceIn(line, passages, sources)
+        open = undefined
+        if (s) {
+          const mark = `[^${MARK}${s.k}]`
+          kept.length = from
+          end = before ?? kept.push('', '') - 1
+          if (!/(?:\[\^\u2066\d+\])*$/.exec(kept[end])[0].includes(mark)) kept[end] = kept[end].trimEnd() + mark
+          return void kept.push('')
+        }
+        end = out[i] && !RULE.test(line) && !/^Source:|```|~~~|\\$/.test(line) ? kept.length : undefined
+      }
+    }
+    kept.push(raw)
+  })
+  return kept.join('\n')
+}
+
+// The passages of an answer by source, those with a fault first; the line above them says how the check went.
+const quotedHtml = (sources) => {
+  const L = veiled(
+      sources.map(({ k, source, states, beside, reason }) => ({ k, to: freed(source), reason, states: [...states], beside: [...beside] })),
+    ).sort((a, b) => worst(a) - worst(b) || a.k - b.k),
+    states = L.flatMap((x) => x.states.map(([, state]) => state)),
+    faults = ['not found', 'not opened', 'unchecked']
+      .map((x) => [states.filter((y) => y === x).length, x === 'unchecked' ? 'not checked' : x])
+      .filter(([c]) => c)
+  return `<details id="quoted" class="src"${faults.length ? ' open' : ''}><summary>Sources <span class="d">${L.length}</span> ${
+    faults.length
+      ? `<span class="bad">of ${n(states.length, 'passage')}: ${faults.map((x) => x.join(' ')).join(', ')}</span>`
+      : `<span class="d">${states.length === 1 ? 'the one quoted passage' : `all ${states.length} quoted passages`} found</span>`
+  }</summary><p class="d">Found says that the words are on the page, not that the claim follows from them.</p><ol>${L.map(
+    ({ k, to, reason, states, beside }) =>
+      `<li id="quoted-${k}" tabindex="-1"><span class="d">${k}</span><div>${
+        /^https?:\/\//i.test(to) ? `<a href="${e(to)}"><b>${e(siteOf(to))}</b>${e(to.replace(/^https?:\/\/[^\\/?#]*/i, ''))}</a>` : e(to)
+      }${beside.map(dim).join('')}${bad(states.some(([, x]) => x === 'not opened') && 'Not opened' + (reason ? ': ' + reason : ''))}${states
+        .map(([words, x]) => `<blockquote>${MISSED[x] ? `<b class="bad">${MISSED[x]}</b> ` : ''}${e(words)}</blockquote>`)
+        .join(
+          '',
+        )}</div>${cites.has(k) ? `<button data-unquote="${k}" aria-label="Back to the text of source ${k}">To the text</button>` : ''}</li>`,
+  ).join('')}</ol></details>`
+}
+
+// The text of an answer and its passages by source, without the block of the citation check at its end. A Host that gives no
+// passages has the text shown as it is.
+const answerHtml = (text, citations, safe) => {
+  if (!citations) return safe(text)
+  const at = text.lastIndexOf('\n\n---\nCitation check ('),
+    sources = sourcesOf(citations),
+    marks = new Map(sources.map(({ k }) => [MARK + k, [k]]))
+  return together(safe(unquoted(at < 0 ? text : text.slice(0, at), sources), marks)) + (sources.length ? quotedHtml(sources) : '')
+}
+
 // The whole text is read when its dialog is open, and only then. Until it is in, the conclusion that the list gives stands there.
-// What turns the direction of writing is taken out first: it could hide an email, or the end of an address.
+// What turns the direction of writing is taken out first, of all that was read: it could hide an email, or the end of an address.
 const whole = async (id) => {
   const mine = turn,
-    safe = (t) => marked(veil({ t: String(t ?? '').replace(/\p{Bidi_Control}/gu, ''), accounts: R.accounts }).t),
-    known = safe(R.results.find((x) => x.id === id)?.conclusion),
+    plain = (x) => JSON.parse(JSON.stringify(x ?? '').replace(/\p{Bidi_Control}/gu, '')),
+    safe = (t, marks) => marked(veiled(t), marks),
+    known = safe(plain(R.results.find((x) => x.id === id)?.conclusion)),
     put = (h) => void ($('whole').innerHTML = h)
   put(known + '<p class="d" role="status">Reading the whole answer…</p>')
   let got
@@ -260,13 +386,13 @@ const whole = async (id) => {
     got = { failed: x instanceof TypeError ? 'the dashboard did not answer' : x.message }
   }
   if (!here(mine)) return
-  const { text } = got
-  got = veil({ got, accounts: R.accounts }).got
+  const { text, citations } = (got = plain(got))
+  got = veiled(got)
   put(
     got.missing
       ? `${known}<p class="d">${e(cap1(OPS['research.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
       : got.failed
         ? `${known}${bad(`The whole answer could not be read: ${got.failed}.`)}<p><button data-reanswer="${e(id)}">Try again</button></p>`
-        : bad(got.reason && because(got.reason)) + (text?.trim() ? safe(text) : dim('It has no text.')),
+        : bad(got.reason && because(got.reason)) + (text?.trim() ? answerHtml(text, citations, safe) : dim('It has no text.')),
   )
 }

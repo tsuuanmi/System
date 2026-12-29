@@ -1494,7 +1494,9 @@ const NOTE = [
   '',
   '#### Small',
   '',
-  '## Limits',
+  '## All',
+  '',
+  '### Limits',
   '',
   'Few.',
   '',
@@ -1502,29 +1504,46 @@ const NOTE = [
   '[^b]: A talk, see [notes](https://example.org/n)',
 ].join('\n')
 
-test('a topic opens as its report: a line with the day and the minutes, a box with the callout or what stands under the first heading, then its headings, lists, links and tables, each in a frame', async () => {
+test('a topic opens as its report: a line with the day and the minutes, a box with the callout or what stands under the first heading, then a section for each heading with what stands under it, its lists, links and tables, each in a frame', async () => {
   const { at, hash, shown } = await reported(NOTE)
   assert.match(text(articleOf(shown())), /^Retries <i> Updated 15 Jan, 1 min to read Conclusion Wait twice 1 \. What was tried /)
   assert.equal(
     bodyOf(shown()),
     [
       `<div class="top0"><p class="name">Conclusion</p><p>Wait <b>twice</b>${kept(`${cite(1)}.`)}</p></div>`,
-      '<h3 id="head-1" class="s2" tabindex="-1">What was tried</h3>',
-      `<ol><li value="1">${kept(`Once${cite(2)}`)}</li><li value="2">Twice<ul><li>and longer</li></ul></li></ol>`,
-      `<h4 id="head-2" class="s3" tabindex="-1">The ${kept(`numbers${cite(1, 2)}`)}</h4>`,
-      '<div class="tb" id="grid-1-shop/retries" role="region" aria-label="Table 1" tabindex="0"><table><thead><tr><th>Way</th><th>Time</th><th>Cost</th><th>Who</th><th>Where</th></tr></thead>',
+      '<section><h3 id="head-1" class="s2" tabindex="-1">What was tried</h3>',
+      `<div><ol><li value="1">${kept(`Once${cite(2)}`)}</li><li value="2">Twice<ul><li>and longer</li></ul></li></ol></div></section>`,
+      `<section><h4 id="head-2" class="s3" tabindex="-1">The ${kept(`numbers${cite(1, 2)}`)}</h4>`,
+      '<div><div class="tb" id="grid-1-shop/retries" role="region" aria-label="Table 1" tabindex="0"><table><thead><tr><th>Way</th><th>Time</th><th>Cost</th><th>Who</th><th>Where</th></tr></thead>',
       `<tbody><tr><td>once</td><td>1 ${kept(`s${cite(2, 2)}`)}</td><td>2</td><td>a shop</td><td>here</td></tr></tbody></table></div>`,
       '<p>See <a href="https://www.example.com/a">the page</a> (example.com).</p>',
-      '<h5 class="s4">Small</h5>',
-      '<h3 id="head-3" class="s2" tabindex="-1">Limits</h3><p>Few.</p>',
+      '<h5 class="s4">Small</h5></div></section>',
+      // One with nothing under it takes the row alone.
+      '<section><h3 id="head-3" class="s2" tabindex="-1">All</h3></section>',
+      '<section><h4 id="head-4" class="s3" tabindex="-1">Limits</h4><div><p>Few.</p></div></section>',
     ].join(''),
   )
   noSkip(shown(), 'report')
   at.turn(true)
   noSkip(shown(), 'report on a phone')
   assert.match(text(at(hash)), /^Research Retries <i> shop Updated 15 Jan, 1 min to read Conclusion /)
-  // The column, the text, the box and the frame of a table.
-  assert.match(declared('.whole.report'), /max-width:690px;[^}]*font-size:1\.03125rem/)
+  // The text, the box and the frame of a table. Heading and text stand side by side only from a width of the pane on, never by the window.
+  const [, narrow, broad] = /^([\s\S]*?)@container report \(min-width: ?860px\) ?\{([\s\S]*)$/.exec(STYLE) ?? assert.fail('no width of the pane')
+  const beside = broad!.slice(0, broad!.search(/\}\s*\}/) + 1)
+  assert.match(declared('.res>.pane'), /container:report \/ inline-size/)
+  assert.match(declared('.whole.report', narrow), /font-size:1\.03125rem/)
+  assert.doesNotMatch(declared('.whole.report', narrow), /max-width/)
+  assert.equal(declared('.whole.report>section', narrow), '')
+  assert.match(
+    declared('.whole.report>section', beside),
+    /display:grid;grid-template-columns:minmax\(0,5fr\) minmax\(0,13fr\);column-gap:clamp\(32px,4cqi,56px\);[^}]*border-top:1px/,
+  )
+  assert.match(declared('.whole.report>section>.s3', beside), /position:sticky/)
+  assert.match(declared('.whole.report>section>.s2:only-child', beside), /grid-column:1 \/ -1/)
+  // The text is 13 of 18 parts beside the widest gap, at most about 900 px, and the whole stays in the middle.
+  const most = Number(/max-width:(\d+)px/.exec(declared('.whole.report', beside))![1])
+  assert.ok(Math.abs(((most - 56) * 13) / 18 - 900) < 10, `${most}`)
+  assert.match(declared('.whole.report', narrow), /margin:0 auto/)
   assert.match(declared('.whole.report .tb'), /overflow:auto/)
   assert.match(declared('.whole.report .top0'), /background:var\(--side\)/)
   // A note that begins with a heading has what stands under it in the box, also below headings with nothing under them, and without a line across at its end.
@@ -1559,7 +1578,8 @@ test('the contents of a report are its headings of the levels 2 and 3, beside it
   const all = [
     ['1', 'What was tried', false],
     ['2', 'The numbers', true],
-    ['3', 'Limits', false],
+    ['3', 'All', false],
+    ['4', 'Limits', true],
   ]
   const right = () => shown().split('id="lane-contents-shop/retries"')[1]
   assert.deepEqual(entries(right()!), all)
@@ -1567,23 +1587,28 @@ test('the contents of a report are its headings of the levels 2 and 3, beside it
   assert.match(shown(), /<div class="cols res broad">/)
   assert.match(declared('.cols.broad'), /grid-template-columns:minmax\(260px,320px\) minmax\(0,1fr\) 260px/)
   // What scrolls, and where each heading stands in it.
-  const tops: Record<number, number> = { 1: 300, 2: 700, 3: 1200 }
+  const tops: Record<number, number> = { 1: 300, 2: 700, 3: 1200, 4: 1300 }
   const pane: any = Object.assign(at.byId('lane-topic-shop/retries'), { scrollTop: 0, getBoundingClientRect: () => ({ top: 70 }) })
   const did: string[] = []
-  for (const n of [1, 2, 3])
+  for (const n of [1, 2, 3, 4])
     Object.assign(at.byId(`head-${n}`), {
-      getBoundingClientRect: () => ({ top: 70 + tops[n]! - pane.scrollTop }),
-      // The last one cannot reach the top.
-      scrollIntoView: () => void (pane.scrollTop = Math.min(tops[n]! - 26, 900)),
+      // One of level 3 stays at the top while its text scrolls, so what comes into view is its section, which does not stay.
+      getBoundingClientRect: () => ({ top: Math.max(n === 2 ? 70 + 24 : -Infinity, 70 + tops[n]! - pane.scrollTop) }),
+      scrollIntoView: () => assert.fail('a heading that stays in view was brought there'),
+      closest: (selector: string) =>
+        selector.startsWith('.report > section >')
+          ? // The last ones cannot reach the top.
+            { parentElement: { scrollIntoView: () => void (pane.scrollTop = Math.min(tops[n]! - 26, 900)) } }
+          : null,
       focus: () => did.push(`head-${n}`),
     })
-  const marked = () => [1, 2, 3].filter((n) => (at.byId(`to-${n}`) as any).ariaCurrent === 'true')
+  const marked = () => [1, 2, 3, 4].filter((n) => (at.byId(`to-${n}`) as any).ariaCurrent === 'true')
   const scroll = (to: number) => {
     pane.scrollTop = to
     at.emit('scroll', {})
     return marked()
   }
-  assert.deepEqual([scroll(0), scroll(290), scroll(690), scroll(1190)], [[], [1], [2], [3]])
+  assert.deepEqual([scroll(0), scroll(290), scroll(690), scroll(1000), scroll(1190), scroll(1290)], [[], [1], [2], [2], [3], [4]])
   at.press({ head: '2' })
   assert.deepEqual([pane.scrollTop, did.splice(0), marked()], [674, ['head-2'], [2]])
   at.press({ head: '3' })
@@ -1605,7 +1630,7 @@ test('the contents of a report are its headings of the levels 2 and 3, beside it
     at.turn(phone, width)
     assert.equal(right(), undefined)
     const [, fold] =
-      /<\/div><nav class="toc" aria-label="Contents"><details data-note="contents shop\/retries"><summary>Contents<\/summary>(.*?)<\/details><\/nav><h/.exec(
+      /<\/div><nav class="toc" aria-label="Contents"><details data-note="contents shop\/retries"><summary>Contents<\/summary>(.*?)<\/details><\/nav><section><h/.exec(
         shown(),
       )!
     assert.deepEqual(entries(fold!), all)
@@ -1616,7 +1641,7 @@ test('the contents of a report are its headings of the levels 2 and 3, beside it
   const headed = await reported('## Short\nTwice.\n## Why')
   assert.equal((headed.at.byId('to-1') as any).ariaCurrent, 'true')
   const bare = await reported('Only words')
-  assert.doesNotMatch(bare.shown(), /Contents/)
+  assert.doesNotMatch(bare.shown(), /Contents|<section><h/)
   assert.match(articleOf(bare.shown()), /<div class="beh"/)
 })
 
@@ -1801,6 +1826,219 @@ test('a footnote of another form keeps its text and its link, and a source shows
   )
 })
 
+type Cited = { quote: string; source?: string; state?: string; reason?: string }
+/** What stands at the end of a text that the citation check read. */
+const CHECKED = '\n\n---\nCitation check (citations, version 6) of step quotations, sha256 0abc: pass\n2 quotations: 2 found.\n- found: [quotations:1] Once'
+/** The dialog of an answer with this text and these passages: its text up to the list, the list and its summary. */
+const answering = async (source: string, citations?: Cited[], storage = new Map<string, string>(), view: unknown = made()) => {
+  const all = citations?.map((x) => ({ state: 'found', ...x }))
+  const at = await page(view, { storage, whole: async () => ({ body: { text: source + CHECKED, citations: all } }) })
+  at('#research')
+  at.press({ answer: 'w-0000000000000005' })
+  await at.settle()
+  const html = signs(at.byId('whole').innerHTML)
+  const [said, list] = html.split('<details id="quoted"') as [string, string | undefined]
+  return { at, html, said, list, line: text(/<summary>(.*?)<\/summary>/.exec(list ?? '')?.[1] ?? '') }
+}
+/** The number of a source in an answer, by its place among those of that number. */
+const quoted = (nth: number, place = 1) => `<button class="c" id="quote-${nth}-${place}" data-quote="${nth}" aria-label="Source ${nth}">${nth}</button>`
+/** The sources of the list of an answer: number, address, what stands below it, and whether a press leads to the text. */
+const listedIn = (list = '') =>
+  [...list.matchAll(/<li id="quoted-(\d+)" tabindex="-1">(.*?)<\/li>/g)].map(([, n, one]) => {
+    const [head, ...rest] = one!.replace(/<button.*/, '').split(/(?=<p|<blockquote)/)
+    return [Number(n), text(head!).replace(/^\d+ /, ''), rest.map(text), one!.includes(`data-unquote="${n}"`)]
+  })
+
+test('an answer shows its text without the passages, their addresses and the lines of the check, with a number for each place, and then its passages by source in a closed list with one line', async () => {
+  const [a, b] = ['https://www.example.com/a', 'https://www.example.com/a/b_(c)']
+  const { at, said, list, line } = await answering(
+    [
+      '# Once',
+      '',
+      'Shops round **once**.',
+      '',
+      '> On the',
+      '> *total*, once.',
+      '>',
+      '> | Way | `Time` |',
+      '> |---|---|',
+      '',
+      '> Never twice.',
+      '',
+      `Source: ${b}).`,
+      'Goes on',
+      '- An item',
+      '  > \\*Two\\* [words](https://example.org/x) and snake_case.',
+      `  Source: ${a}, a page from 2025`,
+      '- Next',
+      '',
+      '> Never twice.',
+      `Source: <${b}>`,
+      '> On the',
+      '> *total*, once.',
+      '',
+      `Source: ${b}`,
+      '> Other.',
+      `Source: ${a}`,
+      '',
+      '---',
+      '> After a line.',
+      `Source: ${a}`,
+    ].join('\n'),
+    [
+      { quote: 'On the\n*total*, once.', source: b },
+      { quote: '| Way | `Time` |\n|---|---|', source: b },
+      { quote: 'Never twice.', source: b },
+      { quote: '\\*Two\\* [words](https://example.org/x) and snake_case.', source: a },
+      { quote: 'Never twice.', source: b },
+      { quote: 'On the\n*total*, once.', source: b },
+      { quote: 'Other.', source: a },
+      { quote: 'After a line.', source: a },
+    ],
+  )
+  assert.equal(
+    said,
+    [
+      `<h3>Once</h3><p>Shops round <b>once</b>${kept(`.${quoted(1)}`)}</p><p>Goes on</p>`,
+      `<ul><li>An ${kept(`item${quoted(2)}`)}</li><li>${kept(`Next${quoted(1, 2)}${quoted(2, 2)}`)}</li></ul><hr><p>${kept(quoted(2, 3))}</p>`,
+    ].join(''),
+  )
+  // The count is of the passages below it, each once for its source.
+  assert.equal(line, 'Sources 2 all 6 quoted passages found')
+  assert.match(list!, /^ class="src"><summary>/)
+  assert.match(text(list!), /passages found Found says that the words are on the page, not that the claim follows from them\. 1 /)
+  assert.deepEqual(listedIn(list), [
+    [1, 'example.com /a/b_(c)', ['On the total, once.', 'Way · Time', 'Never twice.'], true],
+    [2, 'example.com /a', ['a page from 2025', '*Two* words and snake_case.', 'Other.', 'After a line.'], true],
+  ])
+  assert.ok(list!.includes(`<a href="${b}"><b>example.com</b>/a/b_(c)</a>`))
+  noSkip(`<h1>Research</h1>${at.dialog().innerHTML}${said}`, 'answer')
+  assert.equal(
+    (await answering('Words\n> One.\nSource: https://example.com', [{ quote: 'One.', source: 'https://example.com' }])).line,
+    'Sources 1 the one quoted passage found',
+  )
+})
+
+test('an answer whose check met a fault counts each kind in its line, and its list is open with the passages not found first, then the pages not opened, each with its reason', async () => {
+  const site = (n: number) => `https://example.com/${n}`
+  const passages: Cited[] = [
+    { quote: 'Fine.', source: site(1) },
+    { quote: 'Closed.', source: site(2), state: 'not opened', reason: 'HTTP <403>' },
+    { quote: 'Shut.', source: site(2), state: 'not opened', reason: 'HTTP <403>' },
+    { quote: 'Unread.', source: site(3), state: 'unchecked' },
+    { quote: 'There.', source: site(4) },
+    { quote: 'Lost.', source: site(4), state: 'not found' },
+    // The same words once more, of which one was not found.
+    { quote: '**There.**', source: site(4), state: 'not found' },
+    { quote: '*Lost.*', source: site(4) },
+  ]
+  const { list, line, html } = await answering(passages.map((x) => `Words\n> ${x.quote}\nSource: ${x.source}\n`).join('\n'), passages)
+  assert.equal(line, 'Sources 4 of 6 passages: 2 not found, 2 not opened, 1 not checked')
+  assert.match(list!, /^ class="src" open><summary>Sources <span class="d">4<\/span> <span class="bad">of 6/)
+  assert.deepEqual(listedIn(list), [
+    [4, 'example.com /4', ['Not found There.', 'Not found Lost.'], true],
+    [2, 'example.com /2', ['Not opened: HTTP <403>', 'Closed.', 'Shut.'], true],
+    [3, 'example.com /3', ['Not checked Unread.'], true],
+    [1, 'example.com /1', ['Fine.'], true],
+  ])
+  assert.doesNotMatch(html, /<403>|Citation check/)
+})
+
+test('what an answer quotes and its list cannot show stays in its text, and an answer without passages from the Host is drawn as it is written', async () => {
+  const [a, longer] = ['https://example.com/a', 'https://example.com/a/b']
+  const source = [
+    'First',
+    '> No address.',
+    '',
+    'Second',
+    // The words are cited, but from an address that only begins like this one.
+    '> Taken out.',
+    `Source: ${longer}`,
+    '',
+    '> Other words.',
+    `Source: ${a}`,
+    '',
+    '> Taken out.',
+    `Source: ${a}`,
+    '',
+    '```',
+    '> In code.',
+    `Source: ${a}`,
+    '```',
+    '> After code.',
+    `Source: ${a}`,
+    '',
+    'Third [^\u20661] [^1]',
+  ].join('\n')
+  const link = (to: string) => `<a href="${to}">${to}</a>`
+  const cited = ['Taken out.', 'In code.', 'After code.'].map((quote) => ({ quote, source: a }))
+  const { said, list } = await answering(source, [{ quote: 'No address.', state: 'unchecked' }, ...cited])
+  const other = `<blockquote>Taken out.</blockquote><p>Source: ${link(longer)}</p><blockquote>Other words.</blockquote><p>Source: ${link(a)}</p>`
+  const own = (place: number) => `<p>${kept(quoted(1, place))}</p>`
+  assert.equal(
+    said,
+    `<p>First</p><blockquote>No address.</blockquote><p>Second</p>${other}${own(1)}<pre>&#62; In code.\nSource: ${a}</pre>${own(2)}<p>Third [^1] [^1]</p>`,
+  )
+  assert.deepEqual(listedIn(list), [[1, 'example.com /a', ['Taken out.', 'In code.', 'After code.'], true]])
+  // Of two addresses that differ in a mark at the end the text names the longer one, and of two blocks of the check the last one goes.
+  const twice = [a, `${a}_`].map((source) => ({ quote: 'Same.', source }))
+  assert.equal((await answering(`Words\n> Same.\nSource: ${a}_.`, twice)).said, `<p>${kept(`Words${quoted(2)}`)}</p>`)
+  assert.equal(occurrences('Citation check (', (await answering(`Words${CHECKED}`, twice)).html), 1)
+  // Without an address there is no source to list.
+  const none = await answering('First\n> No address.', [{ quote: 'No address.', state: 'unchecked' }])
+  assert.equal(none.html, '<p>First</p><blockquote>No address.</blockquote>')
+  const old = await answering(`Words\n> Taken out.\nSource: ${a}`)
+  assert.match(old.html, /^<p>Words<\/p><blockquote>Taken out\.<\/blockquote><p>Source: .*<hr><p>Citation check \(.*\[quotations:1\] Once<\/li><\/ul>$/)
+})
+
+test('a press on a number of an answer opens the list at its source with the focus there, and "To the text" leads back to the number', async () => {
+  const a = 'https://example.com/a'
+  const { at, list } = await answering(`Words\n> One.\nSource: ${a}`, [
+    { quote: 'One.', source: a },
+    { quote: 'Not in the text.', source: 'https://example.com/b' },
+  ])
+  const did: string[] = []
+  for (const id of ['quoted-1', 'quote-1-1']) Object.assign(at.byId(id), { scrollIntoView: () => did.push(`${id} in view`), focus: () => did.push(id) })
+  assert.ok(!(at.byId('quoted') as any).open)
+  at.press({ quote: '1' })
+  assert.deepEqual([(at.byId('quoted') as any).open, did.splice(0)], [true, ['quoted-1 in view', 'quoted-1']])
+  at.press({ unquote: '1' })
+  assert.deepEqual(did, ['quote-1-1 in view', 'quote-1-1'])
+  // A source that no number names has no way back.
+  assert.deepEqual(
+    listedIn(list).map(([n, , , back]) => [n, back]),
+    [
+      [1, true],
+      [2, false],
+    ],
+  )
+  // The marks and the sources look like those of a report, in both.
+  for (const one of ['.whole .c', '.whole .src li']) assert.notEqual(declared(one), '', one)
+})
+
+test('with Hide emails on, no email stands in the passages of an answer, their addresses and reasons, and only an http or https address is a link', async () => {
+  const cited = [
+    { quote: 'Ask one@example.com, two\\@example.com or three**@**example.com.', source: 'https://example.com/?to=four@example.com' },
+    { quote: 'Of a\u202e turn: fi\u202eve@example.com, night_desk@local', source: 'http://example.com/?to=six\\@example.com' },
+    { quote: 'Seven', source: 'https://example.com/7', state: 'not opened', reason: 'no \u202eanswer to se\u2066ven@example.com or eight\\@example.com' },
+    { quote: 'Nine', source: 'javascript:alert(9)' },
+    { quote: '<img src=x>', source: 'https://example.com/"onclick="a()' },
+  ]
+  const source = cited.map((x) => `Words\n> ${x.quote}\nSource: ${x.source}, says ten@example.com\n`).join('\n')
+  const view = { ...made(), accounts: [{ ...made().accounts[0]!, email: 'night_desk@local' }] }
+  for (const on of ['', '1']) {
+    const { at, html, list } = await answering(source, cited, new Map([['hide-emails', on]]), view)
+    assert.doesNotMatch(html, /\p{Bidi_Control}/u)
+    assert.doesNotMatch(at.byId('whole').innerHTML, /href="(?!https?:)|<img|<[^>]*"onclick/)
+    assert.equal(occurrences('<a href="', list!), 4)
+    assert.match(text(list!), / javascript:alert\(9\) Nine/)
+    // What its line said beside the address is in the list too.
+    assert.equal(occurrences(on ? 'says hidden' : 'says ten@example.com', list!), 3)
+    if (on) assert.doesNotMatch(plain(html), /\w\\*@|@\w|night_desk/)
+    else for (const word of ['one', 'two', 'three', 'four', 'five', 'six', 'seven']) assert.ok(plain(html).includes(`${word}@example.com`), word)
+  }
+})
+
 test('questions, answers and what was learned stand behind the report with their numbers; each opens in its place with all that belongs to it, and "Report" leads back', async () => {
   const { at, hash, shown } = await reported(NOTE)
   const behind = (html: string) =>
@@ -1912,22 +2150,55 @@ test('questions, answers and what was learned stand behind the report with their
   assert.equal((await count(unread))[0], 'Questions not known')
   // Those of another Project are none of this one.
   for (const turn of [failed, elsewhere]) assert.equal((await count(other(turn, 'library')))[0], 'Questions 0')
-  const none = await reported(NOTE, 1440, (view) => {
+  // One that nothing asks has none of them, also where older answers are not read. A question, a Schedule of its own, an answer
+  // that still runs, or questions that are not known bring them back.
+  const alone = (change: (view: any) => void) => (view: any) => {
     view.results = []
-    view.settings.turns = []
+    view.resultsMore = true
+    view.settings.turns = [{ name: 'often', questions: [{ title: 'Else?', topic: 'else' }], refused: [], resting: 0 }]
     view.learning.topics[0].insights = []
-  })
-  assert.deepEqual(
-    behind(none.shown()).map(([, , name]) => name),
-    ['Questions 0', 'Answers 0', 'Learned 0'],
+    change(view)
+  }
+  const none = await reported(
+    NOTE,
+    1440,
+    alone(() => {}),
+  )
+  for (const phone of [false, true]) {
+    none.at.turn(phone, 1440)
+    assert.match(none.shown(), /<article/)
+    assert.doesNotMatch(none.shown(), /class="beh"|Questions|Answers|Learned/)
+  }
+  for (const [change, says] of [
+    [(view: any) => view.settings.turns[0].questions.push({ title: 'Which?', topic: 'retries' }), ['Questions 1', 'Answers not known', 'Learned 0']],
+    [
+      (view: any) => (view.settings.turns[0].refused = [{ file: 'retries--x.md', topic: 'retries', why: 'no goal' }]),
+      ['Questions 1', 'Answers not known', 'Learned 0'],
+    ],
+    [(view: any) => (view.results = [{ ...made().results[0]!, status: 'running' }]), ['Questions 0', 'Answers not known', 'Learned 0']],
+    [(view: any) => (view.learning.topics[0].insights = [LEARNED(1, '2026-01-02')]), ['Questions 0', 'Answers not known', 'Learned 1']],
+    [(view: any) => (view.settings.turns = [{ name: 'often', ...failed }]), ['Questions not known', 'Answers not known', 'Learned 0']],
+    [
+      (view: any) => {
+        view.settings.entries[0].name = view.schedules[0].name = 'retries'
+        view.settings.turns = [{ name: 'retries', questions: [], refused: [], resting: 0 }]
+      },
+      ['Questions 0', 'Answers not known', 'Learned 0'],
+    ],
+  ] as const)
+    assert.deepEqual(await count(alone(change)), says, `${change}`)
+  const empty = await reported(
+    NOTE,
+    1440,
+    alone((view) => (view.resultsMore = undefined)),
   )
   for (const [part, says] of [
     ['questions', 'No question yet.'],
     ['answers', 'No answer yet.'],
     ['learned', 'Nothing was learned yet.'],
   ]) {
-    none.at(`${hash}&part=${part}`)
-    assert.ok(text(none.shown()).includes(` ${says} `), says)
+    empty.at(`${hash}&part=${part}`)
+    assert.ok(text(empty.shown()).includes(` ${says} `), says)
   }
 })
 
