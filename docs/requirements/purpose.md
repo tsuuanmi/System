@@ -20,7 +20,7 @@ Three Workflows serve them: `research`, `development` and, for Operations, `engi
 
 A product goes through Research, Development and Operations, and back again. It can enter a stage again at any time.
 
-- **Research to Development:** a finding becomes an item of the [work list](../operations/list-of-the-work.md) with "done when": what will show that it is done.
+- **Research to Development:** a finding becomes an item of the [work list](../operations/list-of-the-work.md) whose `note` says "done when": what will show that it is done.
 - **Development to Operations:** a change to a product in use names the limit it must keep.
 - **Operations to Research or Development:** a broken limit becomes an item of the list. Its repair starts when the Operator agrees.
 

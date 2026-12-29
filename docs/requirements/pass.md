@@ -34,7 +34,7 @@ For `research` and `investigate`. The subject is the hash of the final text.
 | No point of the Task is left out; the conclusion is not "cannot tell" | Reader |
 | Each finding names the quotation it rests on | Not built |
 | The quotation supports the claim | Reader of another Account; no record of it |
-| What the result led to, or why it was set aside, is written down | Coordinator, [afterwards](../operations/ask-for-research.md#afterwards) |
+| What the result led to is written down | Coordinator, [afterwards](../operations/ask-for-research.md#afterwards) |
 
 **It allows** the result to be recorded as settled, **not** a change to start from it; the [findings loop](../architecture/findings-loop.md) has its own grant. `attest` is judged by its quotations and a reader. `brainstorm` and `sort` never pass: they propose or order.
 
@@ -56,9 +56,9 @@ The subject is the candidate commit of a Work, then the head of its pull request
 | **Review:** it read the exact head and ends with the line a program reads | Program: the [gate](../../packages/gate/docs/reviews.md), for the head given and the line; not the reading |
 | **Review:** a refuted finding is counted | Not built |
 
-**It allows** a merge into `dev` where nothing asks the Operator. **It never allows** a release: the Operator accepts a stable one after 7 days in a row of real use without a blocker ([rule](stability.md#two-levels)).
+**It allows** a merge into `dev` where nothing asks the Operator. **It never allows** a release: the Operator accepts a stable one after 7 days in a row of real use without an open blocker ([rule](stability.md#two-levels)).
 
-**After the merge**, separately: a merged change passes if it caused no important fault within 7 days. Reader, [by hand](../../.agents/project.md#escaped-faults); unchecked, no verdict.
+**After the merge**, separately: a merged change passes if no important fault it caused is found within 7 days after its merge. Reader, [by hand](../../.agents/project.md#escaped-faults); unchecked, no verdict.
 
 ## Operations
 
