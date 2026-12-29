@@ -1770,6 +1770,42 @@ describe('what never answers', LINUX, () => {
     assert.equal(got.reply.ok, true, got.out)
   })
 
+  test('the whole answer of a gate is read, also when the command was held up for longer than the wait after its exit', async (t) => {
+    // More than one read of a pipe takes, 64 KiB, and less than a pipe holds: the gate ends without a read.
+    const reasons = Array.from({ length: 1500 }, (_, at) => `ask: ${at} ${'x'.repeat(60)}`)
+    const here = site(t, (state) => {
+      state.gate.reasons = reasons
+    })
+    const preload = join(here.dir, 'holds.mjs')
+    // The loop reads what a program said before it tells of an exit. Another program that has ended makes it tell of the
+    // exit of the gate first: the gate goes on only in the read of that program, which waits until the gate has ended.
+    writeFileSync(
+      preload,
+      `import { ChildProcess, spawn as start } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+const ended = pid => { while (!readFileSync('/proc/' + pid + '/stat', 'utf8').includes(') Z ')) pause(10) }
+const spawn = ChildProcess.prototype.spawn
+ChildProcess.prototype.spawn = function (options) {
+  const failed = spawn.call(this, options)
+  if (!options.args.join(' ').includes('approve-gate.ts')) return failed
+  this.kill('SIGSTOP')
+  const other = start('/bin/echo', ['x'])
+  ended(other.pid)
+  other.stdout.once('data', () => {
+    this.kill('SIGCONT')
+    ended(this.pid)
+  })
+  // Once the command has begun its wait after the exit, for longer than that.
+  this.once('exit', () => process.nextTick(pause, 1500))
+  return failed
+}
+`,
+    )
+    const got = await here.start(READ, { more: { NODE_OPTIONS: `--import=${preload}` } }).done
+    assert.deepEqual([got.reply.ok, got.reply.reasons], [true, reasons], got.out.slice(0, 500))
+  })
+
   test('a process the gate left is ended with it', async (t) => {
     const here = site(t, (state) => {
       state.gate.leaves = true
