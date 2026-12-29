@@ -126,7 +126,7 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     .replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`)
     .replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
     // This machine may have a copy of its own.
-    .replace(/^OWN_BWRAP=.*$/m, `OWN_BWRAP='${join(dir, 'libexec', 'bwrap')}'`)
+    .replace(/^OWN_BWRAP=.*$/m, `OWN_BWRAP='${join(dir, 'libexec', 'system', 'bwrap')}'`)
   return {
     dir,
     user,
@@ -779,7 +779,7 @@ test('a client makes one token that only its user can read, shows its digest alo
  */
 function nested(t: TestContext, options: Parameters<typeof machine>[1] = {}) {
   const m = machine(t, options)
-  const own = join(m.dir, 'libexec', 'bwrap')
+  const own = join(m.dir, 'libexec', 'system', 'bwrap')
   const rule = join(m.dir, 'system-worker-bwrap')
   const system = join(m.bin, 'bwrap')
   const loaded = join(m.dir, 'loaded')
@@ -807,7 +807,8 @@ test('for a worker the operator makes an account that the key of the Host opens,
   // The account is there once useradd ran, and has the group of this test.
   m.standIn('useradd', `mkdir '${home}'`)
   m.standIn('getent', `[ -e '${home}' ] && echo 'worker-account:x:1:1:System:${home}:/bin/bash'`)
-  m.standIn('id', `case "$*" in *worker-account*) [ -e '${home}' ] && echo '${userInfo().gid}' ;; *) exec /usr/bin/id "$@" ;; esac`)
+  const inGroup = (gid: number) => m.standIn('id', `case "$*" in *worker-account*) [ -e '${home}' ] && echo '${gid}' ;; *) exec /usr/bin/id "$@" ;; esac`)
+  inGroup(userInfo().gid)
   for (const name of ['socat', 'xz']) m.standIn(name)
   // Becomes the account by its home alone.
   const sudo = readFileSync(join(m.bin, 'sudo'), 'utf8')
@@ -853,7 +854,8 @@ test('for a worker the operator makes an account that the key of the Host opens,
       .match(/^sudo (install|tee|mv|apparmor_parser) .*$/gm)
       ?.slice(0, 5),
     [
-      `sudo install -d -m 0755 ${join(m.own, '..')}`,
+      // Both by name: a parent that install makes by itself has the umask of the operator, which may shut the account out.
+      `sudo install -d -m 0755 ${join(m.own, '..', '..')} ${join(m.own, '..')}`,
       `sudo tee ${join(m.own, '..', 'profile')}`,
       `sudo mv ${join(m.own, '..', 'profile')} ${m.rule}`,
       `sudo apparmor_parser -r ${m.rule}`,
@@ -864,6 +866,15 @@ test('for a worker the operator makes an account that the key of the Host opens,
     readFileSync(m.rule, 'utf8'),
     `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-worker-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`,
   )
+  // A git that this script can build brings the packages for it; for another the operator hears at once what to do.
+  m.standIn('apt-get')
+  const build = await run(['--git', '2.55'])
+  assert.match(build.stderr, /sudo apt-get install -y .*gettext/)
+  const other = await run(['--git', '2.1'])
+  assert.equal(other.status, 0, other.stderr)
+  assert.match(other.stderr, /this script builds 2\.55\.1 only[^]*put a git 2\.1 at/)
+  assert.doesNotMatch(other.stderr, /sudo apt-get/)
+  rmSync(join(m.bin, 'apt-get'))
   // Without a terminal nothing is confirmed: the commands are shown, and what follows is reached.
   const shown = await run()
   assert.equal(shown.status, 0, shown.stderr)
@@ -879,14 +890,25 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.equal((await run(['--check'])).status, 0)
   writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# again\n`)
   assert.equal((await run(['--check'])).status, 1)
+  // A command that fails ends the run before anything says that the account is ready.
+  const works = readFileSync(join(m.bin, 'sudo'), 'utf8')
+  writeFileSync(join(m.bin, 'sudo'), works.replace(/^case .*$/m, 'case "$1" in apparmor_parser) exit 1 ;; esac'))
+  const failed = await onTerminal(m, 'y', text, args)
+  assert.equal(failed.status, 1)
+  assert.doesNotMatch(failed.output, /The account is ready/)
+  writeFileSync(join(m.bin, 'sudo'), works)
   assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  // An account that was made again has another group, which cannot run the copy.
+  inGroup(userInfo().gid + 1)
+  assert.equal((await run(['--check'])).status, 1)
+  inGroup(userInfo().gid)
 
   // Another key goes on a line of its own, and root touches nothing in the home that the account may have made a link.
   writeFileSync(authorized, PUBLIC_KEY)
-  const other = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIother other-machine'
+  const second = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIother other-machine'
   const before = m.called().length
-  assert.equal((await onTerminal(m, 'y', text, ['--role', 'worker', '--key', other])).status, 0)
-  assert.deepEqual(readFileSync(authorized, 'utf8').split('\n').filter(Boolean), [PUBLIC_KEY, other])
+  assert.equal((await onTerminal(m, 'y', text, ['--role', 'worker', '--key', second])).status, 0)
+  assert.deepEqual(readFileSync(authorized, 'utf8').split('\n').filter(Boolean), [PUBLIC_KEY, second])
   const asRoot = m
     .called()
     .slice(before)
@@ -931,7 +953,7 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.equal(existsSync(m.home), false)
   // The operator's part comes first, and leads the account to the copy.
   assert.match((await worker()).stderr, /the operator runs this first/)
-  mkdirSync(join(m.own, '..'))
+  mkdirSync(join(m.own, '..'), { recursive: true })
   assert.equal(spawnSync('cp', ['-p', m.system, m.own]).status, 0)
   for (const path of [m.rule, m.loaded]) writeFileSync(path, '')
   const run = await worker()
@@ -947,6 +969,9 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.deepEqual(installs(m), [{ cwd: work, args: ['pnpm', 'install', '--frozen-lockfile'] }])
   assert.doesNotMatch(m.called(), /^sudo/m)
   assert.equal((await worker('--check', '--to', right)).status, 0)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
+  assert.match((await worker('--check', '--to', right)).stdout, /^missing  .* is a copy of the system's bubblewrap/m)
+  assert.equal(spawnSync('cp', ['-p', m.system, m.own]).status, 0)
   // A branch is that of the origin, also once it has moved.
   writeFileSync(join(m.origin, 'later'), '')
   git(m.origin, 'add', '--all')

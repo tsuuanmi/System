@@ -534,6 +534,7 @@ git_fits() { [[ -z $GIT ]] || [[ $(minor_of "$(git_version "${1:-git}")") == "$(
 # Ubuntu lets no program make namespaces inside one another, which a sandboxed command does, and from 25.04 on ships a
 # profile for /usr/bin/bwrap that allows one alone. That one stays as it is: the account gets a copy, under a profile of
 # its own. The profile is moved into its place whole, and the copy comes last. No package updates the copy.
+# Both directories are named: a parent that install makes by itself has the operator's umask, which may shut the account out.
 needs_copy() { restricted && ! namespace_works "$APPARMOR_BWRAP" nested >/dev/null 2>&1; }
 copy_is_current() {
   [[ -e $PROFILE && -e $OWN_BWRAP && $(stat -c '%s %Y %g' "$OWN_BWRAP") == "$(stat -c '%s %Y' "$APPARMOR_BWRAP") $(id -g "$ACCOUNT")" ]]
@@ -541,12 +542,15 @@ copy_is_current() {
 bwrap_for_worker() { ! needs_copy || copy_is_current; }
 account_there() { [[ $(getent passwd "$ACCOUNT" | cut -d: -f5) =~ ^System,*$ ]]; }
 
+# Whether the account can build the git that --git names, with the packages the operator's part installs.
+git_builds() { [[ $(minor_of "$GIT_BUILD") == "$(minor_of "$GIT")" ]] && command -v apt-get >/dev/null; }
+
 # The operator's part of a worker: everything that needs sudo, and nothing else.
 worker_packages() {
   local xz=xz-utils
   command -v apt-get >/dev/null || xz=xz
   PACKAGES=(git=git bwrap=bubblewrap socat=socat curl=curl xz=$xz)
-  if command -v apt-get >/dev/null && ! git_fits; then
+  if ! git_fits && git_builds; then
     PACKAGES+=(make=make cc=gcc msgfmt=gettext curl-config=libcurl4-openssl-dev)
     # No command shows that these are there: their files do.
     [[ -e /usr/include/expat.h ]] || PACKAGES+=(expat.h=libexpat1-dev)
@@ -567,8 +571,8 @@ worker_account() {
   LEFT=''
   worker_packages
   need_commands "${PACKAGES[@]}"
-  git_fits || command -v apt-get >/dev/null ||
-    say "git here is $(git_version git), and this script prepares the build of $GIT with apt-get only: install what it needs, or put a git $(minor_of "$GIT") at ~$ACCOUNT/system-worker/git."
+  git_fits || git_builds ||
+    say "git here is $(git_version git), and this script builds $GIT_BUILD only, with packages that it installs with apt-get: put a git $(minor_of "$GIT") at ~$ACCOUNT/system-worker/git, or for $GIT_BUILD install those packages yourself."
   if account_there; then say "the account $ACCOUNT is there."
   elif id "$ACCOUNT" >/dev/null 2>&1; then die "an account $ACCOUNT is there that this script did not make, so nothing was changed."
   else
@@ -580,7 +584,7 @@ worker_account() {
   worker_step "sudo -H -u $ACCOUNT /bin/sh -c 'umask 077; mkdir -p ~/.ssh && cd ~/.ssh && { grep -qxF \"\$1\" authorized_keys 2>/dev/null || printf \"\\n%s\\n\" \"\$1\" >>authorized_keys; } && chmod 700 . && chmod 600 authorized_keys' sh '$KEY'"
   if needs_copy; then
     say "AppArmor lets no program make namespaces inside one another here. With the next commands a copy of $APPARMOR_BWRAP may, which only the group of the account can run; the restriction stays on for every other program. Run again they make the same."
-    worker_step "sudo install -d -m 0755 ${OWN_BWRAP%/*}" \
+    worker_step "sudo install -d -m 0755 ${OWN_BWRAP%/*/*} ${OWN_BWRAP%/*}" \
       "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-worker-bwrap $OWN_BWRAP flags=(unconfined) {' '  userns,' '}' | sudo tee ${OWN_BWRAP%/*}/profile >/dev/null" \
       "sudo mv ${OWN_BWRAP%/*}/profile $PROFILE" \
       "sudo apparmor_parser -r $PROFILE" \
