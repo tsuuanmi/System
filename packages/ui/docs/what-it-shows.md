@@ -21,7 +21,7 @@ A press on a row shows the whole: beside the list, or on a phone in a dialog, as
 
 **To check:** what needs a look, a number for each kind. "Faults in System" are the items of the work lists that have [`found`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) and are open or were done today. "Not read" counts what could not be read and may hide more. Without anything to check the group is left out.
 
-**Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and marks the ceiling where it is not the [default](../../work/README.md).
+**Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and names a [ceiling](../../work/README.md#routing) under 100%.
 
 **System:** the open pull requests, the Works of the last 24 hours with the failures, and the Host with the [Changelog](changelog.md). Each of these has an address, such as `#home?part=pulls`.
 
@@ -48,7 +48,7 @@ In the wide layout a task stands beside the list, the first in progress that has
 
 ## Layouts and the phone
 
-From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a line of Home, Tasks or Research shows the whole beside it. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
+From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a row of Home, on a task or on a topic shows the whole beside the list; an Account of the quota, a published change and an answer open in a dialog. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
 
 ## Hide emails
 

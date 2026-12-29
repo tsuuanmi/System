@@ -13,12 +13,12 @@ A Worker wrote the answers and the notes, with words of websites. So HTML is sho
 The report is the note of the topic. Its line says the day of the last answer or insight, and one minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it.
 
 - **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
-- **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source. "Sources" at the end has them all, and each leads back to its first number in the text.
+- **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
 - **Behind the report** stand Questions, Answers and Learned, each with its number: "3+" when more were not read, "not known" when none was. Each has an address of its own, as the topic has.
 
 ## Questions
 
-A next time is "about" after the first, since a Question that fails is asked again. **A Question whose Task the Host refuses stops its Schedule**, since the Host asks that one again each time: the page says why. Correct it or rest it. Where the Questions of a Schedule could not be read, the row of its topic says so and gives no next time.
+A next time is "about" after the first, since a Question that fails is asked again. **A Question whose Task the Host refuses stops its Schedule**, since the Host asks that one again each time: the page says why. Correct it or rest it. Where the Questions of a Schedule could not be read, the row of its topic says so in place of the day.
 
 ## What belongs to a topic
 
@@ -42,7 +42,7 @@ What has no Project stands under "No project". The page reads the last 100 answe
 | `insights` | 0 to 3 of: `learned`, `why`, `do` (what to do, or `null`), `source` (an `https` address) and `since` (a day, `2026-01-14`) |
 | `note` | Markdown: headings, lists, quotations, bold, tables, links and footnotes: [the forms](#the-forms-of-a-note) |
 
-A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files are read. A file that only names a Topic has `topic` and `title`, and may have `answers`: the other four are then all left out.
+A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files of a Project are read. A file that only names a Topic has `topic` and `title`, and may have `answers`: the other four are then all left out.
 
 ## The forms of a note
 

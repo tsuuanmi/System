@@ -1610,7 +1610,7 @@ or in place of it. The steps there hold here, with these differences:
 
 The Host runs the [dashboard](../../packages/ui/README.md) itself, and with one setting gives it an
 HTTPS address inside your tailnet, with [Tailscale Serve](https://tailscale.com/kb/1312/serve).
-What each setting means is in [the row of the Host](../../packages/ui/README.md#the-row-of-the-host).
+What each setting means is in [the row of the Host](../../packages/ui/README.md#settings).
 
 **First, on Linux:** `tailscaled` has to run as the user of the Host, else the page
 [closes each connection](../../packages/ui/README.md#the-guard-of-a-port) and the address shows nothing. Where it

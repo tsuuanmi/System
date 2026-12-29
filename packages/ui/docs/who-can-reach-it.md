@@ -23,7 +23,7 @@ A request without the allowed login gets 403, and with `serve` one without the p
 
 A write needs a login to allow, the origin of the address and the token that this start of the page gives in `/view.json`.
 
-The server gives the last good view at once. It reads the Host again when asked after 4.5 minutes, on the round arrow and after a change.
+The server gives the last good view at once. It reads the Host again when asked after 4.5 minutes, when a page is opened, on the round arrow, after a change of a Schedule or a Question and when a merge ends.
 
 ## Why approving and editing need `serve` or a socket
 
