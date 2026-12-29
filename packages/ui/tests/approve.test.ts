@@ -1584,7 +1584,8 @@ test('the time limits are those the README says', () => {
 
 describe('closed to anything else', { concurrency: true }, () => {
   const merge = (more: object) => JSON.stringify({ ...MERGE, ...more })
-  const cases: [string, string, RegExp][] = [
+  /** A request that depends on the time is made when it is sent: the rows can run long after this file was loaded. */
+  const cases: [string, string | (() => string), RegExp][] = [
     ['an unknown field', merge({ admin: true }), /a field it does not know/],
     ['a field of `merge` with `read`', JSON.stringify({ ...READ, head: HEAD }), /a field it does not know/],
     ['`__proto__`', `{"do":"read","number":7,"__proto__":{}}`, /a field it does not know/],
@@ -1613,7 +1614,7 @@ describe('closed to anything else', { concurrency: true }, () => {
       merge({ pressed }),
       /`pressed` is/,
     ]),
-    ['a press in the future', merge({ pressed: new Date(Date.now() + 2 * 60_000).toISOString() }), /`pressed` lies in the future/],
+    ['a press in the future', () => merge({ pressed: new Date(Date.now() + 2 * 60_000).toISOString() }), /`pressed` lies in the future/],
     ...[false, null, 1].map((ready): [string, string, RegExp] => [`that it was ready as ${JSON.stringify(ready)}`, merge({ ready }), /`ready` is/]),
     ['the time of a press with `read`', JSON.stringify({ ...READ, pressed: new Date().toISOString() }), /a field it does not know/],
     ['text that is not JSON', 'merge 7', /not JSON/],
@@ -1622,7 +1623,7 @@ describe('closed to anything else', { concurrency: true }, () => {
     ['no line', '', /not JSON/],
   ]
   test('every request of another form is refused', async () => {
-    await rows(cases, async ([, input, reason]) => assert.throws(() => requestOf(input), reason))
+    await rows(cases, async ([, input, reason]) => assert.throws(() => requestOf(typeof input === 'string' ? input : input()), reason))
   })
 
   test('a line that is none, or not one alone, or too long, is refused before anything is asked', async (t) => {
@@ -1784,17 +1785,21 @@ describe('what never answers', LINUX, () => {
       `import { ChildProcess, spawn as start } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-const ended = pid => { while (!readFileSync('/proc/' + pid + '/stat', 'utf8').includes(') Z ')) pause(10) }
+// This wait holds up the signal that ends a hung run as well, so it has an end of its own, before that signal.
+const ended = (what, pid) => {
+  for (const from = performance.now(); !readFileSync('/proc/' + pid + '/stat', 'utf8').includes(') Z '); pause(10))
+    if (performance.now() - from > ${LIMIT / 2}) throw new Error(what + ' did not end in ${LIMIT / 2000} s')
+}
 const spawn = ChildProcess.prototype.spawn
 ChildProcess.prototype.spawn = function (options) {
-  const failed = spawn.call(this, options)
-  if (!options.args.join(' ').includes('approve-gate.ts')) return failed
-  this.kill('SIGSTOP')
+  if (!options.args.join(' ').includes('approve-gate.ts')) return spawn.call(this, options)
   const other = start('/bin/echo', ['x'])
-  ended(other.pid)
+  ended('the other program', other.pid)
+  const failed = spawn.call(this, options)
+  this.kill('SIGSTOP')
   other.stdout.once('data', () => {
     this.kill('SIGCONT')
-    ended(this.pid)
+    ended('the gate', this.pid)
   })
   // Once the command has begun its wait after the exit, for longer than that.
   this.once('exit', () => process.nextTick(pause, 1500))
