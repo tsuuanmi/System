@@ -28,7 +28,13 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
             list: {
               items: tasks
                 .filter((one) => one.startsWith(`${project}/`))
-                .map((one) => ({ id: one.split('/')[1], title: `Mend ${one}`, when: 'now', state: 'to do', because: 'nothing is linked' })),
+                .map((one) => ({
+                  id: one.split('/')[1],
+                  title: `**Mend** \`${one}\`: it keeps its limit again.`,
+                  when: 'now',
+                  state: 'to do',
+                  because: 'nothing is linked',
+                })),
               omitted: 0,
               omittedNotDone: 0,
               doneEarlier: 0,
@@ -313,9 +319,10 @@ test('what is spent for each $1 of writing has a row for each kind of work, the 
 test('an opened limit links to the task that mends it where its own Project has one', async () => {
   const shown = files(product({ measures: [measure('errors'), measure('missed'), measure('costs')] }))
   const { html } = await open(shown, { tasks: ['shop/broken-limit-errors', 'library/broken-limit-missed', 'shop/costs'] })
+  // By its whole name, as a row of Tasks has it.
   assert.deepEqual(
     [...pane(html()).matchAll(/<a href="([^"]*task=[^"]*)">([^<]*)<\/a>/g)].map(([, to, name]) => [plain(to!), plain(name!)]),
-    [['#tasks?task=shop/broken-limit-errors', 'Mend shop/broken-limit-errors']],
+    [['#tasks?task=shop/broken-limit-errors', 'Mend shop/broken-limit-errors: it keeps its limit again']],
   )
   assert.match(String(limits(html())[0]![2]), /^Mend shop/)
 })
