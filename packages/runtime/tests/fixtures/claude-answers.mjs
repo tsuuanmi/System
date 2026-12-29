@@ -54,7 +54,10 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
     planFile = JSON.parse(readFileSync(`${env.CLAUDE_CONFIG_DIR}/fake-plan.json`, 'utf8'))
   } catch {}
   const told = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
-  const plan = /^Step: review/m.test(prompt) && told.mode !== 'text' ? { mode: 'text', text: 'It holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none' } : told
+  const plan =
+    /^Step: review/m.test(prompt) && told.mode !== 'text'
+      ? { mode: 'text', text: 'It holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none' }
+      : told
   const settingsPath = argv[argv.indexOf('--settings') + 1]
   const say = (event) => {
     const line = `${JSON.stringify(event)}\n`
@@ -70,11 +73,33 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
       settings = undefined
     }
     const envFile = env.CLAUDE_ENV_FILE ? readFileSync(env.CLAUDE_ENV_FILE, 'utf8') : undefined
-    writeFileSync(plan.out, JSON.stringify({ argv, env, prompt, cwd, entries: readdirSync(cwd), git: start(['git', 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, settings, envFile }))
+    writeFileSync(
+      plan.out,
+      JSON.stringify({
+        argv,
+        env,
+        prompt,
+        cwd,
+        entries: readdirSync(cwd),
+        git: start(['git', 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0,
+        settings,
+        envFile,
+      }),
+    )
   }
   if (plan.refuseResume && argv.includes('--resume')) {
     // What CLI 2.1.354 printed for a session it does not keep (run 2026-12-23).
-    say({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: {}, errors: ['No conversation found'], startup_failure_reason: 'resume_target_not_found' })
+    say({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      num_turns: 0,
+      total_cost_usd: 0,
+      usage: { input_tokens: 0, output_tokens: 0 },
+      modelUsage: {},
+      errors: ['No conversation found'],
+      startup_failure_reason: 'resume_target_not_found',
+    })
     return 1
   }
   // `model` is the model the real CLI announces in the init event; without it the event names none.
@@ -88,7 +113,10 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
   for (const info of [rate ?? []].flat()) say({ type: 'rate_limit_event', rate_limit_info: info })
 
   const result = (extra) => {
-    if (extra.structured_output && mode !== 'text') extra.structured_output.criteria = (plan.criteria ?? []).map(criterion => plan.absoluteEvidence ? { ...criterion, evidence: `${cwd}/${criterion.evidence}` } : criterion)
+    if (extra.structured_output && mode !== 'text')
+      extra.structured_output.criteria = (plan.criteria ?? []).map((criterion) =>
+        plan.absoluteEvidence ? { ...criterion, evidence: `${cwd}/${criterion.evidence}` } : criterion,
+      )
     say({
       type: 'result',
       subtype: 'success',
@@ -104,8 +132,11 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
 
   if (plan.says) say({ type: 'user', said: start(plan.says, { encoding: 'utf8', maxBuffer: Infinity }).stdout })
 
-  const mode = (plan.quotaTokens ?? []).includes(env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota'
-    : (plan.hangTokens ?? []).includes(env.CLAUDE_CODE_OAUTH_TOKEN) ? 'hang' : plan.mode
+  const mode = (plan.quotaTokens ?? []).includes(env.CLAUDE_CODE_OAUTH_TOKEN)
+    ? 'quota'
+    : (plan.hangTokens ?? []).includes(env.CLAUDE_CODE_OAUTH_TOKEN)
+      ? 'hang'
+      : plan.mode
   if (plan.run) {
     const { status } = start(plan.run, { stdio: 'ignore' })
     writeFileSync(plan.ran, String(status))
@@ -116,7 +147,13 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
     case 'text': {
       const step = prompt.match(/^Step: (.+)$/m)?.[1]
       writeFileSync(at('discard.txt'), 'not kept')
-      result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: plan.read ? readFileSync(plan.read, 'utf8') : (plan.text ?? plan.texts?.[step])?.replaceAll('$CWD', cwd) } })
+      result({
+        structured_output: {
+          status: plan.status ?? 'done',
+          reason: plan.reason ?? 'a proposal',
+          text: plan.read ? readFileSync(plan.read, 'utf8') : (plan.text ?? plan.texts?.[step])?.replaceAll('$CWD', cwd),
+        },
+      })
       break
     }
     case 'edit':
@@ -127,7 +164,7 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
       break
     case 'write':
       // Bounded, so that a test that never writes the file leaves no process behind.
-      for (const deadline = Date.now() + 300_000; plan.until && !existsSync(plan.until); await new Promise(done => setTimeout(done, 50))) {
+      for (const deadline = Date.now() + 300_000; plan.until && !existsSync(plan.until); await new Promise((done) => setTimeout(done, 50))) {
         if (Date.now() > deadline) throw new Error(`${plan.until} did not appear`)
       }
       // The files a test names, as a Worker carrying out its Task would leave them.
@@ -135,7 +172,8 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
       result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
       break
     case 'noop':
-      for (const modelUsage of plan.modelUsages ?? [undefined]) result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'nothing to change' }, modelUsage })
+      for (const modelUsage of plan.modelUsages ?? [undefined])
+        result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'nothing to change' }, modelUsage })
       break
     case 'blocked':
       writeFileSync(at('half.txt'), 'half done\n')
@@ -150,14 +188,39 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
       return 1
     case 'apierror':
       writeFileSync(at('half.txt'), 'interrupted edit\n')
-      say({ type: 'result', subtype: plan.subtype ?? 'success', is_error: true, result: plan.message, errors: plan.errors, api_error_status: plan.apiStatus ?? null, usage: {}, total_cost_usd: 0 })
+      say({
+        type: 'result',
+        subtype: plan.subtype ?? 'success',
+        is_error: true,
+        result: plan.message,
+        errors: plan.errors,
+        api_error_status: plan.apiStatus ?? null,
+        usage: {},
+        total_cost_usd: 0,
+      })
       return 1
     case 'overloaded':
-      say({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', api_error_status: 529, usage: {}, total_cost_usd: 0 })
+      say({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+        api_error_status: 529,
+        usage: {},
+        total_cost_usd: 0,
+      })
       return 1
     case 'signedout':
       // What CLI 2.1.353 printed for a token the API refuses (run 2026-12-19).
-      say({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 Invalid bearer token', api_error_status: 401, usage: {}, total_cost_usd: 0 })
+      say({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: 'Failed to authenticate. API Error: 401 Invalid bearer token',
+        api_error_status: 401,
+        usage: {},
+        total_cost_usd: 0,
+      })
       return 1
     case 'exit3':
       if (plan.stdout) out(plan.stdout)
@@ -178,7 +241,9 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
         return 143
       }
       // A process of the CLI's own, so the test can see it die too.
-      const child = spawn(process.execPath, ['-e', `${plan.ignoresTerm ? 'process.on("SIGTERM", () => {}); ' : ''}setInterval(() => {}, 1000)`, plan.pids], { stdio: 'ignore' })
+      const child = spawn(process.execPath, ['-e', `${plan.ignoresTerm ? 'process.on("SIGTERM", () => {}); ' : ''}setInterval(() => {}, 1000)`, plan.pids], {
+        stdio: 'ignore',
+      })
       await new Promise((started) => child.once('spawn', started))
       if (plan.session) {
         process.once('SIGTERM', () => {

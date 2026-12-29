@@ -10,10 +10,11 @@ From the root.
 |---|---|
 | Toolchain | `nvm use` for the Node of `.nvmrc`; `corepack enable` once, for the pinned pnpm |
 | Setup | `pnpm install --frozen-lockfile` |
-| Typecheck | `pnpm typecheck`. No build, no linter |
+| Typecheck | `pnpm typecheck`. No build |
+| Format, lint | `pnpm format` writes the format of every source; `pnpm lint` fails on another format or a finding. Both are [Biome](https://biomejs.dev), set in [`biome.json`](../biome.json) |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | `tests=$(node scripts/tests.ts) && echo "$tests" \| xargs -r node --test`; it also takes changed files. It [can miss a file](../scripts/tests.ts) |
-| Full checks | `pnpm check`: the documentation check, the typecheck, then the tests ([fewer for documents alone](../docs/architecture/development-phase.md#tests-of-documents)); `pnpm test` runs every test. They need `python3`, `bwrap`, git 2.41 or later and a user that is not root |
+| Full checks | `pnpm check`: the documentation check, the lint, the typecheck, then the tests ([fewer for documents alone](../docs/architecture/development-phase.md#tests-of-documents)); `pnpm test` runs every test. They need `python3`, `bwrap`, git 2.41 or later and a user that is not root |
 | Docs checks | `python3 scripts/docs.py check` and `python3 scripts/docs.py impact origin/dev`; CI runs both |
 | Stack upgrades | By a Task: `pnpm outdated -r`, then the catalog of `pnpm-workspace.yaml`; [for DSH](../docs/architecture/dsh-and-cordis.md#raise-a-version) |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check`; without `SYSTEM_HOME` it is the operator's Host home |
@@ -31,7 +32,7 @@ The compile cache of the tests, `node_modules/.cache/compile`, can be deleted at
 
 | Claim | Evidence |
 |---|---|
-| A Worker's change passes | The affected tests and the typecheck exit 0 on the final tree |
+| A Worker's change passes | The affected tests, the lint and the typecheck exit 0 on the final tree |
 | The Check passes on a commit | The Host's Check Verdict names it, `pnpm check` exits 0 on a clean tree at it, or the `check` run of the pull request is green for it |
 | The tests pass on macOS | A green `macos` run [started by hand](#the-run-on-macos) on that commit |
 | A Work ran, and how it ended | `pnpm --silent system work show --work <id>`: `status`, the `check` result with its `subject` commit, `integration` |

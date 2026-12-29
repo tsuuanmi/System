@@ -30,11 +30,34 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
   /** The answer of a write of the work list: another device reads it, so no text of the item shows an email. The file keeps them. */
   const stated = async (project: string, { item, ...edited }: Edited) => {
     const whole = { ...item, ...(await itemState(work.facts(), project, item)) }
-    return { ...edited, item: Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole }
+    return {
+      ...edited,
+      item: Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole,
+    }
   }
   return {
-    status: ({ hours }) => status({ home: hostHome(), root, readiness: readiness(loader()), sandbox: sandboxes(loader()), settings: settings(), schedules: ctx.get('schedule')?.status() ?? [], work }, hours),
-    'host.status': () => ({ ...readiness(loader()), root, pid: process.pid, works: work.counts(), schedules: ctx.get('schedule')?.status() ?? [], settings: settings(), ...work.capacity() }),
+    status: ({ hours }) =>
+      status(
+        {
+          home: hostHome(),
+          root,
+          readiness: readiness(loader()),
+          sandbox: sandboxes(loader()),
+          settings: settings(),
+          schedules: ctx.get('schedule')?.status() ?? [],
+          work,
+        },
+        hours,
+      ),
+    'host.status': () => ({
+      ...readiness(loader()),
+      root,
+      pid: process.pid,
+      works: work.counts(),
+      schedules: ctx.get('schedule')?.status() ?? [],
+      settings: settings(),
+      ...work.capacity(),
+    }),
     'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),
     'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
     'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),

@@ -44,7 +44,14 @@ export function askedIn({ project, text, omitted, changedAt }: Result<'status'>[
   const bare = omitted && listed.length > 0 && !unmarked(listed.at(-1)!).trim()
   const asked = optionsAsked(project, before!, parts, omitted, changedAt)
   // The question before numbered options is the last paragraph.
-  const prose = listed.length ? unmarked(before!).trim().split(PARAGRAPH).slice(0, asked && -1).join('\n\n').trim() : ''
+  const prose = listed.length
+    ? unmarked(before!)
+        .trim()
+        .split(PARAGRAPH)
+        .slice(0, asked && -1)
+        .join('\n\n')
+        .trim()
+    : ''
   const asks = ASKS.test(prose)
   const rows: Asked[] = [...(asks ? [{ project, ...proseOf(prose, changedAt) }] : []), ...(asked ? [asked.row] : [])]
   for (const [n, raw] of items.entries()) {
@@ -75,7 +82,13 @@ function proseOf(prose: string, changedAt: string | undefined): Omit<Asked, 'pro
 }
 
 /** A question in the prose directly before a list, with the numbered entries after it as its options. */
-function optionsAsked(project: string, before: string, parts: string[], omitted: number | undefined, changedAt: string | undefined): { count: number; row: Asked } | undefined {
+function optionsAsked(
+  project: string,
+  before: string,
+  parts: string[],
+  omitted: number | undefined,
+  changedAt: string | undefined,
+): { count: number; row: Asked } | undefined {
   const { text, ...when } = timed(unmarked(before).trim().split(PARAGRAPH).at(-1)!.trim())
   if (!text.endsWith('?')) return
   const options: string[] = []
@@ -90,7 +103,10 @@ function optionsAsked(project: string, before: string, parts: string[], omitted:
   const cut = omitted && 2 * count === parts.length ? true : undefined
   // An empty last entry says that the cut is after the last option, not in it.
   if (cut && unmarked(parts.at(-1)!).trim()) options.push(ended(options.pop()!))
-  return { count, row: { project, ...(when.at === undefined ? { ...when, changedAt } : when), question: oneLine(text), options: options.join('\n') || undefined, cut } }
+  return {
+    count,
+    row: { project, ...(when.at === undefined ? { ...when, changedAt } : when), question: oneLine(text), options: options.join('\n') || undefined, cut },
+  }
 }
 
 /**
@@ -98,21 +114,25 @@ function optionsAsked(project: string, before: string, parts: string[], omitted:
  * brackets between the two is left out.
  */
 function timed(item: string): { at?: string; said?: string; text: string } {
-  const [, said, day, time, after] = /^((\d{4}-\d\d-\d\d)(?: ([\dx?]{1,2}:[\dx?]{1,2}))?(?: UTC)?)(?:\s+\((?:[^()]|\([^()]*\))*\))?: ([\s\S]*)$/.exec(item) ?? []
+  const [, said, day, time, after] =
+    /^((\d{4}-\d\d-\d\d)(?: ([\dx?]{1,2}:[\dx?]{1,2}))?(?: UTC)?)(?:\s+\((?:[^()]|\([^()]*\))*\))?: ([\s\S]*)$/.exec(item) ?? []
   if (said === undefined) return { text: item }
   const date = new Date(`${day}T${time}:00.000Z`)
   // A day the calendar does not have, such as 30 February, is no time.
-  return said.endsWith(' UTC') && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? { at: date.toISOString(), text: after! } : { said, text: after! }
+  return said.endsWith(' UTC') && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`)
+    ? { at: date.toISOString(), text: after! }
+    : { said, text: after! }
 }
 
 /**
  * Without the backticks, the `**`, the marks of headings and the boxes of Markdown; the `**` of a path such as `src/**`
  * stays. A heading begins a paragraph.
  */
-const unmarked = (text: string) => text
-  .replace(/`|(?<![/*])\*\*(?![/*])/g, '')
-  .replace(/^[ \t]*#{1,6}[ \t]+/gm, '\n')
-  .replace(/^([ \t]*(?:(?:[-*]|\d{1,3}[.)])[ \t]+)?)\[[ xX]\](?=\s|$)[ \t]*/gm, '$1')
+const unmarked = (text: string) =>
+  text
+    .replace(/`|(?<![/*])\*\*(?![/*])/g, '')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '\n')
+    .replace(/^([ \t]*(?:(?:[-*]|\d{1,3}[.)])[ \t]+)?)\[[ xX]\](?=\s|$)[ \t]*/gm, '$1')
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
@@ -152,9 +172,10 @@ function detailOf(text: string): number {
       const over = LINE_END.test(`${above}\n${line.trim()}`)
       const stopped = over && !GOES_ON.test(line) && (asked || lastQuestion < n)
       const number = NUMBERED.exec(line)?.[1]
-      const listBegins = number === undefined
-        ? MARKED.test(line)
-        : over || above.endsWith(':') || (number === '1' && lines.slice(n + 1).some((next) => NUMBERED.exec(next)?.[1] === '2'))
+      const listBegins =
+        number === undefined
+          ? MARKED.test(line)
+          : over || above.endsWith(':') || (number === '1' && lines.slice(n + 1).some((next) => NUMBERED.exec(next)?.[1] === '2'))
       if (stopped || listBegins) return length - 1
     }
     asked ||= /\?(?:\s|$)/.test(line)
@@ -180,7 +201,8 @@ function formOf(item: string, cut: true | undefined, changedAt: string | undefin
   if (cut && !detail) {
     // The last line of what `status` gave: no recommendation in it is known to be whole.
     const [, question, recommend] = /^(.+?\?) (Recommend:.*)$/.exec(line) ?? /^(.+\?) (R\S*)$/.exec(line) ?? []
-    if (question !== undefined && ('Recommend:'.startsWith(recommend!) || recommend!.startsWith('Recommend:'))) return { ...when, question, recommendCut: true, rest: ended(recommend!) }
+    if (question !== undefined && ('Recommend:'.startsWith(recommend!) || recommend!.startsWith('Recommend:')))
+      return { ...when, question, recommendCut: true, rest: ended(recommend!) }
     return /\?(?: |$)/.test(line) ? { ...when, question: ended(line) } : { ...when, ...note() }
   }
   const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(line) ?? []
@@ -219,7 +241,10 @@ function noteOf(text: string, head: number): { note: string; rest?: string } {
 
 type Pulls = { repository: string; number: number; alone?: true }[]
 /** With the pull requests that its texts name: `linked` may be open, and `gone` are not; `unsure` where it may name another. */
-export function linked(asked: Asked, linkedIn: (text: string) => { found: Pulls; gone: Pulls; unsure: boolean }): Asked & { linked?: Pulls; gone?: Pulls; unsure?: true } {
+export function linked(
+  asked: Asked,
+  linkedIn: (text: string) => { found: Pulls; gone: Pulls; unsure: boolean },
+): Asked & { linked?: Pulls; gone?: Pulls; unsure?: true } {
   const { found, gone, unsure } = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
   return { ...asked, ...(found.length ? { linked: found } : {}), ...(gone.length ? { gone } : {}), ...(unsure || asked.cut ? { unsure: true } : {}) }
 }

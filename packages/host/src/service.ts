@@ -48,7 +48,8 @@ function systemd({ capture, run }: Given): Service {
       return { unknown: show.stderr.trim() || (show.code === 0 ? `it printed ${JSON.stringify(text.slice(-200))}` : `it exited ${show.code}`) }
     },
     restart: async () => (await run('systemctl', ['--user', 'restart', 'system-host'])).code === 0,
-    cannotAsk: (said) => `systemd's user manager could not be asked which process the unit system-host runs (systemctl said: ${said}); nothing was changed. Run the update from a login session of the user, or with XDG_RUNTIME_DIR set`,
+    cannotAsk: (said) =>
+      `systemd's user manager could not be asked which process the unit system-host runs (systemctl said: ${said}); nothing was changed. Run the update from a login session of the user, or with XDG_RUNTIME_DIR set`,
   }
 }
 
@@ -102,6 +103,7 @@ function launchd({ capture, signal, sleep }: Given): Service {
       return (await end(now.pid, 'SIGTERM')) || (await end(now.pid, 'SIGKILL'))
     },
     lost: unnamed,
-    cannotAsk: (said) => `${unnamed(said)}; nothing was changed. Load the property list that \`system unit\` prints, or stop the Host, and run the update again`,
+    cannotAsk: (said) =>
+      `${unnamed(said)}; nothing was changed. Load the property list that \`system unit\` prints, or stop the Host, and run the update again`,
   }
 }

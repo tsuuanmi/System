@@ -32,7 +32,7 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 | `denyRead` | `[]` | Absolute paths the Worker [may not read](hide-paths.md) |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths commands may write, besides the worktree. Claude Code skips one that does not exist, without a word |
 | `allowLocalSockets` | `false` | With the sandbox on: commands may use [Unix sockets](sockets-and-temporary-directories.md). **Codex then needs `true`**. Refused on macOS |
-| `commandHome` | the operator's home, read-only | With the sandbox on: the `HOME` of commands, which they may write. Make it yourself, or the Attempt fails |
+| `commandHome` | the operator's home, read-only | With the sandbox on: the `HOME` of commands, which they may write. Make it yourself, or the Attempt fails. It may lie [in the Host home](hide-paths.md#a-commandhome-in-the-host-home) |
 | `maxConcurrentAttempts` | `1` | Attempts at once for each Account |
 | `accounts` | `[]` | The logins, one Worker each |
 

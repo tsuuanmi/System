@@ -67,7 +67,8 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (port !== undefined && port < firstOwnPort()) throw refuse('port is one that only root can take')
   if (allow !== undefined && !(typeof allow === 'string' && /^[^\s\p{Cc}]+$/u.test(allow))) throw refuse('allow is one login, with no space in it')
   if (approve !== undefined && allow === undefined) throw refuse('approve needs allow')
-  if (changelog !== undefined && !(typeof changelog === 'string' && CHANGELOG_REPOSITORY.test(changelog))) throw refuse('changelog is a text of the form owner/name')
+  if (changelog !== undefined && !(typeof changelog === 'string' && CHANGELOG_REPOSITORY.test(changelog)))
+    throw refuse('changelog is a text of the form owner/name')
   if (changelog !== undefined && allow === undefined) throw refuse('changelog needs allow')
   // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
   if (approve !== undefined && serve === undefined) throw refuse('approve needs serve, with which the address goes when the page goes')
@@ -79,7 +80,15 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (port === undefined && allow === undefined && serve === undefined) return undefined
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
   if (allow === undefined) throw refuse('serve needs allow')
-  return { ...(schedules ? { schedules } : {}), ...(port === undefined ? {} : { port }), allow, names: resolve(hostHome(), names), ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }), ...(approve === undefined ? {} : { approve: approveConfig(approve, refuse) }), ...(changelog === undefined ? {} : { changelog }) }
+  return {
+    ...(schedules ? { schedules } : {}),
+    ...(port === undefined ? {} : { port }),
+    allow,
+    names: resolve(hostHome(), names),
+    ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }),
+    ...(approve === undefined ? {} : { approve: approveConfig(approve, refuse) }),
+    ...(changelog === undefined ? {} : { changelog }),
+  }
 }
 
 function approveConfig(approve: unknown, refuse: (why: string) => Error): NonNullable<Config['approve']> {
@@ -120,7 +129,8 @@ async function endGroups(groups: Set<number>): Promise<void> {
   // A signal only asks: each is waited for, and not without end, since a process that none has collected stays listed.
   for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
     for (const group of groups) send(group, signal)
-    for (const end = performance.now() + GROUP_MS; [...groups].some((group) => send(group, 0)) && performance.now() < end; ) await new Promise((done) => setTimeout(done, 50))
+    for (const end = performance.now() + GROUP_MS; [...groups].some((group) => send(group, 0)) && performance.now() < end; )
+      await new Promise((done) => setTimeout(done, 50))
   }
 }
 
@@ -144,7 +154,11 @@ function page({ port, allow, names, serve, approve, changelog, schedules }: Conf
       // The commands of the page find `git` and `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.
       if (approve || changelog) for (const key of ['HOME', 'PATH']) if (process.env[key] !== undefined) env[key] = process.env[key]
       if (approve) env.SYSTEM_UI_APPROVE = JSON.stringify({ repository: approve.repository, command: [process.execPath, APPROVE, approve.checkout] })
-      const child = spawn(process.execPath, [UI, '--port', String(port ?? 0), '--names', names, ...(changelog ? ['--changelog', changelog] : []), ...(schedules ? ['--schedules'] : [])], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
+      const child = spawn(
+        process.execPath,
+        [UI, '--port', String(port ?? 0), '--names', names, ...(changelog ? ['--changelog', changelog] : []), ...(schedules ? ['--schedules'] : [])],
+        { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true },
+      )
       /** The process groups of the commands the page says it runs. */
       const commands = new Set<number>()
       child.on('message', (message) => {

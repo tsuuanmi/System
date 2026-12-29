@@ -13,7 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
-import { type WorkEvent, type WorkRecord } from '../../src/record.ts'
+import type { WorkEvent, WorkRecord } from '../../src/record.ts'
 import { workflows } from '../../src/workflows.ts'
 import { readState, updateState, writeState } from '../fixtures/ghstate.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../../src/index.ts'
@@ -67,9 +67,33 @@ export const passing = (request: CheckRequest, over: Partial<CheckResult> = {}):
   ...over,
 })
 
-export async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1', capabilities?: string[], allMounted = true, row: Record<string, unknown> = {}): Promise<void> {
+export async function start(
+  slots?: number,
+  listed: string[] = [],
+  publishing = false,
+  checks?: number,
+  workerRef = 'fake/1',
+  capabilities?: string[],
+  allMounted = true,
+  row: Record<string, unknown> = {},
+): Promise<void> {
   process.env.DSH_HOME = home
-  ctx = await boot('work-test', profile, [{ id: 'work', config: { ...row, ...(slots === undefined ? {} : { slots }), ...(checks === undefined ? {} : { checks }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
+  ctx = await boot('work-test', profile, [
+    {
+      id: 'work',
+      config: {
+        ...row,
+        ...(slots === undefined ? {} : { slots }),
+        ...(checks === undefined ? {} : { checks }),
+        workspaces: [
+          { path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) },
+          { path: stranger, check: CHECK },
+          { path: thirdRepo, check: CHECK },
+          ...listed.map((path) => ({ path, check: CHECK })),
+        ],
+      },
+    },
+  ])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted
@@ -85,7 +109,9 @@ export const registerWorker = (ref = 'fake/1', capabilities = ['develop.implemen
     capabilities,
     run: (request) => {
       seen.worker.push(request)
-      return behave.worker(request, ref).then(result => result.status === 'succeeded' && request.produces !== 'text' ? { ...result, report: result.report ?? report } : result)
+      return behave
+        .worker(request, ref)
+        .then((result) => (result.status === 'succeeded' && request.produces !== 'text' ? { ...result, report: result.report ?? report } : result))
     },
   })
 /** An Account that takes no step and has these login values, which no publication may hold. */
@@ -110,7 +136,13 @@ before(async () => {
 beforeEach(() => {
   seen = { worker: [], check: [] }
   behave = {
-    worker: async (request) => ({ status: 'succeeded', change: await change(request.base!), summary: 'done', log: 'worker output\n', prompt: `prompt for ${request.attempt}\n` }),
+    worker: async (request) => ({
+      status: 'succeeded',
+      change: await change(request.base!),
+      summary: 'done',
+      log: 'worker output\n',
+      prompt: `prompt for ${request.attempt}\n`,
+    }),
     check: async (request) => passing(request),
   }
 })
@@ -141,14 +173,15 @@ export function failWrites(t: TestContext, failures: Partial<Record<WorkEvent['t
     return update(id, next)
   })
 }
-export const eventsOf = (id: string) => (ctx.storageDomain.get('system_work')!.table('work').get(id) as WorkRecord).events.map(event => event.type)
+export const eventsOf = (id: string) => (ctx.storageDomain.get('system_work')!.table('work').get(id) as WorkRecord).events.map((event) => event.type)
 
 export const taskObject = (goal: string) => ({ title: 'Test Task', goal, acceptance: [{ id: 'add-file', requirement: 'Add the file.' }] })
 export const report = { status: 'done' as const, reason: 'done', criteria: [{ id: 'add-file', status: 'met' as const, evidence: 'added.txt:1' }] }
 let serial = 0
 /** A number no other Task of this process has, so that no request finds an earlier Work. */
 export const nextSerial = () => ++serial
-export const submit = (over: Partial<Input<'work.submit'>> = {}) => work.submit({ repository: repo, task: taskObject(`Task ${nextSerial()}: add a file.`), workflow: 'development', ref: 'HEAD', ...over })
+export const submit = (over: Partial<Input<'work.submit'>> = {}) =>
+  work.submit({ repository: repo, task: taskObject(`Task ${nextSerial()}: add a file.`), workflow: 'development', ref: 'HEAD', ...over })
 
 export const listPage = (params: Input<'work.list'> = {}) => work.list(operations['work.list'].params.parse(params))
 export const every = () => everyWork(listPage)
@@ -167,13 +200,12 @@ export const read = async (id: string | undefined) => (id ? (await ctx.get('arti
 export const branch = (id: string) => resolve(repo, `refs/heads/system/${id}`)
 export const head = () => resolve(repo, 'HEAD')
 
-
 /** What `look` gives once it gives something, for as long as named: a rule that is gone fails an assertion then, within the time of its test. */
 export async function soon<T>(look: () => T, seconds = 60): Promise<T> {
   for (let waited = 0; waited < seconds * 100; waited++) {
     const found = look()
     if (found) return found
-    await new Promise(done => setTimeout(done, 10))
+    await new Promise((done) => setTimeout(done, 10))
   }
   return look()
 }
@@ -181,7 +213,7 @@ export async function soon<T>(look: () => T, seconds = 60): Promise<T> {
 /** Wait for observable controller progress; the stand-ins stay open until explicitly released. The deadline is only the backstop against a hang. */
 export async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 120_000
-  while (!(await predicate()) && Date.now() < deadline) await new Promise<void>(done => setTimeout(done, 5))
+  while (!(await predicate()) && Date.now() < deadline) await new Promise<void>((done) => setTimeout(done, 5))
   assert.ok(await predicate(), JSON.stringify(await every()))
 }
 
@@ -197,18 +229,33 @@ export async function publication(id: string): Promise<WorkView> {
       if (view.publication.number) await work.publish(id)
       return work.show(id)!
     }
-    await new Promise(done => setTimeout(done, 10))
+    await new Promise((done) => setTimeout(done, 10))
   }
   throw new Error(`Work ${id} did not publish`)
 }
 
 /** One real commit on `parent` whose tree is only these empty files, and a submodule for a name that ends in a slash. */
-export async function crafted(parent: string, names: string[], { message = 'safe', env = {}, encoding = 'UTF-8' }: { message?: string; env?: Record<string, string>; encoding?: string } = {}): Promise<string> {
+export async function crafted(
+  parent: string,
+  names: string[],
+  { message = 'safe', env = {}, encoding = 'UTF-8' }: { message?: string; env?: Record<string, string>; encoding?: string } = {},
+): Promise<string> {
   // West of UTC: git decodes a commit as a whole, and leaves one in UTF-7 as it is where the `+` of a time zone is no UTF-7.
   const date = '1700000000 -0500'
   const blob = (await git(repo, ['hash-object', '-w', '--stdin'], {}, { input: '' })).trim()
-  const tree = await git(repo, ['mktree', '-z'], {}, { input: names.map(name => name.endsWith('/') ? `160000 commit ${parent}\t${name.slice(0, -1)}\0` : `100644 blob ${blob}\t${name}\0`).join('') })
-  return (await git(repo, ['-c', `i18n.commitEncoding=${encoding}`, 'commit-tree', tree.trim(), '-p', parent, '-m', message], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, ...env })).trim()
+  const tree = await git(
+    repo,
+    ['mktree', '-z'],
+    {},
+    { input: names.map((name) => (name.endsWith('/') ? `160000 commit ${parent}\t${name.slice(0, -1)}\0` : `100644 blob ${blob}\t${name}\0`)).join('') },
+  )
+  return (
+    await git(repo, ['-c', `i18n.commitEncoding=${encoding}`, 'commit-tree', tree.trim(), '-p', parent, '-m', message], {
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_DATE: date,
+      ...env,
+    })
+  ).trim()
 }
 
 /** The remote, the stand-in `gh` and its state file, made once for the file; each test that publishes asks for them and gets `gh` on its PATH and a Host that publishes. */
@@ -229,13 +276,20 @@ export async function gitHost(t: TestContext, unreviewed = true): Promise<string
   const oldPath = process.env.PATH
   process.env.PATH = `${join(home, 'bin')}:${oldPath}`
   process.env.FAKE_GH_STATE = join(home, 'github.json')
-  t.after(() => { process.env.PATH = oldPath; delete process.env.FAKE_GH_STATE })
-  setGithub(s => { delete s.mode })
+  t.after(() => {
+    process.env.PATH = oldPath
+    delete process.env.FAKE_GH_STATE
+  })
+  setGithub((s) => {
+    delete s.mode
+  })
   // What an earlier Work pinned, and a repair by hand has: a Work whose steps end with its Check.
   if (unreviewed) {
     const { steps } = workflows.development!
-    workflows.development!.steps = steps.filter(step => step.kind !== 'review')
-    t.after(() => { workflows.development!.steps = steps })
+    workflows.development!.steps = steps.filter((step) => step.kind !== 'review')
+    t.after(() => {
+      workflows.development!.steps = steps
+    })
   }
   await ctx.fiber.dispose()
   await start(undefined, [], true)
@@ -247,19 +301,30 @@ export async function whileOthersFetch<T>(branch: string, submit: () => Promise<
   const executable = join(home, 'bin', 'git')
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   const fetched = join(home, 'others-fetched')
-  writeFileSync(executable, `#!/bin/sh
+  writeFileSync(
+    executable,
+    `#!/bin/sh
 ${realGit} "$@" || exit
 case " $* " in *' fetch '*) ${realGit} -C '${repo}' fetch --quiet --refmap= origin 'refs/heads/${branch}' && echo fetched >>'${fetched}';; esac
-`, { mode: 0o755 })
+`,
+    { mode: 0o755 },
+  )
   try {
     const result = await submit()
     assert.ok(existsSync(fetched), 'another fetch completed during the admission')
     return result
-  } finally { rmSync(executable); rmSync(fetched, { force: true }) }
+  } finally {
+    rmSync(executable)
+    rmSync(fetched, { force: true })
+  }
 }
 
 /** The headings and the raw tags of a body that stand outside its fences and code spans, in order. */
-export const outline = (body: string): string[] => body.replace(/^(`{3,}).*\n[^]*?\n\1$/gm, '').replace(/(`+)[^`].*?\1/g, '').match(/^##+ .*|<summary>.*|<\/?(?!summary)[a-z]+>/gm) ?? []
+export const outline = (body: string): string[] =>
+  body
+    .replace(/^(`{3,}).*\n[^]*?\n\1$/gm, '')
+    .replace(/(`+)[^`].*?\1/g, '')
+    .match(/^##+ .*|<summary>.*|<\/?(?!summary)[a-z]+>/gm) ?? []
 
 export const folded = (summary: string, ...headings: string[]) => ['<details>', `<summary>${summary}</summary>`, ...headings, '</details>']
 
@@ -271,16 +336,22 @@ export function faultyGit(t: TestContext, repository: string, names = 'refs/head
   const bin = mkdtempSync(join(scratch, 'faulty-git-'))
   const [calls, fault, once] = [join(bin, 'calls'), join(bin, 'fault'), join(bin, 'once')]
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(join(bin, 'git'), `#!/bin/sh
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh
 case "$2 $*" in '${repository} '*'${names}'*)
   echo "$*" >>'${calls}'
   if [ -e '${fault}' ] || rm '${once}' 2>/dev/null; then echo 'fatal: the fault of this test' >&2; exit 128; fi;;
 esac
 exec ${realGit} "$@"
-`, { mode: 0o755 })
+`,
+    { mode: 0o755 },
+  )
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
-  t.after(() => { process.env.PATH = path })
+  t.after(() => {
+    process.env.PATH = path
+  })
   return {
     fail: () => writeFileSync(fault, ''),
     failOnce: () => writeFileSync(once, ''),

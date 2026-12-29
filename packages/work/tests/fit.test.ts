@@ -30,7 +30,7 @@ after(() => rmSync(scratch, { recursive: true, force: true }))
 const changes = new Map<string, Promise<GitTree>>()
 function change(base: GitTree): Promise<GitTree> {
   let made = changes.get(base.commit)
-  if (!made) changes.set(base.commit, made = commitOn(base))
+  if (!made) changes.set(base.commit, (made = commitOn(base)))
   return made
 }
 
@@ -51,7 +51,17 @@ const succeeded = async (request: WorkerRequest): Promise<WorkerResult> => ({
   report: { status: 'done', reason: 'done', criteria: [{ id: 'add-file', status: 'met', evidence: 'added.txt:1' }] },
   log: 'worker output\n',
 })
-const passing = ({ check, subject }: CheckRequest): CheckResult => ({ name: check.name, run: check.run, commit: subject.commit, exitCode: 0, signal: null, timedOut: false, durationMs: 5, stdout: '', stderr: '' })
+const passing = ({ check, subject }: CheckRequest): CheckResult => ({
+  name: check.name,
+  run: check.run,
+  commit: subject.commit,
+  exitCode: 0,
+  signal: null,
+  timedOut: false,
+  durationMs: 5,
+  stdout: '',
+  stderr: '',
+})
 
 /** The same values as getters of a class: a copy by spread has none of them. */
 function instance<T extends object>(values: T): T {
@@ -79,8 +89,15 @@ async function host(t: TestContext) {
   await start()
   /** A stop waits for every Attempt without end, so a Host whose Attempt stayed running is left to the end of the process. */
   let stuck = false
-  t.after(() => stuck ? undefined : ctx.fiber.dispose())
-  const submit = (over: object = {}) => work.submit({ repository: repo, task: { title: 'Test Task', goal: `Task ${++serial}`, acceptance: [{ id: 'add-file', requirement: 'Add the file.' }] }, workflow: 'development', ref: 'HEAD', ...over })
+  t.after(() => (stuck ? undefined : ctx.fiber.dispose()))
+  const submit = (over: object = {}) =>
+    work.submit({
+      repository: repo,
+      task: { title: 'Test Task', goal: `Task ${++serial}`, acceptance: [{ id: 'add-file', requirement: 'Add the file.' }] },
+      workflow: 'development',
+      ref: 'HEAD',
+      ...over,
+    })
   return {
     submit,
     total: () => work.counts().total,
@@ -88,9 +105,17 @@ async function host(t: TestContext) {
     /** One Work with these ports, to its end. */
     async run({ worker = {}, check = {}, port = {} }: { worker?: object | null; check?: object | null; port?: object } = {}): Promise<WorkView> {
       const takeOut = [
-        work.registerWorker({ ref: 'fake/1', runtime: 'fake', capabilities: ['develop.implement'], run: async (request) => (worker && { ...(await succeeded(request)), ...worker }) as WorkerResult, ...port } as Worker),
+        work.registerWorker({
+          ref: 'fake/1',
+          runtime: 'fake',
+          capabilities: ['develop.implement'],
+          run: async (request) => (worker && { ...(await succeeded(request)), ...worker }) as WorkerResult,
+          ...port,
+        } as Worker),
         // A getter of `check` stays a getter: a spread would read it here.
-        work.registerCheck({ run: async (request) => (check && Object.defineProperties(passing(request), Object.getOwnPropertyDescriptors(check))) as CheckResult }),
+        work.registerCheck({
+          run: async (request) => (check && Object.defineProperties(passing(request), Object.getOwnPropertyDescriptors(check))) as CheckResult,
+        }),
       ]
       try {
         const { work: id } = await submit()
@@ -110,7 +135,10 @@ async function host(t: TestContext) {
     async reopens(views: WorkView[]) {
       await ctx.fiber.dispose()
       await start()
-      assert.deepEqual(views.map(({ id }) => work.show(id)), views)
+      assert.deepEqual(
+        views.map(({ id }) => work.show(id)),
+        views,
+      )
     },
   }
 }
@@ -120,8 +148,15 @@ async function warnings(during: () => Promise<unknown>): Promise<string[]> {
   const written: string[] = []
   const write = process.stderr.write
   process.stderr.write = ((chunk: string | Uint8Array) => (written.push(String(chunk)), true)) as typeof process.stderr.write
-  try { await during() } finally { process.stderr.write = write }
-  return written.join('').split('\n').filter((line) => line.startsWith('work: '))
+  try {
+    await during()
+  } finally {
+    process.stderr.write = write
+  }
+  return written
+    .join('')
+    .split('\n')
+    .filter((line) => line.startsWith('work: '))
 }
 
 const reading = (percentUsed: number) => ({ observedAt: '2026-12-01T00:00:00.000Z', windows: { five_hour: { percentUsed } } })
@@ -139,8 +174,21 @@ test('a usage that does not fit is left out with one line on stderr, the Work ke
     views.push(await on.run({ port: { run: async (request: WorkerRequest) => instance(await succeeded(request)) } }))
   })
   await on.reopens(views)
-  assert.deepEqual(views.map(({ status, reason }) => [status, reason]), [['succeeded', undefined], ['succeeded', undefined], ['failed', 'step implement failed: the CLI exited'], ['succeeded', undefined], ['succeeded', undefined], ['succeeded', undefined]])
-  assert.deepEqual(views.map(({ steps }) => steps[0]!.attempts[0]!.usage), [undefined, undefined, undefined, { inputTokens: 7 }, undefined, undefined])
+  assert.deepEqual(
+    views.map(({ status, reason }) => [status, reason]),
+    [
+      ['succeeded', undefined],
+      ['succeeded', undefined],
+      ['failed', 'step implement failed: the CLI exited'],
+      ['succeeded', undefined],
+      ['succeeded', undefined],
+      ['succeeded', undefined],
+    ],
+  )
+  assert.deepEqual(
+    views.map(({ steps }) => steps[0]!.attempts[0]!.usage),
+    [undefined, undefined, undefined, { inputTokens: 7 }, undefined, undefined],
+  )
   assert.equal(lines.length, 4)
   lines.forEach((line, index) => assert.ok(line.includes(`Attempt ${views[[0, 1, 2, 4][index]!]!.id}.implement.1`) && line.includes('usage'), line))
 })
@@ -164,7 +212,11 @@ test('any other part of a result that does not fit fails the Attempt with a reas
   ] as const) {
     const view = await on.run({ worker })
     const [attempt] = view.steps[0]!.attempts
-    assert.deepEqual([view.status, attempt!.status, attempt!.change, attempt!.report, attempt!.unavailable], ['failed', 'failed', undefined, undefined, undefined], String(field))
+    assert.deepEqual(
+      [view.status, attempt!.status, attempt!.change, attempt!.report, attempt!.unavailable],
+      ['failed', 'failed', undefined, undefined, undefined],
+      String(field),
+    )
     assert.match(attempt!.reason!, new RegExp(`^the Worker returned a result that does not fit: ${field.source}`))
     views.push(view)
   }
@@ -192,18 +244,29 @@ test('a Quota reading that does not fit, of an Attempt or of the Worker, is left
     let quota: unknown
     // The list is read while the Worker is registered: the Check runs after the Attempt was learned from.
     const lines = await warnings(async () => {
-      const out = on.register({ ref: 'fake/2', runtime: 'fake', capabilities: ['develop.implement'], run: async (request) => ({ ...(await succeeded(request)), ...result }), ...port })
+      const out = on.register({
+        ref: 'fake/2',
+        runtime: 'fake',
+        capabilities: ['develop.implement'],
+        run: async (request) => ({ ...(await succeeded(request)), ...result }),
+        ...port,
+      })
       try {
         views.push(await on.run({ port: { capabilities: ['unused'] } }))
         quota = on.list().find(({ ref }) => ref === 'fake/2')!.quota
-      } finally { out() }
+      } finally {
+        out()
+      }
     })
     return { quota, lines }
   }
   const attempt = await listed({ quota: reading(101) })
   assert.equal(attempt.quota, undefined)
   assert.equal(attempt.lines.length, 1)
-  assert.ok(attempt.lines[0]!.includes(`Attempt ${views[0]!.id}.implement.1`) && attempt.lines[0]!.includes('quota.windows.five_hour.percentUsed'), attempt.lines[0])
+  assert.ok(
+    attempt.lines[0]!.includes(`Attempt ${views[0]!.id}.implement.1`) && attempt.lines[0]!.includes('quota.windows.five_hour.percentUsed'),
+    attempt.lines[0],
+  )
 
   const asked = await listed({}, { quota: async () => ({ quota: reading(101) }) })
   assert.equal(asked.quota, undefined)
@@ -212,7 +275,10 @@ test('a Quota reading that does not fit, of an Attempt or of the Worker, is left
 
   assert.deepEqual((await listed({ quota: reading(10) })).quota, reading(10))
   assert.deepEqual((await listed({}, { quota: async () => instance({ quota: reading(20) }) })).quota, reading(20))
-  assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'succeeded', 'succeeded', 'succeeded'])
+  assert.deepEqual(
+    views.map(({ status }) => status),
+    ['succeeded', 'succeeded', 'succeeded', 'succeeded'],
+  )
 })
 
 test('a Check result that does not fit is no Verdict: the reason names the field, and the ledger opens again', async (t) => {
@@ -237,7 +303,13 @@ test('a Check result that does not fit is no Verdict: the reason names the field
   const rounded = await on.run({ check: { durationMs: 1.5 } })
   assert.deepEqual([rounded.status, rounded.check?.durationMs], ['succeeded', 2])
   let reads = 0
-  const changing = await on.run({ check: { get exitCode() { return ++reads === 2 ? 0 : 1 } } })
+  const changing = await on.run({
+    check: {
+      get exitCode() {
+        return ++reads === 2 ? 0 : 1
+      },
+    },
+  })
   assert.deepEqual([changing.status, changing.check?.verdict, changing.check?.exitCode, changing.integration.state], ['failed', 'fail', 1, 'blocked'])
   await on.reopens([...views, rounded, changing])
 })
@@ -250,7 +322,12 @@ test('the ledger refuses an event or an admission that does not fit, whatever ma
   assert.equal(view.status, 'failed')
   assert.match(view.reason!, /login: /)
 
-  const out = on.register({ ref: 'fake/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'tier.giant'], run: async () => ({ status: 'failed', reason: 'not asked' }) })
+  const out = on.register({
+    ref: 'fake/1',
+    runtime: 'fake',
+    capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'tier.giant'],
+    run: async () => ({ status: 'failed', reason: 'not asked' }),
+  })
   const total = on.total()
   await assert.rejects(on.submit({ workflow: 'brainstorm', repository: undefined, ref: undefined, tier: 'giant', task: { title: 'T', goal: 'G' } }), /tier: /)
   assert.equal(on.total(), total)

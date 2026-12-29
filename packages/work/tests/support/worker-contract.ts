@@ -55,17 +55,23 @@ export function processes({ request, command }: { request: Pick<WorkerRequest, '
     // The environment follows the command line, but is not shown for the programs of macOS itself: those that Node or Python runs are seen.
     const { status, stdout } = spawnSync('/bin/ps', ['-axwwE', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: Infinity })
     assert.equal(status, 0, 'ps lists the processes')
-    return stdout.split('\n').filter(line => (command !== undefined && line.includes(command)) || `${line} `.includes(` ${mark} `)).map(line => Number.parseInt(line))
+    return stdout
+      .split('\n')
+      .filter((line) => (command !== undefined && line.includes(command)) || `${line} `.includes(` ${mark} `))
+      .map((line) => Number.parseInt(line))
   }
-  return readdirSync('/proc').filter(name => /^\d+$/.test(name)).map(Number).filter(pid => {
-    try {
-      // A process that has ended and is not yet reaped has an empty command line and environment.
-      if (command !== undefined && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(command)) return true
-      return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(mark)
-    } catch {
-      return false
-    }
-  })
+  return readdirSync('/proc')
+    .filter((name) => /^\d+$/.test(name))
+    .map(Number)
+    .filter((pid) => {
+      try {
+        // A process that has ended and is not yet reaped has an empty command line and environment.
+        if (command !== undefined && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(command)) return true
+        return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(mark)
+      } catch {
+        return false
+      }
+    })
 }
 
 /** Looks at once: the Worker answers only after its processes have ended, so none gets a moment after the answer. */
@@ -75,16 +81,21 @@ function assertNoProcess(subject: Subject): void {
 
 function end(subject: Subject): void {
   for (const pid of processes(subject)) {
-    try { process.kill(pid, 'SIGKILL') } catch {}
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {}
   }
 }
 
 async function within<T>(promise: Promise<T>, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   try {
-    return await Promise.race([promise, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${what} did not end within ${CANCEL_MS / 1000} s`)), CANCEL_MS)
-    })])
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${what} did not end within ${CANCEL_MS / 1000} s`)), CANCEL_MS)
+      }),
+    ])
   } finally {
     clearTimeout(timer)
   }
@@ -111,7 +122,7 @@ async function run(subject: Subject, signal = subject.request.signal): Promise<W
 export function workerContract(row: string, contract: Contract): void {
   const [first] = contract.produces as [Step]
 
-  test(`${row}: a successful step has its text, or its change on the base and its report`, BOUND, async t => {
+  test(`${row}: a successful step has its text, or its change on the base and its report`, BOUND, async (t) => {
     for (const step of contract.produces) {
       const subject = await contract.make(t, 'succeeds', step)
       const result = await run(subject)
@@ -125,17 +136,18 @@ export function workerContract(row: string, contract: Contract): void {
     }
   })
 
-  test(`${row}: a command or website that fails, refuses or is not there gives a result, never a rejection`, BOUND, async t => {
-    for (const answer of ['fails', 'quota', 'absent'] as const) await t.test(answer, async t => {
-      const subject = await contract.make(t, answer, first)
-      const result = await run(subject)
-      assert.equal(result.status, 'failed', result.reason)
-      if (answer === 'quota') assert.equal(result.unavailable, 'quota', result.reason)
-      assertNoProcess(subject)
-    })
+  test(`${row}: a command or website that fails, refuses or is not there gives a result, never a rejection`, BOUND, async (t) => {
+    for (const answer of ['fails', 'quota', 'absent'] as const)
+      await t.test(answer, async (t) => {
+        const subject = await contract.make(t, answer, first)
+        const result = await run(subject)
+        assert.equal(result.status, 'failed', result.reason)
+        if (answer === 'quota') assert.equal(result.unavailable, 'quota', result.reason)
+        assertNoProcess(subject)
+      })
   })
 
-  test(`${row}: a request already cancelled ends as cancelled and leaves no process`, BOUND, async t => {
+  test(`${row}: a request already cancelled ends as cancelled and leaves no process`, BOUND, async (t) => {
     for (const step of contract.produces) {
       const subject = await contract.make(t, 'hangs', step)
       t.after(() => end(subject))
@@ -145,7 +157,7 @@ export function workerContract(row: string, contract: Contract): void {
     }
   })
 
-  test(`${row}: a cancel while the command or website is answering ends as cancelled and leaves no process`, BOUND, async t => {
+  test(`${row}: a cancel while the command or website is answering ends as cancelled and leaves no process`, BOUND, async (t) => {
     const subject = await contract.make(t, 'hangs', first)
     const stop = new AbortController()
     const running = run(subject, stop.signal)
@@ -153,16 +165,19 @@ export function workerContract(row: string, contract: Contract): void {
     t.after(async () => {
       stop.abort()
       end(subject)
-      await within(running.catch(() => {}), 'the Attempt, after its processes were killed,').catch(() => {})
+      await within(
+        running.catch(() => {}),
+        'the Attempt, after its processes were killed,',
+      ).catch(() => {})
     })
-    await Promise.race([subject.answering(), running.then(result => assert.fail(`the Attempt ended before the cancel: ${result.status} ${result.reason}`))])
+    await Promise.race([subject.answering(), running.then((result) => assert.fail(`the Attempt ended before the cancel: ${result.status} ${result.reason}`))])
     stop.abort()
     const result = await within(running, 'the cancelled Attempt')
     assert.equal(result.status, 'cancelled', result.reason)
     assertNoProcess(subject)
   })
 
-  test(`${row}: settle confirms only when no process of an Attempt is left, also of one a dead Host left`, BOUND, async t => {
+  test(`${row}: settle confirms only when no process of an Attempt is left, also of one a dead Host left`, BOUND, async (t) => {
     const subject = await contract.make(t, 'hangs', first)
     const { worker, request, host } = subject
     assert.ok(worker.settle, 'without settle, an Attempt an earlier Host left is never confirmed stopped')
@@ -175,7 +190,11 @@ export function workerContract(row: string, contract: Contract): void {
         end(subject)
       })
       await Promise.race([subject.answering(), exited.then(() => assert.fail('the Host ended before its Attempt was at work'))])
-      assert.notDeepEqual(processes(subject).filter(pid => pid !== earlier.pid), [], 'the case sees the processes of the Attempt')
+      assert.notDeepEqual(
+        processes(subject).filter((pid) => pid !== earlier.pid),
+        [],
+        'the case sees the processes of the Attempt',
+      )
       earlier.kill('SIGKILL')
       await exited
     }
@@ -194,12 +213,14 @@ export function workerContract(row: string, contract: Contract): void {
 export function coversProfile(packageName: string, covered: readonly string[], packages: readonly string[]): void {
   test(`every Worker row of ${packageName} that the Profile names is under the contract cases`, async () => {
     const host = join(import.meta.dirname, '..', '..', '..', 'host')
-    const profile = parse(readFileSync(join(host, 'cordis.yml'), 'utf8'), { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }] }) as { id: string; name: string }[]
+    const profile = parse(readFileSync(join(host, 'cordis.yml'), 'utf8'), {
+      customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }],
+    }) as { id: string; name: string }[]
     const require = createRequire(join(host, 'package.json'))
     const rows: string[] = []
     for (const { id, name } of profile) {
       if (!name.startsWith('@system/')) continue
-      if (!('rowWorkers' in await import(pathToFileURL(require.resolve(name)).href))) continue
+      if (!('rowWorkers' in (await import(pathToFileURL(require.resolve(name)).href)))) continue
       const owner = name.split('/').slice(0, 2).join('/')
       assert.ok(packages.includes(owner), `the Worker row ${id} is in ${owner}, which has no contract test`)
       if (owner === packageName) rows.push(id)

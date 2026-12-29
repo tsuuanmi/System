@@ -82,7 +82,11 @@ export function commandSession([command, ...args]: [string, ...string[]]): Sessi
         throw error.message === `Tool ${tool} not found` ? new ApiError('unknown_operation', error.message) : error
       })
       if (answer.isError) {
-        const text = answer.content.map((part) => (part.type === 'text' ? part.text : '')).join(' ').replace(/\s+/g, ' ').trim()
+        const text = answer.content
+          .map((part) => (part.type === 'text' ? part.text : ''))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
         // A server newer than its Host passes on what the Host says of an operation it does not have.
         throw text.startsWith(`unknown_operation: unknown operation ${name}`) ? new ApiError('unknown_operation', text) : new Error(text)
       }
@@ -95,19 +99,23 @@ export function commandSession([command, ...args]: [string, ...string[]]): Sessi
   }
 }
 
-const asker = (session: Session) => async <N extends OperationName>(name: N, params: Input<N>): Promise<Answer<N>> => {
-  try {
-    return { result: (await session.ask(name, params)) as never }
-  } catch (error) {
-    const missing = error instanceof ApiError && error.code === 'unknown_operation'
-    return { failed: (error as Error).message, ...(missing ? { missing } : {}) }
+const asker =
+  (session: Session) =>
+  async <N extends OperationName>(name: N, params: Input<N>): Promise<Answer<N>> => {
+    try {
+      return { result: (await session.ask(name, params)) as never }
+    } catch (error) {
+      const missing = error instanceof ApiError && error.code === 'unknown_operation'
+      return { failed: (error as Error).message, ...(missing ? { missing } : {}) }
+    }
   }
-}
 
 /** An `asker` whose operations have failed when they are not in after nine tenths of `ms`, so that the rest of the read still comes. */
 function timely(session: Session, ms: number): ReturnType<typeof asker> {
   const answer = asker(session)
-  const late = new Promise<{ failed: string }>((resolve) => void setTimeout(resolve, ms * 0.9, { failed: 'it did not answer within the time of a read' }).unref())
+  const late = new Promise<{ failed: string }>(
+    (resolve) => void setTimeout(resolve, ms * 0.9, { failed: 'it did not answer within the time of a read' }).unref(),
+  )
   return (name, params) => Promise.race([answer(name, params), late])
 }
 
@@ -115,14 +123,21 @@ function timely(session: Session, ms: number): ReturnType<typeof asker> {
  * The first page of `work.list` joined with the further ones, until one ends before `since`. A further page that fails,
  * or is not in within `ms` with those before it, ends them: the Works so far are given, with why.
  */
-async function back(answer: ReturnType<typeof asker>, first: Answer<'work.list'>, since: string, ms: number): Promise<{ works: Answer<'work.list'>; short?: string }> {
+async function back(
+  answer: ReturnType<typeof asker>,
+  first: Answer<'work.list'>,
+  since: string,
+  ms: number,
+): Promise<{ works: Answer<'work.list'>; short?: string }> {
   if ('failed' in first) return { works: first }
   const works = [...first.result.works]
   let { next } = first.result
   let last = first.result.works.at(-1)
   let short: string | undefined
   let timer: NodeJS.Timeout | undefined
-  const late = new Promise<Answer<'work.list'>>((resolve) => (timer = setTimeout(() => resolve({ failed: `they were not in within ${Math.round(ms) / 1000} s` }), ms)))
+  const late = new Promise<Answer<'work.list'>>(
+    (resolve) => (timer = setTimeout(() => resolve({ failed: `they were not in within ${Math.round(ms) / 1000} s` }), ms)),
+  )
   // A page with no Work says nothing of how far back it is, and ends them too.
   for (let page = 1; page < BACK && next !== undefined && last && last.admittedAt >= since; page++) {
     const more = await Promise.race([answer('work.list', { after: next, limit: 200 }), late])
@@ -139,7 +154,11 @@ async function back(answer: ReturnType<typeof asker>, first: Answer<'work.list'>
 }
 
 /** The whole text of an answer of research, or, where it has none, why. */
-export function readAnswer(session: Session, work: string, ms = READ_MS): Promise<{ text?: string; reason?: string | undefined; failed?: string; missing?: true }> {
+export function readAnswer(
+  session: Session,
+  work: string,
+  ms = READ_MS,
+): Promise<{ text?: string; reason?: string | undefined; failed?: string; missing?: true }> {
   const answer = asker(session)
   const reading = async () => {
     const shown = await answer('research.show', { work })
@@ -147,7 +166,7 @@ export function readAnswer(session: Session, work: string, ms = READ_MS): Promis
     const { result: artifact, reason } = shown.result
     if (artifact === undefined) return { reason }
     let text = ''
-    for (let offset: number | undefined = 0; offset !== undefined;) {
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
       const part: Answer<'artifact.read'> = await answer('artifact.read', { artifact, offset })
       if ('failed' in part) return part
       text += part.result.text
@@ -180,12 +199,17 @@ async function whole(answer: ReturnType<typeof asker>, project: string, over: ()
 async function listsOf(answer: ReturnType<typeof asker>, projects: string[], ms: number) {
   let over = false
   let timer: NodeJS.Timeout | undefined
-  const late = new Promise<Answer<'todo.list'>>((resolve) => (timer = setTimeout(() => {
-    over = true
-    resolve({ failed: `it was not in within ${Math.round(ms) / 1000} s` })
-  }, ms)))
+  const late = new Promise<Answer<'todo.list'>>(
+    (resolve) =>
+      (timer = setTimeout(() => {
+        over = true
+        resolve({ failed: `it was not in within ${Math.round(ms) / 1000} s` })
+      }, ms)),
+  )
   try {
-    return await Promise.all(projects.map(async (project): Promise<[string, Answer<'todo.list'>]> => [project, await Promise.race([whole(answer, project, () => over), late])]))
+    return await Promise.all(
+      projects.map(async (project): Promise<[string, Answer<'todo.list'>]> => [project, await Promise.race([whole(answer, project, () => over), late])]),
+    )
   } finally {
     clearTimeout(timer)
   }
@@ -214,7 +238,13 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
     if ('result' in one && one.result.repairs) await show(one.result.repairs)
   }
   const showing = Promise.all(status.result.running.items.slice(0, SHOWN).map(({ id }) => show(id))).then(() => [...shows] as [string, Answer<'work.show'>][])
-  const [host, workers, research, { works, short }, shown] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), paging, showing])
+  const [host, workers, research, { works, short }, shown] = await Promise.all([
+    answer('host.status', {}),
+    answer('worker.list', {}),
+    answer('research.list', {}),
+    paging,
+    showing,
+  ])
   const lists = await listing
   const names = namesFile === undefined ? undefined : await readNames(namesFile)
   return view({ status, host, workers, research, works, shown, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })
@@ -224,7 +254,10 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
 async function within<T>(session: Session, ms: number, reading: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   try {
-    return await Promise.race([reading, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the read took over ${ms / 1000} s`)), ms)))])
+    return await Promise.race([
+      reading,
+      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the read took over ${ms / 1000} s`)), ms))),
+    ])
   } finally {
     clearTimeout(timer)
     await session.close()
@@ -238,7 +271,13 @@ export const read = (session: Session, ms = READ_MS, namesFile?: string): Promis
  * `work.show` of each of these Works, within `ms`; one that does not answer in that time is a failed one. A title that is
  * not known yet is looked for in the pages of `work.list` after `next`. `unconfirmed` are the Attempts that the read of the view did not know to be stopped.
  */
-export function readWorks(session: Session, works: { id: string; title?: string | undefined }[], next: string | undefined, ms = READ_MS, unconfirmed?: string[]): Promise<(Work | { id: string; failed: string; missing?: true })[]> {
+export function readWorks(
+  session: Session,
+  works: { id: string; title?: string | undefined }[],
+  next: string | undefined,
+  ms = READ_MS,
+  unconfirmed?: string[],
+): Promise<(Work | { id: string; failed: string; missing?: true })[]> {
   const answer = timely(session, ms)
   const titles = new Map(works.map(({ id, title }) => [id, title]))
   const untitled = async () => {
@@ -252,8 +291,14 @@ export function readWorks(session: Session, works: { id: string; title?: string 
       after = older.result.next
     }
   }
-  return within(session, ms, Promise.all([untitled(), ...works.map(({ id }) => answer('work.show', { work: id }))]).then(([, ...shown]) => shown.map((one, n) => {
-    const { id } = works[n]!
-    return 'failed' in one! ? { id, ...one } : detail(one!.result, titles.get(id), unconfirmed)
-  })))
+  return within(
+    session,
+    ms,
+    Promise.all([untitled(), ...works.map(({ id }) => answer('work.show', { work: id }))]).then(([, ...shown]) =>
+      shown.map((one, n) => {
+        const { id } = works[n]!
+        return 'failed' in one! ? { id, ...one } : detail(one!.result, titles.get(id), unconfirmed)
+      }),
+    ),
+  )
 }

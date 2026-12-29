@@ -56,18 +56,24 @@ function site(t: TestContext) {
   write('packages/count/src/index.ts', 'export interface Config { limit: number }\n')
   write('packages/count/src/run.ts', 'export {}\n')
   write('packages/count/tests/count.test.ts', 'export {}\n')
-  const git = (...args: string[]) => void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgSign=false', ...args], { cwd: root, timeout: 120_000 })
+  const git = (...args: string[]) =>
+    void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgSign=false', ...args], { cwd: root, timeout: 120_000 })
   const commit = (message: string) => (git('add', '.'), git('commit', '--quiet', '--allow-empty', '-m', message))
   git('init', '--quiet')
   commit('site')
   const run = (args: string[], body = '') => {
-    const { status, stdout, stderr } = spawnSync('python3', [join(root, 'scripts', 'docs.py'), ...args], { cwd: root, encoding: 'utf8', timeout: 120_000, env: { ...process.env, PR_BODY: body } })
+    const { status, stdout, stderr } = spawnSync('python3', [join(root, 'scripts', 'docs.py'), ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 120_000,
+      env: { ...process.env, PR_BODY: body },
+    })
     return { status, stdout, stderr }
   }
   return { root, write, commit, run }
 }
 
-test('`check` succeeds on a sound tree and names each fault of another', { timeout: 300_000 }, t => {
+test('`check` succeeds on a sound tree and names each fault of another', { timeout: 300_000 }, (t) => {
   const { root, write, run } = site(t)
   const sound = run(['check'])
   assert.equal(sound.status, 0, sound.stderr)
@@ -84,12 +90,27 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     ['`related` to nothing', page, RUN.replace('covers:', 'related: ["[[docs/gone]]"]\ncovers:'), `${page}: \`related\` names no page: docs/gone.md`],
     ['`covers` of nothing', page, RUN.replace('run.ts', '*.ts, packages/count/src/gone.ts'), `${page}: \`covers\` names no file: packages/count/src/gone.ts`],
     ['`covers` of a whole directory', page, RUN.replace('run.ts', '*'), `${page}: \`covers\` names files, not a whole directory: packages/count/src/*`],
-    ['a field over several lines', page, RUN.replace('covers: [packages/count/src/run.ts]', 'covers:\n  - packages/count/src/run.ts'), `${page}: a field is \`name: value\``],
+    [
+      'a field over several lines',
+      page,
+      RUN.replace('covers: [packages/count/src/run.ts]', 'covers:\n  - packages/count/src/run.ts'),
+      `${page}: a field is \`name: value\``,
+    ],
     ['a source file of no page', 'packages/count/src/new.ts', 'export {}\n', 'packages/count/src/new.ts: no page has it in `covers`'],
-    ['a page without a link from its README', 'packages/count/docs/lone.md', '---\nsummary: Lone\n---\n', 'packages/count/docs/lone.md: no link from packages/count/README.md'],
+    [
+      'a page without a link from its README',
+      'packages/count/docs/lone.md',
+      '---\nsummary: Lone\n---\n',
+      'packages/count/docs/lone.md: no link from packages/count/README.md',
+    ],
     ['a page without a link in `docs`', 'docs/lone.md', '---\nsummary: Lone\n---\n', 'docs/lone.md: no link from docs/README.md'],
     ['a link that is only in a code span', readme, README.replace('[Run](docs/run.md)', '`[Run](docs/run.md)`'), `${page}: no link from ${readme}`],
-    ['a record without its ID', 'docs/research/RES-0001-a.md', '---\nsummary: A\nid: RES-0002\nstatus: active\n---\n', 'docs/research/RES-0001-a.md: a record has `id: RES-0001`'],
+    [
+      'a record without its ID',
+      'docs/research/RES-0001-a.md',
+      '---\nsummary: A\nid: RES-0002\nstatus: active\n---\n',
+      'docs/research/RES-0001-a.md: a record has `id: RES-0001`',
+    ],
     ['a setting that the source has not', readme, README.replace('`limit`', '`most`'), `${readme}: the setting \`most\` is not in the source`],
     ['a file that is not there', readme, README.replace('count.test', 'gone.test'), `${readme}: no such file: tests/gone.test.ts`],
     ['a file named by its beginning', readme, README.replace('`src/index.ts`', '`src/inde`'), `${readme}: no such file: src/inde`],
@@ -102,7 +123,7 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   for (const [what, path, text, fault] of faults) {
     write(path, text)
     const { status, stderr } = run(['check'])
-    assert.ok(status === 1 && stderr.split('\n').some(line => line.startsWith(fault)), `${what}: ${stderr}`)
+    assert.ok(status === 1 && stderr.split('\n').some((line) => line.startsWith(fault)), `${what}: ${stderr}`)
     if (path in kept) write(path, kept[path]!)
     else rmSync(join(root, path))
   }
@@ -116,7 +137,9 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   assert.equal(run(['check', 'nowhere/']).status, 2)
 })
 
-test('`impact` asks for the one page that describes the change, until it changes too or a commit or the pull request says why not; `trace` names it', { timeout: 300_000 }, t => {
+test('`impact` asks for the one page that describes the change, until it changes too or a commit or the pull request says why not; `trace` names it', {
+  timeout: 300_000,
+}, (t) => {
   const { write, commit, run } = site(t)
   assert.deepEqual(run(['trace', 'packages/count/src/run.ts']), { status: 0, stdout: 'packages/count/docs/run.md\n', stderr: '' })
   assert.deepEqual(run(['trace', 'docs/use.md']).stdout, 'packages/count/README.md\n')

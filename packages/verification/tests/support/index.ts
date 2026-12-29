@@ -94,7 +94,8 @@ export function allows(profile: string, operation: string, path: string, socket 
     throw new Error(`a filter this reader does not know: ${JSON.stringify(filter)}`)
   }
   /** How narrow a class is that holds the operation; -1 for one that does not. */
-  const narrow = (one: string): number => (one === 'default' ? 0 : one === operation ? Infinity : one.endsWith('*') && operation.startsWith(one.slice(0, -1)) ? one.length : -1)
+  const narrow = (one: string): number =>
+    one === 'default' ? 0 : one === operation ? Infinity : one.endsWith('*') && operation.startsWith(one.slice(0, -1)) ? one.length : -1
   let allowed = false
   let narrowest = 0
   for (const rule of rulesOf(profile)) {

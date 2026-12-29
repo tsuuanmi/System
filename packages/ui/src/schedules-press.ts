@@ -4,7 +4,13 @@ import { Refused, type Schedules } from './schedules.ts'
 
 type Written = { body: Record<string, unknown> } | [number, { refused: string }]
 
-export async function pressSchedule(found: Written, schedules: Schedules, questions: Questions, projects: string[], written: () => void): Promise<[number, object]> {
+export async function pressSchedule(
+  found: Written,
+  schedules: Schedules,
+  questions: Questions,
+  projects: string[],
+  written: () => void,
+): Promise<[number, object]> {
   if (Array.isArray(found)) return found
   const { token: _, do: verb, ...asked } = found.body
   const { name, id, at, reports, was, file } = found.body

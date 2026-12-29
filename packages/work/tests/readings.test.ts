@@ -46,14 +46,24 @@ function home(t: TestContext) {
   }
 }
 
-const week = (percentUsed: number, observedHoursAgo: number, resetHoursAgo: number): Quota => ({ observedAt: ago(observedHoursAgo), windows: { seven_day: { percentUsed, resetsAt: ago(resetHoursAgo) } } })
+const week = (percentUsed: number, observedHoursAgo: number, resetHoursAgo: number): Quota => ({
+  observedAt: ago(observedHoursAgo),
+  windows: { seven_day: { percentUsed, resetsAt: ago(resetHoursAgo) } },
+})
 
-test('a reading of a Worker result and one of an asked Account are in the report after the Host was stopped and started on the same home', { timeout: 300_000 }, async (t) => {
+test('a reading of a Worker result and one of an asked Account are in the report after the Host was stopped and started on the same home', {
+  timeout: 300_000,
+}, async (t) => {
   const site = home(t)
   const asked: Quota = { ...week(70, 12, 10), resets: { available: 2, known: [{ name: 'Full reset', until: ago(-48) }, { name: 'Another' }] } }
   const carried = week(40, 11, 10)
   const account = (ref: string, over: Partial<Worker>): Worker => ({
-    ref, runtime: 'fake', login: ref, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => ({ status: 'succeeded', text: 'An idea.' }), ...over,
+    ref,
+    runtime: 'fake',
+    login: ref,
+    capabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
+    run: async () => ({ status: 'succeeded', text: 'An idea.' }),
+    ...over,
   })
   const workers = () => [
     account('asked/1', { quota: async () => ({ quota: asked }) }),
@@ -96,7 +106,18 @@ test('a reading of a Worker result and one of an asked Account are in the report
 
   // The way back: the release before declares the two domains below, and opens them on this home.
   const db = new DatabaseSync(join(site.dir, 'state.sqlite'), { readOnly: true })
-  assert.deepEqual(db.prepare('SELECT name, version FROM units ORDER BY name').all().map((row) => ({ ...row })), [{ name: 'system_artifacts', version: 1 }, { name: 'system_artifacts_removed', version: 1 }, { name: 'system_quota', version: 1 }, { name: 'system_work', version: 1 }])
+  assert.deepEqual(
+    db
+      .prepare('SELECT name, version FROM units ORDER BY name')
+      .all()
+      .map((row) => ({ ...row })),
+    [
+      { name: 'system_artifacts', version: 1 },
+      { name: 'system_artifacts_removed', version: 1 },
+      { name: 'system_quota', version: 1 },
+      { name: 'system_work', version: 1 },
+    ],
+  )
   db.close()
   const { storageDomain } = await site.start(withoutWork)
   const before = await storageDomain.open(defineDomain({ name: 'system_work', version: 1, tables: { work: domainTable(recordSchema) } }))
@@ -107,7 +128,10 @@ test('a reading of a Worker result and one of an asked Account are in the report
   await readings.close()
   // Stored with the resets of the one that has them; the one without is read all the same.
   assert.deepEqual(Object.fromEntries(kept.map(({ ref, resets }) => [ref, resets])), { 'asked/1': asked.resets, 'carried/1': undefined })
-  assert.deepEqual([...new Set(kept.map(({ ref, attempt }) => `${ref} ${attempt?.startsWith(`${id}.`) ? 'of an Attempt' : 'asked'}`))].sort(), ['asked/1 asked', 'carried/1 of an Attempt'])
+  assert.deepEqual([...new Set(kept.map(({ ref, attempt }) => `${ref} ${attempt?.startsWith(`${id}.`) ? 'of an Attempt' : 'asked'}`))].sort(), [
+    'asked/1 asked',
+    'carried/1 of an Attempt',
+  ])
 })
 
 test('a reading is stored once, and one observed more than 90 days ago is gone after the next is kept', { timeout: 300_000 }, async (t) => {
@@ -133,27 +157,40 @@ test('a reading is stored once, and one observed more than 90 days ago is gone a
   // A later release stores a field this one does not know, in the reading and in a window of it.
   const later = week(30, 0, -48)
   const { storageDomain } = await site.start(withoutWork)
-  const domain = await storageDomain.open(defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, object>(z.looseObject({})) } }))
+  const domain = await storageDomain.open(
+    defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, object>(z.looseObject({})) } }),
+  )
   const resets = { available: 1, known: [{ name: 'Full reset' }] }
-  await domain.table('readings').put('later', { ref: 'c/1', observedAt: later.observedAt, plan: 'new', windows: { seven_day: { ...later.windows.seven_day, model: 'new' } }, resets: { ...resets, spent: 1, known: [{ ...resets.known[0], kind: 'new' }] } })
+  await domain.table('readings').put('later', {
+    ref: 'c/1',
+    observedAt: later.observedAt,
+    plan: 'new',
+    windows: { seven_day: { ...later.windows.seven_day, model: 'new' } },
+    resets: { ...resets, spent: 1, known: [{ ...resets.known[0], kind: 'new' }] },
+  })
   await domain.close()
   await site.stop()
   const third = await open()
-  assert.deepEqual(third.all(), [{ ref: 'a/1', ...next }, { ref: 'c/1', ...later, resets }])
+  assert.deepEqual(third.all(), [
+    { ref: 'a/1', ...next },
+    { ref: 'c/1', ...later, resets },
+  ])
   await third.close()
 
   // The old ones are looked for once a day, not at each reading kept. In memory, so that closing only waits for the queue.
   const stored = new Map<string, Reading>()
   let scans = 0
-  const counted = await openReadings({ open: async () => ({
-    table: () => ({
-      get: (key: string) => stored.get(key),
-      put: async (key: string, reading: Reading) => void stored.set(key, reading),
-      entries: () => (scans++, [...stored]),
-      deleteMany: async (keys: string[]) => keys.forEach((key) => stored.delete(key)),
+  const counted = await openReadings({
+    open: async () => ({
+      table: () => ({
+        get: (key: string) => stored.get(key),
+        put: async (key: string, reading: Reading) => void stored.set(key, reading),
+        entries: () => (scans++, [...stored]),
+        deleteMany: async (keys: string[]) => keys.forEach((key) => stored.delete(key)),
+      }),
+      close: async () => {},
     }),
-    close: async () => {},
-  }) } as unknown as DomainFacility)
+  } as unknown as DomainFacility)
   const aging = week(10, 89.5 * 24, 0)
   counted.keep('a/1', aging)
   counted.keep('a/1', week(20, 0, -24))
@@ -169,12 +206,29 @@ test('a reading is stored once, and one observed more than 90 days ago is gone a
 test('readings that cannot be opened or written fail nothing, and the report says why it has none', async (t) => {
   const said = t.mock.method(process.stderr, 'write', () => true)
   const refusing = (open: () => Promise<unknown>) => ({ open }) as unknown as DomainFacility
-  const unopened = await openReadings(refusing(async () => { throw new Error('the store is damaged') }))
+  const unopened = await openReadings(
+    refusing(async () => {
+      throw new Error('the store is damaged')
+    }),
+  )
   unopened.keep('a/1', week(10, 1, 0))
   await unopened.close()
-  assert.deepEqual(weeksOf({ readings: unopened.all(), accounts: [{ ref: 'a/1', asks: true }], endOf: () => undefined, from: -Infinity, to: Infinity, now: Date.now() }), [{ account: 'a/1', unknown: 'the kept readings cannot be read: the store is damaged' }])
+  assert.deepEqual(
+    weeksOf({ readings: unopened.all(), accounts: [{ ref: 'a/1', asks: true }], endOf: () => undefined, from: -Infinity, to: Infinity, now: Date.now() }),
+    [{ account: 'a/1', unknown: 'the kept readings cannot be read: the store is damaged' }],
+  )
 
-  const unwritten = await openReadings(refusing(async () => ({ table: () => ({ get: () => undefined, put: async () => { throw new Error('the disk is full') } }), close: async () => {} })))
+  const unwritten = await openReadings(
+    refusing(async () => ({
+      table: () => ({
+        get: () => undefined,
+        put: async () => {
+          throw new Error('the disk is full')
+        },
+      }),
+      close: async () => {},
+    })),
+  )
   unwritten.keep('a/1', week(10, 1, 0))
   await unwritten.close()
   assert.match(String(said.mock.calls.at(-1)!.arguments[0]), /a quota reading of a\/1 could not be kept: the disk is full/)
@@ -182,7 +236,11 @@ test('readings that cannot be opened or written fail nothing, and the report say
 
 test('a week lost what the last reading before its reset left: unknown when that reading is old, and no loss when it was reset early', () => {
   const at = (day: number, time = '00:00:00') => `2026-12-${String(day).padStart(2, '0')}T${time}.000Z`
-  const read = (ref: string, observedAt: string, percentUsed: number, resetsAt: string): Reading => ({ ref, observedAt, windows: { seven_day: { percentUsed, resetsAt }, five_hour: { percentUsed: 99, resetsAt: at(30) } } })
+  const read = (ref: string, observedAt: string, percentUsed: number, resetsAt: string): Reading => ({
+    ref,
+    observedAt,
+    windows: { seven_day: { percentUsed, resetsAt }, five_hour: { percentUsed: 99, resetsAt: at(30) } },
+  })
   const readings = [
     // The reset time moves by seconds; a service that lags behind still names it after it has passed.
     read('drifting/1', at(9, '23:00:00'), 55, at(10, '00:00:30')),
@@ -206,8 +264,13 @@ test('a week lost what the last reading before its reset left: unknown when that
     read('gap/1', at(22), 1, at(23, '14:00:00')),
     { ref: 'hours/1', observedAt: at(9), windows: { five_hour: { percentUsed: 10, resetsAt: at(9, '01:00:00') } } },
   ]
-  const accounts = [{ ref: 'drifting/1', asks: true }, { ref: 'new/1', asks: true }, { ref: 'silent/1', asks: false }]
-  const weeks = (from: string, to: string) => weeksOf({ readings, accounts, endOf: () => undefined, from: Date.parse(from), to: Date.parse(to), now: Date.parse(at(23)) })
+  const accounts = [
+    { ref: 'drifting/1', asks: true },
+    { ref: 'new/1', asks: true },
+    { ref: 'silent/1', asks: false },
+  ]
+  const weeks = (from: string, to: string) =>
+    weeksOf({ readings, accounts, endOf: () => undefined, from: Date.parse(from), to: Date.parse(to), now: Date.parse(at(23)) })
   const none = [
     { account: 'hours/1', unknown: 'no kept reading names the reset of a week' },
     { account: 'new/1', unknown: 'no reading of it is kept' },
@@ -215,7 +278,13 @@ test('a week lost what the last reading before its reset left: unknown when that
   ]
   assert.deepEqual(weeks(at(1), at(30)), [
     { account: 'drifting/1', resetsAt: at(10, '00:00:30'), percentUsed: 55, observedAt: at(9, '23:00:00'), lost: 45 },
-    { account: 'drifting/1', resetsAt: at(17), percentUsed: 80, observedAt: at(16, '17:59:59'), unknown: 'the last reading is more than 6 hours older than the reset' },
+    {
+      account: 'drifting/1',
+      resetsAt: at(17),
+      percentUsed: 80,
+      observedAt: at(16, '17:59:59'),
+      unknown: 'the last reading is more than 6 hours older than the reset',
+    },
     { account: 'early/1', resetsAt: at(12), percentUsed: 90, observedAt: at(9), resetEarlyBy: at(10) },
     { account: 'early/1', resetsAt: at(17), percentUsed: 30, observedAt: at(16, '18:00:00'), lost: 70 },
     { account: 'fresh/1', resetsAt: at(10, '20:00:00'), percentUsed: 60, observedAt: at(10, '19:00:00'), lost: 40 },
@@ -228,60 +297,162 @@ test('a week lost what the last reading before its reset left: unknown when that
 
 test('a reading dated before a reset it was taken after does not make the week one reset early, a reset that did come early is still told, and the order of the store decides nothing', () => {
   const at = (day: number, time = '00:00:00') => `2026-12-${String(day).padStart(2, '0')}T${time}.000Z`
-  const read = (observedAt: string, percentUsed: number, resetsAt: string, attempt?: string): Reading => ({ ref: 'a/1', observedAt, windows: { seven_day: { percentUsed, resetsAt } }, ...(attempt === undefined ? {} : { attempt }) })
+  const read = (observedAt: string, percentUsed: number, resetsAt: string, attempt?: string): Reading => ({
+    ref: 'a/1',
+    observedAt,
+    windows: { seven_day: { percentUsed, resetsAt } },
+    ...(attempt === undefined ? {} : { attempt }),
+  })
   const before = read(at(9, '20:00:00'), 60, at(10))
   const regular = { account: 'a/1', resetsAt: at(10), percentUsed: 60, observedAt: before.observedAt, lost: 40 }
   const early = (resetEarlyBy: string) => ({ account: 'a/1', resetsAt: at(10), percentUsed: 60, observedAt: before.observedAt, resetEarlyBy })
-  const old = (percentUsed: number, observedAt: string) => ({ account: 'a/1', resetsAt: at(10), percentUsed, observedAt, unknown: 'the last reading is more than 6 hours older than the reset' })
-  const ends: Record<string, string> = { spans: at(10, '03:00:00'), 'ended-before': at(9, '23:30:00'), 'clock-set-back': at(9, '19:00:00'), 'ends-with-before': before.observedAt, 'ends-at-start': at(3, '00:30:00') }
+  const old = (percentUsed: number, observedAt: string) => ({
+    account: 'a/1',
+    resetsAt: at(10),
+    percentUsed,
+    observedAt,
+    unknown: 'the last reading is more than 6 hours older than the reset',
+  })
+  const ends: Record<string, string> = {
+    spans: at(10, '03:00:00'),
+    'ended-before': at(9, '23:30:00'),
+    'clock-set-back': at(9, '19:00:00'),
+    'ends-with-before': before.observedAt,
+    'ends-at-start': at(3, '00:30:00'),
+  }
   const cases: [name: string, readings: Reading[], weeks: object[]][] = [
     ['an Attempt that spans the reset', [before, read(at(9, '22:00:00'), 3, at(17), 'spans')], [regular]],
     ['a reset time that moved by seconds', [before, read(at(9, '22:00:00'), 3, at(16, '23:59:30'), 'spans')], [regular]],
     ['dated before the last reading of the ended week', [read(at(9, '19:00:00'), 3, at(17), 'spans'), before], [regular]],
     ['an Attempt whose end is not recorded', [read(at(9, '19:00:00'), 3, at(17), 'unknown'), before], [regular]],
     ['dated in the seconds the reset time moved by', [before, read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans')], [regular]],
-    ['dated in those seconds, before the last reading of the ended week', [read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans'), { ...before, observedAt: at(9, '23:59:50') }], [{ ...regular, observedAt: at(9, '23:59:50') }]],
-    ['dated in those seconds, after a week of which nothing was used', [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans')], [{ ...regular, percentUsed: 0, lost: 100 }]],
-    ['an early reset seen by an Attempt that began after the new week did', [before, read(at(9, '22:00:00'), 3, at(16, '21:59:30'), 'spans')], [early(at(9, '22:00:00'))]],
-    ['an early reset of less than an hour, seen by an Attempt that spans the announced one', [before, read(at(9, '23:40:00'), 3, at(16, '23:30:00'), 'spans')], [early(at(9, '23:40:00'))]],
+    [
+      'dated in those seconds, before the last reading of the ended week',
+      [read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans'), { ...before, observedAt: at(9, '23:59:50') }],
+      [{ ...regular, observedAt: at(9, '23:59:50') }],
+    ],
+    [
+      'dated in those seconds, after a week of which nothing was used',
+      [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '23:59:45'), 3, at(16, '23:59:30'), 'spans')],
+      [{ ...regular, percentUsed: 0, lost: 100 }],
+    ],
+    [
+      'an early reset seen by an Attempt that began after the new week did',
+      [before, read(at(9, '22:00:00'), 3, at(16, '21:59:30'), 'spans')],
+      [early(at(9, '22:00:00'))],
+    ],
+    [
+      'an early reset of less than an hour, seen by an Attempt that spans the announced one',
+      [before, read(at(9, '23:40:00'), 3, at(16, '23:30:00'), 'spans')],
+      [early(at(9, '23:40:00'))],
+    ],
     ['the same, dated as the new week began', [before, read(at(9, '23:30:00'), 3, at(16, '23:30:00'), 'spans')], [early(at(9, '23:30:00'))]],
-    ['a week of which nothing was used', [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '22:00:00'), 3, at(17), 'spans')], [{ ...regular, percentUsed: 0, lost: 100 }]],
+    [
+      'a week of which nothing was used',
+      [read(at(9, '20:00:00'), 0, at(10)), read(at(9, '22:00:00'), 3, at(17), 'spans')],
+      [{ ...regular, percentUsed: 0, lost: 100 }],
+    ],
     ['a question asked just before the reset', [before, read(at(9, '23:59:30'), 3, at(17))], [regular]],
-    ['an early reset seen by an Attempt that spans the announced one', [before, read(at(9, '22:00:00'), 3, at(16, '21:00:00'), 'spans')], [early(at(9, '22:00:00'))]],
+    [
+      'an early reset seen by an Attempt that spans the announced one',
+      [before, read(at(9, '22:00:00'), 3, at(16, '21:00:00'), 'spans')],
+      [early(at(9, '22:00:00'))],
+    ],
     ['an early reset within an Attempt that is dated before it', [before, read(at(9, '19:00:00'), 3, at(16, '21:00:00'), 'spans')], [early(at(9, '22:00:00'))]],
-    ['a whole new week named by an Attempt that ended before the reset', [before, read(at(9, '22:00:00'), 3, at(17), 'ended-before')], [early(at(9, '23:30:00'))]],
+    [
+      'a whole new week named by an Attempt that ended before the reset',
+      [before, read(at(9, '22:00:00'), 3, at(17), 'ended-before')],
+      [early(at(9, '23:30:00'))],
+    ],
     ['a whole new week named by an answer long before the reset', [before, read(at(9, '22:00:00'), 3, at(17))], [early(at(9, '22:02:00'))]],
-    ['an Attempt that ended before the date of its reading, by a clock set back', [before, read(at(9, '22:00:00'), 3, at(17), 'clock-set-back')], [early(at(9, '22:00:00'))]],
+    [
+      'an Attempt that ended before the date of its reading, by a clock set back',
+      [before, read(at(9, '22:00:00'), 3, at(17), 'clock-set-back')],
+      [early(at(9, '22:00:00'))],
+    ],
     ['a later reading that says less', [read(at(9, '19:00:00'), 61, at(10)), before], [regular]],
     // Two readings that count from the same time.
-    ['the more used of one week', [read(at(2, '20:00:00'), 30, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10, '00:00:30'), 'ends-at-start')], [old(30, at(2, '20:00:00'))]],
-    ['the later dated of one week and one use', [read(at(2, '20:00:00'), 3, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10), 'ends-at-start')], [old(3, at(2, '22:00:00'))]],
+    [
+      'the more used of one week',
+      [read(at(2, '20:00:00'), 30, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10, '00:00:30'), 'ends-at-start')],
+      [old(30, at(2, '20:00:00'))],
+    ],
+    [
+      'the later dated of one week and one use',
+      [read(at(2, '20:00:00'), 3, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10), 'ends-at-start')],
+      [old(3, at(2, '22:00:00'))],
+    ],
     ['one of each week', [before, read(at(9, '19:00:00'), 3, at(17), 'ends-with-before')], [early(before.observedAt)]],
   ]
   for (const [name, readings, expected] of cases) {
     for (const stored of [readings, readings.toReversed()]) {
-      assert.deepEqual(weeksOf({ readings: stored, accounts: [], endOf: (attempt) => ends[attempt], from: -Infinity, to: Infinity, now: Date.parse(at(12)) }), expected, `${name}${stored === readings ? '' : ', stored the other way round'}`)
+      assert.deepEqual(
+        weeksOf({ readings: stored, accounts: [], endOf: (attempt) => ends[attempt], from: -Infinity, to: Infinity, now: Date.parse(at(12)) }),
+        expected,
+        `${name}${stored === readings ? '' : ', stored the other way round'}`,
+      )
     }
   }
 })
 
 test('a reading that names a reset already replaced opens no week again, and the present one is not reset early by it', () => {
   const at = (day: number, time = '00:00:00') => `2027-01-${String(day).padStart(2, '0')}T${time}.000Z`
-  const read = (observedAt: string, percentUsed: number, resetsAt: string): Reading => ({ ref: 'a/1', observedAt, windows: { seven_day: { percentUsed, resetsAt } } })
-  const early = (observedAt: string, percentUsed: number, resetsAt: string, resetEarlyBy: string) => ({ account: 'a/1', resetsAt, percentUsed, observedAt, resetEarlyBy })
+  const read = (observedAt: string, percentUsed: number, resetsAt: string): Reading => ({
+    ref: 'a/1',
+    observedAt,
+    windows: { seven_day: { percentUsed, resetsAt } },
+  })
+  const early = (observedAt: string, percentUsed: number, resetsAt: string, resetEarlyBy: string) => ({
+    account: 'a/1',
+    resetsAt,
+    percentUsed,
+    observedAt,
+    resetEarlyBy,
+  })
   const lost = (observedAt: string, percentUsed: number, resetsAt: string) => ({ account: 'a/1', resetsAt, percentUsed, observedAt, lost: 100 - percentUsed })
   const cases: [name: string, readings: Reading[], weeks: object[]][] = [
-    ['the resets of 8, 12, 8 and 12 January', [read(at(5, '12:00:00'), 50, at(8)), read(at(6), 5, at(12)), read(at(6, '12:00:00'), 55, at(8, '00:00:30')), read(at(7), 10, at(12)), read(at(11, '20:00:00'), 70, at(12))],
-      [early(at(5, '12:00:00'), 50, at(8), at(6)), lost(at(11, '20:00:00'), 70, at(12))]],
-    ['the first of three weeks', [read(at(5), 50, at(8)), read(at(5, '12:00:00'), 40, at(10)), read(at(6), 5, at(12)), read(at(6, '12:00:00'), 55, at(8)), read(at(11, '20:00:00'), 70, at(12))],
-      [early(at(5), 50, at(8), at(5, '12:00:00')), early(at(5, '12:00:00'), 40, at(10), at(6)), lost(at(11, '20:00:00'), 70, at(12))]],
-    ['the reset of a week that had not started', [read(at(4), 0, at(11)), read(at(5), 0, at(12)), read(at(5, '12:00:00'), 0, at(11)), read(at(11, '20:00:00'), 70, at(12))],
-      [lost(at(11, '20:00:00'), 70, at(12))]],
-    ['a reset that a week not started moved past in small steps', [...['00:00', '00:50', '01:40', '02:30', '03:20'].map((time) => read(at(4, `${time}:00`), 0, at(11, `${time}:00`))), read(at(5), 0, at(11, '01:40:00')), read(at(11, '01:00:00'), 70, at(11, '03:20:00'))],
-      [lost(at(11, '01:00:00'), 70, at(11, '03:20:00'))]],
+    [
+      'the resets of 8, 12, 8 and 12 January',
+      [
+        read(at(5, '12:00:00'), 50, at(8)),
+        read(at(6), 5, at(12)),
+        read(at(6, '12:00:00'), 55, at(8, '00:00:30')),
+        read(at(7), 10, at(12)),
+        read(at(11, '20:00:00'), 70, at(12)),
+      ],
+      [early(at(5, '12:00:00'), 50, at(8), at(6)), lost(at(11, '20:00:00'), 70, at(12))],
+    ],
+    [
+      'the first of three weeks',
+      [
+        read(at(5), 50, at(8)),
+        read(at(5, '12:00:00'), 40, at(10)),
+        read(at(6), 5, at(12)),
+        read(at(6, '12:00:00'), 55, at(8)),
+        read(at(11, '20:00:00'), 70, at(12)),
+      ],
+      [early(at(5), 50, at(8), at(5, '12:00:00')), early(at(5, '12:00:00'), 40, at(10), at(6)), lost(at(11, '20:00:00'), 70, at(12))],
+    ],
+    [
+      'the reset of a week that had not started',
+      [read(at(4), 0, at(11)), read(at(5), 0, at(12)), read(at(5, '12:00:00'), 0, at(11)), read(at(11, '20:00:00'), 70, at(12))],
+      [lost(at(11, '20:00:00'), 70, at(12))],
+    ],
+    [
+      'a reset that a week not started moved past in small steps',
+      [
+        ...['00:00', '00:50', '01:40', '02:30', '03:20'].map((time) => read(at(4, `${time}:00`), 0, at(11, `${time}:00`))),
+        read(at(5), 0, at(11, '01:40:00')),
+        read(at(11, '01:00:00'), 70, at(11, '03:20:00')),
+      ],
+      [lost(at(11, '01:00:00'), 70, at(11, '03:20:00'))],
+    ],
     // A reset brought forward to a time not named before is an early one, and once that time has passed the later week runs.
-    ['a reset brought forward', [read(at(5), 50, at(12)), read(at(6), 5, at(8)), read(at(7), 50, at(12)), read(at(7, '20:00:00'), 20, at(8)), read(at(11, '20:00:00'), 70, at(12))],
-      [early(at(5), 50, at(12), at(6)), lost(at(7, '20:00:00'), 20, at(8)), lost(at(11, '20:00:00'), 70, at(12))]],
+    [
+      'a reset brought forward',
+      [read(at(5), 50, at(12)), read(at(6), 5, at(8)), read(at(7), 50, at(12)), read(at(7, '20:00:00'), 20, at(8)), read(at(11, '20:00:00'), 70, at(12))],
+      [early(at(5), 50, at(12), at(6)), lost(at(7, '20:00:00'), 20, at(8)), lost(at(11, '20:00:00'), 70, at(12))],
+    ],
   ]
   for (const [name, readings, expected] of cases) {
     assert.deepEqual(weeksOf({ readings, accounts: [], endOf: () => undefined, from: -Infinity, to: Infinity, now: Date.parse(at(13)) }), expected, name)

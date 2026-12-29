@@ -7,7 +7,23 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -22,7 +38,10 @@ import { serviceFor, type Known, type Service } from './service.ts'
 /** The update failed and `current` names what it named before; the message says why. */
 export class UpdateFailed extends Error {}
 
-const TRIAL_FILES = [['cordis.patch.yml', 0o644], ['.credentials.yaml', 0o600]] as const
+const TRIAL_FILES = [
+  ['cordis.patch.yml', 0o644],
+  ['.credentials.yaml', 0o600],
+] as const
 const TRIAL = 'system-trial-'
 /** The names `mkdtemp` makes from `TRIAL`. */
 const TRIAL_NAME = /^system-trial-[A-Za-z0-9]{6}$/
@@ -100,7 +119,9 @@ async function askAgain(home: string, timeoutMs: number): Promise<Status | undef
 async function askHost(home: string, timeoutMs: number): Promise<Status | undefined> {
   const status = await askAgain(home, timeoutMs)
   if (status !== 'silent') return status
-  throw new UpdateFailed(`a Host of ${home} listens and does not answer (${SILENT_ASKS} asks in a row); nothing was changed. Run the update again once it answers or is stopped`)
+  throw new UpdateFailed(
+    `a Host of ${home} listens and does not answer (${SILENT_ASKS} asks in a row); nothing was changed. Run the update again once it answers or is stopped`,
+  )
 }
 
 /** What a Host that answered before says once it answers again: its service starts one that failed after a pause. One that stays away, as when a person stopped it, fails the update. */
@@ -112,7 +133,9 @@ async function askReturning(home: string, wait: Sleep): Promise<Status> {
     if (waited === 0) say(`the Host stopped answering; waiting at most ${seconds} s for it to answer again`)
     await wait(1000)
   }
-  throw new UpdateFailed(`the Host of ${home} answered before, and no Host has answered for ${seconds} s; nothing was changed. Start it and run the update again; if it is to stay stopped, run the update again as it is: with no Host listening it only switches`)
+  throw new UpdateFailed(
+    `the Host of ${home} answered before, and no Host has answered for ${seconds} s; nothing was changed. Start it and run the update again; if it is to stay stopped, run the update again as it is: with no Host listening it only switches`,
+  )
 }
 
 type Sleep = (ms: number) => Promise<unknown>
@@ -123,7 +146,12 @@ const say = (text: string) => process.stderr.write(`host update: ${text}\n`)
  * Run a command and return the start of its standard output (at most about REPORT_LIMIT characters) and the end of its
  * standard error. With `show` both go to our standard error, and no standard output is returned. `started` is given its process.
  */
-function capture(command: string, args: string[], { show = false, ...options }: { cwd?: string; env?: NodeJS.ProcessEnv; show?: boolean } = {}, started?: (child: ChildProcess) => void): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
+function capture(
+  command: string,
+  args: string[],
+  { show = false, ...options }: { cwd?: string; env?: NodeJS.ProcessEnv; show?: boolean } = {},
+  started?: (child: ChildProcess) => void,
+): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
   return new Promise((done) => {
     const child = spawn(command, args, { ...options, stdio: ['ignore', show ? 2 : 'pipe', 'pipe'] })
     started?.(child)
@@ -171,11 +199,18 @@ function linkSkills(home: string, release: string): void {
     // An earlier release can lack either.
     const steps = existsSync(workflow) ? (parse(readFileSync(workflow, 'utf8')) as { steps: { skills?: string[] }[] }).steps : []
     const skills = [
-      ...(existsSync(join(release, own)) ? readdirSync(join(release, own), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(own, entry.name)) : []),
+      ...(existsSync(join(release, own))
+        ? readdirSync(join(release, own), { withFileTypes: true })
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => join(own, entry.name))
+        : []),
       ...steps.flatMap((step) => step.skills ?? []).map((name) => join('.agents', 'skills', name)),
     ]
     const clients = ['.agents', '.claude', join('.gemini', 'config')].filter((client) => client === '.agents' || existsSync(join(user, client)))
-    for (const [dir, sources] of [[join(user, '.agents'), [join('.agents', 'shared', 'AGENTS.md')]], ...clients.map((client) => [join(user, client, 'skills'), skills])] as [string, string[]][]) {
+    for (const [dir, sources] of [
+      [join(user, '.agents'), [join('.agents', 'shared', 'AGENTS.md')]],
+      ...clients.map((client) => [join(user, client, 'skills'), skills]),
+    ] as [string, string[]][]) {
       try {
         for (const name of existsSync(dir) ? readdirSync(dir) : []) {
           const path = join(dir, name)
@@ -256,7 +291,11 @@ async function hold(dir: string, name: 'Host' | 'Host update') {
  * that boots in it. In the home that Host alone locks it: no other update of the home runs beside this one.
  */
 async function removeOldTrials(home: string): Promise<void> {
-  for (const dir of [home, tmpdir()].flatMap((parent) => readdirSync(parent).filter((name) => TRIAL_NAME.test(name)).map((name) => join(parent, name)))) {
+  for (const dir of [home, tmpdir()].flatMap((parent) =>
+    readdirSync(parent)
+      .filter((name) => TRIAL_NAME.test(name))
+      .map((name) => join(parent, name)),
+  )) {
     const locks = []
     try {
       const stat = lstatSync(dir)
@@ -301,10 +340,17 @@ async function trial(home: string, release: string): Promise<void> {
       chmodSync(join(dir, name), mode)
     }
     const { DSH_HOME: _inherited, ...inherited } = process.env
-    const run = await capture(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { env: { ...inherited, SYSTEM_HOME: dir } }, (started) => (child = started))
+    const run = await capture(
+      process.execPath,
+      [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'],
+      { env: { ...inherited, SYSTEM_HOME: dir } },
+      (started) => (child = started),
+    )
     if (run.code !== 0) {
       const rows = unmounted(run.stdout)
-      throw new UpdateFailed(`the release does not boot (exit ${run.code}): ${run.stderr.trim()}${rows.length > 0 ? `${run.stderr.trim() ? '; ' : ''}rows not mounted: ${rows.join(', ')}` : ''}`)
+      throw new UpdateFailed(
+        `the release does not boot (exit ${run.code}): ${run.stderr.trim()}${rows.length > 0 ? `${run.stderr.trim() ? '; ' : ''}rows not mounted: ${rows.join(', ')}` : ''}`,
+      )
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -369,10 +415,13 @@ export function notUp({ service, commit, to, came, back, status }: NotUp): strin
   const unanswered = [back, came].find((known) => typeof known === 'object')
   const lost = unanswered && service.lost?.(unanswered.unknown)
   const root = status?.root ?? 'a release it does not name'
-  const answers = back === true ? 'answers on it' : status ? `answers${status.ready ? '' : ', not ready,'} on ${root === to ? 'it' : root}` : 'does not answer on it'
+  const answers =
+    back === true ? 'answers on it' : status ? `answers${status.ready ? '' : ', not ready,'} on ${root === to ? 'it' : root}` : 'does not answer on it'
   const now = `current names ${on} and the Host ${answers}`
   if (!lost && on === commit) return `the Host did not come up on ${commit}; ${now}`
-  return lost ? `the Host could not be confirmed on ${commit}; ${now}; ${lost}` : `the Host did not come up on ${commit}; the update is back on ${on}, and ${now}`
+  return lost
+    ? `the Host could not be confirmed on ${commit}; ${now}; ${lost}`
+    : `the Host did not come up on ${commit}; the update is back on ${on}, and ${now}`
 }
 
 export interface UpdateInput {
@@ -437,7 +486,10 @@ async function askRemote(dir: string, args: string[], timeoutMs: number): Promis
 async function run(service: Service, wait: Sleep, home: string, root: string, to: string | undefined, limits: typeof LIMITS): Promise<UpdateReport> {
   const source = join(home, 'source')
   if (!existsSync(source)) {
-    const origin = await git(root, ['remote', 'get-url', 'origin']).then((out) => out.trim(), () => undefined)
+    const origin = await git(root, ['remote', 'get-url', 'origin']).then(
+      (out) => out.trim(),
+      () => undefined,
+    )
     if (!origin) throw new UpdateFailed(`the running code in ${root} is in no repository with an origin, so there is nothing to clone ${source} from`)
     say(`cloning the origin of the repository in ${root}, for at most ${limits.cloneMs / 1000} s`)
     try {
@@ -459,7 +511,7 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
 
   const rev = to ?? 'origin/main'
   // The branches of the clone itself stay where they were when it was made: only those of the origin follow it.
-  const commit = rev.startsWith('-') ? undefined : (await resolve(source, `refs/remotes/origin/${rev}`)) ?? (await resolve(source, rev))
+  const commit = rev.startsWith('-') ? undefined : ((await resolve(source, `refs/remotes/origin/${rev}`)) ?? (await resolve(source, rev)))
   if (!commit) throw new UpdateFailed(`${rev} names no commit in ${source}`)
 
   const release = join(home, 'releases', commit)
@@ -467,7 +519,9 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   const named = readlinkOrNull(link)
   if (existsSync(release) && !(await holds(source, release, commit))) {
     if (named !== null && basename(named) === commit) {
-      throw new UpdateFailed(`the release ${commit} in ${release} is not what the commit holds, and current names it, so a Host may run from it; nothing was changed. Stop the Host, or update to another commit, and run the update again`)
+      throw new UpdateFailed(
+        `the release ${commit} in ${release} is not what the commit holds, and current names it, so a Host may run from it; nothing was changed. Stop the Host, or update to another commit, and run the update again`,
+      )
     }
     say(`replacing ${release}, which is not what ${commit} holds`)
     await removeWorktree(source, release)
@@ -499,7 +553,10 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   // Only a Host that is ready shows that a release works, `previous` or the target.
   const served = ran !== undefined && status?.ready === true
   let restarted = false
-  const notUnit = (host: Status) => say(`the Host of this home (${host.pid === undefined ? 'pid unknown' : `pid ${host.pid}`}) is not ${service.name}, so the update restarts nothing; it is restarted by whoever started it`)
+  const notUnit = (host: Status) =>
+    say(
+      `the Host of this home (${host.pid === undefined ? 'pid unknown' : `pid ${host.pid}`}) is not ${service.name}, so the update restarts nothing; it is restarted by whoever started it`,
+    )
   if (status && status.root !== undefined && !inRelease(home, status.root)) {
     say(`the Host of this home runs from the checkout ${status.root}; it moves to the install when ${service.installed}`)
   } else if (status && !(status.ready && status.root === realRelease)) {
@@ -538,17 +595,21 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   try {
     await writeLauncher(home, process.execPath, release)
   } catch (error) {
-    throw new UpdateFailed(`current names ${commit}, but the launcher bin/system could not be written: ${(error as Error).message}. Fix that and run the update again`)
+    throw new UpdateFailed(
+      `current names ${commit}, but the launcher bin/system could not be written: ${(error as Error).message}. Fix that and run the update again`,
+    )
   }
 
   linkSkills(home, release)
 
   const keep = new Set([commit, previous])
   // Without a release that served and a known release before, one of the others may be the way back: all stay.
-  if (served && previous !== null) for (const name of readdirSync(join(home, 'releases'))) if (!keep.has(name)) await removeWorktree(source, join(home, 'releases', name))
+  if (served && previous !== null)
+    for (const name of readdirSync(join(home, 'releases'))) if (!keep.has(name)) await removeWorktree(source, join(home, 'releases', name))
   // A Host that was restarted has just been seen up. An error is no answer.
   const last = restarted ? undefined : await askAgain(home, 3000).catch(() => undefined)
-  if (!restarted && (last === undefined || last === 'silent')) say(`no Host answers in ${home}: none runs, or it is still starting or does not come up on the release it runs`)
+  if (!restarted && (last === undefined || last === 'silent'))
+    say(`no Host answers in ${home}: none runs, or it is still starting or does not come up on the release it runs`)
   return { release: commit, previous, restarted }
 }
 

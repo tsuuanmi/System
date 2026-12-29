@@ -22,9 +22,21 @@ const PAGES = 10
 /** The longest sentence, in characters. */
 const SENTENCE = 200
 
-interface Line { sentence: string; number: number; url: string; time: string }
-export interface Part { lines: Line[]; inside: { title: string; number: number; url: string }[] }
-export interface Release extends Part { number: number; commit: string; time: string }
+interface Line {
+  sentence: string
+  number: number
+  url: string
+  time: string
+}
+export interface Part {
+  lines: Line[]
+  inside: { title: string; number: number; url: string }[]
+}
+export interface Release extends Part {
+  number: number
+  commit: string
+  time: string
+}
 export interface Told {
   next: Part
   releases: Release[]
@@ -62,7 +74,12 @@ function end(): void {
 /** What `gh api` prints. It has ended, and its group has been killed, when this settles. */
 function get(step: string, args: string[], deadline: number, seconds: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('gh', ['api', '--method', 'GET', ...args], { cwd: '/', detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GH_PROMPT_DISABLED: '1' } })
+    const child = spawn('gh', ['api', '--method', 'GET', ...args], {
+      cwd: '/',
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GH_PROMPT_DISABLED: '1' },
+    })
     group = child.pid
     const out: Buffer[] = []
     let err = ''
@@ -86,9 +103,11 @@ function get(step: string, args: string[], deadline: number, seconds: number): P
       if (size > OUTPUT * 1024 * 1024) stop(`gave more than ${OUTPUT} MiB`)
       else out.push(chunk)
     })
-    child.stderr?.on('data', (chunk: Buffer) => { err = (err + chunk).slice(-1000) })
+    child.stderr?.on('data', (chunk: Buffer) => {
+      err = (err + chunk).slice(-1000)
+    })
     child.on('exit', end)
-    child.on('close', status => {
+    child.on('close', (status) => {
       clearTimeout(timer)
       group = undefined
       if (stopped) reject(stopped)
@@ -102,7 +121,7 @@ function get(step: string, args: string[], deadline: number, seconds: number): P
 function rowsOf<Row>(step: string, answer: string, texts: (keyof Row & string)[], more: (row: Row) => boolean = () => true): Row[] {
   try {
     const rows = JSON.parse(answer) as Row[]
-    if (rows.every(row => texts.every(name => typeof row[name] === 'string') && more(row))) return rows
+    if (rows.every((row) => texts.every((name) => typeof row[name] === 'string') && more(row))) return rows
   } catch {}
   throw new Error(`${step} gave no whole answer`)
 }
@@ -125,22 +144,26 @@ async function read(repository: string, seconds: number, progress: { step: strin
 
   /** The commits of `dev`, newest first, at least to `start`. One that arrives meanwhile moves the others to a later page. */
   const commits: string[] = []
-  const wanted = told.length ? [...told.map(move => move.after), start!] : []
-  for (let page = 1, more = true; more && !(start && wanted.every(commit => commits.includes(commit))); page++) {
+  const wanted = told.length ? [...told.map((move) => move.after), start!] : []
+  for (let page = 1, more = true; more && !(start && wanted.every((commit) => commits.includes(commit))); page++) {
     const step = `the read of the commits of ${BASE}`
     const rows = rowsOf<{ sha: string }>(step, await ask(step, `commits?sha=${BASE}&per_page=${ROWS}&page=${page}`), ['sha'])
     for (const { sha } of rows) if (!commits.includes(sha)) commits.push(sha)
     more = rows.length === ROWS
   }
-  const astray = wanted.find(commit => !commits.includes(commit))
+  const astray = wanted.find((commit) => !commits.includes(commit))
   if (astray) throw new Error(`the commit ${astray} of main is not on ${BASE}`)
   if (start) commits.length = commits.indexOf(start)
 
   const pulls = new Map<string | null, Pull>()
-  for (let page = 1, more = true; more && page <= PAGES && !commits.every(commit => pulls.has(commit)); page++) {
+  for (let page = 1, more = true; more && page <= PAGES && !commits.every((commit) => pulls.has(commit)); page++) {
     const step = 'the read of the pull requests'
-    const rows = rowsOf<Pull>(step, await ask(step, `pulls?state=closed&base=${BASE}&sort=updated&direction=desc&per_page=${ROWS}&page=${page}`), ['title', 'html_url'],
-      row => typeof row.number === 'number' && [row.body, row.merged_at, row.merge_commit_sha].every(one => one === null || typeof one === 'string'))
+    const rows = rowsOf<Pull>(
+      step,
+      await ask(step, `pulls?state=closed&base=${BASE}&sort=updated&direction=desc&per_page=${ROWS}&page=${page}`),
+      ['title', 'html_url'],
+      (row) => typeof row.number === 'number' && [row.body, row.merged_at, row.merge_commit_sha].every((one) => one === null || typeof one === 'string'),
+    )
     for (const row of rows) if (row.merged_at) pulls.set(row.merge_commit_sha, row)
     more = rows.length === ROWS
   }
@@ -152,7 +175,7 @@ async function read(repository: string, seconds: number, progress: { step: strin
     const pull = pulls.get(commit)
     if (!pull) return void unread++
     const { title, number, html_url: url } = pull
-    const part = releases.findLast(release => commits.indexOf(release.commit) <= at) ?? next
+    const part = releases.findLast((release) => commits.indexOf(release.commit) <= at) ?? next
     const sentence = sentenceOf(pull.body ?? '')
     if (sentence) part.lines.push({ sentence, number, url, time: pull.merged_at! })
     else part.inside.push({ title, number, url })
@@ -170,12 +193,12 @@ export async function changelog(args: string[]): Promise<number> {
     } catch {}
   }
   process.on('exit', end)
-  endTogether(signal => tell({ ok: false, reason: `stopped by ${signal} during ${progress.step}` }))
+  endTogether((signal) => tell({ ok: false, reason: `stopped by ${signal} during ${progress.step}` }))
   try {
     const seconds = args[0] === '--limit' ? Number(args[1]) : SECONDS
     const [repository = '', ...rest] = args[0] === '--limit' ? args.slice(2) : args
     if (rest.length || !(seconds > 0 && seconds * 1000 <= TIMER_MS) || !CHANGELOG_REPOSITORY.test(repository)) throw new Error(USAGE)
-    tell({ ok: true, ...await read(repository, seconds, progress) })
+    tell({ ok: true, ...(await read(repository, seconds, progress)) })
     return 0
   } catch (error) {
     tell({ ok: false, reason: (error as Error).message })

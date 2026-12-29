@@ -6,19 +6,21 @@ import type { Context } from '@deepseek-ai/cordis'
 import { composition } from '../src/settings.ts'
 
 /** The rule of `../src/settings.ts` for a Worker row. */
-const rows = [...composition(join(import.meta.dirname, '..', 'cordis.yml'), []).values()]
-  .filter((row) => /^@system\/(runtime|website)\//.test(String(row.name)))
+const rows = [...composition(join(import.meta.dirname, '..', 'cordis.yml'), []).values()].filter((row) =>
+  /^@system\/(runtime|website)\//.test(String(row.name)),
+)
 
 test('each Worker row of the Profile exports rowWorkers and apply, and refuses an unknown field without registering', async () => {
   assert.notEqual(rows.length, 0, 'the Profile has no Worker row')
   for (const row of rows) {
     const where = `the Worker row ${row.id} (${row.name})`
-    const plugin = await import(String(row.name)) as Record<string, unknown>
+    const plugin = (await import(String(row.name))) as Record<string, unknown>
     for (const field of ['rowWorkers', 'apply']) assert.equal(typeof plugin[field], 'function', `${where} exports no ${field}`)
 
     const registered: unknown[] = []
     const ctx = {
-      subprocess: {}, credentials: {},
+      subprocess: {},
+      credentials: {},
       work: { registerWorker: (worker: unknown) => registered.push(worker) },
       effect: (run: () => unknown) => run(),
     } as unknown as Context

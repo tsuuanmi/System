@@ -40,7 +40,20 @@ async function turn() {
   const line = message.content.split('\n').find((l) => l.startsWith('FAKE '))
   const plan = line ? JSON.parse(line.slice(5)) : {}
   const ran = plan.run && spawnSync(plan.run[0], plan.run.slice(1), { encoding: 'utf8' }).stdout
-  if (plan.out) writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, cwd: process.cwd(), entries: readdirSync('.'), stdin, ran, settings: JSON.parse(readFileSync(flag('--settings'), 'utf8')), schema: JSON.parse(readFileSync(flag('--json-schema'), 'utf8')) }))
+  if (plan.out)
+    writeFileSync(
+      plan.out,
+      JSON.stringify({
+        argv,
+        env: process.env,
+        cwd: process.cwd(),
+        entries: readdirSync('.'),
+        stdin,
+        ran,
+        settings: JSON.parse(readFileSync(flag('--settings'), 'utf8')),
+        schema: JSON.parse(readFileSync(flag('--json-schema'), 'utf8')),
+      }),
+    )
   const say = (value) => process.stdout.write(`${JSON.stringify(value)}\n`)
   const used = { num_turns: 1, usage: { input_tokens: 17610, output_tokens: 928, thinking_tokens: 253, cache_read_tokens: 12040, total_tokens: 18538 } }
   const result = (value) => say({ event: 'result', result: { ...value, ...used } })

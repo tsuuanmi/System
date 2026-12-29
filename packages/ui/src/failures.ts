@@ -9,7 +9,16 @@ export type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
 
 type Listed = Result<'work.list'>['works'][number]
 /** A Work of the period that failed, or whose result was not published. */
-type Failure = { id: string; status: 'failed' | 'not-published'; title?: string | undefined; project?: string | undefined; workflow?: string | undefined; at?: string | undefined; endedAt?: string | undefined; reason?: string | undefined }
+type Failure = {
+  id: string
+  status: 'failed' | 'not-published'
+  title?: string | undefined
+  project?: string | undefined
+  workflow?: string | undefined
+  at?: string | undefined
+  endedAt?: string | undefined
+  reason?: string | undefined
+}
 
 /**
  * The failed and unpublished Works of the period: those of `work.list` that began in it, and those `status` names. Works
@@ -29,16 +38,26 @@ export function failuresOf(status: Result<'status'>, listed: Map<string, Listed>
   }
   for (const work of listed.values()) if (work.status === 'failed' && work.admittedAt >= since) found.set(work.id, of(work.id, 'failed'))
   // One that began before the period and ended in it, as far as the pages hold it.
-  for (const group of failures.items) for (const id of group.works.items) if (listed.has(id)) found.set(id, of(id, group.class === 'not-published' ? 'not-published' : 'failed', group.reason))
+  for (const group of failures.items)
+    for (const id of group.works.items) if (listed.has(id)) found.set(id, of(id, group.class === 'not-published' ? 'not-published' : 'failed', group.reason))
   const grouped = new Map(failures.items.flatMap((group) => group.works.items.map((id) => [id, group.reason] as const)))
   for (const item of latest.items) {
     if (item.status === 'succeeded' || item.status === 'cancelled') continue
     const one = found.get(item.id) ?? of(item.id, item.status, grouped.get(item.id))
     // The title of `status` may be cut or otherwise changed: that of `work.list` comes first.
-    found.set(item.id, { ...one, status: item.status, title: one.title ?? item.title, project: item.project ?? one.project, workflow: item.workflow, reason: item.reason ?? one.reason, endedAt: item.endedAt })
+    found.set(item.id, {
+      ...one,
+      status: item.status,
+      title: one.title ?? item.title,
+      project: item.project ?? one.project,
+      workflow: item.workflow,
+      reason: item.reason ?? one.reason,
+      endedAt: item.endedAt,
+    })
   }
 
-  const keyOf = ({ id, title, project, workflow }: { id: string; title?: string | undefined; project?: string | undefined; workflow?: string | undefined }) => (title === undefined || !listed.has(id) ? id : JSON.stringify([project, workflow, title]))
+  const keyOf = ({ id, title, project, workflow }: { id: string; title?: string | undefined; project?: string | undefined; workflow?: string | undefined }) =>
+    title === undefined || !listed.has(id) ? id : JSON.stringify([project, workflow, title])
   // `work.list` says succeeded also while the result is being published; `status` and the work lists say running.
   const going = new Set([...status.running.items, ...items.flatMap((item) => item.works ?? []).filter((work) => work.status === 'running')].map(({ id }) => id))
   /** When the newest Work of each key that succeeded, and was published, or that runs was admitted. */
@@ -54,7 +73,10 @@ export function failuresOf(status: Result<'status'>, listed: Map<string, Listed>
   const ran = new Set(status.running.items.map(({ id }) => id))
   const afterStatus = (one: Failure) => ran.has(one.id) || (one.at ?? '') > status.at
   const failed = submitted.failed + schedules.failed
-  const left = { failed: Math.max(0, failed - counted('failed', afterStatus)), notPublished: Math.max(0, submitted.notPublished + schedules.notPublished - counted('not-published')) }
+  const left = {
+    failed: Math.max(0, failed - counted('failed', afterStatus)),
+    notPublished: Math.max(0, submitted.notPublished + schedules.notPublished - counted('not-published')),
+  }
   /** Whether a success of this key was admitted after `one`; `undefined` where that is not known. */
   const succeededAfter = (key: string, one: Failure) => {
     // Of one that no page holds, nothing is said of what came after it.
@@ -94,7 +116,7 @@ export function failuresOf(status: Result<'status'>, listed: Map<string, Listed>
   const settledAs = (key: string, one: Failure) => {
     if (succeededAfter(key, one)) return 'succeeded' as const
     if (!left.notPublished && one.at !== undefined && (repaired.get(repairs.get(one.id) ?? one.id) ?? '') > one.at) return 'repaired' as const
-    return doneSettles(one) ? 'done' as const : undefined
+    return doneSettles(one) ? ('done' as const) : undefined
   }
   const groups = new Map<string, { key: string; group: Failure[] }>()
   let open = 0
@@ -112,26 +134,47 @@ export function failuresOf(status: Result<'status'>, listed: Map<string, Listed>
     else open++
   }
   const time = (one: Failure) => one.at ?? one.endedAt ?? ''
-  const rows = [...groups.values()].map(({ key, group }) => {
-    group.sort((a, b) => time(b).localeCompare(time(a)))
-    const first = group[0]!
-    const after = (map: Map<string, string>) => (map.get(key) ?? '') > (first.at ?? '')
-    const pending = group.find((one) => settledAs(key, one) === undefined)
-    const later = pending === undefined ? settledAs(key, first) : after(newest.running) ? 'running' as const : undefined
-    return {
-      sorted: time(first),
-      unsure: (pending !== undefined && succeededAfter(key, pending) === undefined) || undefined,
-      id: first.id, status: first.status, title: short(first.title, 300), project: first.project, at: first.at, endedAt: first.endedAt, reason: short(first.reason, 300), later,
-      /** The reason as the dialog has room for it, where the row cuts it. */
-      full: (first.reason?.length ?? 0) > 300 ? short(first.reason) : undefined,
-      works: group.map(({ id, status, workflow, title, at }) => ({ id, status: status === 'failed' ? status : 'succeeded' as const, workflow, title: short(title, 300), at })),
-    }
-  }).sort((a, b) => Number(isSettled(a.later)) - Number(isSettled(b.later)) || b.sorted.localeCompare(a.sorted))
+  const rows = [...groups.values()]
+    .map(({ key, group }) => {
+      group.sort((a, b) => time(b).localeCompare(time(a)))
+      const first = group[0]!
+      const after = (map: Map<string, string>) => (map.get(key) ?? '') > (first.at ?? '')
+      const pending = group.find((one) => settledAs(key, one) === undefined)
+      const later = pending === undefined ? settledAs(key, first) : after(newest.running) ? ('running' as const) : undefined
+      return {
+        sorted: time(first),
+        unsure: (pending !== undefined && succeededAfter(key, pending) === undefined) || undefined,
+        id: first.id,
+        status: first.status,
+        title: short(first.title, 300),
+        project: first.project,
+        at: first.at,
+        endedAt: first.endedAt,
+        reason: short(first.reason, 300),
+        later,
+        /** The reason as the dialog has room for it, where the row cuts it. */
+        full: (first.reason?.length ?? 0) > 300 ? short(first.reason) : undefined,
+        works: group.map(({ id, status, workflow, title, at }) => ({
+          id,
+          status: status === 'failed' ? status : ('succeeded' as const),
+          workflow,
+          title: short(title, 300),
+          at,
+        })),
+      }
+    })
+    .sort((a, b) => Number(isSettled(a.later)) - Number(isSettled(b.later)) || b.sorted.localeCompare(a.sorted))
   /** The failed Works of `status` and those after it, of which `open` have not succeeded since. */
   const all = failed + counted('failed') - counted('failed', afterStatus)
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
   // those counted here: never more than its count, and one of those it counts may be missing here.
-  return { rows: rows.map(({ sorted: _, ...row }) => row), left, all, open: answered ? Math.min(open, failed) + after : undefined, unsure: unsure + status.running.omitted }
+  return {
+    rows: rows.map(({ sorted: _, ...row }) => row),
+    left,
+    all,
+    open: answered ? Math.min(open, failed) + after : undefined,
+    unsure: unsure + status.running.omitted,
+  }
 }
 
 /** The last Work of an item, as the Host has it: a review of a Work of the item, or of one that such a Work repairs, is none. */
@@ -149,13 +192,14 @@ const dayOf = (time: string) => {
 const isSettled = (later: string | undefined) => later !== undefined && later !== 'running'
 
 /** A reason of a group as words: the Host puts a name in angle brackets where its Works differ. */
-export const inWords = (reason: string) => reason
-  .replace(/(?:\bcommit )?<commit>/g, 'a commit')
-  .replace(/(?:\bWork )?<work>/g, 'a Work')
-  .replaceAll('<artifact>', 'an Artifact')
-  .replaceAll('<time>', 'a time')
-  .replaceAll('<number>', 'N')
-  .replaceAll('<Workers>', 'some Workers')
+export const inWords = (reason: string) =>
+  reason
+    .replace(/(?:\bcommit )?<commit>/g, 'a commit')
+    .replace(/(?:\bWork )?<work>/g, 'a Work')
+    .replaceAll('<artifact>', 'an Artifact')
+    .replaceAll('<time>', 'a time')
+    .replaceAll('<number>', 'N')
+    .replaceAll('<Workers>', 'some Workers')
 
 /**
  * Whether a part of a reason is what the Host says of the merged pull requests of an item, whole or cut at its end:

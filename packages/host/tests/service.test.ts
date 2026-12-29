@@ -59,7 +59,11 @@ test('a restart under launchd ends the process and returns once it is gone, kill
   assert.deepEqual(late.signals, ['SIGTERM'])
 
   const none = launchd({ stdout: 'state = not running\n' })
-  assert.deepEqual(await none.service.restart(), { unknown: 'it printed no pid line: "state = not running"', unnamed: true }, 'no restart was made, and none is claimed')
+  assert.deepEqual(
+    await none.service.restart(),
+    { unknown: 'it printed no pid line: "state = not running"', unnamed: true },
+    'no restart was made, and none is claimed',
+  )
   assert.deepEqual(none.signals, [])
   assert.equal(none.slept(), 30_000)
 })

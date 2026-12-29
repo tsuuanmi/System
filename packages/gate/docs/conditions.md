@@ -13,7 +13,7 @@ Unless all of these hold:
 
 - The pull request is open, and no review thread is.
 - The check `check`, every other check that ran on the head and every commit status succeeded. Only `check` may not be skipped. Of several runs of one name the newest counts.
-- The run of `check` covers the join with `dev`: the head holds the newest `dev`, or since [the tested commit](#the-commit-of-dev-that-check-tested) `dev` changed no package that the pull request changes too, nor what all packages share: the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/` and `.github/`.
+- The run of `check` covers the join with `dev`: the head holds the newest `dev`, or since [the tested commit](#the-commit-of-dev-that-check-tested) `dev` changed no package that the pull request changes too, nor what all packages share: the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `biome.json`, `.nvmrc`, `scripts/` and `.github/`.
 - Git merges the head into the newest `dev` without a conflict.
 - No `review` Work of any head of it still runs.
 - No `development` Work that a commit of the pull request names still goes on [through its own review and repairs](../../work/docs/development.md).

@@ -30,9 +30,13 @@ const configSchema = z
     /** Run the Check contained: under bubblewrap, on macOS under a `sandbox-exec` profile. Default false: off in the Development phase. The fields from `readable` to `bwrap` take effect only when it is on. */
     sandbox: z.boolean().optional(),
     /** Extra variables for the Check. It may not set what the runner sets itself (`RESERVED`). */
-    env: z.record(z.string(), z.string()).superRefine((env, ctx) => {
-      for (const name of RESERVED) if (name in env) ctx.addIssue({ code: 'custom', path: [name], message: `cannot be set: the runner sets ${RESERVED.join(', ')} itself` })
-    }).optional(),
+    env: z
+      .record(z.string(), z.string())
+      .superRefine((env, ctx) => {
+        for (const name of RESERVED)
+          if (name in env) ctx.addIssue({ code: 'custom', path: [name], message: `cannot be set: the runner sets ${RESERVED.join(', ')} itself` })
+      })
+      .optional(),
     /** Read-only paths, bound back after the hidden roots are emptied. A socket is opened by naming it. */
     readable: paths,
     /** Read-write paths, for example a package cache. */
@@ -44,7 +48,10 @@ const configSchema = z
     /** The bubblewrap executable. Default `bwrap`. Refused on macOS. */
     bwrap: z.string().min(1).optional(),
     /** Other machines that take Checks. Refused on macOS. */
-    machines: z.array(machineSchema).refine((all) => new Set(all.map(({ name }) => name)).size === all.length, 'must have distinct names').optional(),
+    machines: z
+      .array(machineSchema)
+      .refine((all) => new Set(all.map(({ name }) => name)).size === all.length, 'must have distinct names')
+      .optional(),
   })
   .strict()
 export type ChecksConfig = z.infer<typeof configSchema>
@@ -230,11 +237,19 @@ exit "$rc"
  */
 function hiddenRoots(config: ChecksConfig, roots: string[], asWritten = false): string[] {
   const all = [...roots, userInfo().homedir, process.env.DSH_HOME, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
-  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (asWritten || existsSync(p))).map((p) => (asWritten ? p : realpathSync(p))))]
+  return [
+    ...new Set(
+      all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (asWritten || existsSync(p))).map((p) => (asWritten ? p : realpathSync(p))),
+    ),
+  ]
 }
 
 /** What the Check itself needs in view besides what the config opens. */
-interface Needs { readable: string[]; writable: string[]; cwd: string }
+interface Needs {
+  readable: string[]
+  writable: string[]
+  cwd: string
+}
 type Around = Pick<CheckRunnerDeps, 'namespace' | 'logins'>
 
 /** What a platform decides about a Check: the command that holds it to its limit, and its containment. */
@@ -252,8 +267,16 @@ interface Platform {
 
 /** Linux, and whatever is not macOS. */
 export const LINUX: Platform = {
-  supervise: ({ run, limitSeconds, killAfterMs, begun }) =>
-    ['/bin/sh', '-c', SUPERVISE, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun],
+  supervise: ({ run, limitSeconds, killAfterMs, begun }) => [
+    '/bin/sh',
+    '-c',
+    SUPERVISE,
+    'system-check',
+    String(killAfterMs / 1000),
+    String(limitSeconds),
+    run,
+    begun,
+  ],
   async contain(config, needs, env) {
     const bwrap = resolveBwrap(config.bwrap ?? 'bwrap')
     const hidden = hiddenRoots(config, dataRoots())
@@ -274,8 +297,18 @@ export const LINUX: Platform = {
 
 const MACOS: Platform = {
   // After an abort the kill comes within the grace of the subprocess service.
-  supervise: ({ run, limitSeconds, killAfterMs, graceMs, begun }) =>
-    ['/bin/sh', '-c', SUPERVISE_MACOS, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun, String(Math.min(killAfterMs, graceMs * 0.8) / 1000), LIMIT],
+  supervise: ({ run, limitSeconds, killAfterMs, graceMs, begun }) => [
+    '/bin/sh',
+    '-c',
+    SUPERVISE_MACOS,
+    'system-check',
+    String(killAfterMs / 1000),
+    String(limitSeconds),
+    run,
+    begun,
+    String(Math.min(killAfterMs, graceMs * 0.8) / 1000),
+    LIMIT,
+  ],
   async contain(config, needs, env, { namespace = inNamespace, logins = () => [] }) {
     // A login can lie outside the homes, and in a directory that is opened.
     const hidden = hiddenRoots(config, [...dataRootsMacos(), ...logins()], true)
@@ -297,8 +330,10 @@ const MACOS: Platform = {
 export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checker {
   const clocks = { ...CLOCKS, ...deps }
   const platform = (deps.platform ?? process.platform) === 'darwin' ? MACOS : LINUX
-  if (platform === MACOS && config.machines !== undefined) throw new Error('checks: machines means nothing on macOS, because other machines run Checks for a Host on Linux only: leave it out')
-  if (platform === MACOS && config.bwrap !== undefined) throw new Error('checks: bwrap means nothing on macOS, where sandbox-exec contains a Check: leave it out')
+  if (platform === MACOS && config.machines !== undefined)
+    throw new Error('checks: machines means nothing on macOS, because other machines run Checks for a Host on Linux only: leave it out')
+  if (platform === MACOS && config.bwrap !== undefined)
+    throw new Error('checks: bwrap means nothing on macOS, where sandbox-exec contains a Check: leave it out')
 
   async function run(request: CheckRequest): Promise<CheckResult> {
     const { subject, check, signal } = request
@@ -346,7 +381,10 @@ export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checke
       }
       const started = performance.now()
       const handle = deps.subprocess.spawn({
-        argv: [...contained, ...platform.supervise({ run: check.run, limitSeconds: check.timeoutSeconds, killAfterMs: clocks.killAfterMs, graceMs: clocks.graceMs, begun })],
+        argv: [
+          ...contained,
+          ...platform.supervise({ run: check.run, limitSeconds: check.timeoutSeconds, killAfterMs: clocks.killAfterMs, graceMs: clocks.graceMs, begun }),
+        ],
         cwd: worktree,
         env,
         signal: AbortSignal.any([backstop, signal]),

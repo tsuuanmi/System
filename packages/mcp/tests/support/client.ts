@@ -53,7 +53,14 @@ function stateless(method: string, params: unknown) {
   const given = (params ?? {}) as { name?: string }
   return {
     headers: { 'mcp-protocol-version': version, 'mcp-method': method, ...(given.name === undefined ? {} : { 'mcp-name': given.name }) },
-    params: { ...given, _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientInfo': INITIALIZE.clientInfo, 'io.modelcontextprotocol/clientCapabilities': {} } },
+    params: {
+      ...given,
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': version,
+        'io.modelcontextprotocol/clientInfo': INITIALIZE.clientInfo,
+        'io.modelcontextprotocol/clientCapabilities': {},
+      },
+    },
   }
 }
 
@@ -65,12 +72,21 @@ export async function post(url: string, token: string | undefined, method: strin
   const sent = form === '2025' ? { headers: {}, params } : stateless(method, params)
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...sent.headers, ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) },
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...sent.headers,
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    },
     signal,
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: sent.params }),
   })
   const text = await response.text()
-  const line = text.split('\n').find((line) => line.startsWith('data: '))?.slice(6) ?? text
-  return { status: response.status, text, message: response.ok ? JSON.parse(line) as { result?: any; error?: any } : undefined }
+  const line =
+    text
+      .split('\n')
+      .find((line) => line.startsWith('data: '))
+      ?.slice(6) ?? text
+  return { status: response.status, text, message: response.ok ? (JSON.parse(line) as { result?: any; error?: any }) : undefined }
 }
 export const INITIALIZE = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } }

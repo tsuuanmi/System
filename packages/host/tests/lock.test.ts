@@ -40,18 +40,30 @@ async function holder(t: TestContext, home: string, name: string) {
   t.after(() => process_.kill('SIGKILL'))
   const exited = once(process_, 'exit')
   const lines = createInterface({ input: process_.stdout })
-  const [line] = await Promise.race([once(lines, 'line'), exited.then(([status]) => assert.fail(`the holder exited ${status}`))]) as [string]
+  const [line] = (await Promise.race([once(lines, 'line'), exited.then(([status]) => assert.fail(`the holder exited ${status}`))])) as [string]
   const child = Number(line)
   t.after(() => process.kill(child, 'SIGKILL'))
-  return { child, kill: async () => { process_.kill('SIGKILL'); await exited } }
+  return {
+    child,
+    kill: async () => {
+      process_.kill('SIGKILL')
+      await exited
+    },
+  }
 }
 
-test('the flock lock refuses a second process, and its holder\'s death by SIGKILL frees it though a child of the holder lives on', { timeout: 300_000, skip: process.platform === 'win32' && 'flock is POSIX: Linux and macOS' }, async (t) => {
+test("the flock lock refuses a second process, and its holder's death by SIGKILL frees it though a child of the holder lives on", {
+  timeout: 300_000,
+  skip: process.platform === 'win32' && 'flock is POSIX: Linux and macOS',
+}, async (t) => {
   for (const [name, file] of names) {
     const home = temporaryHome(t)
     const held = await holder(t, home, name)
     assert.equal(statSync(join(home, file)).mode & 0o777, 0o600)
-    await assert.rejects(acquireLock(home, name, 'darwin'), (error: Error) => error instanceof LockHeld && error.message === `a ${name} is already running on ${realpathSync(home)}`)
+    await assert.rejects(
+      acquireLock(home, name, 'darwin'),
+      (error: Error) => error instanceof LockHeld && error.message === `a ${name} is already running on ${realpathSync(home)}`,
+    )
     // Each name is a lock of its own.
     for (const [other] of names) if (other !== name) await (await acquireLock(home, other, 'darwin')).release()
 
@@ -65,7 +77,10 @@ test('the flock lock refuses a second process, and its holder\'s death by SIGKIL
   }
 })
 
-test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other; a start looks again for a check that has just ended', { timeout: 300_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
+test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other; a start looks again for a check that has just ended', {
+  timeout: 300_000,
+  skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only',
+}, async (t) => {
   const home = temporaryHome(t)
   // A home reached by a link has the locks of the directory it leads to.
   const link = join(temporaryHome(t), 'link')
@@ -89,7 +104,10 @@ test('on Linux each lock is the abstract socket an older Host binds, and each re
 
     const ours = await acquireLock(home, name)
     t.after(() => ours.release())
-    await assert.rejects(bind().then((server) => server.close()), { code: 'EADDRINUSE' })
+    await assert.rejects(
+      bind().then((server) => server.close()),
+      { code: 'EADDRINUSE' },
+    )
     await ours.release()
   }
 

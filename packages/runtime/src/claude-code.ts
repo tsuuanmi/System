@@ -14,7 +14,46 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { absolute, accountDirectory, accountFields, asWritten, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, lastLine, listeningDirectories, loginNames, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
+import {
+  absolute,
+  accountDirectory,
+  accountFields,
+  asWritten,
+  checkAccounts,
+  clip,
+  finalResult,
+  finalResultSchema,
+  gitMounts,
+  hostHomes,
+  isCount,
+  jsonLines,
+  lastLine,
+  listeningDirectories,
+  loginNames,
+  loginPaths,
+  loginValues,
+  NO_LOCAL_SOCKETS,
+  openLogin,
+  openRoot,
+  prompt,
+  removeDirectory,
+  resolved,
+  resolveWritable,
+  rowFields,
+  runAttempt,
+  seatbelt,
+  settleIn,
+  since,
+  SOCKET_DIRECTORIES,
+  spawn,
+  within,
+  workerEnv,
+  type Machine,
+  type Spawned,
+  type TurnContext,
+  type TurnOutcome,
+  type Usage,
+} from './index.ts'
 import { namesOf, withMachine, workerMachineSchema, type CLOCKS } from './remote.ts'
 import { saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
@@ -41,7 +80,10 @@ const accountSchema = z
     /** How records name the Worker: `claude-code/<number>`. A number is not given to another login later. */
     ref: z.string().regex(/^claude-code\/[1-9][0-9]*$/, 'an Account is named claude-code/<number>'),
     /** The name of the credential that holds this login's token, as `claude setup-token` prints it. */
-    tokenRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier').optional(),
+    tokenRef: z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier')
+      .optional(),
     /** The CLI's config directory for this login (`CLAUDE_CONFIG_DIR`). Default `accounts/<ref>` in the Host home; a relative path is taken from `accounts` there. */
     configDir: z.string().min(1).optional(),
     models,
@@ -77,7 +119,10 @@ const configSchema = z
     /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
     accounts: z.array(accountSchema).default([]),
     /** Other machines that run Attempts, each for the Accounts that name it. Refused on macOS. */
-    machines: z.array(workerMachineSchema).refine((all) => new Set(all.map(({ name }) => name)).size === all.length, 'must have distinct names').default([]),
+    machines: z
+      .array(workerMachineSchema)
+      .refine((all) => new Set(all.map(({ name }) => name)).size === all.length, 'must have distinct names')
+      .default([]),
   })
   .strict()
 export type ClaudeCodeConfig = z.input<typeof configSchema>
@@ -88,19 +133,27 @@ const LOGIN_FILE = '.credentials.json'
 const signInWith = (dir: string) => `CLAUDE_CONFIG_DIR=${dir} claude auth login`
 
 /** The config of a row on `machine`: what has no meaning there is refused by name. */
-const configOn = (machine: Machine) => configSchema.superRefine((config, ctx) => {
-  const refuse = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
-  const onMac = seatbelt(config, machine)
-  if (onMac && config.allowLocalSockets) refuse(['allowLocalSockets'], NO_LOCAL_SOCKETS)
-  if (onMac && config.allowNestedNamespaces) refuse(['allowNestedNamespaces'], 'macOS has no user namespaces: leave it false')
-  if ((machine.platform ?? process.platform) === 'darwin' && config.machines.length > 0) refuse(['machines'], 'other machines run Attempts for a Host on Linux only: leave it out on macOS')
-  for (const [index, { ref, tokenRef, configDir, machine: named }] of config.accounts.entries()) {
-    for (const one of namesOf(named)) if (!config.machines.some(({ name }) => name === one)) refuse(['accounts', index, 'machine'], `the Account ${ref} names the machine ${one}, which machines does not list`)
-    const at = ['accounts', index, 'tokenRef']
-    if (onMac && tokenRef !== undefined) refuse(at, `on macOS any command can read the environment of the CLI, a token in it too: leave tokenRef out of the Account ${ref}, and sign it in with ${signInWith(accountDirectory(configDir ?? ref))}`)
-    if (!onMac && tokenRef === undefined) refuse(at, `the Account ${ref} needs the name of the credential that holds its token`)
-  }
-})
+const configOn = (machine: Machine) =>
+  configSchema.superRefine((config, ctx) => {
+    const refuse = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+    const onMac = seatbelt(config, machine)
+    if (onMac && config.allowLocalSockets) refuse(['allowLocalSockets'], NO_LOCAL_SOCKETS)
+    if (onMac && config.allowNestedNamespaces) refuse(['allowNestedNamespaces'], 'macOS has no user namespaces: leave it false')
+    if ((machine.platform ?? process.platform) === 'darwin' && config.machines.length > 0)
+      refuse(['machines'], 'other machines run Attempts for a Host on Linux only: leave it out on macOS')
+    for (const [index, { ref, tokenRef, configDir, machine: named }] of config.accounts.entries()) {
+      for (const one of namesOf(named))
+        if (!config.machines.some(({ name }) => name === one))
+          refuse(['accounts', index, 'machine'], `the Account ${ref} names the machine ${one}, which machines does not list`)
+      const at = ['accounts', index, 'tokenRef']
+      if (onMac && tokenRef !== undefined)
+        refuse(
+          at,
+          `on macOS any command can read the environment of the CLI, a token in it too: leave tokenRef out of the Account ${ref}, and sign it in with ${signInWith(accountDirectory(configDir ?? ref))}`,
+        )
+      if (!onMac && tokenRef === undefined) refuse(at, `the Account ${ref} needs the name of the credential that holds its token`)
+    }
+  })
 /** An Account with its config directory settled: `configDir` is the real path, `named` the path as written. */
 type Signed = Settled['accounts'][number] & { configDir: string; named: string }
 
@@ -121,6 +174,18 @@ export interface Deps extends Machine {
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
 const rules = (tool: 'Read' | 'Edit', path: string) => [`${tool}(/${path})`, `${tool}(/${path}/**)`]
 
+/**
+ * The Edit rules of a path that the tools are refused. The CLI's sandbox makes the path of an Edit rule read-only for commands,
+ * a `commandHome` in it too, but on Linux skips a rule that is a glob, which the tools apply. So a path that holds the
+ * `commandHome` is refused as all that is in it, whatever is made there later. On macOS, where the sandbox takes globs, the
+ * rules are the usual ones (README, "A `commandHome` in the Host home").
+ */
+function editRules(path: string, { sandbox, commandHome }: Pick<Settled, 'sandbox' | 'commandHome'>, onMac: boolean): string[] {
+  const place = resolved(path)
+  const holds = sandbox && !onMac && commandHome !== undefined && commandHome !== place && within(commandHome, place)
+  return rules('Edit', holds ? join(path, '*') : path)
+}
+
 /** What a pattern of the CLI may read otherwise. */
 const PATTERN_CHARACTERS = /[\\*?[\]{}()!+@|"]/g
 
@@ -133,21 +198,23 @@ const PATTERN_CHARACTERS = /[\\*?[\]{}()!+@|"]/g
 function instructionsAbove(directory: string, root: string): string[] {
   const above = new Set<string>()
   for (const path of [directory, join(root, relative(resolved(root), directory))]) {
-    for (let at = path; at !== dirname(at);) above.add(at = dirname(at))
+    for (let at = path; at !== dirname(at); ) above.add((at = dirname(at)))
   }
-  const places = (name: string) => [...above].flatMap((parent) => {
-    const path = join(parent, name)
-    try {
-      return [path, realpathSync.native(path)]
-    } catch {
-      // It is not there, or leads to nothing.
-      return [path]
-    }
-  })
+  const places = (name: string) =>
+    [...above].flatMap((parent) => {
+      const path = join(parent, name)
+      try {
+        return [path, realpathSync.native(path)]
+      } catch {
+        // It is not there, or leads to nothing.
+        return [path]
+      }
+    })
   // Not all of `.claude`, which may hold the root.
   const rules = places('.claude/rules')
   const around = rules.find((path) => within(directory, path))
-  if (around !== undefined) throw new Error(`the attempt root ${root} is inside ${around}, where Claude Code reads every file as an instruction: set root elsewhere`)
+  if (around !== undefined)
+    throw new Error(`the attempt root ${root} is inside ${around}, where Claude Code reads every file as an instruction: set root elsewhere`)
   const literal = (path: string) => path.replace(PATTERN_CHARACTERS, '?')
   const files = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', '.claude/CLAUDE.md'].flatMap(places)
   return [...new Set([...files.map(literal), ...rules.map((path) => `${literal(path)}/**`)])]
@@ -182,9 +249,14 @@ function withoutPrograms(worktree: string, env: Record<string, string>) {
       })
     }
   } catch (error) {
-    throw new Error(`the .claude/settings.json of the worktree cannot be read, so what it names cannot be kept from running outside the sandbox: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(
+      `the .claude/settings.json of the worktree cannot be read, so what it names cannot be kept from running outside the sandbox: ${error instanceof Error ? error.message : String(error)}`,
+    )
   }
-  if (plugins.length > 0) throw new Error(`the .claude/settings.json of the worktree enables or offers a Claude Code plugin with ${plugins.join(' and ')}, which is refused while the sandbox is on`)
+  if (plugins.length > 0)
+    throw new Error(
+      `the .claude/settings.json of the worktree enables or offers a Claude Code plugin with ${plugins.join(' and ')}, which is refused while the sandbox is on`,
+    )
   return { disableAllHooks: true, apiKeyHelper: '', env: Object.fromEntries(named.map((name) => [name, env[name] ?? ''])) }
 }
 
@@ -195,10 +267,11 @@ function withoutPrograms(worktree: string, env: Record<string, string>) {
  */
 async function refusePlugins(worktree: string, signal: AbortSignal): Promise<void> {
   let place = '.claude'
-  const seen = (path: string) => lstat(join(worktree, place = path)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined
-    throw error
-  })
+  const seen = (path: string) =>
+    lstat(join(worktree, (place = path))).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined
+      throw error
+    })
   const isDirectory = async (path: string, mayLink: boolean) => {
     let found = await seen(path)
     if (found?.isSymbolicLink()) {
@@ -223,7 +296,9 @@ async function refusePlugins(worktree: string, signal: AbortSignal): Promise<voi
     return undefined
   }
   const file = await pluginFile().catch((error: unknown) => {
-    throw new Error(`the ${place} of the worktree cannot be read, so a plugin there cannot be kept from running outside the sandbox: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(
+      `the ${place} of the worktree cannot be read, so a plugin there cannot be kept from running outside the sandbox: ${error instanceof Error ? error.message : String(error)}`,
+    )
   })
   if (file !== undefined) throw new Error(`the repository brings a Claude Code plugin with ${file}, which is refused while the sandbox is on`)
 }
@@ -289,7 +364,11 @@ function sessionOf(attempt: string): string {
 /** The file in which the CLI keeps a session, in a directory for each working directory; undefined once it is gone. */
 function sessionFile(configDir: string, session: string): string | undefined {
   const projects = join(configDir, 'projects')
-  return existsSync(projects) ? readdirSync(projects).map((directory) => join(projects, directory, `${session}.jsonl`)).find((path) => existsSync(path)) : undefined
+  return existsSync(projects)
+    ? readdirSync(projects)
+        .map((directory) => join(projects, directory, `${session}.jsonl`))
+        .find((path) => existsSync(path))
+    : undefined
 }
 
 /**
@@ -307,13 +386,21 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
 /**
  * The CLI's per-run settings. Always: the Read and Edit tools are refused the Host home and any `denyRead`, and there is no
  * push, stash or GitHub CLI. With `sandbox` on, the CLI's own sandbox is on and required for every command: the same reads
- * refused, writes in the worktree and `allowWrite` only, no network but `allowedDomains`, and `denyWrite` takes back the
+ * refused, writes in the worktree, `allowWrite` and the `commandHome` only, no network but `allowedDomains`, and `denyWrite` takes back the
  * directory that all sessions share, where a command could reach it (see `sharedGuard`). The CLI opens the repository's git
  * directory by itself, so that a worktree can commit; `gitMounts` guards that around the CLI. On Linux the CLI refuses every Unix socket or none, so
  * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
  * the Attempt stay open inside a hidden `/tmp`. On macOS every socket is refused, the machine's loopback ports too. With the sandbox off, a command the Worker runs has the operator's own access.
  */
-function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], refused: string[], denyWrite: string[], onMac: boolean, sessionDays?: number) {
+function settingsFor(
+  config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>,
+  worktree: string,
+  denied: string[],
+  refused: string[],
+  denyWrite: string[],
+  onMac: boolean,
+  sessionDays?: number,
+) {
   const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
   const hidden = [...denied, ...(onMac ? [] : SOCKET_DIRECTORIES), ...(config.allowLocalSockets ? ['/tmp'] : [])]
   return {
@@ -334,7 +421,7 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
         }
       : { enabled: false },
     permissions: {
-      deny: [...refused.flatMap((p) => [...rules('Read', p), ...rules('Edit', p)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
+      deny: [...refused.flatMap((p) => [...rules('Read', p), ...editRules(p, config, onMac)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
     },
     autoMemoryEnabled: false,
     ...(sessionDays === undefined ? {} : { cleanupPeriodDays: sessionDays }),
@@ -414,7 +501,8 @@ interface Parsed {
   quota?: Quota
 }
 
-const isoOf = (seconds: unknown): string | undefined => (typeof seconds === 'number' && Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : undefined)
+const isoOf = (seconds: unknown): string | undefined =>
+  typeof seconds === 'number' && Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : undefined
 
 /** One window of a `rate_limit_event`: a share used from 0 to 1, or full when it is rejected and gives none. */
 function windowOf(w: unknown): { percentUsed: number; resetsAt?: string } | undefined {
@@ -512,13 +600,28 @@ function parse(stdout: string, started: number, produces?: WorkerRequest['produc
     const errors = Array.isArray(last.errors) ? last.errors.filter(spoken) : []
     const told = spoken(last.result) ? [last.result] : errors.length > 0 ? errors : [last.subtype || 'Claude Code reported an error']
     const said = spoken(last.result) ? told : worked(stdout) ? [] : told.flatMap(linesToRead)
-    return { ...base, ...apiStatus, ok: false, said, barred: said.length > 0 && saysBlocked(told.join('\n')), ...(NO_CAUSE.includes(last.subtype) && isLimited(stdout) ? { limited: true } : {}), message: told.join('; ') }
+    return {
+      ...base,
+      ...apiStatus,
+      ok: false,
+      said,
+      barred: said.length > 0 && saysBlocked(told.join('\n')),
+      ...(NO_CAUSE.includes(last.subtype) && isLimited(stdout) ? { limited: true } : {}),
+      message: told.join('; '),
+    }
   }
   const final = finalResult(last.structured_output, produces)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   const report = final.criteria === undefined ? undefined : { status: final.status, reason: final.reason, criteria: final.criteria }
   if (final.status === 'blocked') return { ...base, report, ok: false, blocked: true, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
-  return { ...base, report, ok: true, message: final.reason, ...(beganLater(stdout) ? { later: true } : {}), ...(final.text === undefined ? {} : { text: final.text }) }
+  return {
+    ...base,
+    report,
+    ok: true,
+    message: final.reason,
+    ...(beganLater(stdout) ? { later: true } : {}),
+    ...(final.text === undefined ? {} : { text: final.text }),
+  }
 }
 
 /** The first kind of failure that one of the texts names. */
@@ -539,7 +642,10 @@ const wholeEnd = (text: string) => (text.length > END_CHARS ? text.slice(-END_CH
 function lastWords(stdout: string, stderr: string): { words: string; unavailable?: Unavailable; blocked?: true } {
   const errors = stderr.slice(-END_CHARS)
   if (worked(stdout)) return { words: errors }
-  const plain = stdout.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('{')).join('\n')
+  const plain = stdout
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('{'))
+    .join('\n')
   for (const output of [stderr, plain]) {
     if (saysBlocked(`${stderr}\n${plain}`, wholeEnd(output))) return { words: output.slice(-END_CHARS), unavailable: 'signed-out', blocked: true }
     const kind = kindOf(linesToRead(wholeEnd(output)), 'claude')
@@ -588,37 +694,59 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   const parsed = configOn(deps).safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the claude-code row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
-  const worker = (ref: string, capabilities: string[], account?: Signed): Worker => withMachine({
-    ref,
-    runtime: 'claude-code',
-    concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
-    login: !account ? 'claude-code/operator' : account.tokenRef === undefined ? account.configDir : `claude-code/credential/${account.tokenRef}`,
-    // Whatever `sandbox` says now: the Host that died may have run the Attempt with it on.
-    settle: (attempt, ended) => settleIn(config.root, attempt, ended, () => removeTemporary(temporaryDirectory(config.root, attempt), attempt)),
-    async secrets() {
-      if (!account) return []
-      // The names of scopes and tiers are the same for every login.
-      if (account.tokenRef === undefined) return loginValues(join(account.configDir, LOGIN_FILE), ['scopes', 'subscriptionType', 'rateLimitTier'])
-      try {
-        const value = (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
-        return value ? [value] : []
-      } catch { return [] }
-    },
-    capabilities,
-    ...(account?.standby === undefined ? {} : { standby: account.standby }),
-    ...(account?.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
-    run(request) {
-      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, stoppedLimitMs: deps.stoppedLimitMs, turn: (turn) => goOnOrStart(config, deps, turn, account) })
-    },
-    ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
-  }, config, account, deps.clocks)
+  const worker = (ref: string, capabilities: string[], account?: Signed): Worker =>
+    withMachine(
+      {
+        ref,
+        runtime: 'claude-code',
+        concurrency: account ? (account.maxConcurrentAttempts ?? config.maxConcurrentAttempts) : 1,
+        login: !account ? 'claude-code/operator' : account.tokenRef === undefined ? account.configDir : `claude-code/credential/${account.tokenRef}`,
+        // Whatever `sandbox` says now: the Host that died may have run the Attempt with it on.
+        settle: (attempt, ended) => settleIn(config.root, attempt, ended, () => removeTemporary(temporaryDirectory(config.root, attempt), attempt)),
+        async secrets() {
+          if (!account) return []
+          // The names of scopes and tiers are the same for every login.
+          if (account.tokenRef === undefined) return loginValues(join(account.configDir, LOGIN_FILE), ['scopes', 'subscriptionType', 'rateLimitTier'])
+          try {
+            const value = (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
+            return value ? [value] : []
+          } catch {
+            return []
+          }
+        },
+        capabilities,
+        ...(account?.standby === undefined ? {} : { standby: account.standby }),
+        ...(account?.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
+        run(request) {
+          return runAttempt({
+            request,
+            root: config.root,
+            timeoutMs: config.timeoutMinutes * 60_000,
+            stoppedLimitMs: deps.stoppedLimitMs,
+            turn: (turn) => goOnOrStart(config, deps, turn, account),
+          })
+        },
+        ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
+      },
+      config,
+      account,
+      deps.clocks,
+    )
   if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
-  if (!deps.credentials && config.accounts.some(({ tokenRef }) => tokenRef !== undefined)) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
+  if (!deps.credentials && config.accounts.some(({ tokenRef }) => tokenRef !== undefined))
+    throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
   checkAccounts('claude-code', config.accounts)
-  const configDirs = openLogin('claude-code', config.accounts.map((account) => account.configDir ?? account.ref))
+  const configDirs = openLogin(
+    'claude-code',
+    config.accounts.map((account) => account.configDir ?? account.ref),
+  )
   return config.accounts.map((account, index) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
-    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: configDirs[index]!, named: asWritten(account.configDir ?? account.ref) })
+    return worker(account.ref, [...account.capabilities, ...tiers], {
+      ...account,
+      configDir: configDirs[index]!,
+      named: asWritten(account.configDir ?? account.ref),
+    })
   })
 }
 
@@ -627,7 +755,10 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
  * macOS, where it does not count with the sandbox on. It names a credential, never a value.
  */
 function signInAct(account?: Signed, onMac = false): string {
-  if (!account) return onMac ? 'list an Account in the claude-code row' : 'run `claude` and log in; it is given no step until its rest ends or the Host restarts, and `status` names it until an Attempt on it succeeds'
+  if (!account)
+    return onMac
+      ? 'list an Account in the claude-code row'
+      : 'run `claude` and log in; it is given no step until its rest ends or the Host restarts, and `status` names it until an Attempt on it succeeds'
   if (account.tokenRef === undefined) return `run ${signInWith(account.configDir)} over SSH, where the CLI cannot put the login in the Keychain`
   return `run \`claude setup-token\` and store the token as the credential ${account.tokenRef}`
 }
@@ -641,7 +772,9 @@ async function signIn(deps: Deps, account: Signed): Promise<{ env: Record<string
     return { signedOut: `the Account ${ref} is signed out: there is no ${LOGIN_FILE} in ${configDir}. To sign it in, ${signInAct(account)}` }
   }
   const token = (await deps.credentials!.resolve(credentialRef(tokenRef)))?.value
-  return token ? { env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: token } } : { signedOut: `the credential ${tokenRef} of the Account ${ref} is not set: ${signInAct(account)}` }
+  return token
+    ? { env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: token } }
+    : { signedOut: `the credential ${tokenRef} of the Account ${ref} is not set: ${signInAct(account)}` }
 }
 
 const QUOTA_PROMPT = 'Reply with the single word: ok'
@@ -667,7 +800,25 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
     const model = account.models.economy ?? account.models.standard ?? config.model
     const started = Date.now()
     const handle = spawn(deps.subprocess, {
-      argv: [config.command, '-p', '--output-format', 'stream-json', '--verbose', ...(model ? ['--model', model] : []), '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--setting-sources', 'project', '--settings', JSON.stringify({ claudeMdExcludes }), '--tools', ''],
+      argv: [
+        config.command,
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        ...(model ? ['--model', model] : []),
+        '--no-session-persistence',
+        '--strict-mcp-config',
+        '--mcp-config',
+        '{"mcpServers":{}}',
+        '--disable-slash-commands',
+        '--setting-sources',
+        'project',
+        '--settings',
+        JSON.stringify({ claudeMdExcludes }),
+        '--tools',
+        '',
+      ],
       cwd: dir,
       env: { ...workerEnv(), ...signed.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
       stdin: QUOTA_PROMPT,
@@ -690,7 +841,12 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
  * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. When the CLI says it cannot
  * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task and the whole record.
  */
-async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
+async function goOnOrStart(
+  config: Settled,
+  deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
+  turn: TurnContext,
+  account?: Signed,
+): Promise<TurnOutcome> {
   const { continues, ...alone } = turn.request
   const fresh = { ...turn, request: alone }
   if (continues === undefined) return turnOf(config, deps, fresh, account)
@@ -723,7 +879,11 @@ async function turnOf(
   const onMac = seatbelt(config, deps)
   // The operator's own login may be in the Keychain, which no setting here hides.
   const inFile = !onMac || existsSync(join(configDirOf(), LOGIN_FILE))
-  const signed = account ? await signIn(deps, account) : inFile ? { env: {} } : { signedOut: `the claude-code row lists no Account and there is no ${LOGIN_FILE} in ${configDirOf()}: ${signInAct(undefined, onMac)}` }
+  const signed = account
+    ? await signIn(deps, account)
+    : inFile
+      ? { env: {} }
+      : { signedOut: `the claude-code row lists no Account and there is no ${LOGIN_FILE} in ${configDirOf()}: ${signInAct(undefined, onMac)}` }
   if ('signedOut' in signed) return { failure: signed.signedOut, unavailable: 'signed-out', prompt: text }
   const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
   // With the sandbox off, only the tools are refused what is named, and of the logins only the CLI's own.
@@ -731,20 +891,28 @@ async function turnOf(
   const named = [...hostHomes(), ...config.denyRead]
   const both = (paths: string[]) => paths.flatMap((path) => [path, resolved(path)])
   // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by the place it leads to.
-  const denied = [...new Set(onMac ? both([...named, ...(config.sandbox ? loginNames() : logins)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
+  const denied = [
+    ...new Set(onMac ? both([...named, ...(config.sandbox ? loginNames() : logins)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)]),
+  ]
   // The tools have no mounts: with the sandbox on, they are refused a login by its real path and by the path as its row names it.
   const refused = [...new Set([...denied, ...(config.sandbox ? both(loginNames()) : [])])]
   // The worktree is named by its real path; an entry may be a symlink or end in a slash.
   const inside = denied.find((path) => within(worktree, resolved(path)))
-  if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
+  if (inside !== undefined)
+    return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
   const shared = sharedDirectory(onMac)
-  if (config.sandbox && worktree.startsWith(`${shared}/`)) return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
+  if (config.sandbox && worktree.startsWith(`${shared}/`))
+    return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
   const temporary = config.sandbox ? temporaryDirectory(dirname(dir), request.attempt) : undefined
   if (temporary !== undefined) {
     const own = cliDirectory(temporary)
     const most = cliDirectoryBytes(onMac)
     const over = Buffer.byteLength(own) - most
-    if (over > 0) return { failure: `the temporary directory ${own} has ${most + over} bytes, and the CLI takes at most ${most}: set root to a path of at most ${Buffer.byteLength(dirname(dir)) - over} bytes, its symlinks resolved`, prompt: text }
+    if (over > 0)
+      return {
+        failure: `the temporary directory ${own} has ${most + over} bytes, and the CLI takes at most ${most}: set root to a path of at most ${Buffer.byteLength(dirname(dir)) - over} bytes, its symlinks resolved`,
+        prompt: text,
+      }
   }
   config = resolveWritable(config)
   const settingsFile = join(dir, 'settings.json')
@@ -804,7 +972,14 @@ async function turnOf(
   const used = parsed.noResult ? (left && left.inputTokens + left.outputTokens > 0 ? left : undefined) : since(earlier?.used, parsed.usage)
   const usage: WorkerResult['usage'] = { ...used, durationMs }
   const ran = readModel(log) ?? model
-  const kept = { log, prompt: text, usage, ...(ran === undefined ? {} : { model: ran }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
+  const kept = {
+    log,
+    prompt: text,
+    usage,
+    ...(ran === undefined ? {} : { model: ran }),
+    ...(parsed.report === undefined ? {} : { report: parsed.report }),
+    ...(parsed.quota ? { quota: parsed.quota } : {}),
+  }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
@@ -813,18 +988,36 @@ async function turnOf(
     if (parsed.noResult) {
       const { words, unavailable, blocked } = lastWords(log, stderr)
       const ended = `${config.command} ${exited ? status : 'printed no result event'}${words ? `: ${words}` : ''}`
-      return { ...kept, ...(unavailable ? { unavailable } : {}), ...(blocked ? { blocked } : {}), failure: clip(unavailable ? `${vendorPhrase(blocked ? 'blocked' : unavailable, 'claude', signInAct(account, onMac))}: ${ended}` : ended) }
+      return {
+        ...kept,
+        ...(unavailable ? { unavailable } : {}),
+        ...(blocked ? { blocked } : {}),
+        failure: clip(unavailable ? `${vendorPhrase(blocked ? 'blocked' : unavailable, 'claude', signInAct(account, onMac))}: ${ended}` : ended),
+      }
     }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     if (parsed.blocked) return { ...kept, completed: !exited, failure: clip(parsed.message) }
     // The HTTP status the CLI reports says it first. Its words for a connection that failed are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
-    if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
+    if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500)
+      return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
     const blocked = parsed.barred
-    const kind = blocked || parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined) ?? (parsed.limited && parsed.apiStatus === undefined ? 'quota' : undefined)
+    const kind =
+      blocked || parsed.apiStatus === 401
+        ? 'signed-out'
+        : parsed.apiStatus === 429
+          ? 'quota'
+          : (kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined) ??
+            (parsed.limited && parsed.apiStatus === undefined ? 'quota' : undefined))
     // None of these is about the Task: the controller may ask another Worker. A change is not one text: its prompt also grows with the work.
-    const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' || (kind === 'too-long' && request.produces === 'text') ? { unavailable: kind } : {}
-    return { ...kept, ...unavailable, ...(blocked ? { blocked } : {}), failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'claude', signInAct(account, onMac))}: ${parsed.message}` : parsed.message) }
+    const unavailable =
+      kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' || (kind === 'too-long' && request.produces === 'text') ? { unavailable: kind } : {}
+    return {
+      ...kept,
+      ...unavailable,
+      ...(blocked ? { blocked } : {}),
+      failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'claude', signInAct(account, onMac))}: ${parsed.message}` : parsed.message),
+    }
   }
   // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`), unless a later turn was running.
   const answer = { ...kept, ...(parsed.text === undefined || (signal.aborted && parsed.later) ? {} : { text: parsed.text }), summary: parsed.message }

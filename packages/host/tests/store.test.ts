@@ -14,7 +14,10 @@ const newerThanTheStore: string[] = ['cancel-requested']
 
 test('the store of the previous release holds every type of event, every optional field of each, every outcome of `published`, and a Work reviewed clean and one repaired inside itself', () => {
   const store = new DatabaseSync(resolve(import.meta.dirname, 'fixtures', 'previous-release', 'state.sqlite'), { readOnly: true })
-  const records = store.prepare('SELECT value FROM u_system_work_work').all().map((row) => (JSON.parse(String(row.value)) as { events: Record<string, unknown>[] }).events)
+  const records = store
+    .prepare('SELECT value FROM u_system_work_work')
+    .all()
+    .map((row) => (JSON.parse(String(row.value)) as { events: Record<string, unknown>[] }).events)
   store.close()
   const events = records.flat()
 
@@ -35,8 +38,15 @@ test('the store of the previous release holds every type of event, every optiona
   // Of each change that succeeded: the important findings of its reviews, in order, and whether a repair ran.
   const reviewed = records
     .filter((one) => one.some((event) => event.step === 'implement') && one.some((event) => event.type === 'terminal' && event.status === 'succeeded'))
-    .map((one) => `${one.flatMap((event) => (event.findings as { important: number } | undefined)?.important ?? []).join()}${one.some((event) => event.step === 'repair-1') ? ' repaired' : ''}`)
+    .map(
+      (one) =>
+        `${one.flatMap((event) => (event.findings as { important: number } | undefined)?.important ?? []).join()}${one.some((event) => event.step === 'repair-1') ? ' repaired' : ''}`,
+    )
   if (!reviewed.includes('0')) missing.push('a Work reviewed inside itself without an important finding')
   if (!reviewed.includes('1,0 repaired')) missing.push('a Work whose important finding was repaired inside itself')
-  assert.deepEqual(missing.sort(), newerThanTheStore.toSorted(), 'what the store lacks is not what is listed as newer than it: see "Remake the store of the previous release" in docs/operations/remake-the-previous-store.md')
+  assert.deepEqual(
+    missing.sort(),
+    newerThanTheStore.toSorted(),
+    'what the store lacks is not what is listed as newer than it: see "Remake the store of the previous release" in docs/operations/remake-the-previous-store.md',
+  )
 })

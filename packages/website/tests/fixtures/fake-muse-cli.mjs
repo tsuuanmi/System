@@ -19,9 +19,13 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, statSy
 import { dirname, join } from 'node:path'
 
 const failed = (stderr, code = 3) => ({ code, stdout: '', stderr })
-const printed = value => ({ code: 0, stdout: `${JSON.stringify(value, null, 2)}\n`, stderr: '' })
+const printed = (value) => ({ code: 0, stdout: `${JSON.stringify(value, null, 2)}\n`, stderr: '' })
 const refusal = (status, error) => failed(`gateway error: gateway status=${status} payload='${JSON.stringify({ error })}'\n`)
-const assistant = (seq, text, status = 'completed') => ({ seq, event_name: 'message.assistant', payload: { role: 'assistant', message_id: `m-${seq}`, display_text: text, ...(status ? { status } : {}) } })
+const assistant = (seq, text, status = 'completed') => ({
+  seq,
+  event_name: 'message.assistant',
+  payload: { role: 'assistant', message_id: `m-${seq}`, display_text: text, ...(status ? { status } : {}) },
+})
 
 /** Logs one call and gives its exit status and output; `hangs` says that it gives them only when nothing stopped it for two minutes. */
 export function answer(directory, [sender, command, ...rest], env) {
@@ -29,15 +33,31 @@ export function answer(directory, [sender, command, ...rest], env) {
   const { mode, remove, unread, locked, text, status, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
   const cookies = `${env.HOME}/.config/muse-cli/cookies.txt`
   let cookie = null
-  try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
-  appendFileSync(log, JSON.stringify({ command, rest, sender, home: env.HOME, cookie, processes: process.platform === 'linux' ? readdirSync('/proc').filter(name => /^\d+$/.test(name)).length : undefined, env: Object.keys(env).sort() }) + '\n')
-  const times = readFileSync(log, 'utf8').split('\n').filter(line => line.includes(`"${command}"`)).length
+  try {
+    cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) }
+  } catch {}
+  appendFileSync(
+    log,
+    JSON.stringify({
+      command,
+      rest,
+      sender,
+      home: env.HOME,
+      cookie,
+      processes: process.platform === 'linux' ? readdirSync('/proc').filter((name) => /^\d+$/.test(name)).length : undefined,
+      env: Object.keys(env).sort(),
+    }) + '\n',
+  )
+  const times = readFileSync(log, 'utf8')
+    .split('\n')
+    .filter((line) => line.includes(`"${command}"`)).length
   if (mode === 'auth') return failed('auth error: hatch_sess refused\n', 2)
   if (['401', '403'].includes(mode)) return refusal(mode, { code: 'unauthorized' })
   if (command === 'session-start') return printed({ session_id: 'side-7', title: 'System' })
   if (command === 'session-delete') {
     if (remove === 'gateway') return failed('gateway error: 503\n')
-    if (remove === 'refused' || (mode === 'busy' && times === 1)) return refusal(409, { code: 'conflict', message: 'session has an active message and cannot be deleted' })
+    if (remove === 'refused' || (mode === 'busy' && times === 1))
+      return refusal(409, { code: 'conflict', message: 'session has an active message and cannot be deleted' })
     return { ...printed({ ok: true }), hangs: remove === 'hangs' }
   }
   const reply = mode === 'says' ? text : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
@@ -49,8 +69,14 @@ export function answer(directory, [sender, command, ...rest], env) {
     const later = messages.slice(0, Math.max(0, times - 2))
     const pushed = assistant(10, 'A message nobody asked for.')
     pushed.payload.reply_to_message_id = pushed.payload.message_id
-    const events = [{ seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } }, assistant(9, reply, status), ...(mode === 'ok' ? [pushed] : []),
-      ...later.filter((one, i) => typeof one === 'string' || i === later.length - 1).map((one, i) => typeof one === 'string' ? assistant(10 + i, one) : assistant(10 + i, one.writing, one.status ?? null))]
+    const events = [
+      { seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } },
+      assistant(9, reply, status),
+      ...(mode === 'ok' ? [pushed] : []),
+      ...later
+        .filter((one, i) => typeof one === 'string' || i === later.length - 1)
+        .map((one, i) => (typeof one === 'string' ? assistant(10 + i, one) : assistant(10 + i, one.writing, one.status ?? null))),
+    ]
     return printed({ chat_events: events.reverse() })
   }
   if (command !== 'send') return failed(`usage: muse-cli\nmuse-cli: error: invalid choice: '${command}'\n`, 2)
@@ -63,7 +89,8 @@ export function answer(directory, [sender, command, ...rest], env) {
     chmodSync(cache, 0o500)
   }
   if (['408', '409', '429'].includes(mode)) return refusal(mode, { code: 'unavailable' })
-  if (mode === 'upgrade-429') return failed(`gateway error: gateway status=429 payload={'error': "Muse's gateway refused the WebSocket connection (HTTP 429)."}\n`)
+  if (mode === 'upgrade-429')
+    return failed(`gateway error: gateway status=429 payload={'error': "Muse's gateway refused the WebSocket connection (HTTP 429)."}\n`)
   if (mode === 'gateway') return failed('gateway error: 503\n')
   if (mode === 'refused') return refusal(400, { code: 'invalid' })
   if (mode === 'usage') return failed('usage: muse-cli send [-h] text\nmuse-cli: error: unrecognized arguments: --thread\n', 2)
@@ -78,7 +105,7 @@ if (import.meta.main) {
   const { code, stdout, stderr, hangs } = answer(directory, JSON.parse(readFileSync(0, 'utf8')), process.env)
   if (hangs) {
     process.on('SIGTERM', () => process.exit(143))
-    await new Promise(resolve => setTimeout(resolve, 120_000))
+    await new Promise((resolve) => setTimeout(resolve, 120_000))
     appendFileSync(join(directory, 'calls.jsonl'), JSON.stringify({ command: 'a call that hangs ended by itself' }) + '\n')
   }
   process.stderr.write(stderr)

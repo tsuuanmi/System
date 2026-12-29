@@ -29,14 +29,26 @@ const lives = (pid: number) => {
   }
 }
 
-test('a device that writes the work list gets no email back; an entry or the row taken out is refused without a restart of the Host, the others go on, and the server ends with the Host', { timeout: 300_000 }, async (t) => {
+test('a device that writes the work list gets no email back; an entry or the row taken out is refused without a restart of the Host, the others go on, and the server ends with the Host', {
+  timeout: 300_000,
+}, async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-host-mcp-'))
   const record = join(home, 'starts')
-  const starts = () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { pid: number; args: string[] }) : [])
+  const starts = () =>
+    existsSync(record)
+      ? readFileSync(record, 'utf8')
+          .split('\n')
+          .slice(0, -1)
+          .map((line) => JSON.parse(line) as { pid: number; args: string[] })
+      : []
   const entry = (name: keyof typeof TOKENS, mode: string) => ({ name, mode, token: `sha256:${sha(TOKENS[name])}`, until: '2999-12-31' })
   const phone = entry('phone', 'read-only')
   const laptop = entry('laptop', 'submit')
-  const row = { id: 'mcp', config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices: [phone, laptop] } as object, disabled: false as boolean | undefined }
+  const row = {
+    id: 'mcp',
+    config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices: [phone, laptop] } as object,
+    disabled: false as boolean | undefined,
+  }
   const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([row]))
   const { DSH_HOME: _dsh, ...rest } = process.env
   const env = { ...rest, SYSTEM_HOME: home }
@@ -84,7 +96,8 @@ test('a device that writes the work list gets no email back; an entry or the row
   // The answers of the writes of the work list hold no email, also one that the file held before; the file keeps each.
   const list = join(home, 'projects', 'shop', 'TODO.yml')
   mkdirSync(join(home, 'projects', 'shop'), { recursive: true })
-  const held = '  - id: held\n    title: Ask title@example.com\n    when: soon\n    waiting: waiting@example.com?\n    doing: doing@example.com\n    note: |\n      Two lines,\n      note@example.com\n'
+  const held =
+    '  - id: held\n    title: Ask title@example.com\n    when: soon\n    waiting: waiting@example.com?\n    doing: doing@example.com\n    note: |\n      Two lines,\n      note@example.com\n'
   writeFileSync(list, `items:\n${held}`)
   const written = async (tool: string, args: object) => {
     const { text } = await first.ask('laptop', tool, { project: 'shop', ...args })
@@ -92,11 +105,26 @@ test('a device that writes the work list gets no email back; an entry or the row
     return JSON.parse(text.replace(/^[^{]*/, '')).result.structuredContent.item
   }
   const added = { id: 'added', title: 'T', when: 'soon' }
-  assert.deepEqual(await written('todo_add', { ...added, waiting: 'sent@example.com?' }), { ...added, waiting: '[email]?', state: 'waiting', because: '[email]?' })
-  assert.deepEqual(await written('todo_change', { id: 'held', when: 'later' }), {
-    id: 'held', title: 'Ask [email]', when: 'later', waiting: '[email]?', doing: '[email]', note: 'Two lines,\n[email]\n', state: 'waiting', because: '[email]?',
+  assert.deepEqual(await written('todo_add', { ...added, waiting: 'sent@example.com?' }), {
+    ...added,
+    waiting: '[email]?',
+    state: 'waiting',
+    because: '[email]?',
   })
-  assert.equal(readFileSync(list, 'utf8'), `items:\n${held.replace('when: soon', 'when: later')}  - id: added\n    title: T\n    when: soon\n    waiting: sent@example.com?\n`)
+  assert.deepEqual(await written('todo_change', { id: 'held', when: 'later' }), {
+    id: 'held',
+    title: 'Ask [email]',
+    when: 'later',
+    waiting: '[email]?',
+    doing: '[email]',
+    note: 'Two lines,\n[email]\n',
+    state: 'waiting',
+    because: '[email]?',
+  })
+  assert.equal(
+    readFileSync(list, 'utf8'),
+    `items:\n${held.replace('when: soon', 'when: later')}  - id: added\n    title: T\n    when: soon\n    waiting: sent@example.com?\n`,
+  )
 
   // An entry is taken out: its token is refused, the other goes on.
   row.config = { ...row.config, devices: [phone] }

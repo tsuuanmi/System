@@ -107,7 +107,7 @@ The conditions are:
 - that CI run, which tests the merge with the `dev` of its moment, still covers the
   join: `dev` has since received no change to a package that the pull request changes
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
-  `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
+  `pnpm-workspace.yaml`, `tsconfig.json`, `biome.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
   (the gate says [how to read which commit of `dev` the run tested](../../../packages/gate/docs/conditions.md#the-commit-of-dev-that-check-tested))
   join the newest `dev` into its branch once it is the next to merge:
   `gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>`

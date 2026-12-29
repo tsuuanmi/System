@@ -1,0 +1,50 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "biome.json",
+      "packages/**/*.ts",
+      "packages/**/*.mjs",
+      "packages/ui/src/page/**/*.js",
+      "packages/ui/src/page/**/*.css",
+      "scripts/**/*.ts",
+      "!**/fixtures/previous-release"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 160 },
+  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
+  "css": { "formatter": { "quoteStyle": "single" } },
+  "assist": { "enabled": false },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "complexity": {
+        "noAdjacentSpacesInRegex": "off",
+        "noBannedTypes": "off",
+        "noCommaOperator": "off",
+        "noUselessContinue": "off",
+        "noUselessEscapeInRegex": "off",
+        "useOptionalChain": "off"
+      },
+      "correctness": { "noConstructorReturn": "off", "noEmptyCharacterClassInRegex": "off", "noVoidTypeReturn": "off", "useParseIntRadix": "off" },
+      "style": { "noNonNullAssertion": "off", "useTemplate": "off" },
+      "suspicious": {
+        "noAssignInExpressions": "off",
+        "noControlCharactersInRegex": "off",
+        "noExplicitAny": "off",
+        "noImplicitAnyLet": "off",
+        "noNonNullAssertedOptionalChain": "off",
+        "noSparseArray": "off",
+        "noTemplateCurlyInString": "off",
+        "useIterableCallbackReturn": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/ui/src/page/**"],
+      "formatter": { "lineWidth": 140 },
+      "linter": { "enabled": false }
+    }
+  ]
+}

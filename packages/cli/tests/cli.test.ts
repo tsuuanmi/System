@@ -72,7 +72,10 @@ test('flags reach the Host with the types its parameters have, a value of - come
   const fromFile = await system(home, ['work', 'submit', '--repository', '/r', '--task', file])
   assert.equal(fromFile.status, 0, fromFile.stderr)
   // None of these is cut: a comment on a line of its own, a block text, and a quoted text with a comment after or above it.
-  writeFileSync(file, '# The Task\ntitle: "PR #252" # quoted\ngoal: |  # a block\n  PR #252 is wrong\ncontext:\n  # above the text\n  See issue#7\n  and C#\nconstraints: # two\n  - one\n  # between\n  - \'two #2\'\n  - !todo three\n  - # quoted below\n    "four: #4"\nknown:\n  # none yet: #5\n# the end\n')
+  writeFileSync(
+    file,
+    '# The Task\ntitle: "PR #252" # quoted\ngoal: |  # a block\n  PR #252 is wrong\ncontext:\n  # above the text\n  See issue#7\n  and C#\nconstraints: # two\n  - one\n  # between\n  - \'two #2\'\n  - !todo three\n  - # quoted below\n    "four: #4"\nknown:\n  # none yet: #5\n# the end\n',
+  )
   const whole = await system(home, ['work', 'submit', '--task', file])
   assert.equal(whole.status, 0, whole.stderr)
   assert.match(whole.stderr, /Unresolved tag: !todo/, 'a tag that is dropped is said')
@@ -85,7 +88,10 @@ test('flags reach the Host with the types its parameters have, a value of - come
   assert.deepEqual(seen, [
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
-    { task: { title: 'PR #252', goal: 'PR #252 is wrong\n', context: 'See issue#7 and C#', constraints: ['one', 'two #2', 'three', 'four: #4'], known: null }, workflow: 'development' },
+    {
+      task: { title: 'PR #252', goal: 'PR #252 is wrong\n', context: 'See issue#7 and C#', constraints: ['one', 'two #2', 'three', 'four: #4'], known: null },
+      workflow: 'development',
+    },
     { artifact: 'x', offset: 10, maxBytes: 20 },
     // Only the final newline goes.
     { artifact: 'x\n', offset: 0, maxBytes: 65536 },
@@ -100,7 +106,10 @@ test('help lists every operation with its summary, and the help of an operation 
     assert.equal(all.status, 0)
     for (const name of operationNames) assert.ok(all.stdout.includes(name) && all.stdout.includes(operations[name].summary), name)
   }
-  for (const args of [['help', 'work.submit'], ['work', 'submit', '--help']]) {
+  for (const args of [
+    ['help', 'work.submit'],
+    ['work', 'submit', '--help'],
+  ]) {
     const one = await system(home, args)
     assert.equal(one.status, 0, one.stderr)
     assert.match(one.stdout, /--repository <string> {2}\(optional\) {2}Absolute path of a repository/)
@@ -122,7 +131,11 @@ test('what the command line cannot send exits 2, names what is valid, and never 
   for (const name of ['--repository', '--task', '--workflow', '--ref', '--key']) assert.ok(flag.stderr.includes(name), name)
   assert.equal((await system(home, ['work.show', '--work'])).status, 2, 'a flag without its value')
   assert.equal((await system(home, ['artifact.read', '--artifact', 'x', '--offset', 'ten'])).status, 2, 'a number that is not one')
-  for (const [name, text] of [['bad.yml', 'title: ['], ['scalar.yml', 'a string'], ['list.yml', '- item']]) {
+  for (const [name, text] of [
+    ['bad.yml', 'title: ['],
+    ['scalar.yml', 'a string'],
+    ['list.yml', '- item'],
+  ]) {
     const file = join(home, name!)
     writeFileSync(file, text!)
     const invalid = await system(home, ['work.submit', '--task', file])
@@ -149,14 +162,20 @@ test('what the command line cannot send exits 2, names what is valid, and never 
     ['title: t\nknown: 5 # five\n', 'known', 2],
     ['title: t\nknown: true # yes\n', 'known', 2],
   ]
-  await Promise.all([...cuts, ...moved].map(async ([text, field, line], index) => {
-    const file = join(home, `cut-${index}.yml`)
-    writeFileSync(file, text)
-    // The first goes through standard input, the others through a file.
-    const cut = await system(home, ['work.submit', '--task', index === 0 ? '-' : file], text)
-    assert.deepEqual([cut.status, cut.stdout], [2, ''], text)
-    assert.ok(cut.stderr.includes(`: ${field} on line ${line} `) && (index < cuts.length ? /Quote the value.*\|/ : /Move the comment to a line of its own/).test(cut.stderr), cut.stderr)
-  }))
+  await Promise.all(
+    [...cuts, ...moved].map(async ([text, field, line], index) => {
+      const file = join(home, `cut-${index}.yml`)
+      writeFileSync(file, text)
+      // The first goes through standard input, the others through a file.
+      const cut = await system(home, ['work.submit', '--task', index === 0 ? '-' : file], text)
+      assert.deepEqual([cut.status, cut.stdout], [2, ''], text)
+      assert.ok(
+        cut.stderr.includes(`: ${field} on line ${line} `) &&
+          (index < cuts.length ? /Quote the value.*\|/ : /Move the comment to a line of its own/).test(cut.stderr),
+        cut.stderr,
+      )
+    }),
+  )
   for (const [args, named] of [
     [['todo.change', '--project', 'p', '--id', 'x', '--pulls', '12', '--pulls', '15'], '--pulls'],
     [['todo.change', '--project', 'p', '--id', 'x', '--title', '-', '--note', '-'], '--note'],
@@ -224,13 +243,19 @@ test('a wait asks again after a late answer, each time for what is left of its l
   assert.ok(silent.limits.length > 1 && silent.seconds >= 0.4, `${silent.limits.length} calls in ${silent.seconds} s`)
 
   // The Host answers `running` when the limit it was given passes, so each call has a margin after that.
-  silent.timeouts.forEach((timeout, call) => assert.ok(Math.abs(timeout! - silent.limits[call]! * 1000 - 2000) <= 1, `${timeout} ms for ${silent.limits[call]} s`))
+  silent.timeouts.forEach((timeout, call) =>
+    assert.ok(Math.abs(timeout! - silent.limits[call]! * 1000 - 2000) <= 1, `${timeout} ms for ${silent.limits[call]} s`),
+  )
 
   const answeredOnce = await waiting('0.4', (call) => (call === 1 ? 'running' : late))
   assert.ok(answeredOnce.limits.length > 1, 'a late answer came after the one that is told')
   assert.deepEqual([answeredOnce.status, JSON.parse(answeredOnce.stdout || 'null')], [5, { id: 'work:1', status: 'running' }])
 
-  for (const [status, exit] of [['failed', 4], ['cancelled', 6]] as const) assert.equal((await waiting('3600', () => status)).status, exit, status)
+  for (const [status, exit] of [
+    ['failed', 4],
+    ['cancelled', 6],
+  ] as const)
+    assert.equal((await waiting('3600', () => status)).status, exit, status)
 
   const stopped = await waiting('3600', (call) => (call === 1 ? 'running' : new ApiError('not_connected', 'no Host')))
   assert.deepEqual([stopped.status, stopped.limits.length], [3, 2])

@@ -90,7 +90,7 @@
 #view .part a.it {
   min-height: 56px;
   font:
-    400 1.0625rem/1.3 system-ui,
+    400 1.0625rem / 1.3 system-ui,
     sans-serif;
 }
 .it.new {

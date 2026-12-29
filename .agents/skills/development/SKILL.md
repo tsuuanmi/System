@@ -28,7 +28,7 @@ configuration change goes to step 4.
 
 ## 4. Fast checks, then the Check
 
-The affected tests, `pnpm typecheck`, then for documents the documentation checks ([commands](../../project.md#commands)), until
+Run `pnpm format` first. Then `pnpm lint`, the affected tests, `pnpm typecheck`, then for documents the documentation checks ([commands](../../project.md#commands)), until
 all are green on the final tree. [Set up](../../../docs/operations/setup.md) a checkout that does not run.
 
 In a Work, do not run the whole Check: the Host runs it on the exact result. Report what you cannot make green as unmet or

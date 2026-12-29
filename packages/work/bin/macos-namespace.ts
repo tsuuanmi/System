@@ -22,8 +22,19 @@ import { ATTEMPT_ENV, type Profile } from '../src/processes.ts'
 
 /** `parent` is the process whose end is the end of the command, by the ID it gave: it can be gone before this part first looks. */
 type Outside = Settings & { profile: Profile; parent?: number }
-interface Inside { tools: Tools; profile: Profile; label: string; directory: string; record?: string }
-interface Command { argv: string[]; cwd: string; env: NodeJS.ProcessEnv; umask: number }
+interface Inside {
+  tools: Tools
+  profile: Profile
+  label: string
+  directory: string
+  record?: string
+}
+interface Command {
+  argv: string[]
+  cwd: string
+  env: NodeJS.ProcessEnv
+  umask: number
+}
 type ToInside = { command: Command } | { signal: NodeJS.Signals }
 type ToOutside = { coalition: string } | { status: number } | { failed: string }
 
@@ -38,22 +49,28 @@ const FAILED_LOOKS = 3
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const quiet = () => {}
-const say = (socket: Socket, message: ToInside | ToOutside) => { if (socket.writable) socket.write(`${JSON.stringify(message)}\n`) }
+const say = (socket: Socket, message: ToInside | ToOutside) => {
+  if (socket.writable) socket.write(`${JSON.stringify(message)}\n`)
+}
 /** Hand on each whole line. What a writer that was killed left unfinished is none: it can be a part of the environment. */
 const listen = (socket: Socket, take: (line: string) => void) => {
   let rest = ''
-  socket.setEncoding('utf8').on('data', (chunk: string) => {
-    const lines = (rest + chunk).split('\n')
-    rest = lines.pop()!
-    lines.forEach(take)
-  }).resume()
+  socket
+    .setEncoding('utf8')
+    .on('data', (chunk: string) => {
+      const lines = (rest + chunk).split('\n')
+      rest = lines.pop()!
+      lines.forEach(take)
+    })
+    .resume()
 }
 
 /**
  * The profile `signals`, which every other begins with: the command signals its own children, escaped ones too, and nothing
  * else. ps and top are refused inside a sandbox, so they run outside it.
  */
-const SIGNALS = '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (literal "/usr/bin/top") (with no-sandbox))'
+const SIGNALS =
+  '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (literal "/usr/bin/top") (with no-sandbox))'
 
 /**
  * The shell that waits for the command, for the exit status a process namespace gives: 128 and the number of a signal, 127
@@ -81,7 +98,7 @@ rm -rf -- "$3"
 [ -z "$said" ] || echo "$said" >&2
 exit $code`
 
-const xml = (text: string) => text.replace(/[&<>]/g, one => `&#${one.charCodeAt(0)};`)
+const xml = (text: string) => text.replace(/[&<>]/g, (one) => `&#${one.charCodeAt(0)};`)
 
 /**
  * The job. Background is the only session type a service of a user who never logged in may start. A job starts at a low
@@ -92,7 +109,7 @@ const propertyList = (label: string, argv: string[], log: string) => `<?xml vers
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${label}</string>
-  <key>ProgramArguments</key><array>${argv.map(one => `<string>${xml(one)}</string>`).join('')}</array>
+  <key>ProgramArguments</key><array>${argv.map((one) => `<string>${xml(one)}</string>`).join('')}</array>
   <key>LimitLoadToSessionType</key><string>Background</string>
   <key>RunAtLoad</key><true/>
   <key>ProcessType</key><string>Interactive</string>
@@ -114,7 +131,9 @@ async function outside({ tools, records, profile, parent }: Outside, argv: strin
   }
   for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(signal, () => forward(signal))
   if (parent) {
-    const orphaned = () => { if (process.ppid !== parent) forward('SIGKILL') }
+    const orphaned = () => {
+      if (process.ppid !== parent) forward('SIGKILL')
+    }
     orphaned()
     setInterval(orphaned, 250).unref()
   }
@@ -143,37 +162,49 @@ async function outside({ tools, records, profile, parent }: Outside, argv: strin
       job.boot = await bootSession(tools)
       keep()
     }
-    const sockets = Promise.all(CHANNELS.map(async channel => {
-      const server = createServer({ pauseOnConnect: true }).listen(join(directory, channel))
-      const [socket] = await once(server, 'connection') as [Socket]
-      server.close()
-      return socket.on('error', quiet)
-    }))
+    const sockets = Promise.all(
+      CHANNELS.map(async (channel) => {
+        const server = createServer({ pauseOnConnect: true }).listen(join(directory, channel))
+        const [socket] = (await once(server, 'connection')) as [Socket]
+        server.close()
+        return socket.on('error', quiet)
+      }),
+    )
     const inner: Inside = { tools, profile, label, directory, ...(record ? { record } : {}) }
-    writeFileSync(join(directory, 'job.plist'), propertyList(label, [process.execPath, import.meta.filename, 'inside', JSON.stringify(inner)], log), { mode: 0o600 })
-    const refused = (why: string) => { throw new Error(`${tools.launchctl} bootstrap failed: ${why}`) }
+    writeFileSync(join(directory, 'job.plist'), propertyList(label, [process.execPath, import.meta.filename, 'inside', JSON.stringify(inner)], log), {
+      mode: 0o600,
+    })
+    const refused = (why: string) => {
+      throw new Error(`${tools.launchctl} bootstrap failed: ${why}`)
+    }
     // Asked here, because a shell has words of its own for a program that is not there.
-    await access(tools.launchctl).catch(error => refused(error.code))
+    await access(tools.launchctl).catch((error) => refused(error.code))
     maker.child.stdin!.end('start\n')
-    await maker.ended.catch(error => refused(reason(error)))
+    await maker.ended.catch((error) => refused(reason(error)))
     bootstrapped = true
 
     let slow: NodeJS.Timeout | undefined
     const late = new Promise<never>((_, reject) => {
-      slow = setTimeout(() => reject(new Error(`the job did not answer within ${START_MS / 1000} s ${readFileSync(log, { encoding: 'utf8', flag: 'a+' }).trim()}`)), START_MS)
+      slow = setTimeout(
+        () => reject(new Error(`the job did not answer within ${START_MS / 1000} s ${readFileSync(log, { encoding: 'utf8', flag: 'a+' }).trim()}`)),
+        START_MS,
+      )
     })
     late.catch(quiet)
-    const [first, stdin, stdout, stderrOf] = await Promise.race([sockets, early.promise, late]) as [Socket, Socket, Socket, Socket]
+    const [first, stdin, stdout, stderrOf] = (await Promise.race([sockets, early.promise, late])) as [Socket, Socket, Socket, Socket]
     control = first
     const greeting = Promise.withResolvers<ToOutside | undefined>()
     const final = Promise.withResolvers<ToOutside | undefined>()
     const awaited = [greeting, final]
-    listen(control, line => awaited.shift()?.resolve(JSON.parse(line)))
+    listen(control, (line) => awaited.shift()?.resolve(JSON.parse(line)))
     // A connection that is reset has no end of its own, but it closes.
-    control.on('close', () => { for (const one of awaited) one.resolve(undefined) })
+    control.on('close', () => {
+      for (const one of awaited) one.resolve(undefined)
+    })
     const hello = await Promise.race([greeting.promise, early.promise, late])
     clearTimeout(slow)
-    if (!hello || !('coalition' in hello)) throw new Error(hello && 'failed' in hello ? hello.failed : `the job ended before the command ran ${readFileSync(log, 'utf8').trim()}`)
+    if (!hello || !('coalition' in hello))
+      throw new Error(hello && 'failed' in hello ? hello.failed : `the job ended before the command ran ${readFileSync(log, 'utf8').trim()}`)
     job.coalition = hello.coalition
     keep()
     started = true
@@ -202,12 +233,15 @@ async function outside({ tools, records, profile, parent }: Outside, argv: strin
   } catch (error) {
     status = (error as { status?: number }).status ?? NOT_RUN
     process.stderr.write(`${reason(error)}\n`)
-    if (job.coalition) await emptyCoalition(tools, job.coalition).catch(() => { emptied = false })
+    if (job.coalition)
+      await emptyCoalition(tools, job.coalition).catch(() => {
+        emptied = false
+      })
   }
   maker.child.stdin!.end()
   await maker.ended.catch(quiet)
   // The record stays with what could not be ended, for the settlement.
-  await removeJob(tools, job, emptied ? record : undefined).catch(error => {
+  await removeJob(tools, job, emptied ? record : undefined).catch((error) => {
     // Of a job that launchd refused, its refusal is what there is to say.
     if (bootstrapped) process.stderr.write(`${reason(error)}\n`)
   })
@@ -221,7 +255,12 @@ async function inside({ tools, profile, label, directory, record }: Inside): Pro
   let answered = false
   let leaving = false
   const running = () => child?.pid !== undefined && child.exitCode === null && child.signalCode === null
-  const signalGroup = (signal: NodeJS.Signals) => { if (running()) try { process.kill(-child!.pid!, signal) } catch {} }
+  const signalGroup = (signal: NodeJS.Signals) => {
+    if (running())
+      try {
+        process.kill(-child!.pid!, signal)
+      } catch {}
+  }
 
   /**
    * The one end of this part without the outside part, whatever the cause: end the command, then the job, this process
@@ -246,9 +285,12 @@ async function inside({ tools, profile, label, directory, record }: Inside): Pro
     process.exit(0)
   }
   // A settlement sends TERM to all of the coalition. The command has its grace then, so its end is waited for as at any other.
-  process.on('SIGTERM', () => { if (answered) process.exit(0); if (!child) void leave() })
+  process.on('SIGTERM', () => {
+    if (answered) process.exit(0)
+    if (!child) void leave()
+  })
   // Its kind only: node would print an error with the text it is about, and a line of the outside part holds logins.
-  process.on('uncaughtException', error => {
+  process.on('uncaughtException', (error) => {
     process.stderr.write(`the inside part met an error: ${(error as NodeJS.ErrnoException).code ?? error.name}\n`)
     void leave()
   })
@@ -260,8 +302,11 @@ async function inside({ tools, profile, label, directory, record }: Inside): Pro
     return socket.on('error', quiet)
   }
   let sockets: Socket[]
-  try { sockets = await Promise.all(CHANNELS.map(open)) }
-  catch { return leave() }
+  try {
+    sockets = await Promise.all(CHANNELS.map(open))
+  } catch {
+    return leave()
+  }
   const [control, stdin, stdout, stderr] = sockets as [Socket, Socket, Socket, Socket]
   control.on('close', () => void leave())
 
@@ -269,13 +314,13 @@ async function inside({ tools, profile, label, directory, record }: Inside): Pro
     process.umask(umask)
     const shell = ['/bin/sh', '-c', FIRST, 'system-command', ...argv]
     const [file, ...args] = profile === 'none' ? shell : [tools.sandboxExec, '-p', typeof profile === 'string' ? SIGNALS : SIGNALS + profile.rules, ...shell]
-    const command = child = spawn(file!, args, { cwd, env, detached: true, stdio: 'pipe' })
+    const command = (child = spawn(file!, args, { cwd, env, detached: true, stdio: 'pipe' }))
     pipeline(stdin, command.stdin!).catch(quiet)
     const drained = Promise.allSettled([pipeline(command.stdout!, stdout), pipeline(command.stderr!, stderr)])
     const exited = Promise.withResolvers<number>()
-    command.on('error', error => exited.reject(new Error(`${file} could not be run: ${error.message}`)))
+    command.on('error', (error) => exited.reject(new Error(`${file} could not be run: ${error.message}`)))
     command.on('exit', (code, signal) => exited.resolve(code ?? 128 + constants.signals[signal!]))
-    const emptied = exited.promise.then(async status => {
+    const emptied = exited.promise.then(async (status) => {
       await emptyCoalition(tools, own, process.pid, FAILED_LOOKS)
       return status
     })
@@ -285,17 +330,24 @@ async function inside({ tools, profile, label, directory, record }: Inside): Pro
       // What held the streams has ended, so they end as soon as their reader has taken what is left in them.
       await drained
       return { status }
-    })().catch(error => ({ failed: reason(error) })).then(answer => {
-      if (leaving) return
-      answered = true
-      say(control, answer)
-    })
+    })()
+      .catch((error) => ({ failed: reason(error) }))
+      .then((answer) => {
+        if (leaving) return
+        answered = true
+        say(control, answer)
+      })
   }
 
   let own: string
-  try { own = (await look(tools, [])).own }
-  catch (error) { say(control, { failed: reason(error) }); control.resume(); return }
-  listen(control, line => {
+  try {
+    own = (await look(tools, [])).own
+  } catch (error) {
+    say(control, { failed: reason(error) })
+    control.resume()
+    return
+  }
+  listen(control, (line) => {
     const message = JSON.parse(line) as ToInside
     if ('command' in message) return start(message.command)
     signalGroup(message.signal)
@@ -311,6 +363,6 @@ if (part === 'outside') {
   process.stderr.on('error', quiet)
   const status = await outside(JSON.parse(settings!), argv)
   // What was written may still be on its way to a slow reader.
-  await Promise.all([process.stdout, process.stderr].map(stream => new Promise(resolve => stream.write('', resolve))))
+  await Promise.all([process.stdout, process.stderr].map((stream) => new Promise((resolve) => stream.write('', resolve))))
   process.exit(status)
 } else await inside(JSON.parse(settings!))

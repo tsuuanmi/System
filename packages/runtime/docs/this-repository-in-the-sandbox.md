@@ -8,7 +8,7 @@ Part of [runtime](../README.md). The config is in the [setup guide](../../../doc
 
 ## Make the command home
 
-Once, under your own home and not under `/var/tmp`. Run the install in a checkout of this repository that has no `node_modules`:
+Once, under your own home and not under `/var/tmp`. On Linux it may also lie [in the Host home](hide-paths.md#a-commandhome-in-the-host-home): put its path for `~/system-worker`. Run the install in a checkout of this repository that has no `node_modules`:
 
 ```sh
 mkdir -p -m 700 ~/system-worker ~/system-worker/.config/pnpm

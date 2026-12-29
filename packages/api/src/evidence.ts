@@ -3,7 +3,11 @@
 const KIND = '(?:credentials|permissions|merge-rule|check|ci|dependency)'
 const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d{1,9}); tests-weakened=(\\d{1,9}); always-asked=(none|${KIND}(?:, ${KIND})*)\\1$`)
 
-export interface Evidence { important: number; weakened: number; kinds: string }
+export interface Evidence {
+  important: number
+  weakened: number
+  kinds: string
+}
 
 /** The line above the short part of a review: from there to the last line it has one line for each finding, or `- none`. */
 const SHORT = 'Short findings:'
@@ -11,11 +15,11 @@ const SHORT = 'Short findings:'
 /** The short part at the end of these lines: its findings, and whether every line of it has its form. */
 export function shortPart(lines: readonly string[]): { important: string[]; minor: number; whole: boolean } {
   const at = lines.lastIndexOf(SHORT)
-  const part = at === -1 ? [] : lines.slice(at + 1).filter(line => line.trim())
-  const entries = part.map(line => /^- (important|minor): (.*\S)/.exec(line))
+  const part = at === -1 ? [] : lines.slice(at + 1).filter((line) => line.trim())
+  const entries = part.map((line) => /^- (important|minor): (.*\S)/.exec(line))
   return {
-    important: entries.flatMap(entry => entry?.[1] === 'important' ? [entry[2]!] : []),
-    minor: entries.filter(entry => entry?.[1] === 'minor').length,
+    important: entries.flatMap((entry) => (entry?.[1] === 'important' ? [entry[2]!] : [])),
+    minor: entries.filter((entry) => entry?.[1] === 'minor').length,
     whole: part.length > 0 && (entries.every(Boolean) || (part.length === 1 && part[0]!.trimEnd() === '- none')),
   }
 }

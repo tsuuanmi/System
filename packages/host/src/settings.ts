@@ -15,9 +15,16 @@ import { machinesConfig } from './machines.ts'
 
 export type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
-interface FileRow { id: string; config?: unknown; group?: boolean; [key: string]: unknown }
+interface FileRow {
+  id: string
+  config?: unknown
+  group?: boolean
+  [key: string]: unknown
+}
 /** `within` holds the `disabled` of each group around the row that has one: a start loads no row of a disabled group. */
-interface Row extends FileRow { within: unknown[] }
+interface Row extends FileRow {
+  within: unknown[]
+}
 
 /** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. `warn` is told of each patch that reaches no row; without it stderr is. */
 export function composition(profile: string, patches: Patches, warn?: (line: string) => void): Map<string, Row> {
@@ -59,7 +66,16 @@ function parseFault(contents: string): string {
 }
 
 /** The keys of a row that the Loader reads: the type makes a version with another list fail the typecheck. */
-const ROW_KEYS: Record<keyof EntryOptions, true> = { id: true, name: true, config: true, group: true, disabled: true, inject: true, intercept: true, isolate: true }
+const ROW_KEYS: Record<keyof EntryOptions, true> = {
+  id: true,
+  name: true,
+  config: true,
+  group: true,
+  disabled: true,
+  inject: true,
+  intercept: true,
+  isolate: true,
+}
 
 /** What a reason calls a row that has no id. */
 const UNNAMED = 'a row without an id'
@@ -107,7 +123,7 @@ function placed(patches: Patches) {
         if (path[1] === 'insert') plain.push(at)
         continue
       }
-      if (!row.id) unnamed.set(row.id = `\0${at.join('.')}`, at)
+      if (!row.id) unnamed.set((row.id = `\0${at.join('.')}`), at)
       paths.set(`${path[0]} ${row.id}`, at)
       if (row.group) note(row.config, [...at, 'config'])
     }
@@ -152,21 +168,24 @@ function faults(profile: string, { own, paths, unnamed, plain }: ReturnType<type
       const at = where(id, String(key), rest)
       if (at) found.push(`${nameless ? UNNAMED : id}: ${[key, ...rest].join('.')}${at} ${what}`)
     }
-    for (const key of Object.keys(row)) if (!Object.hasOwn(ROW_KEYS, key)) tell([key], 'is no key of a row and has no effect: a setting of the plugin stands under config')
+    for (const key of Object.keys(row))
+      if (!Object.hasOwn(ROW_KEYS, key)) tell([key], 'is no key of a row and has no effect: a setting of the plugin stands under config')
     // The Loader's own rule for the options it refuses.
     for (const { message, path } of validateOptions(row, EntryTree.sep)) tell(path as Path, `is refused: ${message}, and a start leaves out a row that has it`)
   }
   for (const [index, patch] of own.entries()) {
     const { id } = patch
     if (patch.insert) {
-      for (const key of Object.keys(patch)) if (key !== 'id' && key !== 'insert') found.push(`${id ?? 'insert'}: ${key}${line([index, key])} has no effect beside insert`)
+      for (const key of Object.keys(patch))
+        if (key !== 'id' && key !== 'insert') found.push(`${id ?? 'insert'}: ${key}${line([index, key])} has no effect beside insert`)
     } else if (id && 'config' in patch) {
       const given = after(index + 1).index.key(id, 'config')
       // DSH skips a patch that does not fit its row, and says so.
       if (given.type !== 'patch' || given.index !== index) continue
       const before = after(index)
       const row = before.rows.get(id)
-      if (row && 'config' in row && before.index.key(id, 'config').type !== 'file') found.push(`${id}: config${line([index, 'config'])} replaces the config that an earlier patch of this file gives the row: only the last one counts`)
+      if (row && 'config' in row && before.index.key(id, 'config').type !== 'file')
+        found.push(`${id}: config${line([index, 'config'])} replaces the config that an earlier patch of this file gives the row: only the last one counts`)
     }
   }
   return { found, where }
@@ -191,10 +210,12 @@ const kept = new Map<string, Patches>()
 /** The config that each of these rows has in the settings file as it is now, all from one read, whatever the row runs with; undefined for one that is disabled or not there, and only for that. */
 export function configNow<Id extends string>(ctx: Context, profile: string, path: string, ...ids: Id[]): Record<Id, unknown> {
   const rows = composition(profile, loadPatches(path, undefined) ?? kept.get(path) ?? [])
-  return Object.fromEntries(ids.map((id) => {
-    const row = rows.get(id)
-    return [id, row === undefined || row.disabled ? undefined : interpolate(ctx, row.config ?? {})]
-  })) as Record<Id, unknown>
+  return Object.fromEntries(
+    ids.map((id) => {
+      const row = rows.get(id)
+      return [id, row === undefined || row.disabled ? undefined : interpolate(ctx, row.config ?? {})]
+    }),
+  ) as Record<Id, unknown>
 }
 
 /** Poll file contents so atomic replacements and a removed settings file are observed too. `written` is a copy of `bootPatches` from before the boot, which gives the rows without an id one. A file that is missing changes nothing until it counts as removed. */
@@ -233,7 +254,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     }
   }
 
-  const workersOf = async (row: Row) => (await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, interpolate(ctx, row.config))
+  const workersOf = async (row: Row) =>
+    ((await import(String(row.name))) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, interpolate(ctx, row.config))
 
   /**
    * Throws for a config that the plugin of the row refuses. No Worker or Schedule runs with it yet, but for `claude-code`
@@ -243,8 +265,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   async function check(row: Row) {
     const config = interpolate(ctx, row.config)
     if (row.name === '@system/host/machines') machinesConfig(config)
-    else if (row.name === '@system/schedule') (await import(row.name) as typeof import('@system/schedule')).validateSchedules(config)
-    else if (isBesideRow(row) || isWorkRow(row)) (await import(String(row.name)) as { rowConfig(config: unknown): unknown }).rowConfig(config)
+    else if (row.name === '@system/schedule') ((await import(row.name)) as typeof import('@system/schedule')).validateSchedules(config)
+    else if (isBesideRow(row) || isWorkRow(row)) ((await import(String(row.name))) as { rowConfig(config: unknown): unknown }).rowConfig(config)
     else if (isWorkerRow(row)) await workersOf(row)
   }
 
@@ -275,7 +297,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   /** The names of the Projects that a `work` row approves; none for a row that a start does not load. */
   async function projects(row: Row | undefined): Promise<string[]> {
     if (!row || !isWorkRow(row) || !loads(row)) return []
-    const { workspaces } = (await import(String(row.name)) as typeof import('@system/work')).rowConfig(interpolate(ctx, row.config))
+    const { workspaces } = ((await import(String(row.name))) as typeof import('@system/work')).rowConfig(interpolate(ctx, row.config))
     return workspaces.map(({ name, path }) => name ?? basename(path))
   }
 
@@ -285,9 +307,15 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     if (row?.name !== '@system/schedule') return []
     try {
       if (!loads(row)) return []
-      const known = new Set([...await projects(initial.get('work')), ...await projects(desired.get('work'))])
-      const declared = (await import(row.name) as typeof import('@system/schedule')).validateSchedules(interpolate(ctx, row.config))
-      return declared.flatMap(({ project }, index) => known.has(project) ? [] : [`schedule: schedules[${index}].project${where(row.id, 'config', ['schedules', index, 'project'])} is no workspace of the work row, neither in this file nor in the running Host, so each Firing would be refused`])
+      const known = new Set([...(await projects(initial.get('work'))), ...(await projects(desired.get('work')))])
+      const declared = ((await import(row.name)) as typeof import('@system/schedule')).validateSchedules(interpolate(ctx, row.config))
+      return declared.flatMap(({ project }, index) =>
+        known.has(project)
+          ? []
+          : [
+              `schedule: schedules[${index}].project${where(row.id, 'config', ['schedules', index, 'project'])} is no workspace of the work row, neither in this file nor in the running Host, so each Firing would be refused`,
+            ],
+      )
     } catch {
       // A config that does not fit is refused by `check`, which says why.
       return []
@@ -298,12 +326,12 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   async function listedTwice(desired: Map<string, Row>, pending: string[]): Promise<string[]> {
     const rows = [...desired].filter(([, row]) => isWorkerRow(row))
     if (!rows.some(([id]) => pending.includes(id))) return []
-    const name = (id: string) => isUnnamed(id) ? UNNAMED : id
+    const name = (id: string) => (isUnnamed(id) ? UNNAMED : id)
     const listing = new Map<string, string>()
     const found: string[] = []
     for (const [id, row] of rows) {
       // A config that does not fit is refused by `check`, which says why.
-      const workers = await (async () => loads(row) ? workersOf(row) : [])().catch(() => [])
+      const workers = await (async () => (loads(row) ? workersOf(row) : []))().catch(() => [])
       for (const { ref } of workers) {
         const first = listing.get(ref)
         if (first === undefined) listing.set(ref, id)
@@ -316,7 +344,9 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   async function reload() {
     try {
       let contents: string | undefined
-      try { contents = readFileSync(path, 'utf8') } catch (error) {
+      try {
+        contents = readFileSync(path, 'utf8')
+      } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
       if (contents !== undefined) missed = 0
@@ -325,7 +355,10 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
           // It is read as a new file when it is back, which also puts its own reason back.
           read = undefined
           inspected = false
-          state = { ...state, reason: 'cordis.patch.yml: the file is missing; what it said last holds, and after some ten seconds without it the Host takes it for removed' }
+          state = {
+            ...state,
+            reason: 'cordis.patch.yml: the file is missing; what it said last holds, and after some ten seconds without it the Host takes it for removed',
+          }
           return
         }
         kept.delete(path)
@@ -352,7 +385,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
         const before = initial.get(id)
         const after = desired.get(id)
         // Plugin identity and lifecycle settings always wait for a restart, including those of a row whose config applies live. A row without an id cannot be reached live.
-        const compared = (row: Row | undefined) => row && !isUnnamed(id) && appliesLive(before) ? { ...row, config: undefined } : row
+        const compared = (row: Row | undefined) => (row && !isUnnamed(id) && appliesLive(before) ? { ...row, config: undefined } : row)
         if (!isDeepStrictEqual(compared(before), compared(after))) pendingRestart.push(id)
       }
       // The file can give a row no id or a number for one; `reason` tells of such a row, and the contract takes only texts.
@@ -377,7 +410,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
           refused.push(`${isUnnamed(id) ? UNNAMED : id} settings refused: ${message(error)}`)
         }
       }
-      refused.push(...await listedTwice(desired, pendingRestart), ...await homeless(desired, where))
+      refused.push(...(await listedTwice(desired, pendingRestart)), ...(await homeless(desired, where)))
       state = { pendingRestart: named, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
     } catch (error) {
       // Nothing of the file was applied, so it is read again even when it comes back as it was.
@@ -386,7 +419,10 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     }
   }
   const timer = setInterval(() => {
-    if (!running) running = reload().finally(() => { running = undefined })
+    if (!running)
+      running = reload().finally(() => {
+        running = undefined
+      })
   }, 500)
   timer.unref()
   return {

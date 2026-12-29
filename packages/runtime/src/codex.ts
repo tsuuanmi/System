@@ -12,7 +12,42 @@ import { delimiter, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, keepInView, lastLine, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
+import {
+  absolute,
+  accountFields,
+  checkAccounts,
+  clip,
+  finalResult,
+  finalResultSchema,
+  gitMounts,
+  hostHomes,
+  isCount,
+  jsonLines,
+  keepInView,
+  lastLine,
+  listeningDirectories,
+  loginPaths,
+  loginValues,
+  NO_LOCAL_SOCKETS,
+  openLogin,
+  placesOf,
+  prompt,
+  resolved,
+  resolveWritable,
+  rowFields,
+  runAttempt,
+  seatbelt,
+  settleIn,
+  since,
+  SOCKET_DIRECTORIES,
+  spawn,
+  within,
+  workerEnv,
+  type Machine,
+  type TurnContext,
+  type TurnOutcome,
+  type Usage,
+} from './index.ts'
 import { limitsQuestionFailure, saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -104,7 +139,13 @@ function parse(stdout: string): Parsed {
     else if (event?.type === 'thread.started' && typeof event.thread_id === 'string') session ??= event.thread_id
     else if (event?.type === 'error') unrecovered = String(event.message ?? 'the CLI reported an error')
   }
-  return { ...(session === undefined ? {} : { session }), turns, later, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens } } : {}) }
+  return {
+    ...(session === undefined ? {} : { session }),
+    turns,
+    later,
+    ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }),
+    ...(turns > 0 && known ? { usage: { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens } } : {}),
+  }
 }
 
 /** A string as a TOML value: a JSON string is a TOML basic string. */
@@ -142,9 +183,11 @@ function sandboxArgs(config: Settled, machine: Machine): string[] {
   const paths = new Map([...named.map((path) => [path === tmp ? ':slash_tmp' : path, 'deny'] as const), ...opened.map((path) => [path, 'write'] as const)])
   const filesystem = [...paths].map(([path, access]) => `${toml(path)}=${toml(access)}`).join(',')
   return [
-    '-c', 'default_permissions="system"',
+    '-c',
+    'default_permissions="system"',
     ...(onMac ? [] : ['-c', 'features.network_proxy=true']),
-    '-c', `permissions.system={extends=":workspace",filesystem={${filesystem}},network={${onMac ? 'enabled=false' : 'enabled=true,dangerously_allow_all_unix_sockets=true'}}}`,
+    '-c',
+    `permissions.system={extends=":workspace",filesystem={${filesystem}},network={${onMac ? 'enabled=false' : 'enabled=true,dangerously_allow_all_unix_sockets=true'}}}`,
     ...env,
   ]
 }
@@ -178,9 +221,12 @@ function unhidden(config: Settled, worktree: string): string | undefined {
     const refuse = (why: string) => `the codex row's denyRead names ${entry}, ${why}`
     const places = placesOf(entry)
     const path = places.at(-1)!
-    if (/[*?[\]{}\\]/.test(path)) return refuse(`which its sandbox reads as a pattern and not as the one path ${path}: name the directory it is in, or rename it`)
+    if (/[*?[\]{}\\]/.test(path))
+      return refuse(`which its sandbox reads as a pattern and not as the one path ${path}: name the directory it is in, or rename it`)
     if (within(worktree, path)) return refuse(`which holds the worktree: set root elsewhere than ${config.root}, or name less`)
-    const open = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])].find((writable) => places.some((place) => within(place, writable)))
+    const open = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])].find((writable) =>
+      places.some((place) => within(place, writable)),
+    )
     if (open !== undefined) return refuse(`which commands may write ${open === path ? 'as' : 'in'} ${open}: take one of the two out of the row`)
   }
   return undefined
@@ -195,7 +241,10 @@ function checkProgram(config: Settled, machine: Machine, logins: string[]): void
   const program = config.sandbox ? programOf(config.command) : undefined
   if (program === undefined) return
   const hidden = [...hiddenPaths(config, machine), ...logins].find((path) => within(program, path))
-  if (hidden !== undefined) throw new Error(`the command of the codex row is ${program}, which lies in ${hidden}, a path that its sandbox hides, so no command would start: install it elsewhere, or, where denyRead names that path, name what is beside it`)
+  if (hidden !== undefined)
+    throw new Error(
+      `the command of the codex row is ${program}, which lies in ${hidden}, a path that its sandbox hides, so no command would start: install it elsewhere, or, where denyRead names that path, name what is beside it`,
+    )
 }
 
 /** What the operator does to sign the Account in again. */
@@ -253,14 +302,30 @@ async function skillsUnder(top: string, signal: AbortSignal): Promise<{ name: st
 async function withoutPersonalSkills(worktree: string, signal: AbortSignal): Promise<string[]> {
   const personal = await skillsUnder(join(homedir(), '.agents', 'skills'), signal)
   if (personal.length === 0) return []
-  const own = new Set((await Promise.all(['.agents', '.codex'].map((home) => skillsUnder(join(worktree, home, 'skills'), signal)))).flat().map(({ name }) => name))
-  const off = await Promise.all(personal.map(async ({ name, file }) =>
-    name === undefined || own.has(name) || own.has(undefined) ? [...new Set([file, await realpath(file).catch(() => file)])].map((path) => `{path=${toml(path)},enabled=false}`) : [`{name=${toml(name)},enabled=false}`]))
+  const own = new Set(
+    (await Promise.all(['.agents', '.codex'].map((home) => skillsUnder(join(worktree, home, 'skills'), signal)))).flat().map(({ name }) => name),
+  )
+  const off = await Promise.all(
+    personal.map(async ({ name, file }) =>
+      name === undefined || own.has(name) || own.has(undefined)
+        ? [...new Set([file, await realpath(file).catch(() => file)])].map((path) => `{path=${toml(path)},enabled=false}`)
+        : [`{name=${toml(name)},enabled=false}`],
+    ),
+  )
   return ['-c', `skills.config=[${off.flat().join(',')}]`]
 }
 
 /** The command line of one run: the prompt is on stdin (`-`), not here. */
-function argvFor(config: Settled, machine: Machine, model: string | undefined, worktree: string, schemaFile: string, resultFile: string, earlier: Earlier | undefined, skills: string[]): string[] {
+function argvFor(
+  config: Settled,
+  machine: Machine,
+  model: string | undefined,
+  worktree: string,
+  schemaFile: string,
+  resultFile: string,
+  earlier: Earlier | undefined,
+  skills: string[],
+): string[] {
   return [
     config.command,
     'exec',
@@ -289,16 +354,26 @@ function argvFor(config: Settled, machine: Machine, model: string | undefined, w
 
 /** The Workers of the row, one for each Account. `deps.subprocess` is the DSH service. */
 export function codexWorkers(input: unknown, deps: Deps): Worker[] {
-  const parsed = configSchema.superRefine((config, ctx) => {
-    const refuse = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message })
-    const onMac = seatbelt(config, deps)
-    if (onMac && config.allowLocalSockets) refuse('allowLocalSockets', NO_LOCAL_SOCKETS)
-    if (config.sandbox && !onMac && !config.allowLocalSockets) refuse('allowLocalSockets', 'the sandbox of this row, which hides the logins and the Host home from commands, needs it here: set allowLocalSockets: true')
-  }).safeParse(input ?? {})
+  const parsed = configSchema
+    .superRefine((config, ctx) => {
+      const refuse = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message })
+      const onMac = seatbelt(config, deps)
+      if (onMac && config.allowLocalSockets) refuse('allowLocalSockets', NO_LOCAL_SOCKETS)
+      if (config.sandbox && !onMac && !config.allowLocalSockets)
+        refuse(
+          'allowLocalSockets',
+          'the sandbox of this row, which hides the logins and the Host home from commands, needs it here: set allowLocalSockets: true',
+        )
+    })
+    .safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the codex row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
   checkAccounts('codex', config.accounts)
-  const homes = openLogin('codex', config.accounts.map((account) => account.home ?? account.ref), (logins) => checkProgram(config, deps, logins))
+  const homes = openLogin(
+    'codex',
+    config.accounts.map((account) => account.home ?? account.ref),
+    (logins) => checkProgram(config, deps, logins),
+  )
   const accounts: Signed[] = config.accounts.map((account, index) => ({ ...account, home: homes[index]! }))
   return accounts.map((account) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
@@ -335,7 +410,10 @@ function readWindows(result: unknown): Quota['windows'] {
     const w = limits?.[key]
     if (!w || typeof w.usedPercent !== 'number' || !(w.usedPercent >= 0 && w.usedPercent <= 100)) continue
     const resets = typeof w.resetsAt === 'number' && w.resetsAt > 0 ? new Date(w.resetsAt * 1000) : undefined
-    windows[windowName(w.windowDurationMins)] = { percentUsed: w.usedPercent, ...(resets && !Number.isNaN(resets.getTime()) ? { resetsAt: resets.toISOString() } : {}) }
+    windows[windowName(w.windowDurationMins)] = {
+      percentUsed: w.usedPercent,
+      ...(resets && !Number.isNaN(resets.getTime()) ? { resetsAt: resets.toISOString() } : {}),
+    }
   }
   return windows
 }
@@ -348,7 +426,12 @@ const RESET_NAME_CHARS = 80
 function resetName(credit: Record<string, unknown>): string {
   for (const text of [credit.title, credit.resetType]) {
     if (typeof text !== 'string') continue
-    const line = Array.from(text.slice(0, 4 * RESET_NAME_CHARS).replace(/[\s\p{Cc}]+/gu, ' ').trim())
+    const line = Array.from(
+      text
+        .slice(0, 4 * RESET_NAME_CHARS)
+        .replace(/[\s\p{Cc}]+/gu, ' ')
+        .trim(),
+    )
     if (line.length > 0) return line.length <= RESET_NAME_CHARS ? line.join('') : `${line.slice(0, RESET_NAME_CHARS - 1).join('')}…`
   }
   return 'reset'
@@ -372,7 +455,9 @@ function readResets(result: unknown, now: number): Quota['resets'] {
     else if (ends <= now) expired++
   }
   usable.sort((a, b) => (a.ends === b.ends ? 0 : a.ends - b.ends))
-  const known = usable.slice(0, RESETS_NAMED).map(({ credit, ends }) => ({ name: resetName(credit), ...(ends === Infinity ? {} : { until: new Date(ends).toISOString() }) }))
+  const known = usable
+    .slice(0, RESETS_NAMED)
+    .map(({ credit, ends }) => ({ name: resetName(credit), ...(ends === Infinity ? {} : { until: new Date(ends).toISOString() }) }))
   return { available: Math.max(usable.length, count - expired), known }
 }
 
@@ -381,7 +466,12 @@ function readResets(result: unknown, now: number): Quota['resets'] {
  * process is ended once the answer is read, on abort and after `QUOTA_TIMEOUT_MS`. Only the two windows and the free resets are
  * kept, and no reset is used. It never throws; what it cannot read is `{}`.
  */
-async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: NonNullable<WorkerResult['unavailable']> }> {
+async function quotaOf(
+  config: Settled,
+  deps: Deps,
+  account: Signed,
+  signal: AbortSignal,
+): Promise<{ quota?: Quota; unavailable?: NonNullable<WorkerResult['unavailable']> }> {
   if (!existsSync(join(account.home, 'auth.json'))) return { unavailable: 'signed-out' }
   const stop = new AbortController()
   const ended = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)])
@@ -389,14 +479,24 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
   try {
     const env: NodeJS.ProcessEnv = { ...workerEnv(), CODEX_HOME: account.home }
     for (const key of Object.keys(process.env)) if (!(key in env)) env[key] = undefined
-    handle = deps.subprocess.spawn({ argv: [config.command, 'app-server'], cwd: account.home, env, signal: ended, graceMs: 2_000, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 1024 } } })
+    handle = deps.subprocess.spawn({
+      argv: [config.command, 'app-server'],
+      cwd: account.home,
+      env,
+      signal: ended,
+      graceMs: 2_000,
+      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 1024 } },
+    })
     handle.done.catch(() => {})
     handle.stdin!.on('error', () => {})
     const send = (message: unknown) => handle!.stdin!.write(`${JSON.stringify(message)}\n`)
     const answers = createInterface({ input: handle.stdout! })[Symbol.asyncIterator]()
     const answer = async (id: number): Promise<any> => {
       for (;;) {
-        const next = await Promise.race([answers.next(), new Promise<never>((_, reject) => ended.addEventListener('abort', () => reject(new Error('stopped')), { once: true }))])
+        const next = await Promise.race([
+          answers.next(),
+          new Promise<never>((_, reject) => ended.addEventListener('abort', () => reject(new Error('stopped')), { once: true })),
+        ])
         if (next.done) throw new Error('the CLI ended without an answer')
         let message: any
         try {
@@ -501,7 +601,13 @@ async function goOnOrStart(config: Settled, deps: Deps, turn: TurnContext, accou
   return { ...again, log: `[the session of ${continues.attempt} could not be gone on in: ${why}]\n${again.log ?? ''}` }
 }
 
-async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal, limit }: TurnContext, account: Signed, earlier?: Earlier): Promise<TurnOutcome & { unforked?: string }> {
+async function turnOf(
+  config: Settled,
+  deps: Deps,
+  { request, worktree, dir, signal, limit }: TurnContext,
+  account: Signed,
+  earlier?: Earlier,
+): Promise<TurnOutcome & { unforked?: string }> {
   const text = prompt(request, worktree, limit)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: ${signInAct(account)}`, unavailable: 'signed-out', prompt: text }
@@ -519,7 +625,9 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   // It is there when the turn is started once more.
   if (config.sandbox) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { recursive: true, mode: 0o700 })
   // A read of a file system that hangs cannot be ended, so a stop or the time limit goes on without it.
-  const aborted = new Promise<undefined>((resolve) => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', () => resolve(undefined), { once: true }))
+  const aborted = new Promise<undefined>((resolve) =>
+    signal.aborted ? resolve(undefined) : signal.addEventListener('abort', () => resolve(undefined), { once: true }),
+  )
   const skills = await Promise.race([aborted, withoutPersonalSkills(worktree, signal)])
   if (skills === undefined) return { failure: 'stopped before the CLI was started', prompt: text }
   // Not the time of day, which can be set back: a negative duration would cost the whole usage.
@@ -552,7 +660,9 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   if (parsed.session !== undefined) {
     const note = noteOf(account.home, request.attempt)
     // Without it a repair starts from the Task, which is no reason to fail this Attempt.
-    await mkdir(dirname(note), { recursive: true }).then(() => writeFile(note, parsed.session!)).catch(() => {})
+    await mkdir(dirname(note), { recursive: true })
+      .then(() => writeFile(note, parsed.session!))
+      .catch(() => {})
   }
   // The turn of a fork counts from the start of the earlier session. Two of them could both hold it, and are not told apart.
   const used = !earlier ? parsed.usage : earlier.used && parsed.turns === 1 ? since(earlier.used, parsed.usage) : undefined
@@ -566,7 +676,12 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
     const kind = blocked ? 'signed-out' : vendorFailure(parsed.failure, 'codex')
     // Out of quota, signed out or overloaded is not about the Task: the controller may ask another Worker.
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
-    return { ...kept, ...unavailable, ...(blocked ? { blocked } : {}), failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'codex', signInAct(account))}: ${parsed.failure}` : parsed.failure) }
+    return {
+      ...kept,
+      ...unavailable,
+      ...(blocked ? { blocked } : {}),
+      failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'codex', signInAct(account))}: ${parsed.failure}` : parsed.failure),
+    }
   }
   // Once its session starts the CLI prints events, of which a cut leaves the end: only where it printed none was no model asked.
   const unforked = earlier && log === '' ? /thread\/fork failed.*/.exec(stderr)?.[0] : undefined
@@ -580,7 +695,8 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const final = finalResult(value, request.produces)
   if (typeof final === 'string') return { ...kept, failure: final }
   const report = final.criteria === undefined ? {} : { report: { status: final.status, reason: final.reason, criteria: final.criteria } }
-  if (final.status === 'blocked') return { ...kept, ...report, completed: !exited, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
+  if (final.status === 'blocked')
+    return { ...kept, ...report, completed: !exited, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
   // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`), unless a later turn was running.
   const answer = { ...kept, ...report, summary: final.reason, ...(final.text === undefined || (signal.aborted && parsed.later) ? {} : { text: final.text }) }
   return exited ? { ...answer, failure: ended } : { ...answer, completed: true }

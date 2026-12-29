@@ -78,7 +78,16 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const at = (began = now())
     const after = writes
     reading = (async () => read(open(), readMs, names))()
-      .then((view) => { good = { view: { ...view, began: new Date(at).toISOString() }, began: after === writes ? at : -Infinity }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = after === writes ? now() : undefined })
+      .then(
+        (view) => {
+          good = { view: { ...view, began: new Date(at).toISOString() }, began: after === writes ? at : -Infinity }
+          error = failedAt = undefined
+        },
+        (failure: Error) => {
+          error = failure.message
+          failedAt = after === writes ? now() : undefined
+        },
+      )
       .finally(() => {
         reading = undefined
         if (another) begin()
@@ -103,17 +112,23 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
    * The Works of a task that the last good view lists, at most `WORKS` of them from the one at `from`; none for any other
    * query. Presses that ask for the same Works while they are read share that read.
    */
-  const item = (query: string | undefined) => some(query, ['project', 'item'], (view, params) => {
-    const task = view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
-    return task && (task.works ?? [])
-  })
+  const item = (query: string | undefined) =>
+    some(query, ['project', 'item'], (view, params) => {
+      const task = view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
+      return task && (task.works ?? [])
+    })
   /** The Works of the row of failed Works that holds the Work `work`, or that Work where it runs or is a published change, in the same way. */
-  const failed = (query: string | undefined) => some(query, ['work'], (view, params) => {
-    const asked = params.get('work')
-    const one = [...view.running, ...view.ended.done.filter(({ workflow, url }) => workflow === 'development' && url)].find(({ id }) => id === asked)
-    return view.failures.rows.find((row) => row.works.some(({ id }) => id === asked))?.works ?? (one && [one])
-  })
-  const some = async (query: string | undefined, keys: string[], listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined) => {
+  const failed = (query: string | undefined) =>
+    some(query, ['work'], (view, params) => {
+      const asked = params.get('work')
+      const one = [...view.running, ...view.ended.done.filter(({ workflow, url }) => workflow === 'development' && url)].find(({ id }) => id === asked)
+      return view.failures.rows.find((row) => row.works.some(({ id }) => id === asked))?.works ?? (one && [one])
+    })
+  const some = async (
+    query: string | undefined,
+    keys: string[],
+    listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined,
+  ) => {
     const params = new URLSearchParams(query)
     const from = params.get('from') ?? '0'
     if ([...params.keys()].some((key) => !['from', ...keys].includes(key)) || !/^\d{1,6}$/.test(from)) return
@@ -125,7 +140,8 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const asked = all.slice(Number(from), Number(from) + WORKS)
     const key = asked.map(({ id }) => id).join()
     let shown = details.get(key)
-    if (!shown && asked.length) details.set(key, (shown = readWorks(open(), asked, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
+    if (!shown && asked.length)
+      details.set(key, (shown = readWorks(open(), asked, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
     try {
       return { works: (await shown) ?? [] }
     } catch (failure) {
@@ -143,9 +159,17 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     return readAnswer(open(), work, readMs).catch((failure: Error) => ({ failed: failure.message }))
   }
   // After a write of the settings the next ask reads System again, however soon.
-  const written = () => { writes++; began = failedAt = undefined; if (good) good.began = -Infinity }
+  const written = () => {
+    writes++
+    began = failedAt = undefined
+    if (good) good.began = -Infinity
+  }
   /** After a merge System is read again by itself: at once, or when the read that runs is over. */
-  const merged = () => { written(); if (reading) another = true; else begin() }
+  const merged = () => {
+    written()
+    if (reading) another = true
+    else begin()
+  }
   /** The Accounts and the Projects are those of the last good view. */
   return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, answer, written, merged })
 }
@@ -157,7 +181,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
  */
 async function relabelled(view: Partial<View>, path: string): Promise<Partial<View>> {
   const { accounts, labels } = view
-  const names = accounts && await readNames(path)
+  const names = accounts && (await readNames(path))
   if (!accounts || !names || 'failed' in names) return view
   const refs = new Set(accounts.map(({ ref }) => ref))
   const now = accounts.flatMap(({ ref }) => {
@@ -165,7 +189,12 @@ async function relabelled(view: Partial<View>, path: string): Promise<Partial<Vi
     return label === undefined ? [] : [[ref, label]]
   })
   const named = accounts.map((account) => ({ ...account, email: names.result.get(account.ref)?.email, resets: names.result.get(account.ref)?.resets }))
-  return { ...view, accounts: named, labels: Object.fromEntries([...Object.entries(labels ?? {}).filter(([ref]) => !refs.has(ref)), ...now]), namesFailed: undefined }
+  return {
+    ...view,
+    accounts: named,
+    labels: Object.fromEntries([...Object.entries(labels ?? {}).filter(([ref]) => !refs.has(ref)), ...now]),
+    namesFailed: undefined,
+  }
 }
 
 /** The body of a request, or none when it is too long or did not arrive whole. */
@@ -185,7 +214,10 @@ const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLengt
 
 /** The policy that lets the browser run the page's own script and style, load its manifest and icons and ask its own origin, and nothing else. */
 function policyOf(page: string): string {
-  const hash = (tag: string) => `'sha256-${createHash('sha256').update(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(page)![1]!).digest('base64')}'`
+  const hash = (tag: string) =>
+    `'sha256-${createHash('sha256')
+      .update(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(page)![1]!)
+      .digest('base64')}'`
   return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
@@ -194,7 +226,19 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/questions.json', '/changelog.json', '/item.json', '/failed.json', '/answer.json', '/approve', '/label', '/schedule', ...HOME_SCREEN.keys()]
+const ROUTES = [
+  '/',
+  '/view.json',
+  '/questions.json',
+  '/changelog.json',
+  '/item.json',
+  '/failed.json',
+  '/answer.json',
+  '/approve',
+  '/label',
+  '/schedule',
+  ...HOME_SCREEN.keys(),
+]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -223,7 +267,13 @@ export function createUi(options: Options): Server {
   const under = options.path === undefined ? '' : `/${options.path}`
   const server = createServer((request, response) => {
     const send: Send = (status, type, body) => {
-      response.writeHead(status, { 'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+      response.writeHead(status, {
+        'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`,
+        'content-security-policy': policy,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+      })
       response.end(body)
     }
     // Without this an exception would end the process, and with it a merge that runs. Its message can hold a line of a file.
@@ -236,7 +286,8 @@ export function createUi(options: Options): Server {
   })
   async function answer(request: IncomingMessage, send: Send): Promise<void> {
     const url = request.url ?? ''
-    if (!allowed(request, options.allow, typeof server.address() !== 'string') || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`))) return send(403, 'text/plain', 'Not allowed.\n')
+    if (!allowed(request, options.allow, typeof server.address() !== 'string') || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`)))
+      return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = url.slice(under.length).split('?')
     const writes = mayWrite() ? options.names : undefined
     const approve = mayWrite() ? options.approve : undefined
@@ -244,7 +295,8 @@ export function createUi(options: Options): Server {
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
     const schedules = mayWrite() ? options.schedules : undefined
-    if (schedules && request.method === 'POST' && path === '/schedule') return json(await pressSchedule(await written(request, MOST_BRIEF), schedules, questions!, view.projects(), view.written))
+    if (schedules && request.method === 'POST' && path === '/schedule')
+      return json(await pressSchedule(await written(request, MOST_BRIEF), schedules, questions!, view.projects(), view.written))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
     const file = HOME_SCREEN.get(path!)
@@ -252,14 +304,31 @@ export function createUi(options: Options): Server {
     if (path === '/view.json') {
       const params = new URLSearchParams(query)
       const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
-      const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
-      const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), turns: await questions!.turns(), ...(schedules ? { token } : {}) }, learning: readLearning(options.schedules.home) } : labelled
+      const labelled = writes === undefined ? answer : { ...(await relabelled(answer, writes)), write: token }
+      const scheduled = options.schedules
+        ? {
+            ...labelled,
+            settings: { ...options.schedules.view(), turns: await questions!.turns(), ...(schedules ? { token } : {}) },
+            learning: readLearning(options.schedules.home),
+          }
+        : labelled
       // A page that holds this very view is told only what is beside it.
       const tag = answer.at && createHash('sha256').update(JSON.stringify(scheduled)).digest('base64url').slice(0, 16)
-      return json([200, { ...(tag && params.get('have') === tag ? {} : scheduled), tag, error, reading, ...(approve ? { approve: { repository: approve.repository, token, ...approve.told() } } : {}) }])
+      return json([
+        200,
+        {
+          ...(tag && params.get('have') === tag ? {} : scheduled),
+          tag,
+          error,
+          reading,
+          ...(approve ? { approve: { repository: approve.repository, token, ...approve.told() } } : {}),
+        },
+      ])
     }
     if (questions && path === '/questions.json') {
-      const listed = await questions.list(new URLSearchParams(query).get('schedule')).catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
+      const listed = await questions
+        .list(new URLSearchParams(query).get('schedule'))
+        .catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
       return json([200, listed])
     }
     // It answers with what is known. `?read` is of a page that was opened, or of Refresh.
@@ -298,7 +367,8 @@ export function createUi(options: Options): Server {
     const { do: verb, number, head, shown } = found.body
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return [400, { refused: '`number` is a positive whole number' }]
     const taken = verb === 'read' ? approve.read(number) : verb === 'take-back' && typeof head === 'string' ? approve.takeBack(number, head) : undefined
-    if (taken === undefined && (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string')) return [400, { refused: '`do` is `read`, `take-back` with a `head`, or `merge` with a `head` and what was `shown`' }]
+    if (taken === undefined && (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string'))
+      return [400, { refused: '`do` is `read`, `take-back` with a `head`, or `merge` with a `head` and what was `shown`' }]
     const state = taken ?? approve.merge(number, head as string, shown as string)
     return typeof state === 'string' ? [409, { refused: state }] : [200, state]
   }

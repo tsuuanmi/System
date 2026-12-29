@@ -42,13 +42,24 @@ async function hello({ repository, sandbox }: Extract<Request, { request: 'hello
   await kept.sweep((asked) => (asked?.check.timeoutSeconds ?? 0) * 1000 + ABANDONED_MS, stop)
   const path = repositoryPath(repository)
   let version = ''
-  const unable = await git('/', ['--version']).then((out): Promise<unknown> => {
-    version = out.trim()
-    if (process.platform !== 'linux') throw new Error(`it runs on ${process.platform}, not on Linux`)
-    return sandbox ? LINUX.contain(sandbox, { readable: [], writable: [], cwd: '/' }, {}, {}) : probeNamespace()
-  }).then(() => undefined, message)
-  const has = existsSync(path) ? (await git(path, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/checks/'])).split('\n').filter(Boolean) : []
-  return { protocol: PROTOCOL, git: version, node: process.version, platform: `${process.platform}-${process.arch}`, ...(unable === undefined ? {} : { unable }), has }
+  const unable = await git('/', ['--version'])
+    .then((out): Promise<unknown> => {
+      version = out.trim()
+      if (process.platform !== 'linux') throw new Error(`it runs on ${process.platform}, not on Linux`)
+      return sandbox ? LINUX.contain(sandbox, { readable: [], writable: [], cwd: '/' }, {}, {}) : probeNamespace()
+    })
+    .then(() => undefined, message)
+  const has = existsSync(path)
+    ? (await git(path, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/checks/'])).split('\n').filter(Boolean)
+    : []
+  return {
+    protocol: PROTOCOL,
+    git: version,
+    node: process.version,
+    platform: `${process.platform}-${process.arch}`,
+    ...(unable === undefined ? {} : { unable }),
+    has,
+  }
 }
 
 async function start({ request: _, attempt, bundle, ...asked }: Start) {
@@ -64,10 +75,11 @@ async function start({ request: _, attempt, bundle, ...asked }: Start) {
   return { state: 'started' }
 }
 
-const stop = (attempt: string) => kept.stopping(attempt, 'ended and removed', async () => {
-  await remove(attempt)
-  return { state: 'stopped' }
-})
+const stop = (attempt: string) =>
+  kept.stopping(attempt, 'ended and removed', async () => {
+    await remove(attempt)
+    return { state: 'stopped' }
+  })
 
 /** Ends the processes of the Attempt and removes everything of it but the mark of its stop. */
 async function remove(attempt: string): Promise<void> {
@@ -83,11 +95,14 @@ async function remove(attempt: string): Promise<void> {
   // A start still under way may have left a runner behind since. A later one finds no request, and ends by itself.
   await end()
   const scratch = join(temporary(attempt), `system-check-${mark(attempt)}`)
-  const left = list(ATTEMPTS).filter((name) => name.startsWith(`${attempt}~`)).map((name) => join(ATTEMPTS, name))
+  const left = list(ATTEMPTS)
+    .filter((name) => name.startsWith(`${attempt}~`))
+    .map((name) => join(ATTEMPTS, name))
   /** The runner has no stderr that anybody reads, so what cannot be deleted is told in the answer. */
-  const clear = (repository?: string) => removeScratch('check', mark(attempt), repository).catch((error: unknown) => {
-    throw new Error(`${LEFT}${scratch}: ${message(error)}`)
-  })
+  const clear = (repository?: string) =>
+    removeScratch('check', mark(attempt), repository).catch((error: unknown) => {
+      throw new Error(`${LEFT}${scratch}: ${message(error)}`)
+    })
   // The scratch directory is looked for where the runner made it. Without that one no checkout was made.
   process.env.TMPDIR = temporary(attempt)
   if (existsSync(temporary(attempt))) {
@@ -101,7 +116,8 @@ async function remove(attempt: string): Promise<void> {
       await clear(repository)
       // Another stop at the same time ends the git of this one. What it leaves is known only by the directories here.
       const own = `worktree ${join(scratch, 'work')}`
-      if ((await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').includes(own)) throw new Error(`the checkout of Attempt ${attempt} is still registered`)
+      if ((await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').includes(own))
+        throw new Error(`the checkout of Attempt ${attempt} is still registered`)
     }
     rmSync(temporary(attempt), { recursive: true, force: true })
   }
@@ -152,10 +168,15 @@ async function received(name: string, commit: string, bundle: string, env: Recor
 await serve(run, async (question) => {
   const request = requestOf(requestSchema, question)
   switch (request.request) {
-    case 'hello': return hello(request)
-    case 'start': return start(request)
-    case 'status': return kept.status(request.attempt)
-    case 'fetch': return kept.fetched(request.attempt)
-    case 'stop': return stop(request.attempt)
+    case 'hello':
+      return hello(request)
+    case 'start':
+      return start(request)
+    case 'status':
+      return kept.status(request.attempt)
+    case 'fetch':
+      return kept.fetched(request.attempt)
+    case 'stop':
+      return stop(request.attempt)
   }
 })

@@ -55,19 +55,27 @@ export interface Job {
  * does not end what it asks. `code` is null when it did not run to an end of its own.
  */
 export function run(file: string, args: readonly string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'], cwd: '/', env: TOOL_ENV })
     let stdout = ''
     let stderr = ''
-    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
-    child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      stdout += chunk
+    })
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      stderr += chunk
+    })
     // With what it started, which may hold its streams.
-    const late = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL') } catch {} }, TOOL_MS)
+    const late = setTimeout(() => {
+      try {
+        process.kill(-child.pid!, 'SIGKILL')
+      } catch {}
+    }, TOOL_MS)
     const end = (code: number | null, why: string) => {
       clearTimeout(late)
       resolve({ code, stdout, stderr: stderr.trim() || why })
     }
-    child.on('error', error => end(null, error.message))
+    child.on('error', (error) => end(null, error.message))
     child.on('close', (code, signal) => end(code, signal ? `ended by ${signal}` : `exit status ${code}`))
   })
 }
@@ -121,8 +129,9 @@ export async function emptyCoalition(tools: Tools, coalition: string, spare?: nu
     // Only a look that starts after the wait says that a KILL did not help, however long a look takes.
     const asked = Date.now()
     let pids: number[]
-    try { pids = (await look(tools, [coalition])).pids.filter(pid => pid !== spare) }
-    catch (error) {
+    try {
+      pids = (await look(tools, [coalition])).pids.filter((pid) => pid !== spare)
+    } catch (error) {
       if (++failed >= failures) throw error
       await delay(AGAIN_MS)
       continue
@@ -131,8 +140,11 @@ export async function emptyCoalition(tools: Tools, coalition: string, spare?: nu
     if (asked > until) throw new Error(`the processes ${pids.join(', ')} are still there after their KILL`)
     let refused: unknown
     for (const pid of pids) {
-      try { process.kill(pid, 'SIGKILL') }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') refused ??= error }
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') refused ??= error
+      }
     }
     if (refused) throw refused
     until = Math.min(until, Date.now() + GONE_MS)
@@ -150,11 +162,16 @@ export function apart(script: string, args: readonly string[]): { child: ChildPr
   const child = spawn('/bin/sh', ['-c', script, 'system-job', ...args], { detached: true, stdio: 'pipe', cwd: '/', env: TOOL_ENV })
   for (const stream of child.stdio) stream?.on('error', () => {})
   let said = ''
-  child.stderr!.on('data', chunk => { said += chunk })
+  child.stderr!.on('data', (chunk) => {
+    said += chunk
+  })
   const ended = new Promise<void>((resolve, reject) => {
     const late = setTimeout(() => reject(new Error(`no end after ${TOOL_MS / 1000} s`)), TOOL_MS)
-    child.on('error', error => { clearTimeout(late); reject(error) })
-    child.on('close', code => {
+    child.on('error', (error) => {
+      clearTimeout(late)
+      reject(error)
+    })
+    child.on('close', (code) => {
       clearTimeout(late)
       if (code === 0) resolve()
       else reject(new Error(said.trim() || `exit status ${code}`))
@@ -181,8 +198,11 @@ exit $code`
 
 /** Remove a job, or find it removed, then its directory and the record that is named. Goes on when the caller is killed. */
 export async function removeJob(tools: Tools, { label, directory }: Pick<Job, 'label' | 'directory'>, record = ''): Promise<void> {
-  try { await apart(REMOVE, [tools.launchctl, `${domain()}/${label}`, directory, record]).ended }
-  catch (error) { throw new Error(`${tools.launchctl} bootout failed: ${(error as Error).message}`) }
+  try {
+    await apart(REMOVE, [tools.launchctl, `${domain()}/${label}`, directory, record]).ended
+  } catch (error) {
+    throw new Error(`${tools.launchctl} bootout failed: ${(error as Error).message}`)
+  }
 }
 
 /** The start of the machine, by its own ID. `kern.boottime` moves when the clock is set, and a live job would then read as an old one. */
@@ -205,20 +225,23 @@ const named = new Set<string>()
 
 export function recorded(records: string, attempt: string): { path: string; job: Job }[] {
   const reading = <T>(read: () => T, absent: T): T => {
-    try { return read() }
-    catch (error) {
+    try {
+      return read()
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return absent
       throw error
     }
   }
   return reading(() => readdirSync(records), [])
-    .filter(name => name.startsWith(prefix(attempt)) && name.endsWith('.json'))
-    .flatMap(name => {
+    .filter((name) => name.startsWith(prefix(attempt)) && name.endsWith('.json'))
+    .flatMap((name) => {
       const path = join(records, name)
       // One that its own job removed meanwhile is no longer there.
-      try { return reading(() => [{ path, job: JSON.parse(readFileSync(path, 'utf8')) as Job }], []) }
-      catch (error) {
-        if (!named.has(path)) process.stderr.write(`work: the job record ${path} cannot be read, so its Attempt is not settled and holds its Slot: ${(error as Error).message}\n`)
+      try {
+        return reading(() => [{ path, job: JSON.parse(readFileSync(path, 'utf8')) as Job }], [])
+      } catch (error) {
+        if (!named.has(path))
+          process.stderr.write(`work: the job record ${path} cannot be read, so its Attempt is not settled and holds its Slot: ${(error as Error).message}\n`)
         named.add(path)
         throw error
       }
@@ -234,7 +257,7 @@ async function marked(tools: Tools, mark: string): Promise<number[]> {
     const found = new Map<number, number>()
     for (const line of (await output(tools.ps, [options, '-o', 'pid=', '-o', 'command='])).split('\n')) {
       const [, pid, text] = /^\s*(\d+) (.*)$/.exec(line) ?? []
-      if (pid) found.set(Number(pid), text!.split(' ').filter(word => word === mark).length)
+      if (pid) found.set(Number(pid), text!.split(' ').filter((word) => word === mark).length)
     }
     if (!found.has(process.pid)) throw new Error(`${tools.ps} does not list this process`)
     return found
@@ -250,13 +273,20 @@ export function macos(given?: Settings): Platform {
   const settings = (): Settings => given ?? { tools: TOOLS, records: join(process.env.DSH_HOME ?? join(homedir(), '.system'), 'namespaces') }
   return {
     argv(argv, options) {
-      const profile: Profile = options.find(option => typeof option === 'object')?.profile ?? 'signals'
-      return [process.execPath, PROGRAM, 'outside', JSON.stringify({ ...settings(), profile, ...(options.includes('--die-with-parent') ? { parent: process.pid } : {}) }), ...argv]
+      const profile: Profile = options.find((option) => typeof option === 'object')?.profile ?? 'signals'
+      return [
+        process.execPath,
+        PROGRAM,
+        'outside',
+        JSON.stringify({ ...settings(), profile, ...(options.includes('--die-with-parent') ? { parent: process.pid } : {}) }),
+        ...argv,
+      ]
     },
     // macOS has no /bin/true; the shell that runs the command has its own.
     trial: 'true',
     failure: 'no launchd job can be made for a command: a trial run failed',
-    remedy: 'Attempts and Checks run in one of their own, so the Host does not start: on macOS this user must be able to start a job with launchctl in its domain user/<uid>, and to run sandbox-exec, ps and perl (packages/runtime/docs/confinement-on-macos.md)',
+    remedy:
+      'Attempts and Checks run in one of their own, so the Host does not start: on macOS this user must be able to start a job with launchctl in its domain user/<uid>, and to run sandbox-exec, ps and perl (packages/runtime/docs/confinement-on-macos.md)',
     async processes(attempt, mark) {
       const { tools, records } = settings()
       try {
@@ -267,7 +297,9 @@ export function macos(given?: Settings): Platform {
         const boot = await bootSession(tools)
         const coalitions = jobs.flatMap(({ job }) => (job.boot === boot && job.coalition ? [job.coalition] : []))
         return [...new Set([...found, ...(coalitions.length ? (await look(tools, coalitions)).pids : [])])]
-      } catch { return undefined }
+      } catch {
+        return undefined
+      }
     },
     async clear(attempt) {
       const { tools, records } = settings()
@@ -281,7 +313,9 @@ export function macos(given?: Settings): Platform {
           rmSync(path, { force: true })
         }
         return true
-      } catch { return false }
+      } catch {
+        return false
+      }
     },
   }
 }

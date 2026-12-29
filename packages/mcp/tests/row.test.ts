@@ -44,7 +44,10 @@ async function site(t: TestContext, devices: object[]) {
   const before = process.env.SYSTEM_HOME
   process.env.SYSTEM_HOME = home
   const reached: unknown[] = []
-  const served = await serve(socketPath(home), (name, params, _signal, machine) => (reached.push(machine === undefined ? name : [name, machine]), perform(handlers, name, params)))
+  const served = await serve(
+    socketPath(home),
+    (name, params, _signal, machine) => (reached.push(machine === undefined ? name : [name, machine]), perform(handlers, name, params)),
+  )
   let said = ''
   const write = t.mock.method(process.stderr, 'write', (text: string) => ((said += text), true))
   let service!: Beside
@@ -66,21 +69,38 @@ async function site(t: TestContext, devices: object[]) {
     started.push(options.args)
     return original.call(this, options)
   })
-  apply({ effect: (run) => (dispose = run()), provide: (_name, value) => (service = value) }, { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices })
+  apply(
+    { effect: (run) => (dispose = run()), provide: (_name, value) => (service = value) },
+    { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices },
+  )
   assert.equal(started.length, 0, 'a mount starts nothing: `host check` mounts the row too')
   service.start()
-  const target = await until('the command runs', () => (existsSync(record) && readFileSync(record, 'utf8').includes('\n') ? (JSON.parse(readFileSync(record, 'utf8').split('\n')[0]!) as { args: string[] }).args.at(-1) : undefined))
+  const target = await until('the command runs', () =>
+    existsSync(record) && readFileSync(record, 'utf8').includes('\n')
+      ? (JSON.parse(readFileSync(record, 'utf8').split('\n')[0]!) as { args: string[] }).args.at(-1)
+      : undefined,
+  )
   // Other users of the machine can read the arguments of the server: no hash is in them, nor the path.
   const server = started.find((args) => args[1]!.endsWith(join('bin', 'http.ts')))!.join(' ')
   assert.ok(!server.includes('sha256:') && !server.includes(new URL(target).pathname.slice(1)), 'the arguments of the server')
   return { home, reached, target, said: () => said, stop: () => dispose() }
 }
 
-test('a device with its token gets the tools, instructions and answers of its mode on stdio, and its Host is asked in the same way', { timeout: 300_000 }, async (t) => {
+test('a device with its token gets the tools, instructions and answers of its mode on stdio, and its Host is asked in the same way', {
+  timeout: 300_000,
+}, async (t) => {
   const { home, reached, target, said } = await site(t, [device('phone', 'read-only'), device('laptop', 'submit')])
   const task = { title: 'A thing', goal: 'Do it', acceptance: [{ id: 'one', requirement: 'done' }] }
-  const calls: [string, unknown][] = [['work_list', {}], ['work_submit', { task, key: 'item/1' }], ['work_publish', { work: 'work:1' }], ['account_list', {}]]
-  for (const [name, args] of [['phone', ['--read-only']], ['laptop', ['--submit', 'laptop']]] as const) {
+  const calls: [string, unknown][] = [
+    ['work_list', {}],
+    ['work_submit', { task, key: 'item/1' }],
+    ['work_publish', { work: 'work:1' }],
+    ['account_list', {}],
+  ]
+  for (const [name, args] of [
+    ['phone', ['--read-only']],
+    ['laptop', ['--submit', 'laptop']],
+  ] as const) {
     const stdio = await connect(t, home, [...args])
     const ask = async (method: string, params?: unknown) => (await post(`${target}/mcp`, TOKENS[name], method, params)).message!
     assert.equal((await ask('initialize', INITIALIZE)).result.instructions, stdio.initialized.instructions, name)
@@ -97,7 +117,9 @@ test('a device with its token gets the tools, instructions and answers of its mo
   assert.doesNotMatch(said(), /invented-token|sha256:/)
 })
 
-test('a request without a good token or outside the path is refused before its body is read, reaches the Host with nothing and learns no name', { timeout: 300_000 }, async (t) => {
+test('a request without a good token or outside the path is refused before its body is read, reaches the Host with nothing and learns no name', {
+  timeout: 300_000,
+}, async (t) => {
   // A zone whose day is not that of UTC now, so that a day taken in another zone than the Host's shows. It does not end while the test runs.
   const zone = process.env.TZ
   const TZ = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Etc/GMT+12'
@@ -123,7 +145,10 @@ test('a request without a good token or outside the path is refused before its b
     assert.deepEqual([answer.status, answer.text], [status, ''], what)
   }
   // The body is announced and never sent: an answer comes all the same.
-  for (const [url, status] of [[`${target}/mcp`, 401], [`${root}/mcp`, 403]] as const) {
+  for (const [url, status] of [
+    [`${target}/mcp`, 401],
+    [`${root}/mcp`, 403],
+  ] as const) {
     const answered = await new Promise<number>((done, failed) => {
       const sent = request(url, { method: 'POST', headers: { 'content-length': 1000, 'content-type': 'application/json' } }, (response) => {
         done(response.statusCode!)
@@ -137,7 +162,8 @@ test('a request without a good token or outside the path is refused before its b
   }
   assert.deepEqual(reached, [])
   // Only 127.0.0.1: another address of the loopback is refused. Linux routes all of 127/8 to it.
-  if (process.platform === 'linux') await assert.rejects(fetch(`http://127.0.0.2:${port}${pathname}`), (error: Error) => /ECONNREFUSED/.test(String(error.cause)))
+  if (process.platform === 'linux')
+    await assert.rejects(fetch(`http://127.0.0.2:${port}${pathname}`), (error: Error) => /ECONNREFUSED/.test(String(error.cause)))
   // The row says what the command printed, its target among it, once the command has run for two seconds.
   await until('the address is said to be served', () => /^mcp: the address is served on port 8444 /m.test(said()))
   assert.doesNotMatch(said(), /invented-token|sha256:/)
@@ -153,7 +179,11 @@ test('a token is compared with every entry, whichever of them it matches', (t) =
     syncBuiltinESMExports()
   })
   const devices = [device('phone', 'read-only'), device('laptop', 'submit'), device('old', 'submit')] as Parameters<typeof deviceOf>[0]
-  for (const [token, name] of [[TOKENS.phone, 'phone'], [TOKENS.old, 'old'], ['none', undefined]] as const) {
+  for (const [token, name] of [
+    [TOKENS.phone, 'phone'],
+    [TOKENS.old, 'old'],
+    ['none', undefined],
+  ] as const) {
     compare.mock.resetCalls()
     assert.equal(deviceOf(devices, `Bearer ${token}`, '2000-01-01')?.name, name)
     assert.equal(compare.mock.callCount(), devices.length, token)
@@ -175,7 +205,10 @@ test('the row without devices starts nothing, and a config that does not fit is 
     [{ serve, devices: [TOKENS.laptop] }, 'devices[0] is a list of settings'],
     // A colon with no space after it makes the hash part of a key.
     [{ serve, devices: [{ ...laptop, [`token:${laptop.token}`]: null }] }, 'devices[0] has a setting that is not name, mode, token, until or works'],
-    [{ serve, devices: [{ ...laptop, name: 'Lap Top' }] }, 'devices[0].name is lower-case letters and digits with single hyphens between them, at most 40 characters'],
+    [
+      { serve, devices: [{ ...laptop, name: 'Lap Top' }] },
+      'devices[0].name is lower-case letters and digits with single hyphens between them, at most 40 characters',
+    ],
     [{ serve, devices: [{ ...laptop, mode: 'all' }] }, 'devices[0].mode is read-only or submit'],
     [{ serve, devices: [{ ...laptop, mode: undefined }] }, 'devices[0].mode is read-only or submit'],
     [{ serve, devices: [{ ...laptop, token: TOKENS.laptop }] }, 'devices[0].token is sha256: and 64 hex digits in lower case'],
@@ -184,5 +217,6 @@ test('the row without devices starts nothing, and a config that does not fit is 
     ...[0, 1.5, '2', null].map((works) => [{ serve, devices: [{ ...laptop, works }] }, 'devices[0].works is a whole number of at least 1'] as const),
     [{ serve, devices: [laptop, { ...device('phone', 'submit'), name: 'laptop' }] }, 'two devices have one name'],
     [{ serve, devices: [laptop, { ...laptop, name: 'phone' }] }, 'two devices have one token'],
-  ] as const) assert.throws(() => rowConfig(config), { message: `the config of the mcp row is not valid: ${why}` })
+  ] as const)
+    assert.throws(() => rowConfig(config), { message: `the config of the mcp row is not valid: ${why}` })
 })

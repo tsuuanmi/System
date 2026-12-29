@@ -12,7 +12,7 @@ import { test, type TestContext } from 'node:test'
 import { ownConnections } from '../src/peer.ts'
 import { createUi, type Options } from '../src/server.ts'
 
-const linux = { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 300_000 }
+const linux = { skip: process.platform !== 'linux' && "the guard of a port is Linux's", timeout: 300_000 }
 const LOGIN = 'a@example.com'
 const HERE = endianness() === 'LE' ? '0100007F' : '7F000001'
 const end = (port: number) => `${HERE}:${port.toString(16).toUpperCase().padStart(4, '0')}`
@@ -28,18 +28,34 @@ async function page(t: TestContext, table?: (client: number, server: number) => 
   const dir = mkdtempSync(join(tmpdir(), 'system-ui-p-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'tcp')
-  const server = createUi({ open: () => { throw new Error('no read in this test') }, allow: LOGIN, ...(table ? { table: file } : {}), ...options })
+  const server = createUi({
+    open: () => {
+      throw new Error('no read in this test')
+    },
+    allow: LOGIN,
+    ...(table ? { table: file } : {}),
+    ...options,
+  })
   // Before the guard's own listener, which reads the file only after this turn.
   server.prependListener('connection', (socket: Socket) => {
     const text = table?.(socket.remotePort!, socket.localPort!)
     if (text !== undefined) writeFileSync(file, text)
   })
   await new Promise<void>((resolve) => server.listen(0, host, resolve))
-  t.after(() => { server.closeAllConnections(); server.close() })
-  const { port } = server.address() as AddressInfo
-  const ask = (headers: Record<string, string> = { 'Tailscale-User-Login': LOGIN }) => new Promise<number | 'closed'>((resolve) => {
-    httpRequest({ host, port, path: '/', headers, agent: false }, (answer) => { answer.resume(); resolve(answer.statusCode!) }).on('error', () => resolve('closed')).end()
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
   })
+  const { port } = server.address() as AddressInfo
+  const ask = (headers: Record<string, string> = { 'Tailscale-User-Login': LOGIN }) =>
+    new Promise<number | 'closed'>((resolve) => {
+      httpRequest({ host, port, path: '/', headers, agent: false }, (answer) => {
+        answer.resume()
+        resolve(answer.statusCode!)
+      })
+        .on('error', () => resolve('closed'))
+        .end()
+    })
   return { ask, port, server }
 }
 
@@ -66,14 +82,16 @@ test('a connection of another user, or with no one line that names its user, get
     ['a line after thousands of others', (c, s) => HEADING + line(1, 2, uid + 1).repeat(5000) + line(c, s, uid), 200],
     ['a line after a very long one', (c, s) => `${'x'.repeat(300_000)}\n${line(c, s, uid)}`, 200],
   ]
-  await Promise.all(cases.map(async ([what, table, answer]) => {
-    const { ask } = await page(t, table)
-    assert.equal(await ask(), answer, what)
-    if (answer === 'closed') {
-      const headers = { Host: 'localhost', 'Tailscale-User-Login': LOGIN, 'X-Forwarded-Host': 'machine.example.ts.net', 'X-Forwarded-For': '127.0.0.1' }
-      assert.equal(await ask(headers), 'closed', what)
-    }
-  }))
+  await Promise.all(
+    cases.map(async ([what, table, answer]) => {
+      const { ask } = await page(t, table)
+      assert.equal(await ask(), answer, what)
+      if (answer === 'closed') {
+        const headers = { Host: 'localhost', 'Tailscale-User-Login': LOGIN, 'X-Forwarded-Host': 'machine.example.ts.net', 'X-Forwarded-For': '127.0.0.1' }
+        assert.equal(await ask(headers), 'closed', what)
+      }
+    }),
+  )
 })
 
 test('a connection that is not from 127.0.0.1 is refused, and another system than Linux has no guard', linux, async (t) => {
@@ -109,8 +127,17 @@ test('a line that a read missed or gave twice is looked for again for about a se
     let reads = 0
     let ms = 0
     let answer: boolean | undefined
-    const own = ownConnections('unused', 7, () => (async function* () { yield given[Math.min(reads++, given.length - 1)]! })() as never)
-    void own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket).then((yes) => { answer = yes })
+    const own = ownConnections(
+      'unused',
+      7,
+      () =>
+        (async function* () {
+          yield given[Math.min(reads++, given.length - 1)]!
+        })() as never,
+    )
+    void own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket).then((yes) => {
+      answer = yes
+    })
     for (;;) {
       await new Promise(setImmediate)
       if (answer !== undefined || ms > 5000) return { answer, reads, ms }
@@ -120,9 +147,14 @@ test('a line that a read missed or gave twice is looked for again for about a se
   }
   const five = (text: string) => Array<string>(5).fill(text)
   for (const [given, answer, reads] of [
-    [['', mine], true, 2], [[mine + mine, mine], true, 2], [['', mine + mine, mine], true, 3],
-    [[...five(''), mine], true, 6], [[...five(mine + mine), mine], true, 6],
-    [['', line(1, 80, 8), mine], false, 2], [[line(1, 80, 8), mine], false, 1], [[line(1, 80, 7, 0), mine], false, 1],
+    [['', mine], true, 2],
+    [[mine + mine, mine], true, 2],
+    [['', mine + mine, mine], true, 3],
+    [[...five(''), mine], true, 6],
+    [[...five(mine + mine), mine], true, 6],
+    [['', line(1, 80, 8), mine], false, 2],
+    [[line(1, 80, 8), mine], false, 1],
+    [[line(1, 80, 7, 0), mine], false, 1],
   ] as const) {
     const got = await ask(given)
     assert.deepEqual([got.answer, got.reads], [answer, reads], given.join())
@@ -138,7 +170,15 @@ test('a connection that waits for its next look holds up no other, and those tha
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let text = ''
   let reads = 0
-  const own = ownConnections('unused', 7, () => (async function* () { reads++; yield text })() as never)
+  const own = ownConnections(
+    'unused',
+    7,
+    () =>
+      (async function* () {
+        reads++
+        yield text
+      })() as never,
+  )
   const from = (remotePort: number) => own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort, localPort: 80 } as Socket)
   const turn = () => new Promise(setImmediate)
   // The first read begins with 1 alone, and the next one has 2 and 3, which came meanwhile.
@@ -159,10 +199,15 @@ test('a connection that waits for its next look holds up no other, and those tha
 })
 
 test('a read of the file that fails answers no one, also a connection whose line it had given', linux, async () => {
-  const own = ownConnections('unused', 7, () => (async function* () {
-    yield line(1, 80, 7)
-    throw new Error('the read fails')
-  })() as never)
+  const own = ownConnections(
+    'unused',
+    7,
+    () =>
+      (async function* () {
+        yield line(1, 80, 7)
+        throw new Error('the read fails')
+      })() as never,
+  )
   assert.equal(await own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket), false)
 })
 
@@ -171,7 +216,9 @@ test('a connection that is lost while its user is looked up does not end the pag
   const table = join(dir, 'tcp')
   t.after(() => {
     // A test that failed leaves the guard waiting for a writer of the pipe, which would hold the process.
-    try { closeSync(openSync(table, 'r+')) } catch {}
+    try {
+      closeSync(openSync(table, 'r+'))
+    } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
   // The read of a pipe waits for its writer, so the reset comes while the guard looks the user up.

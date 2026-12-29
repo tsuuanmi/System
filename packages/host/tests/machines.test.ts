@@ -12,15 +12,23 @@ test('a machine may not submit a Workflow, whatever its name, with a program ste
   const shapes = {
     'later-text': [reads, agent],
     'later-pool': [{ id: 'lanes', kind: 'pool', steps: [agent, reads] }],
-    'later-change': [{ id: 'run', kind: 'worker', capability: 'later.run' }, { id: 'check', kind: 'check' }],
+    'later-change': [
+      { id: 'run', kind: 'worker', capability: 'later.run' },
+      { id: 'check', kind: 'check' },
+    ],
     'later-harmless': [agent, program],
   }
   const known = workflows as Record<string, unknown>
-  t.after(() => { for (const id of Object.keys(shapes)) delete known[id] })
+  t.after(() => {
+    for (const id of Object.keys(shapes)) delete known[id]
+  })
   const outcomes = Object.entries(shapes).map(([id, steps]) => {
     known[id] = parseWorkflow(JSON.stringify({ id, version: 1, task: { title: { kind: 'line', required: true } }, steps }), `${id}.yml`)
     const { 'work.submit': submit } = handlersFor('laptop', 'work.submit', {
-      handlers: {} as Handlers, home: '/nowhere', config: () => ({ machines: { names: ['laptop'] }, mcp: undefined }), work: { submit: async () => ({ work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
+      handlers: {} as Handlers,
+      home: '/nowhere',
+      config: () => ({ machines: { names: ['laptop'] }, mcp: undefined }),
+      work: { submit: async () => ({ work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
     })
     try {
       void submit({ workflow: id, task: { title: 'T' } } as never)
@@ -29,7 +37,12 @@ test('a machine may not submit a Workflow, whatever its name, with a program ste
       return [id, /outside every sandbox/.test(String(error)) ? 'refused' : String(error)]
     }
   })
-  assert.deepEqual(outcomes, [['later-text', 'refused'], ['later-pool', 'refused'], ['later-change', 'refused'], ['later-harmless', 'admission']])
+  assert.deepEqual(outcomes, [
+    ['later-text', 'refused'],
+    ['later-pool', 'refused'],
+    ['later-change', 'refused'],
+    ['later-harmless', 'admission'],
+  ])
 })
 
 test('the limit of a device is `works` of its entry, else that of the `machines` row, and the smaller one for a name on both rows; an entry holds on its last day', (t) => {
@@ -44,7 +57,9 @@ test('the limit of a device is `works` of its entry, else that of the `machines`
     const mcp = { serve: { https: 8444 }, devices: [{ name: 'laptop', mode: 'submit', token: `sha256:${'a'.repeat(64)}`, until: day(0), ...entry }] }
     try {
       void handlersFor('laptop', 'work.submit', {
-        handlers: {} as Handlers, home: '/nowhere', config: () => ({ machines, mcp }),
+        handlers: {} as Handlers,
+        home: '/nowhere',
+        config: () => ({ machines, mcp }),
         work: { submit: async (_params, sender) => ((given = sender!.works), { work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
       })['work.submit']({ workflow: 'research', task: { title: 'T' } } as never)
     } catch (error) {
@@ -61,6 +76,7 @@ test('the limit of a device is `works` of its entry, else that of the `machines`
     ['both rows, the machines row smaller', { names, works: 2 }, { works: 5 }, 2],
     ['both rows, none on the entry', { names, works: 5 }, {}, 5],
     ['an entry without a right takes nothing from the machines row', { names, works: 5 }, { works: 2, mode: 'read-only' }, 5],
-  ] as const) assert.equal(limit(machines, entry), expected, what)
+  ] as const)
+    assert.equal(limit(machines, entry), expected, what)
   assert.match(String(limit({}, { until: day(-1) })), /do not list the machine laptop/)
 })

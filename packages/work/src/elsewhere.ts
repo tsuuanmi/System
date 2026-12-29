@@ -81,7 +81,11 @@ export function keptAttempts<Asked extends object>({ root, program, mark }: { ro
     for (const end = performance.now() + DYING_MS; ; await delay(25)) {
       try {
         // The number may belong to another process by now; the mark does not.
-        return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`${ATTEMPT_ENV}=${mark(attempt)}`) ? pid : undefined
+        return readFileSync(`/proc/${pid}/environ`, 'utf8')
+          .split('\0')
+          .includes(`${ATTEMPT_ENV}=${mark(attempt)}`)
+          ? pid
+          : undefined
       } catch (error) {
         if (['ENOENT', 'ESRCH'].includes(codeOf(error)) || ended(pid)) return undefined
         if (performance.now() > end) throw error
@@ -182,7 +186,9 @@ export function keptAttempts<Asked extends object>({ root, program, mark }: { ro
       }
       const answer = await end().catch((error: unknown) => {
         // Its own error comes first, because a Host reads how it begins, and leaves room for the other: an answer cuts what is long.
-        throw unmarked === undefined ? error : new Error(`${message(error).slice(0, 1000)}; the stop of Attempt ${attempt} could not be marked: ${message(unmarked)}`)
+        throw unmarked === undefined
+          ? error
+          : new Error(`${message(error).slice(0, 1000)}; the stop of Attempt ${attempt} could not be marked: ${message(unmarked)}`)
       })
       if (unmarked === undefined) return answer
       try {
@@ -220,13 +226,19 @@ export async function receive(repository: string, bundle: string | undefined, re
     settleIn(made, repository)
   }
   // A collection in the background would be a process left behind.
-  if (bundle !== undefined) await git(repository, ['-c', 'gc.autoDetach=false', '-c', 'maintenance.autoDetach=false', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', bundle, ...refspecs], env)
+  if (bundle !== undefined)
+    await git(
+      repository,
+      ['-c', 'gc.autoDetach=false', '-c', 'maintenance.autoDetach=false', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', bundle, ...refspecs],
+      env,
+    )
 }
 
 /** The request as `schema` has it. What is refused is named by its place, never by its value: a value can be a secret. */
 export function requestOf<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   const parsed = schema.safeParse(value)
-  if (!parsed.success) throw new Error(`the request is not valid: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`)
+  if (!parsed.success)
+    throw new Error(`the request is not valid: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`)
   return parsed.data
 }
 

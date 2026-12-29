@@ -13,7 +13,11 @@ const COMMAND_MS = 120_000
 
 /** The plan of a run that has none in its prompt. */
 const planFile = (directory?: string) => {
-  try { return readFileSync(`${directory}/fake-plan.json`, 'utf8') } catch { return '' }
+  try {
+    return readFileSync(`${directory}/fake-plan.json`, 'utf8')
+  } catch {
+    return ''
+  }
 }
 
 /**
@@ -27,10 +31,13 @@ export function answering(subprocess: SubprocessRuntime, { stops = false } = {})
     const at = spec.argv.indexOf(fakeClaude)
     const { stdin } = spec.stdio
     if (at < 0 || typeof stdin !== 'object' || spec.signal?.aborted) return subprocess.spawn(spec)
-    if (!stops && /"mode":"hang"|"until":|"stays":/.test(stdin.data.includes('FAKE ') ? stdin.data : planFile(spec.env?.CLAUDE_CONFIG_DIR))) return subprocess.spawn(spec)
+    if (!stops && /"mode":"hang"|"until":|"stays":/.test(stdin.data.includes('FAKE ') ? stdin.data : planFile(spec.env?.CLAUDE_CONFIG_DIR)))
+      return subprocess.spawn(spec)
     const printed = { stdout: '', stderr: '' }
     const print = (name: keyof typeof printed) => (text: string) => void (printed[name] += text)
-    const read = (name: keyof typeof printed) => ({ readFrom: (from: number) => ({ text: printed[name].slice(from), nextOffset: printed[name].length, lossy: false }) })
+    const read = (name: keyof typeof printed) => ({
+      readFrom: (from: number) => ({ text: printed[name].slice(from), nextOffset: printed[name].length, lossy: false }),
+    })
     const done = claude({
       argv: spec.argv.slice(at + 1),
       env: Object.fromEntries(Object.entries(spec.env ?? {}).filter(([, value]) => value !== undefined)),
@@ -40,8 +47,20 @@ export function answering(subprocess: SubprocessRuntime, { stops = false } = {})
       err: print('stderr'),
       commandMs: COMMAND_MS,
       ...(stops ? { stopped: once(spec.signal!, 'abort') } : {}),
-    }).then((status: number | undefined) => ({ exitCode: status ?? 0, signal: null }), (error: Error) => (print('stderr')(`${error.stack}\n`), { exitCode: 1, signal: null }))
-    return { stdin: undefined, stdout: undefined, stderr: undefined, control: undefined, collected: { stdout: read('stdout'), stderr: read('stderr') }, done, terminate() {}, waitForExit: async () => true }
+    }).then(
+      (status: number | undefined) => ({ exitCode: status ?? 0, signal: null }),
+      (error: Error) => (print('stderr')(`${error.stack}\n`), { exitCode: 1, signal: null }),
+    )
+    return {
+      stdin: undefined,
+      stdout: undefined,
+      stderr: undefined,
+      control: undefined,
+      collected: { stdout: read('stdout'), stderr: read('stderr') },
+      done,
+      terminate() {},
+      waitForExit: async () => true,
+    }
   }
   return { spawn } as unknown as SubprocessRuntime
 }

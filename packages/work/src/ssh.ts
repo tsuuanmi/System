@@ -93,7 +93,12 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
  * program did, with `Refused` when it refused, and with a plain error for every other answer, one of another protocol among them.
  * A call that failed is told on stderr, unless it is `quiet`.
  */
-export function callMachine<Answers extends Record<string, z.ZodType>, Name extends keyof Answers & string>(machine: SshMachine, protocol: Protocol<Answers>, request: { request: Name }, options: { timeoutMs: number; signal?: AbortSignal | undefined; attempt?: string; quiet?: boolean }): Promise<z.infer<Answers[Name]>> {
+export function callMachine<Answers extends Record<string, z.ZodType>, Name extends keyof Answers & string>(
+  machine: SshMachine,
+  protocol: Protocol<Answers>,
+  request: { request: Name },
+  options: { timeoutMs: number; signal?: AbortSignal | undefined; attempt?: string; quiet?: boolean },
+): Promise<z.infer<Answers[Name]>> {
   const command = `exec ${quoted(machine.node)} ${quoted(`${machine.checkout}/${protocol.program}`)}`
   const args = ['-T', ...Object.entries(OPTIONS).flatMap(([key, value]) => ['-o', `${key}=${value}`]), '--', machine.ssh, command]
   // ssh sends variables that its configuration names (`SendEnv LANG LC_*` is common), so it is given only what it needs.
@@ -102,34 +107,48 @@ export function callMachine<Answers extends Record<string, z.ZodType>, Name exte
   if (options.attempt !== undefined) env[ATTEMPT_ENV] = options.attempt
   return new Promise((done, fail) => {
     const { timeoutMs, signal } = options
-    const child = execFile('ssh', args, { env, maxBuffer: protocol.answerBytes, timeout: Math.max(1, Math.ceil(timeoutMs)), killSignal: 'SIGKILL', signal }, (error, stdout, stderr) => {
-      if (signal?.aborted) return fail(signal.reason)
-      if (error) {
-        const { code } = error as { code?: number | string | null }
-        if (!options.quiet) process.stderr.write(`${protocol.label}: ${machine.name}: ${request.request}: ${stderr.trim().slice(-500) || `no answer (${code ?? error.signal})`}\n`)
-        if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return fail(new Error(`its answer to ${request.request} was too long`))
-        // 255 is ssh's own status; every other one is the program's.
-        if (code === 255 || error.killed || error.signal) return fail(new Silence(`it did not answer ${request.request}`))
-        return fail(new Error(typeof code === 'number' ? `its program ended with exit status ${code} on ${request.request}` : 'ssh could not be started'))
-      }
-      let answer: unknown
-      try {
-        answer = JSON.parse(stdout)
-      } catch {
-        return fail(new Error(`its answer to ${request.request} was no JSON`))
-      }
-      const refused = refusal.safeParse(answer).data?.refused
-      if (refused !== undefined) {
-        // A program of an earlier protocol may know no field that `hello` has now, and then it does not say which protocol it speaks.
-        const unknown = request.request === 'hello' && refused.startsWith('the request is not valid')
-        return fail(new Refused(`${unknown ? `it does not take the hello of protocol ${protocol.version}` : `it refused ${request.request}`}: ${refused.slice(0, 500)}`, refused))
-      }
-      const spoken = (answer as { protocol?: unknown } | null)?.protocol
-      if (request.request === 'hello' && spoken !== protocol.version) return fail(new Error(`it speaks protocol ${String(spoken).slice(0, 20)}, and this Host ${protocol.version}`))
-      const parsed = protocol.answers[request.request]!.safeParse(answer)
-      if (!parsed.success) return fail(new Error(`its answer to ${request.request} was not a clean one`))
-      done(parsed.data as z.infer<Answers[Name]>)
-    })
+    const child = execFile(
+      'ssh',
+      args,
+      { env, maxBuffer: protocol.answerBytes, timeout: Math.max(1, Math.ceil(timeoutMs)), killSignal: 'SIGKILL', signal },
+      (error, stdout, stderr) => {
+        if (signal?.aborted) return fail(signal.reason)
+        if (error) {
+          const { code } = error as { code?: number | string | null }
+          if (!options.quiet)
+            process.stderr.write(
+              `${protocol.label}: ${machine.name}: ${request.request}: ${stderr.trim().slice(-500) || `no answer (${code ?? error.signal})`}\n`,
+            )
+          if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return fail(new Error(`its answer to ${request.request} was too long`))
+          // 255 is ssh's own status; every other one is the program's.
+          if (code === 255 || error.killed || error.signal) return fail(new Silence(`it did not answer ${request.request}`))
+          return fail(new Error(typeof code === 'number' ? `its program ended with exit status ${code} on ${request.request}` : 'ssh could not be started'))
+        }
+        let answer: unknown
+        try {
+          answer = JSON.parse(stdout)
+        } catch {
+          return fail(new Error(`its answer to ${request.request} was no JSON`))
+        }
+        const refused = refusal.safeParse(answer).data?.refused
+        if (refused !== undefined) {
+          // A program of an earlier protocol may know no field that `hello` has now, and then it does not say which protocol it speaks.
+          const unknown = request.request === 'hello' && refused.startsWith('the request is not valid')
+          return fail(
+            new Refused(
+              `${unknown ? `it does not take the hello of protocol ${protocol.version}` : `it refused ${request.request}`}: ${refused.slice(0, 500)}`,
+              refused,
+            ),
+          )
+        }
+        const spoken = (answer as { protocol?: unknown } | null)?.protocol
+        if (request.request === 'hello' && spoken !== protocol.version)
+          return fail(new Error(`it speaks protocol ${String(spoken).slice(0, 20)}, and this Host ${protocol.version}`))
+        const parsed = protocol.answers[request.request]!.safeParse(answer)
+        if (!parsed.success) return fail(new Error(`its answer to ${request.request} was not a clean one`))
+        done(parsed.data as z.infer<Answers[Name]>)
+      },
+    )
     // ssh may end before it has read the request; its exit says what happened.
     child.stdin!.on('error', () => {})
     child.stdin!.end(JSON.stringify(request))
@@ -151,12 +170,27 @@ export class TooLarge extends Error {
  * bytes is `TooLarge`. An abort of `signal`, which rejects with its reason, and `limitMs` for all of it end git and what it
  * started, which carry the mark of `attempt`.
  */
-export async function bundle(repository: string, commit: string, has: string[], ref: string, { attempt, signal, limitMs, limit = BUNDLE_BYTES, within = tmpdir() }: { attempt: string; signal?: AbortSignal; limitMs: number; limit?: number; within?: string }): Promise<Buffer | undefined> {
+export async function bundle(
+  repository: string,
+  commit: string,
+  has: string[],
+  ref: string,
+  {
+    attempt,
+    signal,
+    limitMs,
+    limit = BUNDLE_BYTES,
+    within = tmpdir(),
+  }: { attempt: string; signal?: AbortSignal; limitMs: number; limit?: number; within?: string },
+): Promise<Buffer | undefined> {
   const options = { signal: AbortSignal.any([AbortSignal.timeout(limitMs), ...(signal ? [signal] : [])]) }
   const env = { [ATTEMPT_ENV]: attempt }
   let scratch: string | undefined
   try {
-    const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], env, { ...options, input: has.map((sha) => `${sha}\n`).join('') })
+    const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], env, {
+      ...options,
+      input: has.map((sha) => `${sha}\n`).join(''),
+    })
     const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
     if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known], env, options)).trim()) return undefined
     scratch = mkdtempSync(join(within, 'system-bundle-'))

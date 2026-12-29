@@ -1,7 +1,20 @@
 /** The Questions of the dashboard: adding one, to a Schedule or with a new one, and resting and waking them. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -16,7 +29,6 @@ import { createQuestions } from '../src/questions.ts'
 import { hostSession } from '../src/read.ts'
 import { createSchedules } from '../src/schedules.ts'
 import { answered, ask, linux, PAGE, READER, refusals, served, WRITER } from './support/press.ts'
-
 
 const SETTINGS = `# Mine
 - id: work
@@ -40,14 +52,25 @@ const SETTINGS = `# Mine
   config: {}
 `
 
-const BRIEF = { title: 'Which retry method suits us?', goal: 'Open the manuals.', decides: 'The retry method.', evidence: 'Manuals count.', context: 'This brief is complete.', constraints: 'At most 700 words.\n\n  Cite what you opened.  ' }
+const BRIEF = {
+  title: 'Which retry method suits us?',
+  goal: 'Open the manuals.',
+  decides: 'The retry method.',
+  evidence: 'Manuals count.',
+  context: 'This brief is complete.',
+  constraints: 'At most 700 words.\n\n  Cite what you opened.  ',
+}
 
 /** Every file and link below a directory, with what it holds. */
 function tree(directory: string): Record<string, string> {
-  return Object.fromEntries(readdirSync(directory, { recursive: true, encoding: 'utf8' }).sort().flatMap((name) => {
-    const stat = lstatSync(join(directory, name))
-    return stat.isSymbolicLink() ? [[name, 'a link']] : stat.isFile() ? [[name, readFileSync(join(directory, name), 'utf8')]] : []
-  }))
+  return Object.fromEntries(
+    readdirSync(directory, { recursive: true, encoding: 'utf8' })
+      .sort()
+      .flatMap((name) => {
+        const stat = lstatSync(join(directory, name))
+        return stat.isSymbolicLink() ? [[name, 'a link']] : stat.isFile() ? [[name, readFileSync(join(directory, name), 'utf8')]] : []
+      }),
+  )
 }
 
 /**
@@ -74,7 +97,11 @@ async function site(t: TestContext, settings = SETTINGS, elapses?: Calendar) {
     if (expression.includes('wrong')) throw new Error('Failed to parse calendar specification')
     return 'Next elapse: Mon 2026-01-19 00:00:00 UTC\n'
   }
-  const schedules = createSchedules(at, { calendar: elapses ?? calendar, now: () => Date.parse(hooks.now ?? '2026-01-15T08:00:00Z'), step: (name) => hooks.step?.(name) })
+  const schedules = createSchedules(at, {
+    calendar: elapses ?? calendar,
+    now: () => Date.parse(hooks.now ?? '2026-01-15T08:00:00Z'),
+    step: (name) => hooks.step?.(name),
+  })
   const dir = (schedule = 'weekly', project = 'shop') => join(at, 'projects', project, 'schedules', schedule)
   /** A Question file, or any other, in the directory of a Schedule. */
   const put = (name: string, text = admitted(name), schedule = 'weekly', project = 'shop') => {
@@ -89,9 +116,16 @@ async function site(t: TestContext, settings = SETTINGS, elapses?: Calendar) {
 }
 
 const chosen = (more: object = {}) => ({ do: 'ask', project: 'shop', schedule: 'weekly', ...BRIEF, ...more })
-const fresh = (more: object = {}, added: object = {}) => ({ do: 'ask', project: 'shop', added: { name: 'retries', at: '*-*-* 0/3:00:00', ...added }, ...BRIEF, ...more })
+const fresh = (more: object = {}, added: object = {}) => ({
+  do: 'ask',
+  project: 'shop',
+  added: { name: 'retries', at: '*-*-* 0/3:00:00', ...added },
+  ...BRIEF,
+  ...more,
+})
 const TASK = { ...BRIEF, constraints: ['At most 700 words.', 'Cite what you opened.'] }
-const sameTitle = (schedule: string) => `title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`
+const sameTitle = (schedule: string) =>
+  `title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`
 const SAME_TITLE = sameTitle('weekly')
 
 test('a Question added on the page, in a chosen Schedule and in a new one, is admitted by a real Host', { timeout: 300_000, ...linux }, async (t) => {
@@ -100,7 +134,9 @@ test('a Question added on the page, in a chosen Schedule and in a new one, is ad
   writeFileSync(join(at, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
   mkdirSync(join(at, 'accounts', 'codex', '1'), { recursive: true })
   writeFileSync(join(at, 'accounts', 'codex', '1', 'auth.json'), '{}')
-  writeFileSync(join(at, 'cordis.patch.yml'), `- id: work
+  writeFileSync(
+    join(at, 'cordis.patch.yml'),
+    `- id: work
   config: { workspaces: [{ name: P, path: ${JSON.stringify(at)}, check: { name: unused, run: 'true' } }] }
 - id: claude-code
   config: { command: ${JSON.stringify(fake('fake-claude.mjs'))}, root: ${JSON.stringify(join(at, 'attempts'))}, accounts: [{ ref: claude-code/1, tokenRef: TEST, capabilities: [research.investigate, research.synthesis] }] }
@@ -110,8 +146,12 @@ test('a Question added on the page, in a chosen Schedule and in a new one, is ad
   config:
     schedules:
       - { name: chosen, project: P, workflow: research, at: '*:*:0/2' }
-`)
-  const child = spawn(process.execPath, [resolve(import.meta.dirname, '../../host/bin/host.ts'), 'serve'], { env: { ...process.env, SYSTEM_HOME: at, DSH_HOME: at }, stdio: ['ignore', 'pipe', 'pipe'] })
+`,
+  )
+  const child = spawn(process.execPath, [resolve(import.meta.dirname, '../../host/bin/host.ts'), 'serve'], {
+    env: { ...process.env, SYSTEM_HOME: at, DSH_HOME: at },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   let said = ''
   child.stderr.setEncoding('utf8').on('data', (text) => (said += text))
   const exited = new Promise<void>((done) => child.once('exit', () => done()))
@@ -143,65 +183,81 @@ test('a Question added on the page, in a chosen Schedule and in a new one, is ad
     }
   }
   const titles = new Map((await call(socketPath(at), 'work.list', {})).works.map(({ id, title }) => [id, title]))
-  assert.deepEqual([titles.get(admitted.get('chosen')!), titles.get(admitted.get('brand-new')!)], ['In a chosen Schedule', 'In a new Schedule'], JSON.stringify((await call(socketPath(at), 'host.status', {})).schedules))
+  assert.deepEqual(
+    [titles.get(admitted.get('chosen')!), titles.get(admitted.get('brand-new')!)],
+    ['In a chosen Schedule', 'In a new Schedule'],
+    JSON.stringify((await call(socketPath(at), 'host.status', {})).schedules),
+  )
 })
 
-test('a brief or a new Schedule that the Host would refuse writes nothing and names the field, also where the settings name no workspace for its Project', linux, async (t) => {
-  type Case = readonly [body: object, why: RegExp]
-  const refuses = async ({ home, press }: Awaited<ReturnType<typeof site>>, cases: readonly Case[]) => {
-    const before = tree(home)
-    for (const [body, why] of cases) {
-      const what = `${why} ${JSON.stringify(body).slice(0, 200)}`
-      const answer = await press(body)
-      assert.equal(answer.status, 422, what)
-      assert.match(answer.body.refused, why, what)
-      assert.deepEqual(tree(home), before, what)
+test(
+  'a brief or a new Schedule that the Host would refuse writes nothing and names the field, also where the settings name no workspace for its Project',
+  linux,
+  async (t) => {
+    type Case = readonly [body: object, why: RegExp]
+    const refuses = async ({ home, press }: Awaited<ReturnType<typeof site>>, cases: readonly Case[]) => {
+      const before = tree(home)
+      for (const [body, why] of cases) {
+        const what = `${why} ${JSON.stringify(body).slice(0, 200)}`
+        const answer = await press(body)
+        assert.equal(answer.status, 422, what)
+        assert.match(answer.body.refused, why, what)
+        assert.deepEqual(tree(home), before, what)
+      }
     }
-  }
-  const usual = await site(t)
-  // What a Schedule of this name left, when its entry was taken out of the settings by hand.
-  mkdirSync(join(usual.home, 'schedules'))
-  writeFileSync(join(usual.home, 'schedules', 'gone.json'), '{}')
-  assert.equal((await usual.press({ do: 'pause', name: 'sorting' })).status, 200, 'a Schedule is paused')
-  await refuses(usual, [
-    [chosen({ title: ' ' }), /title: empty/],
-    [chosen({ title: 'two\nlines' }), /title: not one line/],
-    [chosen({ goal: '' }), /goal: empty/],
-    [chosen({ decides: '' }), /decides: empty/],
-    [chosen({ evidence: '' }), /evidence: empty/],
-    [chosen({ goal: 7 }), /goal: not a text/],
-    [chosen({ title: 'x'.repeat(301) }), /title: at most 300 characters/],
-    [chosen({ context: 'x'.repeat(20_001) }), /context: at most 20000 characters/],
-    [chosen({ schedule: 'none' }), /no Schedule of this name/],
-    [chosen({ schedule: undefined }), /no Schedule of this name/],
-    [chosen({ project: 'library' }), /project: /],
-    [fresh({}, { name: 'No Good' }), /name must be 1 to 40/],
-    [fresh({}, { name: '../out' }), /name must be 1 to 40/],
-    // The entry is checked before the calendar is asked.
-    [fresh({}, { name: 'No Good', at: 'wrong' }), /name must be 1 to 40/],
-    [fresh({}, { name: 'weekly' }), /name: /],
-    [fresh({}, { name: 'gone' }), /^name: the Host home has a state file of this name: take another name$/],
-    [fresh({}, { name: 'sorting' }), /name: a paused or deleted Schedule/],
-    [fresh({}, { at: 'wrong' }), /at: Failed to parse/],
-    [fresh({}, { at: '--help' }), /at: that is not a calendar expression/],
-    [fresh({ project: 'nowhere' }), /project: /],
-    [fresh({ project: '..' }), /project: /],
-    [fresh({ goal: '' }), /goal: empty/],
-  ])
-  // A name without such a file is free, beside the others.
-  assert.equal((await usual.press(fresh())).status, 200, 'a free name')
+    const usual = await site(t)
+    // What a Schedule of this name left, when its entry was taken out of the settings by hand.
+    mkdirSync(join(usual.home, 'schedules'))
+    writeFileSync(join(usual.home, 'schedules', 'gone.json'), '{}')
+    assert.equal((await usual.press({ do: 'pause', name: 'sorting' })).status, 200, 'a Schedule is paused')
+    await refuses(usual, [
+      [chosen({ title: ' ' }), /title: empty/],
+      [chosen({ title: 'two\nlines' }), /title: not one line/],
+      [chosen({ goal: '' }), /goal: empty/],
+      [chosen({ decides: '' }), /decides: empty/],
+      [chosen({ evidence: '' }), /evidence: empty/],
+      [chosen({ goal: 7 }), /goal: not a text/],
+      [chosen({ title: 'x'.repeat(301) }), /title: at most 300 characters/],
+      [chosen({ context: 'x'.repeat(20_001) }), /context: at most 20000 characters/],
+      [chosen({ schedule: 'none' }), /no Schedule of this name/],
+      [chosen({ schedule: undefined }), /no Schedule of this name/],
+      [chosen({ project: 'library' }), /project: /],
+      [fresh({}, { name: 'No Good' }), /name must be 1 to 40/],
+      [fresh({}, { name: '../out' }), /name must be 1 to 40/],
+      // The entry is checked before the calendar is asked.
+      [fresh({}, { name: 'No Good', at: 'wrong' }), /name must be 1 to 40/],
+      [fresh({}, { name: 'weekly' }), /name: /],
+      [fresh({}, { name: 'gone' }), /^name: the Host home has a state file of this name: take another name$/],
+      [fresh({}, { name: 'sorting' }), /name: a paused or deleted Schedule/],
+      [fresh({}, { at: 'wrong' }), /at: Failed to parse/],
+      [fresh({}, { at: '--help' }), /at: that is not a calendar expression/],
+      [fresh({ project: 'nowhere' }), /project: /],
+      [fresh({ project: '..' }), /project: /],
+      [fresh({ goal: '' }), /goal: empty/],
+    ])
+    // A name without such a file is free, beside the others.
+    assert.equal((await usual.press(fresh())).status, 200, 'a free name')
 
-  // The page offers the Projects that the settings name a workspace for: here two, then one, then none, without a list or a row.
-  for (const [settings, workspaces, cases] of [
-    [SETTINGS, ['shop', 'library'], []],
-    [SETTINGS.replace('      - { path: /srv/library }\n', '').replace('- { name: sorting, project: shop', '- { name: sorting, project: library'), ['shop'],
-      [[fresh({ project: 'library' }), /project: library is not a workspace/], [chosen({ project: 'library', schedule: 'sorting' }), /only a research Schedule/]]],
-    ...[SETTINGS.replace(/    workspaces:\n(      .*\n)+/, '    slots: 2\n'), SETTINGS.replace(/- id: work\n[\s\S]*?\n\n/, '')].map((none) => [none, [], [[fresh(), /project: shop is not a workspace/]]] as const),
-  ] as const) {
-    assert.deepEqual(createSchedules(home(settings)).view().workspaces, workspaces, settings)
-    await refuses(await site(t, settings), cases)
-  }
-})
+    // The page offers the Projects that the settings name a workspace for: here two, then one, then none, without a list or a row.
+    for (const [settings, workspaces, cases] of [
+      [SETTINGS, ['shop', 'library'], []],
+      [
+        SETTINGS.replace('      - { path: /srv/library }\n', '').replace('- { name: sorting, project: shop', '- { name: sorting, project: library'),
+        ['shop'],
+        [
+          [fresh({ project: 'library' }), /project: library is not a workspace/],
+          [chosen({ project: 'library', schedule: 'sorting' }), /only a research Schedule/],
+        ],
+      ],
+      ...[SETTINGS.replace(/    workspaces:\n(      .*\n)+/, '    slots: 2\n'), SETTINGS.replace(/- id: work\n[\s\S]*?\n\n/, '')].map(
+        (none) => [none, [], [[fresh(), /project: shop is not a workspace/]]] as const,
+      ),
+    ] as const) {
+      assert.deepEqual(createSchedules(home(settings)).view().workspaces, workspaces, settings)
+      await refuses(await site(t, settings), cases)
+    }
+  },
+)
 
 test('an added Question is a new file after the others, that holds the brief and is never written over another', linux, async (t) => {
   const { home, dir, files, put, press, settingsText, hooks } = await site(t)
@@ -230,9 +286,17 @@ test('an added Question is a new file after the others, that holds the brief and
   assert.deepEqual(Object.keys(parse(readFileSync(join(dir(), 'which-retry-method-suits-us-3.yml'), 'utf8'))), ['title', 'goal', 'decides', 'evidence'])
   // Two presses at once: one of the two makes its file.
   const questions = createQuestions(createSchedules(home))
-  const both = await Promise.allSettled(['One.', 'Two.'].map((goal) => questions.ask({ project: 'shop', schedule: 'weekly', ...BRIEF, title: 'At once', goal }, [])))
-  assert.deepEqual(both.map((one) => one.status), ['fulfilled', 'rejected'])
-  assert.deepEqual(files().filter((name) => name.startsWith('at-once')), ['at-once.yml'])
+  const both = await Promise.allSettled(
+    ['One.', 'Two.'].map((goal) => questions.ask({ project: 'shop', schedule: 'weekly', ...BRIEF, title: 'At once', goal }, [])),
+  )
+  assert.deepEqual(
+    both.map((one) => one.status),
+    ['fulfilled', 'rejected'],
+  )
+  assert.deepEqual(
+    files().filter((name) => name.startsWith('at-once')),
+    ['at-once.yml'],
+  )
   rmSync(join(dir(), 'at-once.yml'))
   // Also of a new Schedule whose directory holds it, with a round that the page's own list refuses.
   mkdirSync(dir('retries'), { recursive: true })
@@ -243,9 +307,17 @@ test('an added Question is a new file after the others, that holds the brief and
 
   // While it is written no name ends in .yml but those of whole files; a file that appears under the name stays.
   let seen: string[] = []
-  hooks.step = (name) => { if (name === 'question') { seen = files(); put('cau-hoi-do-dai.yml', 'title: theirs\n') } }
+  hooks.step = (name) => {
+    if (name === 'question') {
+      seen = files()
+      put('cau-hoi-do-dai.yml', 'title: theirs\n')
+    }
+  }
   await press(chosen({ title: 'Câu hỏi: độ dài?' }))
-  assert.deepEqual(seen.filter((name) => name.endsWith('.yml')), ['which-retry-method-suits-us-3.yml', 'which-retry-method-suits-us.yml'])
+  assert.deepEqual(
+    seen.filter((name) => name.endsWith('.yml')),
+    ['which-retry-method-suits-us-3.yml', 'which-retry-method-suits-us.yml'],
+  )
   assert.equal(seen.filter((name) => name.endsWith('.tmp')).length, 1)
   assert.equal(readFileSync(join(dir(), 'cau-hoi-do-dai.yml'), 'utf8'), 'title: theirs\n')
   assert.ok(files().includes('cau-hoi-do-dai-2.yml'), files().join())
@@ -258,9 +330,12 @@ test('a title that another Question of the Project has, active or resting, is re
   mkdirSync(join(home, 'elsewhere'))
   const [got, wanted]: Record<string, unknown>[] = [{}, {}]
   for (const [file, schedule, project, taken] of [
-    ['retired/x.yml', 'weekly', 'shop', true], ['x.yml', 'sorting', 'shop', true], ['retired/x.yml', 'sorting', 'shop', true],
+    ['retired/x.yml', 'weekly', 'shop', true],
+    ['x.yml', 'sorting', 'shop', true],
+    ['retired/x.yml', 'sorting', 'shop', true],
     // A Schedule that the settings do not hold now, as a paused one.
-    ['x.yml', 'aside', 'shop', true], ['x.yml', 'weekly', 'library', false],
+    ['x.yml', 'aside', 'shop', true],
+    ['x.yml', 'weekly', 'library', false],
   ] as const) {
     rmSync(join(home, 'projects'), { recursive: true, force: true })
     put('stays.yml')
@@ -269,7 +344,11 @@ test('a title that another Question of the Project has, active or resting, is re
     // No directory of a Schedule, and one that leads out: neither holds up the press.
     writeFileSync(join(dir(), '..', 'note.txt'), '')
     symlinkSync(join(home, 'elsewhere'), dir('out'))
-    for (const [title, body] of [['new', chosen({ title: 'new' })], ['rests', { do: 'wake', name: 'weekly', file: 'rests.yml' }], ['active', { do: 'rest', name: 'weekly', file: 'active.yml' }]] as const) {
+    for (const [title, body] of [
+      ['new', chosen({ title: 'new' })],
+      ['rests', { do: 'wake', name: 'weekly', file: 'rests.yml' }],
+      ['active', { do: 'rest', name: 'weekly', file: 'active.yml' }],
+    ] as const) {
       put(file, admitted(title), schedule, project)
       const before = tree(home)
       const answer = await press(body)
@@ -281,22 +360,33 @@ test('a title that another Question of the Project has, active or resting, is re
   assert.deepEqual(got, wanted)
   // Compared character for character.
   assert.equal((await press(chosen({ title: 'New' }))).status, 200)
-  assert.equal((await press(chosen({ title: 'New' , goal: 'Another.' }))).status, 422)
+  assert.equal((await press(chosen({ title: 'New', goal: 'Another.' }))).status, 422)
 })
 
-test('a directory of another Schedule that the page may not open holds up no press, and what it may open there counts; a schedules/ that cannot be listed refuses each by name', { skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory') }, async (t) => {
+test('a directory of another Schedule that the page may not open holds up no press, and what it may open there counts; a schedules/ that cannot be listed refuses each by name', {
+  skip: linux.skip || (process.getuid?.() === 0 && 'root opens every directory'),
+}, async (t) => {
   const { home, dir, put, press } = await site(t)
   put('stays.yml')
   put('x.yml', admitted('held'), 'sorting')
   put('retired/x.yml', admitted('rests there'), 'sorting')
   const got: Record<string, unknown> = {}
   // Closed, one that gives its names and nothing in it, and one whose resting Questions are closed.
-  for (const [what, closed, mode] of [['closed', dir('sorting'), 0o000], ['names only', dir('sorting'), 0o400], ['retired closed', join(dir('sorting'), 'retired'), 0o000]] as const) {
+  for (const [what, closed, mode] of [
+    ['closed', dir('sorting'), 0o000],
+    ['names only', dir('sorting'), 0o400],
+    ['retired closed', join(dir('sorting'), 'retired'), 0o000],
+  ] as const) {
     put('rests.yml', admitted(`rests, ${what}`))
     put('retired/wakes.yml', admitted(`wakes, ${what}`))
     chmodSync(closed, mode)
     try {
-      for (const body of [chosen({ title: `new, ${what}` }), { do: 'rest', name: 'weekly', file: 'rests.yml' }, { do: 'wake', name: 'weekly', file: 'wakes.yml' }]) got[`${what}: ${body.do}`] = (await press(body)).body.refused
+      for (const body of [
+        chosen({ title: `new, ${what}` }),
+        { do: 'rest', name: 'weekly', file: 'rests.yml' },
+        { do: 'wake', name: 'weekly', file: 'wakes.yml' },
+      ])
+        got[`${what}: ${body.do}`] = (await press(body)).body.refused
       if (what === 'retired closed') assert.equal((await press(chosen({ title: 'held' }))).body.refused, sameTitle('sorting'))
     } finally {
       chmodSync(closed, 0o700)
@@ -311,7 +401,12 @@ test('a directory of another Schedule that the page may not open holds up no pre
   for (const mode of [0o000, 0o300, 0o400]) {
     chmodSync(join(dir(), '..'), mode)
     try {
-      for (const body of [chosen(), fresh(), { do: 'rest', name: 'weekly', file: 'stays.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }]) assert.equal((await press(body)).body.refused, 'the directory schedules of the Project shop cannot be listed (EACCES)', `${mode.toString(8)} ${JSON.stringify(body)}`)
+      for (const body of [chosen(), fresh(), { do: 'rest', name: 'weekly', file: 'stays.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }])
+        assert.equal(
+          (await press(body)).body.refused,
+          'the directory schedules of the Project shop cannot be listed (EACCES)',
+          `${mode.toString(8)} ${JSON.stringify(body)}`,
+        )
     } finally {
       chmodSync(join(dir(), '..'), 0o700)
     }
@@ -325,12 +420,20 @@ test('where the files are numbered the new one gets the number after the highest
     // Numbered on purpose, with one digit: the new file is after the highest, and sorts after it.
     [['beta.yml', 'q-2026-plans.yml', 'q-7.yml', '1-a.yml'], ['After a'], ['1-a.yml', '2-after-a.yml', 'beta.yml', 'q-2026-plans.yml', 'q-7.yml']],
     [['02-b.yml', 'retired/07-old.yml'], ['Next'], ['02-b.yml', '08-next.yml']],
-    [['02-b.yml', '08-next.yml', '99-last.yml', 'retired/07-old.yml'], ['Over', 'And on'], ['02-b.yml', '08-next.yml', '99-last.yml', 'z100-over.yml', 'z101-and-on.yml']],
+    [
+      ['02-b.yml', '08-next.yml', '99-last.yml', 'retired/07-old.yml'],
+      ['Over', 'And on'],
+      ['02-b.yml', '08-next.yml', '99-last.yml', 'z100-over.yml', 'z101-and-on.yml'],
+    ],
   ] as const) {
     const { files, put, press } = await site(t)
     for (const name of held) put(name)
     for (const title of titles) await press(chosen({ title }))
-    assert.deepEqual(files().filter((name) => name.endsWith('.yml')), expected, `${titles} beside ${held}`)
+    assert.deepEqual(
+      files().filter((name) => name.endsWith('.yml')),
+      expected,
+      `${titles} beside ${held}`,
+    )
   }
 })
 
@@ -358,31 +461,52 @@ test('the answer counts the Questions that stand before the new one in the turn,
   assert.deepEqual((await press(fresh())).body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 1, there: 2 }, 'a new Schedule')
 })
 
-test('a new Schedule is written after its Question, at the end of the list, with every other byte kept, also into an empty list and a file of other line ends', linux, async (t) => {
-  const { dir, files, press, settingsText, hooks } = await site(t)
-  let atSettings: string[] | undefined
-  hooks.step = (name) => { if (name === 'settings') { atSettings = files('retries'); throw new Error('stopped') } }
-  assert.equal((await press(fresh())).status, 422, 'stopped before the settings')
-  assert.deepEqual(atSettings, ['which-retry-method-suits-us.yml'], 'the Question is there before the Schedule')
-  assert.equal(settingsText(), SETTINGS, 'a stopped press leaves the settings')
-  hooks.step = undefined
-  const answer = await press(fresh())
-  assert.deepEqual(answer.body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 0 })
-  assert.deepEqual(files('retries'), ['which-retry-method-suits-us.yml'], 'the Question of the stopped press is not written twice')
-  assert.equal(settingsText(), SETTINGS.replace('# after the list\n', `      - name: retries\n        project: shop\n        workflow: research\n        at: "*-*-* 0/3:00:00"\n# after the list\n`))
-  assert.deepEqual(parse(readFileSync(join(dir('retries'), files('retries')[0]!), 'utf8')), TASK)
+test(
+  'a new Schedule is written after its Question, at the end of the list, with every other byte kept, also into an empty list and a file of other line ends',
+  linux,
+  async (t) => {
+    const { dir, files, press, settingsText, hooks } = await site(t)
+    let atSettings: string[] | undefined
+    hooks.step = (name) => {
+      if (name === 'settings') {
+        atSettings = files('retries')
+        throw new Error('stopped')
+      }
+    }
+    assert.equal((await press(fresh())).status, 422, 'stopped before the settings')
+    assert.deepEqual(atSettings, ['which-retry-method-suits-us.yml'], 'the Question is there before the Schedule')
+    assert.equal(settingsText(), SETTINGS, 'a stopped press leaves the settings')
+    hooks.step = undefined
+    const answer = await press(fresh())
+    assert.deepEqual(answer.body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 0 })
+    assert.deepEqual(files('retries'), ['which-retry-method-suits-us.yml'], 'the Question of the stopped press is not written twice')
+    assert.equal(
+      settingsText(),
+      SETTINGS.replace(
+        '# after the list\n',
+        `      - name: retries\n        project: shop\n        workflow: research\n        at: "*-*-* 0/3:00:00"\n# after the list\n`,
+      ),
+    )
+    assert.deepEqual(parse(readFileSync(join(dir('retries'), files('retries')[0]!), 'utf8')), TASK)
 
-  const bare = '- id: work\n  config: { workspaces: [{ name: shop, path: /s }] }\n- id: schedule\n  config:\n    schedules: []'
-  for (const [settings, expected] of [
-    [bare, bare.replace(' []', '\n      - name: "true"\n        project: shop\n        workflow: research\n        at: daily')],
-    [SETTINGS.replaceAll('\n', '\r\n'), SETTINGS.replace('# after the list\n', '      - name: "true"\n        project: shop\n        workflow: research\n        at: daily\n# after the list\n').replaceAll('\n', '\r\n')],
-  ] as const) {
-    const { press, settingsText } = await site(t, settings)
-    const answer = await press(fresh({}, { name: 'true', at: 'daily' }))
-    assert.equal(answer.status, 200, JSON.stringify(answer.body))
-    assert.equal(settingsText(), expected, settings)
-  }
-})
+    const bare = '- id: work\n  config: { workspaces: [{ name: shop, path: /s }] }\n- id: schedule\n  config:\n    schedules: []'
+    for (const [settings, expected] of [
+      [bare, bare.replace(' []', '\n      - name: "true"\n        project: shop\n        workflow: research\n        at: daily')],
+      [
+        SETTINGS.replaceAll('\n', '\r\n'),
+        SETTINGS.replace(
+          '# after the list\n',
+          '      - name: "true"\n        project: shop\n        workflow: research\n        at: daily\n# after the list\n',
+        ).replaceAll('\n', '\r\n'),
+      ],
+    ] as const) {
+      const { press, settingsText } = await site(t, settings)
+      const answer = await press(fresh({}, { name: 'true', at: 'daily' }))
+      assert.equal(answer.status, 200, JSON.stringify(answer.body))
+      assert.equal(settingsText(), expected, settings)
+    }
+  },
+)
 
 test('the list gives the Questions in the order they are asked, what is none with why, and the resting ones, at most 200 of them', linux, async (t) => {
   const { home, dir, put, list } = await site(t, SETTINGS.replace('at: daily }', 'at: daily, round: 7 }'))
@@ -402,25 +526,31 @@ test('the list gives the Questions in the order they are asked, what is none wit
   put('retired/r.yml', 'title: rests\n')
   const got = await list('weekly')
   assert.doesNotMatch(JSON.stringify(got), /example\.com/)
-  assert.deepEqual(got.questions.map((one: any) => [one.file, one.title?.slice(0, 20), one.why?.replace(/ at line.*/, '')]), [
-    ['B.yml', 'first', undefined],
-    ['b.yml', '<b>second</b>', undefined],
-    ['c.yml', undefined, 'has no title that is text'],
-    ['d.yml', undefined, 'is not YAML that can be read: BAD_INDENT'],
-    ['e.yml', undefined, 'is over 1 MiB'],
-    ['f.yml', 'long long long long ', undefined],
-    ['g.yml', undefined, 'is not a file'],
-    ['h.yml', undefined, 'could not be read (ENOENT)'],
-    ['i.yml', '<b>second</b>', undefined],
-    ['j.yml', undefined, 'is a link out of the Schedules of this Project, which the page does not read'],
-  ])
+  assert.deepEqual(
+    got.questions.map((one: any) => [one.file, one.title?.slice(0, 20), one.why?.replace(/ at line.*/, '')]),
+    [
+      ['B.yml', 'first', undefined],
+      ['b.yml', '<b>second</b>', undefined],
+      ['c.yml', undefined, 'has no title that is text'],
+      ['d.yml', undefined, 'is not YAML that can be read: BAD_INDENT'],
+      ['e.yml', undefined, 'is over 1 MiB'],
+      ['f.yml', 'long long long long ', undefined],
+      ['g.yml', undefined, 'is not a file'],
+      ['h.yml', undefined, 'could not be read (ENOENT)'],
+      ['i.yml', '<b>second</b>', undefined],
+      ['j.yml', undefined, 'is a link out of the Schedules of this Project, which the page does not read'],
+    ],
+  )
   assert.equal(got.questions[5].title.length, 301)
   assert.deepEqual(got.resting, [{ file: 'r.yml', title: 'rests' }])
 
   // What the list takes for a Question is what the Host takes, but for the link out, which the page does not read.
   const host: string[] = []
   for await (const one of questionEntries(dir(), parse)) if (one.refusal === undefined) host.push(one.file)
-  assert.deepEqual(got.questions.filter((one: any) => one.title).map((one: any) => one.file), host.filter((file) => file !== 'e.yml' && file !== 'j.yml'))
+  assert.deepEqual(
+    got.questions.filter((one: any) => one.title).map((one: any) => one.file),
+    host.filter((file) => file !== 'e.yml' && file !== 'j.yml'),
+  )
 
   // The other Schedule has a round.
   put('a.yml', 'title: a\nround: 3\n', 'sorting')
@@ -434,95 +564,143 @@ test('the list gives the Questions in the order they are asked, what is none wit
   assert.match((await list('sorting')).failed, /is a link/, 'a directory that is a link to nothing')
 })
 
-test('the view gives each Schedule in use its Questions from the one after the last asked, round to that one, with when each comes and how long a round takes', linux, async (t) => {
-  let calls = 0
-  /** Every even hour, in UTC. */
-  const even: Calendar = async (_, list) => {
-    calls++
-    const first = (Math.floor(Date.parse(list!.after) / 7_200_000) + 1) * 7_200_000
-    return Array.from({ length: list!.count }, (_, n) => `Next elapse: Thu ${new Date(first + n * 7_200_000).toISOString().slice(0, 19).replace('T', ' ')} UTC\n`).join('')
-  }
-  // Two Schedules of one cadence, with different numbers of Questions.
-  const { home, port, put, dir, hooks } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
-  const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
-  assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [], more: [] })
-  const hour = (n: number) => `2026-01-15T${n}:00:00.000Z`
-  for (const name of ['a.yml', 'b.yml', 'd.yml', 'retired/x.yml', 'retired/y.yml']) put(name)
-  put('c.yml', '[')
-  put('only.yml', admitted('only'), 'sorting')
-  mkdirSync(join(home, 'schedules'))
-  const state = (name: string, more: object) => writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 3, ...more }))
-  // Without a state it was never fired: from the first, at times that are not known.
-  const [weekly, sorting] = await turns()
-  assert.deepEqual({ ...weekly, refused: weekly.refused.map(({ file }: { file: string }) => file) }, { name: 'weekly', questions: [{ title: 'a.yml' }, { title: 'b.yml' }, { title: 'd.yml' }], refused: ['c.yml'], resting: 2, every: 6 * 3_600_000 })
-  assert.deepEqual(sorting, { name: 'sorting', questions: [{ title: 'only' }], refused: [], resting: 0, every: 2 * 3_600_000 })
-  const asked = calls
-  state('weekly', { lastQuestion: 'b.yml', at: 'weekly', nextAt: hour(10) })
-  state('sorting', { lastQuestion: 'only.yml', at: 'weekly', nextAt: hour(10) })
-  const [after, one] = await turns()
-  assert.deepEqual([after.nextAt, after.questions], [hour(10), [{ title: 'd.yml', at: hour(10) }, { title: 'a.yml', at: hour(12) }, { title: 'b.yml', at: hour(14) }]])
-  assert.deepEqual(one.questions, [{ title: 'only', at: hour(10) }], 'one Question comes again and again')
-  assert.equal(calls, asked, 'the calendar is not asked again before its first time has passed')
-  hooks.now = hour(10)
-  assert.deepEqual((await turns()).map((x: { every: number }) => x.every / 3_600_000), [6, 2])
-  assert.equal(calls, asked + 1, 'and once more for the cadence when it has')
-  delete hooks.now
-  // A stored time the calendar does not give tells that one alone; one that passed, or is of another cadence, tells none.
-  for (const [more, at] of [[{ nextAt: hour(11) }, [hour(11), undefined, undefined]], [{ nextAt: '2026-01-15T07:00:00.000Z' }, [undefined, undefined, undefined]], [{ nextAt: hour(10), at: 'daily' }, [undefined, undefined, undefined]]] as const) {
-    state('weekly', { lastQuestion: 'd.yml', at: 'weekly', ...more })
-    assert.deepEqual((await turns())[0].questions.map((x: { title: string; at?: string }) => [x.title, x.at]), ['a.yml', 'b.yml', 'd.yml'].map((title, n) => [title, at[n]]))
-  }
-  // One the page does not read and the Host asks has its turn too.
-  put('e-big.yml', `title: big\ngoal: ${'x'.repeat(1024 * 1024)}\n`)
-  assert.deepEqual((await turns())[0].questions[0], { file: 'e-big.yml', why: 'is over 1 MiB' })
-  // The Host asks one that it refuses again and again, so neither it nor any after it comes, and no round ends.
-  state('weekly', { lastQuestion: 'e-big.yml', at: 'weekly', nextAt: hour(10) })
-  put('b.yml', 'title: b\n')
-  const { questions, every } = (await turns())[0]
-  assert.deepEqual([questions, every], [[{ title: 'a.yml', at: hour(10) }, { title: 'b', why: 'the Host refuses it, and asks none after it: goal: missing; decides: missing; evidence: missing' }, { title: 'd.yml' }, { file: 'e-big.yml', why: 'is over 1 MiB' }], undefined])
-  // Of more files than are read only the first has a time, and the rest are counted.
-  put('b.yml')
-  for (let n = 0; n < 200; n++) put(`f${String(n).padStart(3, '0')}.yml`)
-  const many = (await turns())[0]
-  assert.deepEqual([many.questions.length + many.refused.length, many.more, many.every], [200, 5, undefined])
-  assert.deepEqual([many.questions[0], many.questions.filter((x: { at?: string }) => x.at).length], [{ title: 'f000.yml', at: hour(10) }, 1])
-  rmSync(dir(), { recursive: true })
-  symlinkSync(home, dir())
-  assert.deepEqual((await turns())[0], { name: 'weekly', failed: 'the directory weekly is a link to another place, or no directory' })
-})
+test(
+  'the view gives each Schedule in use its Questions from the one after the last asked, round to that one, with when each comes and how long a round takes',
+  linux,
+  async (t) => {
+    let calls = 0
+    /** Every even hour, in UTC. */
+    const even: Calendar = async (_, list) => {
+      calls++
+      const first = (Math.floor(Date.parse(list!.after) / 7_200_000) + 1) * 7_200_000
+      return Array.from(
+        { length: list!.count },
+        (_, n) => `Next elapse: Thu ${new Date(first + n * 7_200_000).toISOString().slice(0, 19).replace('T', ' ')} UTC\n`,
+      ).join('')
+    }
+    // Two Schedules of one cadence, with different numbers of Questions.
+    const { home, port, put, dir, hooks } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
+    const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
+    assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [], more: [] })
+    const hour = (n: number) => `2026-01-15T${n}:00:00.000Z`
+    for (const name of ['a.yml', 'b.yml', 'd.yml', 'retired/x.yml', 'retired/y.yml']) put(name)
+    put('c.yml', '[')
+    put('only.yml', admitted('only'), 'sorting')
+    mkdirSync(join(home, 'schedules'))
+    const state = (name: string, more: object) => writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 3, ...more }))
+    // Without a state it was never fired: from the first, at times that are not known.
+    const [weekly, sorting] = await turns()
+    assert.deepEqual(
+      { ...weekly, refused: weekly.refused.map(({ file }: { file: string }) => file) },
+      { name: 'weekly', questions: [{ title: 'a.yml' }, { title: 'b.yml' }, { title: 'd.yml' }], refused: ['c.yml'], resting: 2, every: 6 * 3_600_000 },
+    )
+    assert.deepEqual(sorting, { name: 'sorting', questions: [{ title: 'only' }], refused: [], resting: 0, every: 2 * 3_600_000 })
+    const asked = calls
+    state('weekly', { lastQuestion: 'b.yml', at: 'weekly', nextAt: hour(10) })
+    state('sorting', { lastQuestion: 'only.yml', at: 'weekly', nextAt: hour(10) })
+    const [after, one] = await turns()
+    assert.deepEqual(
+      [after.nextAt, after.questions],
+      [
+        hour(10),
+        [
+          { title: 'd.yml', at: hour(10) },
+          { title: 'a.yml', at: hour(12) },
+          { title: 'b.yml', at: hour(14) },
+        ],
+      ],
+    )
+    assert.deepEqual(one.questions, [{ title: 'only', at: hour(10) }], 'one Question comes again and again')
+    assert.equal(calls, asked, 'the calendar is not asked again before its first time has passed')
+    hooks.now = hour(10)
+    assert.deepEqual(
+      (await turns()).map((x: { every: number }) => x.every / 3_600_000),
+      [6, 2],
+    )
+    assert.equal(calls, asked + 1, 'and once more for the cadence when it has')
+    delete hooks.now
+    // A stored time the calendar does not give tells that one alone; one that passed, or is of another cadence, tells none.
+    for (const [more, at] of [
+      [{ nextAt: hour(11) }, [hour(11), undefined, undefined]],
+      [{ nextAt: '2026-01-15T07:00:00.000Z' }, [undefined, undefined, undefined]],
+      [{ nextAt: hour(10), at: 'daily' }, [undefined, undefined, undefined]],
+    ] as const) {
+      state('weekly', { lastQuestion: 'd.yml', at: 'weekly', ...more })
+      assert.deepEqual(
+        (await turns())[0].questions.map((x: { title: string; at?: string }) => [x.title, x.at]),
+        ['a.yml', 'b.yml', 'd.yml'].map((title, n) => [title, at[n]]),
+      )
+    }
+    // One the page does not read and the Host asks has its turn too.
+    put('e-big.yml', `title: big\ngoal: ${'x'.repeat(1024 * 1024)}\n`)
+    assert.deepEqual((await turns())[0].questions[0], { file: 'e-big.yml', why: 'is over 1 MiB' })
+    // The Host asks one that it refuses again and again, so neither it nor any after it comes, and no round ends.
+    state('weekly', { lastQuestion: 'e-big.yml', at: 'weekly', nextAt: hour(10) })
+    put('b.yml', 'title: b\n')
+    const { questions, every } = (await turns())[0]
+    assert.deepEqual(
+      [questions, every],
+      [
+        [
+          { title: 'a.yml', at: hour(10) },
+          { title: 'b', why: 'the Host refuses it, and asks none after it: goal: missing; decides: missing; evidence: missing' },
+          { title: 'd.yml' },
+          { file: 'e-big.yml', why: 'is over 1 MiB' },
+        ],
+        undefined,
+      ],
+    )
+    // Of more files than are read only the first has a time, and the rest are counted.
+    put('b.yml')
+    for (let n = 0; n < 200; n++) put(`f${String(n).padStart(3, '0')}.yml`)
+    const many = (await turns())[0]
+    assert.deepEqual([many.questions.length + many.refused.length, many.more, many.every], [200, 5, undefined])
+    assert.deepEqual([many.questions[0], many.questions.filter((x: { at?: string }) => x.at).length], [{ title: 'f000.yml', at: hour(10) }, 1])
+    rmSync(dir(), { recursive: true })
+    symlinkSync(home, dir())
+    assert.deepEqual((await turns())[0], { name: 'weekly', failed: 'the directory weekly is a link to another place, or no directory' })
+  },
+)
 
-test('how often a Question comes back is the average of the cadence over whole weeks, whatever the hour of the reading, and is left out where the calendar does not tell it', linux, async (t) => {
-  let broken = false
-  const calendar: Calendar = async (at, list) => {
-    if (broken) throw new Error('no calendar')
-    return localCalendar(Date.now)(at, list)
-  }
-  const { home, port, put, hooks } = await site(t, SETTINGS, calendar)
-  /** The hours after which each Question comes back, of one Schedule with 2 Questions and one with 20. */
-  const hours = async (two: string, twenty = two) => {
-    writeFileSync(join(home, 'cordis.patch.yml'), SETTINGS.replace('at: weekly ', `at: '${two}' `).replace('workflow: sort, at: daily', `workflow: research, at: '${twenty}'`))
-    return (await ask(port, '/view.json', READER)).body.settings.turns.map(({ every }: { every?: number }) => every && Math.round(every / 3_600_000))
-  }
-  for (let n = 0; n < 20; n++) put(`q${n + 10}.yml`, undefined, n < 2 ? 'weekly' : 'sorting')
-  for (let n = 0; n < 2; n++) put(`r${n}.yml`, undefined, 'sorting')
-  // 5 times a week, and 14 times a day. A Thursday in the daytime, one in the night, and a Monday between two of the five.
-  for (const now of ['2026-01-15T10:30:00Z', '2026-01-15T23:30:00Z', '2026-01-19T09:30:00Z']) {
-    hooks.now = now
-    assert.deepEqual(await hours('Mon *-*-* 08..12:20:00', '*-*-* 09..22:00:00'), [67, 34], now)
-  }
-  // Less than weekly: over a year.
-  assert.deepEqual(await hours('*-*-01 08:00:00'), [1460, 14600])
-  // Too often for a whole week of times, and all its times on one day of the month.
-  assert.deepEqual(await hours('*-*-* *:*:00', '*-*-01 *:*:00'), [undefined, undefined])
-  // A calendar that failed is asked again after a minute, and not before.
-  broken = true
-  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
-  broken = false
-  hooks.now = '2026-01-19T09:30:59Z'
-  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
-  hooks.now = '2026-01-19T09:31:00Z'
-  assert.deepEqual(await hours('*-*-* 00/2:00:00'), [4, 40])
-})
+test(
+  'how often a Question comes back is the average of the cadence over whole weeks, whatever the hour of the reading, and is left out where the calendar does not tell it',
+  linux,
+  async (t) => {
+    let broken = false
+    const calendar: Calendar = async (at, list) => {
+      if (broken) throw new Error('no calendar')
+      return localCalendar(Date.now)(at, list)
+    }
+    const { home, port, put, hooks } = await site(t, SETTINGS, calendar)
+    /** The hours after which each Question comes back, of one Schedule with 2 Questions and one with 20. */
+    const hours = async (two: string, twenty = two) => {
+      writeFileSync(
+        join(home, 'cordis.patch.yml'),
+        SETTINGS.replace('at: weekly ', `at: '${two}' `).replace('workflow: sort, at: daily', `workflow: research, at: '${twenty}'`),
+      )
+      return (await ask(port, '/view.json', READER)).body.settings.turns.map(({ every }: { every?: number }) => every && Math.round(every / 3_600_000))
+    }
+    for (let n = 0; n < 20; n++) put(`q${n + 10}.yml`, undefined, n < 2 ? 'weekly' : 'sorting')
+    for (let n = 0; n < 2; n++) put(`r${n}.yml`, undefined, 'sorting')
+    // 5 times a week, and 14 times a day. A Thursday in the daytime, one in the night, and a Monday between two of the five.
+    for (const now of ['2026-01-15T10:30:00Z', '2026-01-15T23:30:00Z', '2026-01-19T09:30:00Z']) {
+      hooks.now = now
+      assert.deepEqual(await hours('Mon *-*-* 08..12:20:00', '*-*-* 09..22:00:00'), [67, 34], now)
+    }
+    // Less than weekly: over a year.
+    assert.deepEqual(await hours('*-*-01 08:00:00'), [1460, 14600])
+    // Too often for a whole week of times, and all its times on one day of the month.
+    assert.deepEqual(await hours('*-*-* *:*:00', '*-*-01 *:*:00'), [undefined, undefined])
+    // A calendar that failed is asked again after a minute, and not before.
+    broken = true
+    assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
+    broken = false
+    hooks.now = '2026-01-19T09:30:59Z'
+    assert.deepEqual(await hours('*-*-* 00/2:00:00'), [undefined, undefined])
+    hooks.now = '2026-01-19T09:31:00Z'
+    assert.deepEqual(await hours('*-*-* 00/2:00:00'), [4, 40])
+  },
+)
 
 test('a Question of very many keys does not hold up the page, and a key that stands twice refuses it as the Host does', linux, async (t) => {
   const { put, list } = await site(t)
@@ -530,12 +708,20 @@ test('a Question of very many keys does not hold up the page, and a key that sta
   put('twice.yml', 'title: a\nmore: { x: 1, x: 2 }\n')
   // The parser's check of keys looks through the keys before at each key: it is asked for none, however busy the machine.
   const require = createRequire(import.meta.resolve('yaml'))
-  const includes = t.mock.method(require('./compose/util-map-includes.js') as { mapIncludes: (context: { options: { uniqueKeys?: unknown } }) => boolean }, 'mapIncludes')
+  const includes = t.mock.method(
+    require('./compose/util-map-includes.js') as { mapIncludes: (context: { options: { uniqueKeys?: unknown } }) => boolean },
+    'mapIncludes',
+  )
   const got = await list('weekly')
-  const many = includes.mock.calls.filter((call) => (call.arguments as unknown as [unknown, unknown[]])[1].length > 1000).map((call) => call.arguments[0].options.uniqueKeys)
+  const many = includes.mock.calls
+    .filter((call) => (call.arguments as unknown as [unknown, unknown[]])[1].length > 1000)
+    .map((call) => call.arguments[0].options.uniqueKeys)
   assert.ok(many.length >= 28_000, `${many.length}`)
   assert.equal(many.filter((unique) => unique !== false).length, 0)
-  assert.deepEqual(got.questions, [{ file: 'many.yml', title: 'many' }, { file: 'twice.yml', why: 'is not YAML that can be read: DUPLICATE_KEY' }])
+  assert.deepEqual(got.questions, [
+    { file: 'many.yml', title: 'many' },
+    { file: 'twice.yml', why: 'is not YAML that can be read: DUPLICATE_KEY' },
+  ])
 })
 
 test('a Question rests and wakes, and the last one of a Schedule does not rest', linux, async (t) => {
@@ -547,7 +733,10 @@ test('a Question rests and wakes, and the last one of a Schedule does not rest',
   // Two begun at once: one of the two stays.
   const questions = createQuestions(createSchedules(home))
   const both = await Promise.allSettled([questions.move('weekly', 'a.yml', 'rest'), questions.move('weekly', 'b.yml', 'rest')])
-  assert.deepEqual(both.map((one) => one.status), ['fulfilled', 'rejected'])
+  assert.deepEqual(
+    both.map((one) => one.status),
+    ['fulfilled', 'rejected'],
+  )
   assert.match((await move('rest', 'b.yml')).body.refused, /the last Question of a Schedule cannot rest: pause the Schedule instead/)
   const rested = readdirSync(join(dir(), 'retired'))
   assert.equal(rested.length, 1)
@@ -568,17 +757,18 @@ test('a Question rests and wakes, and the last one of a Schedule does not rest',
   // A wake and a new Question of one title, sent at once in either order, make one active Question.
   // The one looks for its title while the other moves or writes its file, where it begins some turns later.
   for (let n = 0; n < 20; n++) put(`other-${n}.yml`)
-  for (const later of ['ask', 'wake'] as const) for (const turns of [0, 8, 16, 24, 32, 40, 60, 80]) {
-    const title = `${later} ${turns}`
-    put('retired/one.yml', admitted(title))
-    const sends = { wake: () => questions.move('weekly', 'one.yml', 'wake'), ask: () => questions.ask(chosen({ title }), []) }
-    const first = sends[later === 'ask' ? 'wake' : 'ask']()
-    for (let n = 0; n < turns; n++) await setImmediate()
-    const ends = await Promise.allSettled([first, sends[later]()])
-    const active = files().filter((file) => file.endsWith('.yml') && readFileSync(join(dir(), file), 'utf8').startsWith(`title: ${title}\n`))
-    assert.deepEqual([title, ends.filter(({ status }) => status === 'fulfilled').length, active.length], [title, 1, 1])
-    for (const file of active) rmSync(join(dir(), file))
-  }
+  for (const later of ['ask', 'wake'] as const)
+    for (const turns of [0, 8, 16, 24, 32, 40, 60, 80]) {
+      const title = `${later} ${turns}`
+      put('retired/one.yml', admitted(title))
+      const sends = { wake: () => questions.move('weekly', 'one.yml', 'wake'), ask: () => questions.ask(chosen({ title }), []) }
+      const first = sends[later === 'ask' ? 'wake' : 'ask']()
+      for (let n = 0; n < turns; n++) await setImmediate()
+      const ends = await Promise.allSettled([first, sends[later]()])
+      const active = files().filter((file) => file.endsWith('.yml') && readFileSync(join(dir(), file), 'utf8').startsWith(`title: ${title}\n`))
+      assert.deepEqual([title, ends.filter(({ status }) => status === 'fulfilled').length, active.length], [title, 1, 1])
+      for (const file of active) rmSync(join(dir(), file))
+    }
   // A link stays where it is: a relative one would point elsewhere from retired/.
   symlinkSync('a.yml', join(dir(), 'link.yml'))
   assert.match((await move('rest', 'link.yml')).body.refused, /is a link/)
@@ -588,14 +778,18 @@ test('a press that a stop left halfway is done by the next one', linux, async (t
   const { dir, files, put, press, hooks } = await site(t)
   put('a.yml')
   put('b.yml')
-  hooks.step = (name) => { if (name === 'moved') throw new Error('stopped') }
+  hooks.step = (name) => {
+    if (name === 'moved') throw new Error('stopped')
+  }
   assert.equal((await press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 422)
   assert.deepEqual([files(), readdirSync(join(dir(), 'retired'))], [['a.yml', 'b.yml', 'retired'], ['a.yml']])
   // The same file under both names is one Question, which wakes beside itself.
   hooks.step = undefined
   assert.equal((await press({ do: 'wake', name: 'weekly', file: 'a.yml' })).status, 200)
   assert.deepEqual([files(), readdirSync(join(dir(), 'retired'))], [['a.yml', 'b.yml', 'retired'], []])
-  hooks.step = (name) => { if (name === 'moved') throw new Error('stopped') }
+  hooks.step = (name) => {
+    if (name === 'moved') throw new Error('stopped')
+  }
   assert.equal((await press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 422)
   hooks.step = undefined
   assert.equal((await press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 200)
@@ -622,7 +816,13 @@ test('a name from the page or the settings reaches no file outside the schedules
   // Each directory on the way, in turn, a link to one elsewhere.
   const elsewhere = mkdtempSync(join(tmpdir(), 'system-ui-q-out-'))
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }))
-  for (const part of [['projects'], ['projects', 'shop'], ['projects', 'shop', 'schedules'], ['projects', 'shop', 'schedules', 'weekly'], ['projects', 'shop', 'schedules', 'weekly', 'retired']]) {
+  for (const part of [
+    ['projects'],
+    ['projects', 'shop'],
+    ['projects', 'shop', 'schedules'],
+    ['projects', 'shop', 'schedules', 'weekly'],
+    ['projects', 'shop', 'schedules', 'weekly', 'retired'],
+  ]) {
     const path = join(home, ...part)
     const kept = join(elsewhere, 'kept')
     renameSync(path, kept)
@@ -630,7 +830,8 @@ test('a name from the page or the settings reaches no file outside the schedules
     const held = tree(kept)
     const got = await list('weekly')
     assert.match(got.failed ?? '', /is a link/, part.join('/'))
-    for (const body of [{ do: 'rest', name: 'weekly', file: 'a.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }, chosen()]) assert.match((await press(body)).body.refused ?? '', /is a link/, `${part.join('/')} ${body.do}`)
+    for (const body of [{ do: 'rest', name: 'weekly', file: 'a.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }, chosen()])
+      assert.match((await press(body)).body.refused ?? '', /is a link/, `${part.join('/')} ${body.do}`)
     assert.deepEqual(tree(kept), held, part.join('/'))
     rmSync(path)
     renameSync(kept, path)
@@ -641,14 +842,18 @@ test('a name from the page or the settings reaches no file outside the schedules
   assert.equal((await list('weekly')).questions.length, 2, 'a link within the schedules')
 
   // A name or a Project of the settings that would lead out.
-  for (const [from, to] of [['name: weekly', 'name: "../../../out"'], ['name: weekly\n        project: shop', 'name: weekly\n        project: ".."']] as const) {
+  for (const [from, to] of [
+    ['name: weekly', 'name: "../../../out"'],
+    ['name: weekly\n        project: shop', 'name: weekly\n        project: ".."'],
+  ] as const) {
     const { home, press, list } = await site(t, SETTINGS.replace(from, to))
     mkdirSync(join(home, 'out'))
     writeFileSync(join(home, 'out', 'a.yml'), 'title: a@example.com\n')
     const name = to.includes('out') ? '../../../out' : 'weekly'
     const before = tree(home)
     assert.match((await list(name)).failed ?? '', /(name must be|project must be)/, to)
-    for (const body of [{ do: 'rest', name, file: 'a.yml' }, chosen({ schedule: name, project: to.includes('..\"') && !to.includes('out') ? '..' : 'shop' })]) assert.match((await press(body)).body.refused ?? '', /(name must be|project must be)/, `${to} ${body.do}`)
+    for (const body of [{ do: 'rest', name, file: 'a.yml' }, chosen({ schedule: name, project: to.includes('.."') && !to.includes('out') ? '..' : 'shop' })])
+      assert.match((await press(body)).body.refused ?? '', /(name must be|project must be)/, `${to} ${body.do}`)
     assert.deepEqual(tree(home), before, to)
   }
 })
@@ -661,7 +866,8 @@ test('the server takes a Question, a rest and a wake only with the setting, the 
   const before = tree(home)
   const bodies = [chosen(), fresh(), { do: 'rest', name: 'weekly', file: 'a.yml' }, { do: 'wake', name: 'weekly', file: 'r.yml' }]
   for (const body of bodies) {
-    for (const [headers, status, more] of refusals(token)) assert.equal((await press({ ...body, ...more }, headers)).status, status, JSON.stringify([body.do, headers, more]))
+    for (const [headers, status, more] of refusals(token))
+      assert.equal((await press({ ...body, ...more }, headers)).status, status, JSON.stringify([body.do, headers, more]))
   }
   for (const options of [{}, { schedules: createSchedules(home), platform: 'darwin' as const }]) {
     const off = await served(t, options)
@@ -699,14 +905,19 @@ test('the same brief sent again adds nothing twice, and is answered as the first
   assert.deepEqual([two.status, two.body], [200, one.body])
   assert.deepEqual([files('retries'), settingsText()], [['another.yml'], written])
   // Another brief, or the same with another entry, is a new Schedule of a name that is taken.
-  for (const body of [fresh({ title: 'Another', goal: 'Another.' }), fresh({ title: 'Another' }, { at: 'daily' })]) assert.match((await press(body)).body.refused, /name: the settings have a Schedule of this name/)
+  for (const body of [fresh({ title: 'Another', goal: 'Another.' }), fresh({ title: 'Another' }, { at: 'daily' })])
+    assert.match((await press(body)).body.refused, /name: the settings have a Schedule of this name/)
   assert.deepEqual([files('retries'), settingsText()], [['another.yml'], written])
 })
 
 test('a write of the settings that is refused leaves no file of this press and no directory it made, and takes no other', linux, async (t) => {
   const { home, dir, put, press, hooks } = await site(t)
   const settings = join(home, 'cordis.patch.yml')
-  const meanwhile = () => { hooks.step = (name) => { if (name === 'settings') writeFileSync(settings, `${SETTINGS}# more\n`) } }
+  const meanwhile = () => {
+    hooks.step = (name) => {
+      if (name === 'settings') writeFileSync(settings, `${SETTINGS}# more\n`)
+    }
+  }
   const refusedAndAsBefore = async (why: RegExp) => {
     const before = tree(home)
     const directories = () => readdirSync(home, { recursive: true, encoding: 'utf8' }).sort()
@@ -727,7 +938,9 @@ test('a write of the settings that is refused leaves no file of this press and n
   meanwhile()
   await refusedAndAsBefore(/changed by somebody else/)
   const wrote = hooks.step!
-  hooks.step = (name) => { if (name === 'settings') put('late.yml', 'title: late\n', 'retries'), wrote(name) }
+  hooks.step = (name) => {
+    if (name === 'settings') put('late.yml', 'title: late\n', 'retries'), wrote(name)
+  }
   assert.match((await press(fresh())).body.refused, /changed by somebody else/)
   assert.deepEqual(readdirSync(dir('retries')).sort(), ['late.yml', 'theirs.yml'])
   writeFileSync(settings, SETTINGS)
@@ -741,14 +954,21 @@ test('a write of the settings that is refused leaves no file of this press and n
   // Somebody else put another file under the name of this press's one.
   rmSync(file)
   writeFileSync(settings, SETTINGS)
-  hooks.step = (name) => { if (name === 'settings') put('other.tmp', 'title: theirs\n', 'retries'), renameSync(join(dir('retries'), 'other.tmp'), file), wrote(name) }
+  hooks.step = (name) => {
+    if (name === 'settings') put('other.tmp', 'title: theirs\n', 'retries'), renameSync(join(dir('retries'), 'other.tmp'), file), wrote(name)
+  }
   assert.match((await press(fresh())).body.refused, /changed by somebody else/)
   assert.equal(readFileSync(file, 'utf8'), 'title: theirs\n')
   // Somebody else wrote this very entry meanwhile: the Schedule is there, and keeps its Question.
   rmSync(file)
   writeFileSync(settings, SETTINGS)
-  const taken = SETTINGS.replace('# after the list\n', '      - { name: retries, project: shop, workflow: research, at: "*-*-* 0/3:00:00" }\n# after the list\n')
-  hooks.step = (name) => { if (name === 'settings') writeFileSync(settings, taken) }
+  const taken = SETTINGS.replace(
+    '# after the list\n',
+    '      - { name: retries, project: shop, workflow: research, at: "*-*-* 0/3:00:00" }\n# after the list\n',
+  )
+  hooks.step = (name) => {
+    if (name === 'settings') writeFileSync(settings, taken)
+  }
   assert.match((await press(fresh())).body.refused, /changed by somebody else/)
   assert.ok(existsSync(file))
   writeFileSync(settings, SETTINGS)
@@ -789,7 +1009,10 @@ test('a Question rests only beside one that the Host would admit for the Workflo
   assert.equal((await sorting.press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 200)
   // A Task of `sort` has other fields than one of `research`, and no round.
   const brief = 'title: t\ngoal: g\nknown: k\nresults: r\n'
-  for (const [round, taken] of [['', 200], ['\n        round: 7', 422]] as const) {
+  for (const [round, taken] of [
+    ['', 200],
+    ['\n        round: 7', 422],
+  ] as const) {
     const other = await site(t, SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', `workflow: sort\n        at: weekly${round}\n`))
     other.put('a.yml')
     other.put('b.yml')

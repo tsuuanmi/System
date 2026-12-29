@@ -43,7 +43,9 @@ export async function prepareScratch(installed: string, profile: string, account
   for (const row of listed) {
     const ref = row.accounts.find((account) => accounts.includes(account.ref))?.ref
     if (ref !== undefined && moduleOf(row.id).startsWith('@system/runtime/') && !RUNTIMES.includes(moduleOf(row.id))) {
-      throw new ScratchRefused(`the row ${row.id} of the Account ${ref} runs ${moduleOf(row.id)}: a scratch Host can keep the Attempts in its own directory and hide the installed Host home from them only for ${RUNTIMES.join(' and ')}`)
+      throw new ScratchRefused(
+        `the row ${row.id} of the Account ${ref} runs ${moduleOf(row.id)}: a scratch Host can keep the Attempts in its own directory and hide the installed Host home from them only for ${RUNTIMES.join(' and ')}`,
+      )
     }
   }
 
@@ -103,7 +105,8 @@ export function limitWorks(handlers: Handlers, works: number): Handlers {
   return {
     ...handlers,
     async 'work.submit'(params) {
-      if (admitted >= works) throw new ApiError('refused', `this scratch Host admits ${works} ${works === 1 ? 'Work' : 'Works'}, and has admitted ${works === 1 ? 'it' : 'them'}`)
+      if (admitted >= works)
+        throw new ApiError('refused', `this scratch Host admits ${works} ${works === 1 ? 'Work' : 'Works'}, and has admitted ${works === 1 ? 'it' : 'them'}`)
       // Counted before it is asked, so that two submissions at once cannot both take the last place.
       admitted++
       let counted = false

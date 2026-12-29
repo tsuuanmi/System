@@ -12,7 +12,13 @@ import { z } from 'zod'
 const storedWindows = z.record(z.string(), quota.shape.windows.valueType.strip())
 const { available, known } = quota.shape.resets.unwrap().shape
 const storedResets = z.object({ available, known: z.array(known.element.strip()) })
-const readingSchema = z.object({ ref: z.string(), observedAt: z.string(), windows: storedWindows, resets: storedResets.optional(), attempt: z.string().optional() })
+const readingSchema = z.object({
+  ref: z.string(),
+  observedAt: z.string(),
+  windows: storedWindows,
+  resets: storedResets.optional(),
+  attempt: z.string().optional(),
+})
 export type Reading = z.infer<typeof readingSchema>
 
 const domainSpec = defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, Reading>(readingSchema) } })
@@ -48,14 +54,17 @@ export async function openReadings(storage: DomainFacility): Promise<Readings> {
   let droppedAt = -Infinity
   return {
     keep(ref, { observedAt, windows, resets }, attempt) {
-      queue = queue.then(async () => {
-        const oldest = Date.now() - KEPT_MS
-        const key = hashDomain('system.quota/v1', [ref, observedAt])
-        if (Date.parse(observedAt) >= oldest && !table.get(key)) await table.put(key, { ref, observedAt, windows, ...(resets === undefined ? {} : { resets }), ...(attempt === undefined ? {} : { attempt }) })
-        if (Date.now() - droppedAt < DROP_EVERY_MS) return
-        await table.deleteMany([...table.entries()].filter(([, reading]) => !(Date.parse(reading.observedAt) >= oldest)).map(([old]) => old))
-        droppedAt = Date.now()
-      }).catch((error: unknown) => complain(`a quota reading of ${ref} could not be kept`, error))
+      queue = queue
+        .then(async () => {
+          const oldest = Date.now() - KEPT_MS
+          const key = hashDomain('system.quota/v1', [ref, observedAt])
+          if (Date.parse(observedAt) >= oldest && !table.get(key))
+            await table.put(key, { ref, observedAt, windows, ...(resets === undefined ? {} : { resets }), ...(attempt === undefined ? {} : { attempt }) })
+          if (Date.now() - droppedAt < DROP_EVERY_MS) return
+          await table.deleteMany([...table.entries()].filter(([, reading]) => !(Date.parse(reading.observedAt) >= oldest)).map(([old]) => old))
+          droppedAt = Date.now()
+        })
+        .catch((error: unknown) => complain(`a quota reading of ${ref} could not be kept`, error))
     },
     all: () => [...table.entries()].map(([, reading]) => reading),
     async close() {
@@ -89,7 +98,11 @@ export interface WeeksInput {
   now: number
 }
 
-interface Announced { resetsAt: string; percentUsed: number; observedAt: string }
+interface Announced {
+  resetsAt: string
+  percentUsed: number
+  observedAt: string
+}
 
 /**
  * When a reading was taken, as far as it can be told. A provider that gives no time dates it at the latest at the time it
@@ -112,7 +125,10 @@ function takenAt({ observedAt, attempt }: Reading, reset: number, endOf: WeeksIn
 function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: Announced; early?: string }[] {
   const weeks: { last: Announced; taken: number; early?: string }[] = []
   const announced = readings.flatMap((reading) => {
-    const { observedAt, windows: { seven_day: window } } = reading
+    const {
+      observedAt,
+      windows: { seven_day: window },
+    } = reading
     const reset = Date.parse(window?.resetsAt ?? '')
     // A reading that still names a reset already passed is of a service that lags behind: it says nothing of that week's end.
     if (!window?.resetsAt || !(Date.parse(observedAt) < reset)) return []
@@ -120,7 +136,9 @@ function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: An
   })
   const named: number[] = []
   // Readings can count from the same time: the week that ends first ran first, and the date decides the rest.
-  for (const { last, reset, taken, latest } of announced.sort((a, b) => a.latest - b.latest || a.reset - b.reset || Date.parse(a.last.observedAt) - Date.parse(b.last.observedAt))) {
+  for (const { last, reset, taken, latest } of announced.sort(
+    (a, b) => a.latest - b.latest || a.reset - b.reset || Date.parse(a.last.observedAt) - Date.parse(b.last.observedAt),
+  )) {
     const week = weeks.at(-1)
     if (week && Math.abs(reset - Date.parse(week.last.resetsAt)) <= SAME_WEEK_MS) {
       // The use of a week only grows, so of two readings that count from the same time the more used is the later.
@@ -151,10 +169,14 @@ export function weeksOf({ readings, accounts, endOf, from, to, now }: WeeksInput
     const own = kept.filter((reading) => reading.ref === account)
     const weeks = weeksOfOne(own, endOf)
     if (weeks.length === 0) {
-      const unknown = typeof readings === 'string' ? readings
-        : own.length > 0 ? 'no kept reading names the reset of a week'
-        : asks.get(account) ? 'no reading of it is kept'
-        : 'its provider gives no quota reading'
+      const unknown =
+        typeof readings === 'string'
+          ? readings
+          : own.length > 0
+            ? 'no kept reading names the reset of a week'
+            : asks.get(account)
+              ? 'no reading of it is kept'
+              : 'its provider gives no quota reading'
       return [{ account, unknown }]
     }
     return weeks.flatMap(({ last, early }): Week[] => {

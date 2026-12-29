@@ -29,9 +29,10 @@ What is never enough by itself: the Host keeps its environment from Workers and 
 
 ## The full set of Checks
 
-Five members, all in the one command `pnpm check`:
+Six members, all in the one command `pnpm check`:
 
 - the documentation check, `docs.py check`;
+- the lint: the format of the sources and the rules of [`biome.json`](../../biome.json);
 - the typecheck;
 - every test, less those a run skips, such as the run of a real agent, which costs money, or one whose platform or program is not there;
 - the test of the package layers;

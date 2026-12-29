@@ -5,7 +5,22 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -73,7 +88,13 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
   }
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
   const lockFiles = defaultPlatform === 'darwin' ? ['host-check.lock', 'host.lock'] : []
-  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), [...lockFiles, turn], 'a boot writes nothing but the store')
+  assert.deepEqual(
+    readdirSync(home)
+      .filter((name) => !name.startsWith('state.sqlite'))
+      .sort(),
+    [...lockFiles, turn],
+    'a boot writes nothing but the store',
+  )
 })
 
 test('a Host home that is open to others is closed and said once, a private one gives no line, and one of another user is refused', (t) => {
@@ -114,7 +135,9 @@ test('the Host home is ~/.system, never the DSH home of the environment', (t) =>
   assert.deepEqual(readdirSync(dshHome), [], 'nothing is written to the DSH home that was in the environment')
 })
 
-test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }, (t) => {
+test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', {
+  skip: process.platform === 'darwin' && 'bubblewrap needs Linux',
+}, (t) => {
   const bin = scratch(t)
   const bwrap = join(bin, 'bwrap')
   symlinkSync(spawnSync('which', ['bwrap'], { encoding: 'utf8' }).stdout.trim(), bwrap)
@@ -133,11 +156,19 @@ test('a boot needs bubblewrap on the PATH and nothing else: without a process na
   refused('serve', /^host: no process namespace can be made: .*No permissions to create new namespace.*bubblewrap/)
 })
 
-test('on macOS a Host that cannot start a launchd job says so in the words of macOS and mounts nothing', { skip: process.platform !== 'linux' && 'needs a machine without launchctl: Linux' }, (t) => {
+test('on macOS a Host that cannot start a launchd job says so in the words of macOS and mounts nothing', {
+  skip: process.platform !== 'linux' && 'needs a machine without launchctl: Linux',
+}, (t) => {
   const home = scratch(t)
-  const { status, stdout, stderr } = host(['serve'], { SYSTEM_HOME: home, NODE_OPTIONS: '--import=data:text/javascript,Object.defineProperty(process,`platform`,{value:`darwin`})' })
+  const { status, stdout, stderr } = host(['serve'], {
+    SYSTEM_HOME: home,
+    NODE_OPTIONS: '--import=data:text/javascript,Object.defineProperty(process,`platform`,{value:`darwin`})',
+  })
   assert.deepEqual([status, stdout, readdirSync(home)], [1, '', []], stderr)
-  assert.match(stderr, /^host: no launchd job can be made for a command: a trial run failed \(\/bin\/launchctl bootstrap failed: .*ENOENT\)\. .*does not start: on macOS .*launchctl/)
+  assert.match(
+    stderr,
+    /^host: no launchd job can be made for a command: a trial run failed \(\/bin\/launchctl bootstrap failed: .*ENOENT\)\. .*does not start: on macOS .*launchctl/,
+  )
   assert.doesNotMatch(stderr, /bubblewrap|namespace/)
 })
 
@@ -155,7 +186,9 @@ test('without a command the Host prints its usage and exits 2', (t) => {
 const asMac = (uid: number) => `data:text/javascript,Object.defineProperty(process,'platform',{value:'darwin'});process.geteuid=()=>${uid}`
 
 /** The operator's own layer over the Profile: `cordis.patch.yml` in the Host home. */
-test('unit prints a systemd user unit that serves from this checkout with this Node, and boots nothing', { skip: process.platform === 'darwin' && 'Linux: on macOS `unit` prints a launchd property list' }, (t) => {
+test('unit prints a systemd user unit that serves from this checkout with this Node, and boots nothing', {
+  skip: process.platform === 'darwin' && 'Linux: on macOS `unit` prints a launchd property list',
+}, (t) => {
   const home = scratch(t)
   const node = resolve(process.execPath, '..')
   const result = host(['unit'], { SYSTEM_HOME: home, PATH: `/opt/a/bin:/usr/bin::/opt/a/bin:${node}` })
@@ -181,14 +214,22 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   assert.deepEqual(readdirSync(home), [])
 
   // On a full disk the unit is not whole, and a command that goes on would put it in the place of one that works.
-  const full = spawnSync('/bin/sh', ['-c', '"$0" "$1" unit > /dev/full', process.execPath, launcher], { env: { ...process.env, SYSTEM_HOME: home }, encoding: 'utf8', timeout: 120_000 })
+  const full = spawnSync('/bin/sh', ['-c', '"$0" "$1" unit > /dev/full', process.execPath, launcher], {
+    env: { ...process.env, SYSTEM_HOME: home },
+    encoding: 'utf8',
+    timeout: 120_000,
+  })
   assert.equal(full.status, 1, full.stderr)
   assert.match(full.stderr, /^host unit: the unit was not written whole \(ENOSPC[^\n]*\)[^\n]*\n$/)
 })
 
 /** What a real XML parser reads in a property list: Python's, which takes it through expat. */
 function plist(text: string): unknown {
-  const run = spawnSync('python3', ['-I', '-c', 'import json, plistlib, sys; print(json.dumps(plistlib.loads(sys.stdin.buffer.read())))'], { input: text, encoding: 'utf8', timeout: 60_000 })
+  const run = spawnSync('python3', ['-I', '-c', 'import json, plistlib, sys; print(json.dumps(plistlib.loads(sys.stdin.buffer.read())))'], {
+    input: text,
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
   assert.equal(run.status, 0, run.stderr)
   return JSON.parse(run.stdout)
 }
@@ -199,7 +240,11 @@ test('unit prints on macOS a launchd property list whose strings are read back a
   mkdirSync(home)
   const node = resolve(process.execPath, '..')
   const odd = `/opt/a b/&amp;/"q"/'s'/<bin>`
-  const run = spawnSync(process.execPath, ['--import', asMac(501), launcher, 'unit'], { env: { ...process.env, SYSTEM_HOME: home, PATH: `${odd}:/usr/bin::${odd}:${node}` }, encoding: 'utf8', timeout: 120_000 })
+  const run = spawnSync(process.execPath, ['--import', asMac(501), launcher, 'unit'], {
+    env: { ...process.env, SYSTEM_HOME: home, PATH: `${odd}:/usr/bin::${odd}:${node}` },
+    encoding: 'utf8',
+    timeout: 120_000,
+  })
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(plist(run.stdout), {
     Label: 'system-host',
@@ -223,25 +268,39 @@ test('unit prints on macOS a launchd property list whose strings are read back a
   assert.equal(read.StandardOutPath, join(dir, '.system', 'logs', 'host.out.log'))
 
   // As root, under sudo for one, the list would run the Host and its Workers as root.
-  const root = spawnSync(process.execPath, ['--import', asMac(0), launcher, 'unit'], { env: { ...process.env, SYSTEM_HOME: home }, encoding: 'utf8', timeout: 120_000 })
+  const root = spawnSync(process.execPath, ['--import', asMac(0), launcher, 'unit'], {
+    env: { ...process.env, SYSTEM_HOME: home },
+    encoding: 'utf8',
+    timeout: 120_000,
+  })
   assert.deepEqual([root.status, root.stdout], [2, ''], root.stderr)
   assert.match(root.stderr, /as root.*run it as the user the Host is for/)
 })
 
 /** Starts a command that goes on until it is ended; `exited` has its status and the signal it died of. */
 function start(t: TestContext, args: string[], homes: Record<string, string>) {
-  const child = spawn(process.execPath, [launcher, ...args], { env: { ...process.env, ...homes }, stdio: ['ignore', 'pipe', 'inherit'], timeout: 120_000, killSignal: 'SIGKILL' })
+  const child = spawn(process.execPath, [launcher, ...args], {
+    env: { ...process.env, ...homes },
+    stdio: ['ignore', 'pipe', 'inherit'],
+    timeout: 120_000,
+    killSignal: 'SIGKILL',
+  })
   t.after(() => child.kill('SIGKILL'))
   const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
   /** Its first line, which `serve` and `scratch` print once they listen. */
   const line = async () => {
-    const [text] = await Promise.race([once(createInterface({ input: child.stdout }), 'line'), exited.then((ended) => assert.fail(`it ended before it listened: ${ended}`))]) as [string]
+    const [text] = (await Promise.race([
+      once(createInterface({ input: child.stdout }), 'line'),
+      exited.then((ended) => assert.fail(`it ended before it listened: ${ended}`)),
+    ])) as [string]
     return JSON.parse(text)
   }
   return { child, exited, line }
 }
 
-test('serve beside a running check ends with a status after which the unit starts it again, and says that a check holds the home; beside a serving Host it exits 3', { timeout: 300_000 }, async (t) => {
+test('serve beside a running check ends with a status after which the unit starts it again, and says that a check holds the home; beside a serving Host it exits 3', {
+  timeout: 300_000,
+}, async (t) => {
   const home = scratch(t)
   // A check that holds the home stands still where it reads its settings, a pipe that nothing is written to.
   const settings = join(home, 'cordis.patch.yml')
@@ -251,7 +310,11 @@ test('serve beside a running check ends with a status after which the unit start
   while (pipe === undefined) {
     assert.equal(check.child.exitCode ?? check.child.signalCode, null, 'the check ended before it read its settings')
     // Refused until something reads the pipe.
-    try { pipe = openSync(settings, constants.O_WRONLY | constants.O_NONBLOCK) } catch { await sleep(50) }
+    try {
+      pipe = openSync(settings, constants.O_WRONLY | constants.O_NONBLOCK)
+    } catch {
+      await sleep(50)
+    }
   }
   t.after(() => closeSync(pipe))
   const beside = host(['serve'], { SYSTEM_HOME: home })
@@ -273,25 +336,39 @@ test('serve beside a running check ends with a status after which the unit start
   assert.deepEqual(await serving.exited, [0, null])
 })
 
-test('a scratch Host refuses an Account whose Attempts it cannot keep in its own directory, and SIGHUP, as when its terminal is closed, stops it and removes its home and its Attempts', { timeout: 300_000 }, async (t) => {
+test('a scratch Host refuses an Account whose Attempts it cannot keep in its own directory, and SIGHUP, as when its terminal is closed, stops it and removes its home and its Attempts', {
+  timeout: 300_000,
+}, async (t) => {
   const home = scratch(t)
   // Six characters and no more: the scratch Host's socket is under it, and a Mac's temporary directory is already long.
   const tmp = mkdtempSync(tmpdir() + sep)
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
-  overrides(home, JSON.stringify([
-    { id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } },
-    { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1' }] } },
-    { insert: [
-      { id: 'antigravity', name: '@system/runtime/antigravity', config: { root: '/var/lib/system-antigravity', accounts: [{ ref: 'antigravity/1', model: 'gemini-4-neon-high' }] } },
-      { id: 'second', name: '@system/runtime/claude-code', config: { accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } },
-      { id: 'third', name: '@system/runtime/codex', config: { sandbox: true, accounts: [{ ref: 'codex/2' }] } },
-      { id: 'bare', name: '@system/runtime/claude-code' },
-    ] },
-  ]))
+  overrides(
+    home,
+    JSON.stringify([
+      { id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } },
+      { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1' }] } },
+      {
+        insert: [
+          {
+            id: 'antigravity',
+            name: '@system/runtime/antigravity',
+            config: { root: '/var/lib/system-antigravity', accounts: [{ ref: 'antigravity/1', model: 'gemini-4-neon-high' }] },
+          },
+          { id: 'second', name: '@system/runtime/claude-code', config: { accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } },
+          { id: 'third', name: '@system/runtime/codex', config: { sandbox: true, accounts: [{ ref: 'codex/2' }] } },
+          { id: 'bare', name: '@system/runtime/claude-code' },
+        ],
+      },
+    ]),
+  )
   const prepare = (...accounts: string[]) => prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), accounts)
   await assert.rejects(prepare('codex/1', 'antigravity/1'), (error) => {
     assert.ok(error instanceof ScratchRefused, String(error))
-    assert.equal(error.message, 'the row antigravity of the Account antigravity/1 runs @system/runtime/antigravity: a scratch Host can keep the Attempts in its own directory and hide the installed Host home from them only for @system/runtime/claude-code and @system/runtime/codex')
+    assert.equal(
+      error.message,
+      'the row antigravity of the Account antigravity/1 runs @system/runtime/antigravity: a scratch Host can keep the Attempts in its own directory and hide the installed Host home from them only for @system/runtime/claude-code and @system/runtime/codex',
+    )
     return true
   })
   // What a row runs decides, not its id; a website is taken as well.
@@ -299,10 +376,10 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
   remove()
   const given = (id: string) => patches.findLast((patch) => patch.id === id) as { disabled?: boolean; config?: { root?: string; denyRead?: string[] } }
   for (const id of ['second', 'third']) assert.deepEqual([given(id).config?.root, given(id).config?.denyRead], [attempts, [home]], id)
-  assert.equal(given('bare')?.disabled, true, 'without Accounts it would run on the operator\'s own login')
+  assert.equal(given('bare')?.disabled, true, "without Accounts it would run on the operator's own login")
   // Listed and not asked for, those rows are off and keep nothing from starting.
   const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
-  const made = await trial.line() as { home: string; attempts: string }
+  const made = (await trial.line()) as { home: string; attempts: string }
   mkdirSync(join(made.attempts, 'attempt', 'work'), { recursive: true })
   assert.ok(existsSync(made.home))
   trial.child.kill('SIGHUP')
@@ -342,7 +419,10 @@ test('a row that cannot mount makes the Host not ready: check names the row and 
   assert.equal(run.status, 1, run.stderr)
   const report = JSON.parse(run.stdout) as { ready: boolean; rows: { id: string; state: string }[] }
   assert.equal(report.ready, false)
-  assert.deepEqual(report.rows.filter((row) => row.state === 'not mounted').map((row) => row.id), ['waiting'])
+  assert.deepEqual(
+    report.rows.filter((row) => row.state === 'not mounted').map((row) => row.id),
+    ['waiting'],
+  )
   const served = host(['serve'], { SYSTEM_HOME: home })
   assert.deepEqual([served.status, served.stdout], [1, ''], served.stderr)
   assert.match(served.stderr, /not ready, so it does not serve: .*"waiting"/)
@@ -368,7 +448,7 @@ test('overrides that cannot be read as a list of patches stop the boot', (t) => 
   assert.match(run.stderr, /cordis\.patch\.yml/)
 })
 
-test('the work row refuses slots and checks that are not positive whole numbers when the Profile is read', t => {
+test('the work row refuses slots and checks that are not positive whole numbers when the Profile is read', (t) => {
   for (const field of ['slots', 'checks']) {
     for (const value of [0, -1, 1.5, '2', null]) {
       const home = scratch(t)

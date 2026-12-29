@@ -18,8 +18,18 @@ const LINE = 1000
 /** The gate's line for a run of `check` that no longer covers the join with `dev`. */
 const OUTDATED = new RegExp(`^missing: the run of \`check\` tested the join with ${BASE} [0-9a-f]{40}, which is out of date: `)
 
-interface Listed { number: number; isDraft: boolean; baseRefName: string; headRefName: string; headRefOid: string; isCrossRepository: boolean }
-interface Author { viewerDidAuthor: boolean; authorAssociation: string }
+interface Listed {
+  number: number
+  isDraft: boolean
+  baseRefName: string
+  headRefName: string
+  headRefOid: string
+  isCrossRepository: boolean
+}
+interface Author {
+  viewerDidAuthor: boolean
+  authorAssociation: string
+}
 type Reader = Awaited<ReturnType<typeof reader>>
 /** Where the run is, for a stop halfway: `at` is the pull request. */
 type Place = Progress & { at?: number }
@@ -39,7 +49,7 @@ const commentOf = (head: string, reasons: string[]): string => `${TITLE}
 At ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC ${judgedHead(head)}, and for that head alone:
 
 \`\`\`text
-${reasons.map(one => one.slice(0, LINE)).join('\n')}
+${reasons.map((one) => one.slice(0, LINE)).join('\n')}
 \`\`\`
 
 This comment does not say that the pull request was merged.
@@ -57,12 +67,25 @@ async function pass(github: Reader, setup: Setup, progress: Place, limit: number
   }
   const tell = (number: number, head: string, what: string, why: string) => say(`#${number} ${head} ${what}: ${why}`)
 
-  const open = JSON.parse(await gh('gh pr list', ['pr', 'list', '--repo', repository, '--state', 'open', '--limit', String(MOST), '--json', 'number,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository'])) as Listed[]
+  const open = JSON.parse(
+    await gh('gh pr list', [
+      'pr',
+      'list',
+      '--repo',
+      repository,
+      '--state',
+      'open',
+      '--limit',
+      String(MOST),
+      '--json',
+      'number,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository',
+    ]),
+  ) as Listed[]
   if (open.length >= MOST) {
     whole = false
     say(`only the newest ${MOST} open pull requests were read`)
   }
-  const ready = open.filter(pull => !pull.isDraft).sort((a, b) => a.number - b.number)
+  const ready = open.filter((pull) => !pull.isDraft).sort((a, b) => a.number - b.number)
   const drafts = open.length - ready.length
   say(`${drafts} draft${drafts === 1 ? '' : 's'}, not touched`)
 
@@ -77,14 +100,16 @@ async function pass(github: Reader, setup: Setup, progress: Place, limit: number
     if (pull.isDraft) return 'the pull request is a draft again'
     if (pull.baseRefName !== BASE) return `the pull request goes into ${pull.baseRefName}, not ${BASE}`
     if (pull.headRefOid !== head) return `the head is now ${pull.headRefOid}`
-    return stop = await github.red()
+    return (stop = await github.red())
   }
 
   /** Whether a run commented on this head, so tried to merge it. A stranger can write the same words, and is not heard. */
   const tried = async (number: number, head: string): Promise<boolean> => {
     // Each kind of author once: a few short rows, however many comments there are and however long.
     const authors = `[.comments[] | select(.body | startswith(${JSON.stringify(TITLE)}) and contains(${JSON.stringify(judgedHead(head))})) | {viewerDidAuthor, authorAssociation}] | unique`
-    const found = JSON.parse(await gh('the read of the comments', ['pr', 'view', String(number), '--repo', repository, '--json', 'comments', '--jq', authors])) as Author[]
+    const found = JSON.parse(
+      await gh('the read of the comments', ['pr', 'view', String(number), '--repo', repository, '--json', 'comments', '--jq', authors]),
+    ) as Author[]
     return found.some(({ viewerDidAuthor, authorAssociation }) => viewerDidAuthor || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(authorAssociation))
   }
 
@@ -112,16 +137,17 @@ async function pass(github: Reader, setup: Setup, progress: Place, limit: number
       if (await tried(number, head)) tell(number, head, 'wait', `an earlier run tried this head, and a Coordinator looks at why it is not merged; ${why}`)
       else if (answer === 'ask') tell(number, head, 'ask', why)
       else if (answer === 'not-yet') {
-        const missing = reasons.filter(one => one.startsWith('missing: '))
+        const missing = reasons.filter((one) => one.startsWith('missing: '))
         if (missing.length === 1 && OUTDATED.test(missing[0]!)) {
           // The join is a commit on the head branch.
-          if (['main', BASE].includes(headRefName)) tell(number, head, 'wait', `not joined: its head branch is ${headRefName}, which only merges write to; ${why}`)
+          if (['main', BASE].includes(headRefName))
+            tell(number, head, 'wait', `not joined: its head branch is ${headRefName}, which only merges write to; ${why}`)
           else stale.push({ number, head, why })
         } else {
           lacking.push({ number, head })
           tell(number, head, 'wait', why)
         }
-      } else if (!reasons.length || !reasons.every(one => one.startsWith('met: '))) throw new Error('the gate answers merge with reasons that do not say so')
+      } else if (!reasons.length || !reasons.every((one) => one.startsWith('met: '))) throw new Error('the gate answers merge with reasons that do not say so')
       else if (stop) tell(number, head, 'wait', `${stop}; ${why}`)
       else if (!acts) {
         tell(number, head, 'merge', why)
@@ -132,9 +158,18 @@ async function pass(github: Reader, setup: Setup, progress: Place, limit: number
           tell(number, head, 'wait', `${against}; ${why}`)
           continue
         }
-        const reply = await perform(setup, { do: 'merge', number, head, answer: 'merge', reasons }, new Date(), progress, { records: 'the decision of the merge program', comment: commentOf(head, reasons) })
+        const reply = await perform(setup, { do: 'merge', number, head, answer: 'merge', reasons }, new Date(), progress, {
+          records: 'the decision of the merge program',
+          comment: commentOf(head, reasons),
+        })
         if (reply.ok) tell(number, head, 'merged', reply.reason ?? why)
-        else tell(number, head, 'wait', `${reply.merged === true ? 'merged, but not as judged' : `not merged${reply.merged ? ', as far as is known' : ''}`}: ${failed(new Error(reply.reason))}`)
+        else
+          tell(
+            number,
+            head,
+            'wait',
+            `${reply.merged === true ? 'merged, but not as judged' : `not merged${reply.merged ? ', as far as is known' : ''}`}: ${failed(new Error(reply.reason))}`,
+          )
         if (reply.merged === true) stop = `#${number} was merged, and \`check\` has to succeed on the ${BASE} it made`
         else if (reply.merged) stop = `whether #${number} was merged is not known`
       }
@@ -145,23 +180,26 @@ async function pass(github: Reader, setup: Setup, progress: Place, limit: number
   }
 
   // A merge goes before a join, which it could put out of date.
-  if (stale.length) for (const { number, head } of lacking) {
-    if (stop ??= over()) break
-    progress.at = number
-    try {
-      const { parents } = JSON.parse(await gh('the read of a head', ['api', '--method', 'GET', `repos/${repository}/git/commits/${head}`])) as { parents: unknown[] }
-      if (parents.length < 2) continue
-      const runs = await github.checks(head, `#${number}`)
-      if (runs.length && runs.every(({ status }) => status === 'completed')) continue
-      stop = `#${number} was joined with ${BASE} and waits for its CI`
-    } catch (error) {
-      stop = `whether #${number} was joined and waits for its CI is not known: ${failed(error)}`
+  if (stale.length)
+    for (const { number, head } of lacking) {
+      if ((stop ??= over())) break
+      progress.at = number
+      try {
+        const { parents } = JSON.parse(await gh('the read of a head', ['api', '--method', 'GET', `repos/${repository}/git/commits/${head}`])) as {
+          parents: unknown[]
+        }
+        if (parents.length < 2) continue
+        const runs = await github.checks(head, `#${number}`)
+        if (runs.length && runs.every(({ status }) => status === 'completed')) continue
+        stop = `#${number} was joined with ${BASE} and waits for its CI`
+      } catch (error) {
+        stop = `whether #${number} was joined and waits for its CI is not known: ${failed(error)}`
+      }
+      break
     }
-    break
-  }
   for (const { number, head, why } of stale) {
     progress.at = number
-    if (stop ??= over()) {
+    if ((stop ??= over())) {
       tell(number, head, 'wait', `${stop}; ${why}`)
       continue
     }
@@ -206,13 +244,13 @@ export async function merge(args: string[], { gate = GATE, limits = LIMITS }: { 
   }
   const progress: Place = { step: 'the start' }
   const unknown = () => `during ${progress.step}${progress.at === undefined ? '' : ` for #${progress.at}`}; what that step did is not known`
-  endTogether(signal => say(`stopped by ${signal}, ${unknown()}`))
+  endTogether((signal) => say(`stopped by ${signal}, ${unknown()}`))
   setTimeout(() => {
     say(`stopped after ${limits.total} s, ${unknown()}`)
     process.exit(1)
   }, limits.total * 1000).unref()
 
-  const setup: Setup = { checkout: resolve(checkout), gate, seconds: step => limits[step] }
+  const setup: Setup = { checkout: resolve(checkout), gate, seconds: (step) => limits[step] }
   let held: Awaited<ReturnType<typeof lock>>
   try {
     const github = await reader(setup, progress)
@@ -221,7 +259,7 @@ export async function merge(args: string[], { gate = GATE, limits = LIMITS }: { 
       held = await lock(github.repository, limits.lock)
       if (!held) throw new Error(`the lock of the merges of this repository was not free after ${limits.lock} s, and nothing was written`)
     }
-    return await pass(github, setup, progress, limits.pass, acts) ? 0 : 1
+    return (await pass(github, setup, progress, limits.pass, acts)) ? 0 : 1
   } catch (error) {
     console.error(`merge: ${(error as Error).message.replace(/\p{C}/gu, '\uFFFD')}`)
     return 1

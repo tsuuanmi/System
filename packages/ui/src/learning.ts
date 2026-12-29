@@ -10,13 +10,30 @@ import { codeOf, parsed, read, refused, Refused } from './schedules.ts'
 
 const MOST_INSIGHTS = 3
 
-export interface Insight { learned: string; why: string; do: string | null; source: string; since: string }
-export interface Topic { project: string; topic: string; title: string; note: string; insights: Insight[] }
+export interface Insight {
+  learned: string
+  why: string
+  do: string | null
+  source: string
+  since: string
+}
+export interface Topic {
+  project: string
+  topic: string
+  title: string
+  note: string
+  insights: Insight[]
+}
 /** `more`: how many files of a Project are past the limit, and not read. */
-export interface Learning { topics: Topic[]; refused: { project: string; file: string; why: string }[]; more: { project: string; count: number }[] }
+export interface Learning {
+  topics: Topic[]
+  refused: { project: string; file: string; why: string }[]
+  more: { project: string; count: number }[]
+}
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
-const isDay = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
+const isDay = (value: unknown) =>
+  typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
 const isTime = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
 const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
@@ -66,14 +83,19 @@ export function readLearning(home: string): Learning {
   tried('', 'projects', () => {
     const projects = below(realpathSync(home), 'projects', false)
     // The directory of a Project is no link, as for its Schedules.
-    for (const { name: project } of projects === undefined ? [] : readdirSync(projects, { withFileTypes: true }).filter((one) => one.isDirectory()).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    for (const { name: project } of projects === undefined
+      ? []
+      : readdirSync(projects, { withFileTypes: true })
+          .filter((one) => one.isDirectory())
+          .sort((a, b) => (a.name < b.name ? -1 : 1))) {
       tried(project, 'learning', () => {
         const directory = below(join(projects!, project), 'learning', false)
         const files = ymls(directory)
-        for (const file of files.slice(0, MOST_LISTED)) tried(project, file, () => {
-          const topic = topicOf(join(directory!, file), file)
-          if (topic) found.topics.push({ project, ...topic })
-        })
+        for (const file of files.slice(0, MOST_LISTED))
+          tried(project, file, () => {
+            const topic = topicOf(join(directory!, file), file)
+            if (topic) found.topics.push({ project, ...topic })
+          })
         if (files.length > MOST_LISTED) found.more.push({ project, count: files.length - MOST_LISTED })
       })
     }

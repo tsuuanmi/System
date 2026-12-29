@@ -16,7 +16,10 @@ export const BUNDLE_REF = 'refs/system/check'
 const TAIL = 16 * 1024
 
 /** The containment the Check needs, absent when it needs none. `readable` names paths of the other machine: no path of the Host's travels. */
-const sandbox = z.object({ network: z.boolean(), readable: z.array(absolute) }).strict().optional()
+const sandbox = z
+  .object({ network: z.boolean(), readable: z.array(absolute) })
+  .strict()
+  .optional()
 
 export const requestSchema = z.discriminatedUnion('request', [
   /** `repository` is the Host's name for a repository: a digest, so no path of the Host travels. */

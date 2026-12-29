@@ -33,9 +33,15 @@ appendFileSync(`${file}.env`, `${JSON.stringify(process.env)}\n`)
 const { do: verb, number } = JSON.parse(line) as { do: string; number: number }
 const part = parts[`${verb} ${number}`] ?? parts[verb]!
 if (part.deaf) process.on('SIGTERM', () => {})
-if (part.tidies) process.on('SIGTERM', () => { writeFileSync(`${file}.term`, ''); process.exit() })
+if (part.tidies)
+  process.on('SIGTERM', () => {
+    writeFileSync(`${file}.term`, '')
+    process.exit()
+  })
 if (part.hang) {
-  const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('.'); setTimeout(() => {}, 600000)"], { stdio: ['ignore', 'pipe', 'ignore'] })
+  const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('.'); setTimeout(() => {}, 600000)"], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
   await new Promise((resolve) => child.stdout.once('data', resolve))
   // Before the IDs: a test that sees them may end this process at once, and its answer is then given all the same.
   if (part.out) process.stdout.write(part.out)

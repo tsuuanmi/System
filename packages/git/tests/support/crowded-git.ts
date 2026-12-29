@@ -13,7 +13,9 @@ import type { TestContext } from 'node:test'
 export function crowdedGit(t: TestContext): () => number {
   const bin = mkdtempSync(join(tmpdir(), 'system-crowded-git-'))
   const path = process.env.PATH
-  writeFileSync(join(bin, 'git'), `#!/bin/sh
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh
 PATH="\${PATH#*:}"
 case " $* " in *' rev-parse --git-common-dir '*) echo >> '${bin}/asked' ;; esac
 case " $* " in *' worktree add '*|*' worktree remove '*|*' worktree list '*) ;; *) exec git "$@" ;; esac
@@ -23,7 +25,9 @@ git "$@"
 code=$?
 rmdir '${bin}/busy'
 exit $code
-`, { mode: 0o755 })
+`,
+    { mode: 0o755 },
+  )
   t.mock.timers.enable({ apis: ['setTimeout'] })
   process.env.PATH = `${bin}${delimiter}${path}`
   t.after(() => {

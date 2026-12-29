@@ -22,7 +22,7 @@ export const size = (changes: Change[]): number =>
   changes.filter(({ path }) => !isTest(path) && !path.endsWith('.md')).reduce((sum, { added = 0, deleted = 0 }) => sum + added + deleted, 0)
 
 /** What every package shares: a change to it can break any of them. */
-const SHARED = /^(?:(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|\.nvmrc)$|(?:scripts|\.github)\/)/
+const SHARED = /^(?:(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|biome\.json|\.nvmrc)$|(?:scripts|\.github)\/)/
 const packageOf = (path: string): string | undefined => /^packages\/[^/]+(?=\/)/.exec(path)?.[0]
 
 /**
@@ -30,11 +30,15 @@ const packageOf = (path: string): string | undefined => /^packages\/[^/]+(?=\/)/
  * `paths`: each package both change, and each file all packages share.
  */
 export function outdating(paths: string[], since: string[]): string[] {
-  const own = new Set(paths.flatMap(path => packageOf(path) ?? []))
-  return [...new Set(since.flatMap(path => {
-    const found = packageOf(path)
-    return SHARED.test(path) ? [path] : found && own.has(found) ? [found] : []
-  }))].sort()
+  const own = new Set(paths.flatMap((path) => packageOf(path) ?? []))
+  return [
+    ...new Set(
+      since.flatMap((path) => {
+        const found = packageOf(path)
+        return SHARED.test(path) ? [path] : found && own.has(found) ? [found] : []
+      }),
+    ),
+  ].sort()
 }
 
 const CI = 'CI or what `pnpm check` runs'
@@ -56,18 +60,30 @@ export const SCRIPTS = ['scripts/analysis-check.py', 'scripts/reopen-remote-cont
 
 /** The files that count whenever they change, by what they hold. */
 const FILES: [string, { test(path: string): boolean }][] = [
-  [UNRUN, { test: path => SCRIPTS.includes(path) }],
-  [CI, { test: path => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/.test(path) }],
-  [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
+  [UNRUN, { test: (path) => SCRIPTS.includes(path) }],
+  [CI, { test: (path) => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/.test(path) }],
+  [
+    CHECK,
+    /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/,
+  ],
   // `publish.ts` keeps a login value out of what is published, `home.ts` closes the directory of the logins to other users, and
   // `transport.ts` gives the requests of the website providers but `muse` their connection.
-  [LOGINS, /^packages\/(?:runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|transport|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|home|release|scratch|settings)\.ts|mcp\/(?:bin\/(?:gateway|http)|src\/(?:gateway|http|row))\.ts)$/],
+  [
+    LOGINS,
+    /^packages\/(?:runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|machine-protocol|remote))\.ts|website\/(?:bin\/website-machine|src\/(?:remote|row|secrets|transport|providers\/[^/]+\/(?:http|index)))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|home|release|scratch|settings)\.ts|mcp\/(?:bin\/(?:gateway|http)|src\/(?:gateway|http|row))\.ts)$/,
+  ],
   // `.claude/` holds settings of Claude Code, `cordis.yml` which rows run, and `install.sh` the commands an
   // administrator runs with root rights. `unit.ts` writes the property list that they install on a Mac, with the user the Host
   // runs as. The files of the runtime and `scratch.ts` hold the settings of a sandbox beside a login; the others, what
   // another device may ask, and `todo-edit.ts` where it may write.
-  [PERMISSIONS, /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit|unit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:gateway|http|mcp)|src\/(?:gateway|http|row))\.ts)$)/],
-  [RULE, /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  [
+    PERMISSIONS,
+    /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit|unit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:gateway|http|mcp)|src\/(?:gateway|http|row))\.ts)$)/,
+  ],
+  [
+    RULE,
+    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/,
+  ],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
   [JUDGES, /^(?:packages\/(?:verification\/src|work\/workflows|schedule\/bin|mcp\/skills)|\.agents\/skills)\/|(?:^|\/)cases\/[^/]+\.yml$/],
@@ -92,7 +108,32 @@ const PARTS: [string, string, string[]][] = [
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
-  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'loginGuard', 'complete', 'registered', 'redaction', 'reviewAsWritten', 'reviewText', 'partsOn', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postReview', 'postChange', 'publishStep', 'publish', 'service']],
+  [
+    LOGINS,
+    'packages/work/src/index.ts',
+    [
+      'workers',
+      'staged',
+      'retired',
+      'loginGuard',
+      'complete',
+      'registered',
+      'redaction',
+      'reviewAsWritten',
+      'reviewText',
+      'partsOn',
+      'recordOf',
+      'fitFindings',
+      'entriesOf',
+      'comment',
+      'ownRecord',
+      'postReview',
+      'postChange',
+      'publishStep',
+      'publish',
+      'service',
+    ],
+  ],
   [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off', 'The full set of Checks']],
   // What another device may ask, and what holds a request to it.
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations']],
@@ -126,7 +167,32 @@ const PARTS: [string, string, string[]][] = [
   // Which file is the code that the merge program merges with.
   [RULE, 'packages/ui/package.json', ['exports']],
   // What keeps a login that wrote the change from reviewing it.
-  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'writes', 'gaveNone', 'writersIn', 'chainOf', 'reportsOn', 'admitReview', 'changesOf', 'ownChange', 'changeBefore', 'writerFor', 'landed', 'withoutLogins', 'publishStep', 'admit']],
+  [
+    RULE,
+    'packages/work/src/index.ts',
+    [
+      'capable',
+      'candidates',
+      'barredFor',
+      'login',
+      'loginOf',
+      'writersOf',
+      'writes',
+      'gaveNone',
+      'writersIn',
+      'chainOf',
+      'reportsOn',
+      'admitReview',
+      'changesOf',
+      'ownChange',
+      'changeBefore',
+      'writerFor',
+      'landed',
+      'withoutLogins',
+      'publishStep',
+      'admit',
+    ],
+  ],
   // What records the logins barred from a review and those that made an Attempt, and reads them back from the store.
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
 ]
@@ -178,7 +244,7 @@ function declaration(text: string, name: string): string | undefined {
     }
     if (depth !== undefined) found.at(-1)!.push(line)
   }
-  return found.length ? found.map(lines => lines.join('\n').replace(TRAILING, '')).join('\n') : undefined
+  return found.length ? found.map((lines) => lines.join('\n').replace(TRAILING, '')).join('\n') : undefined
 }
 
 /** A key of a `package.json`, in the order it is written, which decides between conditions. One that cannot be read is its whole text. */
@@ -193,8 +259,8 @@ function key(text: string, name: string): string | undefined {
 /** The named parts of a file whose text the change alters. One that only one side has was removed, renamed or added. */
 function parts({ path, before, after }: Change, names: string[]): string[] {
   const read = path.endsWith('.md') ? section : path.endsWith('.json') ? key : declaration
-  return names.flatMap(name => {
-    const [was, is] = [before, after].map(text => text === undefined ? undefined : read(text, name))
+  return names.flatMap((name) => {
+    const [was, is] = [before, after].map((text) => (text === undefined ? undefined : read(text, name)))
     if (was === is) return []
     return [`${path} (${name}${was === undefined || is === undefined ? ', on one side only' : ''})`]
   })
@@ -214,8 +280,13 @@ const DECLARED = /^(?:export )?(?:const|let|var|function) ([\w$]+)/
 /** The new lines of a test file that name a skip, or declare what a `skip:` of the file names. */
 function skips(before: string, after: string): string[] {
   const guards = new Set(['skip', ...[...after.matchAll(/\bskip\W{0,3}:(.*)/g)].flatMap(([, condition]) => condition!.match(/[\w$]+/g) ?? [])])
-  const [had, now] = [before, after].map(text => text.split('\n').map(line => line.trim()).filter(line => NAMES.test(line) || guards.has(DECLARED.exec(line)?.[1] ?? '')))
-  return now!.filter(line => {
+  const [had, now] = [before, after].map((text) =>
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => NAMES.test(line) || guards.has(DECLARED.exec(line)?.[1] ?? '')),
+  )
+  return now!.filter((line) => {
     const at = had!.indexOf(line)
     if (at >= 0) had!.splice(at, 1)
     return at < 0
@@ -233,12 +304,12 @@ function weakened({ path, before = '', after }: Change): { ask: string[]; fewer:
   const now = after ?? ''
   const added = skips(before, now)
   return {
-    ask: added.some(line => SKIPS.test(line)) ? [`a test may be skipped or isolated: ${path}`] : [],
+    ask: added.some((line) => SKIPS.test(line)) ? [`a test may be skipped or isolated: ${path}`] : [],
     fewer: [
       ...(count(now, TESTS) < count(before, TESTS) ? [`fewer tests are in ${path}`] : []),
       ...(count(now, ASSERTIONS) < count(before, ASSERTIONS) ? [`fewer assertions are in ${path}`] : []),
     ],
-    named: added.some(line => !SKIPS.test(line)) ? [`a new line names a skip or its guard: ${path}`] : [],
+    named: added.some((line) => !SKIPS.test(line)) ? [`a new line names a skip or its guard: ${path}`] : [],
   }
 }
 
@@ -246,22 +317,22 @@ const map = z.record(z.string(), z.unknown())
 type Mapping = z.infer<typeof map>
 const mapOf = (value: unknown): Mapping => map.parse(value ?? {})
 /** The keys of `after` whose value `before` does not have. */
-const altered = (before: Mapping, after: Mapping): string[] => Object.keys(after).filter(key => !isDeepStrictEqual(before[key], after[key]))
+const altered = (before: Mapping, after: Mapping): string[] => Object.keys(after).filter((key) => !isDeepStrictEqual(before[key], after[key]))
 const either = (before: Mapping, after: Mapping): string[] => [...new Set([...Object.keys(before), ...Object.keys(after)])]
 
 /** What `pnpm-workspace.yaml` adds or changes. An entry that only left the catalog asks for nothing. */
 function workspace(before: string, after: string): string[] {
   const [old, now] = [mapOf(parse(before)), mapOf(parse(after))]
-  return either(old, now).flatMap(key => {
+  return either(old, now).flatMap((key) => {
     if (isDeepStrictEqual(old[key], now[key])) return []
-    if (key === 'catalog' || key === 'catalogs') return altered(mapOf(old[key]), mapOf(now[key])).map(name => `the ${key} adds or changes ${name}`)
+    if (key === 'catalog' || key === 'catalogs') return altered(mapOf(old[key]), mapOf(now[key])).map((name) => `the ${key} adds or changes ${name}`)
     return [`${key} changes`]
   })
 }
 
 /** The documents of a lock file: pnpm writes one for itself and one for the project. */
 function documents(text: string): Mapping[] {
-  return parseAllDocuments(text).map(document => {
+  return parseAllDocuments(text).map((document) => {
     if (document.errors.length) throw document.errors[0]!
     const value = mapOf(document.toJS())
     if (value.lockfileVersion === undefined) throw new Error('not a lock file')
@@ -272,7 +343,8 @@ function documents(text: string): Mapping[] {
 /** The version each dependency of one importer resolves to, without the peers pnpm writes after it. */
 function resolved(importer: unknown): Map<string, string> {
   const found = new Map<string, string>()
-  for (const section of Object.values(mapOf(importer))) for (const [name, value] of Object.entries(mapOf(section))) found.set(name, z.object({ version: z.string() }).parse(value).version.replace(/\(.*$/, ''))
+  for (const section of Object.values(mapOf(importer)))
+    for (const [name, value] of Object.entries(mapOf(section))) found.set(name, z.object({ version: z.string() }).parse(value).version.replace(/\(.*$/, ''))
   return found
 }
 
@@ -280,18 +352,29 @@ function resolved(importer: unknown): Map<string, string> {
 function lock(before: string, after: string): string[] {
   const [old, now] = [documents(before), documents(after)]
   if (old.length !== now.length) return ['the number of its documents changes']
-  return now.flatMap((document, at) => either(old[at]!, document).flatMap(key => {
-    const [was, is] = [old[at]![key], document[key]]
-    if (isDeepStrictEqual(was, is)) return []
-    if (key === 'packages') return altered(mapOf(was), mapOf(is)).map(name => `adds or changes ${name}`)
-    if (key === 'snapshots') return altered(mapOf(was), mapOf(is)).filter(name => name in mapOf(was)).map(name => `changes what ${name} takes`)
-    if (key === 'catalogs') return altered(mapOf(was), mapOf(is)).filter(name => name in mapOf(was)).map(name => `changes the catalog ${name}`)
-    if (key === 'importers') return Object.entries(mapOf(is)).flatMap(([path, importer]) => {
-      const had = resolved(mapOf(was)[path])
-      return [...resolved(importer)].filter(([name, version]) => had.has(name) && had.get(name) !== version).map(([name, version]) => `moves ${name} of ${path} from ${had.get(name)} to ${version}`)
-    })
-    return [`${key} changes`]
-  }))
+  return now.flatMap((document, at) =>
+    either(old[at]!, document).flatMap((key) => {
+      const [was, is] = [old[at]![key], document[key]]
+      if (isDeepStrictEqual(was, is)) return []
+      if (key === 'packages') return altered(mapOf(was), mapOf(is)).map((name) => `adds or changes ${name}`)
+      if (key === 'snapshots')
+        return altered(mapOf(was), mapOf(is))
+          .filter((name) => name in mapOf(was))
+          .map((name) => `changes what ${name} takes`)
+      if (key === 'catalogs')
+        return altered(mapOf(was), mapOf(is))
+          .filter((name) => name in mapOf(was))
+          .map((name) => `changes the catalog ${name}`)
+      if (key === 'importers')
+        return Object.entries(mapOf(is)).flatMap(([path, importer]) => {
+          const had = resolved(mapOf(was)[path])
+          return [...resolved(importer)]
+            .filter(([name, version]) => had.has(name) && had.get(name) !== version)
+            .map(([name, version]) => `moves ${name} of ${path} from ${had.get(name)} to ${version}`)
+        })
+      return [`${key} changes`]
+    }),
+  )
 }
 
 const scripts = (text: string | undefined): unknown => mapOf(JSON.parse(text ?? '{}')).scripts
@@ -300,9 +383,10 @@ const scripts = (text: string | undefined): unknown => mapOf(JSON.parse(text ?? 
 function dependencies({ path, before, after }: Change): string[] {
   const whole = path === 'pnpm-workspace.yaml' ? workspace : path === 'pnpm-lock.yaml' ? lock : undefined
   try {
-    if (whole) return before === undefined || after === undefined ? [`${path} is added or removed`] : whole(before, after).map(what => `${path}: ${what}`)
+    if (whole) return before === undefined || after === undefined ? [`${path} is added or removed`] : whole(before, after).map((what) => `${path}: ${what}`)
     // The root package's file is asked about whole.
-    if (path.endsWith('/package.json') && !isDeepStrictEqual(scripts(before), scripts(after))) return [`${path} changes its scripts, and an install script may run`]
+    if (path.endsWith('/package.json') && !isDeepStrictEqual(scripts(before), scripts(after)))
+      return [`${path} changes its scripts, and an install script may run`]
     return []
   } catch (error) {
     return [`${path} cannot be read: ${(error as Error).message.split('\n')[0]}`]
@@ -312,7 +396,7 @@ function dependencies({ path, before, after }: Change): string[] {
 /** What of the listed files and parts the changes touch, by kind, for the kinds that `wanted` names. */
 function touches(changes: Change[], wanted: (kind: string) => boolean): string[] {
   const touched = new Map<string, string[]>()
-  const touch = (kind: string, what: string[]) => void (what.length && touched.set(kind, [...touched.get(kind) ?? [], ...what]))
+  const touch = (kind: string, what: string[]) => void (what.length && touched.set(kind, [...(touched.get(kind) ?? []), ...what]))
   for (const change of changes) {
     for (const [kind, files] of FILES) if (files.test(change.path)) touch(kind, [change.path])
     for (const [kind, path, names] of PARTS) if (path === change.path) touch(kind, parts(change, names))
@@ -321,29 +405,38 @@ function touches(changes: Change[], wanted: (kind: string) => boolean): string[]
 }
 
 /** Every reason the change itself gives for reviews of its head by two Accounts, whatever its size. */
-export const rereads = (changes: Change[]): string[] => touches(changes, kind => REREAD.has(kind))
+export const rereads = (changes: Change[]): string[] => touches(changes, (kind) => REREAD.has(kind))
 
 /** Those of them that are logins, for which fewer reviews count. */
-export const logins = (changes: Change[]): string[] => touches(changes, kind => kind === LOGINS)
+export const logins = (changes: Change[]): string[] => touches(changes, (kind) => kind === LOGINS)
 
 /** Every reason the change itself gives for one review of its head, whatever its size: what it touches, or that it is of tests alone. */
 export function judging(changes: Change[]): string[] {
   const tests = size(changes) ? [] : changes.filter(({ path }) => isTest(path)).map(({ path }) => path)
-  return [...touches(changes, kind => kind === JUDGES), ...(tests.length ? [`the change has 0 lines outside tests and documents, and changes tests: ${tests.join('; ')}`] : [])]
+  return [
+    ...touches(changes, (kind) => kind === JUDGES),
+    ...(tests.length ? [`the change has 0 lines outside tests and documents, and changes tests: ${tests.join('; ')}`] : []),
+  ]
 }
 
 /** Every reason the change itself gives for one review of its head that names no weakened test, whatever its size. */
-export const recounts = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => { const { fewer, named } = weakened(change); return [...fewer, ...named] })
+export const recounts = (changes: Change[]): string[] =>
+  changes
+    .filter(({ path }) => isTest(path))
+    .flatMap((change) => {
+      const { fewer, named } = weakened(change)
+      return [...fewer, ...named]
+    })
 
 /** Those of them that are lines that name a skip, for which fewer reviews count. */
-export const guards = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => weakened(change).named)
+export const guards = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap((change) => weakened(change).named)
 
 /** Every reason the change itself gives to ask the operator. */
 export function asks(changes: Change[]): string[] {
   return [
-    ...touches(changes, kind => !REREAD.has(kind) && kind !== JUDGES),
+    ...touches(changes, (kind) => !REREAD.has(kind) && kind !== JUDGES),
     ...changes.flatMap(dependencies),
     ...changes.filter(({ added }) => added === undefined).map(({ path }) => `${path} is binary, so what changed in it cannot be read`),
-    ...changes.filter(({ path }) => isTest(path)).flatMap(change => weakened(change).ask),
+    ...changes.filter(({ path }) => isTest(path)).flatMap((change) => weakened(change).ask),
   ]
 }

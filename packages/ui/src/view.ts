@@ -35,7 +35,8 @@ const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the r
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
-const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
+const SPOKEN =
+  /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
 
 /** The address of a pull request with at most one mark of punctuation written onto it. */
 const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{P}?(?:\s|$))/gu
@@ -64,13 +65,27 @@ export function view(answers: Answers) {
   const unconfirmed = new Set(status.host.unconfirmed.items)
 
   /** For each Work that was shown: the step that runs, its Attempts that are at work, and the steps that ended. */
-  const shown = new Map(answers.shown.flatMap(([id, answer]) => {
-    const work = got(`work.show ${id}`, answer)
-    if (!work) return []
-    const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
-    const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, diffOnly: work.workflow.id === 'diff-review', url: work.publication?.url, repairs: work.repairs }] as const]
-  }))
+  const shown = new Map(
+    answers.shown.flatMap(([id, answer]) => {
+      const work = got(`work.show ${id}`, answer)
+      if (!work) return []
+      const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
+      const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
+      return [
+        [
+          id,
+          {
+            step: work.steps.find((step) => step.state === 'running')?.id,
+            running,
+            ended,
+            diffOnly: work.workflow.id === 'diff-review',
+            url: work.publication?.url,
+            repairs: work.repairs,
+          },
+        ] as const,
+      ]
+    }),
+  )
 
   const unread = new Set(answers.shown.flatMap(([id, answer]) => ('failed' in answer ? [id] : [])))
 
@@ -88,8 +103,9 @@ export function view(answers: Answers) {
 
   /** A pull request of an item, with its address: that of `status` while it is open, else the one of GitHub. */
   const prOf = ({ repository, number, state, unknown: why }: ListItem['pulls'][number]) => {
-    const url = pulls.find((pull) => pull.number === number && pull.repository === repository)?.url
-      ?? (state && /^[\w.-]+\/[\w.-]+$/.test(repository ?? '') ? `https://github.com/${repository}/pull/${number}` : undefined)
+    const url =
+      pulls.find((pull) => pull.number === number && pull.repository === repository)?.url ??
+      (state && /^[\w.-]+\/[\w.-]+$/.test(repository ?? '') ? `https://github.com/${repository}/pull/${number}` : undefined)
     return { number, state, unknown: why, url }
   }
 
@@ -107,13 +123,26 @@ export function view(answers: Answers) {
       else byNumber.set(pull.number, [pull])
     }
     // Not `item#41`, and not a number that `status` cut, which ends with "…". The page splits a `because` by the same rule.
-    const named = new Map([...because.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
+    const named = new Map(
+      [...because.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g)].map(([text, repository, number]) => [
+        text,
+        { repository, number: Number(number) },
+      ]),
+    )
     return [...named].map(([ref, { repository, number }]) => {
       const mine = byNumber.get(number)?.filter((pull) => repository === undefined || pull.repository === repository) ?? []
       // `#41` alone is of the Project's own repository, so none of one that the Host names with its repository.
       const foreign = (name: string | undefined) => repository === undefined && others.has(name!)
-      const open = mine.length ? [] : pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : sole && !foreign(pull.repository)))
-      const url = mine.length ? (mine.length === 1 && !foreign(mine[0]!.repository) ? prOf(mine[0]!).url : undefined) : open.length === 1 ? open[0]!.url : undefined
+      const open = mine.length
+        ? []
+        : pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : sole && !foreign(pull.repository)))
+      const url = mine.length
+        ? mine.length === 1 && !foreign(mine[0]!.repository)
+          ? prOf(mine[0]!).url
+          : undefined
+        : open.length === 1
+          ? open[0]!.url
+          : undefined
       return { ref, number, ...(url === undefined ? {} : { url }) }
     })
   }
@@ -130,17 +159,32 @@ export function view(answers: Answers) {
    * of the text without these plain forms holds a digit or github.com, which may name another in any spelling.
    */
   const linkedIn = (text: string) => {
-    const spoken = [...text.matchAll(SPOKEN)].map((match) => ({ match, numbers: match[2]!.match(/\d+/g)!.slice(0, match[1] ? undefined : 1).map(Number) }))
+    const spoken = [...text.matchAll(SPOKEN)].map((match) => ({
+      match,
+      numbers: match[2]!
+        .match(/\d+/g)!
+        .slice(0, match[1] ? undefined : 1)
+        .map(Number),
+    }))
     const refs = pullsIn(`${text}\n${spoken.flatMap(({ numbers }) => numbers.map((number) => `#${number}`)).join(' ')}`)
     const keyOf = (repository: string, number: number) => `${repository.toLowerCase()}#${number}`
     /** Those that the text names with their repository. */
-    const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g), ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g)]
-      .map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]))
+    const full = new Map(
+      [
+        ...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g),
+        ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g),
+      ].map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]),
+    )
     const gone: { repository: string; number: number; alone?: true }[] = []
     const found: { repository: string; number: number; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
-      const named = full.has(keyOf(repository, number)) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
+      const named =
+        full.has(keyOf(repository, number)) ||
+        text
+          .split(url)
+          .slice(1)
+          .some((after) => !/^[\d…]/.test(after))
       return named || by.length ? [{ repository, number }] : []
     })
     const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
@@ -171,7 +215,9 @@ export function view(answers: Answers) {
       return numbers.flatMap((number) => (names.length ? names : [own]).map((name) => keyOf(name, number)))
     })
     // A "|" stands for each form taken out, so that what was beside it makes no new one. After "PR" only the first number is one.
-    const left = text.replace(SPOKEN, (words, plural) => (plural ? '|' : words.replace(/\d+/, '|'))).replace(ADDRESS, '|')
+    const left = text
+      .replace(SPOKEN, (words, plural) => (plural ? '|' : words.replace(/\d+/, '|')))
+      .replace(ADDRESS, '|')
       .replace(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g, (_, name = own, number) => (named.push(keyOf(name, Number(number))), '|'))
     return { found, gone, unsure: named.some((key) => !seen.has(key)) || /\p{N}|github\.com/iu.test(left) }
   }
@@ -185,19 +231,31 @@ export function view(answers: Answers) {
     // An Attempt that is not confirmed stopped still reads as running, and its Worker is not at work. The one that the
     // Work waits for counts also where `status` cut it off its list.
     const stuck = UNSTOPPED.exec(waiting ?? '')?.[1]
-    const workers = read ? [...new Set(read.running.flatMap((attempt) => (attempt.id === stuck ? [] : attempt.worker ?? [])))] : worker ? [worker] : []
+    const workers = read ? [...new Set(read.running.flatMap((attempt) => (attempt.id === stuck ? [] : (attempt.worker ?? []))))] : worker ? [worker] : []
     // The step was read after `status`, and may have ended since.
     const gone = read?.ended.has(/^the Worker (?:\S+ )?on step (\S+)$/.exec(waiting ?? '')?.[1] ?? '')
-    return { id, title, project, workflow, since: admittedAt, step: atCheck ? 'check' : read?.step ?? step, workers, waiting: stuck === undefined && (read?.running.length || gone || step || atCheck) ? undefined : waiting, atCheck: atCheck || undefined }
+    return {
+      id,
+      title,
+      project,
+      workflow,
+      since: admittedAt,
+      step: atCheck ? 'check' : (read?.step ?? step),
+      workers,
+      waiting: stuck === undefined && (read?.running.length || gone || step || atCheck) ? undefined : waiting,
+      atCheck: atCheck || undefined,
+    }
   })
   const runningBy = new Map(running.map((one) => [one.id, one]))
 
   /** The list of each Project that `todo.list` gave whole. */
-  const lists = new Map((answers.lists ?? []).flatMap(([project, answer]) => {
-    const list = got(`todo.list ${project}`, answer)
-    if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
-    return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0, foundEarlier: list.foundEarlier ?? 0 }] as const] : []
-  }))
+  const lists = new Map(
+    (answers.lists ?? []).flatMap(([project, answer]) => {
+      const list = got(`todo.list ${project}`, answer)
+      if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
+      return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0, foundEarlier: list.foundEarlier ?? 0 }] as const] : []
+    }),
+  )
   const left = status.running.omitted > 0
 
   /** The address of the pull request a Work published to or reads, where an answer tells it. */
@@ -220,7 +278,9 @@ export function view(answers: Answers) {
   }
 
   /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, those of the Works shown, and a task's. A reading of the diff alone holds no merge. */
-  const inWork = new Set([...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])))
+  const inWork = new Set(
+    [...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])),
+  )
   for (const { diffOnly, url, repairs } of shown.values()) if (!diffOnly) for (const one of [url, repairs && urlOf(repairs)]) if (one) inWork.add(one)
 
   const tasks = status.todo.items.flatMap(({ project, list }) => {
@@ -228,36 +288,61 @@ export function view(answers: Answers) {
     /** The repositories that a reason of the Project names before a number: not the Project's own. Once for a Project. */
     const foreign = new Set(items.flatMap(({ because }) => because.match(/(?<![\w./#-])[\w.-]+\/[\w.-]+(?=#\d)/g) ?? []))
     return items.map((item) => {
-    const { id, title, when, state, because } = item
-    // Only `todo.list` gives these; an item of `status` has none.
-    const { works: made, pulls: own, byHand, found, doneAt } = item as Partial<ListItem>
-    const named = because.match(/w-[0-9a-f]{16}/g) ?? []
-    const busy = made ? made.filter((work) => work.status === 'running').map((work) => work.id) : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(because)))
-    // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
-    const unsure = busy.some((work) => {
-      const one = runningBy.get(work)
-      return one ? !shown.has(work) && !one.workers.length && !one.waiting && !one.atCheck : left
-    })
-    // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
-    const [first, ...others] = because.split('; ')
-    const merged = own?.filter((pull) => pull.state === 'merged') ?? []
-    const stopped = STOPPED.test(first!) && others.every((part) => IDLE.test(part) || isMergedList(part, merged)) && byHand !== 'doing' && !busy.length
-      && (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
-    // Without the Works of the item, or where a running one does not tell, each pull request of it may be in work.
-    const on = made?.filter((work) => work.status === 'running' && work.workflow !== 'diff-review').map((work) => pullsOfWork(work, made))
-    const held = on?.every((urls) => urls !== undefined) ? on.flat() : busy.length ? (own?.map(prOf) ?? pullsIn(because)).map(({ url }) => url) : []
-    for (const url of held) if (url !== undefined) inWork.add(url)
-    return {
-      project, id, title, when, because, found, doneAt,
-      // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
-      byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
-      column: when.startsWith('after-') && (state === 'waiting' || state === 'to do') ? 'later' as const : state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
-      workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? []))],
-      unsure: unsure || undefined,
-      pulls: pullsIn(because, own, own && foreign),
-      prs: own?.map(prOf),
-      works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
-    }
+      const { id, title, when, state, because } = item
+      // Only `todo.list` gives these; an item of `status` has none.
+      const { works: made, pulls: own, byHand, found, doneAt } = item as Partial<ListItem>
+      const named = because.match(/w-[0-9a-f]{16}/g) ?? []
+      const busy = made
+        ? made.filter((work) => work.status === 'running').map((work) => work.id)
+        : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(because)))
+      // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
+      const unsure = busy.some((work) => {
+        const one = runningBy.get(work)
+        return one ? !shown.has(work) && !one.workers.length && !one.waiting && !one.atCheck : left
+      })
+      // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
+      const [first, ...others] = because.split('; ')
+      const merged = own?.filter((pull) => pull.state === 'merged') ?? []
+      const stopped =
+        STOPPED.test(first!) &&
+        others.every((part) => IDLE.test(part) || isMergedList(part, merged)) &&
+        byHand !== 'doing' &&
+        !busy.length &&
+        (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
+      // Without the Works of the item, or where a running one does not tell, each pull request of it may be in work.
+      const on = made?.filter((work) => work.status === 'running' && work.workflow !== 'diff-review').map((work) => pullsOfWork(work, made))
+      const held = on?.every((urls) => urls !== undefined) ? on.flat() : busy.length ? (own?.map(prOf) ?? pullsIn(because)).map(({ url }) => url) : []
+      for (const url of held) if (url !== undefined) inWork.add(url)
+      return {
+        project,
+        id,
+        title,
+        when,
+        because,
+        found,
+        doneAt,
+        // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
+        byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
+        column:
+          when.startsWith('after-') && (state === 'waiting' || state === 'to do')
+            ? ('later' as const)
+            : state === 'to do'
+              ? ('todo' as const)
+              : state !== 'in progress'
+                ? state
+                : stopped || because.endsWith('nothing further is linked')
+                  ? ('stalled' as const)
+                  : ('progress' as const),
+        workers: [
+          ...new Set(
+            [...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? []),
+          ),
+        ],
+        unsure: unsure || undefined,
+        pulls: pullsIn(because, own, own && foreign),
+        prs: own?.map(prOf),
+        works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
+      }
     })
   })
 
@@ -270,17 +355,31 @@ export function view(answers: Answers) {
 
   const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
-  const refs = new Set([...accounts.map(({ ref }) => ref), ...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account), ...running.flatMap((one) => one.workers)])
+  const refs = new Set([
+    ...accounts.map(({ ref }) => ref),
+    ...signedOutSince.keys(),
+    ...status.operator.signedOut.items.map(({ account }) => account),
+    ...running.flatMap((one) => one.workers),
+  ])
 
-  const failures = failuresOf(status, works, 'result' in answers.works, [...lists.values()].flatMap(({ items }) => items))
+  const failures = failuresOf(
+    status,
+    works,
+    'result' in answers.works,
+    [...lists.values()].flatMap(({ items }) => items),
+  )
 
   // A Work of a Schedule is not in `latest`, and `status` only counts those: one that no answer says is of another
   // Workflow may have published a change. Those that `latest` left out may be among these.
   const byCoordinator = new Set(status.ended.latest.items.map(({ id }) => id))
-  const others = new Set([
-    ...[...works.values()].flatMap((work) => (work.status === 'succeeded' && work.admittedAt >= status.ended.since && work.workflow !== undefined && work.workflow !== 'development' ? [work.id] : [])),
-    ...research.flatMap((one) => (one.status === 'succeeded' && (one.endedAt ?? '') >= status.ended.since ? [one.work] : [])),
-  ].filter((id) => !byCoordinator.has(id)))
+  const others = new Set(
+    [
+      ...[...works.values()].flatMap((work) =>
+        work.status === 'succeeded' && work.admittedAt >= status.ended.since && work.workflow !== undefined && work.workflow !== 'development' ? [work.id] : [],
+      ),
+      ...research.flatMap((one) => (one.status === 'succeeded' && (one.endedAt ?? '') >= status.ended.since ? [one.work] : [])),
+    ].filter((id) => !byCoordinator.has(id)),
+  )
   const untold = status.ended.schedules.succeeded - Math.max(0, others.size - status.ended.latest.omitted)
 
   return {
@@ -296,7 +395,10 @@ export function view(answers: Answers) {
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
     // Those with a date newest first; after them the items that tell none, in the order of `status`.
-    asked: askedOf.flatMap(({ rows }) => rows).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
+    asked: askedOf
+      .flatMap(({ rows }) => rows)
+      .map((row) => linked(row, linkedIn))
+      .sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
     askedLeft: asked.omitted,
     /** Why the Projects that have notes are not known. */
     askedUnknown: asked.unknown,
@@ -319,24 +421,34 @@ export function view(answers: Answers) {
         return [{ reason: atWord(words, 300), full: words.length > 300 ? short(words) : undefined, count }]
       }),
       /** The Works a Coordinator submitted that succeeded, with the pull request each published to or read. */
-      done: status.ended.latest.items.flatMap(({ id, title, project, workflow, status: how, endedAt, pullRequest }) => (how === 'succeeded' ? [{ id, title, project, workflow, at: endedAt, url: pullRequest }] : [])),
+      done: status.ended.latest.items.flatMap(({ id, title, project, workflow, status: how, endedAt, pullRequest }) =>
+        how === 'succeeded' ? [{ id, title, project, workflow, at: endedAt, url: pullRequest }] : [],
+      ),
       /** How many Works of Schedules that succeeded may have published a change, which no row shows. */
       scheduled: untold > 0 ? untold : undefined,
       /** Where `status` left Works out of its latest, when the oldest it gave ended: those left out ended before. */
       cutAt: status.ended.latest.omitted ? status.ended.latest.items.at(-1)?.endedAt : undefined,
-      latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) => (how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }])),
+      latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) =>
+        how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }],
+      ),
     },
     tasks,
     tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted && !lists.has(project) ? [[project, list.omitted]] : []))),
-    doneEarlier: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => {
-      const count = (lists.get(project) ?? list)?.doneEarlier
-      return count ? [[project, count]] : []
-    })),
+    doneEarlier: Object.fromEntries(
+      status.todo.items.flatMap(({ project, list }) => {
+        const count = (lists.get(project) ?? list)?.doneEarlier
+        return count ? [[project, count]] : []
+      }),
+    ),
     /** Set when an item that is only counted, being done long ago, is one that System found by itself. */
     foundEarlier: [...lists.values()].some((list) => list.foundEarlier > 0) || undefined,
     /** Set when a list was left out or not read, which may hold such an item. A Host without `todo.list` refuses one that does. */
-    foundUnknown: status.todo.unknown !== undefined || status.todo.omitted > 0 || status.todo.items.some((one) => one.unknown !== undefined)
-      || (answers.lists ?? []).some(([project, answer]) => !lists.has(project) && !('missing' in answer)) || undefined,
+    foundUnknown:
+      status.todo.unknown !== undefined ||
+      status.todo.omitted > 0 ||
+      status.todo.items.some((one) => one.unknown !== undefined) ||
+      (answers.lists ?? []).some(([project, answer]) => !lists.has(project) && !('missing' in answer)) ||
+      undefined,
     /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
     tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
     /** Where `work.list` has more than the page that was read, what to ask it for after. */
@@ -345,7 +457,7 @@ export function view(answers: Answers) {
     accounts: accounts.map(({ ref, state, until, quota, quotaCeilingPercent: ceiling }) => ({
       ref,
       // `status` keeps the time until a sign-in succeeds, so such an Account waits for the operator.
-      state: signedOutSince.has(ref) ? 'signed-out' as const : state,
+      state: signedOutSince.has(ref) ? ('signed-out' as const) : state,
       until,
       signedOutSince: signedOutSince.get(ref),
       email: named.get(ref)?.email,
@@ -354,13 +466,37 @@ export function view(answers: Answers) {
       freeResets: quota?.resets,
       // The percent used at which System gives the Account no new Work; at 100 there is nothing to mark.
       ceiling: ceiling !== undefined && ceiling < 100 ? ceiling : undefined,
-      windows: Object.entries(quota?.windows ?? {}).map(([name, { percentUsed, resetsAt }]) => ({ name, used: percentUsed, resetsAt, readAt: quota!.observedAt })),
+      windows: Object.entries(quota?.windows ?? {}).map(([name, { percentUsed, resetsAt }]) => ({
+        name,
+        used: percentUsed,
+        resetsAt,
+        readAt: quota!.observedAt,
+      })),
     })),
     schedules: (host?.schedules ?? []).map(({ name, nextAt, last, reason, trouble }) => {
       const work = last && works.get(last.work)
-      return { name, title: work?.title, project: work?.project, askedAt: work?.admittedAt, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
+      return {
+        name,
+        title: work?.title,
+        project: work?.project,
+        askedAt: work?.admittedAt,
+        nextAt,
+        reason: short(reason),
+        last: last?.status,
+        troubles: (trouble ?? []).map(({ message }) => message),
+      }
     }),
-    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
+    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({
+      id: work,
+      title,
+      project,
+      at: admittedAt,
+      status,
+      outcome,
+      points: points && { found: points.found, asked: points.asked },
+      evidence,
+      conclusion,
+    })),
     /** Set when `research.list` has more than the page that was read. */
     resultsMore: ('result' in answers.research && answers.research.result.next !== undefined) || undefined,
     pulls: pulls.map((pull) => ({ ...pull, busy: inWork.has(pull.url) || undefined })),
@@ -396,7 +532,9 @@ function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'stat
   return [
     ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt is' : 'Attempts are'} not confirmed stopped`] : []),
     ...(notMounted.items.length ? [`not mounted: ${names(notMounted)}`] : []),
-    ...Object.entries(sandbox).flatMap(([row, state]) => (state === 'off' ? [`the sandbox of ${row} is off`] : state === 'unknown' ? [`whether the sandbox of ${row} is on is not known`] : [])),
+    ...Object.entries(sandbox).flatMap(([row, state]) =>
+      state === 'off' ? [`the sandbox of ${row} is off`] : state === 'unknown' ? [`whether the sandbox of ${row} is on is not known`] : [],
+    ),
     ...(settings.pendingRestart.items.length ? [`settings wait for a restart: ${names(settings.pendingRestart)}`] : []),
     ...(settings.reason === undefined ? [] : [`an edit of the settings was refused: ${settings.reason}`]),
   ]

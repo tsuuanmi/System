@@ -31,6 +31,7 @@ With the sandbox on **no login may be in an environment**, because every command
 | Network | All but `allowedDomains` | All |
 | Sockets | Unix sockets, and listening on a loopback port | All |
 
+- **Keep the `commandHome` of `claude-code` outside** the Host home and every entry of `denyRead`.
 - **Set a short `root`**, such as `/Users/me/.sw`, for Claude Code: the path of [its temporary directory](sockets-and-temporary-directories.md#temporary-directories) has at most 40 bytes there, `/private` counted, and the default is too long. Keep the `root` of `codex` out of `/tmp`.
 - `mktemp` without a template ignores `TMPDIR` and is refused to Claude Code: write `mktemp "$TMPDIR/x.XXXXXX"`. `ps` is refused to both.
 

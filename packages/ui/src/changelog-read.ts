@@ -15,7 +15,11 @@ const READ_MS = 3 * 60_000
 
 type Good = Told & { at: string }
 /** What the page is told: the last good answer with the time its read began, why the last read failed, and whether one runs. */
-export interface Shown extends Partial<Good> { repository: string; failed?: string; reading?: true }
+export interface Shown extends Partial<Good> {
+  repository: string
+  failed?: string
+  reading?: true
+}
 
 type Fields = Record<string, unknown>
 const isText = (value: unknown): value is string => typeof value === 'string'
@@ -23,11 +27,16 @@ const isCount = (value: unknown): value is number => Number.isSafeInteger(value)
 const isTime = (value: unknown): value is string => isText(value) && /^\d{4}-\d\d-\d\dT/.test(value) && !Number.isNaN(Date.parse(value))
 const isPull = (one: Fields) => isCount(one.number) && isText(one.url) && one.url.startsWith('https://github.com/')
 const isPart = (one: Fields) =>
-  (one.lines as Fields[]).every((line) => isPull(line) && isText(line.sentence) && isTime(line.time)) && (one.inside as Fields[]).every((pull) => isPull(pull) && isText(pull.title))
+  (one.lines as Fields[]).every((line) => isPull(line) && isText(line.sentence) && isTime(line.time)) &&
+  (one.inside as Fields[]).every((pull) => isPull(pull) && isText(pull.title))
 
 /** The answer, when it is whole; one of another form can throw. */
 function toldIn({ next, releases, older, unread }: Fields): Told | undefined {
-  const fits = isPart(next as Fields) && (releases as Fields[]).every((one) => isCount(one.number) && isText(one.commit) && /^[0-9a-f]{40}$/.test(one.commit) && isTime(one.time) && isPart(one)) && isCount(older) && isCount(unread)
+  const fits =
+    isPart(next as Fields) &&
+    (releases as Fields[]).every((one) => isCount(one.number) && isText(one.commit) && /^[0-9a-f]{40}$/.test(one.commit) && isTime(one.time) && isPart(one)) &&
+    isCount(older) &&
+    isCount(unread)
   return fits ? { next: next as Part, releases: releases as Release[], older, unread } : undefined
 }
 

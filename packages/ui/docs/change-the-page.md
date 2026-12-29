@@ -10,11 +10,7 @@ Part of [ui](../README.md). `src/page.ts` joins the page when the server starts:
 - Of two rules that weigh the same the later one holds, so `phone.css`, `wide.css` and `finger.css` stay last.
 - What runs outside a function can use only what stands before it.
 
-Format with [Prettier](https://prettier.io), which is no dependency, from the root of the repository. Keep the empty lines, which `page.test.ts` reads.
-
-```sh
-npx prettier@3 --no-config --no-semi --single-quote --print-width 140 --embedded-language-formatting off --write 'packages/ui/src/page/{style,script}/*'
-```
+`pnpm format` formats the styles and scripts too. Keep the empty lines, which `page.test.ts` reads. The lint leaves them out: each file is a part of one program, so a name used in another file looks unused.
 
 ## The design
 

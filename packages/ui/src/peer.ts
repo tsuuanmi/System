@@ -20,7 +20,11 @@ const end = (port: number) => `${HERE}:${port.toString(16).toUpperCase().padStar
  */
 const LOOKS = 11
 
-interface Waiting { key: string; looks: number; answer(own: boolean): void }
+interface Waiting {
+  key: string
+  looks: number
+  answer(own: boolean): void
+}
 
 /**
  * Whether a connection was made by the user `uid`. Everything that cannot be told is a no: an address that is not
@@ -29,8 +33,12 @@ interface Waiting { key: string; looks: number; answer(own: boolean): void }
  * answers every connection that was waiting when it began, so many connections cost no more reads than one. A connection
  * that waits for its next read holds up no other.
  */
-export function ownConnections(table: string, uid: number, open = (path: string) => createReadStream(path, { encoding: 'latin1' })): (socket: Socket) => Promise<boolean> {
-  let waiting: Waiting[] = []
+export function ownConnections(
+  table: string,
+  uid: number,
+  open = (path: string) => createReadStream(path, { encoding: 'latin1' }),
+): (socket: Socket) => Promise<boolean> {
+  const waiting: Waiting[] = []
   let reading = false
 
   async function look(batch: Waiting[]): Promise<void> {

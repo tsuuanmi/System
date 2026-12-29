@@ -25,10 +25,15 @@ export interface ReportInput {
 }
 
 /** A Work that opened a pull request: it recorded a number and is neither a repair, a review nor a research Work that posted to a round (it has a destination and no base: no candidate). */
-export const opensPullRequest = (view: WorkView) => view.publication?.number !== undefined && view.repairs === undefined && view.reviews === undefined && !(view.publication.destination !== undefined && view.base === undefined)
+export const opensPullRequest = (view: WorkView) =>
+  view.publication?.number !== undefined &&
+  view.repairs === undefined &&
+  view.reviews === undefined &&
+  !(view.publication.destination !== undefined && view.base === undefined)
 
 /** The repairs a Work made of its own change, asked for by its own reviews; `withRounds` names their steps. */
-const repairsInside = (view: WorkView): number => view.steps.filter((step) => /^repair-\d+$/.test(step.id) && step.attempts.some((attempt) => attempt.unavailable === undefined)).length
+const repairsInside = (view: WorkView): number =>
+  view.steps.filter((step) => /^repair-\d+$/.test(step.id) && step.attempts.some((attempt) => attempt.unavailable === undefined)).length
 
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
 
@@ -69,7 +74,11 @@ export function failureClass(view: WorkView): Report['failures'][number]['class'
     if (!last) return 'branch-not-made'
     // A repair that nobody was asked for ended for want of a Worker, or with its pull request, closed or moved.
     const repair = view.steps[next]!
-    if (last.outcome === 'failed' || (before.at(-1) === owner && !repair.attempts.length && !view.reason?.startsWith(`step ${repair.id} failed: ${NO_WORKER} `))) return 'other'
+    if (
+      last.outcome === 'failed' ||
+      (before.at(-1) === owner && !repair.attempts.length && !view.reason?.startsWith(`step ${repair.id} failed: ${NO_WORKER} `))
+    )
+      return 'other'
   }
   if (next !== -1) return 'no-worker'
   if (view.steps.every((step) => step.state === 'succeeded') && view.integration.state === 'pending') return 'branch-not-made'
@@ -85,7 +94,10 @@ function criteriaOf(works: WorkView[]): Report['criteria'] {
   let worksWithoutReport = 0
   for (const first of works.filter((view) => view.base !== undefined && view.repairs === undefined)) {
     const reported = workerAttempts(first).findLast((attempt) => attempt.report !== undefined)?.report
-    if (!reported) { worksWithoutReport++; continue }
+    if (!reported) {
+      worksWithoutReport++
+      continue
+    }
     declared += reported.criteria.length
     met += reported.criteria.filter((criterion) => criterion.status === 'met').length
   }
@@ -123,74 +135,97 @@ function workersOf(views: WorkView[]): Report['workers'] {
     if (attempt.usage?.durationMs !== undefined) entry.durations.push(attempt.usage.durationMs)
     by.set(attempt.worker, entry)
   }
-  return [...by].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([worker, { attempts, byStatus, unavailable, durations }]) => ({
-    worker, attempts, byStatus, unavailable,
-    ...(durations.length === 0 ? {} : { medianDurationMs: median(durations.sort((a, b) => a - b)) }),
-  }))
+  return [...by]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([worker, { attempts, byStatus, unavailable, durations }]) => ({
+      worker,
+      attempts,
+      byStatus,
+      unavailable,
+      ...(durations.length === 0 ? {} : { medianDurationMs: median(durations.sort((a, b) => a - b)) }),
+    }))
 }
 
 /** The match of the admission key of a Schedule's Work: the name, the Firing and `/retry`. A replay is no Work of a Schedule. */
-export const scheduleKey = (view: { replay?: string; key?: string }) => view.replay === undefined ? /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.exec(view.key ?? '') : null
+export const scheduleKey = (view: { replay?: string; key?: string }) =>
+  view.replay === undefined ? /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.exec(view.key ?? '') : null
 
 /** The statistics of the times from admission to a later moment, over the Works that have one. */
 function timesFromAdmission(works: ReportWork[], moment: (work: ReportWork) => string | undefined) {
-  const times = works.flatMap(work => { const at = moment(work); return at === undefined ? [] : [Date.parse(at) - Date.parse(work.admittedAt)] })
+  const times = works
+    .flatMap((work) => {
+      const at = moment(work)
+      return at === undefined ? [] : [Date.parse(at) - Date.parse(work.admittedAt)]
+    })
     .sort((a, b) => a - b)
-  return { count: times.length, ...(times.length ? { medianMs: median(times), p95Ms: times[Math.ceil(times.length * 0.95) - 1]!, longestMs: times.at(-1)! } : {}) }
+  return {
+    count: times.length,
+    ...(times.length ? { medianMs: median(times), p95Ms: times[Math.ceil(times.length * 0.95) - 1]!, longestMs: times.at(-1)! } : {}),
+  }
 }
 
-const durationsOf = (works: ReportWork[]) => timesFromAdmission(works, work => work.status === 'running' ? undefined : work.endedAt)
+const durationsOf = (works: ReportWork[]) => timesFromAdmission(works, (work) => (work.status === 'running' ? undefined : work.endedAt))
 
 /** Whether the Host does the step itself with this Worker: it uses no Account's quota. */
 const byHost = (worker: string | undefined) => worker !== undefined && isProgram(worker)
 
 /** One entry for each Workflow of these Works, by ID: how many there are and what their Worker Attempts used. */
 function workflowsOf(views: WorkView[]): Report['workflows'] {
-  const byWorkflow = Map.groupBy(views, view => view.workflow.id)
-  return [...byWorkflow.keys()].sort().map(workflow => {
+  const byWorkflow = Map.groupBy(views, (view) => view.workflow.id)
+  return [...byWorkflow.keys()].sort().map((workflow) => {
     const works = byWorkflow.get(workflow)!
-    return { workflow, works: works.length, ...spentOn(works.flatMap(workerAttempts).filter(attempt => !byHost(attempt.worker))) }
+    return { workflow, works: works.length, ...spentOn(works.flatMap(workerAttempts).filter((attempt) => !byHost(attempt.worker))) }
   })
 }
 
 function projectWorks(works: ReportWork[]) {
-  const running = works.filter(work => work.status === 'running')
-  const waiting = running.filter(work => !work.steps.some(step => step.attempts.some(attempt => attempt.status === 'running')))
-  return { works: works.length, running: running.length, waiting: waiting.length, toFirstDispatch: timesFromAdmission(works, work => work.dispatchedAt) }
+  const running = works.filter((work) => work.status === 'running')
+  const waiting = running.filter((work) => !work.steps.some((step) => step.attempts.some((attempt) => attempt.status === 'running')))
+  return { works: works.length, running: running.length, waiting: waiting.length, toFirstDispatch: timesFromAdmission(works, (work) => work.dispatchedAt) }
 }
 
 /** One entry for each Project of these Works, by name, and last the one of the Works that name none. */
 function projectsOf(views: ReportWork[]): Report['projects'] {
-  const byProject = Map.groupBy(views, view => view.project)
-  return [...byProject.keys()].sort().map(project => {
+  const byProject = Map.groupBy(views, (view) => view.project)
+  return [...byProject.keys()].sort().map((project) => {
     const works = byProject.get(project)!
-    const attempts = works.flatMap(workerAttempts).filter(attempt => attempt.worker !== undefined && !byHost(attempt.worker))
-    const providers = [...new Set(attempts.map(attempt => providerOf(attempt.worker!)))].sort()
+    const attempts = works.flatMap(workerAttempts).filter((attempt) => attempt.worker !== undefined && !byHost(attempt.worker))
+    const providers = [...new Set(attempts.map((attempt) => providerOf(attempt.worker!)))].sort()
     return {
       project: project ?? null,
-      direct: projectWorks(works.filter(work => !scheduleKey(work))),
-      scheduled: projectWorks(works.filter(work => scheduleKey(work))),
-      providers: providers.map(provider => ({ provider, ...spentOn(attempts.filter(attempt => providerOf(attempt.worker!) === provider)) })),
+      direct: projectWorks(works.filter((work) => !scheduleKey(work))),
+      scheduled: projectWorks(works.filter((work) => scheduleKey(work))),
+      providers: providers.map((provider) => ({ provider, ...spentOn(attempts.filter((attempt) => providerOf(attempt.worker!) === provider)) })),
     }
   })
 }
 
 function schedulesOf(input: ReportInput): Report['schedules'] {
-  const byName = Map.groupBy(input.views.filter(work => scheduleKey(work)), work => scheduleKey(work)![1]!)
+  const byName = Map.groupBy(
+    input.views.filter((work) => scheduleKey(work)),
+    (work) => scheduleKey(work)![1]!,
+  )
   /** Of every Work the Host holds: the retries by their key, and the newest Firing of each Schedule that has a first Work. */
   const retries = new Map<string, ReportWork>()
   const newest = new Map<string, bigint>()
   for (const work of input.all) {
     const key = scheduleKey(work)
     if (!key) continue
-    if (key[3]) { retries.set(key[0], work); continue }
+    if (key[3]) {
+      retries.set(key[0], work)
+      continue
+    }
     const firing = BigInt(key[2]!)
     if (firing > (newest.get(key[1]!) ?? -1n)) newest.set(key[1]!, firing)
   }
-  return [...byName.keys()].sort().map(name => {
+  return [...byName.keys()].sort().map((name) => {
     const members = byName.get(name)!
-    const firsts = members.filter(work => !scheduleKey(work)![3])
-    let questionsEnded = 0, firstFailures = 0, unanswered = 0, cancelled = 0, failedPendingQuestions = 0
+    const firsts = members.filter((work) => !scheduleKey(work)![3])
+    let questionsEnded = 0,
+      firstFailures = 0,
+      unanswered = 0,
+      cancelled = 0,
+      failedPendingQuestions = 0
     for (const first of firsts) {
       const retry = retries.get(`${first.key}/retry`)
       if (first.status === 'cancelled' || retry?.status === 'cancelled') cancelled++
@@ -203,16 +238,27 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
     }
     const failures: Record<string, number> = {}
     const otherSteps: Record<string, number> = {}
-    for (const work of members.filter(work => work.status === 'failed')) {
+    for (const work of members.filter((work) => work.status === 'failed')) {
       const kind = failureClass(work)
       failures[kind] = (failures[kind] ?? 0) + 1
       if (kind !== 'other') continue
       const step = work.endedBy ?? '(no failed step)'
       otherSteps[step] = (otherSteps[step] ?? 0) + 1
     }
-    return { name, questionsEnded, firstFailures, unanswered, cancelled, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,
-      retries: members.filter(work => scheduleKey(work)![3]).length,
-      running: members.filter(work => work.status === 'running').length, duration: durationsOf(members), failures, otherSteps }
+    return {
+      name,
+      questionsEnded,
+      firstFailures,
+      unanswered,
+      cancelled,
+      failedPendingQuestions,
+      pendingQuestions: firsts.length - questionsEnded,
+      retries: members.filter((work) => scheduleKey(work)![3]).length,
+      running: members.filter((work) => work.status === 'running').length,
+      duration: durationsOf(members),
+      failures,
+      otherSteps,
+    }
   })
 }
 
@@ -230,7 +276,8 @@ const sameReason = (reason: string) =>
 
 /** What may differ between two failures of one group: the Workers listed after "no Worker is left for ...:", and each number. */
 const VARIES = /(?<=no Worker is left for [^:]*: )(?<workers>.+?)(?=; the pool |$)|\d+(?:[.,]\d+)*/gs
-const variantsOf = (reason: string) => [...reason.matchAll(VARIES)].map(({ 0: text, groups }) => ({ text, name: groups?.workers === undefined ? '<number>' : '<Workers>' }))
+const variantsOf = (reason: string) =>
+  [...reason.matchAll(VARIES)].map(({ 0: text, groups }) => ({ text, name: groups?.workers === undefined ? '<number>' : '<Workers>' }))
 
 /** The failures by class and reason, in the order of their first members. A reason has a name in place of what differs between the members. */
 export function groupFailures<T extends { class: string; reason: string }>(failures: readonly T[]): { class: T['class']; reason: string; members: T[] }[] {
@@ -267,7 +314,7 @@ function fitting(entries: readonly object[]): number {
   return end === -1 ? entries.length : end
 }
 /** The cut may fall between the two halves of a character: the first half goes too. */
-const cutReason = (reason: string) => reason.length <= CUT_REASON ? reason : `${reason.slice(0, CUT_REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+const cutReason = (reason: string) => (reason.length <= CUT_REASON ? reason : `${reason.slice(0, CUT_REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`)
 
 /**
  * The first entries of the list that have room. A client may refuse a field it does not know, so how many are left out is
@@ -280,7 +327,9 @@ function cutUnknown(unknown: Report['pullRequests']['unknown']): Report['pullReq
   const shown = short.slice(0, fitting(short))
   const omitted = unknown.length - shown.length
   const last = shown.at(-1)!
-  return omitted === 0 ? shown : [...shown.slice(0, -1), { ...last, reason: `${last.reason}; ${omitted} more pull requests of unknown state are left out of this list` }]
+  return omitted === 0
+    ? shown
+    : [...shown.slice(0, -1), { ...last, reason: `${last.reason}; ${omitted} more pull requests of unknown state are left out of this list` }]
 }
 
 /**
@@ -289,25 +338,45 @@ function cutUnknown(unknown: Report['pullRequests']['unknown']): Report['pullReq
  * says how many are left out.
  */
 function failuresOf(views: WorkView[]): Report['failures'] {
-  const failed = views.filter((view) => view.status === 'failed').map((view) => {
-    const kind = failureClass(view)
-    return { id: view.id, class: kind, reason: kind === 'other' ? view.reason ?? 'no reason was recorded' : '' }
-  })
+  const failed = views
+    .filter((view) => view.status === 'failed')
+    .map((view) => {
+      const kind = failureClass(view)
+      return { id: view.id, class: kind, reason: kind === 'other' ? (view.reason ?? 'no reason was recorded') : '' }
+    })
   const entry = (kind: Report['failures'][number]['class'], works: string[], reason: string) => ({ class: kind, works, ...(reason === '' ? {} : { reason }) })
-  const whole = [...Map.groupBy(failed, (one) => `${one.class} ${one.reason}`).values()].map((same) => entry(same[0]!.class, same.map(({ id }) => id), same[0]!.reason))
+  const whole = [...Map.groupBy(failed, (one) => `${one.class} ${one.reason}`).values()].map((same) =>
+    entry(
+      same[0]!.class,
+      same.map(({ id }) => id),
+      same[0]!.reason,
+    ),
+  )
   if (fitting(whole) === whole.length) return whole
   const entries = groupFailures(failed)
     .sort((a, b) => Number(a.reason !== '') - Number(b.reason !== '') || b.members.length - a.members.length)
     .map(({ class: kind, reason, members }) => {
       const omitted = members.length - CUT_WORKS
       const says = [...(reason === '' ? [] : [cutReason(reason)]), ...(omitted > 0 ? [`${omitted} more Works of this entry are left out`] : [])]
-      return { entry: entry(kind, members.slice(0, CUT_WORKS).map(({ id }) => id), says.join('; ')), count: members.length }
+      return {
+        entry: entry(
+          kind,
+          members.slice(0, CUT_WORKS).map(({ id }) => id),
+          says.join('; '),
+        ),
+        count: members.length,
+      }
     })
   const room = fitting(entries.map((one) => one.entry))
   const shown = entries.slice(0, room).map((one) => one.entry)
   const omitted = entries.slice(room).reduce((sum, { count }) => sum + count, 0)
   const last = shown.at(-1)!
-  return omitted === 0 ? shown : [...shown.slice(0, -1), { ...last, reason: `${last.reason === undefined ? '' : `${last.reason}; `}${omitted} more failed Works are left out of this list` }]
+  return omitted === 0
+    ? shown
+    : [
+        ...shown.slice(0, -1),
+        { ...last, reason: `${last.reason === undefined ? '' : `${last.reason}; `}${omitted} more failed Works are left out of this list` },
+      ]
 }
 
 export function report(input: ReportInput): Report {
@@ -332,7 +401,11 @@ export function report(input: ReportInput): Report {
   const times: number[] = []
   for (const { first, repairs, state } of groups) {
     if (!state || state.state === 'unknown') {
-      unknown.push({ work: first.id, ...(first.publication?.url === undefined ? {} : { url: first.publication.url }), reason: state?.state === 'unknown' ? state.reason : 'the pull request was not read' })
+      unknown.push({
+        work: first.id,
+        ...(first.publication?.url === undefined ? {} : { url: first.publication.url }),
+        reason: state?.state === 'unknown' ? state.reason : 'the pull request was not read',
+      })
       continue
     }
     count[state.state]++
@@ -346,14 +419,20 @@ export function report(input: ReportInput): Report {
   const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length + repairsInside(group.first), 0)
   return {
     works: { total: views.length, byWorkflow, byStatus },
-    pullRequests: { recorded: groups.length, ...count, repairWorks, repairsPerPullRequest: groups.length === 0 ? 0 : repairWorks / groups.length, unknown: cutUnknown(unknown) },
+    pullRequests: {
+      recorded: groups.length,
+      ...count,
+      repairWorks,
+      repairsPerPullRequest: groups.length === 0 ? 0 : repairWorks / groups.length,
+      unknown: cutUnknown(unknown),
+    },
     acceptedOutcomes: { count: count.merged, ...spentOn(accepted) },
     criteria: criteriaOf(views),
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
     failures: failuresOf(views),
     workers: workersOf(views),
     schedules: schedulesOf(input),
-    scheduleDuration: durationsOf(input.views.filter(work => scheduleKey(work))),
+    scheduleDuration: durationsOf(input.views.filter((work) => scheduleKey(work))),
     workflows: workflowsOf(views),
     projects: projectsOf(views),
     replays,

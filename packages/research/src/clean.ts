@@ -10,8 +10,15 @@ import { reportSteps } from './results.ts'
 type Work = Facts['works'][number]
 
 /** Days, each counted from the end of the Work but `reports`, which counts from the mark that the result was handled. */
-export interface Limits { websiteLogs: number; logs: number; reports: number }
-export interface Rule { rule: string; days: number }
+export interface Limits {
+  websiteLogs: number
+  logs: number
+  reports: number
+}
+export interface Rule {
+  rule: string
+  days: number
+}
 
 const DAY_MS = 86_400_000
 const isWebsite = (worker: string | undefined) => /^[a-z]+-website\//.test(worker ?? '')
@@ -19,13 +26,21 @@ const isWebsite = (worker: string | undefined) => /^[a-z]+-website\//.test(worke
 export const endedAt = ({ events }: Work) => events.findLast(({ type }) => type === 'terminal')?.at
 
 /** The rule under which `work` lets go of what its Attempt `attempt` produced, and the time its days count from. */
-function letsGo(work: Work, kind: string, id: string, attempt: string | undefined, handledAt: string | undefined, limits: Limits): (Rule & { from: string }) | undefined {
+function letsGo(
+  work: Work,
+  kind: string,
+  id: string,
+  attempt: string | undefined,
+  handledAt: string | undefined,
+  limits: Limits,
+): (Rule & { from: string }) | undefined {
   const ended = endedAt(work)
   const step = work.view.steps.find(({ attempts }) => attempts.some((one) => one.id === attempt))
   const made = step?.attempts.find((one) => one.id === attempt)
   if (ended === undefined || work.publishing || step === undefined || made === undefined) return undefined
   const website = isWebsite(made.worker)
-  if (website && made.status === 'succeeded' && (kind === 'worker-log' || kind === 'worker-prompt')) return { rule: 'log or prompt of a website turn that succeeded', days: limits.websiteLogs, from: ended }
+  if (website && made.status === 'succeeded' && (kind === 'worker-log' || kind === 'worker-prompt'))
+    return { rule: 'log or prompt of a website turn that succeeded', days: limits.websiteLogs, from: ended }
   if (kind === 'worker-log') return { rule: 'log of any other Attempt', days: limits.logs, from: ended }
   if (kind === 'worker-output' && website && reportSteps(work, 'research.investigate').has(step.id) && id !== work.view.result && handledAt !== undefined) {
     return { rule: 'separate report of a website, its result handled', days: limits.reports, from: handledAt }
@@ -33,10 +48,19 @@ function letsGo(work: Work, kind: string, id: string, attempt: string | undefine
   return undefined
 }
 
-export interface Chosen extends Rule { artifact: ArtifactRecord; works: string[] }
+export interface Chosen extends Rule {
+  artifact: ArtifactRecord
+  works: string[]
+}
 
 /** The Artifacts that every Work which produced them lets go by now, whatever the state of a pull request. */
-export function choose(works: readonly Work[], artifacts: readonly ArtifactRecord[], handledAt: (work: string) => string | undefined, limits: Limits, now: number): Chosen[] {
+export function choose(
+  works: readonly Work[],
+  artifacts: readonly ArtifactRecord[],
+  handledAt: (work: string) => string | undefined,
+  limits: Limits,
+  now: number,
+): Chosen[] {
   const byId = new Map(works.map((work) => [work.view.id, work]))
   return artifacts.flatMap((artifact) => {
     const rules = artifact.occurrences.map(({ work: id, attempt }) => {
