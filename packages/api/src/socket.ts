@@ -223,7 +223,7 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
           new ApiError(
             absent ? 'not_connected' : 'internal',
             absent
-              ? `not connected: no Host is listening on ${path}; a Host that just started can take a minute or longer to listen, so ask again, and otherwise see "When something fails" in docs/operations/setup.md`
+              ? `not connected: no Host is listening on ${path}; a Host that just started can take a minute or longer to listen, so ask again, and otherwise see docs/operations/when-something-fails.md`
               : error.message,
           ),
         ),

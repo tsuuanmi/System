@@ -46,8 +46,7 @@ const BATCH = 1_000
  * Search for a base64(JSON config) whose SHA3-512, prefixed by the seed, has a hex
  * prefix at most `difficulty`. Returns the base64 string, or rejects after 500,000 tries.
  * The search gives the thread back to the Host after every batch, and rejects once the signal is aborted.
- * The hex-prefix comparison is the form a live turn accepted on 2026-12-20 (see the
- * package README).
+ * The hex-prefix comparison is the form a live turn accepted on 2026-12-20.
  */
 async function solveProof(seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> {
   for (let i = 0; i < 500_000; i++) {

@@ -12,7 +12,7 @@ node ~/.system/current/packages/ui/bin/approve.ts [--gate <file>] [--limit <seco
 
 The `origin` of the checkout names the repository. `--limit` holds for each step.
 
-**Whoever can run it can merge**, and its comment says "approved on the dashboard": it does not know who asks. It reads one line of JSON from standard input and writes one. It takes nothing of a request from its arguments or from `SSH_ORIGINAL_COMMAND`, so it can be the forced command of an SSH key.
+**Whoever can run it can merge**, and its comment says "approved on the dashboard": it does not know who asks. It reads one line of JSON from standard input and writes one. It takes nothing of a request from its arguments or from `SSH_ORIGINAL_COMMAND`, so it can be the forced command of an SSH key. Refused before anything is asked: another field, a second line, more than 2 MiB, a `ready` that is not `true`, and a `pressed` of another form or over a minute in the future.
 
 | Request | Answer, beside `ok` |
 | --- | --- |
@@ -42,7 +42,7 @@ It merges only when all of this holds:
 
 It marks a draft ready, writes the comment, and squash-merges on the condition that the head is still the same.
 
-**A draft it marked ready** is made a draft again when the answer is `merged: false`, also when someone else marked it meanwhile: the [ready mark](../../merge/README.md#the-ready-mark) holds for whatever is pushed later.
+**A draft it marked ready** is made a draft again when the answer is `merged: false`, also when someone else marked it meanwhile: the [ready mark](../../merge/docs/what-a-run-does.md#the-ready-mark) holds for whatever is pushed later.
 
 **A comment without a merge** says that the operator approved that head at the time of the press, not that it was merged. A request with the same `pressed` writes no second comment.
 

@@ -468,7 +468,7 @@ test("no hook of the repository runs, nor one that its configuration names, noth
   const { repo, base } = await repository(t)
   const marker = join(scratch(t), 'hook-ran')
   // A git before 2.54 knows no hook of the configuration, and 2.54.0 runs one in spite of `hook.<event>.enabled`: a known limit
-  // (README, "Hooks and signing"). This git is asked itself, with settings of the test's own, so a setting that `git()` lacks still fails.
+  // (docs/call-git.md, "Hooks and signing"). This git is asked itself, with settings of the test's own, so a setting that `git()` lacks still fails.
   const probe = join(scratch(t), 'probe-ran')
   execFileSync('git', [
     '-C',

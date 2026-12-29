@@ -82,7 +82,7 @@ const FILES: [string, { test(path: string): boolean }][] = [
   ],
   [
     RULE,
-    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/,
+    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/,
   ],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
@@ -134,7 +134,7 @@ const PARTS: [string, string, string[]][] = [
       'service',
     ],
   ],
-  [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
+  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off', 'The full set of Checks']],
   // What another device may ask, and what holds a request to it.
   [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations']],
   // What holds its parameters to the contract, and with that the Project it names inside `projects/`; and the list that its Works must have an item of.
@@ -156,7 +156,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
-  [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
+  [RULE, 'docs/architecture/work-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // Who may press the merge button of the dashboard.

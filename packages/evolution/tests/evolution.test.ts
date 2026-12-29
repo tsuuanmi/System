@@ -480,9 +480,9 @@ describe('the row evolution of a Host', { concurrency: 3 }, () => {
     // The merge rule names neither of these.
     seen.push(
       await end(
-        await start(here, 'loops/F9', asks(['docs/decisions/new.md', 'packages/evolution/src/run.ts'], fine)),
+        await start(here, 'loops/F9', asks(['docs/architecture/new.md', 'packages/evolution/src/run.ts'], fine)),
         checkOnly,
-        /decision records or the limits of a run: docs\/decisions\/new\.md, packages\/evolution\/src\/run\.ts$/,
+        /recorded decisions or the limits of a run: docs\/architecture\/new\.md, packages\/evolution\/src\/run\.ts$/,
       ),
     )
     await onlyStepsOf(here, ...seen)
