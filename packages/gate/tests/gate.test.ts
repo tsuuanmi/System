@@ -423,7 +423,7 @@ const JUDGES = 'what judges Research or Engineering, or a skill'
 const TWICE = [CHECK, LOGINS, PERMISSIONS, UNRUN]
 /** Every listed file, by what it holds. */
 const FILES: Record<string, string[]> = {
-  [CI]: ['.github/workflows/check.yml', '.nvmrc', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
+  [CI]: ['.github/workflows/check.yml', '.nvmrc', 'biome.json', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
   [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
   [CHECK]: [
     'packages/git/src/index.ts',
@@ -634,6 +634,8 @@ function edited(text: string, name: string): string {
   const depth = (at: number) => lines[at]!.search(/\S/)
   const opens = all.filter((at) => all.every((other) => depth(at) <= depth(other)))
   assert.equal(opens.length, 1, `${name} opens one part of its file`)
+  // An inner `const login` of the index of work counts with the listed one.
+  assert.equal(all.length, name === 'login' ? 2 : 1, `${name} is declared once`)
   const at = opens[0]!
   const [, marks, indent] = /^(#*)( *)/.exec(lines[at]!)!
   if (marks) {
@@ -957,12 +959,21 @@ describe('the command', () => {
 
     // What all packages share is enough alone.
     tested(dev)
-    const paths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', '.nvmrc', 'scripts/docs.py', '.github/workflows/check.yml']
+    const paths = [
+      'biome.json',
+      'package.json',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'tsconfig.json',
+      '.nvmrc',
+      'scripts/docs.py',
+      '.github/workflows/check.yml',
+    ]
     here.advance(Object.fromEntries(paths.map((path) => [path, `${path}\n`])))
     await answers(
       here,
       'not-yet',
-      /changed \.github\/workflows\/check\.yml, \.nvmrc, package\.json, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/,
+      /changed \.github\/workflows\/check\.yml, \.nvmrc, biome\.json, package\.json, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/,
     )
     // A file that dev moves out of a package of the change is one that package lost.
     const before = here.advance({ 'packages/api/tests/new.test.ts': 'new\n' })
@@ -974,7 +985,7 @@ describe('the command', () => {
     await answers(
       here,
       'not-yet',
-      /changed \.github\/workflows\/check\.yml, \.nvmrc, package\.json, packages\/api, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/,
+      /changed \.github\/workflows\/check\.yml, \.nvmrc, biome\.json, package\.json, packages\/api, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/,
     )
   })
 

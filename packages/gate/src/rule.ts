@@ -22,7 +22,7 @@ export const size = (changes: Change[]): number =>
   changes.filter(({ path }) => !isTest(path) && !path.endsWith('.md')).reduce((sum, { added = 0, deleted = 0 }) => sum + added + deleted, 0)
 
 /** What every package shares: a change to it can break any of them. */
-const SHARED = /^(?:(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|\.nvmrc)$|(?:scripts|\.github)\/)/
+const SHARED = /^(?:(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|biome\.json|\.nvmrc)$|(?:scripts|\.github)\/)/
 const packageOf = (path: string): string | undefined => /^packages\/[^/]+(?=\/)/.exec(path)?.[0]
 
 /**
@@ -61,7 +61,7 @@ export const SCRIPTS = ['scripts/analysis-check.py', 'scripts/reopen-remote-cont
 /** The files that count whenever they change, by what they hold. */
 const FILES: [string, { test(path: string): boolean }][] = [
   [UNRUN, { test: (path) => SCRIPTS.includes(path) }],
-  [CI, { test: (path) => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/.test(path) }],
+  [CI, { test: (path) => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/.test(path) }],
   [
     CHECK,
     /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/,

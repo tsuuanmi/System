@@ -153,7 +153,7 @@ the choice fails or is empty, it runs every test. A renamed or deleted file coun
 the output of the tests and again after it, says which of the two it was ([`scripts/check-tests.ts`](../../scripts/check-tests.ts)). CI runs every test on every pull request.
 
 A member joins the Check, and blocks a merge, as soon as it is ready; the full set counts as on
-only when all five are in the Check and the [condition](#full-checks-condition) holds.
+only when all six are in the Check and the [condition](#full-checks-condition) holds.
 
 Two things stay outside it, because their answer for one commit can change: `docs.py impact`, a CI
 job that reads the pull request's body and base, and the upgrade rehearsal with real Accounts, a
