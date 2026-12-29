@@ -16,7 +16,7 @@ The Host applies an edit within seconds, without interrupting an Attempt; else `
 | State | Means |
 | --- | --- |
 | `headroom` | It takes steps |
-| `blind` | No reading of its quota holds: not asked yet, or the last one has no window that still counts. It takes steps |
+| `blind` | No reading of its quota holds: not asked yet, asked without an answer that tells it, or the last one has no window that still counts. It takes steps |
 | `over`, `resting` | Over the quota ceiling, or overloaded, until a time |
 | `signed-out` | [Sign in again](#renew-a-login) |
 | `paused` | Its Provider [blocked another Account](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account) |

@@ -26,4 +26,4 @@ A next time is "about" after the first, since a Question that fails is asked aga
 - **An insight and the note**: the [file of learning](files-of-learning.md), which also gives the title.
 - **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the Question in use of its Project with its title; the `topic` of `research.list`, unless that is a Schedule in use of its Project with Questions of other topics. Else it stands under "Other answers". The Questions of a paused or deleted Schedule are not read, so they place no answer. The Host gives the first 200 characters of a title: Questions of different topics that are the same up to there place none either.
 
-What has no Project stands under "No project". The page reads the last 100 answers and says when there are older ones.
+What has no Project stands under "No project", but for an answer that a file of learning names. The page reads the last 100 answers and says when there are older ones.

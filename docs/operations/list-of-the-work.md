@@ -25,7 +25,7 @@ Only the first three are required. Another field, a missing one or an `id` used 
 
 ## A wait that ends by itself
 
-`until` is a list, and the wait ends once all of it has come. An empty list changes nothing: `waiting` then holds.
+`until` is a list, and the wait ends once all of it has come. An empty list ends nothing: `waiting` then holds.
 
 | Entry | Has come |
 | --- | --- |
@@ -34,7 +34,7 @@ Only the first three are required. Another field, a missing one or an `id` used 
 | A Work ID | When it succeeded and its result is not still being published |
 | The `id` of another item | When that is done |
 
-From then on the text of `waiting` no longer counts either, and with `done` neither does. An entry with the form of a day or of a Work ID is never read as an `id`.
+From then on the text of `waiting` no longer counts either. `done` ends such a wait too. An entry with the form of a day or of a Work ID is never read as an `id`.
 
 `because` names at most three entries that are missing, first those that can never come: a pull request closed without a merge, a Work that failed, was cancelled or is not there, an item that is not there or cannot end its own wait, and items that wait for each other. Change `until` then.
 
@@ -44,7 +44,7 @@ To an item belong the Project's Works with the key `<item id>/<number>`, those i
 
 1. **waiting**: without `done`, an entry of `until` has not come and none of its Works runs, also when its pull requests are merged.
 2. **done**: nothing of it runs or is open, and `done` is set. Or, without `more`, it has pull requests, all merged, and no last Work that stopped short after them. Or [finished research](#finished-research) closes it.
-3. **waiting**: none of its Works runs, and `waiting` is set without `until`.
+3. **waiting**: none of its Works runs, and `waiting` is set without an `until` that has entries. With `done` this is so while a pull request is open.
 4. **in progress**: a Work runs, a pull request is open or `doing` is set; or its last Work succeeded without a pull request, or `more` is set and one is merged.
 5. **to do**: everything else.
 

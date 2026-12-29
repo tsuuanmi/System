@@ -28,7 +28,7 @@ The [report](../../api/docs/report.md#schedules) defines what is ended.
 
 ## Growth
 
-It counts the whole size of every file made or written since the window began, but for those made after it ended. **Measure soon after the window ends, on the home the Host served and not on a copy**, whose files are all new.
+It counts the whole size of every file made, linked or written since the window began, but for those made after it ended, and a file with several names once. **Measure soon after the window ends, on the home the Host served and not on a copy**, whose files are all new.
 
 ## The faults
 

@@ -24,7 +24,10 @@ Part of [api](../README.md). The list is the [`TODO.yml`](../../../docs/operatio
 
 ### When it was done
 
-`doneAt` is a time, or a day alone: the latest of its last merge, the day of `done` and the end of its last Work. That end counts without `done` when the Work succeeded, did not stay unpublished and changes no repository, and with `done` when it failed, was cancelled or was not published.
+`doneAt` is a time, or a day alone: the latest of its last merge, the day of `done`, and one of these:
+
+- without `done`, the end of a last Work that succeeded, did not stay unpublished and changes no repository;
+- with `done`, when a last Work failed or was cancelled, or when its last try to publish failed.
 
 ## Change the list
 

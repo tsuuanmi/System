@@ -5,7 +5,7 @@ related: ["[[packages/ui/docs/rows-and-projects]]", "[[docs/operations/list-of-t
 ---
 # Tasks
 
-Part of [ui](../README.md). Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. The end of Done says how many are older. A running Work stands on Home.
+Part of [ui](../README.md). Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. The end of Done says how many are older. Where a whole list could not be read, the page has the shorter one of [`status`](../../api/docs/status.md#the-work-list), and says how many it leaves out or that other lists are not known. A running Work stands on Home.
 
 | Group | Holds |
 | --- | --- |
@@ -16,7 +16,7 @@ Part of [ui](../README.md). Every item of the work lists, but those done over 7 
 
 Beside its name a row has one fact, the first of these: "CI failed" of an open pull request, the step that runs now, "Failed" for its last Work, its open pull request, the day it is due. "At the Check" is a Work that waits for its Check, which may not run yet.
 
-In the wide layout a task stands beside the list, the first in progress that has a Work until you choose one. On a phone a press opens it as a dialog. The heading of an open task, question or Work is its whole name. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read once, when the task is chosen, also when you go to Home and back; a running Work chosen on Home stays there in the same way.
+In the wide layout a task stands beside the list, the first in progress that has a Work until you choose one, else the first of the list. On a phone a press opens it as a dialog. The heading of an open task, question or Work is its whole name. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read ten at a time, "Show older Works" reads more, and only once, when the task is chosen, also when you go to Home and back; a running Work chosen on Home stays there in the same way.
 
 "Table", in the wide layout only, shows the same tasks to sort and to filter by status, Worker and due.
 
