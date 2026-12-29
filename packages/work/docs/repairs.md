@@ -9,7 +9,7 @@ Code: `writerFor` and `recordOf` in `src/index.ts`, `repairOutdated` in `src/pub
 
 ## Submit one
 
-`repairs` names the original Work, with an open pull request. The Host pins the head of its branch, with the commits of others in it, as the base. Refused are `ref` or `branch` beside it, a replay, a Work that still runs or has no destination, and another repair: name its original Work.
+`repairs` names the original Work, with an open pull request. The Host pins the head of its branch, with the commits of others in it, as the base. Refused are `ref` or `branch` beside it, a replay, an unknown Work or one of another repository, a Work that still runs or has no destination, and another repair: name its original Work.
 
 No review follows by itself: [ask for one](../../../docs/operations/work-and-clients.md#ask-for-a-review).
 
@@ -25,7 +25,7 @@ The login that changed the pull request last: its session can go on. The repair 
 
 ## The look before it starts
 
-Just before each Attempt the Host looks at the pull request and its branch. When it is not open, or the branch is not at the commit that the repair starts from, the Work fails and nothing runs: submit a new repair if it is still open.
+Just before each Attempt the Host looks at the pull request and its branch. When it is not open, or the branch is not at the commit that the repair starts from, the Work fails and nothing runs: submit a new repair if it is still open. An answer that does not come does not stop the repair.
 
 ## What the Worker is given
 

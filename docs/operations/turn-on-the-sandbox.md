@@ -7,7 +7,7 @@ The sandbox confines the commands of the Workers of the rows `claude-code` and `
 
 ## Turn it on
 
-1. **Make the directories.** `commandHome`, [with a package store in it](../../packages/runtime/docs/this-repository-in-the-sandbox.md): without it every Attempt fails. And the `root` of both rows, `mkdir -m 700 ~/.sw`. For `claude-code` its real path may have [at most 26 bytes](../../packages/runtime/docs/sockets-and-temporary-directories.md#temporary-directories), less one for each digit of your user ID. When your home is too long: `sudo install -d -m 700 -o "$USER" /srv/sw`.
+1. **Make the directories.** `commandHome`, [with a package store in it](../../packages/runtime/docs/this-repository-in-the-sandbox.md): without it every Attempt fails. And the `root` of both rows, `mkdir -m 700 ~/.sw`. For `claude-code` its real path may have [at most 26 bytes](../../packages/runtime/docs/sockets-and-temporary-directories.md#temporary-directories), less one for each digit of your user ID. These rows with this `root` have not been run with the real command lines. When your home is too long: `sudo install -d -m 700 -o "$USER" /srv/sw`.
 
 2. **Write the rows.** A patch's `config` replaces the whole row config, so keep the `accounts` and other [fields](../../packages/runtime/docs/settings.md) your rows have:
 
@@ -46,7 +46,7 @@ The sandbox confines the commands of the Workers of the rows `claude-code` and `
 | | A Worker's command | The Check |
 | --- | --- | --- |
 | Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, objects and LFS files of the repository's git directory | Its checkout, its own empty home and temporary directories, and `writable` |
-| Reads | **Most of the disk.** Not the Host home, [the logins](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden), [`denyRead`](../../packages/runtime/docs/hide-paths.md) or, with `allowLocalSockets`, `/tmp`. Codex on Linux still reads [its repository's git directory](../../packages/runtime/docs/confinement.md#the-git-directory-of-the-repository) there | The system's directories and [what is opened again](../../packages/verification/docs/containment.md#what-it-closes), not your home or the Host home |
+| Reads | **Most of the disk.** Not the Host home, [the logins](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden), [`denyRead`](../../packages/runtime/docs/hide-paths.md) or, with `allowLocalSockets`, `/tmp`. Codex on Linux still reads [its repository's git directory](../../packages/runtime/docs/the-git-directory.md) there | The system's directories and [what is opened again](../../packages/verification/docs/containment.md#what-it-closes), not your home or the Host home |
 | Network | Claude Code: only `allowedDomains`. Codex: none | Open, unless `network` is `false` |
 | Sockets of the machine | Hidden | Hidden, unless `readable` or `writable` opens one |
 

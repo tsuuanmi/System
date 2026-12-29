@@ -61,4 +61,4 @@ These never wait: a Task that repairs or goes on with a change; one whose change
 
 ## 7. Keep what was settled
 
-Record their answer as `docs/operations/work-and-clients.md`, "Record an operator's answer", says; a preference beyond this Task goes into `coordinator.md`. A new term or a choice that is hard to undo goes into the glossary or the page of its subject: both change the repository, so put it in a development Task. Report the result in the terms of your reading, with what differs from it. Change this skill by a pull request to System's repository, never in the installed copy.
+Record their answer as `docs/operations/work-and-clients.md`, "Record an operator's answer", says; a preference beyond this Task goes into `coordinator.md`. A new term or a choice that is hard to undo goes into the glossary or the page of its subject: both change the repository, so put it in a development Task. Report the result in the terms of your reading, with what differs from it. The second time the same thing is missed, change this skill by a pull request to System's repository, never in the installed copy.

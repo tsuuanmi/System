@@ -17,12 +17,13 @@ This page is about `claude-code` and `codex` on Linux. See also [Antigravity](an
 - **Push** over SSH is refused. Claude Code is also denied `git push`, `git stash` and `gh`. A precaution against accident: a Worker can get past it.
 - **The token of a Claude Code Account** is unset before each command. With the real command line only a stand-in variable was tried.
 - **The operator's own setup**: no hooks, plugins, personal skills or MCP servers reach a Worker. The repository's skills and instruction files do.
+- **The Read and Edit tools of Claude Code** run outside the sandbox and are refused the Host homes, [`denyRead`](hide-paths.md), the CLI's login file and the login directory of the Account, also with the sandbox off. A command then is not.
 
 ## With `sandbox: true`
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| Reads | The Host homes, every login below and [`denyRead`](hide-paths.md) are hidden | The same, and `/tmp`, but for [the repository's own git directory](#the-git-directory-of-the-repository) |
+| Reads | The Host homes, every login below and [`denyRead`](hide-paths.md) are hidden | The same, and `/tmp`, but for [the repository's own git directory](the-git-directory.md) |
 | Writes | Only the worktree, `allowWrite`, `commandHome` and the temporary directory of the Attempt | The same |
 | Network | None but `allowedDomains` | None |
 | [Unix sockets](sockets-and-temporary-directories.md) | Refused without `allowLocalSockets` | Needs `allowLocalSockets` |
@@ -42,16 +43,6 @@ With the sandbox on, and by `antigravity` always:
 - Keep `*?[]{}\` out of the path of a login: the CLI reads them as a pattern.
 - A login hidden as a single file is the file that was there when the command started. What a program puts in its place later is not covered.
 - A login directory that only a refused config names, outside the Host home, is not hidden.
-
-## The git directory of the repository
-
-With the sandbox on it is mounted read-only, for the CLI itself too. **It needs git 2.31 or later.**
-
-- Commands of Claude Code may write `objects`, `lfs` and most of the worktree's own directory. So they can commit, and cannot make a branch, a tag, a stash or a worktree. Commands of Codex may write none of it.
-- **Commands can read all of it, `config` too**: keep no token in the URL of a remote or in `http.extraheader`.
-- **Where a path that `codex` hides holds it**, such as the Host home, its commands on Linux still read this one git directory, read-only: it is mounted once more below `system-git` in the temporary directory of the Attempt, and the worktree's `.git` leads there. Not done for one that is itself a hidden path, or that holds one or a program's socket when the turn starts.
-- **Known limit**: the directories above are not guarded. Keep the repository out of `/tmp` and every other directory that commands may write.
-- **Known limits of `system-git`**: a relative path in the git directory with enough `../` leads out of it, to where commands may write. A command can connect to a socket that a program makes in the git directory during the turn, as git's fsmonitor daemon does, or bound by a relative name. With `allowWrite` over the `root` of the Attempts, a command can move its Attempt directory away and make a false git directory at the old path, which a git outside the sandbox that kept the old directory would read.
 
 ## Known limits
 

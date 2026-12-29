@@ -49,4 +49,4 @@ On macOS, line 1 is `stat -f '%Lp %Su %N'` and line 4 is `lsof -nP -iTCP -sTCP:L
 
 ### A process open to the local network
 
-It is System's when its working directory (`readlink /proc/<pid>/cwd`) is in the Host home or a checkout of System: stop it by its number and start it on 127.0.0.1 only. Ask the operator whether each other one is known and meant, and stop none without their word.
+It is System's when its working directory (`readlink /proc/<pid>/cwd`) is in the Host home or a checkout of System: stop it by its number and start it on 127.0.0.1 only. A program of System started from another directory is not seen that way: where the directory does not tell, ask the operator. Ask the operator whether each other one is known and meant, and stop none without their word.

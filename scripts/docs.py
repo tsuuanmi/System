@@ -19,6 +19,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 SECTIONS = ["How it works", "Contract", "Find what you need", "Settings", "Code", "Connected"]
 REQUIRED = ["How it works", "Contract", "Code", "Connected"]
+FIELDS = {"summary", "covers", "related", "id", "status", "date"}
 README_WORDS, PAGE_WORDS = 700, 900
 # Records keep their whole reasoning, and `gate` reads the merge rule from sections of the last one.
 ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
@@ -49,6 +50,8 @@ def split(path):
             if not value or line[0] in " \t-":
                 fields.setdefault("unread", []).append(line.strip())
                 continue
+            if key in fields:
+                fields.setdefault("twice", []).append(key)
             listed = value.startswith("[") and value.endswith("]") and not value.startswith("[[")
             fields[key] = [v.strip().strip("\"'") for v in (value[1:-1].split(",") if listed else [value]) if v.strip()]
         text = text[front.end():]
@@ -131,7 +134,14 @@ class Docs:
             yield "no `summary`"
         for line in fields.get("unread", []):
             yield f"a field is `name: value` or `name: [a, b]` on one line: {line}"
+        for name in fields.get("twice", []):
+            yield f"the field `{name}` stands twice"
+        for name in fields.keys() - FIELDS - {"unread", "twice"}:
+            yield f"no page has a field `{name}`"
         record = RECORD.match(page)
+        for other in self.pages if record else []:
+            if other < page and RECORD.match(other) and RECORD.match(other)[1] == record[1]:
+                yield f"{record[1]} is the ID of {other}"
         if record and (fields.get("id") != [record[1]] or not fields.get("status")):
             yield f"a record has `id: {record[1]}` and a `status`"
         for target in self.related(page):

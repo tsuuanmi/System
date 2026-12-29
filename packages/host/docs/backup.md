@@ -13,7 +13,7 @@ system backup [--to <directory>] [--keep <n>]    # from a checkout: pnpm host ba
 
 It runs whether or not a Host serves. **A copy on the disk of the home does not survive the loss of that disk**: name another one with `--to`. [Run it daily](../../../docs/operations/back-up.md).
 
-1. **Destination.** `--to`, by default `<home>-backups`. Each backup is a directory there, named by its UTC time.
+1. **Destination.** `--to`, by default `<home>-backups`. Each backup is a directory there, named by its UTC time. Directories are made with mode 0700.
 2. **Copy.** The Schedule state; then `projects/`, `cordis.patch.yml` and `reports.yml`; then the store; then the attachments. In this order the copy holds each file that a record names.
 3. **Check.** The store passes an integrity check, and each Artifact's file has its recorded size and hash, unless a [cleaning](../../research/docs/cleaning.md) removed it.
 4. **Done.** Only now the copy gets its name. The newest `--keep` complete backups of this home stay, by default 7. Older ones are deleted; anything else in the destination stays.

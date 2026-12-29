@@ -9,6 +9,7 @@ With [`analysis-check.py`](../../scripts/analysis-check.py) as its Check, a Work
 
 ## Limits
 
+- It is for small inputs and runs of minutes: every run computes everything again, within the time limit of the Check.
 - It does not guard against a hostile candidate: with the [Check's sandbox](../../packages/verification/README.md) off, the default, the command can move the base ref, and with it the script and manifest of the next Check.
 - **Do not use it on data of persons.**
 - A changed manifest passes and is only reported: a person reads its difference before the merge, and judges the analysis.

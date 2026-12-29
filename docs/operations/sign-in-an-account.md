@@ -64,6 +64,7 @@ It keeps the other entries, and prints the name and no value.
 - The count is `0`: the wrong value, or none, arrived.
 - Another Account holds the login: say which number, and do not store it.
 - The login is refused, or the Account is still `signed-out` after storing.
+- A step needs something that is missing: device code login not enabled, a command not installed, a file your permissions deny.
 - A login value was pasted into the chat or printed: name it, do not repeat it, and ask the operator to end that session and sign in again.
 
 ## Your own Claude Code login

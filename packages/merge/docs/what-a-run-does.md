@@ -10,7 +10,8 @@ Part of [merge](../README.md), which has the steps. What holds in them:
 - With `--merge` it holds the lock of the [command of `ui`](../../ui/docs/merge-command.md), so neither merges while the other works.
 - Before it writes, it reads the pull request and `check` on `dev` again. One that changed, or that GitHub refused, is passed over for the next.
 - After a merge or join, or one whose outcome is not known, it merges and joins nothing more.
-- It joins none while another ready pull request was joined and its `check` has not ended, unless that head was [tried](#a-head-that-was-tried).
+- It joins none while the head of another ready pull request is a merge commit, also one made by hand, whose `check` has not run or still runs, unless that head was [tried](#a-head-that-was-tried).
+- After the time for judging it joins none.
 - It never joins into a head branch named `main` or `dev`, because the join is a commit on it.
 
 ## The ready mark
@@ -40,7 +41,7 @@ Only a comment by the program's own account or by an owner, member or collaborat
 
 ## Time limits
 
-The wait for the lock and each run of the gate take at most 120 seconds, `git` 30 and a call of `gh` 60. After 8 minutes no further pull request is judged, and after 15 the run stops where it is.
+The wait for the lock and each run of the gate take at most 120 seconds, `git` 30 and a call of `gh` 60. After 8 minutes no further pull request is judged, and after 15 the run stops where it is. A gate that is killed can leave its directory `system-gate-objects-*` in the temporary directory.
 
 ## Run it from a timer
 

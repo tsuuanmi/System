@@ -37,6 +37,7 @@ Every later `tailscale` command takes that `--socket`. SSH from this machine to 
 
 ## On a shared machine
 
+- **The machine's administrator (root) can read all of it**, the key and what passes through.
 - **Keep the directories of the socket and the state closed (0700).** Only its directory protects the socket, and who opens it reaches every device of your network as this machine. The state holds the machine's key. After deleting a directory, restart the unit, which closes it again.
 - **Use no `--socks5-server` or `--outbound-http-proxy-listen`:** each opens a port that every account can use.
 - **A device of your network reaches every port of 127.0.0.1 here**, other accounts' too, even without `tailscale serve`. Sign in only your devices, and narrow them in the policy. **Every account on a device you sign in passes as your login.**

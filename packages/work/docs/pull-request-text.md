@@ -16,7 +16,7 @@ It holds the Task, the Worker's report, the Verdict and the record of the Work. 
 This holds for the words of a Worker, a review, the command of a Check and the title of a pull request. The other fields of the Task stay as written.
 
 - A path under the repository (not in a review) or the directory of an Attempt becomes the path in the repository.
-- Another absolute path becomes `[path outside repository]`; `tests/work.test.ts` holds where one is seen.
+- Another absolute path becomes `[path outside repository]`; `tests/work.test.ts` holds where one is seen. **Some stay as written**: one right after a letter, a digit or a mark such as `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, so `file:///srv/x` and `2>/srv/x`, and a glob such as `**/dir/**`.
 - A whole line of the Memory, of 20 characters or more, becomes `[line of the Memory]`. **A paraphrase is not caught**.
 
 In a [research comment](research.md#a-round) only the rules on the home, the temporary directory and the Memory hold.

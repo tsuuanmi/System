@@ -40,7 +40,7 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 
 ## Settings
 
-Of the row `ui`. First read [Open the dashboard](../../docs/operations/open-the-dashboard.md): the steps, and what a shared machine needs.
+Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open the dashboard](../../docs/operations/open-the-dashboard.md): the steps, and what a shared machine needs.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

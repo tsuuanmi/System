@@ -25,7 +25,7 @@ System is still being built. A full production gate would come before the first 
 
 **A passing Check is no acceptance.** It is evidence for its exact candidate. A result without a Verdict is unverified, and accepting it by hand never records missing evidence as a pass. Integration writes stay one at a time.
 
-What is never enough by itself: the Host keeps its environment from Workers and the Check, and a Worker may not push. That is care, not a barrier: with the sandbox off a command can read the login files and the Host home.
+What is never enough by itself: the Host keeps its environment from Workers and the Check, and a Worker may not push. The Read and Edit tools of Claude Code are refused the Host home and the logins, and its token is unset before each command. That is care, not a barrier: with the sandbox off a command can read the login files and the Host home.
 
 ## The full set of Checks
 
@@ -51,7 +51,7 @@ The full set counts as on when all three hold:
 1. The `verifiers` row is enabled.
 2. The `sandbox` setting is on for every Worker that changes repositories and for the Check. The commands of an [engineering case](../../packages/verification/docs/engineering.md) run outside it, so the Host [refuses that Workflow from another machine](../../packages/host/docs/other-machines.md).
 3. It is proven in the target environment: a real Worker of each kind carried a `development` Work to a passing Check with it on, and each of these, tried from a Worker's command and from the Check, fails:
-   - reading the Host home, but for [the git directory that a command of Codex can read](../../packages/runtime/docs/confinement.md#the-git-directory-of-the-repository) there, or any of [the logins that are hidden](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden);
+   - reading the Host home, but for [the git directory that a command of Codex can read](../../packages/runtime/docs/the-git-directory.md) there, or any of [the logins that are hidden](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden);
    - leaving a file outside the checkout, the temporary directories and [what was opened for it](../../packages/runtime/docs/confinement.md);
    - connecting to the socket of the machine's container daemon ([why](../requirements/stability.md#release-gates));
    - from a Worker's command only: sending a press to the [dashboard](../../packages/ui/README.md). A Check reaches the network unless its row has [`network: false`](../../packages/verification/README.md#settings).

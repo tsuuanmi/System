@@ -46,7 +46,7 @@ A run is judged twice: before the change is submitted, the files that the check 
 
 | Judged | It stops for |
 | --- | --- |
-| The files | Any file of `docs/architecture/`, `docs/requirements/` or this package |
+| The files, and the whole change | Any file of `docs/architecture/`, `docs/requirements/` or this package |
 | The files, and the whole change | What the [merge rule](../../gate/docs/listed-files.md) lists, when the operator is asked about it or two Accounts review it |
 | The change | A weakened test, a test file that the merge rule wants [reviewed once](../../gate/docs/listed-files.md), or a change that the rule cannot read in 30 seconds |
 | The last review | A weakened test, any kind that it names, an important finding, or no line of merge evidence at its end |

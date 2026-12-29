@@ -49,7 +49,7 @@ A figure that a Runtime did not report is not guessed: `attemptsWithoutUsage` an
 | `cancelled` | Questions that somebody ended, by the first Work or its retry |
 | `pendingQuestions`, `failedPendingQuestions` | The other first Works, and the failed ones among them |
 | `failures`, `otherSteps` | The failed Works by [class](#classes-of-failures); those of class `other` by step |
-| `duration` | Admission to the recorded end, for first Works and retries apart. `scheduleDuration` pools all |
+| `duration` | Admission to the recorded end, for each first Work and each retry on its own. `scheduleDuration` pools all |
 
 ### Due times
 

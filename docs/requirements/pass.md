@@ -12,7 +12,7 @@ The one definition, for System and each of its Workflows. **It changes no merge 
 2. **Three answers**: pass, fail and no verdict. Evidence that is missing, unreadable or not measured gives no verdict, never a pass.
 3. **Every condition is met.** None makes up for another, and there is no average.
 4. **Nobody judges their own result.** A program judges what it can. Another Account reads the rest and may answer that it cannot tell.
-5. **Evidence, not permission.** What the Operator is asked about is still asked, and a `merge` of the gate does not prove that nothing is. No program merges without that `merge`, or the gate's `ask` and the Operator's approval. The rule that judges a change is that of the installed release, not that of the change.
+5. **Evidence, not permission.** What the Operator is asked about is still asked, and a `merge` of the gate does not prove that nothing is. No program merges without that `merge`, or the gate's `ask` and the Operator's approval; the command of the dashboard then also passes over a run of `check` on an older `dev`, for which the gate says `not-yet`. The rule that judges a change is that of the installed release, not that of the change, which nothing enforces.
 
 Where today falls short of them:
 
@@ -21,7 +21,7 @@ Where today falls short of them:
 - No program puts the conditions of Research together, or records a reader's answer there.
 - A small change can be merged without a review, unless it changes only tests or touches what the [gate lists](../../packages/gate/docs/listed-files.md), and what the Check runs comes from the change.
 
-In the tables, **program** means that a program checks it today, **reader** that somebody other than the writer is asked, and **not built** that nobody but the writer is. A condition that is not built holds nothing back.
+In the tables, **program** means that a program checks it today, **reader** that somebody other than the writer is asked, and **not built** that nobody but the writer is. A condition that is not built holds nothing back until the Operator agrees to it.
 
 ## Development
 

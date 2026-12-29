@@ -11,6 +11,7 @@ Part of [runtime](../README.md). Code: `packages/work/src/macos.ts`, `packages/w
 Each command runs in a launchd job of its own. The kernel puts all that a job starts in one coalition, which a process cannot leave.
 
 - **A command sees every process of the machine and can read the environment of the Host user's other processes** (`ps -E`), with any login or token in it. No rule stops this.
+- A command can signal its own children, escaped ones too, and no other process.
 - When the command ends, what is left in its coalition is killed. When that cannot be proven the run ends with 125.
 - `namespaces/` in the Host home holds a record of each running job. **A record that cannot be read keeps the Slot of the Attempt**: the Host names the file on its stderr, once. So does a failure of `ps`, `perl`, `sysctl` or `launchctl`.
 - **Known limit**: what the Host starts [outside a job](process-namespace.md#what-the-host-starts-outside), such as a git filter, has no coalition. One that is Apple's own program is not found when it is left behind, and the settlement can confirm the Attempt while it still runs. What another service starts for a command does not end with it either.

@@ -18,7 +18,7 @@ One press is enough. No time ends it, and closing the page stops nothing. It is 
 - you press "Take the approval back", there while it waits;
 - a step of the merge fails, or the command starts and gives no answer.
 
-A press counts only for what was read in the last 30 minutes.
+A press counts only for what was read in the last 30 minutes. The command is ended after 11 minutes for a read and 35 for a merge.
 
 ## After a stop, and with two pages
 

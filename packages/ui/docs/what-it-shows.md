@@ -12,11 +12,11 @@ Part of [ui](../README.md). The pages are Home, Tasks, [Research](research.md) a
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one a button reads.
-- A question leaves by itself once its pull requests are all known to be merged or closed. One still in the notes 30 minutes later is shown again.
+- A question leaves by itself once its pull requests are all known to be merged or closed, and nothing else in it could name one, such as a digit or a `github.com` in another form. One still in the notes 30 minutes later is shown again.
 
 **What System found in itself:** the items of the work lists that have [`found`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work).
 
-**Quota:** the percent used of each window of an Account that a command signs in. "–" has reset or is not known; "~" is old or not sure. A mark on a meter is the ceiling at which System gives the Account no new Work, where it is not the [default](../../work/README.md#settings).
+**Quota:** the percent used of each window of an Account that a command signs in. "–" has reset or is not known; "~" is old or not sure. A mark on a meter is the ceiling at which System gives the Account no new Work. The list leaves out the [default](../../work/README.md#settings), the dialog of an Account shows it too.
 
 ## Tasks
 
@@ -32,7 +32,7 @@ Every item of the work lists, but those done over 7 days ago.
 
 ## System
 
-Whether System is well, the open pull requests, the Host and the failed Works. A failed Work is settled when a later one with the same Project, Workflow and title succeeded, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
+Whether System is well, the open pull requests, the Host and the failed Works. A failed Work is settled when a later one with the same Project, Workflow and title succeeded and was published, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
 
 ## Layouts and the phone
 

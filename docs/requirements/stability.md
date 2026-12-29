@@ -61,4 +61,4 @@ This is the sandbox of the Workers' commands and of the Check, not the framework
 
 ## What does not qualify
 
-A merge into `dev` is no release. No candidate is stable while the [full set of Checks](../architecture/development-phase.md#the-full-set-of-checks) does not count as on. Ten matched tasks with three runs a side are a pilot: a claim that one side is better needs a sample size calculated from their variation.
+A merge into `dev` is no release. No candidate is stable while the [full set of Checks](../architecture/development-phase.md#the-full-set-of-checks) does not count as on. Ten matched tasks with three runs a side are a pilot: a claim that one side is better needs a sample size calculated from their variation. Without it the claim covers only the Tasks that were run.

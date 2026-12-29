@@ -11,7 +11,7 @@ Part of [runtime](../README.md). [`captureTree`](../../git/README.md) takes the 
 The rest is kept, and the reason names the first paths.
 
 - **What git cannot read**: a file or directory its owner may not read, a path that is too long, a pipe or socket in the place of a tracked file.
-- **A repository inside the worktree**, also when the Worker committed it or added it as a submodule.
+- **A repository inside the worktree**, also when the Worker committed it or added it as a submodule. Two are captured like ordinary directories, and nothing says so: one whose `.git` cannot be read, and a directory with tracked files that was made a repository (`git init` in it).
 
 ## Not in the change, and nothing says so
 

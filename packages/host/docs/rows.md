@@ -5,7 +5,7 @@ related: ["[[docs/architecture/component-boundaries]]"]
 ---
 # The Profile
 
-Part of [host](../README.md). A row of `cordis.yml` arrives and goes with the package that uses it. Only the plugins it names are installed. [Component Boundaries](../../../docs/architecture/development-phase.md) decides which rows are enabled.
+Part of [host](../README.md). A row of `cordis.yml` arrives and goes with the package that uses it. Only the plugins it names are installed. The page on the [Development phase](../../../docs/architecture/development-phase.md) decides which rows are enabled.
 
 | Row | Used for |
 | --- | --- |

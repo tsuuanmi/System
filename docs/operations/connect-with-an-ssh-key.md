@@ -24,6 +24,8 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/mcp/README]]"]
 
 ## Steps
 
+Not tried: registering the server in the three clients over SSH from another machine.
+
 For a key that submits, write `system_submit` for `system_read`, `system-submit` for `system-read` and for the server's name, and `--submit laptop` for `--read-only`.
 
 1. **Make a key on the device**, for this use alone:

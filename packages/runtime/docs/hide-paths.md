@@ -4,7 +4,7 @@ related: ["[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/sett
 ---
 # Hide paths with `denyRead`
 
-Part of [runtime](../README.md). `denyRead` lists absolute paths. A directory is hidden with all that is in it, but on Linux commands of Codex can read [the git directory of the Attempt's own repository](confinement.md#the-git-directory-of-the-repository) in it.
+Part of [runtime](../README.md). `denyRead` lists absolute paths. A directory is hidden with all that is in it, but on Linux commands of Codex can read [the git directory of the Attempt's own repository](the-git-directory.md) in it.
 
 | Row | Sandbox off | `sandbox: true` |
 | --- | --- | --- |

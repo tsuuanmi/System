@@ -19,6 +19,7 @@ the seam a test that breaks on a refactor.
   keep one shared copy, mirror the full real shape, and assert nothing about the fake itself.
 - When arguments, call order or count are the contract (a payment, an external API), assert them; give success, error and
   malformed input their own fixture.
+- A method that only tests call lives in the test helpers, never in production code.
 
 
 ## Reliable by construction

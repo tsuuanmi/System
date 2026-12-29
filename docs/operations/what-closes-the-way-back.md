@@ -28,7 +28,7 @@ Also when the Works have ended:
 A row refuses a setting it does not know. The boot trial then names the row, and the update ends before the switch. **Add a setting that only the newer release knows after the update, and take it out before going back**: added before, it also breaks the automatic way back. These need more, or are refused though the release knows the key:
 
 - `disabled: true` on `schedule`, for a release without commit `bad4929`: the trial does not catch it, and the Host stops at its start. Write `config: { schedules: [] }` instead, with the list in a comment.
-- `works` of a device in `mcp`: without it an older release refuses a device that submits until `names` of the `machines` row lists it.
+- `works` of a device in `mcp`: an older release refuses the row with it. Without it that release refuses a device that submits, until `names` of the `machines` row lists the device.
 - The [`antigravity` row](../../packages/runtime/docs/antigravity.md), for a release without `packages/runtime/src/antigravity.ts`.
 - `sandbox: true` together with `machines` on `checks`, for a release without commit `e2edf62`: take out one of the two.
 - A list in `accounts[].machine` of `claude-code`, for a release whose `packages/runtime/src/remote.ts` does not name `attempts`: write one name, and take `attempts` out of each entry of `machines`.

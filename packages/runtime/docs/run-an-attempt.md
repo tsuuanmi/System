@@ -13,7 +13,7 @@ A row makes its `root` with mode 0700. One that belongs to another user, or that
 
 ## The result
 
-Decided in this order: **cancelled**, **failed by the time limit**, **failed by the turn**, **succeeded**.
+Decided in this order: **cancelled**, **failed by the time limit**, **failed by the turn**, **succeeded**. One exception: a text step whose CLI had printed its whole answer when the time ended `succeeded`.
 
 | The turn of a change step | Result | The files |
 | --- | --- | --- |

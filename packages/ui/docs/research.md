@@ -21,4 +21,4 @@ A next time is "about" after the first, since a Question that fails is asked aga
 | `insights` | 0 to 3 of: `learned`, `why`, `do` (what to do, or `null`), `source` (an `https` address) and `since` (a day, `2026-01-14`) |
 | `note` | Markdown: headings, lists, quotations, bold, tables of at most 3 columns, and footnotes, `[^1]` with a line `[^1]: <text or link>` |
 
-A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files are read.
+A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files of each Project are read.

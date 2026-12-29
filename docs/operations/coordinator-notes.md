@@ -14,7 +14,7 @@ Coordinators of any client share the files in `projects/<name>/` of the Host hom
 - **`memory.md`**: the Memory, lasting facts that every Worker needs, and no others. The Host [gives it to every Worker](add-a-project.md#give-it-its-memory), but not to the readers of a `diff-review`.
 - **`TODO.yml`**: the [list of the work](#the-list-of-the-work), in order of priority.
 
-A decision lives here, not only in one client's private memory. Commit the notes where the Host home is [under version control](keep-the-host-home-in-git.md).
+**A fact about the repository is no note**: it goes into the repository by a pull request. A decision lives here, not only in one client's private memory. Commit the notes where the Host home is [under version control](keep-the-host-home-in-git.md).
 
 **No secret, and no company data that must not reach a provider.** Whoever reads a note sends it to their provider, `memory.md` reaches those of the Workers, and the notes are in the [backup](back-up.md). Name a credential; never paste it.
 

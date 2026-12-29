@@ -19,7 +19,7 @@ In the [Development phase](development-phase.md) most of this is a rule and not 
 
 The Host publishes a candidate that passed, as a draft, and its own comments. It writes down the intent before it calls the other side, and reads the state there before it tries again. Every other effect needs an Approval of its exact destination and subject.
 
-Not built: an executor for other effects, and operations that approve. When they come, the Operator's own answer counts and not a model's argument; a confirmation is bound to person, request and subject, expires and is used once. No secret appears in a prompt, a transcript or a result. Clients differ in what they support, so the boundary is what the Host enforces, never the name of the client.
+Not built: an executor for other effects, operations that approve, and a record of who authorized what, under which policy, by a person's answer or a standing grant. When they come, the Operator's own answer counts and not a model's argument; a confirmation is bound to person, request and subject, expires and is used once. No secret appears in a prompt, a transcript or a result. Clients differ in what they support, so the boundary is what the Host enforces, never the name of the client.
 
 ## Integration and release
 

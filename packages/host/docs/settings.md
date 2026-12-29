@@ -39,6 +39,7 @@ The Host reads the file every half second and applies an edit once two reads are
 A row that refuses its edit goes on with the config it has, and the other rows still apply. A file that does not parse changes nothing. `settings.reason` names each fault. **It can repeat a key or a value of the file**, and every client reads it, a read-only one included.
 
 - Checked at once, also when it waits for a restart: the config of `schedule`, `machines`, `ui`, `mcp`, `work` and the Worker rows.
+- The check of `claude-code` and `codex` makes the login directory of each Account that the row lists, also when the edit is taken back.
 - Checked only at the restart: that of every other row. A disabled row is not checked.
 - No refusal: a credential name that `.credentials.yaml` lacks. Its Account becomes `signed-out`.
 

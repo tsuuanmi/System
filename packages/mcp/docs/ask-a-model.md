@@ -37,7 +37,7 @@ The file is read once, at the start: restart the program after a change, also to
 
 ## Who can reach it
 
-Every account of the machine, and every device that the network lets through. Without a token of an entry, or past its last day, a request gets 401 before its body is read.
+Every account of the machine, and every device that the network lets through. Without a token of an entry, or past its last day, a request gets 401 before its body is read. A body over 4 MiB gets 413.
 
 - **It speaks plain HTTP.** Use an address of a network that encrypts the traffic between machines, such as a tailnet. On another the token and the notes can be read on the way.
 - **The model server has no such guard.** Accounts of its machine can ask it directly, and a program that takes its port while it is not running gets the questions.

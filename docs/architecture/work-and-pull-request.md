@@ -31,9 +31,9 @@ The tier, Workflow, repository, ref and Project are parameters of the submission
 
 - A Worker reports every criterion as `met`, `unmet`, `blocked` or `check`, with evidence to open. A step is done only when each is `met` or `check`. The report is the Worker's statement, not a Verdict.
 - `check` leaves a criterion to the Check: the change is complete as far as the Worker could see. It is not for a test the Worker could have run. Nothing verifies that the Check runs a test the criterion names.
-- An Artifact is immutable and names its kind and producer. Its ID is no permission to read or export. What is derived from it stays under the restrictions of its inputs.
+- An Artifact is immutable and names its kind and producer. Its ID is no permission to read or export. Not built: a record of its inputs, and limits that follow from them.
 - A Verdict holds for the exact subject, criteria and version. Failures are not retried until green.
-- A check by a model runs beside the others, blocking nothing, before it may be required.
+- Not built: a check by a model. It first blocks nothing.
 - **A quotation that is found is not a claim that is proven**, and a finished Work is not an accepted one ([what a pass is](../requirements/pass.md)).
 
 A Workflow is a file whose resolved form each Work pins ([format](../../packages/work/docs/workflows.md)).

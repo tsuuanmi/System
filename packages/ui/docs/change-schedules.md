@@ -22,7 +22,7 @@ A paused or deleted entry is kept in `<Host home>/ui/schedules-aside.yml`, mode 
 
 ## Ask a question
 
-**The text goes to outside websites, so put nothing private in it.** The form takes the fields of a [`research` Task](../../../docs/operations/ask-for-research.md), for a Project that the row `work` of the settings file names as a workspace. The Question goes into a `research` Schedule of the Project, or into a new one. Refused are:
+**The text goes to outside websites, so put nothing private in it.** The form takes the fields of a [`research` Task](../../../docs/operations/ask-for-research.md), for a Project that the row `work` of the settings file names as a workspace: a title of at most 300 characters, each other field at most 20,000. The Question goes into a `research` Schedule of the Project, or into a new one. Refused are:
 
 - **a name of a new Schedule** that an entry, a kept one or a state file has: the Host would take up that state and could ask at once;
 - **a title that another Question of the Project has,** also a resting one: [reports](../../reports/README.md) match a result to a Question by its title alone. It is not compared with a file that the page cannot read or that is over 1 MiB.

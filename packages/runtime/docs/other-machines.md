@@ -44,7 +44,7 @@ On the first machine, in the order of the Account, that lists the repository, ha
 
 ## What is sent and stays there
 
-The base with its history, the texts of the Task, the Memory and the evidence, and the token.
+The base with its history, the texts of the Task, the Memory and the evidence, and the token. The Worker there sees neither a branch nor `origin/dev`.
 
 - **The token** is written to no file and no command line, and is sent only once the machine has answered with its `id`. Only when the address changes between those two calls does another machine get it.
 - The result has `[token]` where the CLI printed it. **Not found is** one in pieces or in another encoding, one cut off because the CLI ended, or one in the Worker's change, another file or the CLI's session file, which stays there.
@@ -54,7 +54,7 @@ The base with its history, the texts of the Task, the Memory and the evidence, a
 
 ## Take it back
 
-In **one** edit, take `machine` out of each Account that names the entry, and the entry out of `machines`, or the whole key with the last one. Otherwise the edit is refused, and a Host that starts with that file does not serve. Once no Attempt is there, delete `~/.system-workers` there.
+In **one** edit, take `machine` out of each Account that names the entry, and the entry out of `machines`, or the whole key with the last one. An edit that takes out the entry alone is refused, and a Host that starts with that file does not serve. Once no Attempt is there, delete `~/.system-workers` there.
 
 ## When a machine never comes back
 

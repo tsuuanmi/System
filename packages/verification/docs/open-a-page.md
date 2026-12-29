@@ -18,6 +18,8 @@ The limits: 20 seconds and 8 MiB for the download; 20 seconds, 4 MiB of stack an
 
 ## The text
 
+Only HTTP and HTTPS are opened, and only text, JSON and PDF. A body with a content encoding is not.
+
 A page is read as UTF-8 when that breaks few characters, else as it declares.
 
 A PDF is read by `pdftotext`, contained by bubblewrap: no network, no home, nothing to write to. It can prove words found, never absent, because its text can lack words of a table or a formula.

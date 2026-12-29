@@ -6,7 +6,7 @@ summary: How to run a repository's Check by hand before its first Task
 Do this on Linux before the first Task of [a new Project](add-a-project.md). **It runs the repository's code with your access**: use it only on a repository you would approve.
 
 1. Save the block to a file and set its first lines to the workspace's row. Without `pullRequest`, leave `remote` and `base` empty. `ref` is the commit the Task would start from.
-2. Add each variable of the `env` of the `checks` row to the `env -i` line as `NAME='value'`. That `env` reaches the Check of **every** repository: put no secret there that one of them should not see.
+2. Add each variable of the `env` of the `checks` row to the `env -i` line as `NAME='value'`, each `'` in a value written `'\''`. That `env` reaches the Check of **every** repository: put no secret there that one of them should not see.
 3. Run the file with `sh`, as the Host's user.
 
 ```sh

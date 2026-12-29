@@ -98,6 +98,8 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
       RUN.replace('covers: [packages/count/src/run.ts]', 'covers:\n  - packages/count/src/run.ts'),
       `${page}: a field is \`name: value\``,
     ],
+    ['a field given twice', page, RUN.replace('covers:', 'covers: [README.md]\ncovers:'), `${page}: the field \`covers\` stands twice`],
+    ['a field that no page has', 'docs/use.md', '---\nsummary: Use it\ncover: [a.ts]\n---\n# Use\n', 'docs/use.md: no page has a field `cover`'],
     ['a source file of no page', 'packages/count/src/new.ts', 'export {}\n', 'packages/count/src/new.ts: no page has it in `covers`'],
     [
       'a page without a link from its README',
@@ -137,6 +139,11 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   }
   write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use]( use.md )\n')
   assert.equal(run(['check']).status, 0, 'a link between spaces leads to its page')
+  const record = '---\nsummary: A\nid: RES-0001\nstatus: active\n---\n'
+  write('docs/research/RES-0001-a.md', record)
+  write('docs/research/RES-0001-b.md', record)
+  assert.match(run(['check']).stderr, /^docs\/research\/RES-0001-b\.md: RES-0001 is the ID of docs\/research\/RES-0001-a\.md$/m)
+  rmSync(join(root, 'docs/research'), { recursive: true })
   // A record keeps its length, and a check of some paths reads only those.
   write('docs/research/README.md', `---\nsummary: Records\n---\n${'word '.repeat(2000)}`)
   assert.doesNotMatch(run(['check']).stderr, /research\/README\.md: \d+ words/)

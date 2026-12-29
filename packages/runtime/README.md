@@ -38,7 +38,7 @@ Runs an agent CLI for one Attempt of a Worker, in a worktree at the pinned base 
 | Sign in, read quota | [Accounts and quota](docs/accounts-and-quota.md) |
 | Understand a failure | [Failures](docs/failures.md) |
 | Repair in the same session | [Go on in a session](docs/go-on-in-a-session.md) |
-| What a Worker can reach | [Confinement](docs/confinement.md), [its processes](docs/process-namespace.md), [on macOS](docs/confinement-on-macos.md) |
+| What a Worker can reach | [Confinement](docs/confinement.md), [its git directory](docs/the-git-directory.md), [its processes](docs/process-namespace.md), [on macOS](docs/confinement-on-macos.md) |
 | Hide your own paths | [Hide paths](docs/hide-paths.md) |
 | Open sockets, shorten `root` | [Sockets and temporary directories](docs/sockets-and-temporary-directories.md) |
 | Confine Works on this repository | [This repository in the sandbox](docs/this-repository-in-the-sandbox.md) |

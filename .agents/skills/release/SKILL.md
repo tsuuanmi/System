@@ -90,7 +90,7 @@ Done when:
 
 - `system host status` has `ready: true`, a `root` that ends in the release commit and the Schedules it had before;
 - a Work admitted after the update `succeeded`;
-- the dashboard, if any, opens on a device it is used from (else ask the operator);
+- the dashboard, if any, opens on a device it is used from (else ask the operator): its port on the machine of the Host does not show that;
 - `HANDOFF.md` names the release and what stays unproven;
 - the store the Check opens is [remade](../../../docs/operations/remake-the-previous-store.md) from this release by a pull
   request;

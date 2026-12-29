@@ -56,6 +56,6 @@ For [checkpoint 3 of the Plan](../../PLAN.md#checkpoints): System against one se
 
 1. Before any run, record ten entries of mixed difficulty, some repaired; one model, reasoning level, CLI version and Check command for both sides; one time and one token limit per Task, repairs and reviews included.
 2. Run each Task three times on each side, afresh. Record every run, failed ones too: solved (the Check passes on the final commit and the Coordinator accepts it), time, tokens, cost, repairs, interruptions, the operator's acts and minutes.
-3. Compare Task by Task, in pairs of the same repetition, not by totals.
+3. Compare Task by Task, in pairs of the same repetition, not by totals. Say of every interrupted run whether it reached its result without a fresh start.
 
 On System's side each run has one label of its own. No Account, and [no login behind two](../../packages/runtime/docs/settings.md#an-account-of-either-row), may offer both `develop.implement` and `investigate.report`: nothing else keeps the writer from the review. The Host refuses a `review` or a Task with `repairs` as a replay: review with an `investigate` Task on the result commit that holds the entry's goal and acceptance, the base commit and the Worker's report; repair with a new `development` Task from the last result commit.

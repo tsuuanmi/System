@@ -17,7 +17,8 @@ On a new machine, first [install the Host](install.md), with the repositories at
   ```sh
   sudo launchctl bootout system/system-backup
   sudo launchctl bootout system/system-host
-  while launchctl print system/system-host >/dev/null 2>&1; do sleep 1; done; echo gone
+  n=0; while launchctl print system/system-host >/dev/null 2>&1; do n=$((n + 1)); [ "$n" -le 60 ] || break; sleep 1; done
+  launchctl print system/system-host >/dev/null 2>&1 && echo 'still loaded: do not begin step 2' || echo gone
   ```
 
 ## 2. Move aside and copy
@@ -51,15 +52,16 @@ On a new machine, first [install the Host](install.md), with the repositories at
 
 ## 4. Before the first start
 
-- **The Host continues the unfinished Works of the backup.** First reconcile each branch or pull request made since. A continued `development` Work whose branch is there ends `failed` and names it; the branch is not moved. Use that result, or send the Task again with another `--key`.
+- **The Host continues the unfinished Works of the backup.** First reconcile each branch or pull request made since. A continued `development` Work whose branch is there ends `failed` and names it; the branch is not moved. Use that result, or send the Task again with another `--key`. A Task sent again under the key of a Work that the backup does not hold gets that Work's ID, so it can meet its branch and end the same way.
 - **An Attempt on [another machine](../../packages/runtime/docs/other-machines.md#where-an-attempt-runs) can run twice**: a backup does not hold `elsewhere/`, which names them. For another home, bring that directory from the old one if you can. See on that machine that no Attempt runs there.
 
 To read the records first, [open a copy of the store](open-a-copy-of-the-store.md).
 
 ## 5. Start and look
 
-1. Start the Host and the backup: `systemctl --user start system-host system-backup.timer`. On a Mac, `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist`, and the same with `system-backup.plist`.
+1. Start the Host: `systemctl --user start system-host`. On a Mac, `sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist`.
 2. `system host status` is `ready`, and `system work list` names the Works. That can take a minute or longer.
 3. `ready` does not show a missing login. `system worker list` says `signed-out` only once the Host has asked the Account.
+4. **Only now start the backup**, which deletes older backups: `systemctl --user start system-backup.timer`. On a Mac, the `bootstrap` of step 1 with `system-backup.plist`.
 
 **Schedules.** One can [stand still until you act](../../packages/host/docs/backup.md#a-schedule-that-stands-still). Any other counts on from the backup, so its next Works get the IDs of those made after it. [Reports](../../packages/reports/docs/files-it-writes.md) and [Rounds](ask-for-research.md#follow-a-round) take those for delivered: read them with `system research show --work <id>`.

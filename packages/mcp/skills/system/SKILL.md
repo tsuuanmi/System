@@ -24,7 +24,7 @@ Read `docs/operations/answer-how-system-is-doing.md`, call `status`, then read t
 - A fact that an official page states: open the page. Else search yourself, and submit a `research` Work when sources disagree or none settles it.
 - A comparison, a choice that needs outside facts, a claim that needs several sources: a `research` Work.
 - The project's own code or data: read it here; an `investigate` Work only for an approved repository.
-- Ideas, or a choice from what is known: a `brainstorm` Work. A report written elsewhere: an `attest` Work.
+- Ideas, or a choice from what is known: a `brainstorm` Work. A report written elsewhere: an `attest` Work; a long one can pass the limits of the check.
 - The same question over time: a Schedule, or a Question in one. Ask the operator first (`.agents/skills/research/schedules.md`).
 
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets. Ask in general terms.

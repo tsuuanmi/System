@@ -35,7 +35,7 @@ In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
         reports: 2
 ```
 
-`round`, `tier` and `reports` are optional; [the fields and their limits](../../packages/schedule/docs/a-firing.md#questions).
+`round`, `tier` and `reports` are optional; [the fields and their limits](../../packages/schedule/README.md#settings).
 
 - A `round` needs the Project's pull request destination. `reports` is [how many](ask-for-research.md#how-many-reports).
 - **Give `tier` only where the Accounts for the Workflow's steps map it** under `models` ([coding agents](../../packages/runtime/docs/settings.md#an-account-of-either-row), [websites](../../packages/website/docs/settings.md)). Otherwise each Firing is refused.

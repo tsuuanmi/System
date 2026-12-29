@@ -13,7 +13,7 @@ Read [lean.md](lean.md) before adding or changing a test, and before calling a c
 
 ## 0. The project's profile
 
-Read `.agents/project.md` when there is one: its rules win over this skill. Else look for the commands and the tests in the agent instructions, the README and the CI configuration.
+Test names use the words of the project's glossary, and tests respect its recorded decisions. Read `.agents/project.md` when there is one: its rules win over this skill. Else look for the commands and the tests in the agent instructions, the README and the CI configuration.
 
 ## 1. Baseline
 

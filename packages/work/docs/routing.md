@@ -5,7 +5,7 @@ related: ["[[packages/work/docs/accounts]]"]
 ---
 # Routing
 
-Code: `candidates` and `awaited` in `src/index.ts`, `src/headroom.ts`. A Worker step asks for its capability, and for `tier.<name>` too when the Work has a [tier](submit-a-work.md#the-tier).
+Code: `candidates` and `awaited` in `src/index.ts`, `src/headroom.ts`. A Worker step asks for its capability, and for `tier.<name>` too when the Work has a [tier](submit-a-work.md#the-tier). A review inside a `development` Work asks for none: the standard model reads.
 
 ## Who may take a step
 

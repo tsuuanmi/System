@@ -20,6 +20,7 @@ The Artifact store: immutable text with a kind, addressed by what it is. The row
 - **A removal is for good.** Reading the Artifact is then an error that says when and by which rule. The same text put again is back.
 - Bytes that another kept Artifact has stay. So does an Artifact that was produced again since it was chosen.
 - A removal that failed or was stopped stays in `list()`, and the next `remove` ends it, whatever that call names. From the first try on the text cannot be read.
+- `readText` reads the whole text for each part, and storing a text again reads every occurrence of it and writes the record anew: both cost more as they grow.
 - An ID grants no permission: the client route decides who may read.
 - **A release that does not know the marks counts a removed text as missing, and cannot make a backup.**
 

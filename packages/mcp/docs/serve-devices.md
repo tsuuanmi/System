@@ -19,4 +19,5 @@ Once the Host serves, the row starts `bin/http.ts` on a free port of 127.0.0.1, 
 | --- | --- |
 | Outside the path | 403 |
 | Without a token of an entry, or past that entry's last day | 401, before its body is read |
+| With a body over 4 MiB | 413 |
 | Accepted | The tools of the entry's mode. With `submit` the Host is asked under the entry's name |

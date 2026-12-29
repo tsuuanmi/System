@@ -5,7 +5,7 @@ related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "
 ---
 # Antigravity
 
-Part of [runtime](../README.md). The row registers one Worker, for the step `review.finding` alone, through the CLI `agy` on the operator's own login. A Host has the row only when [its own settings](../../host/README.md) add it.
+Part of [runtime](../README.md). The row registers one Worker, for the step `review.finding` alone, through the CLI `agy` on the operator's own login. System does not send, copy or change that login: it reads the file only to keep its value out of what it stores and publishes. A Host has the row only when [its own settings](../../host/README.md) add it.
 
 ## Set it up
 

@@ -40,6 +40,7 @@ Nothing of a refused call is written.
 | Refused | What to do |
 | --- | --- |
 | A new finding without an ID, when a result it comes from is already marked: another session may have kept it | Look with `research.findings`. If it is there, send its ID with the whole `seen` and the new result added. If not, send it with an unused ID |
+| An insight that names a finding that is not kept | Record the finding first, or name one that is |
 | A `seen` that leaves out a result of the kept finding | Read the finding again and send the whole `seen` with yours added; for another matter take an unused ID |
 
 **Not told:** a caller who takes an ID that another just used, when their `seen` holds all that the kept finding has. Their fields then replace the other's.
