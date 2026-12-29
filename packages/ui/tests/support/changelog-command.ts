@@ -14,6 +14,8 @@ export interface How {
   leaves?: 'group' | 'escaped'
   /** Do not end on SIGTERM. */
   deaf?: boolean
+  /** With `deaf`, printed on SIGTERM. */
+  late?: string
   /** On SIGTERM write `<file>.term` and end, as a command that ends what it started does. */
   tidies?: boolean
 }
@@ -31,7 +33,7 @@ export const standIn = (file: string, script = '') =>
 if (import.meta.main) {
   const file = process.argv[2]!
   const how = JSON.parse(readFileSync(file, 'utf8')) as How
-  if (how.deaf) process.on('SIGTERM', () => {})
+  if (how.deaf) process.on('SIGTERM', () => process.stdout.write(how.late ?? ''))
   if (how.tidies)
     process.on('SIGTERM', () => {
       writeFileSync(`${file}.term`, '')

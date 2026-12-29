@@ -863,7 +863,8 @@ test('the server takes a Question, a rest and a wake only with the setting, the 
   const over = (path: string, method = 'GET', body?: object) =>
     new Promise<{ status: number; text: string }>((resolve, reject) => {
       const headers = { Host: 'localhost', 'content-type': 'application/json' }
-      httpRequest({ socketPath: join(at, 'ui.sock'), path, method, headers, agent: false }, (answer) => {
+      const signal = AbortSignal.timeout(60_000)
+      httpRequest({ socketPath: join(at, 'ui.sock'), path, method, headers, agent: false, signal }, (answer) => {
         let text = ''
         answer
           .setEncoding('utf8')
