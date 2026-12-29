@@ -467,6 +467,8 @@ and never more than `checks` of them run on the Host's own machine.
    and `/home/checks` for the account's home, `/home/system` there. Keep every login out of it: with the
    sandbox off a Check can read that user's home.
 2. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
+   There, as on a Host's own Linux machine, a Check is held to its limit by `gnutimeout` where the Check's `PATH` has one, which
+   is GNU's on Ubuntu 26.04 beside a `timeout` that is not, and else by `timeout`.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
    the Host, and there those on the path below.
