@@ -648,7 +648,7 @@ test('a name from the page or the settings reaches no file outside the schedules
     const name = to.includes('out') ? '../../../out' : 'weekly'
     const before = tree(home)
     assert.match((await list(name)).failed ?? '', /(name must be|project must be)/, to)
-    for (const body of [{ do: 'rest', name, file: 'a.yml' }, chosen({ schedule: name, project: to.includes('..\"') && !to.includes('out') ? '..' : 'shop' })]) assert.match((await press(body)).body.refused ?? '', /(name must be|project must be)/, `${to} ${body.do}`)
+    for (const body of [{ do: 'rest', name, file: 'a.yml' }, chosen({ schedule: name, project: to.includes('.."') && !to.includes('out') ? '..' : 'shop' })]) assert.match((await press(body)).body.refused ?? '', /(name must be|project must be)/, `${to} ${body.do}`)
     assert.deepEqual(tree(home), before, to)
   }
 })

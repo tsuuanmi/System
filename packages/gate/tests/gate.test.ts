@@ -387,11 +387,13 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'packages/ui/package.json', ['exports']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
-/** `text` with the part `name` changed where it ends: a section under it at its end, or the end of the line that closes the declaration. */
+/** `text` with the part `name`, the outermost of that name, changed where it ends: a section under it at its end, or the end of the line that closes the declaration. */
 function edited(text: string, name: string): string {
   if (text.startsWith('{')) return JSON.stringify({ ...JSON.parse(text), [name]: { './changed': './changed.ts' } })
   const lines = text.split('\n')
-  const opens = lines.flatMap((line, at) => (/^#+ /.test(line) ? line.replace(/^#+ /, '') === name : new RegExp(`^ *(?:export )?(?:async )?(?:const|let|function) ${name}\\b`).test(line)) ? [at] : [])
+  const all = lines.flatMap((line, at) => (/^#+ /.test(line) ? line.replace(/^#+ /, '') === name : new RegExp(`^ *(?:export )?(?:async )?(?:const|let|function) ${name}\\b`).test(line)) ? [at] : [])
+  const depth = (at: number) => lines[at]!.search(/\S/)
+  const opens = all.filter((at) => all.every((other) => depth(at) <= depth(other)))
   assert.equal(opens.length, 1, `${name} opens one part of its file`)
   const at = opens[0]!
   const [, marks, indent] = /^(#*)( *)/.exec(lines[at]!)!

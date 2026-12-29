@@ -2471,7 +2471,7 @@ test('the dialog knows each `missing:` line that the source of the gate can prin
   const pushed = [...first, ...calls(/\bmissing\b.*\.push$/).flatMap((node) => [...node.arguments])]
   const literal = (node: Node) => isStringLiteralLikeNode(node) || isTemplateExpression(node)
   // The ways in that hold no text themselves. Another one is to be followed here too.
-  assert.deepEqual([...pushed.filter((node) => !literal(node)), ...calls(/^need$/).map((node) => node.arguments[0]!)].map((node) => node.getText().replace(/\([^]*/, '')), ['...failures', 'join.missing', '...await repairsOf', 'red', 'await open'])
+  assert.deepEqual([...pushed.filter((node) => !literal(node)), ...calls(/^need$/).map((node) => node.arguments[0]!)].map((node) => node.getText().replace(/^\.{3}\(/, '...').replace(/\([^]*/, '')), ['...failures', 'join.missing', '...await repairsOf', 'red', 'await open'])
   const given = [...pushed, ...all.filter(isPropertyAssignment).filter((node) => node.name.getText() === 'missing').map((node) => node.initializer), ...['checked', 'open', 'repairsOf'].flatMap((name) => nodes(declared(name)!))]
   const lines = given.filter(literal).flatMap(texts).filter((text) => text.includes(' '))
   // Each line the dialog is tried with is one of these: a 7 stands for what only a run knows.

@@ -496,7 +496,7 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   assert.ok(only().body.includes(`\n- \`${first.id}\`: a.ts:3: loses a line\n`))
   assert.deepEqual([first.id, second.id].map(id => work.show(id)!.publication!.comment), [only().url, only().url])
   // The finished comment is read for a login value too, in both forms: here one that only the usual form holds, then one that only the other holds. It is then written without any finding, whichever review writes it.
-  for (const value of ['\`: a.ts:3: loses a line', 'This text is shown as written']) {
+  for (const value of ['`: a.ts:3: loses a line', 'This text is shown as written']) {
     const removeLogin = registerLogin('comment/login', () => [value])
     for (const id of [first.id, second.id]) {
       const { outcome, reason } = await publishAgain(id)
