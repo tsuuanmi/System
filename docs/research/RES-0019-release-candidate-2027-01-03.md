@@ -57,8 +57,6 @@ needs nothing else. Where a website gives no exact model ID, its field says that
 | Codex | not recorded | not recorded | not recorded |
 | Gemini website | not recorded | not recorded | to come |
 | ChatGPT website | not recorded | not recorded | to come |
-| DeepSeek website | not recorded | not recorded | to come |
-| Kimi website | not recorded | not recorded | to come |
 | Muse website | not recorded | not recorded | to come |
 
 ## The ten tasks

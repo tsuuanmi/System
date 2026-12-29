@@ -2817,7 +2817,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     const { home } = site(t)
     const path = join(home, 'cordis.patch.yml')
     const patches = JSON.parse(readFileSync(path, 'utf8'))
-    const inGroup = (id: string, config?: object) => ({ id, name: '@system/website/kimi', ...(config && { config }) })
+    const inGroup = (id: string, config?: object) => ({ id, name: '@system/website/muse', ...(config && { config }) })
     // Two groups that are off at the start: an edit leaves the first off and turns the second on.
     const groups = (on: boolean, config?: object) => [
       {
@@ -2833,7 +2833,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
         ],
       },
     ]
-    const off = [...groups(false), ...['schedule', 'machines', 'ui', 'kimi-website'].map((id) => ({ id, disabled: true }))]
+    const off = [...groups(false), ...['schedule', 'machines', 'ui', 'muse-website'].map((id) => ({ id, disabled: true }))]
     writeFileSync(path, JSON.stringify([...patches, ...off]))
     const child = await serve(t, home)
     const asked = await system(home, 'host', 'status')
@@ -2860,14 +2860,14 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     // A start takes a schedule row with an empty config for one without Schedules, so no reason; the other wait shows the edit was read.
     writeFileSync(path, JSON.stringify([...patches, ...groups(false), { id: 'schedule', disabled: false, config: null }, { id: 'machines', disabled: false }]))
     assert.deepEqual((await waitFor(({ pendingRestart }) => pendingRestart.includes('schedule'))).settings, {
-      pendingRestart: ['kimi-website', 'schedule', 'machines', 'ui'],
+      pendingRestart: ['muse-website', 'schedule', 'machines', 'ui'],
     })
     // The restart would fail on each of these rows; the others are disabled, themselves or by a group around them, and such a row reads no config.
     const wrong = [
       { id: 'schedule', config: { schedules: [{ ...schedules[0], at: 7 }] } },
       { id: 'machines', config: { works: 0 } },
       { id: 'ui', config: { notASetting: true } },
-      { id: 'kimi-website', config: { notASetting: true } },
+      { id: 'muse-website', config: { notASetting: true } },
     ]
     const added = { id: 'added-off', name: 'cordis:group', group: true, disabled: true, config: [inGroup('added', { notASetting: true })] }
     writeFileSync(
@@ -2886,8 +2886,8 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
       'added-off',
       'comes-on',
       'gemini-website',
-      'kimi-website',
       'machines',
+      'muse-website',
       'schedule',
       'turned-on',
       'ui',
@@ -2896,7 +2896,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
       /schedule settings refused: Schedule watch: at is required/,
       /machines settings refused: [^;]*works/,
       /ui settings refused: [^;]*notASetting/,
-      /kimi-website settings refused: [^;]*notASetting/,
+      /muse-website settings refused: [^;]*notASetting/,
       /comes-on settings refused: [^;]*notASetting/,
     ])
       assert.match(refused.reason ?? 'no reason', fault)
@@ -2925,7 +2925,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     const right = patches.map((patch) => `- ${JSON.stringify(patch)}\n`).join('')
     const secret = 'invented-secret'
     const schedule = (project: string) => `    - { name: ${project}-watch, project: ${project}, workflow: research, at: '2999-01-01' }\n`
-    const wrong = `${right}- id: kimi-website
+    const wrong = `${right}- id: muse-website
   disabled: no
 - id: gemini-website
   accounts: [{ ref: ${secret} }]
@@ -2936,7 +2936,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     group: true
     config:
     - id: within
-      name: '@system/website/kimi'
+      name: '@system/website/muse'
       disabled: yes
       model: ${secret}
   config: ${secret}
@@ -2946,10 +2946,10 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   config:
     schedules:
 ${schedule('repo')}${schedule(secret)}- insert:
-  - { name: '@system/website/kimi', disabled: true }
+  - { name: '@system/website/muse', disabled: true }
   - { id: patched, name: cordis:group, group: true }
 - id: patched
-  config: [{ name: '@system/website/kimi', disabled: true }]
+  config: [{ name: '@system/website/muse', disabled: true }]
 `
     writeFileSync(path, wrong)
     const child = await serve(t, home)
@@ -2963,7 +2963,7 @@ ${schedule('repo')}${schedule(secret)}- insert:
     const line = (text: string, from = 0) => wrong.slice(0, wrong.indexOf(text, from)).split('\n').length
     const reason = told.settings!.reason ?? 'no reason'
     for (const [row, key, at, rule] of [
-      ['kimi-website', 'disabled', line('disabled: no'), 'must be a boolean'],
+      ['muse-website', 'disabled', line('disabled: no'), 'must be a boolean'],
       ['gemini-website', 'accounts', line('accounts: [{ ref'), 'under config'],
       ['codex', 'disable', line('- { id: codex'), 'under config'],
       ['within', 'disabled', line('disabled: yes'), 'must be a boolean'],
@@ -2986,7 +2986,7 @@ ${schedule('repo')}${schedule(secret)}- insert:
         .filter((row) => row.state === 'not mounted')
         .map((row) => row.id)
         .toSorted(),
-      ['kimi-website', 'within'],
+      ['muse-website', 'within'],
     )
 
     // A workspace that only the file lists is one too: the restart brings it. So is a Project that has only its directory in the Host home.
@@ -3006,9 +3006,9 @@ ${schedule('repo')}${schedule(secret)}- insert:
       path,
       `${right}- insert:
   - plain text
-  - { name: '@system/website/kimi', config: { notASetting: true } }
-  - { id: 5, name: '@system/website/kimi', disabled: true }
-  - { id: named, name: '@system/website/kimi', disabled: true }
+  - { name: '@system/website/muse', config: { notASetting: true } }
+  - { id: 5, name: '@system/website/muse', disabled: true }
+  - { id: named, name: '@system/website/muse', disabled: true }
 `,
     )
     const odd = (await settled(({ reason }) => reason !== undefined)).settings!
@@ -3580,7 +3580,7 @@ fs.chmodSync = (...args) => {
     return Object.fromEntries(names ? fields : [...fields, ['addedLater', 'kept']])
   }
 
-  test('a Host opens the store of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, and the Work it left running goes on', {
+  test('a Host opens the store and the settings of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, also of an Account whose row is gone, the patch of that row is named, and the Work it left running goes on', {
     timeout: 300_000,
   }, async (t) => {
     const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }], 1, true)
@@ -3598,10 +3598,27 @@ fs.chmodSync = (...args) => {
     }
     // The stand-in `gh` holds the pull requests the release left, so that a view reads their state from it.
     updateState(join(home, 'github.json'), (state) => void (state.prs = pullRequests))
+    // A row that the Profile no longer has: its patch is still in the settings, and an ended Work was carried by its Account.
+    const gone = 'deepseek-website'
+    const path = join(home, 'cordis.patch.yml')
+    const patches = (JSON.parse(readFileSync(path, 'utf8')) as object[]).map((patch) => `- ${JSON.stringify(patch)}\n`).join('')
+    writeFileSync(path, `${patches}- id: ${gone}\n  config:\n    accounts: []\n`)
+    const carried = ended.find((work) => work.workflow.id === 'brainstorm')!
+    const byGone = <T extends object>(one: T): T => ('worker' in one ? { ...one, worker: `${gone}/1` } : one)
+    const before = storedRecord(home, carried.id)
+    storeRecord(home, carried.id, { ...before, events: before.events.map(byGone) })
+    carried.steps = carried.steps.map((step) => ({ ...step, attempts: step.attempts.map(byGone) }))
     // A newer release wrote fields that no schema here names, on each record, event and object of an ended and of the unfinished Work.
     const written = [ended[0]!.id, running.id].map((id) => ({ id, record: withLaterFields(storedRecord(home, id)) as StoredRecord }))
     for (const { id, record } of written) storeRecord(home, id, record)
     const host = await serve(t, home)
+    let settings: Result<'host.status'>['settings']
+    await until(
+      async () => (settings = (await call(socketPath(home), 'host.status', {})).settings)?.reason,
+      'a reason for the patch that reaches no row',
+      30_000,
+    )
+    assert.deepEqual(settings, { pendingRestart: [], reason: `cordis.patch.yml: patch: entry "${gone}" not found` })
 
     const listed = await everyWork((params) => call(socketPath(home), 'work.list', params))
     assert.deepEqual(
@@ -3611,6 +3628,10 @@ fs.chmodSync = (...args) => {
     )
     // A view may say more than the release did, never less or something else; `events` in it shows that nothing was added to the record.
     for (const old of ended) assert.partialDeepStrictEqual(await call(socketPath(home), 'work.show', { work: old.id }), old)
+    const attempts = carried.steps.flatMap((step) => step.attempts)
+    const { workers } = await call(socketPath(home), 'work.report', {})
+    const { byStatus, ...figures } = workers.find(({ worker }) => worker === `${gone}/1`)!
+    assert.deepEqual([figures.attempts, byStatus], [attempts.length, { succeeded: attempts.length }], 'its Account is in the report')
     for (const [artifact, old] of Object.entries(artifacts))
       assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
     const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })

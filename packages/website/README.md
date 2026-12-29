@@ -1,5 +1,5 @@
 ---
-summary: Answers a text step through a signed-in website - Gemini, ChatGPT, DeepSeek, Kimi or Muse
+summary: Answers a text step through a signed-in website - Gemini, ChatGPT or Muse
 covers: []
 related: ["[[packages/work/README]]", "[[docs/architecture/workers]]", "[[docs/research/RES-0018-free-research-websites]]"]
 ---
@@ -22,7 +22,7 @@ Gives the Host text Workers that spend the subscription or free quota of a signe
 - No security challenge is answered: no Turnstile, `so`, WAF, JavaScript or attestation. Only the proof-of-work of the web client is computed.
 - A Worker never chooses, creates or signs in an Account.
 - An Account runs at most `maxConcurrentAttempts` Attempts. Only a turn [on another machine](docs/other-machine.md#more-turns-than-the-limit) can outlast its Attempt.
-- Only the websites of these five rows are allowed ([why](../../docs/architecture/workers.md#website-workers)).
+- Only the websites of these three rows are allowed ([why](../../docs/architecture/workers.md#website-workers)).
 
 ## Find what you need
 
@@ -33,11 +33,11 @@ Gives the Host text Workers that spend the subscription or free quota of a signe
 | Know what is sent and recorded | [Run a turn](docs/run-a-turn.md) |
 | See why an Attempt failed and what follows | [Failures](docs/failures.md) |
 | Run an Account's turns from another machine | [Turns on another machine](docs/other-machine.md) |
-| Change or repair one provider | [Gemini, ChatGPT, DeepSeek, Kimi](docs/providers.md), [Muse](docs/muse.md) |
+| Change or repair one provider | [Gemini, ChatGPT](docs/providers.md), [Muse](docs/muse.md) |
 
 ## Settings
 
-Five rows, `<provider>-website`. Each registers no Worker until an Account is listed: [Settings](docs/settings.md).
+Three rows, `<provider>-website`. Each registers no Worker until an Account is listed: [Settings](docs/settings.md).
 
 ## Code
 

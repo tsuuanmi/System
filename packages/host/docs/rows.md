@@ -18,7 +18,7 @@ Part of [host](../README.md). A row of `cordis.yml` arrives and goes with the pa
 | [`research`](../../research/README.md) | Research results. Removes raw text only once the operator allows it |
 | [`claude-code`](../../runtime/README.md) | Its Workers. Without a listed Account they run on your own login |
 | [`codex`](../../runtime/README.md) | A Worker for each listed Account, never your own login |
-| [`gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website`, `muse-website`](../../website/README.md) | Text steps through that website, a Worker for each listed Account |
+| [`gemini-website`, `chatgpt-website`, `muse-website`](../../website/README.md) | Text steps through that website, a Worker for each listed Account |
 | [`checks`, `verifiers`](../../verification/README.md) | The Check runner, and the Workers for citations and engineering cases |
 | [`schedule`](../../schedule/README.md) | Fires the Schedules. None by default |
 | [`evolution`](../../evolution/README.md) | Carries a finding through its check and its change. `on: false` by default |

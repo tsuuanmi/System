@@ -33,7 +33,7 @@ Every case is [`overloaded`](failures.md). The turn never runs in the Host inste
 
 - The login goes only on stdin: in no command line, environment, file or line of stderr. An unexpected error gives exit status 1 and no word, which could quote the login.
 - The stream is redacted there before it is cut to what the Host stores, since half a token could not be found after it.
-- When the connection ends, also by a cancel or a stopped Host, the program aborts its request, deletes the chat and ends.
+- When the connection ends, also by a cancel or a stopped Host, the program aborts its request and ends.
 
 ## More turns than the limit
 

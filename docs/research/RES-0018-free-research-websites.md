@@ -19,7 +19,7 @@ That the Operator accepts the risk is no evidence of a provider's permission.
 
 ## What live turns showed
 
-Single turns between 2026-12-20 and 2026-12-22, not continuous qualification.
+Single turns between 2026-12-20 and 2026-12-22, not continuous qualification. System has no row for DeepSeek or Kimi.
 
 | Website | Seen |
 | --- | --- |

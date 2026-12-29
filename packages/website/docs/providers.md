@@ -1,18 +1,13 @@
 ---
-summary: How a Gemini, ChatGPT, DeepSeek or Kimi turn goes, and which text is the answer
-covers: [packages/website/src/providers/gemini/index.ts, packages/website/src/providers/gemini/http.ts, packages/website/src/providers/gemini/protocol.ts, packages/website/src/providers/chatgpt/index.ts, packages/website/src/providers/chatgpt/http.ts, packages/website/src/providers/chatgpt/protocol.ts, packages/website/src/providers/deepseek/index.ts, packages/website/src/providers/deepseek/protocol.ts, packages/website/src/providers/kimi/index.ts, packages/website/src/providers/kimi/protocol.ts]
+summary: How a Gemini or ChatGPT turn goes, and which text is the answer
+covers: [packages/website/src/providers/gemini/index.ts, packages/website/src/providers/gemini/http.ts, packages/website/src/providers/gemini/protocol.ts, packages/website/src/providers/chatgpt/index.ts, packages/website/src/providers/chatgpt/http.ts, packages/website/src/providers/chatgpt/protocol.ts]
 related: ["[[packages/website/docs/failures]]", "[[docs/research/RES-0018-free-research-websites]]"]
 ---
 # Providers
 
 Part of [website](../README.md). Each row does what the web client of its website does.
 
-| | Chat | Complete when |
-| --- | --- | --- |
-| Gemini, ChatGPT | Temporary | Phase `COMPLETED`; [ChatGPT](#chatgpt) below |
-| DeepSeek, Kimi | Made for the turn and deleted whatever the end. A failed delete costs no answer | Status `FINISHED`; `MESSAGE_STATUS_COMPLETED` |
-
-A proof-of-work (ChatGPT, DeepSeek) that is malformed or too hard is a plain failure before the turn is sent.
+Both use a temporary chat, so there is none to delete. A Gemini turn is complete at the phase `COMPLETED`.
 
 ## Gemini
 
@@ -28,7 +23,7 @@ Ported from [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c58
 
 ## ChatGPT
 
-The session call gives an access token, a second call the proof-of-work, and a third sends the turn.
+The session call gives an access token, a second call the proof-of-work, and a third sends the turn. A proof-of-work that is malformed or too hard is a plain failure before the turn is sent.
 
 **Turnstile and `so` are not answered.** The website asks for them too; this package never computes, solves, forges or replays them. The website may enforce them at any time: a turn it refuses for that is `signed-out`.
 
@@ -37,17 +32,3 @@ The session call gives an access token, a second call the proof-of-work, and a t
 **A blocked account.** An error that says the account is blocked is `signed-out` and [pauses the provider](../../work/docs/accounts.md#when-a-provider-blocks-an-account). The provider is **not** paused when the block is the answer to a call before the turn, which is not read, or comes from a turn on [another machine](other-machine.md), which does not carry it back.
 
 The proof-of-work and the request flow come from [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) (MIT, [license](../LICENSE.chat2api)).
-
-## DeepSeek
-
-The row opens a chat, asks for a proof-of-work and sends the prompt with it. The [mode](settings.md#modes) sets the switches DeepThink and Search. The answer is the `RESPONSE` fragments.
-
-| The website says | Result |
-| --- | --- |
-| A usage limit | `quota`. With a reset time it can read, taken as UTC+8, a Quota reading that is full until then |
-| "Messages too frequent" | `overloaded` |
-
-## Kimi
-
-1. `RefreshToken` exchanges the stored refresh token for a short access token, at every turn. The new refresh token that comes with it is not stored.
-2. `Chat` sends the prompt with the website's search tool on.

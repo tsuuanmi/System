@@ -6,7 +6,6 @@
  * The two sides are updated apart, so `PROTOCOL` is raised in the change that alters a request or an answer, or what one
  * means. The Host then sends no turn to a machine until its checkout is moved.
  */
-import { quota } from '@system/api'
 import { callMachine, sshMachineSchema, type SshMachine } from '@system/work/ssh'
 import { z } from 'zod'
 import { WebsiteError, noAnswer } from './errors.ts'
@@ -19,7 +18,7 @@ export const ANSWER_BYTES = 64 * 1024 * 1024
 const HELLO_MS = 30_000
 /** What an email question may take, in the Host too. */
 export const ASK_TIMEOUT_MS = 20_000
-/** What a turn that reached its time limit there may still take to delete its chat and answer. */
+/** What a turn that reached its time limit there may still take to answer. */
 export const PARTING_MS = 15_000
 
 const login = {
@@ -45,7 +44,7 @@ const fault = z
     code: z.string().optional(),
     /** Set for a `WebsiteError` alone. */
     website: z
-      .object({ unavailable: z.enum(['signed-out', 'quota', 'overloaded', 'too-long']).optional(), quota: quota.optional() })
+      .object({ unavailable: z.enum(['signed-out', 'quota', 'overloaded', 'too-long']).optional() })
       .strict()
       .optional(),
   })
@@ -66,12 +65,12 @@ export const hello: Answer['hello'] = { protocol: PROTOCOL }
 export function faultOf(error: unknown): z.infer<typeof fault> {
   if (!(error instanceof Error)) return { name: 'Error', message: String(error) }
   const { name, message, cause } = error
-  if (error instanceof WebsiteError) return { name, message, website: { unavailable: error.unavailable, quota: error.quota } }
+  if (error instanceof WebsiteError) return { name, message, website: { unavailable: error.unavailable } }
   return { name, message, ...(cause && typeof cause === 'object' && 'code' in cause ? { code: String(cause.code) } : {}) }
 }
 
 function errorOf({ name, message, code, website }: z.infer<typeof fault>): Error {
-  if (website) return new WebsiteError(message, website.unavailable, website.quota)
+  if (website) return new WebsiteError(message, website.unavailable)
   // The limit there can come a moment before the Host's own.
   if (name === 'TimeoutError') return noAnswer('the website request timed out; the request was not repeated')
   const options = code === undefined ? {} : { cause: { code } }

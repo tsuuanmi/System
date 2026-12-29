@@ -1,5 +1,5 @@
 /**
- * The five website Workers under the cases every Worker passes: the HTTP rows on a localhost website that says only
+ * The three website Workers under the cases every Worker passes: the HTTP rows on a localhost website that says only
  * what each protocol needs for one turn, Muse on its stand-in command; and the wiring of each row, mounted from its module. The protocols themselves are proven beside this.
  */
 import assert from 'node:assert/strict'
@@ -41,7 +41,6 @@ async function website(t: TestContext, site: Website, answer: Answer, text?: str
         site.hangs(res)
         return began()
       }
-      if (answer === 'quota' && site.quota) return site.quota(res)
       res.writeHead(answer === 'quota' ? 429 : 500).end()
     })
   })

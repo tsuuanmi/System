@@ -11,7 +11,6 @@ The operator signs in. No login value is ever shown, typed on a command line or 
 | Codex | [On the Host's machine](add-an-account.md#a-codex-account) | Not sent |
 | Antigravity | [Its CLI](connect-a-coordinator.md#sign-in-to-the-antigravity-cli), no Account | Not sent |
 | ChatGPT | [Copy its login](../../packages/website/docs/sign-in.md#copy-a-login) | `grep -c cf_clearance` |
-| DeepSeek, Kimi | The same | `wc -c <` |
 | Gemini | The same | `grep -c __Secure-1PSID` |
 | Muse | The same, for [its Account](add-an-account.md#a-muse-account) | `grep -c hatch_sess` |
 

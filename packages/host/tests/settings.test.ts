@@ -117,15 +117,15 @@ test('the patches of the setup guides and a `disabled` expression give no reason
       group: true
       disabled: !!js 'true'
       config:
-        - { id: within, name: '@system/website/kimi', inject: [], intercept: {}, isolate: {}, config: {} }
-- { id: kimi-website, name: '@system/website/kimi', disabled: !!js "process.platform === 'none'" }
+        - { id: within, name: '@system/website/muse', inject: [], intercept: {}, isolate: {}, config: {} }
+- { id: muse-website, name: '@system/website/muse', disabled: !!js "process.platform === 'none'" }
 - { id: codex, disabled: null }
 `
   // Each row is right as the later patch leaves it.
   const filled = `- insert: [{ id: added, name: cordis:group, group: true }]
-- { id: added, insert: [{ id: within, name: '@system/website/kimi' }] }
+- { id: added, insert: [{ id: within, name: '@system/website/muse' }] }
 `
-  const mended = `- insert: [{ id: added, name: '@system/website/kimi', disabled: no }]
+  const mended = `- insert: [{ id: added, name: '@system/website/muse', disabled: no }]
 - { id: added, disabled: false }
 - { id: codex, disabled: no }
 - { id: codex, disabled: true }
@@ -146,7 +146,7 @@ test('a reason is true of the row that the patches leave, and names the line tha
     [
       `- insert:
   - { id: empty, name: cordis:group, group: true }
-  - { id: broken, name: '@system/website/kimi' }
+  - { id: broken, name: '@system/website/muse' }
 - { id: broken, disabled: no }
 `,
       'empty: config (line 2) is refused: config is required, and a start leaves out a row that has it',
@@ -157,8 +157,8 @@ test('a reason is true of the row that the patches leave, and names the line tha
       `- insert: [{ id: added, name: cordis:group, group: true, config: [] }]
 - id: added
   config:
-  - { id: within, name: '@system/website/kimi', disabled: no }
-  - { name: '@system/website/kimi', model: sonnet }
+  - { id: within, name: '@system/website/muse', disabled: no }
+  - { name: '@system/website/muse', model: sonnet }
 `,
       'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts',
       `within: disabled (line 4) ${kind}`,
@@ -175,7 +175,7 @@ test('a reason is true of the row that the patches leave, and names the line tha
     ],
     // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
     [
-      `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi', disabled: no }] }]
+      `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/muse', disabled: no }] }]
 - { id: added, group: false }
 `,
       `within: disabled (line 1) ${kind}`,
@@ -214,13 +214,13 @@ test('a Schedule may name a Project that only the running `work` row approves', 
 test('an edit applies live beside rows that are patched in a group with `group: false`, and a fault without a line is not told; a later edit saved by halves is not applied', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
-  const contents = (at: string) => `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi' }] }]
+  const contents = (at: string) => `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/muse' }] }]
 - { id: added, group: false }
 - { id: within, config: {} }
-- insert: [{ id: other, name: '@system/website/kimi', group: true, config: [{ id: lost, name: '@system/website/kimi' }] }]
+- insert: [{ id: other, name: '@system/website/muse', group: true, config: [{ id: lost, name: '@system/website/muse' }] }]
 - { id: other, group: false }
 - { id: lost, config: {} }
-- insert: [{ id: plain, name: cordis:group, config: [null, { name: '@system/website/kimi', disabled: no }] }]
+- insert: [{ id: plain, name: cordis:group, config: [null, { name: '@system/website/muse', disabled: no }] }]
 - { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }
 - { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: ${at} }] } }
 `
@@ -254,10 +254,10 @@ test('an edit of rows without an id is not applied live, and each of them is che
   const path = file(t)
   // The last one is in a group that only a later patch makes one.
   const contents = (config: string, other: string) => `- insert:
-  - { name: '@system/website/kimi', config: ${config} }
-  - { name: '@system/website/kimi', config: ${config} }
-  - { name: '@system/website/kimi', config: ${other} }
-  - { id: late, name: cordis:group, config: [{ name: '@system/website/kimi', config: ${config} }] }
+  - { name: '@system/website/muse', config: ${config} }
+  - { name: '@system/website/muse', config: ${config} }
+  - { name: '@system/website/muse', config: ${other} }
+  - { id: late, name: cordis:group, config: [{ name: '@system/website/muse', config: ${config} }] }
 - { id: late, group: true }
 `
   writeFileSync(path, contents('{}', '{}'))
@@ -272,11 +272,11 @@ test('an edit of rows without an id is not applied live, and each of them is che
 
 test('an edit that enables a row with an Account of another row is told, whichever of the two waits for the restart, and one that moves the Account or disables the row is not', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
-  const accounts = (...numbers: number[]) => JSON.stringify({ accounts: numbers.map((n) => ({ ref: `kimi-website/${n}`, tokenRef: `TOKEN_${n}` })) })
-  const contents = (own: string, ownOff: boolean, second: string, secondOff: boolean) => `- { id: kimi-website, disabled: ${ownOff}, config: ${own} }
-- insert: [{ id: second, name: '@system/website/kimi', disabled: ${secondOff}, config: ${second} }]
+  const accounts = (...numbers: number[]) => JSON.stringify({ accounts: numbers.map((n) => ({ ref: `muse-website/${n}`, cookiesRef: `COOKIES_${n}` })) })
+  const contents = (own: string, ownOff: boolean, second: string, secondOff: boolean) => `- { id: muse-website, disabled: ${ownOff}, config: ${own} }
+- insert: [{ id: second, name: '@system/website/muse', disabled: ${secondOff}, config: ${second} }]
 `
-  const both = 'cordis.patch.yml: second: the row kimi-website lists the Account kimi-website/1 too, and a start fails on that'
+  const both = 'cordis.patch.yml: second: the row muse-website lists the Account muse-website/1 too, and a start fails on that'
   for (const [before, after, reason] of [
     [contents(accounts(1), false, accounts(2, 1), true), contents(accounts(1), false, accounts(2, 1), false), both],
     [contents(accounts(1), true, accounts(2, 1), false), contents(accounts(1), false, accounts(2, 1), false), both],
