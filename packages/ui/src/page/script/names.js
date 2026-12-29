@@ -1,7 +1,7 @@
 // The short name of a thing in a row. Its whole title stands in the title of the row and where the thing is opened.
 
 // A text without the marks of Markdown; what stands in backticks is left as it is. An address that only the marks interrupted is
-// hidden here, for every name. A name of which nothing is left is the title as it is written.
+// hidden here, for every name, if need be with every sign of them dropped. A name of which nothing is left is the title as it is written.
 const unmarked = (t) =>
   anon(t)
     .split(/(`+[^`]*`+)/)
@@ -16,7 +16,11 @@ const unmarked = (t) =>
     )
     .join('')
     .replace(/^\s*(?:(?:#{1,6}|[-*+>])\s+)+/, '')
-    .replace(/^[^@]*@[^]*/, veiled)
+    .replace(/^[^@]*@[^]*/, (s) => {
+      const bare = veiled(s).replace(/[*_~`]/g, ''),
+        safe = veiled(bare)
+      return safe === bare ? veiled(s) : safe
+    })
 
 // A sentence ends where a capital or a digit follows, or with its paragraph. A full stop at its end is left out.
 const oneSentence = (t) => {

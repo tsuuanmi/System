@@ -331,8 +331,15 @@ test('an opened limit links to the task that mends it where its own Project has 
 })
 
 test('with Hide emails on, an address that only the marks in a title interrupt is hidden in the link of a limit and in the row, the table and the heading of its task', async () => {
-  for (const hide of [false, true]) {
-    const as = { hide, tasks: ['shop/broken-limit-errors'], title: 'Ask desk@**example.com** for a reading' }
+  // Each address as its title writes it, and as the name has it with the switch off: some marks stay in a name.
+  const cases = [
+    ['desk@**example.com**', 'desk@example.com'],
+    ['desk@**`example.com`**', 'desk@**example.com**'],
+    ['desk@exam*ple*.com', 'desk@exam*ple*.com'],
+    ['night\\_desk@**example.com**', 'night\\_desk@example.com'],
+  ].flatMap(([written, open]) => [false, true].map((hide) => ({ hide, written, name: `Ask ${hide ? 'hidden' : open} for a reading` })))
+  for (const { hide, written, name } of cases) {
+    const as = { hide, tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading` }
     const at = await open(files(product()), as)
     const link = limits(at.html())[0]![2]
     const row = (html: string) => text(/<a class="(?:card|task)"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
@@ -340,7 +347,6 @@ test('with Hide emails on, an address that only the marks in a title interrupt i
     const table = row(at.press({ mode: 'table' }))
     const opened = await open(files(product()), { ...as, hash: '#tasks?task=shop/broken-limit-errors' })
     const heading = text(/<h2><span class="d who">[\s\S]*?<\/span>([^<]*)<\/h2>/.exec(opened.html())![1]!)
-    const name = `Ask ${hide ? 'hidden' : 'desk@example.com'} for a reading`
     assert.deepEqual({ link, list, table, heading }, { link: name, list: name, table: name, heading: name })
   }
 })

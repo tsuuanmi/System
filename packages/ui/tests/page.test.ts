@@ -3853,7 +3853,7 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
     assert.deepEqual(titles(whole('#tasks')), [name])
     whole.go(linkOf(whole('#tasks'), name))
     assert.ok(text(whole.dialog().innerHTML).startsWith(`shop ${name} `), text(whole.dialog().innerHTML))
-    assert.ok(standing(whole.dialog().innerHTML).facts[0]![1]!.startsWith(state), `${name}: ${state}`)
+    assert.deepEqual(standing(whole.dialog().innerHTML).facts[0], ['State', state], name)
     whole.dialog().close()
   }
   // A group without a task is not there, and what is not shown is still said.
@@ -4489,7 +4489,7 @@ test('a press on a task in the list of a phone and in the table opens its dialog
   for (const [count, says] of [
     [
       6,
-      /^shop A .*State To do Pull requests PR 2 open, PR 5 state not known: no answer 4 merged or closed PR 1 merged PR 3 closed PR 4 merged PR 6 merged Due Now .* No Work yet\. /,
+      /^shop A .*State To do Pull requests PR 2 open, PR 5 state not known: no answer 4 merged or closed PR 1 merged PR 3 closed PR 4 merged PR 6 merged Due Now .* No Work yet\. Read at /,
     ],
     [5, /^shop A .*State To do Pull requests PR 1 merged, PR 2 open, PR 3 closed, PR 4 merged, PR 5 state not known: no answer Due Now .* No Work yet\. /],
   ] as const) {
@@ -4904,7 +4904,12 @@ test('a step says how many tries it took and opens to each with its reason, and 
   open.steps[1]!.reason = long
   const cut = await opensTask(detail(open, 'Odd'), 'running')
   assert.equal(occurrences(long, cut.dialog().innerHTML), 1)
-  assert.equal(triesOf(last.dialog().innerHTML)[0]!.at(-1), 'under $0.01')
+  // The table names the Account of each try, also of the one that is not confirmed stopped.
+  const none = 'not recorded'
+  assert.deepEqual(triesOf(last.dialog().innerHTML), [
+    ['Writing the change', none, 'Codex 1', none, none, none, none, 'under $0.01'],
+    ['Report, lane 2', 'not recorded yet', 'Codex 1', '', '', '', '', ''],
+  ])
 })
 
 test('a row of a running Work on Home and one of a published change on Tasks open the steps of their Work, and the change keeps its link', async () => {
@@ -5247,6 +5252,11 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
       return [kind, workflow, pull].filter(Boolean).join(', ')
     }),
     ['Research', 'Repair, development, PR 278', 'Review, PR 278', 'Change, development, PR 290', 'Repair, development, PR 290', 'Review, PR 290'],
+  )
+  // Each has its duration and its age in its line, its title below that, and in the fold when it began and how long it took.
+  assert.deepEqual(
+    shown.map((row) => /^\w+ (.*? ago) (Title \d) .*, (began [\d:]+, took \d+ min)/.exec(text(row))?.slice(1)),
+    [6, 5, 4, 1, 3, 2].map((n) => ['5 min 1 min ago', `Title ${n}`, 'began 09:00, took 5 min']),
   )
   // An address that is not https is named and not linked, of a pull request of the task and of what a Work published.
   const url = 'javascript:alert(1)'
