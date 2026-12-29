@@ -37,11 +37,11 @@ picks. A fault repaired within a layout needs no choice.
 - **Colour and type** come from `style/base.css`, for light and dark. A colour tells a state, and a sign or a word tells it too.
   One thing on a page may be loud: what waits for the reader.
 - **Rank comes from grey, not from size:** add no size to [the scale](../../../packages/ui/docs/change-the-page.md#the-frame-and-the-scale).
-- **A row** is one name and one fact, such as a time, after a sign where its state needs one. The page makes the name from the title
+- **A row** is one name and one fact, such as a time, with a sign or the dot of its Project before them. The page makes the name from the title
   ([the rule](../../../packages/ui/docs/rows-and-projects.md#short-names)), and the whole title stands where the row opens.
   Take the row, the fold and the dot from the scripts of the page before you write one.
-- **Few signs:** a row has none but the small pale dot of its Project, which is
-  [the same on every page](../../../packages/ui/docs/rows-and-projects.md#projects). A state is a word at the right of the row. A
+- **Few signs:** one in a row at most, for its state, beside the small pale dot of its Project, which is
+  [the same on every page](../../../packages/ui/docs/rows-and-projects.md#projects). The state is a word too, at the right. A
   heading of a group has small dim words with their number, and a finished step only its empty ring: what failed or runs has a colour.
   A sign means one thing everywhere, and a screen reader and a resting pointer get its word.
 - **The rest opens in layers:** the row, then on a press its details, beside the list or in a dialog (from below on a phone), then a
@@ -59,7 +59,7 @@ picks. A fault repaired within a layout needs no choice.
 - **A line, a border or a number** says something of the content, or is left out: room parts two rows as well as a line
   does, with more of it between groups than between rows. A soft ground shows the row under the
   pointer and the chosen one. Movement only shows what a press did.
-- **A new reading** leaves the open folds, the focus and what was typed.
+- **A new reading** leaves the open folds, what was typed and the focus, which goes to the heading when its row is gone.
 
 The words are English, plain, with a capital only at the start:
 
@@ -74,7 +74,7 @@ Draw the page before and after with the same data, in light and dark, in the eng
 402 x 714 with touch for a phone, 1440 x 810, 1918 x 926 and half of that window for a computer, and each side of a width at which the layout changes.
 See that:
 
-- nothing that matters is cut, nothing but a table in its frame scrolls sideways, and nothing in view is said twice;
+- nothing that matters is cut, the page does not scroll sideways, and no fact in view is said twice;
 - rows that begin alike can be told apart, and the longest title, no row, very many rows and a Host that does not
   answer still read well;
 - the keyboard reaches each press, and its focus is seen, while a press of the mouse leaves no ring;
