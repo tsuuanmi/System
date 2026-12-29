@@ -29,12 +29,15 @@ function site(t: { after(run: () => void): void }) {
   return { home, put }
 }
 
-test('the products of every Project are given with their measures and stops, also with a field that is not known, and no other file', (t) => {
+test('the products of every Project are given with their measures, stops and what a task costs beside its writing, also with a field that is not known, and no other file', (t) => {
   const { home, put } = site(t)
   assert.deepEqual(readOperations(home), { products: [], refused: [], more: [] }, 'a home without projects')
   mkdirSync(join(home, 'projects', 'empty'), { recursive: true })
   const history = Array.from({ length: 400 }, (_, n) => [new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10), n % 2 ? n : null])
   const stops = Array.from({ length: 20 }, (_, n) => ({ title: `Stop ${n}`, count: n }))
+  // From 0 on, and as it is written; 20 are as many as there may be.
+  const perWriting = Array.from({ length: 20 }, (_, n) => ({ title: `Kind ${n}`, value: n / 8 }))
+  const written = perWriting.map((one, n) => ({ ...one, title: `Kind\u202e ${n}`, later: 1 }))
   const missed = measure({
     id: 'missed-2',
     title: 'One\u202e way',
@@ -47,7 +50,20 @@ test('the products of every Project are given with their measures and stops, als
   })
   // Every list as long as it may be.
   const measures = [measure({ history, later: 1 }), missed, ...Array.from({ length: 48 }, (_, n) => measure({ id: `m-${n}` }))]
-  put(product({ measures, stops, since: 'x', until: 3, release: '0123abc', tasks: 40, later: { a: 1 } }))
+  put(
+    product({
+      measures,
+      stops,
+      perWriting: written,
+      next: '2026-01-15T06:00:00Z',
+      failed: '2026-01-14T18:00:00Z',
+      since: 'x',
+      until: 3,
+      release: '0123abc',
+      tasks: 40,
+      later: { a: 1 },
+    }),
+  )
   put('product: tax\ntitle: Tax\nstage: research\nupdated: "2026-01-14T14:25:41Z"\nmeasures: []\n', 'tax.yml', 'library')
   put('[', '.example.yml.tmp')
   const { products, refused, more } = readOperations(home)
@@ -62,7 +78,17 @@ test('the products of every Project are given with their measures and stops, als
     stops: [],
   })
   const { measures: read, ...rest } = products[1]!
-  assert.deepEqual(rest, { project: 'shop', product: 'example', title: 'Example', stage: 'operations', updated: '2026-01-14T14:25:41.956Z', stops })
+  assert.deepEqual(rest, {
+    project: 'shop',
+    product: 'example',
+    title: 'Example',
+    stage: 'operations',
+    updated: '2026-01-14T14:25:41.956Z',
+    next: '2026-01-15T06:00:00Z',
+    failed: '2026-01-14T18:00:00Z',
+    stops,
+    perWriting,
+  })
   assert.equal(read.length, 50)
   // What turns the direction of writing is taken out, and what the page does not know is not given to it.
   assert.deepEqual(JSON.parse(JSON.stringify(read.slice(0, 2))), [
@@ -78,6 +104,8 @@ test('a file of a product that cannot be used is left out whole and named with w
   const list = (length: number, one: unknown) => Array.from({ length }, () => one)
   const id = 'id of measure 2 is not lower-case letters, digits and single hyphens'
   const history = 'history of measure 2 is no list of at most 400 days with a number or null'
+  const perWriting = 'perWriting is no list of at most 20 titles with a number of 0 or more'
+  const stops = 'stops is no list of at most 20 titles with a whole number of 0 or more'
   const cases: [string | object, string | RegExp][] = [
     ['title: [secret', /^is not YAML that can be read: [A-Z_]+ at line 1, column \d+$/],
     ['title: secret\ntitle: secret\n', 'is not YAML that can be read: DUPLICATE_KEY'],
@@ -86,6 +114,10 @@ test('a file of a product that cannot be used is left out whole and named with w
     ...[undefined, ' ', 3].map((title): [object, string] => [product({ title }), 'title is no text']),
     ...[undefined, 'secret'].map((stage): [object, string] => [product({ stage }), 'stage is not research, development or operations']),
     ...[undefined, 'secret', '2026-01-14'].map((updated): [object, string] => [product({ updated }), 'updated is no time']),
+    ...[null, '', 'secret', '2026-01-14', 3].flatMap((one): [object, string][] => [
+      [product({ next: one }), 'next is no time'],
+      [product({ failed: one }), 'failed is no time'],
+    ]),
     ...[undefined, 'secret', list(51, measure())].map((measures): [object, string] => [product({ measures }), 'measures is no list of at most 50']),
     [product({ measures: ['secret'] }), 'measure 1 is no map'],
     ...[undefined, 'Secret', 'a--b', '-a', 'a-', 'a b'].map((one): [object, string] => [second({ id: one }), id]),
@@ -108,16 +140,33 @@ test('a file of a product that cannot be used is left out whole and named with w
       [second({ why: one }), 'why of measure 2 is no text'],
     ]),
     [second({ history: null }), history],
-    [product({ stops: null }), 'stops is no list of at most 20 titles with a number'],
+    [product({ stops: null }), stops],
     [second({}), 'an id of measures is there twice'],
     ...['secret', ['secret'], [['secret', 1]], [['2026-01-14', 'secret']], list(401, ['2026-01-14', 1])].map((one): [object, string] => [
       second({ history: one }),
       history,
     ]),
-    ...['secret', ['secret'], [{ title: 'secret' }], [{ title: '', count: 1 }], list(21, { title: 'secret', count: 1 })].map((stops): [object, string] => [
-      product({ stops }),
-      'stops is no list of at most 20 titles with a number',
-    ]),
+    ...[
+      'secret',
+      ['secret'],
+      [{ title: 'secret' }],
+      [{ title: '', count: 1 }],
+      list(21, { title: 'secret', count: 1 }),
+      [{ title: 'secret', count: -3 }],
+      [{ title: 'secret', count: 0.5 }],
+    ].map((one): [object, string] => [product({ stops: one }), stops]),
+    ...[
+      null,
+      'secret',
+      ['secret'],
+      [{ title: 'secret' }],
+      [{ title: ' ', value: 1 }],
+      [{ title: 'secret', value: 'secret' }],
+      [{ title: 'secret', value: null }],
+      [{ title: 'secret', value: -0.01 }],
+      list(21, { title: 'secret', value: 1 }),
+    ].map((one): [object, string] => [product({ perWriting: one }), perWriting]),
+    ['product: example\ntitle: A\nstage: research\nupdated: "2026-01-14T14:25:41Z"\nmeasures: []\nperWriting: [{ title: secret, value: .inf }]', perWriting],
   ]
   for (const [text, why] of cases) {
     put(text)
