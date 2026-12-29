@@ -23,7 +23,7 @@ export interface UnitInput {
 }
 
 // Node's own directory first: the Host, its Workers and the Check then use one Node, corepack and pnpm.
-const searchPath = (node: string, path: string) => [...new Set([dirname(node), ...path.split(':')].filter((dir) => dir !== ''))].join(':')
+export const searchPath = (node: string, path: string) => [...new Set([dirname(node), ...path.split(':')].filter((dir) => dir !== ''))].join(':')
 
 /**
  * `KillMode=mixed`: a stop signals the Host alone, which ends its Attempts itself. A child that died at the same signal

@@ -18,7 +18,7 @@ system update [--to <rev>]    # from a checkout: pnpm host update
 3. **Trial.** `host check` of the release boots in `system-trial-<random>`, on copies of your settings and `.credentials.yaml`. The copies are then removed, those of a killed update by the next.
 4. **Wait.** Without a limit, until no Work runs and none is being published. The update ends without a switch when a Host that listens leaves 3 questions in a row unanswered, or when one that answered before stays away for 300 seconds. Where no Host listened from the start, it goes on.
 5. **Switch.** `current` names the new release, and the unit restarts. The Host must answer ready from it within 300 seconds.
-6. **After.** The launcher, which puts its Node and `tools/bin` of the home first on `PATH`, and the links to the skills are written. All releases but the target and `previous` are removed, if a ready Host answered from a release before the switch and `previous` is known; else none.
+6. **After.** The launcher and the links to the skills are written. All releases but the target and `previous` are removed, if a ready Host answered from a release before the switch and `previous` is known; else none.
 
 It never reads or changes the store, the attachments or `accounts/`, and never writes a [unit file](../../../docs/operations/install.md).
 

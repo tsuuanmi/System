@@ -200,7 +200,7 @@ need_packages() {
 
 # The programs that go before the system's own, in a directory for PATH. Not beside Node: System puts that directory before
 # every other, also before the stand-ins of its own tests. What no longer applies goes, and the directory stays also when it
-# is empty: a unit names it from the start, so what a later run links there is found.
+# is empty: a Host that was started with it finds what a later run links there.
 link_tools() {
   TOOLS=$PROGRAMS/tools/bin
   local bwrap='' timeout=''
@@ -558,12 +558,8 @@ nested_bwrap() {
   for bwrap in bwrap "$OWN_BWRAP"; do ! namespace_works "$bwrap" nested || return 0; done
   return 1
 }
-# Whether the first bubblewrap on the PATH of the unit is enough.
-unit_finds_bwrap() {
-  local path bwrap
-  path=$(sed -n 's/^Environment="\{0,1\}PATH=\([^"]*\).*/\1/p' <<<"$UNIT_TEXT" | tail -n 1)
-  bwrap=$(PATH=${path:-$PATH} command -v bwrap) && namespace_works "$bwrap" nested
-}
+# An installed Host puts that directory before the programs of the system.
+host_finds_bwrap() { namespace_works bwrap nested || namespace_works "$PROGRAMS/tools/bin/bwrap" nested; }
 private_file() { [[ -s $1 && $(ls -ld "$1") == -rw------* ]]; }
 finish_check() {
   [[ -n $COMPLETE ]] || { printf 'Nothing was changed. Each line says what sets up what is missing: the script is this command without --check.\n'; exit 1; }
@@ -578,7 +574,7 @@ check_host() {
     if restricted; then
       look 'bubblewrap, with a namespace inside another' 'the script allows it, with sudo' nested_bwrap
       [[ ! -e $OWN_BWRAP ]] || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the script makes it again, with sudo' own_bwrap_is_current
-      [[ -z $UNIT ]] || look 'the bubblewrap that the Host finds' "the script links it into $PROGRAMS/tools/bin, which has to be in the PATH of $UNIT, after the directory of Node" unit_finds_bwrap
+      look 'the bubblewrap that the Host finds' "the script links it into $PROGRAMS/tools/bin" host_finds_bwrap
     else
       look 'bubblewrap, with a namespace' 'the script installs it, with sudo, and you allow unprivileged user namespaces' namespace_works bwrap
     fi
@@ -676,7 +672,7 @@ worker_install() {
   git -C "$work" fetch --quiet origin main </dev/null
   # A whole commit is fetched; a short one, which no remote takes, names only what is here now.
   [[ -z $TO ]] || git -C "$work" fetch --quiet origin "$TO" </dev/null 2>/dev/null || true
-  commit=$(git -C "$work" rev-parse --verify --quiet "${TO:-origin/main}^{commit}") || die "--to $TO names no commit of System."
+  commit=$(git -C "$work" rev-parse --verify --quiet "origin/${TO:-main}^{commit}" || git -C "$work" rev-parse --verify --quiet "$TO^{commit}") || die "--to $TO names no commit of System."
   git -C "$work" checkout --quiet --detach "$commit"
   (cd "$work" && corepack pnpm install --frozen-lockfile </dev/null >&2)
   node --input-type=module - "$work" "$PROGRAMS/tools/node" <<'EOF' || die "the program for Checks does not run here."
@@ -866,8 +862,6 @@ If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If no
   export SYSTEM_HOME=$HOME_DIR COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH=${NODE%/*}:$PATH
   if [[ $OS == Linux ]]; then
     link_tools
-    [[ $BWRAP != "$OWN_BWRAP" || -z $UNIT ]] || unit_finds_bwrap >/dev/null 2>&1 ||
-      say "the Host does not find $OWN_BWRAP yet: put $TOOLS into the PATH of $UNIT, after the directory of Node."
   fi
   if [[ -z $installed ]]; then install_release
   elif [[ ! -x $HOME_DIR/bin/system ]]; then repair_launcher

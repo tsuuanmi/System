@@ -7,9 +7,9 @@
  * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
  * `serve`, on a temporary home and repository it removes when it stops.
  */
-import { realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
@@ -26,7 +26,7 @@ import { handlersFor } from '../src/machines.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
 import { limitWorks, prepareScratch, ScratchRefused, type Scratch } from '../src/scratch.ts'
 import { configNow, followSettings } from '../src/settings.ts'
-import { plistText, unitText } from '../src/unit.ts'
+import { plistText, searchPath, unitText } from '../src/unit.ts'
 
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
@@ -47,6 +47,10 @@ const STOP_LIMIT_MS = 10_000
 
 /** The directory the code runs from, symlinks resolved: a checkout, or `<home>/releases/<commit>`. */
 const ROOT = realpathSync(resolve(import.meta.dirname, '..', '..', '..'))
+
+// What install.sh links in the Host home goes before the programs of the system, however an installed Host was started.
+const TOOLS = resolve(ROOT, '..', '..', 'tools', 'bin')
+if (basename(resolve(ROOT, '..')) === 'releases' && existsSync(TOOLS)) process.env.PATH = searchPath(process.execPath, `${TOOLS}:${process.env.PATH ?? ''}`)
 
 const args = process.argv.slice(2)
 const command = args[0]

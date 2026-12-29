@@ -9,6 +9,7 @@ import {
   chmodSync,
   closeSync,
   constants,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -212,6 +213,19 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   assert.equal(own.status, 0, own.stderr)
   assert.doesNotMatch(own.stdout, /SYSTEM_HOME/, 'the default Host home needs no line')
   assert.deepEqual(readdirSync(home), [])
+
+  // From an install, what install.sh put into the Host home goes before the system's, whoever starts the program and how.
+  const release = join(home, 'releases', 'a')
+  const code = join(release, 'packages', 'host')
+  for (const name of ['bin', 'src']) cpSync(resolve(import.meta.dirname, '..', name), join(code, name), { recursive: true })
+  symlinkSync(resolve(import.meta.dirname, '..', 'node_modules'), join(code, 'node_modules'))
+  const installed = () =>
+    /^Environment="PATH=(.*)"$/m.exec(
+      spawnSync(process.execPath, [join(code, 'bin', 'host.ts'), 'unit'], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' }).stdout,
+    )?.[1]
+  assert.equal(installed(), `${node}:/usr/bin:/bin`)
+  mkdirSync(join(home, 'tools', 'bin'), { recursive: true })
+  assert.equal(installed(), `${node}:${realpathSync(home)}/tools/bin:/usr/bin:/bin`)
 
   // On a full disk the unit is not whole, and a command that goes on would put it in the place of one that works.
   const full = spawnSync('/bin/sh', ['-c', '"$0" "$1" unit > /dev/full', process.execPath, launcher], {

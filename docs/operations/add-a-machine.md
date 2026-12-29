@@ -99,14 +99,14 @@ Only the purpose the operator named. **A provider's login** needs the operator's
 
 ## On a Mac
 
-- **With FileVault on** (`fdesetup status`) it is away after each restart until a person types a password that unlocks its disk. The account `system` cannot. The operator decides whether to accept that; do not advise turning FileVault off.
+- **With FileVault on** (`fdesetup status`) it is away after each restart until a person types a password that unlocks its disk. The account `system` cannot. The operator decides whether to accept that; never advise against FileVault.
 - **One that sleeps is away too**: the operator sets it not to. A serving Host [holds off idle sleep only](../../packages/host/docs/launchd.md#a-mac-stays-awake).
 - **It takes no Checks or Attempts of another Host**, only website turns, and none of Muse.
-- **A Host on it is [a trial, not supported](install-on-macos.md)**, not proven with a real Account, through a night or on x86_64.
+- **A Host on it is [a trial, not supported](install-on-macos.md)**, unproven with a real Account, a night or x86_64.
 
 ## Undo
 
 1. Take only this machine out of System's settings: [Checks](../../packages/verification/docs/other-machines.md#take-it-back), [Attempts](../../packages/runtime/docs/other-machines.md#take-it-back). **First let the Attempts there end**: no other machine can end them. Stop a Host that runs there, and on a Mac [remove its property list](install-on-macos.md#run-it).
-2. **Operator, Linux:** `sudo loginctl disable-linger system`, `sudo loginctl terminate-user system`, `sudo deluser --remove-home system`. The home can stay behind: only when `id system` says `no such user`, run `sudo rm -r /home/system`. Then `sudo rm -f /usr/local/libexec/system/bwrap-<its gid>`.
+2. **Operator, Linux:** note `<gid>`: `id -g system`. `sudo loginctl disable-linger system`, `sudo loginctl terminate-user system`, `sudo deluser --remove-home system`. The home can stay behind: only when `id system` says `no such user`, run `sudo rm -r /home/system`. Then `sudo rm -f /usr/local/libexec/system/bwrap-<gid>`.
    **Operator, Mac:** turn Remote Login off, unless somebody else uses it, then `sudo sysadminctl -deleteUser system`.
 3. On the Host's machine, remove the entry in `~/.ssh/config` and `~/.ssh/system-builder.known_hosts`. With the last machine, delete the key pair too.

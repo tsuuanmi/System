@@ -75,8 +75,6 @@ export function launcherText(home: string, node: string): string {
   return `#!/bin/sh
 # Written by \`system update\`. Runs the release that \`current\` names in this Host home.
 export SYSTEM_HOME=${quote(home)}
-# What install.sh puts before the programs of the system, as in the unit it writes.
-[ ! -d "$SYSTEM_HOME/tools/bin" ] || PATH="$SYSTEM_HOME/tools/bin:$PATH"
 PATH=${quote(dirname(node))}:"$PATH"; export PATH
 node=${quote(node)}
 current="$SYSTEM_HOME/current"
