@@ -141,7 +141,9 @@ The conditions are:
     isolated, whatever the size. So does a new line that names a skip, todo, only or guard and
     does not begin with a call that skips or isolates, such as `test.skip(`: the review
     counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
-    before version 8, which does not say it, does not count for such a line.
+    before version 8, which does not say it, does not count for such a line. Such a review may name
+    deleted tests only when each is one that the exception under "Always asked" below excepts,
+    and never a skipped, loosened or isolated one.
   - What judges Research or Engineering, or a skill, as the
     [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
@@ -228,11 +230,10 @@ Always asked, whatever the size:
 - a test deleted, skipped, loosened, a changed time limit included, or isolated so that
   it hides the machine, also in a small change of tests only. A new line that begins with a
   call such as `test.skip(` is always one of these; a lower count, or another line that names
-  a skip, is none once a review says so, as above. Every other test deleted, skipped, loosened
-  or isolated is asked, also in a pull request with the exception that follows, and so is every
-  other point of this list. The exception, which
-  [the gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md#the-operator-and-the-order-of-work):
-  a deleted test is not asked again when all of these hold:
+  a skip, is none once a review says so, as above. Every other deleted, skipped, loosened or
+  isolated test is asked, also in the same pull request as an excepted one. Excepted, though
+  [the gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md#the-operator-and-the-order-of-work),
+  is a deleted test for which all of these hold:
   - the operator's answer that approves deleting its feature is recorded, in the project's
     notes or on the pull request, and named there;
   - the test is about that feature alone;
