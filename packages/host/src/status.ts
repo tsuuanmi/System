@@ -82,8 +82,8 @@ const within = (text: string, most: number) => {
   while ((bytes[end]! & 0xc0) === 0x80) end--
   return bytes.subarray(0, end).toString()
 }
-/** A text on one line, within `most` bytes. */
-const line = (text: string, most = REASON) => {
+/** A text on one line, without emails, within `most` bytes. */
+export const line = (text: string, most = REASON) => {
   const whole = withoutEmails(text).replace(/\s+/g, ' ').trim()
   return Buffer.byteLength(whole) <= most ? whole : `${within(whole, most - Buffer.byteLength('…'))}…`
 }

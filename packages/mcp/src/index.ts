@@ -30,7 +30,7 @@ const choosing = `Choose the Workflow by the kind of work:
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.
 - diff-review: more readers of it, without a checkout, that do not count for the merge.`
-const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields.`
+const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project, and the topic and the number of reports of a research (topic, reports) are submission parameters, not Task fields.`
 
 /**
  * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
@@ -59,7 +59,7 @@ ${reading}`
 
 /** The instructions of the mode of another machine. */
 const submitInstructions = `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.
-You can read, submit a Work with work_submit, and keep the work list with todo_add and todo_change. You cannot publish or cancel a Work, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
+You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, and add a Project for research or a topic with project_add and topic_add. Before a research call project_list: use a Project and topic that fit, and add one only when none does. You cannot publish or cancel a Work, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
 Give each work_submit the key <item>/<n>: the id of the item in the list of the Work's Project, and the next number not used for that item, from 1. For a new item call todo_add first. If the key belongs to a different request, take the next number. After a lost or late answer send exactly the same request again, with the same key: it returns the same Work.
 Only a few Works of this device may be unfinished at once; the refusal names them: follow them with work_wait. If the Host says that its settings do not list this machine, say so and stop.

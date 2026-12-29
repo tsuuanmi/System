@@ -83,11 +83,19 @@ the Work has none. Workers only read a Memory; the Host never writes one, and no
 changes it.
 
 A Work with a repository is about that workspace's Project. A prose Work without a
-repository may name an approved workspace with `project`: its Memory is pinned and given to
-every step, and its repository is neither read nor changed. An unknown name, or `project`
-together with `repository`, is refused. Without `project` such a Work has no Memory. A [`diff-review`](#diff-review) has the Project of the Work it reads
+repository may name a Project with `project`: its Memory is pinned and given to
+every step, and a workspace's repository is neither read nor changed. The Project is an approved workspace or a
+directory `projects/<name>/` in the Host home. Each admission looks for that directory afresh, so it needs no entry in the settings and
+no restart. It must be a directory itself, no link to one, with a name of letters, digits, `.`, `_` and `-` that does
+not start with a dot. A `review` or a `diff-review`, which reads the repository of a pull request, takes a workspace alone. A name that
+is neither is refused, and the refusal gives the Projects there are, at most 50 and then how many more; so is `project`
+together with `repository`. Without `project` such a Work has no Memory, and a new `research` is refused unless it is a replay. A [`diff-review`](#diff-review) has the Project of the Work it reads
 and never a Memory.
 `work.show` gives the Project's name as `project` when one is pinned.
+
+A `research` with a `project` may name its `topic`, a lower-case slug of at most 100 characters. The `admitted` event
+keeps it, and [`research.list`](../api/README.md#a-research-result) shows it and filters by it. It is part of the request: the same Task
+with another topic is another Work, and is refused under the same `key`. Without `project`, or for another Workflow, it is refused.
 
 ## Works from another machine
 
@@ -886,7 +894,7 @@ can take it, and its Task can then go to outside websites. The Host reads nothin
 **A research round.** `round` is the number of the round's pull request, written as digits with no leading zero or as a
 whole number from 1 up that is exact; anything else is refused with "expected the number of the round's pull request,
 such as 61". A Task with `round` is refused without `project`, and for a
-workspace that names no pull request destination; the git host is not asked
+Project that names no pull request destination, as one without a workspace never does; the git host is not asked
 at admission. The record holds `project` and `destination` and none of `repository`, `base` and `check`; a replay with
 a round is admitted and never published. When the Work succeeded, the Host posts one comment on that pull request in
 the destination's repository (the workspace is looked up by the Project's name then; a Project that is no longer a

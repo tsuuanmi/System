@@ -21,6 +21,7 @@ only the plugins the Profile names are installed.
 | `src/status.ts` | The answers of [`status`](../api/README.md#the-status), from the rows' services, the notes in the Host home and the git host, and of [`todo.list`](../api/README.md#the-whole-work-list). |
 | `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status` and `todo.list`, finds what belongs to each item and gives it its state. |
 | `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
+| `src/projects.ts` | The answers of [`project.list`, `project.add` and `topic.add`](../api/README.md#projects-and-topics). |
 | `src/machines.ts` | The `machines` row, and what the Host allows, by it and the entries of the `mcp` row, a [machine](#other-machines) at each of its calls. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
@@ -298,10 +299,12 @@ project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project, but for the readers of a
 [`diff-review`](../work/README.md#diff-review). The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
-it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Nor does it read
-`learning/`, what the answers of research taught, which the dashboard shows ([its files](../ui/README.md#the-files-of-learning)), or `findings/`, the [findings lists](../../.agents/skills/research/schedules.md#keep-the-findings-list) of the Topics. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
-`projects/` the Host itself writes one file, the `TODO.yml` of a Project, and only when a
-Coordinator calls `todo.add` or `todo.change`: it writes a new file beside it,
+it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Of
+`learning/`, what the answers of research taught, which the dashboard shows ([its files](../ui/README.md#the-files-of-learning)), it reads what
+[`project.list`](../api/README.md#projects-and-topics) says of each topic, and nothing of `findings/`, the [findings lists](../../.agents/skills/research/schedules.md#keep-the-findings-list) of the Topics. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
+`projects/` the Host itself writes only when a client calls one of four operations. `project.add` makes the directory of a
+Project whole as `.new-project` in the home and then moves it to its name; `topic.add` makes a file in `learning/`. Both
+write over nothing. `todo.add` and `todo.change` change the `TODO.yml` of a Project: the Host writes a new file beside it,
 `TODO.yml.new`, and renames that into place with the same mode, so a write that is cut
 off leaves the earlier file whole. It keeps no copy and does not run git in the home.
 
@@ -425,7 +428,7 @@ Each fault names the row, the line and, where one is at fault, the key, and no v
 | A plain value, such as a text, among the rows of an `insert`. | The next start fails on it, whatever a later patch of the file does. |
 | A key of a row that the Loader does not define, such as `accounts` beside `config` or `disable`; beside `insert`, any key but `id`. | It has no effect. |
 | A patch that gives a row a `config` where an earlier one of the file gave it one. A patch that DSH skips, such as one with another `name` than the row's, gives none. | Only the last one counts. |
-| A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row. | Each of its Firings is refused when it is due. |
+| A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row, and had no directory under `projects/` when the file was read. | Each of its Firings is refused when it is due. |
 
 A file that is missing changes nothing at first, and `settings.reason` says so: what it said last
 holds, for the `machines` row too. After some ten seconds without it (20 reads in a row) it counts as

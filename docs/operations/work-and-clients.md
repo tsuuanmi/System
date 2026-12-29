@@ -19,10 +19,11 @@ ID, not a transcript or the previous operator's credentials.
   machine without Tailscale, [an SSH key for it](setup.md#submit-from-another-device). If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
   ask again first.
-- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
-  `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
-  listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always gives, names one. To
-  register one, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
+- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` need no
+  approval of one. `development`, `investigate` and `engineering` run only in a repository the operator
+  listed on the Host, and a `review` reads only a Work of one. `project`, which a Schedule always gives, names one or a
+  [Project that has only its directory](../../packages/work/README.md#projects-and-memory) in the Host home. To
+  register a repository, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
   it and the restart. To take one off: [Remove a Project](setup.md#remove-a-project). In
   a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data
   ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does,
@@ -135,7 +136,7 @@ acceptance:
 | --- | --- | --- | --- |
 | `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` | `repository`, maybe `ref` |
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
-| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round`, otherwise optional |
+| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project`, maybe `topic` |
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
 | `sort` | `title`, `goal`, `known`, `results` | `context`, `constraints` | maybe `project` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
@@ -168,8 +169,9 @@ Call `work_submit` with the `key` `<item id>/<n>`, the item of
 of the item needs no such key, except from [another machine](mcp-over-tailnet.md#give-work-from-the-device), whose every
 Work needs one. Any other Work without a `repository`, a research Work too, names as `project` the Project its
 answer is for, also when a session of another project submits it: the Work is listed under it, and no operation
-sets it later. Leave `project` out only when the Host does not serve that Project or its Memory may not go to outside
-websites. A key moves only an item of the Work's own Project: for a Work of your item that names another Project, or
+sets it later. A new `research` is refused without one: [which to give](#ask-for-research). For another Workflow, leave
+`project` out only when the Host does not serve that Project or its Memory may not go to outside websites.
+A key moves only an item of the Work's own Project: for a Work of your item that names another Project, or
 none, give no key of that item and add the Work ID to its [`works`](coordinator-notes.md#the-list-of-the-work).
 A full Host is no reason to do the work by hand, a web search included: a submitted Work waits for its turn. Follow
 the Work with `work_show`:
@@ -276,6 +278,10 @@ repository at a pinned commit. Both take a Task with required `title` (one line)
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
 What must stay on the machine is read on the machine, and the question is asked in general terms.
 
+A `research` belongs to a Project. Call `project_list` (`system project list`) first, and use a Project and a topic that
+fit the question; add one with `project_add` or `topic_add` only when none does. A Project with a repository is not added
+this way: the operator [registers it](setup.md#add-a-project). Choose a Project whose Memory may go to outside websites.
+
 To ask with a `research` or `investigate` Work, in order:
 
 1. Look for an earlier result: the notes, the project's documents, `research_list` with a word of the question in
@@ -316,9 +322,10 @@ evidence: >
 ```
 
 For `research`, give the capabilities `research.investigate` and `research.synthesis` to Accounts whose Workers can open
-pages: today the website Workers. Submit with `system work submit --workflow research --task question.yml`. The Host refuses
-`repository` and `ref`. Give `--project <name>`, an approved workspace's Project, as [Submit once](#submit-once)
-says; every step then gets its Memory, and [a round](#follow-research-on-a-round) needs it.
+pages: today the website Workers. Submit with `system work submit --workflow research --project <name> --task question.yml`. The Host refuses
+`repository` and `ref`. The Project is [an approved workspace or a directory in the Host home](../../packages/work/README.md#projects-and-memory),
+such as one that `project add` made: every step then gets its Memory, and [a round](#follow-research-on-a-round) needs a workspace.
+Give `--topic <slug>` too, so that `system research list --project <name> --topic <slug>` finds the result.
 
 - **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
   two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add

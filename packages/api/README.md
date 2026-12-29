@@ -12,10 +12,13 @@ generated from this table, so the two always offer the same operations. Built on
 | --- | --- | --- |
 | `status` | No | How System is doing, in one compact answer: see [the status](#the-status). |
 | `host.status` | No | Whether the Host is ready, its rows, its Schedules with their next times and trouble, how many Works it holds, and under `settings` the row edits that wait for a restart (`pendingRestart`) or the `reason` an edit was refused. |
+| `project.list` | No | The [Projects of the Host and their topics](#projects-and-topics), [in pages](#lists-in-pages). |
+| `project.add` | Yes | Adds a [Project for research](#projects-and-topics). It registers no repository and no Check. |
+| `topic.add` | Yes | Adds a [topic](#projects-and-topics) to a Project. |
 | `todo.list` | No | The [whole work list](#the-whole-work-list) of one Project, [in pages](#lists-in-pages). |
 | `todo.add` | Yes | Adds an item to the [work list](#the-operations-of-the-work-list) of a Project. |
 | `todo.change` | Yes | Changes, moves or removes an item of that list. |
-| `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest, sort and review refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
+| `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest, sort and review refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory; a new research needs one, and may name a `topic` of it. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: its status and what it waits for, its steps and Attempts with their reports and Artifacts, the candidate or the text `result`, the Check Verdict, the integration and the [publication](../../docs/operations/work-and-clients.md#from-a-work-to-dev). |
 | `work.wait` | No | A wait of at most 20 seconds for a Work to end; the command line repeats it up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.cancel` | Yes | Ends a Work that is no longer wanted: at once when nothing of it runs, else once its Attempt or Check has stopped. See [cancelling](../../docs/operations/work-and-clients.md#cancel-a-work). |
@@ -91,7 +94,8 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | `not_answering` | No reply within 30 seconds, or sooner near the limit of a `work wait`. A write may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
 
 `work.cancel`, `research.change`, `research.clean` and `evolution.start` are as safe to send again as `todo.change`; a
-`work.cancel` that ended the Work is then `refused`, and the message says `cancelled`. Before another
+`work.cancel` that ended the Work is then `refused`, and the message says `cancelled`. So are `project.add` and `topic.add`,
+which are then `refused` because the Project or the file of the topic is there. Before another
 `research.record` with an entry that has no `id`, look with `research.findings` or `research.insights` whether the first was
 written: such an entry gets a new number each time, unless it is a finding from a result that the first marked, which is `refused`. After `internal`, follow the message.
 
@@ -116,7 +120,7 @@ parameter does. For such a request the Host:
 - answers only while [its settings](../host/README.md#other-machines) list the name, read
   at each request;
 - allows `machineOperations`: every operation that changes nothing except `account.list`,
-  and `work.submit`, `todo.add` and `todo.change`, but no
+  and `work.submit`, `todo.add`, `todo.change`, `project.add` and `topic.add`, but no
   [Workflow that runs outside every sandbox](../host/README.md#other-machines);
 - admits a Work only [for an item of the work list and within a limit](../work/README.md#works-from-another-machine).
 
@@ -144,6 +148,38 @@ fits them, so results can be marked between two pages.
 [`todo.list`](#the-whole-work-list) pages the items of a list in the order of the file,
 50 without a `limit` and at most 200; `after` and `next` are item IDs.
 
+[`project.list`](#projects-and-topics) pages the Projects by name, 20 without a `limit` and at most 100; `after` and `next`
+are names. A page of long texts ends before its `limit`, so that it fits in one answer.
+
+### Projects and topics
+
+`project.list` gives each workspace of the settings and each directory under `projects/` in the Host home once. A
+directory whose name is no Project name and no workspace's is left out, and `unknown` counts those that do not begin with a dot.
+
+| Field of a Project | What it is |
+| --- | --- |
+| `description` | From `projects/<name>/project.yml`, which `project.add` writes; absent without one. |
+| `workspace` | Whether the settings approve a repository under this name, so that Works may read and change it. |
+| `topics` | Those with the latest result first, then by name: 20, or 200 of the one Project that `project` names. `omitted` counts the rest. |
+| `unknown` | What of the Project could not be read, such as a directory that is a link. |
+
+A topic is known by its file `projects/<name>/learning/<topic>.yml` ([its form](../ui/README.md#the-files-of-learning)), by
+a file `<topic>--<question>.yml` in a directory of `schedules/` or in the `retired/` of one (a Question under another name is of the
+topic named as its Schedule), or by the [`topic`](#a-research-result) of a result of the Project.
+
+| Field of a topic | What it is |
+| --- | --- |
+| `title` | From its file; absent where that gives none. |
+| `report` | `yes` when the file has the fields of a report, `no` without a file or with none of these fields, else `unknown`. |
+| `results`, `last` | How many of its Works in `research.list` succeeded, and the day in UTC on which the last of them ended. |
+| `unknown` | Why its file is not known, or what it lacks. A file over 32 KiB is not read. |
+
+`project.add` makes `projects/<project>/` with `project.yml` and a `TODO.yml` without items, and `topic.add` makes the file
+of the topic with `topic` and `title`. Both hold from the next call, without a restart. A Project whose name differs only in
+the case of letters from one that is there is `refused`, as is a topic that has a file; nothing is written over. A link on
+the way to the file is refused too. A write that breaks off leaves no Project and no topic, and the same call can be sent again.
+The answers show no email; the files keep what was given.
+
 ### A research result
 
 `research.list` and `research.show` read the fields off the Work's record, its Task
@@ -153,7 +189,7 @@ Work, whenever it ended. The final text itself is the Artifact
 
 | Field | Where it comes from |
 | --- | --- |
-| `topic` | The Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent for a Work submitted another way. |
+| `topic` | The `topic` the Work was [submitted with](../work/README.md#projects-and-memory). Without one, the Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent when neither names one. |
 | `answeredBy` | The Workers whose report or idea steps succeeded. |
 | `outcome` | Of `research` from version 11: the first line of the synthesis, under any title: `Decision: ` with `change needed`, `no change needed` or `cannot tell`. |
 | `points` | Of `research` from version 11: the one `Evidence:` line of the synthesis that stands after its support and before the next heading, `Evidence: <n> of <m> found; missing: <point>; <point>`: `found`, `asked` and `missing`, the name of each point not found, as written. [When it is absent](#a-line-that-gives-no-field). The list cuts the names together to 400 characters, so it can give fewer of them. |
@@ -525,7 +561,7 @@ those of the file. They submit, stop and publish no Work.
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
 | `src/evidence.ts` | The one reader of the fixed last line of a [review](../work/README.md#review) and of the short part above it, for the Host, the `evolution` row and the [`gate`](../gate/README.md), exported as `@system/api/evidence`. |
-| `src/questions.ts` | The reader of a directory of [Questions](../schedule/README.md#settings-and-questions), for the Schedule and the `reports` command, exported as `@system/api/questions`. It is here because both may import this package; the caller gives the YAML parser. |
+| `src/questions.ts` | The reader of a directory of [Questions](../schedule/README.md#settings-and-questions), for the Schedule and the `reports` command, exported as `@system/api/questions`, with the rule of which Topic and Question a file name gives. It is here because both may import this package; the caller gives the YAML parser. |
 | `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. The socket has mode 600 from the moment it exists, whatever the umask and the mode of the home, so another user cannot open it (root can). A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport

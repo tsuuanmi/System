@@ -58,7 +58,7 @@ There the operator can also
 with a new one, and rest and wake Questions. The page writes the same Question files as a hand does, below; by hand a
 Question rests and wakes [by a move of its file](../../.agents/skills/research/schedules.md#keep-the-findings-list).
 
-The Project must be an approved workspace of this Host. `round`, `tier` and `reports` are
+The Project must be an approved workspace of this Host or, without a Round, [a directory in the Host home](../../packages/work/README.md#projects-and-memory); the page takes a workspace alone. `round`, `tier` and `reports` are
 optional; a Round needs the Project's pull request destination, and `reports` is [how many reports](work-and-clients.md#ask-for-research)
 each research asks for. Give `tier` only where the Accounts for the Workflow's steps map it under `models`
 ([coding agents](../../packages/runtime/README.md#accounts), [websites](../../packages/website/README.md#the-rows), which map `standard` by
@@ -83,7 +83,7 @@ whose results go to files ([reports](../../packages/reports/README.md)); the
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
 must not hold `round` themselves. Try one by hand with
-`system work submit --workflow research --project <project> --task <file>`, without `--project` if the Project is
+`system work submit --workflow research --project <project> --task <file>`, with another Project if this one is
 unserved or its Memory may not go to outside websites. Add the Schedule's own `--tier` and `--reports`, and a new `--key` to
 try an unchanged file again.
 For a hand trial that should post on a Round, submit a separate Task file with

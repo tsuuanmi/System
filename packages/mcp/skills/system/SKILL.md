@@ -54,10 +54,14 @@ wrong that you own or that is on the first page. Before the first such answer of
 | A single fact that an official page states, also one that a document rests on | Open the page yourself, also for several such facts. |
 | A single fact without such a page, or how something outside the project behaves | Search yourself first; a `research` Work when sources disagree or none settles it. |
 | The project's own code or data | Read it here; an `investigate` Work only for an approved repository. |
-| A comparison, a choice that needs facts from outside, or a claim that several sources must support | A `research` Work. |
+| A comparison, a choice that needs facts from outside, or a claim that several sources must support | A `research` Work, with its `project` and a `topic`. |
 | Ideas, or a choice between candidates from what is already known | A `brainstorm` Work. |
 | A report written elsewhere, such as a chat app's research export | An `attest` Work; a long report can pass the check's limits. |
 | The same question over time | A Schedule, or a Question in one that exists. Either asks again and again, so ask the operator first (`.agents/skills/research/schedules.md`). |
+
+Give each `research` the `project` its answer is for, without which it is refused, and a `topic`, a lower-case slug such as
+`retry-methods`. Call `project_list` first and use those that fit. Add one with `project_add` or `topic_add` only when none
+does: this needs no restart. It adds a Project for research only: one with a repository is registered by the operator.
 
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
 What must stay on the machine is read on the machine, and the question is asked in general terms.
