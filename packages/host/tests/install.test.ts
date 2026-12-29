@@ -864,7 +864,12 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   const run = await worker()
   assert.equal(run.status, 0, run.stderr)
   assert.equal(git(work, 'rev-parse', 'HEAD'), right)
-  assert.ok(run.stdout.includes(`  checkout: ${work}\n  node: ${join(m.home, 'tools', 'node')}\n`), run.stdout)
+  assert.ok(run.stdout.includes(`  checkout: ${work}\n  node: ${join(m.user, 'system-worker', 'tools', 'node')}\n`), run.stdout)
+  // System hides its home from the commands of an Attempt, so what they run is not in it.
+  assert.deepEqual(
+    readdirSync(m.home).filter((name) => name !== 'corepack.log'),
+    ['worker'],
+  )
   assert.deepEqual(installs(m), [{ cwd: work, args: ['pnpm', 'install', '--frozen-lockfile'] }])
   assert.doesNotMatch(m.called(), /^sudo/m)
   mkdirSync(join(work, 'node_modules'))

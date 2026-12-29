@@ -10,7 +10,7 @@ Part of [runtime](../README.md). An Account of `claude-code` can have its Attemp
 ## Set up a machine
 
 1. [Add the machine](../../../docs/operations/add-a-machine.md). The operator's own word is needed for each Account whose token goes there.
-2. It needs git, `flock`, `bwrap`, the CLI and what the repository's tests need; with `sandbox: true` also `socat` and git 2.31 or later. Clone System there and install its packages [as for Checks](../../verification/docs/other-machines.md#set-up-a-machine), at the Host's release.
+2. It needs git, `flock`, `bwrap`, the CLI and what the repository's tests need; with `sandbox: true` also `socat` and git 2.31 or later. [Install System there as for Checks](../../verification/docs/other-machines.md#set-up-a-machine), at the Host's release. Keep a `commandHome` and what commands run out of `~/.system`, which the sandbox hides, and never make `~/system-worker` itself the `commandHome`: commands could replace the programs in it.
 3. Give it a right clock and an `/etc/machine-id` of its own.
 4. With `KillUserProcesses=yes` there, run `loginctl enable-linger <user>`.
 5. Name it on the row, and in each Account whose Attempts go there:
