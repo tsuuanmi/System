@@ -11,6 +11,8 @@ import { connect, ENTRY } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
+/** Names of operations there are not, which no instruction and no tool may send a client to. */
+const NO_TOOL = /evolution|research[._ ](?:findings|insights|record)\b/
 
 const handlers = {
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
@@ -54,6 +56,7 @@ test('initialize tells the client when to use System, which Workflow takes which
 
   const { tools } = (await c.rpc('tools/list')).result
   assert.equal(tools.length, operationNames.length)
+  assert.doesNotMatch(JSON.stringify([c.initialized.instructions, tools]), NO_TOOL)
   for (const name of operationNames) {
     const tool = tools.find((candidate: any) => candidate.name === name.replace('.', '_'))
     assert.equal(tool.description, operations[name].summary)
@@ -192,6 +195,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
       .map((name) => name.replace('.', '_'))
       .sort(),
   )
+  assert.doesNotMatch(JSON.stringify([c.initialized.instructions, tools]), NO_TOOL)
 
   for (const name of ['work_submit', 'work_publish', 'work_cancel', 'account_list']) {
     const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
@@ -209,13 +213,10 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(tools.map((tool: any) => tool.name).sort(), [
     'artifact_read',
-    'evolution_list',
     'host_status',
     'project_add',
     'project_list',
     'research_cleanable',
-    'research_findings',
-    'research_insights',
     'research_list',
     'research_show',
     'status',
@@ -230,6 +231,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'work_wait',
     'worker_list',
   ])
+  assert.doesNotMatch(JSON.stringify([c.initialized.instructions, tools]), NO_TOOL)
   await c.call('work_submit', { task: {}, machine: 'another' })
   await c.call('work_list', {})
   assert.deepEqual(

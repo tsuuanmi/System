@@ -49,9 +49,8 @@ an answer missed.
 
 ## Keep the findings list
 
-Keep each Topic's [Findings](../../../GLOSSARY.md) in one place only: with
-[`research.record`](../../../packages/research/docs/findings.md), or in `<Host home>/projects/<project>/findings/<topic>.yml`,
-which the Host does not read; never in `schedules/<name>/`, whose `.yml` files are asked as Questions.
+Keep each Topic's [Findings](../../../GLOSSARY.md) in `<Host home>/projects/<project>/findings/<topic>.yml`, which the Host does
+not read; never in `schedules/<name>/`, whose `.yml` files are asked as Questions.
 
 A row holds an ID `<topic>/F<n>`, never used again; the finding; its state and reason, with the repository passage that settles
 it; the smallest change; what shows it done; the event that admits it; its sources; the Work and pull request. The states:
