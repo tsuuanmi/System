@@ -107,6 +107,6 @@ Only the purpose the operator named. **A provider's login** needs the operator's
 ## Undo
 
 1. Take only this machine out of System's settings: [Checks](../../packages/verification/docs/other-machines.md#take-it-back), [Attempts](../../packages/runtime/docs/other-machines.md#take-it-back). **First let the Attempts there end**: no other machine can end them. Stop a Host that runs there, and on a Mac [remove its property list](install-on-macos.md#run-it).
-2. **Operator, Linux:** `sudo loginctl disable-linger system`, `sudo loginctl terminate-user system`, `sudo deluser --remove-home system`. The home can stay behind, for a later account to read: only when `id system` says `no such user`, run `sudo rm -r /home/system`.
+2. **Operator, Linux:** `sudo loginctl disable-linger system`, `sudo loginctl terminate-user system`, `sudo deluser --remove-home system`. The home can stay behind: only when `id system` says `no such user`, run `sudo rm -r /home/system`. Then `sudo rm -f /usr/local/libexec/system/bwrap-<its gid>`.
    **Operator, Mac:** turn Remote Login off, unless somebody else uses it, then `sudo sysadminctl -deleteUser system`.
 3. On the Host's machine, remove the entry in `~/.ssh/config` and `~/.ssh/system-builder.known_hosts`. With the last machine, delete the key pair too.

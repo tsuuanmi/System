@@ -825,7 +825,7 @@ main() {
   [[ $ROLE != worker ]] || PROGRAMS=$HOME/system-worker
   # A shell can have the directory of link_tools on its PATH: what is asked here is what the system has.
   PATH=:$PATH:
-  PATH=${PATH//":$PROGRAMS/tools/bin:"/:}
+  while [[ $PATH == *":$PROGRAMS/tools/bin:"* ]]; do PATH=${PATH%%":$PROGRAMS/tools/bin:"*}:${PATH#*":$PROGRAMS/tools/bin:"}; done
   PATH=${PATH#:}
   PATH=${PATH%:}
   case $ROLE:$CHECK in

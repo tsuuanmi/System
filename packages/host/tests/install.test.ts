@@ -657,8 +657,12 @@ test('where AppArmor stops nested namespaces, a copy of bubblewrap with a profil
   const found = join(m.home, 'tools', 'bin', 'bwrap')
   assert.equal(readlinkSync(found), m.own)
   assert.match(readFileSync(unitFile(m), 'utf8'), new RegExp(`"PATH=${dirname(process.execPath)}:${m.home}/tools/bin:`))
+  // An update and a unit that a person writes start from any shell, and the launcher leads them to the copy.
+  writeFileSync(launcher(m), launcherText(m.home, process.execPath))
+  const unit = spawnSync(launcher(m), ['unit'], { env: m.env, encoding: 'utf8' })
+  assert.match(unit.stdout, new RegExp(`"PATH=${dirname(process.execPath)}:${m.home}/tools/bin:`), unit.stderr)
   const path = m.env.PATH!
-  for (const first of ['', `${m.home}/tools/bin:`]) {
+  for (const first of ['', `${m.home}/tools/bin:${m.home}/tools/bin:`]) {
     m.env.PATH = first + path
     const again = await install(m)
     assert.equal(again.status, 0, again.stderr)
