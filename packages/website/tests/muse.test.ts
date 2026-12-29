@@ -534,6 +534,15 @@ test('a refused login, no reply, a failed command and a refused request end the 
       'upgrade-429',
       { unavailable: 'overloaded', reason: /refused the WebSocket connection \(HTTP 429\)/, commands: ['session-start', 'send', 'session-delete'] },
     ],
+    // The login stands across the 1,000 characters that a reason has at most: cut first, a part of it would be left.
+    [
+      'echo',
+      {
+        unavailable: 'overloaded',
+        reason: /^muse-cli send failed: x{940}\[redacted\]y{28}$/,
+        commands: ['session-start', 'send', 'session-delete'],
+      },
+    ],
     ['refused', { reason: /gateway status=400/, commands: ['session-start', 'send', 'session-delete'] }],
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
   ] as const) {

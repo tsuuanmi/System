@@ -7,6 +7,7 @@
 // slow (the send hangs: a call that hangs and that nothing stops ends after two minutes, and appends that it did),
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
+// echo (the send fails with a long last line that holds the login),
 // upgrade-429 (the gateway refuses the WebSocket connection with that HTTP status, as muse-cli words it),
 // `remove` there says how a delete behaves: refused (409 each time), gateway (503 each time) or hangs.
 // says: the first reply is `text` of behave.json, and the texts of its list `later` come as later messages, one at each read of the history from the third;
@@ -92,6 +93,7 @@ export function answer(directory, [sender, command, ...rest], env) {
   if (mode === 'upgrade-429')
     return failed(`gateway error: gateway status=429 payload={'error': "Muse's gateway refused the WebSocket connection (HTTP 429)."}\n`)
   if (mode === 'gateway') return failed('gateway error: 503\n')
+  if (mode === 'echo') return failed(`${'x'.repeat(940)}${cookie?.text.trim()}${'y'.repeat(100)}\n`)
   if (mode === 'refused') return refusal(400, { code: 'invalid' })
   if (mode === 'usage') return failed('usage: muse-cli send [-h] text\nmuse-cli: error: unrecognized arguments: --thread\n', 2)
   if (mode === 'noreply') return printed({ sent: true, stream: 's-1' })

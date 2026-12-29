@@ -289,13 +289,15 @@ test('a text step answers the website prompt, returns the streamed answer, repor
     assert.ok(at > previous, `prompt order: ${part}`)
     previous = at
   }
-  // The step's tier chooses the mode. A mode names a model and, after a colon, the website's thinking effort: High is `gpt-6-thinking:extended`.
-  const thinking = await setup(t, { config: { accounts: [{ ...accounts[0]!, models: { standard: 'auto', frontier: 'gpt-6-thinking:extended' } }] } })
+  // The step's tier chooses the mode, and a step without one gets that of `standard`. A mode names a model and, after a colon, the website's thinking effort: High is `gpt-6-thinking:extended`.
+  const thinking = await setup(t, { config: { accounts: [{ ...accounts[0]!, models: { standard: 'gpt-6', frontier: 'gpt-6-thinking:extended' } }] } })
   const high = await thinking.worker.run(request({ tier: 'frontier' }))
   assert.equal(high.status, 'succeeded', high.reason)
   assert.equal(thinking.turns[0]!.body.model, 'gpt-6-thinking')
   assert.equal(thinking.turns[0]!.body.thinking_effort, 'extended')
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
+  await thinking.worker.run(request())
+  assert.equal(thinking.turns[1]!.body.model, 'gpt-6')
 })
 
 test('two Accounts of one row run at once and say their email, each with its own Cookie and User-Agent', { timeout: 300_000 }, async (t) => {
@@ -681,9 +683,12 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
       { error: { message: 'Usage limit reached' } },
       { detail: { code: 'usage_limit_reached' } },
     ].map((error) => [reported(error), 'quota'] as const),
-    ...['context_length_exceeded', { code: 'context_length_exceeded', message: 'Failed' }, { message: 'Your message is too long.' }].map(
-      (error) => [reported(error), 'too-long'] as const,
-    ),
+    ...[
+      'context_length_exceeded',
+      { code: 'context_length_exceeded', message: 'Failed' },
+      { message: 'Your message is too long.' },
+      'Content is too long.',
+    ].map((error) => [reported(error), 'too-long'] as const),
     [reported({ code: 'token_expired' }), 'signed-out'],
     // An error without a text before it is read the same way.
     [{ turn: frames({ error: { code: 'usage_limit_reached' } }, '[DONE]') }, 'quota'],

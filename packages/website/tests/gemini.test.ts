@@ -187,6 +187,7 @@ test('the row is off without Accounts, gives a Worker for each Account, and refu
     [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
     [{ accounts: [{ ...accounts[0], ref: 'gemini/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], cookiesRef: 'not a ref' }] }, 'cookiesRef'],
+    [{ accounts: [{ ref: 'gemini-website/1' }] }, 'cookiesRef'],
     [{ timeoutMinutes: 0 }, 'timeoutMinutes'],
     [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
     [{ maxConcurrentAttempts: 1.5 }, 'maxConcurrentAttempts'],
@@ -252,12 +253,11 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
       assert.match(result.reason!, kind === 'timeout' ? /timed out/ : /cancelled/)
       assert.equal(result.unavailable, kind === 'timeout' ? 'overloaded' : undefined, 'a timeout lets another Worker take the step')
       assert.ok(Number.isInteger(result.usage?.durationMs) && result.usage!.durationMs! <= measured, 'a stopped request still reports how long it ran')
-      if (kind === 'timeout')
-        assert.deepEqual(
-          limits.calls.map((call) => call.arguments),
-          [[3_000]],
-          'the limit of the row, in milliseconds',
-        )
+      assert.deepEqual(
+        limits.calls.map((call) => call.arguments),
+        [[kind === 'timeout' ? 3_000 : 900_000]],
+        'the limit of the row, in milliseconds, and by default 15 minutes',
+      )
       if (kind === 'timeout')
         assert.ok(result.usage!.durationMs! >= 2_500, 'a 0.05-minute (3 s) timeout ran well over a constant; a timer may fire a little early')
       assert.equal(sent.length, 1)
