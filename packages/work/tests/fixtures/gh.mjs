@@ -102,17 +102,6 @@ async function call(args, env, input) {
       out += `<p>${html}</p>\n`
       done()
     }
-    // The files of a pull request, page after page as `--paginate` asks for them, each as `--jq` writes it: the real one stops at 3000.
-    const filesOf = args[0] === 'api' && /^repos\/test\/project\/pulls\/(\d+)\/files\?per_page=100$/.exec(args.at(-1))?.[1]
-    if (filesOf) {
-      if (!args.includes('--paginate') || flag('--jq') !== '.[].filename | @json') fail(`unsupported command ${args.join(' ')}`)
-      out += state.prs
-        .find((pr) => pr.number === Number(filesOf))
-        .files.slice(0, 3000)
-        .map(({ path }) => `${JSON.stringify(path)}\n`)
-        .join('')
-      done()
-    }
     // An edit of a comment, as the REST API takes it: a comment that is gone is not found, and one of another login is refused.
     const edited = args[0] === 'api' && flag('--method') === 'PATCH' && /^repos\/test\/project\/issues\/comments\/(\d+)$/.exec(args[3])?.[1]
     if (edited) {
@@ -143,21 +132,11 @@ async function call(args, env, input) {
     const shown = (pr) => {
       // Asked of git only when wanted: a list can hold many.
       const current = flag('--json').includes('headRefOid') && !pr.isCrossRepository ? head(pr.headRefName) : undefined
-      const changed =
-        flag('--json').includes('files') && pr.files === undefined
-          ? spawnSync('git', ['--git-dir', state.remote, 'diff', '--name-only', `${pr.baseRefName}...${pr.headRefName}`], { encoding: 'utf8', env })
-              .stdout.split('\n')
-              .filter(Boolean)
-              .map((path) => ({ path }))
-          : pr.files
-      // As the real one: at most 100 files of each, and how many there are.
       return select({
         statusCheckRollup: [],
         isCrossRepository: false,
         ...pr,
         ...(pr.comments ? { comments: pr.comments.map((comment) => ({ viewerDidAuthor: true, ...comment })) } : {}),
-        files: changed?.slice(0, 100),
-        changedFiles: changed?.length,
         headRefOid: state.staleHead ?? pr.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid),
         closed: pr.state !== 'OPEN',
         mergedAt: pr.state === 'MERGED' ? (pr.mergedAt ?? '2026-12-20T00:00:00Z') : null,
@@ -202,7 +181,6 @@ async function call(args, env, input) {
         (pr) =>
           (pr.repository ?? 'test/project') === repository &&
           (flag('--head') === undefined || pr.headRefName === flag('--head')) &&
-          (flag('--base') === undefined || pr.baseRefName === flag('--base')) &&
           (wanted === 'all' || pr.state.toLowerCase() === wanted),
       )
       out += JSON.stringify(

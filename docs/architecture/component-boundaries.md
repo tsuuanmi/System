@@ -30,8 +30,7 @@ What a package owns in full is in the [package index](../../packages/README.md).
 | The Check, quotations, the limits of a case | `verification` | Grant an Approval or publish |
 | Refs, worktrees and exact capture | `git` | Load extensions or need publication credentials |
 | Declared Schedules | `schedule` | Plan, queue or keep a ledger |
-| Results, findings and insights of research | `research` | Stand for the evidence, which the Works stay |
-| A finding carried to a draft pull request | `evolution` | Choose a finding or merge |
+| Results of research, and what became of each | `research` | Stand for the evidence, which the Works stay |
 | The dashboard, and the button that merges | `ui` | Ask System for a change; it writes only Schedules, their Questions and labels of Accounts |
 | Whether a pull request meets the merge rule | `gate` | Write or merge |
 | Merging what the gate allows | `merge` | Decide |

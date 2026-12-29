@@ -44,7 +44,7 @@ The client contract: one table of the operations a client can ask of a Host, wit
 | --- | --- | --- |
 | `src/index.ts` | The schemas, the table `operations`, `perform`, `ApiError` | `tests/api.test.ts` |
 | `src/socket.ts` | The transport: `serve` for the Host, `call` and `request` for a client | `tests/api.test.ts` |
-| `src/evidence.ts` | The one reader of the last line of a [review](../work/docs/review.md) and the short part above it | The tests of `evolution` and [`gate`](../gate/README.md) |
+| `src/evidence.ts` | The one reader of the last line of a [review](../work/docs/review.md) and the short part above it | The tests of [`work`](../work/README.md) and [`gate`](../gate/README.md) |
 | `src/questions.ts` | The one reader of a directory of [Questions](../schedule/docs/a-firing.md#questions) | The tests of `schedule` and `reports` |
 
 A new operation needs its row in the table and its handler in `host`.

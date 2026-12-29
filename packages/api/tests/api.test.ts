@@ -74,19 +74,6 @@ function handlers(seen: unknown[] = []): Handlers {
     'research.clean': () => {
       throw new ApiError('refused', 'not asked here')
     },
-    'research.findings': () => {
-      throw new ApiError('refused', 'not asked here')
-    },
-    'research.insights': () => {
-      throw new ApiError('refused', 'not asked here')
-    },
-    'research.record': () => {
-      throw new ApiError('refused', 'not asked here')
-    },
-    'evolution.start': () => {
-      throw new ApiError('refused', 'not asked here')
-    },
-    'evolution.list': () => ({ on: false, runs: [] }),
     'work.report': (params) => {
       seen.push(params)
       return {
@@ -596,7 +583,7 @@ test('the counts of a Host that cannot cancel a Work fit the contract without th
   })
 })
 
-test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
+test('every operation has a summary and object parameters, so a tool and a command can be generated from it, and what they say names only operations there are', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
   assert.deepEqual(operationNames, [
     'status',
@@ -616,13 +603,8 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'research.list',
     'research.show',
     'research.change',
-    'research.findings',
-    'research.insights',
-    'research.record',
     'research.cleanable',
     'research.clean',
-    'evolution.start',
-    'evolution.list',
     'work.report',
     'worker.list',
     'account.list',
@@ -631,6 +613,14 @@ test('every operation has a summary and object parameters, so a tool and a comma
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
+    // `todo` is left out: `todo.unlisted` is a field of `status`.
+    const said = `${operations[name].summary} ${JSON.stringify(z.toJSONSchema(operations[name].params, { io: 'input' }))}`
+    const named = said.match(/\b(?:host|project|topic|work|research|worker|account|artifact)\.[a-z]+\b/g) ?? []
+    assert.deepEqual(
+      named.filter((one) => !(operationNames as string[]).includes(one)),
+      [],
+      name,
+    )
   }
 })
 
