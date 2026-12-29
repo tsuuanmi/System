@@ -321,7 +321,7 @@ row should have.
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
 | `allowLocalSockets` | `false` | With the sandbox on: its commands may open and use Unix sockets. `/tmp` is then hidden too: [Sockets](#sockets-in-the-sandbox). [Refused on macOS](#the-sandbox-on-macos). |
 | `allowNestedNamespaces` | `false` | With the sandbox on: its commands may make user namespaces, as a bubblewrap of their own does. [Refused on macOS](#the-sandbox-on-macos). |
-| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
+| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. It may lie [in the Host home](#a-commandhome-in-the-host-home). |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
 | `machines` | `[]` | [Other machines](#set-up-a-machine-for-attempts) that run Attempts, each for the Accounts that name it. Refused on macOS. |
@@ -637,7 +637,7 @@ out of it, which its CLI may read as a pattern.
 
 An entry may lie in another one or hold the Host home or the login, may hold sockets, and may on the `codex` row be a symlink: that row
 hides the place it leads to. One that does not exist is no obstacle. A path of `allowWrite`, or the `commandHome`, inside an
-entry stays open. The CLI itself is outside the sandbox and still reads its login.
+entry stays open, on the `claude-code` row [with limits](#a-commandhome-in-the-host-home). The CLI itself is outside the sandbox and still reads its login.
 
 An Attempt fails before the CLI starts when an entry, its symlinks resolved and with or without a final `/`, holds its worktree, on the `codex` row only with the sandbox on: set
 `root` elsewhere. With the sandbox on, the Codex row also refuses, with a reason that names the entry and what to change:
@@ -663,6 +663,41 @@ refused too, with a reason that names both. So either order of the two rows refu
 the `codex` row first. A turn does not look again: a program that is moved into a hidden path while the row serves is not noticed.
 
 An entry that goes during a turn can fail a command, as a [directory of a socket](#sockets-in-the-sandbox) can.
+
+### A `commandHome` in the Host home
+
+On Linux the `commandHome` of the `claude-code` and of the `codex` row, also that of an entry of [`machines`](#where-an-attempt-runs), may be a directory in
+the Host home, such as `~/.system/workers`, or in a directory that `denyRead` names. Commands can write there. The rest of the Host home stays
+hidden from them, and the Read and Edit tools of Claude Code stay refused it.
+
+**Name a directory that nothing else uses**, because commands can write all of it: not `projects/` or `releases/`, for example. Do not
+put it in `accounts/`, or in any other place where it would hold [a login](#the-logins-that-are-hidden).
+
+- **Claude Code**: its sandbox makes the path of each `Edit` rule read-only for commands, and all that is in it, whatever `allowWrite` says. On
+  Linux it skips a rule that is a glob, and its tools apply one. So a hidden path that holds the `commandHome` is refused to the Edit
+  and Write tools as `Edit(//<path>/*)` and `Edit(//<path>/*/**)`, which also match what is made there later, and every other
+  path as it is written (`editRules` in `src/claude-code.ts`). The `Read` rules are the usual ones.
+- These tools are refused the `commandHome` too, as all that is in the Host home. Only commands use it.
+- A `commandHome` that is itself an entry of `denyRead` stays closed.
+- **A path of `allowWrite` in a hidden path** is open to commands too where each hidden path around it holds the `commandHome`: no
+  rule makes it read-only. The `Edit` rule of a hidden path around it that does not hold the `commandHome` stays as written, and by
+  the text below makes it read-only for commands.
+- **Not on macOS** for Claude Code: its sandbox takes globs there, so the rules stay as written. Keep the directory outside
+  the Host home and every path of `denyRead`.
+- What the rules rest on is text in the program file of Claude Code 2.1.358, read on 2026-12-28: `denyWrite` is "Merged with paths from
+  Edit(...) deny permission rules", "Glob patterns in Edit/Read rules and in sandbox.filesystem.denyWrite may be ignored by the
+  sandbox" on Linux and WSL, and "Skipping glob write pattern on Linux". By the same text a `Read` rule refuses the Edit and
+  Write tools as well: "File is covered by a Read deny rule in your permission settings and cannot be written".
+- **Seen with the real CLIs** on Linux, 2026-12-28, with `workers` in the Host home of a scratch Host as the `commandHome`:
+  - Claude Code 2.1.358, with `sandbox: true`, `allowLocalSockets: true` and `allowWrite: [/var/tmp]`: its commands wrote in
+    `$HOME`, and `pnpm install --frozen-lockfile --offline` from the store there and the typecheck ended with 0. `ls -A $HOME/..` showed only `workers`, and the settings file beside it could not be opened. A `touch` beside it
+    reported no error and left no file in the real Host home.
+  - Its Write tool was refused a new file in the Host home, one in a new directory there and one in `accounts/`, and its Read and Edit
+    tools a file that was there, each with "File is in a directory that is denied by your permission settings."
+  - In the sandbox of Codex CLI 0.171.0 alone, with the arguments of the row (`codex sandbox`, no turn of a model), the same writes, install and
+    typecheck worked, and the rest of the Host home could not be opened.
+- **Not shown with a real CLI**: that the `Edit` globs refuse the tools without the `Read` rules beside them; a path of `allowWrite` in the
+  Host home; a `commandHome` in a directory that only `denyRead` names, or on another machine.
 
 ### The process namespace
 
@@ -826,7 +861,7 @@ What the settings of each CLI deny its commands:
 - `allowLocalSockets` is refused with the sandbox on: a command has no network of its own there, so its
   sockets would be the machine's. The tests of this repository, which need them, do not pass inside.
 - `allowNestedNamespaces` is refused with the sandbox on: there are no namespaces. `/run` is not named.
-- `commandHome` holds as on Linux.
+- `commandHome` holds as on Linux, but for Claude Code not [in the Host home or in a path of `denyRead`](#a-commandhome-in-the-host-home).
 - **The path of the CLI's own temporary directory has at most 40 bytes**, worked out from the [44 of
   Linux](#temporary-directories) and a socket path that is 4 bytes shorter; the one of 36 bytes under `/tmp/sw` worked. `/private` counts. The
   default `root`, under `/var/folders`, is too long for Claude Code: set a short one of your own, such as `/Users/me/.sw`. Keep that of `codex` out of
@@ -900,7 +935,8 @@ The tests of this repository listen on Unix sockets and loopback ports, start bu
 The [setup guide](../../docs/operations/setup.md#turn-the-sandbox-on-or-off) has the config that opens that.
 
 Make the home that `commandHome` names once, under your own home and not
-under `/var/tmp`, where a test of `verification` finds it unhidden. Name a package store in it,
+under `/var/tmp`, where a test of `verification` finds it unhidden. On Linux it may also lie
+[in the Host home](#a-commandhome-in-the-host-home); put its path for `~/system-worker` below. Name a package store in it,
 and fill it, with the pinned pnpm, by one install in a checkout of this repository that has no
 `node_modules`:
 
