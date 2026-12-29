@@ -107,7 +107,7 @@ const stepRow = (w, s) => {
     broke = s.state === 'failed' || (s.state === 'pending' && last),
     why = (broke && (cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
     head = `${oneLine(stepName(s.id), stepCame(s), dur(s.ms))}${why ? `<span class="bad">${e(short(why))}</span>` : ''}`,
-    one = s.tries < 2 && (s.state === 'running' || last?.status === s.state),
+    one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
     said = (t) => dim(t && !(one && t === short(why)) && t),
     inside =
       (s.reason !== last?.reason ? said(s.reason && cap1(because(s.reason))) : '') +
@@ -141,11 +141,10 @@ const totalOf = (w) => {
 // The pull request of a Work and its comment there, as the last line of its steps.
 const published = (w) => {
   const { url, comment } = w.published || {},
-    links = [(url || w.pr) && out0(url, w.pr ? `PR ${e(w.pr)}` : 'pull request'), comment && out0(comment, 'comment')].filter(Boolean),
-    not = bad(w.notPublished && 'Not published: ' + times(w.notPublished))
+    links = [(url || w.pr) && out0(url, w.pr ? `PR ${e(w.pr)}` : 'pull request'), comment && out0(comment, 'comment')].filter(Boolean)
   return (
     (links.length ? `<li><div class="line"><b>Pull request</b><span>${links.join(', ')}</span></div></li>` : '') +
-    (not && `<li>${not}</li>`)
+    (w.notPublished ? `<li>${bad('Not published: ' + times(w.notPublished))}</li>` : '')
   )
 }
 
@@ -168,12 +167,11 @@ const figures = (w, x) => {
         ]
       }),
     )
-  const table = !rows.length
-      ? ''
-      : `<div class="frame" role="region" aria-label="Tries" tabindex="0"><table><thead><tr>${heads}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+  const table = `<div class="frame" id="frame-${e(w.id)}" role="region" aria-label="Tries" tabindex="0"><table><thead><tr>${heads}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
     prices = w.total?.costUsd !== undefined && 'Costs are at API prices, not what is paid.',
     head = dim([x.says, x.adds].filter(Boolean).join(', ')) + dim(w.id) + totalOf(w)
-  return fold(`figures ${w.id}`, 'Models, time and cost', head + table + dim(prices))
+  lanes.push('frame-' + w.id)
+  return fold(`figures ${w.id}`, 'Models, time and cost', head + (rows.length ? table : '') + dim(prices))
 }
 
 // A Work as it is known: what the list says of it, and what was read of it once that is there. The list is read again and a Work
@@ -214,5 +212,5 @@ const workRow = (X, info, w, said, only) => {
   const x = known(info, w),
     state = { running: 'runs', failed: 'failed' }[x.status],
     word = state || (x.status !== 'succeeded' && (own(ENDED, x.status) || x.status || '').toLowerCase())
-  return `<details class="work step${state ? ' ' + state : ''}" data-note="work ${e(info.id)}"${(S.open['work ' + info.id] ?? only) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(x.kind)}</span>${word ? mark([state || '', word]) : ''}${x.took === undefined ? '' : `<span class="f">${dur(x.took)}</span>`}<span class="f">${x.admittedAt ? ago(x.admittedAt) + ' ago' : ''}</span></summary><div class="held">${x.title && wholeName(x.title) !== wholeName(said) ? dim(bare(x.title)) : ''}${workBody(X, info, w, x)}</div></details>`
+  return `<details class="work step${state ? ' ' + state : ''}" data-note="work ${e(info.id)}"${(S.open['work ' + info.id] ??= only || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(x.kind)}</span>${word ? mark([state || '', word]) : ''}${x.took === undefined ? '' : `<span class="f">${dur(x.took)}</span>`}<span class="f">${x.admittedAt ? ago(x.admittedAt) + ' ago' : ''}</span></summary><div class="held">${x.title && wholeName(x.title) !== wholeName(said) ? dim(bare(x.title)) : ''}${workBody(X, info, w, x)}</div></details>`
 }

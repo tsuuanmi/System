@@ -129,6 +129,7 @@ const taskHtml = (X) => {
 const rewrite = (h) => {
   const d = $('dlg'),
     at = d.scrollTop,
+    frames = [...d.querySelectorAll('.frame[id]')].map((x) => [x.id, x.scrollLeft]),
     x = document.activeElement,
     f = key(x),
     caret = x?.id === 'num' ? [x.selectionStart, x.selectionEnd] : undefined
@@ -137,6 +138,7 @@ const rewrite = (h) => {
   t.id = 'dh'
   t.tabIndex = -1
   d.scrollTop = at
+  for (const [id, x] of frames) Object.assign(d.querySelector('#' + id) || {}, { scrollLeft: x })
   const back = f && d.querySelector(f)
   back?.focus({ preventScroll: true })
   if (caret) back?.setSelectionRange?.(...caret)

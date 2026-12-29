@@ -3641,11 +3641,12 @@ test('an opened task says each of its facts once, and above them what it waits f
 })
 
 test('the only Work of a task is open from the start, and of two none is; what was closed or opened stays so over a read', async () => {
-  const work = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]])
+  let work = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]])
   const opens = async (works: object[]) => {
-    const at = await page(lists([item('a', { works })]), { item: async () => ({ status: 200, body: { works: [work] } }), hash: '#tasks?task=shop/a' })
+    const shown = lists([item('a', { works })])
+    const at = await page(shown, { item: async () => ({ status: 200, body: { works: [work] } }), hash: '#tasks?task=shop/a' })
     await at.settle()
-    return { at, open: () => [...at.dialog().innerHTML.matchAll(/<details class="work step"[^>]*?( open)?>/g)].map(([, open]) => !!open) }
+    return { at, shown, open: () => [...at.dialog().innerHTML.matchAll(/<details class="work step"[^>]*?( open)?>/g)].map(([, open]) => !!open) }
   }
   assert.deepEqual((await opens([oneWork(2), oneWork(1)])).open(), [false, false])
   const one = await opens([oneWork(1)])
@@ -3654,6 +3655,26 @@ test('the only Work of a task is open from the start, and of two none is; what w
   one.at.press({ now: '1' })
   await one.at.settle()
   assert.deepEqual(one.open(), [false])
+  // What was open from the start stays so, also once a second Work is there.
+  const more = await opens([oneWork(1)])
+  Object.assign(more.shown, lists([item('a', { works: [oneWork(2), oneWork(1)] })]))
+  more.at.press({ now: '1' })
+  await more.at.settle()
+  assert.deepEqual(more.open(), [true, false])
+  // So does a step whose criteria are met by a later try.
+  const step = () => / implement" open>/.test(tried.at.dialog().innerHTML)
+  const judged = (...statuses: string[]) =>
+    shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.steps[0].attempts[0].report = criteria(...statuses)))
+  work = judged('unmet')
+  const tried = await opens([oneWork(1)])
+  assert.equal(step(), true)
+  work = judged('met')
+  tried.at.turn(false)
+  tried.at.press({ older: 'again' })
+  await tried.at.settle()
+  tried.at.turn(true)
+  await tried.at.settle()
+  assert.equal(step(), true)
 })
 
 test('a task shows its Works as steps from the first to the last, each with its kind, how long it took and when it began, and a press on one opens all that is said of a Work', async () => {
@@ -4335,7 +4356,13 @@ test('a step says how many tries it took and opens to each with its reason, and 
     (one) => {
       const runs = [
         [
-          worker('claude-code/3', 10, 11, { durationMs: 60_000, costUsd: 0.1 }, { ...opus, status: 'failed', unavailable: 'overloaded' }),
+          worker(
+            'claude-code/3',
+            10,
+            11,
+            { durationMs: 60_000, costUsd: 0.1 },
+            { ...opus, status: 'failed', unavailable: 'overloaded', reason: 'gave up on the shelf' },
+          ),
           worker('claude-code/3', 12, 18, { durationMs: 300_000, inputTokens: 1_200_000, cacheReadTokens: 1_100_000, outputTokens: 30, costUsd: 2 }, opus),
         ],
         [worker('host', 18, 30, {}, { worker: undefined, usage: undefined })],
@@ -4380,7 +4407,7 @@ test('a step says how many tries it took and opens to each with its reason, and 
     )
     const [above, below] = html.split('Models, time and cost</summary>') as [string, string]
     const opened = above.split('<li><').map(text)
-    assert.match(opened[1]!, /Try 1 Failed began 08:10 1 min The Worker could not take it: overloaded Try 2 Done began 08:12 5 min$/)
+    assert.match(opened[1]!, /Try 1 Failed began 08:10 1 min The Worker could not take it: overloaded Gave up on the shelf Try 2 Done began 08:12 5 min$/)
     assert.match(opened[4]!, /Try 1 Done began 08:33 2 min Try 2 Lost, found at 08:59 began 08:35$/)
     assert.match(text(below), / All steps: 32 min, 1 try without a time · \$3\.20, 1 step and 1 try without a cost Step /)
     assert.equal(occurrences('Costs are at API prices, not what is paid.', html), 1)
@@ -4438,6 +4465,13 @@ test('a step says how many tries it took and opens to each with its reason, and 
     ['Report, lane 1', 'Failed', 'No Worker is left'],
     ['Report, lane 2', 'Not confirmed stopped'],
   ])
+  // One without a try whose line says its whole reason has no fold that repeats it, and one whose reason is cut there has the whole in it.
+  assert.doesNotMatch(last.dialog().innerHTML, /data-note="step [^ ]* reports-1\.report"/)
+  assert.equal(occurrences('No Worker is left', last.dialog().innerHTML), 1)
+  const long = `No Worker is left ${'for this shelf '.repeat(8)}today`
+  open.steps[1]!.reason = long
+  const cut = await opensTask(detail(open, 'Odd'), 'running')
+  assert.equal(occurrences(long, cut.dialog().innerHTML), 1)
   assert.equal(triesOf(last.dialog().innerHTML)[0]!.at(-1), 'under $0.01')
 })
 
@@ -5142,12 +5176,14 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   // Written again, the dialog of the stand-in is at its top and has lost the focus, so the page has to put both back.
   const dlg = at.dialog() as ReturnType<typeof at.dialog> & { scrollTop: number }
   const focused: string[] = []
+  const frame = `frame-${work.id}`
+  const table = { id: frame, scrollLeft: 0, focus: () => focused.push(frame) }
   let written = dlg.innerHTML
   Object.defineProperty(dlg, 'innerHTML', {
     get: () => written,
     set: (html: string) => {
       written = html
-      dlg.scrollTop = 0
+      dlg.scrollTop = table.scrollLeft = 0
     },
   })
   dlg.querySelector = (selector: string) => (selector === 'h2' ? { id: '', focus() {} } : { focus: () => focused.push(selector) })
@@ -5160,6 +5196,16 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   at.press({ now: '1' })
   await at.settle()
   assert.equal(focused.at(-1), '[data-close="1"]')
+  // So has the table of the tries, which scrolls sideways.
+  assert.ok(written.includes(`<div class="frame" id="${frame}"`), written)
+  dlg.querySelectorAll = () => [table]
+  table.scrollLeft = 90
+  const { querySelector } = dlg
+  dlg.querySelector = (selector: string) => (selector === `#${frame}` ? table : querySelector(selector))
+  at.focus({ tagName: 'DIV', id: frame, dataset: {}, closest: () => null })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual([table.scrollLeft, focused.at(-1)], [90, frame])
   assert.match(text(at.dialog().innerHTML), /Change failed 1 min ago Title 1 .* Failed, began /)
   assert.match(text(at.dialog().innerHTML), /Its steps were read while it ran/)
   assert.doesNotMatch(text(at.dialog().innerHTML), /Waiting for/)
@@ -6616,9 +6662,12 @@ test('System shows 20 failed Works and a button for the rest', async () => {
   const chosen: string[] = []
   above.go('#home?part=failed')
   const shown = () => [...above.dialog().innerHTML.matchAll(/data-work="([^"]*)"/g)].map(([, id]) => id!)
-  above.dialog().querySelectorAll = (selector: string) => (
-    assert.match(selector, /^#col-failed :is\(.*\.acc\)$/), shown().map((work) => ({ dataset: { work }, focus: () => chosen.push(work) }))
-  )
+  above.dialog().querySelectorAll = (selector: string) => {
+    // No table of tries stands here.
+    if (selector === '.frame[id]') return []
+    assert.match(selector, /^#col-failed :is\(.*\.acc\)$/)
+    return shown().map((work) => ({ dataset: { work }, focus: () => chosen.push(work) }))
+  }
   above.press({ more: 'failed' })
   assert.deepEqual([before.length, before.at(-1)], [20, ref(30)])
   assert.deepEqual(chosen, [ids().find((id) => !before.includes(id))])
@@ -10973,7 +11022,19 @@ test('from 821 px on the page is as high as the window, its columns scroll by th
   }
 })
 
-test('a read keeps the place of each column, and another page or topic begins at its top', async () => {
+test('a read keeps the place of each column and of the table of the tries, and another page or topic begins at its top', async () => {
+  const work = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]])
+  const wide = await page(lists([item('a', { works: [oneWork(1)] })]), { item: async () => ({ status: 200, body: { works: [work] } }) })
+  wide.turn(false)
+  wide.go('#tasks')
+  await wide.settle()
+  const frame = wide.byId(`frame-${work.id}`) as any
+  Object.assign(frame, { id: `frame-${work.id}`, scrollLeft: 90 })
+  let drawn = wide.byId('view').innerHTML
+  Object.defineProperty(wide.byId('view'), 'innerHTML', { get: () => drawn, set: (to: string) => ((drawn = to), (frame.scrollLeft = 0)) })
+  wide.press({ now: '1' })
+  await wide.settle()
+  assert.equal(frame.scrollLeft, 90)
   const at = await page(projects())
   at.turn(false)
   const lanes = () => [...at.byId('view').innerHTML.matchAll(/<div class="lane[^"]*" id="([^"]*)"/g)].map(([, id]) => id!)
