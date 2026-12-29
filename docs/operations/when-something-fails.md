@@ -10,7 +10,7 @@ First ask `system host status`, and read the Host's log: `journalctl --user -u s
 | Symptom | Cause and fix |
 | --- | --- |
 | `not connected` | No Host serves this home, or one is still starting, for a minute or longer. When `systemctl --user is-active system-host` prints `active` or `activating`, ask again; otherwise start it. **Do not submit a new Work to recover an old one** |
-| "no process namespace can be made", or a Check rejected with "containment" | `bwrap` is missing or may not make user namespaces: [allow them](#allow-bubblewrap-its-namespaces-on-ubuntu-2404) |
+| "no process namespace can be made", or a Check rejected with "containment" | `bwrap` is missing or may not make user namespaces: [allow them](#allow-bubblewrap-its-namespaces-on-ubuntu) |
 | Exit 3 | A Host already serves this home, or another check runs. On a shared machine it can be [another user](install.md#on-a-machine-that-others-use) |
 | "Cannot find module" with a path under `current`, or no `bin/system` | The install is damaged or missing. In a checkout: `pnpm --silent host update` |
 | A Work failed | [After a failure](after-a-failure.md) |
@@ -30,13 +30,15 @@ Most failures leave `current` and the Host as they were. Mend [what the message 
 
 `ERR_PNPM_IGNORED_BUILDS`, or a version that is too new: the comments of [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) say what to answer. When `pnpm host check` exits 1, stderr names the row and its reason.
 
-## Allow bubblewrap its namespaces on Ubuntu 24.04
+## Allow bubblewrap its namespaces on Ubuntu
 
-Where `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` holds 1, this allows them to `/usr/bin/bwrap`, which must be the first on `PATH`. **Any program can then make user namespaces through it**:
+Where `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` holds 1, AppArmor lets no program make namespaces inside one another, which a sandboxed command does. [`install.sh`](../../install.sh) shows the commands and runs them after a `y`:
 
-```sh
-printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null
-sudo apparmor_parser -r /etc/apparmor.d/system-bwrap
-```
+- a copy of `/usr/bin/bwrap` at `/usr/local/libexec/system/bwrap`, which only the group of the Host's user, or of the account of a worker, can run;
+- the profile `/etc/apparmor.d/system-bwrap`, which allows user namespaces to that copy. **Any program of that group can then make them through it**; for all others the restriction stays.
 
-It worked when `bwrap --dev-bind / / --unshare-pid --proc /proc true` exits 0. To undo it: `sudo apparmor_parser -R /etc/apparmor.d/system-bwrap && sudo rm /etc/apparmor.d/system-bwrap`.
+System finds the copy through `~/.system/tools/bin`, second on the `PATH` of the unit. **No package updates the copy.** After an update of bubblewrap `install.sh --check` says so, and the script makes it again.
+
+It worked when `B=/usr/local/libexec/system/bwrap; $B --dev-bind / / --unshare-pid --proc /proc $B --dev-bind / / --unshare-pid --proc /proc true` exits 0. To undo it: `sudo apparmor_parser -R /etc/apparmor.d/system-bwrap; sudo rm -r /etc/apparmor.d/system-bwrap /usr/local/libexec/system`.
+
+An earlier install can have a profile of this name for `/usr/bin/bwrap` itself, which allows namespaces to every program. While it works the script leaves it.
