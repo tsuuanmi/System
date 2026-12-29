@@ -605,7 +605,7 @@ test('the state of each item follows from its Works, its pull requests and the l
     ],
     ['by-hand', 'doing: By hand', 'in progress', 'By hand'],
     ['no-pull-request', `works: [${id(3)}, ${id(2)}]`, 'in progress', `${id(2)} succeeded without a pull request; nothing further is linked`],
-    ['round', `works: [${id(6)}]`, 'in progress', `${id(6)} succeeded without a pull request; nothing further is linked`],
+    ['round', `works: [${id(6)}]`, 'done', `${id(6)} succeeded on ${at(6 * 60_000).slice(0, 10)} and changes no repository`],
     ['more', 'more: true, pulls: [1]', 'in progress', '#1 is merged; nothing further is linked', 'ERROR'],
     ['failed', `works: [${id(3)}]`, 'to do', `its last Work ${id(3)} failed`],
     ['cancelled', `works: [${id(10)}]`, 'to do', `its last Work ${id(10)} was cancelled`],
@@ -629,6 +629,7 @@ test('the state of each item follows from its Works, its pull requests and the l
       `done on ${today}, says the list; its last Work ${id(3)} failed`,
       `its last Work ${id(3)} failed; ERROR`,
     ],
+    ['merged-review', `works: [${id(7)}], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR'],
     ['doing-and-no-pull-request', `works: [${id(2)}], doing: By hand`, 'in progress', 'By hand'],
     ['doing-and-more', 'more: true, pulls: [1], doing: By hand', 'in progress', 'By hand'],
   ]
@@ -678,6 +679,7 @@ test('the state of each item follows from its Works, its pull requests and the l
       'waits-after': 'waiting',
       'more-waits': 'waiting',
       'by-hand': 'doing',
+      'doing-and-no-pull-request': 'doing',
     },
     'what a Work or a pull request says is not said by hand',
   )
@@ -690,6 +692,304 @@ test('the state of each item follows from its Works, its pull requests and the l
     rows.map(([id, , state, because, unknown]) =>
       unknown === undefined ? [id, state, because] : [id, 'unknown', unknown.replace('ERROR', 'could not reach github.com')],
     ),
+  )
+})
+
+/** What both answers say of each item of `repo`, which are the same: its state and `because`. */
+async function boardOf(sources: Sources): Promise<Record<string, string>> {
+  const shown = (items: { id: string; state: string; because: string }[]) =>
+    Object.fromEntries(items.map(({ id, state, because }) => [id, `${state}: ${because}`]).sort())
+  const seen = shown(listOf(await answerOf(sources)).list!.items)
+  assert.deepEqual(shown((await todoOf(sources, { earlier: true })).items!), seen)
+  return seen
+}
+const listing = (rows: string[]) => `items:\n${rows.map((row) => `  - { title: T, when: soon, id: ${row} }\n`).join('')}`
+const idOf = (n: number) => record(n).view.id
+
+test('a wait ends by itself once all that `until` names has come, a day at its start in the time zone of the Host, and then its text counts no more', async (t) => {
+  const { TZ } = process.env
+  t.after(() => {
+    if (TZ === undefined) delete process.env.TZ
+    else process.env.TZ = TZ
+  })
+  process.env.TZ = 'Asia/Ho_Chi_Minh'
+  const day = Date.parse('2027-01-08T00:00:00+07:00')
+  t.mock.timers.enable({ apis: ['Date'], now: day - 1 })
+  const failed = record(3, { status: 'failed', reason: 'x' })
+  const works = [record(1), record(2), failed]
+  const { sources, github } = board(t, works, [
+    { number: 7, state: 'OPEN' },
+    { number: 8, state: 'OPEN' },
+  ])
+  const setPull = (number: number) =>
+    updateState(github, (state) => {
+      Object.assign(
+        state.prs.find((pr: { number: number }) => pr.number === number),
+        { state: 'MERGED', mergedAt: '2027-01-07T00:00:00Z' },
+      )
+    })
+  const text = listing([
+    `pull, waiting: Which?, until: ["#7"], works: [${idOf(3)}]`,
+    `day, waiting: Which?, until: [2027-01-08], works: [${idOf(3)}]`,
+    `work, waiting: Which?, until: [${idOf(1)}], works: [${idOf(3)}]`,
+    `item, waiting: Which?, until: [first], works: [${idOf(3)}]`,
+    `all, until: ["#7", 2027-01-08, ${idOf(1)}, first], pulls: [7]`,
+    'first, pulls: [8]',
+    // A running Work comes before the wait, and `done` ends it.
+    `runs, waiting: Which?, until: ["#8"], works: [${idOf(2)}]`,
+    'closed, waiting: Which?, until: ["#8"], done: 2027-01-07',
+    // None is named, so the text holds as it does alone.
+    'none, waiting: Which?, until: []',
+  ])
+  todo(sources.home, 'repo', text)
+  const [stopped, still] = [`its last Work ${idOf(3)} failed`, 'waiting: ']
+  const rest = {
+    closed: 'done: done on 2027-01-07, says the list',
+    none: 'waiting: Which?',
+    runs: `in progress: ${idOf(2)} runs; the list says it waits for: Which?; #8 is open`,
+  }
+  assert.deepEqual(await boardOf(sources), {
+    ...rest,
+    all: `waiting: #7 is open; 2027-01-08 has not begun; ${idOf(1)} runs and 1 more`,
+    day: `${still}${stopped}; Which?; 2027-01-08 has not begun`,
+    first: 'in progress: #8 is open',
+    item: `${still}${stopped}; Which?; the item first is not done (in progress)`,
+    pull: `${still}${stopped}; Which?; #7 is open`,
+    work: `${still}${stopped}; Which?; ${idOf(1)} runs`,
+  })
+
+  setPull(7)
+  t.mock.timers.setTime(day)
+  // It succeeded, and its result is still being published.
+  works[0] = { ...record(1, { status: 'succeeded' }), publishing: true }
+  const come = `to do: ${stopped}`
+  const second = await boardOf(sources)
+  assert.deepEqual([second.pull, second.day, second.work], [come, come, `${still}${stopped}; Which?; ${idOf(1)} runs`])
+  // Its own pull request is merged, and still it waits for the rest.
+  assert.equal(second.all, `waiting: ${idOf(1)} runs; the item first is not done (in progress)`)
+
+  works[0] = record(1, { status: 'succeeded' })
+  setPull(8)
+  const merged = (number: number) => `done: #${number} is merged, the last on 2027-01-07`
+  assert.deepEqual(await boardOf(sources), {
+    ...rest,
+    runs: `in progress: ${idOf(2)} runs`,
+    all: merged(7),
+    first: merged(8),
+    ...{ day: come, item: come, pull: come, work: come },
+  })
+  assert.equal(readFileSync(join(sources.home, 'projects', 'repo', 'TODO.yml'), 'utf8'), text)
+})
+
+test('what can never come keeps an item waiting and is named first, and a long text does not hide it', async (t) => {
+  const works = [record(1, { status: 'failed', reason: 'x' }), record(2, { status: 'cancelled', reason: 'x' }), record(3)]
+  const { sources, github } = board(t, works, [
+    { number: 7, state: 'CLOSED' },
+    { number: 8, state: 'OPEN' },
+  ])
+  const long = 'Which? '.repeat(60).trim()
+  const today = at(0).slice(0, 10)
+  todo(
+    sources.home,
+    'repo',
+    listing([
+      'closed, until: ["#8", "#7"]',
+      `failed, until: [${idOf(1)}]`,
+      `cancelled, until: [${idOf(2)}]`,
+      'no-work, until: [w-ffffffffffffffff]',
+      'no-item, until: [nowhere]',
+      'one, until: [other]',
+      'other, until: [one]',
+      // A circle of three, one of which runs, and one item that waits for a part of it.
+      `a, until: [b], works: [${idOf(3)}]`,
+      'b, until: [c]',
+      'c, until: [a]',
+      'outside, until: [b]',
+      // `done` on one opens a circle.
+      'freed, until: [freeing]',
+      `freeing, until: [freed], done: ${today}`,
+      `long, waiting: "${long}", until: ["#7"]`,
+      'unread, until: ["#99"]',
+      // It waits for an item that waits for what can never come, also through a third one.
+      'behind, until: ["#8", closed]',
+      'far-behind, until: ["#8", behind]',
+      // The form of a day or of a Work ID is never an item, also where one has it as its `id`; an entry given twice is one.
+      '2999-01-08, until: [2999-01-08, 2999-01-08]',
+      'w-eeeeeeeeeeeeeeee, pulls: [8]',
+      'by-form, until: [w-eeeeeeeeeeeeeeee]',
+    ]),
+  )
+  const seen = await boardOf(sources)
+  const circle = (id: string) => `the item ${id} can never be done: it waits in or for a circle of items that wait for each other`
+  const { long: cut, ...others } = seen
+  assert.deepEqual(others, {
+    closed: 'waiting: #7 is closed without a merge; #8 is open',
+    failed: `waiting: ${idOf(1)} failed`,
+    cancelled: `waiting: ${idOf(2)} was cancelled`,
+    'no-work': 'waiting: the Host holds no Work w-ffffffffffffffff',
+    'no-item': 'waiting: the list has no item nowhere',
+    one: 'waiting: the item other and this one wait for each other',
+    other: 'waiting: the item one and this one wait for each other',
+    a: `in progress: ${idOf(3)} runs; the list says it waits for: ${circle('b')}`,
+    b: `waiting: ${circle('c')}`,
+    c: `waiting: ${circle('a')}`,
+    outside: `waiting: ${circle('b')}`,
+    freed: 'to do: nothing is linked',
+    freeing: `done: done on ${today}, says the list`,
+    unread: 'waiting: #99 is unknown: test/project has no pull request #99',
+    behind: 'waiting: the item closed can never be done: it waits for what can never come; #8 is open',
+    'far-behind': 'waiting: the item behind can never be done: it waits for what can never come; #8 is open',
+    '2999-01-08': 'waiting: 2999-01-08 has not begun',
+    'w-eeeeeeeeeeeeeeee': 'in progress: #8 is open',
+    'by-form': 'waiting: the Host holds no Work w-eeeeeeeeeeeeeeee',
+  })
+  assert.match(cut!, /^waiting: Which\? .*…; #7 is closed without a merge$/)
+
+  updateState(github, (state) => {
+    state.mode = 'unreachable'
+  })
+  assert.equal((await boardOf(sources)).closed, 'waiting: #8 is unknown: could not reach github.com; #7 is unknown: could not reach github.com')
+})
+
+test('an item says the same on a page of its own as in `status`, however far what it waits for is, and the git host is asked once', async (t) => {
+  const { sources, github } = board(
+    t,
+    [],
+    [
+      { number: 7, state: 'OPEN' },
+      { number: 8, state: 'OPEN' },
+    ],
+  )
+  const { home } = sources
+  const count = 12_000
+  todo(home, 'repo', listing(['first, until: [second, "#8"]', 'second, until: [third]', 'third, pulls: [7]']))
+  const page = async () => (await todoOf(sources, { limit: 1 })).items!.map(({ state, because }) => ({ state, because }))
+  const inStatus = async () =>
+    listOf(await answerOf(sources))
+      .list!.items.filter(({ id }) => id === 'first')
+      .map(({ state, because }) => ({ state, because }))
+  const before = await page()
+  assert.deepEqual(before, [{ state: 'waiting', because: 'the item second is not done (waiting); #8 is open' }])
+  assert.deepEqual(await inStatus(), before)
+  updateState(github, (state) => {
+    state.calls = []
+    for (const pr of state.prs) Object.assign(pr, { state: 'MERGED', mergedAt: at(HOUR) })
+  })
+  assert.deepEqual(await page(), [{ state: 'waiting', because: 'the item second is not done (to do)' }], 'what it waits for has come, and nothing closes it')
+  assert.deepEqual(
+    readState(github).calls.map(({ args }: { args: string[] }) => args.join(' ').match(/pullRequest\(number: \d+\)/g)),
+    [['pullRequest(number: 8)', 'pullRequest(number: 7)']],
+  )
+  assert.deepEqual(await inStatus(), await page())
+
+  // A chain through the whole list is followed to its end, one item after the other.
+  todo(home, 'repo', listing(Array.from({ length: count }, (_, n) => `i${n}, ${n === count - 1 ? 'pulls: [7]' : `until: [i${n + 1}]`}`)))
+  assert.deepEqual(await page(), [{ state: 'waiting', because: 'the item i1 is not done (waiting)' }])
+})
+
+test('an item that holds nothing but answers is done when the last one ended, unless `more`, `doing`, a wait, a pull request or a stop holds it', async (t) => {
+  const answer = (n: number, id: string, later: object[] = []) =>
+    record(
+      n,
+      { status: 'succeeded' },
+      { later, admitted: { workflow: { id, version: 1, steps: [{ id: 'report', kind: 'worker', capability: 'x', produces: 'text' }] } } },
+    )
+  const works = [
+    record(5, { status: 'succeeded' }, { admitted: { ...change, key: 'k5' } }),
+    record(4, undefined),
+    answer(3, 'research', [{ ...published(3), outcome: 'failed', reason: 'x', number: undefined, url: undefined }]),
+    answer(2, 'investigate'),
+    answer(1, 'research'),
+    record(10, { status: 'failed', reason: 'x' }, { admitted: { ...change, key: 'k10' } }),
+    record(11, { status: 'succeeded' }, { admitted: { ...change, key: 'k11' }, later: [{ type: 'published', at: at(0), outcome: 'failed', reason: 'x' }] }),
+    record(12, { status: 'succeeded' }, { admitted: { ...change, key: 'k12' }, later: [published(7)] }),
+    // It reads the pull request of a change that no item below holds.
+    record(
+      9,
+      { status: 'succeeded' },
+      {
+        admitted: {
+          review: {
+            work: idOf(12),
+            number: 7,
+            url: 'u',
+            repository: 'test/project',
+            head: change.base,
+            mergeBase: commit,
+            evidence: 'e',
+            writers: [],
+          },
+        },
+      },
+    ),
+  ]
+  const { sources } = board(t, works, [
+    { number: 6, state: 'CLOSED' },
+    { number: 7, state: 'OPEN' },
+    { number: 8, state: 'MERGED', mergedAt: at(HOUR) },
+  ])
+  const [research, investigate, development] = [idOf(1), idOf(2), idOf(5)]
+  const today = at(60_000).slice(0, 10)
+  todo(
+    sources.home,
+    'repo',
+    listing([
+      `research, works: [${investigate}, ${research}]`,
+      // Not every Work of these is held and an answer.
+      `review, works: [${idOf(9)}]`,
+      `after-review, works: [${idOf(9)}, ${research}]`,
+      `after-change, works: [${development}, ${research}]`,
+      `after-failed, works: [${idOf(10)}, ${research}]`,
+      `after-unpublished, works: [${idOf(11)}, ${investigate}]`,
+      `not-held, works: [${research}, w-ffffffffffffffff]`,
+      `investigate, works: [${investigate}]`,
+      `merged, works: [${research}], pulls: [8]`,
+      `more, works: [${research}], more: true`,
+      `doing, works: [${research}], doing: By hand`,
+      `waits, works: [${research}], waiting: Which?`,
+      `until, works: [${research}], until: ["#7"]`,
+      // What it waited for has come, so neither the text holds it nor is `done` what closes it.
+      `come, works: [${research}], waiting: Which?, until: ["#8"]`,
+      `said, works: [${research}], done: ${today}`,
+      `open, works: [${research}], pulls: [7]`,
+      `closed, works: [${research}], pulls: [6]`,
+      `runs, works: [${research}, ${idOf(4)}]`,
+      `unposted, works: [${idOf(3)}]`,
+      `development, works: [${development}]`,
+    ]),
+  )
+  const nothing = (id: string) => `in progress: ${id} succeeded without a pull request; nothing further is linked`
+  assert.deepEqual(await boardOf(sources), {
+    research: `done: ${research} succeeded on ${today} and changes no repository`,
+    investigate: `done: ${investigate} succeeded on ${at(120_000).slice(0, 10)} and changes no repository`,
+    review: nothing(idOf(9)),
+    'after-review': nothing(research),
+    'after-change': nothing(research),
+    'after-failed': nothing(research),
+    'after-unpublished': nothing(investigate),
+    'not-held': `in progress: the Host holds no Work w-ffffffffffffffff; ${research} succeeded without a pull request; nothing further is linked`,
+    merged: `done: #8 is merged, the last on ${at(HOUR).slice(0, 10)}`,
+    more: nothing(research),
+    doing: 'in progress: By hand',
+    waits: 'waiting: Which?',
+    until: 'waiting: #7 is open',
+    come: `done: ${research} succeeded on ${today} and changes no repository`,
+    said: `done: done on ${today}, says the list`,
+    open: 'in progress: #7 is open',
+    closed: nothing(research),
+    runs: `in progress: ${idOf(4)} runs`,
+    unposted: `to do: the result of its last Work ${idOf(3)} was not published`,
+    development: nothing(development),
+  })
+  const items = new Map((await todoOf(sources)).items!.map((item) => [item.id, item]))
+  assert.deepEqual(
+    ['research', 'investigate', 'merged'].map((id) => items.get(id)!.doneAt),
+    [at(60_000), at(120_000), at(60_000)],
+  )
+  assert.deepEqual(
+    ['research', 'doing', 'waits', 'until', 'come', 'said'].map((id) => items.get(id)!.byHand),
+    [undefined, 'doing', 'waiting', undefined, undefined, undefined],
+    'only `doing` keeps an answered item open, and a wait for facts rests on no words',
   )
 })
 
@@ -1274,6 +1574,8 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
     [`items: [{ id: a, ${item} }, { id: Not A Slug, ${item} }]`, /^TODO\.yml: items\[1\]\.id: not a slug$/],
     [`items: [{ id: a, ${item}, state: done }]`, /^TODO\.yml: items\[0\]: a field other than id, title, .*, note$/],
     [`items: [{ id: a, ${item} }, { id: b, ${item} }, { id: a, ${item} }]`, /^TODO\.yml: items\[2\]\.id: a is the id of an earlier item$/],
+    [`items: [{ id: a, ${item}, until: [b, a] }]`, /^TODO\.yml: items\[0\]\.until: an item does not wait for itself$/],
+    [`items: [{ id: a, ${item}, until: [b, 2027-02-30] }]`, /^TODO\.yml: items\[0\]\.until\[1\]: not a day/],
   ] as const) {
     todo(sources.home, 'repo', text)
     const answer = await answerOf(sources)
@@ -1391,6 +1693,9 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   // Such a text would be written in a form that no field can follow.
   add({ id: 'd', title: 'T', when: 'now', note: 'x\n\n' })
   change({ id: 'd', waiting: 'Why?' })
+  // An entry that YAML would read as a comment or a number stays a text.
+  change({ id: 'd', until: ['#7', '123', '2027-01-08'] })
+  assert.match(read(), /^    until: \["#7", "123", 2027-01-08\]$/m)
 
   // An empty line between all items stands beside a new one too.
   const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`

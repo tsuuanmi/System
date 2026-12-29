@@ -4,7 +4,7 @@ related: ["[[docs/operations/research-notes]]"]
 ---
 # Ask a machine that holds private data
 
-**Private text goes into no Work**, because the Host keeps the Task, the logs and the result. A question travels as an item of a Project's [work list](coordinator-notes.md#change-the-list), a session answers it where the data is, and a person decides what goes back. Do not [add the machine to the Host](add-a-machine.md) for this: that brings prompts and logs back.
+**Private text goes into no Work**, because the Host keeps the Task, the logs and the result. A question travels as an item of a Project's [work list](list-of-the-work.md#change-the-list), a session answers it where the data is, and a person decides what goes back. Do not [add the machine to the Host](add-a-machine.md) for this: that brings prompts and logs back.
 
 ## Before
 

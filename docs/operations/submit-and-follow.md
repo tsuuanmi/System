@@ -13,7 +13,7 @@ related: ["[[packages/api/README]]", "[[packages/cli/README]]"]
 
 ## Which key
 
-Give the `key` `<item id>/<n>`: the item of [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it. The item then moves by itself, and a late answer is safe. A Work of no item gets another key.
+Give the `key` `<item id>/<n>`: the item of [`TODO.yml`](list-of-the-work.md) and the next number not yet used for it. The item then moves by itself, and a late answer is safe. A Work of no item gets another key.
 
 A repair or review of a Work of the item needs none, but every Work from [another machine](mcp-over-tailnet.md#give-work-from-the-device) needs one. For a Work of your item under another Project, or none, add the Work ID to the item's `works` instead.
 

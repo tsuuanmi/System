@@ -36,7 +36,7 @@ Each page answers one task. They describe the intended way; what was not tried s
 
 ## Coordinate a project
 
-- [Keep a project's notes](coordinator-notes.md), and [begin them](begin-project-notes.md)
+- [Keep a project's notes](coordinator-notes.md), [begin them](begin-project-notes.md), and [keep the list of the work](list-of-the-work.md)
 - [Answer "How is System doing?"](answer-how-system-is-doing.md), also over a period
 
 ## Update, back up and recover

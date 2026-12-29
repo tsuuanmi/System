@@ -39,6 +39,6 @@ A workspace is a Project. Its Memory is `projects/<name>/memory.md` in the Host 
 
 ## From another machine
 
-A session on [another machine](../../host/docs/other-machines.md) is held to more rules. Its `key` is `<item>/<n>`, and the [work list](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) of the Project has that item; a Work without a Project is refused. The machine must have fewer unfinished Works than its limit.
+A session on [another machine](../../host/docs/other-machines.md) is held to more rules. Its `key` is `<item>/<n>`, and the [work list](../../../docs/operations/list-of-the-work.md) of the Project has that item; a Work without a Project is refused. The machine must have fewer unfinished Works than its limit.
 
 The record names the machine as `submittedFrom`; no published text does. A release that does not know the field [refuses the record](../../../docs/operations/update.md).

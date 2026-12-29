@@ -14,7 +14,7 @@ Part of [ui](../README.md). The pages are Home, Tasks, [Research](research.md) a
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one a button reads.
 - A question leaves by itself once its pull requests are all known to be merged or closed, and nothing else in it could name one, such as a digit or a `github.com` in another form. One still in the notes 30 minutes later is shown again.
 
-**What System found in itself:** the items of the work lists that have [`found`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work).
+**What System found in itself:** the items of the work lists that have [`found`](../../../docs/operations/list-of-the-work.md).
 
 **Quota:** the percent used of each window of an Account that a command signs in. "–" has reset or is not known; "~" is old or not sure. A mark on a meter is the ceiling at which System gives the Account no new Work. The list leaves out the [default](../../work/README.md#settings), the dialog of an Account shows it too.
 
@@ -24,7 +24,7 @@ Every item of the work lists, but those done over 7 days ago.
 
 | Word | Meaning |
 | --- | --- |
-| Later | Waiting or to do, and its [`when`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-` |
+| Later | Waiting or to do, and its [`when`](../../../docs/operations/list-of-the-work.md) begins with `after-` |
 | Stalled | In progress, but nothing goes on that the page can see |
 | At the Check | The Work waits for its Check, which may not run yet |
 

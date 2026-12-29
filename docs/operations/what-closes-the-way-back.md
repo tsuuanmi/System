@@ -41,7 +41,7 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - **A [key](connect-with-an-ssh-key.md#revoke-a-key) of another device**, for a release without its read-only or submit mode: revoke it.
 - **A dashboard behind [your own proxy](open-the-dashboard.md#with-a-proxy-of-your-own)**, for a release without the `ui` row: turn the address off. Nothing of yours holds its port then.
 - **[`diff-review`](../../packages/work/docs/review.md#read-a-diff-without-a-checkout) Works**, for a release without it: let them end, or they run without the diff.
-- **`found` in a [`TODO.yml`](coordinator-notes.md#the-list-of-the-work)**, for a release that does not know it: take the lines out, or it refuses the list.
+- **`found` or `until` in a [`TODO.yml`](list-of-the-work.md)**, for a release that does not know the field: stop the program that writes `found` and take the lines out, or it refuses the list. An item with `until` alone then no longer waits, and `waiting` holds until somebody removes it.
 
 ## While the older release serves
 

@@ -42,7 +42,7 @@ Each Work is counted once as `succeeded`, `failed`, `cancelled` or `notPublished
 
 ## The work list
 
-`todo` has for each Project its `list`, `none: true` without a file, or `unknown` with the path of what is wrong in it. An item has `id`, `title`, `when`, `state` and `because`: what the state rests on. [The guide of the notes](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) says what each state means and what belongs to an item.
+`todo` has for each Project its `list`, `none: true` without a file, or `unknown` with the path of what is wrong in it. An item has `id`, `title`, `when`, `state` and `because`: what the state rests on. [The guide of the notes](../../../docs/operations/list-of-the-work.md) says what each state means and what belongs to an item.
 
 - What waits or is in progress comes first, `done` last. Items done more than 7 days ago are only counted, and `omittedNotDone` says how many of the `omitted` ones are not done. [`todo.list`](work-list.md) gives every item.
 - `released` says whether the commit the Host runs contains the merged pull requests of a done item.

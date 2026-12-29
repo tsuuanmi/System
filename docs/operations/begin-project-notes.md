@@ -79,4 +79,4 @@ Repository: <its `origin` URL without any login, else its path>
 
 - `coordinator.md`: the sections `## The operator's decisions`, each dated, in their words, `## Preferences` and `## Machine and method`.
 - `memory.md`: one fact a line.
-- `TODO.yml`: `items:` with [these fields](coordinator-notes.md#the-list-of-the-work), or `items: []`.
+- `TODO.yml`: `items:` with [these fields](list-of-the-work.md), or `items: []`.
