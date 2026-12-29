@@ -78,7 +78,8 @@ const draw = () => {
   // What stands on Home itself in the wide layout has no dialog over it there.
   if (wide() && $('dlg').open && (shownPiece || shownAsk || (T?.work && T.work === S.at?.key))) $('dlg').close()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
-  $('pj').innerHTML = projectBar()
+  // A Topic that is a page of its own on a phone names its Project itself.
+  $('pj').innerHTML = !wide() && r === 'research' && topicOf(tree()) ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
   lanes = []
@@ -107,7 +108,7 @@ const draw = () => {
   syncPart()
   if (want) bring()
   // The steps of the Work in the pane are read once.
-  if (wide() && r === 'home' && P?.work && !P.asked && !P.busy && !P.failed && atNow()?.key === P.work) readWorks(P)
+  if (wide() && r === 'home' && W && !W.asked && !W.busy && !W.failed && atNow()?.key === W.work) readWorks(W)
   spot()
   repop()
 }

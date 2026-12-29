@@ -103,7 +103,9 @@ const topicOf = (T, hash = location.hash) => {
     } catch {}
 }
 
-const moreOf = (k, c) => (c > 0 ? `<p class="gap"><button data-more="${e(k)}">Show ${c} more</button></p>` : '')
+// `dotted` is where the rows have the dot of a Project in the line of their words.
+const moreOf = (k, c, dotted) =>
+  c > 0 ? `<p class="gap${dotted ? ' dotted' : ''}"><button data-more="${e(k)}">Show ${c} more</button></p>` : ''
 
 // An insight of a Topic, whole. A press says why, what to do and its source.
 const insightRow = (x) =>

@@ -10,10 +10,11 @@ Part of [ui](../README.md). The pages are Home, Tasks and [Research](research.md
 
 A press on a row shows the whole: beside the list, or on a phone in a dialog, as an Account of the quota does everywhere. Until then the first that waits for you stands beside the list.
 
-**For you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out. You answer in the chat with the Coordinator.
+**For you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out, each by its [label](names.md) or a name such as "Muse 1", with its reference where it is open. You answer in the chat with the Coordinator.
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one a button reads.
+- An address that begins with `https://` is a link, but not one that was cut.
 - A question leaves by itself once its pull requests are all known to be merged or closed. One still in the notes 30 minutes later is shown again.
 
 **Running:** each running Work and for how long.
@@ -39,7 +40,7 @@ Every item of the work lists, but those done over 7 days ago, in groups that fol
 
 Beside its name a row has one fact, the first of these: "CI failed" of an open pull request, the step that runs now, "Failed" for its last Work, its open pull request, the day it is due. "At the Check" is a Work that waits for its Check, which may not run yet.
 
-In the wide layout a task stands beside the list, the first in progress that has a Work until you choose one. On a phone a press opens it as a dialog. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read once, when the task is chosen.
+In the wide layout a task stands beside the list, the first in progress that has a Work until you choose one. On a phone a press opens it as a dialog. Its whole title stands below its short name where that lacks some of it. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read once, when the task is chosen, also when you go to Home and back; a running Work chosen on Home stays there in the same way.
 
 "Table", in the wide layout only, shows the same tasks to sort and to filter by status, Worker and due.
 

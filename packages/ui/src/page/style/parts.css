@@ -277,7 +277,7 @@ textarea {
 .work details summary {
   padding: 4px 0;
 }
-/* A step of a Work: its name, what it took below it, and why where it failed. */
+/* A step of a Work: its name with the arrow, what it took below it, and why where it failed. */
 .work .steps {
   list-style: none;
   padding: 0;
@@ -293,6 +293,17 @@ textarea {
 }
 .steps summary {
   color: var(--ink);
+}
+.steps > li > details > summary::after {
+  content: none;
+}
+.steps > li > details > summary > b::after {
+  content: '›';
+  margin-left: 8px;
+  font-weight: 400;
+}
+.steps > li > [open] > summary > b::after {
+  content: none;
 }
 
 .open {

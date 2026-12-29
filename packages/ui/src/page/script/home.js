@@ -31,7 +31,7 @@ const signRow = (r, at) => {
     'signin-' + r,
     `sign="${e(r)}"`,
     '',
-    `Sign in ${title(r)}`,
+    `Sign in ${signName(r)}`,
     since ? ago(since) + ' ago' : '',
     undefined,
     at?.kind === 'sign' && at.key === r,
@@ -81,7 +81,7 @@ const atNow = () => {
   }
   if (at?.kind === 'sign' && out().includes(at.key)) return at
   if (at?.kind === 'run') {
-    const w = rowOf(at.key) || P?.row
+    const w = rowOf(at.key) || W?.row
     if (w && mine(w)) return at
   }
   const [a] = questionsNow(),
@@ -110,7 +110,7 @@ const paneHtml = (at) =>
         ? askPane(at.a)
         : at.kind === 'sign'
           ? accHtml(at.key, true)
-          : workHtml(P, true)
+          : workHtml(W, true)
 
 // A line that opens a part of System: a link, with one fact at its right.
 const partRow = ([id, k, name, value], bad, now) =>
@@ -153,7 +153,7 @@ const home = () => {
           ),
         )
         .join('') + left()
-  if (at?.kind === 'run' && P?.work !== at.key) P = reader({ work: at.key })
+  if (at?.kind === 'run' && W?.work !== at.key) W = reader({ work: at.key })
   // Where the title says that it is not known what waits, no line says that nothing does.
   const list =
       group('waits', 'For you', waiting || (hidden() ? '' : none('Nothing waits for you.'))) +

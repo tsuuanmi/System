@@ -9,7 +9,7 @@ Part of [ui](../README.md).
 
 ## Projects
 
-The head of every page names the Projects, each with a dot in its own pale colour. The dot of a row has the colour of its Project. The colours follow the order of the names and begin again after the eighth.
+The head of every page names the Projects, each with a dot in its own pale colour; a topic of Research that is open on a phone names only its own. The dot of a row has the colour of its Project. The colours follow the order of the names and begin again after the eighth.
 
 A press on a name shows only that Project on Home, Tasks and Research; a second press shows all again. The choice stays from page to page until the page is loaded anew, and the address `#project-<name>` makes it too. The Accounts, their quota and the parts of System on Home belong to no Project and stay, but for the faults that System found in itself.
 

@@ -27,6 +27,9 @@ const oneSentence = (t) => {
   // The first sentence whole, for two that would have the same short name.
   lead = (t) => cap1(oneSentence(unmarked(t)))
 
+// Whether a short name lacks words of its text, and not only marks, a small first letter or the full stop.
+const shortened = (t, name) => cap1(unmarked(t).trim().replace(/\s+/g, ' ')).replace(/(?<!\.)\.$/, '') !== name
+
 const NAMED = 48,
   REF = /(?:(?:PRs?|pull requests?) #?|#)?\d+/.source,
   MERGES = RegExp(`^May ((?=\\D)${REF}(?:(?:, and |, | and )${REF})*) be merged\\?`, 'i'),

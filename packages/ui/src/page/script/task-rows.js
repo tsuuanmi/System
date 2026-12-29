@@ -69,7 +69,7 @@ const factOf = (t) => {
 // How a thing stands, a word at the right of its row: only one that runs or failed has a colour.
 const mark = (s) => (s ? `<span class="st ${s[0]}">${e(s[1])}</span>` : '')
 const taskRow = (t) =>
-  `<a class="card"${tip(t.title)} href="${to0(t)}"${P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(taskName(t))}</span>${mark(factOf(t))}</a>`
+  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(taskName(t))}</span>${mark(factOf(t))}</a>`
 
 // Without a Worker, and not only one whose Worker the page does not know.
 const alone = (t) => !t.workers.length && !t.unsure

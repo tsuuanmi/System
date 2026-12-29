@@ -77,8 +77,8 @@ const sentences = (t) =>
       .join(' '),
   )
 
-// A task, in its dialog and beside the list: its Project and short name, how it stands with its pull requests, its Works as steps
-// from the first to the last, and all else in a fold.
+// A task, in its dialog and beside the list: its Project and short name, how it stands with its pull requests, its whole title where
+// the name lacks some of it, its Works as steps from the first to the last, and all else in a fold.
 const taskHtml = (X) => {
   const t = D.tasks.find((t) => t.project === X.project && t.id === X.id)
   // Not in a list that was read whole, or of a Project that no list could be of.
@@ -103,11 +103,12 @@ const taskHtml = (X) => {
             .map((w) => workStep(X, w, full.get(w.id)))
             .join('')}</div>`,
     k = `${t.project} ${t.id}`,
+    name = taskName(t),
     state = GROUPS.find(([g]) => g === groupOf(t))[1]
-  return `<h2><span class="d who">${whose(t.project)}</span>${e(taskName(t))}</h2><p class="d stands">${[state, ...still].join(', ')}</p>${works}<div class="about">${fold(
+  return `<h2><span class="d who">${whose(t.project)}</span>${e(name)}</h2><p class="d stands">${[state, ...still].join(', ')}</p>${shortened(t.title, name) ? `<p class="wrap whole-title">${e(bare(t.title))}</p>` : ''}${works}<div class="about">${fold(
     'about ' + k,
     'About this task',
-    `<p>${e(bare(t.title))}</p>${dim(t.id)}${dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)]))}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${sentences(t)}${t.byHand ? ' <span class="tag">Written by hand</span>' : ''}</p>${over.length ? `<div class="shut">${fold('prs ' + k, over.length + ' merged or closed', `<ul class="prs">${over.map((x) => `<li>${x}</li>`).join('')}</ul>`)}</div>` : ''}${worksAt(X)}`,
+    `${dim(t.id)}${dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)]))}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${sentences(t)}${t.byHand ? ' <span class="tag">Written by hand</span>' : ''}</p>${over.length ? `<div class="shut">${fold('prs ' + k, over.length + ' merged or closed', `<ul class="prs">${over.map((x) => `<li>${x}</li>`).join('')}</ul>`)}</div>` : ''}${worksAt(X)}`,
   )}</div>`
 }
 
@@ -134,7 +135,7 @@ const reader = (of) => ({ ...of, want: 10, asked: 0, full: new Map(), busy: fals
 
 // What was read is written where it is shown: on the page for what stands beside a list, else in the dialog.
 const repaint = (X) => {
-  if (X === P) draw()
+  if (X && X === (beside() ? P : W)) draw()
   else if (X === T && $('dlg').open) paint()
 }
 
@@ -171,8 +172,7 @@ const readWorks = async (mine, from = mine.asked) => {
 // The dialog follows the address, but where the task of the address stands beside the list.
 const sync = () => {
   const k = beside() ? undefined : named0()
-  if (!beside()) P = P?.work ? P : undefined
-  else if (P && !P.begun) {
+  if (beside() && P && !P.begun) {
     P.begun = true
     readWorks(P)
   }

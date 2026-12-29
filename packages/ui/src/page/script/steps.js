@@ -1,6 +1,6 @@
-// What the dialog shows, and what stands beside the list of Tasks: a task by its Project and ID, or a Work; how many of its Works
-// are shown, how many were asked for, and those that were read.
-let T, P
+// What the dialog shows, what stands beside the list of Tasks, and the Work chosen on Home: a task by its Project and ID, or a Work;
+// how many of its Works are shown, how many were asked for, and those that were read. Another page leaves the last two as they are.
+let T, P, W
 const KIND = {
     development: 'Change',
     review: 'Review',
@@ -176,7 +176,7 @@ const known = (info, w) => {
 // All that was read of a Work of `X`, the open dialog or the task beside the list, or why it was not. A dialog is opened again for
 // what is newer; beside the list a button reads it.
 const workBody = (X, info, w, x) => {
-  const again = X === P ? '' : `open ${X.work ? 'it' : 'the task'} again`,
+  const again = X === P || X === W ? '' : `open ${X.work ? 'it' : 'the task'} again`,
     button = again ? '' : ' <button data-older="again">Read again</button>',
     ran = `Its steps were read while it ran${info.status === GONE || !again ? '' : `: ${again} to read its end`}.`
   if (!w) {

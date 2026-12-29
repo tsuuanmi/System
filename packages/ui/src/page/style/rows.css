@@ -44,11 +44,11 @@
 .it .two {
   display: flex;
 }
-.two > :first-child {
+.it .two > :first-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.two > :last-child {
+.it .two > :last-child {
   flex: none;
   white-space: pre;
 }

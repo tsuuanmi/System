@@ -57,17 +57,18 @@ const stand = () => {
     all = L.flatMap((g) => g.tasks)
   if (P?.auto && all.some((t) => is(t.project, t.id))) return P
   const t = L.find((g) => g.k === 'progress')?.tasks.find((t) => t.works?.length) || all[0]
-  P = t && reader({ project: t.project, id: t.id, auto: true })
+  if (t && is(t.project, t.id)) P.auto = true
+  else P = t && reader({ project: t.project, id: t.id, auto: true })
   return P
 }
 
 // A group folds at its heading. It shows 8 of its rows, and the rest on a press.
 const MOST = 8
-const groupOfRows = ({ k, name, open }, count, rows, end = '') => {
+const groupOfRows = ({ k, name, open, dotted }, count, rows, end = '') => {
   const note = 'group ' + k
   return `<details class="g" id="col-${k}" data-note="${note}"${(S.open[note] ?? open) ? ' open' : ''}><summary><h2>${name}${count ? ` <span class="d">${count}</span>` : ''}</h2></summary>${rows
     .slice(0, S.more[k] ? rows.length : MOST)
-    .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST)}${end}</details>`
+    .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST, dotted)}${end}</details>`
 }
 
 // The list or the table, and the parts of it that change while a task is looked for.

@@ -95,7 +95,7 @@ const act = {
   // Of the open dialog, else of what stands beside the list: nothing behind an open dialog can be pressed. "again" reads the
   // newest Works once more.
   older: (v) => {
-    const X = $('dlg').open ? T : P
+    const X = $('dlg').open ? T : beside() ? P : W
     if (v === 'again') return readWorks(X, 0)
     if (X.asked >= X.want) X.want += 10
     readWorks(X)
@@ -119,7 +119,7 @@ const act = {
     if (!wide()) act.acc(r)
   },
   run: (v) => {
-    P = reader({ work: v })
+    W = reader({ work: v })
     pick({ kind: 'run', key: v })
     if (!wide()) act.work(v)
   },

@@ -1251,7 +1251,10 @@ test('What is new lists every insight as a sentence, the newest first, with its 
   assert.doesNotMatch(paneOf(at(tax)), /What is new|class="[^"]* nw"/)
   // A long title of a Topic is cut, and never the day after it.
   assert.match(pane, /<span class="d two"><span>Tax<\/span><span> · 12 Jan<\/span><\/span>/)
-  assert.match(SOURCE, /\.it \.two\{display:flex\}\.two>:first-child\{overflow:hidden;text-overflow:ellipsis\}\.two>:last-child\{flex:none;white-space:pre\}/)
+  assert.match(
+    SOURCE,
+    /\.it \.two\{display:flex\}\.it \.two>:first-child\{overflow:hidden;text-overflow:ellipsis\}\.it \.two>:last-child\{flex:none;white-space:pre\}/,
+  )
   // A file left out, and those past the limit, are said in their Project, also in one that has nothing else, and one of none before all.
   const view = { ...scheduled({ entries: [], aside: [] }), schedules: [], results: [], learning: learning() }
   Object.assign(view.learning, {
@@ -1875,6 +1878,25 @@ test('a topic has an address: it is there after a reload, back leaves it, one th
   Object.assign(other.byId('topic-shop/retries'), { scrollIntoView: () => did.push('seen'), focus: () => did.push('row') })
   other.history.back()
   assert.deepEqual([other.location.hash, shows(other), did.splice(0)], ['#research', '1 Research', ['seen', 'row']])
+  // A topic that is a page has no bar of the Projects above it, over a read too; the list and every page of a computer have.
+  const bar = () => [...other.byId('pj').innerHTML.matchAll(/ data-project="([^"]*)"/g)].map(([, name]) => name)
+  const every = bar()
+  assert.ok(every.includes('shop') && every.includes('library'), every.join())
+  for (const open of [hash, `${hash}&part=learned`]) {
+    other.go(open)
+    assert.deepEqual(bar(), [], open)
+    other.press({ now: '1' })
+    await other.settle()
+    assert.deepEqual(bar(), [], open)
+    assert.match(text(other.byId('view').innerHTML), /^Research Retries <i> shop /)
+    other.turn(false)
+    assert.deepEqual(bar(), every)
+    other.turn(false, 820)
+    assert.deepEqual(bar(), [])
+    other.history.back()
+    assert.deepEqual(bar(), every)
+  }
+  did.splice(0)
   // On a computer the focus stays on the row, and the window is left where it is: only the columns scroll.
   other.turn(false)
   other.byId('view').querySelector = (selector: string) => (selector === 'h1' ? heading : { focus: () => did.push(selector) })
@@ -2346,13 +2368,10 @@ test('with worker.list failed, Home says that the quota is not known, and still 
     ),
   )
   const home = at()
-  assert.match(
-    text(home),
-    /^1 thing for you For you Sign in gemini-website\/2 6 h ago Running .* Quota used The quota is not known\. System says why\. System /,
-  )
+  assert.match(text(home), /^1 thing for you For you Sign in Gemini 2 6 h ago Running .* Quota used The quota is not known\. System says why\. System /)
   assert.match(
     text(at.press({ acc: 'gemini-website/2' })),
-    /^gemini-website\/2 Signed out, seen 6 h ago The Accounts are not known\. System says why\. Running/,
+    /^Gemini 2 gemini-website\/2 Signed out, seen 6 h ago The Accounts are not known\. System says why\. Running/,
   )
   // Of one that only `status` names, the others being known, and without a time.
   const only = await page(
@@ -2411,6 +2430,13 @@ test('the dialog of an Account has its label to save only where the page may wri
   await at.settle()
   assert.deepEqual([at.byId('dh').textContent, at.byId('who').hidden], ['Codex 1', false])
   assert.doesNotMatch(text(at.byId('view').innerHTML), /Day <work>/)
+})
+
+test('what stands below the field for the label, an outcome or the state, has the room of other lines', async () => {
+  const at = await page({ ...made(noneNamed, { workers: { result: accounts() } }), write: 'made-up' })
+  assert.match(at.press({ acc: 'codex/2' }), /<p id="said" class="bad" role="alert"><\/p><\/div><p class="(?:d|bad)">/)
+  const [, room] = /margin-top:(\d+px)/.exec(declared('.gap'))!
+  for (const line of ['#fld:not(:empty)+p', '#said:not(:empty)']) assert.equal(declared(line), `margin-top:${room}`, line)
 })
 
 test('with a save under way, what is typed next stays and a second save is held off, which is sent when it is pressed after the answer', async () => {
@@ -3251,7 +3277,10 @@ test('a task shows its Works as steps from the first to the last, each with its 
     at.go('#tasks?task=shop/a')
     await at.settle()
     const html = () => (phone ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML))
-    assert.match(text(html()), /^shop Sell the stock In progress, PR 41 open, PR 7 merged Change 40 min 4 h ago /)
+    assert.match(
+      text(html()),
+      /^shop Sell the stock In progress, PR 41 open, PR 7 merged Sell the \*stock\*: all that is left of it on the shelves Change 40 min 4 h ago /,
+    )
     assert.match(
       html(),
       /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a> open, <a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a> merged/,
@@ -3278,7 +3307,7 @@ test('a task shows its Works as steps from the first to the last, each with its 
     const [, about] = html().split('<details data-note="about shop a"><summary>About this task</summary>')
     assert.match(
       text(about!),
-      /^Sell the \*stock\*: all that is left of it on the shelves a due before 1 Feb In progress: 1 Work runs\. #41 is open\. example\/other#9 is open\. Written by hand Read at 09:00, its Works at 09:00\./,
+      /^a due before 1 Feb In progress: 1 Work runs\. #41 is open\. example\/other#9 is open\. Written by hand Read at 09:00, its Works at 09:00\./,
     )
     if (phone) at.dialog().close()
   }
@@ -3593,7 +3622,7 @@ test('a press on a task in the list of a phone and in the table opens its dialog
     assert.ok(!html.includes('<img'), html)
     assert.match(
       text(html),
-      /^shop <img src=x> Sell Waiting, PR 41 open, PR 7 merged, PR 9 state not known: no destination No Work yet\. About this task <img src=x> Sell a due now Waiting: A word from night@example\.com\. Written by hand Read at 09:00\.$/,
+      /^shop <img src=x> Sell Waiting, PR 41 open, PR 7 merged, PR 9 state not known: no destination No Work yet\. About this task a due now Waiting: A word from night@example\.com\. Written by hand Read at 09:00\.$/,
     )
     assert.match(html, /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a>.*<a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a>/)
     at.dialog().close()
@@ -3814,6 +3843,8 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
       ['Report', 'auto · Web · 4 min'],
       ['Quotations', 'Host · 1 min'],
     ])
+    // The arrow of a step stands in the line of its name, whose element ends with the name, and none stands below the step.
+    assert.ok(html.includes('<summary><b>Writing the change</b><span class="d">'), html)
     const [above, below] = html.split('<ol class="steps">') as [string, string]
     assert.match(
       text(above),
@@ -3830,6 +3861,12 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
     assert.match(opened[7]!, /Began 08:44, 1 min, succeeded Host, citations\/quote About this task /)
     at.dialog().close()
   }
+  assert.match(declared('.steps>li>details>summary>b::after'), /^content:'›';/)
+  assert.equal(declared('.steps>li>details>summary::after'), 'content:none')
+  assert.equal(declared('.steps>li>[open]>summary>b::after'), 'content:none')
+  // Another fold in a step, as "Evidence", keeps its own.
+  assert.match(declared('summary::after'), /^content:'›';/)
+  assert.equal(declared('.steps summary::after'), '')
   // Without any cost there is no word of prices; a step that runs says since when, and is not among what lacks a figure.
   const bare = shownWork(
     2,
@@ -4070,7 +4107,7 @@ test('the address names the open task: it opens again after a reload, and going 
   assert.deepEqual([at.dialog().open, at.location.hash], [false, '#tasks'])
   const again = await page(view, { hash: link })
   assert.equal(again.dialog().open, true)
-  assert.match(text(again.dialog().innerHTML), /^shop Sell .*About this task Sell a b /)
+  assert.match(text(again.dialog().innerHTML), /^shop Sell .*About this task a b /)
   again.dialog().close()
   assert.equal(again.location.hash, '#tasks')
   // Close after a link went back to the entry before it, and added none.
@@ -6777,10 +6814,21 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   assert.ok(STYLE.includes('#view .full .t{display:block}'))
   for (const rule of [
     '#view .full:not(.new)>span:first-of-type:not(.t){display:block}#view .full:not(.new) .t{white-space:normal}#view .full .t+.d{max-width:none;',
-    '#pulls-in .li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 16px}#pulls-in .li>button{grid-area:1 / 2 / span 2}',
-    '\n#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    // Only what is a block of its own is as wide as its column, so that a line of it ends in "…" there.
+    '\n#pulls-in .li>div:first-child,#view .acc>span{display:block;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   ])
     assert.ok(wideLayout.includes(rule), rule)
+  // In every window a pull request is its title, its state below it and the button beside both, as close as another row of two lines.
+  const room = /padding:5px (?:0|12px)(?:;|$)/
+  for (const row of ['#pulls-in .li', '.acc']) {
+    assert.match(declared(row), room, row)
+    assert.match(declared(row), /line-height:1\.35(?:;|$)/, row)
+  }
+  assert.match(declared('#pulls-in .li'), /^display:grid;grid-template-columns:minmax\(0,1fr\) auto;gap:0 16px;/)
+  assert.match(declared('#pulls-in .li>button'), /^grid-area:1 \/ 2 \/ span 2;margin:-3px 0$/)
+  // Under a finger the number is no wider than its digits, and 44 px high without moving the lines apart, also where a line is cut.
+  assert.equal(declared('#pulls-in .li>div:first-child>a[href]', finger), 'display:inline;min-width:0;padding-block:14px')
+  assert.equal(declared('#pulls-in .li>div:first-child', finger), 'padding-block:14px;margin-block:-14px')
   // Home: the list, what was chosen, and quota and System below that, which scroll together; from 1320 px on they are a column of their own.
   const three = wideLayout.indexOf('@media(min-width:1320px){')
   const [below, above] = [wideLayout.slice(0, three), wideLayout.slice(three)]
@@ -6809,6 +6857,9 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   const fixed = columns.flatMap(([, size, unit]) => (unit === 'rem' ? [Number(size) * 16 - 16] : []))
   assert.equal(fixed.length, 2)
   assert.ok(fixed[0]! >= 78 * 1.1 && fixed[1]! >= 105 * 1.1, fixed.join())
+  // The two facts of a row stay on its line; the two columns of Tasks have the same class, and there a long title goes on below.
+  assert.equal(declared('.it .two>:last-child'), 'flex:none;white-space:pre')
+  for (const one of ['.two>:first-child', '.two>:last-child']) assert.equal(declared(one), '', one)
   // The list of a phone is one column of whole rows, and neither it nor the row of the field scrolls sideways.
   for (const rule of [
     '\n#view .g .card{display:flex;',
@@ -8221,7 +8272,7 @@ test('Home begins with how many things wait for the operator, one row each, and 
   const rows = waiting(home)
   assert.deepEqual(
     rows.map(({ lines }) => lines),
-    [['Merge PR 41?'], ['Keep when?'], ['Sign in gemini-website/2']],
+    [['Merge PR 41?'], ['Keep when?'], ['Sign in Gemini 2']],
   )
   // A question has the dot of its Project; an Account is of none.
   assert.deepEqual(
@@ -8230,7 +8281,7 @@ test('Home begins with how many things wait for the operator, one row each, and 
   )
   // The rows stand on the page itself, in no box.
   assert.doesNotMatch(home, /class="box"/)
-  assert.match(text(at.press({ sign: rows[2]!.sign! as string })), /^gemini-website\/2 /)
+  assert.match(text(at.press({ sign: rows[2]!.sign! as string })), /^Gemini 2 gemini-website\/2 /)
   assert.doesNotMatch(home, /<details|A receipt shows|How do shops round tax/)
   for (const hash of ['#tasks', '#research']) assert.doesNotMatch(at(hash), /data-w="|% used/, hash)
   const heading = async (change: (answer: any) => void) =>
@@ -8648,7 +8699,51 @@ test('an address of a pull request of a repository of the Host reads "PR 41" in 
   const link = (url: string, number: number) => `<a href="https://github.com/${url}/pull/${number}">PR ${number}</a>`
   assert.ok(rows.includes(`<h2 class="ask0 say">Merge ${link('example/shop', 41)}?</h2>`), rows)
   assert.ok(rows.includes(`I recommend: yes</b>, after ${link('Example/Shop', 12)}, not <a href="${other}">${other}</a>.`), rows)
-  assert.ok(rows.includes(`See https://github.com/example/shop/pull/41/files and &#34;${link('example/shop', 365)}&#34;.`), rows)
+  assert.ok(
+    rows.includes(
+      `See <a href="https://github.com/example/shop/pull/41/files">https://github.com/example/shop/pull/41/files</a> and &#34;${link('example/shop', 365)}&#34;.`,
+    ),
+    rows,
+  )
+})
+
+test('an address in the text of a question is a link that ends before the mark after it, beside the list and in the dialog; another scheme, a cut address and HTML stay text', async () => {
+  const link = (url: string) => `<a href="${url}">${url}</a>`
+  for (const [words, html] of [
+    ['Read https://example.com/a. Then go on', `Read ${link('https://example.com/a')}. Then go on`],
+    ['It stands there (https://example.com/a), and', `It stands there (${link('https://example.com/a')}), and`],
+    ['[one](https://example.com/a).', `[one](${link('https://example.com/a')}).`],
+    [
+      'https://example.com/a, https://example.com/b.c; *https://example.com/d*',
+      `${link('https://example.com/a')}, ${link('https://example.com/b.c')}; *${link('https://example.com/d')}*`,
+    ],
+    // A bracket that the address opens is its own, and so is all of a query.
+    ['(https://example.com/a_(b))', `(${link('https://example.com/a_(b)')})`],
+    ['https://example.com/?a=1&b=2#c!', `${link('https://example.com/?a=1&#38;b=2#c')}!`],
+    ['https://example.com/?a&, b', `${link('https://example.com/?a&#38;')}, b`],
+    // HTML around an address, and one in quotes.
+    ['<a href="https://example.com/a">x</a>', `&#60;a href=&#34;${link('https://example.com/a')}&#34;&#62;x&#60;/a&#62;`],
+    ['<https://example.com/a>', `&#60;${link('https://example.com/a')}&#62;`],
+    ['http://example.com/a javascript:https://example.com/a ftp://example.com/a', undefined],
+    ['http://example.com/?to=https://example.com/a and https:// and https://.', undefined],
+    // The end of one that was cut is not known.
+    ['https://example.com/ab…', undefined],
+  ] as const) {
+    const { at } = await asks([`Shall this be so? Recommend: yes.\n\n  ${words}`])
+    const shown = html ?? words
+    for (const width of [820, 1280]) {
+      at.turn(false, width)
+      const [{ wait }] = waiting(at()) as unknown as [{ wait: string }]
+      const dialog = at.press({ wait })
+      const seen = width === 820 ? dialog : paneOf(at.byId('view').innerHTML)
+      assert.ok(seen.includes(`say">${shown}</div>`), `${words} at ${width}\n${seen}`)
+      at.dialog().close()
+    }
+  }
+  // A short question is its own name beside the list; one with an address stands there again, so that it can be pressed.
+  const { at } = await asks(['Use https://example.com/a?'])
+  at.turn(false)
+  assert.ok(paneOf(at()).includes(`<div class="note say">Use ${link('https://example.com/a')}?</div>`), at())
 })
 
 test('a question that names a pull request that a cut list does not hold, by its link or as owner/name#41, has "Review" and is a link in the text', async () => {
@@ -10035,10 +10130,10 @@ test('in the wide layout the table has a Project to sort by, each with its dot, 
   at.turn(false)
   assert.match(at('#tasks'), /data-usual/)
   at.go(linkOf(at('#tasks'), 'Cut'))
-  assert.match(text(at.dialog().innerHTML), /^shop Cut .* About this task Cut Cut codex\/1 · due now In progress: /)
+  assert.match(text(at.dialog().innerHTML), /^shop Cut .* About this task Cut codex\/1 · due now In progress: /)
   at.dialog().close()
   at.go(linkOf(at('#tasks'), 'Ask'))
-  assert.match(text(at.dialog().innerHTML), /^shop Ask .* About this task Ask Ask due now Waiting: A word\. Written by hand /)
+  assert.match(text(at.dialog().innerHTML), /^shop Ask .* About this task Ask due now Waiting: A word\. Written by hand /)
 })
 
 test('a part of System stands beside the list or in the dialog of a phone; another takes its place, a read and a window that changes keep it, and one that a read takes away leaves the first that waits', async () => {
@@ -10146,6 +10241,59 @@ const projects = () =>
     },
   )
 
+test('a sign-in has the name of its Account that the quota shows, its label or "Muse 1", in its row and where it is open, and its reference only there', async () => {
+  const all = [
+    ['muse-website/1', 'Night work', 'Night work'],
+    ['muse-website/2', undefined, 'Muse 2'],
+    ['codex/2', undefined, 'Codex 2'],
+    // Its place in the quota has no name of its own.
+    ['example-website/3', undefined, 'Example website 3'],
+  ] as const
+  for (const known of [true, false]) {
+    const at = await page(
+      made(
+        (answer) => {
+          quiet(answer)
+          answer.operator.signedOut.items = all.map(([account]) => ({ account, since: '2026-01-15T03:00:00.000Z' }))
+        },
+        {
+          workers: { result: { workers: known ? all.map(([ref]) => account(ref, 'signed-out')) : [] } as any },
+          ...names({ 'muse-website/1': { label: 'Night work' } }),
+        },
+      ),
+    )
+    for (const wide of [false, true]) {
+      at.turn(!wide, wide ? 1320 : 402)
+      const waits = () => /<section id="waits">([\s\S]*?)<\/section>/.exec(at.byId('view').innerHTML)![1]!
+      assert.equal(text(waits()), `For you ${all.map(([, , name]) => `Sign in ${name} 6 h ago`).join(' ')}`)
+      assert.deepEqual(
+        [...waits().matchAll(/ title="([^"]*)"/g)].map(([, title]) => title),
+        all.map(([, , name]) => `Sign in ${name}`),
+      )
+      for (const [ref, , name] of all) {
+        pressRow(at, `signin-${ref}`)
+        const open = text(wide ? paneOf(at.byId('view').innerHTML) : at.dialog().innerHTML)
+        assert.ok(open.startsWith(wide ? `Sign in ${name} Signed out, seen 6 h ago ${ref} ` : `${name} ${ref} `), open)
+        assert.equal(occurrences(ref, open), 1, open)
+        at.dialog().close()
+      }
+    }
+  }
+})
+
+test('the open dialog of a sign-in keeps such a name when its label is taken away', async () => {
+  const shown = made(noneNamed, {
+    workers: { result: { workers: [account('muse-website/1', 'signed-out')] } as any },
+    ...names({ 'muse-website/1': { label: 'Night work' } }),
+  })
+  const at = await page({ ...shown, write: 'made-up' }, { label: async () => ({ status: 200, body: {} }) })
+  at.press({ sign: 'muse-website/1' })
+  at.byId('label').value = ''
+  at.press({ save: 'muse-website/1' })
+  await at.settle()
+  assert.deepEqual([at.byId('dh').textContent, at.byId('who').textContent], ['Muse 1', 'muse-website/1'])
+})
+
 test('from 821 px on the page is as high as the window, its columns scroll by themselves with a tab stop, and below that it is one column', async () => {
   const from = STYLE.indexOf(`@media ${WIDE}{`)
   assert.ok(from >= 0, 'the wide layout begins above 820 px')
@@ -10244,6 +10392,64 @@ test('every size of text in the style is one of the three of the scale, but for 
   assert.match(declared('input'), /font:400 var\(--field\)/)
   assert.match(declared('textarea'), /font:400 var\(--field\)/)
   assert.ok(STYLE.slice(STYLE.lastIndexOf('@media(pointer:coarse){')).includes(':root{--field:1rem}'))
+})
+
+test('between the number and the title of an open pull request stands one space, whatever its digits', async () => {
+  const at = await page(
+    made((answer) => {
+      quiet(answer)
+      answer.pullRequests.items[0].open.items = [pullOf(41), pullOf(365)]
+    }),
+  )
+  const between = [...partOf(at, 'pulls').matchAll(/<div class="li"><div><a href="[^"]*">PR (\d+)<\/a>([^<]*)<span title="[^"]*">/g)].map(
+    ([, number, space]) => [number, space],
+  )
+  assert.deepEqual(between, [
+    ['41', ' '],
+    ['365', ' '],
+  ])
+})
+
+test('"Show n more" begins where the names of the rows above it begin: after the dot of a Project, and at the edge where the rows have none', async () => {
+  const px = (selector: string, name: string) => Number(new RegExp(`(?:^|;)${name}:(-?\\d+)px`).exec(declared(selector))![1])
+  // The ground of the button reaches beyond its words, which begin at the edge of the column or `--in` after it.
+  const [, back, pad] =
+    /(?:^|;)margin-left:calc\(var\(--in\) - (\d+)px\);padding:6px (\d+)px/.exec(declared('[data-more]')) ??
+    assert.fail('the button begins at no place of its own')
+  assert.equal(Number(back), Number(pad) + 1, 'the room and the line of the button')
+  assert.equal(declared('.gap>[data-older]'), declared('[data-more]').split(';').slice(-2).join(';'))
+  assert.match(declared('.gap'), /(?:^|;)--in:0px/)
+  const dot = px('.dot', 'width')
+  // A task has the gap of its row after the dot, where the dot has no room of its own.
+  assert.equal(declared('.it>.dot'), 'margin:0')
+  assert.equal(px('.card+.gap', '--in'), dot + px('#view .g .card', 'gap'))
+  // In the other rows the dot has its own room; whether they have one is told by the script, for a browser that does not know `:has`.
+  assert.equal(px('.gap.dotted', '--in'), dot + px('.dot', 'margin-right'))
+  const tasksMany = await page(
+    lists(
+      Array.from({ length: 9 }, (_, n) => item(`T${n}`)),
+      {},
+      (answer) => {
+        answer.ended.latest = { items: Array.from({ length: 9 }, (_, n) => change(n + 1)), omitted: 0 }
+      },
+    ),
+  )
+  const more = (k: string, dotted = '') => `<p class="gap${dotted}"><button data-more="${k}">Show`
+  const list = tasksMany('#tasks')
+  assert.ok(list.includes(`</a>${more('todo')}`), list)
+  assert.match(list, new RegExp(`<div class="li"><div><button[^>]*><i class="dot [^\\n]*</div>${more('changes', ' dotted')}`))
+  const failed = await page(failing(Array.from({ length: 21 }, (_, n): Listed => [n + 1, 'failed', `Work ${n + 1}`, 5])))
+  assert.match(
+    partOf(failed, 'failed'),
+    new RegExp(`<div class="box"><button class="acc"[^>]*><span><i class="dot .*</button></div>${more('failed', ' dotted')}`),
+  )
+  // Works of no Project have no dot.
+  const alone = await page(failing(Array.from({ length: 21 }, (_, n): Listed => [n + 1, 'failed', `Work ${n + 1}`, 5, { project: undefined }])))
+  assert.match(partOf(alone, 'failed'), new RegExp(`<div class="box"><button class="acc"[^>]*><span>Work .*</button></div>${more('failed')}`))
+  // A topic has no dot.
+  const topics = Array.from({ length: 7 }, (_, n) => ({ ...learning().topics[0]!, topic: `t${n}`, title: `Topic ${n}`, answers: [] }))
+  const research = (await page({ ...scheduled(), learning: { ...learning(), topics } }))('#research')
+  assert.match(research, new RegExp(`<a class="it an one"[^>]*><span>(?:(?!<i ).)*</a></section>${more('topics shop')}`))
 })
 
 test('a row has no line, a ground under the pointer and when it is chosen, and no sign but the dot of its Project; a pane has no border and no ground', async () => {
@@ -10443,7 +10649,12 @@ test('the whole title of a thing stands in the title of its row and where it is 
   const at = await page(
     made((answer) => {
       quiet(answer)
-      answer.todo.items = [{ project: 'shop', list: listed([item('t', { title: long })]) }]
+      answer.todo.items = [
+        {
+          project: 'shop',
+          list: listed([item('t', { title: long }), item('short', { title: 'sweep the floor.' }), item('marked', { title: '**Sweep** the `back` room' })]),
+        },
+      ]
       answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 08:00 UTC: ${question} Recommend: by the year.`, omitted: 0 }]
     }),
   )
@@ -10466,9 +10677,22 @@ test('the whole title of a thing stands in the title of its row and where it is 
     at.go('#tasks?task=shop/t')
     await at.settle()
     const opened = width === 820 ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML)
-    assert.ok(text(opened).startsWith('shop Sort the shelf '), opened)
-    assert.ok(opened.split('<summary>About this task</summary>')[1]!.startsWith(`<p>${long}</p>`), opened)
+    assert.ok(text(opened).startsWith(`shop Sort the shelf To do ${long} The Works are not known`), opened)
+    assert.equal(occurrences(long, text(opened)), 1)
+    assert.match(text(opened), /About this task t due now /)
     at.dialog().close()
+    // A name that has all the words of its title, without the marks around them, is the title.
+    for (const [id, name] of [
+      ['short', 'Sweep the floor'],
+      ['marked', 'Sweep the `back` room'],
+    ] as const) {
+      at.go(`#tasks?task=shop/${id}`)
+      await at.settle()
+      const whole = text(width === 820 ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML))
+      assert.ok(whole.startsWith(`shop ${name.replaceAll('`', '')} To do The Works are not known`), whole)
+      assert.equal([...whole.matchAll(/sweep the/gi)].length, 1, whole)
+      at.dialog().close()
+    }
   }
 })
 
@@ -10498,7 +10722,7 @@ test('the ID of a Work in the text of a question or a task reads "a Work", and s
   at.go('#tasks?task=shop/t')
   await at.settle()
   const task = text(at.dialog().innerHTML)
-  assert.match(task, /^shop Look at a Work once .* About this task Look at a Work once .* 1 Work runs\. Mend what a Work left\. /)
+  assert.match(task, /^shop Look at a Work once .* About this task .* 1 Work runs\. Mend what a Work left\. /)
   assert.ok(!task.includes(id), task)
   at.dialog().close()
   at('#research')
@@ -10714,6 +10938,95 @@ test('in the wide layout the first that waits stands beside the list, and a pres
   await at.settle()
   assert.match(pane(), asked)
   assert.deepEqual(marked(at), [limit])
+})
+
+test('a running Work chosen on Home and the task beside the list of Tasks each stay while the other page is looked at, are read once, and stand on their own page alone', async () => {
+  // An answer to a read comes when it is let: also after its page was left.
+  const held: (() => void)[] = []
+  const work = (n: number, title: string) => shownWork(n, [['implement', 'running', [['running', 'codex/1']]]], (one) => (one.status = 'running'), title)
+  const shown = lists([item('First'), item('Busy', { state: 'in progress', works: [oneWork(2, 'running')] })], {}, (answer) => {
+    answer.operator.asked.items = [{ project: 'shop', text: '- 2026-01-15 07:00 UTC: Raise the limit?', omitted: 0 }]
+  })
+  const at = await page(shown, {
+    item: async (query) => {
+      await new Promise<void>((resolve) => held.push(resolve))
+      return { status: 200, body: { works: [query.get('work') ? { ...work(1, 'The export'), id: RUNNING } : work(2, 'The other')] } }
+    },
+  })
+  at.turn(false, 1320)
+  at.go('#home')
+  pressRow(at, `run-${RUNNING}`)
+  const ofWork = `work=${RUNNING}&from=0`
+  const ofTask = 'project=shop&item=Busy&from=0'
+  const come = async () => {
+    for (const answer of held.splice(0)) answer()
+    await at.settle()
+  }
+  const pane = () => text(paneOf(at.byId('view').innerHTML))
+  const onHome = (read: boolean) => {
+    assert.match(pane(), /^shop The export command writes CSV Began 19 min ago, w-0{15}1 /)
+    assert.match(pane(), read ? /Writing the change Codex 1/ : /Reading the Works…/)
+    assert.doesNotMatch(pane(), /Busy|The other/)
+    assert.deepEqual(marked(at), [`run-${RUNNING}`])
+  }
+  const onTasks = (read: boolean) => {
+    assert.match(pane(), /^shop Busy In progress /)
+    assert.match(pane(), read ? /The other .*Writing the change Codex 1/ : /Reading the Works…/)
+    assert.doesNotMatch(pane(), /The export/)
+    assert.deepEqual(current(at.byId('view').innerHTML), ['Busy Running'])
+  }
+  await at.settle()
+  onHome(false)
+  at.go('#tasks')
+  await at.settle()
+  onTasks(false)
+  assert.deepEqual(at.asked, [ofWork, ofTask])
+  // Both answers come while Tasks is seen.
+  await come()
+  onTasks(true)
+  for (let turn = 0; turn < 2; turn++) {
+    at.go('#home')
+    await at.settle()
+    onHome(true)
+    at.press({ now: '1' })
+    await at.settle()
+    onHome(true)
+    // The same task by its own address, then by that of the page.
+    if (turn) {
+      at.go('#tasks?task=shop/Busy')
+      onTasks(true)
+      at.go('#home')
+    }
+    at.go('#tasks')
+    await at.settle()
+    onTasks(true)
+  }
+  assert.deepEqual(at.asked, [ofWork, ofTask])
+  // "Read again" is of what stands there.
+  at.press({ older: 'again' })
+  await come()
+  assert.deepEqual(at.asked, [ofWork, ofTask, ofTask])
+  at.go('#home')
+  at.press({ older: 'again' })
+  await come()
+  assert.deepEqual(at.asked, [ofWork, ofTask, ofTask, ofWork])
+  onHome(true)
+  assert.equal(at.dialog().open, false)
+  // Once it runs no more, its end is read by a button there.
+  Object.assign(
+    shown,
+    lists([], {}, (answer) => (answer.running.items = [])),
+  )
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(paneOf(at.byId('view').innerHTML), /Its steps were read while it ran\. <button data-older="again">Read again<\/button>/)
+  Object.assign(shown, lists([item('Busy', { state: 'in progress', works: [oneWork(2, 'running')] })]))
+  at.press({ now: '1' })
+  await at.settle()
+  // On a phone nothing stands beside the list, so no row of it is marked.
+  at.turn(true)
+  at.go('#tasks')
+  assert.deepEqual(current(at.byId('view').innerHTML), [])
 })
 
 test('on a phone a press on a question, a sign-in, a running Work, a row to check and a part of System opens the dialog, and nothing stands beside the list', async () => {

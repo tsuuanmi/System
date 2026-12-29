@@ -22,6 +22,17 @@
     min-width: 44px;
   }
 
+  /* The number of a pull request, in the line of its title: a line that is cut has the room for it too. */
+  #pulls-in .li > div:first-child > a[href] {
+    display: inline;
+    min-width: 0;
+    padding-block: 14px;
+  }
+  #pulls-in .li > div:first-child {
+    padding-block: 14px;
+    margin-block: -14px;
+  }
+
   /* In a line of a report what is pressed is higher than what is seen, so that the lines stay as they are. */
   #view .report :is(p, td, th, li, h2, h3, h4, h5, h6, blockquote, b, .src div) > a[href] {
     display: inline;

@@ -58,7 +58,7 @@ const changed = (p, typed) => {
       .join('')
   return L.length || (notes && !typed.length)
     ? groupOfRows(
-        { k: 'changes', name: 'Other published changes', open: false },
+        { k: 'changes', name: 'Other published changes', open: false, dotted: L.some((w) => dot(w.project)) },
         L.length,
         L.map(
           (w) =>

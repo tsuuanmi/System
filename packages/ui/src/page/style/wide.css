@@ -232,18 +232,10 @@
       max-width: none;
     }
 
-    /* A pull request: its title, its checks below it, and the button at the right of both. */
-    #pulls-in .li {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0 16px;
-    }
-    #pulls-in .li > button {
-      grid-area: 1 / 2 / span 2;
-    }
-
+    /* A line of a pull request, a failed Work or a Schedule ends in its column. */
     #pulls-in .li > div:first-child,
     #view .acc > span {
+      display: block;
       max-width: none;
       overflow: hidden;
       text-overflow: ellipsis;

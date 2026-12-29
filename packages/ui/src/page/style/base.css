@@ -390,6 +390,21 @@ select {
   border-color: #0000;
   background: none;
 }
+/* The words of a button for more begin where the names of the rows above it do: `--in` is the dot before these with its room. */
+[data-more],
+.gap > [data-older] {
+  margin-left: calc(var(--in) - 13px);
+  padding: 6px 12px;
+}
+.gap {
+  --in: 0px;
+}
+.card + .gap {
+  --in: 20px;
+}
+.gap.dotted {
+  --in: 16px;
+}
 select {
   appearance: none;
   padding-right: 32px;

@@ -6,9 +6,28 @@ const ours = (r) => [D.approve?.repository, ...D.pullsLeft.listed].some((x) => x
 const PULL =
   /((?:\b(?:pull request|PR) )?)(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+))(?![\d…/#]|\?\w)|(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])|\b(?:pull request|PR) #?(\d+)(?![\d…]|\.\d)/gi
 
+// Any other address that begins with `https://`, in a text that `e` gave, where quotes and the marks of HTML end it.
+const LINKS = RegExp(PULL.source + /|(?<![\w+.:/=?%@~-])(https:\/\/(?:&#38;|[^\s&])+)/.source, 'gi'),
+  PAIR = { ')': '(', ']': '[', '}': '{' },
+  // Without the marks after it: those of a sentence, and a bracket that it did not open. The end of a cut one is not known.
+  address = (t) => {
+    let u = t
+    for (;;) {
+      const x = u.at(-1)
+      if (x === '…') return ''
+      if (u.endsWith('&#38;') || !(PAIR[x] ? u.split(x).length > u.split(PAIR[x]).length : /[.,;:!?*`’”»]/.test(x))) break
+      u = u.slice(0, -1)
+    }
+    return /^https:\/\/[\p{L}\p{N}[]/iu.test(u) ? u : ''
+  }
+
 const to = (u, t) => `<a href="${u}">${t}</a>`,
   prose = (t, L = []) =>
-    e(anon(t)).replace(PULL, (all, pre, u, r, c, r1, c1, c2) => {
+    e(anon(t)).replace(LINKS, (all, pre, u, r, c, r1, c1, c2, web) => {
+      if (web) {
+        const w = address(web)
+        return w ? to(w, w) + web.slice(w.length) : web
+      }
       if (u) return ours(r) ? to(u, 'PR ' + c) : pre + to(u, u)
       const y = L.find((x) => x.number === +(c1 || c2) && (!r1 || x.repository.toLowerCase() === r1.toLowerCase()))
       return y ? to(`https://github.com/${y.repository}/pull/${y.number}`, all) : all
@@ -122,7 +141,7 @@ const askHtml = (a) => {
 }
 
 // The same in the pane: its short name and when it was asked, then the question, what is recommended, the rest, and what can be
-// pressed. A question that its name says whole is not said again.
+// pressed. A question that its name says whole is not said again, unless it has an address to press.
 const askPane = (a) => {
   const L = a.linked || [],
     say = (t) => prose(t, L),
@@ -130,5 +149,5 @@ const askPane = (a) => {
     q = a.question || a.note,
     name = naming(D.asked.map(asks))(asks(a)),
     listed = L.map((y) => D.pulls.find((x) => x.repository === y.repository && x.number === y.number)).filter(Boolean)
-  return `${paneHead(whose(a.project), name, cap1(askedAt(a)))}${cap1(unmarked(q).trim()) === name ? '' : note(q)}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<div>${reviews(a)}</div><p class="d">You answer in your chat with the Coordinator.</p>`
+  return `${paneHead(whose(a.project), name, cap1(askedAt(a)))}${cap1(unmarked(q).trim()) === name && !q.includes('https://') ? '' : note(q)}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<div>${reviews(a)}</div><p class="d">You answer in your chat with the Coordinator.</p>`
 }

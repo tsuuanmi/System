@@ -42,7 +42,11 @@ const failures = () => {
             'Settled since',
             L.filter((b) => SETTLED.includes(b.later)),
           )) +
-    (all.length > L.length ? `<p class="gap"><button data-more="failed">Show ${all.length - L.length} more</button></p>` : '') +
+    moreOf(
+      'failed',
+      all.length - L.length,
+      L.some((b) => dot(b.project)),
+    ) +
     (c ? `<p class="d gap">${c} not listed.</p>` : '')
   )
 }
