@@ -243,8 +243,9 @@ deleted Schedules, each kind in a fold, with how they repeat, where they can be 
   words, without the name of its Project in front.
 - **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the question of its Project with
   its title that a Schedule holds and that does not rest; the `topic` of `research.list`, unless that is a Schedule with questions
-  of other topics. A paused or deleted Schedule counts too, unless one in use has its name. Else the answer stands under
-  "Without a topic", the last of its Project. What has no Project stands under "No project", the last of all.
+  of other topics. A paused or deleted Schedule counts too, unless one in use has its name; when questions of it are not read,
+  the page says so, and that their answers may stand under another topic. Else the answer stands under "Without a topic", the
+  last of its Project. What has no Project stands under "No project", the last of all.
 
 **A topic** has these parts, each only where there is something: "Learned", a fold "Note", "Questions" and "Answers". Its address
 is `#research?topic=<project>/<topic>`: a reload keeps it, the back button leaves it, and for one that is not there the page
@@ -259,8 +260,8 @@ and moves the others. A time that cannot be told is left out: every one while th
 of another cadence. Where the calendar of this machine does not give the stored one, only the first question has a next time.
 At a question whose Task the Host refuses, the Schedule stops, since the Host asks that one again each time: the page says so
 with why, and neither it nor any after it has a next time. While the Host does not tell its Schedules, none has. Files that the
-Host does not ask are named below. At most 200 files of a Schedule are read; the rest are counted, and then too only the first
-next time is known.
+Host does not ask are named below. At most 200 files of a Schedule are read, also of a paused or deleted one; the rest are
+counted, and then too only the first next time is known.
 
 The dialog says a cadence in words where they are true of the expression (`every 6 hours`, `daily at 08:00`, `Mondays, every
 hour from 08:20 to 12:20`), in the time zone of the Host, and else as it is written behind "Expression".

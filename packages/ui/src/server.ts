@@ -306,10 +306,12 @@ export function createUi(options: Options): Server {
       const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
       const labelled = writes === undefined ? answer : { ...(await relabelled(answer, writes)), write: token }
       const settings = options.schedules?.view()
+      // Both begin before anything is waited for, so that the turns are those of the entries.
+      const [aside, turns] = settings ? await Promise.all([questions!.kept(settings.aside), questions!.turns()]) : []
       const scheduled = options.schedules
         ? {
             ...labelled,
-            settings: { ...settings, aside: await questions!.kept(settings!.aside), turns: await questions!.turns(), ...(schedules ? { token } : {}) },
+            settings: { ...settings, aside, turns, ...(schedules ? { token } : {}) },
             learning: readLearning(options.schedules.home),
           }
         : labelled

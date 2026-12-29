@@ -53,8 +53,8 @@ interface Made {
 type Asked = { topic: string } & ({ title: string; why?: string } | { file: string; why: string })
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
- * time where that can be told, or why the Host stops at it; how many more there are; and the files that are none. Each has its
- * topic.
+ * time where that can be told, or why the Host stops at it; how many more there are, `split` where one of these has another
+ * topic than that of the Schedule; and the files that are none. Each has its topic.
  */
 export type Turn = { name: string } & (
   | { failed: string }
@@ -62,10 +62,12 @@ export type Turn = { name: string } & (
       nextAt?: string
       questions: (Asked & { at?: string })[]
       more?: number
+      split?: true
       refused: { file: string; why: string; topic: string }[]
       resting: number
     }
 )
+type Kept = { failed: string } | { questions: Asked[]; more?: number; split?: true }
 export interface Listing {
   questions: Listed[]
   resting: Listed[]
@@ -205,6 +207,14 @@ function brief(given: Record<string, unknown>): Record<string, unknown> {
 
 /** The topic that a file name gives, by the rule of `@system/reports` (`namesOf`): one that is no `<topic>--<question>` is of the topic named as the Schedule. */
 const topicOf = (file: string, schedule: string) => /^([a-z0-9]+(?:-[a-z0-9]+)*)--[a-z0-9]+(?:-[a-z0-9]+)*\.yml$/.exec(file)?.[1] ?? schedule
+
+/** How many files there are beyond those that are read, and whether the name of one gives another topic than that of the Schedule. */
+function beyond(files: string[], schedule: string): { more?: number; split?: true } {
+  const rest = files.slice(MOST_LISTED)
+  return { ...(rest.length ? { more: rest.length } : {}), ...(rest.some((file) => topicOf(file, schedule) !== schedule) ? { split: true } : {}) }
+}
+
+const unreadFor = (error: unknown) => (error instanceof Refused ? error.message : `the Questions could not be read (${codeOf(error)})`)
 
 /** Why the Host would not admit a Question for the Workflow of the entry of its Schedule; nothing where it would. */
 function refusal(entry: Record<string, unknown>, task: Record<string, unknown>): string | undefined {
@@ -397,9 +407,9 @@ export function createQuestions(schedules: Schedules) {
           asked.push({ title: shown(one.title)!, topic, ...(why === undefined ? {} : { why: shown(`the Host refuses it, and asks none after it: ${why}`)! }) })
         } else (one.unread ? asked : none).push({ file, why: one.why, topic })
       }
-      const more = Math.max(0, order.length - MOST_LISTED)
+      const rest = beyond(order, name)
       // With more files than are read, how many of them have a turn is not known.
-      const times = asked.length && !more ? await timesOf(entry.at) : []
+      const times = asked.length && !rest.more ? await timesOf(entry.at) : []
       const nextAt = state.at === entry.at && typeof state.nextAt === 'string' && !Number.isNaN(Date.parse(state.nextAt)) ? state.nextAt : undefined
       const ahead = nextAt !== undefined && Date.parse(nextAt) > schedules.now()
       // The times after the stored one follow it only where the calendar gives that one too.
@@ -412,12 +422,12 @@ export function createQuestions(schedules: Schedules) {
         name,
         ...(nextAt === undefined ? {} : { nextAt }),
         questions,
-        ...(more ? { more } : {}),
+        ...rest,
         refused: none,
         resting: ymls(directory && readable(directory, 'retired')).length,
       }
     } catch (error) {
-      return { name, failed: error instanceof Refused ? error.message : `the Questions could not be read (${codeOf(error)})` }
+      return { name, failed: unreadFor(error) }
     }
   }
 
@@ -514,19 +524,19 @@ export function createQuestions(schedules: Schedules) {
       return Promise.all(entries.filter((entry) => typeof entry?.name === 'string').map(turn))
     },
 
-    /** The entries kept aside, each with its Questions and their topics, which its answers stand under; none where these cannot be read. */
-    kept: <T extends Record<string, unknown>>(aside: T[]): Promise<(T & { questions: Asked[] })[]> =>
+    /** The entries kept aside, each with its Questions and their topics, which its answers stand under, and what was not read of them as in `Turn`. */
+    kept: <T extends Record<string, unknown>>(aside: T[]): Promise<(T & Kept)[]> =>
       Promise.all(
         aside.map(async (entry) => {
           const name = entry.name as string
-          let files: Listed[] = []
           try {
             const { within, directory } = folder(entry, false)
-            files = (await listed(within, directory, false))[0]
-          } catch {
-            // Its answers stand under what the Host says.
+            const [files] = await listed(within, directory, false)
+            const questions = files.map((one) => ({ ...('title' in one ? { title: one.title } : one), topic: topicOf(one.file, name) }))
+            return { ...entry, questions, ...beyond(ymls(directory), name) }
+          } catch (error) {
+            return { ...entry, failed: unreadFor(error) }
           }
-          return { ...entry, questions: files.map((one) => ({ ...('title' in one ? { title: one.title } : one), topic: topicOf(one.file, name) })) }
         }),
       ),
 
