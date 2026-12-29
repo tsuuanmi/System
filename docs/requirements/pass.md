@@ -1,5 +1,5 @@
 ---
-summary: What a pass is for Development, Research and Engineering, and what checks each condition today
+summary: What a pass is for Development, Research and Operations, and what checks each condition today
 related: ["[[docs/requirements/purpose]]", "[[docs/requirements/stability]]", "[[docs/architecture/work-and-pull-request]]", "[[docs/operations/work-and-clients]]"]
 ---
 # What a pass is
@@ -52,13 +52,13 @@ For `research` and `investigate`. The subject is the hash of the final text.
 
 **It allows** the result to be recorded as settled. **It does not allow** a change to start from it; the [findings loop](../architecture/findings-loop.md) has a grant of its own. `attest` is judged by its quotations and a reader. A `brainstorm` and a `sort` never pass: they propose or order.
 
-## Engineering
+## Operations
 
 The subject is a case at a commit over a window.
 
 | Condition | Today |
 | --- | --- |
-| Every limit was measured and met, and no command failed | Program: the [table of the case](../../packages/verification/docs/engineering.md) |
+| Every limit was measured and met, and no command failed | Program: the [table of the case](../../packages/verification/docs/operations.md) |
 | A reader found the commands of the case sound before the run | Reader: [merge the case first](../operations/judge-a-running-system.md) |
 | The case and its files did not change since the window began | Not built |
 | The release that ran is the commit that is judged | Not built |

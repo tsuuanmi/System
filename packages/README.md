@@ -43,7 +43,7 @@ A package imports only itself and the names in code in the last column. A name a
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
 | Clients, outside the Host | `cli`, `reports` | `api` |
 | A client with a row that runs it beside the Host | `mcp` | `api`; of `ui` only what keeps such a process, `ui/beside` |
-| A client that also edits the Schedules | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of `work` only what checks a Task, `work/task` and `work/workflows` |
+| A client that also edits the Schedules | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of the Works what checks a Task, `work/task` and `work/workflows`, and what the names of Workflows and Workers say, `work/names` |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
 | A client that merges what the gate allows | `merge` | the merge command of the dashboard, `ui/approve` |
 

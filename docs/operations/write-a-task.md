@@ -57,10 +57,10 @@ The Task names the review and what to do about it. The Worker gets [the reviews 
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` |
 | `sort` | `title`, `goal`, `known`, `results` | `context`, `constraints` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` |
-| `engineering` | `title`, `case`, `since`, `until` | `context` |
+| `operations` | `title`, `case`, `since`, `until` | `context` |
 | `review` | `title`, `reviews` (a Work ID) | `context` |
 
-Submit `development`, `investigate` and `engineering` with `repository` and maybe `ref`, `review` with neither, `research` with `project` and maybe `topic`, and the others maybe with `project`.
+Submit `development`, `investigate` and `operations` with `repository` and maybe `ref`, `review` with neither, `research` with `project` and maybe `topic`, and the others maybe with `project`.
 
 - `decides`: what the answer would change. `evidence`: what counts as an answer.
 - `results`: each under its Question and Work ID. `known`: the findings to sort them against, one a line with ID and state, or that there are none. The `goal` of `sort` gives the exact form of the answer.

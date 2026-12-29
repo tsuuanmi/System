@@ -11,7 +11,7 @@ An Account takes only the steps that its `capabilities` name. The default is `de
 | [A review](#reviews) | `review.finding` | At least two Accounts, or one that never writes |
 | [A brainstorm](#ask-for-a-brainstorm) | `brainstorm.idea`, `brainstorm.synthesis` | Coding agents, websites |
 | [A question about a repository](ask-for-research.md) | `investigate.report` | Coding agents |
-| [An engineering case](judge-a-running-system.md) | `engineering.report` | Coding agents |
+| [An operations case](judge-a-running-system.md) | `operations.report` | Coding agents |
 | [Sorting research results](#sort-research-results) | `findings.sort` | Websites |
 
 Name all that it is to take, the default too, in its entry of `cordis.patch.yml`: `capabilities: [develop.implement, review.finding]`. The edit applies without a restart.

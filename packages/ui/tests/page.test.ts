@@ -5142,6 +5142,15 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
     shownWork(6, [], (work) => {
       work.workflow = { id: 'research', version: 1 }
     }),
+    // One stored under the former name of its Workflow, and one of now.
+    ...['engineering', 'operations'].map((name, n) =>
+      shownWork(7 + 2 * n, [['measure', 'failed', [['failed', `${name}/measure`]]]], (work) => {
+        work.workflow = { id: name, version: 1 }
+        work.reason = `the step went to ${name}/measure, ${name}.report; see docs/engineering.report`
+        work.steps[0].reason = `the Worker ${name}/measure stopped`
+        work.steps[0].attempts[0].reason = `no Worker is left for ${name}.measure: none`
+      }),
+    ),
   ]
   const rows = [
     { id: ref(2), workflow: 'review', reviews: ref(1) },
@@ -5150,6 +5159,8 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
     { id: ref(4), workflow: 'review', reviews: ref(8) },
     { id: ref(5), workflow: 'development', repairs: ref(8) },
     { id: ref(6), workflow: 'research' },
+    { id: ref(7), workflow: 'engineering' },
+    { id: ref(9), workflow: 'operations' },
   ].map((one) => ({ status: 'succeeded', ...one }))
   const at = await page(lists([item('a', { works: rows })]), { item: async () => ({ status: 200, body: { works } }) })
   at.go(linkOf(at('#tasks'), 'a'))
@@ -5165,13 +5176,62 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
       const [, pull] = /<b>Pull request<\/b><span>([^<]*)</.exec(row) ?? []
       return [kind, workflow, pull].filter(Boolean).join(', ')
     }),
-    ['Research', 'Repair, development, PR 278', 'Review, PR 278', 'Change, development, PR 290', 'Repair, development, PR 290', 'Review, PR 290'],
+    [
+      'Measurement, operations',
+      'Measurement, operations',
+      'Research',
+      'Repair, development, PR 278',
+      'Review, PR 278',
+      'Change, development, PR 290',
+      'Repair, development, PR 290',
+      'Review, PR 290',
+    ],
   )
   // Each has its duration and its age in its line, its title below that, and in the fold when it began and how long it took.
   assert.deepEqual(
     shown.map((row) => /^\w+ (.*? ago) (Title \d) .*, (began [\d:]+, took \d+ min)/.exec(text(row))?.slice(1)),
-    [6, 5, 4, 1, 3, 2].map((n) => ['5 min 1 min ago', `Title ${n}`, 'began 09:00, took 5 min']),
+    [9, 7, 6, 5, 4, 1, 3, 2].map((n) => ['5 min 1 min ago', `Title ${n}`, 'began 09:00, took 5 min']),
   )
+  const measured = shown.slice(0, 2).map((row) => text(row).replaceAll(/w-0+\d|Title \d/g, ''))
+  assert.match(measured[0]!, /Measuring .* operations\/measure/)
+  assert.equal(measured[0], measured[1])
+  assert.doesNotMatch(at.dialog().innerHTML.replaceAll('docs/engineering.report', ''), /engineering/)
+  // One that runs, in its row and its dialog, also when `work.show` gave no answer.
+  const runs = async (name: string, waiting: string, read: boolean) => {
+    const work: any = Object.assign(workShow(ref(9), [['measure', 'running', [['running', `${name}/measure`]]]]), { status: 'running', waiting })
+    work.workflow = { id: name, version: 1 }
+    const works = [{ id: ref(9), workflow: name, status: 'running' }]
+    const running = { id: ref(9), title: 'Judge', project: 'shop', workflow: name, admittedAt: work.admittedAt, waiting }
+    const at = await page(
+      lists([item('a', { state: 'in progress', works })], { shown: read ? [[ref(9), { result: work }]] : [] }, (answer) => {
+        answer.running.items = [running]
+      }),
+      { item: async () => ({ status: 200, body: { works: [detail(work, 'Judge')] } }) },
+    )
+    at.turn(false)
+    at.press({ mode: 'table' })
+    const row = text(at('#tasks'))
+    at.turn(true)
+    at('')
+    const said = text(at.press({ run: ref(9) }))
+    at.go(linkOf(at('#tasks'), 'a'))
+    await at.settle()
+    return [row, said, text(at.dialog().innerHTML)]
+  }
+  for (const read of [true, false])
+    for (const waiting of [
+      (name: string) => `the Worker ${name}/measure on step measure`,
+      (name: string) => `Attempt measure-0 of an earlier Host is not confirmed stopped: its Account ${name}/measure is not in the settings`,
+    ]) {
+      const drawn = await runs('engineering', waiting('engineering'), read)
+      assert.deepEqual(drawn, await runs('operations', waiting('operations'), read))
+      // The Worker tag of its row, but not for an Attempt that is not confirmed stopped; the dialog of the Work; that of its task.
+      const waits = waiting('').startsWith('Attempt')
+      assert.deepEqual(
+        drawn.map((shown) => /operations\/measure/.test(shown)),
+        [!waits, true, true],
+      )
+    }
   // An address that is not https is named and not linked, of a pull request of the task and of what a Work published.
   const url = 'javascript:alert(1)'
   const bad = shownWork(1, [], (work) => {
@@ -5702,7 +5762,7 @@ const MISSING: [string, string][] = [
   [PUSH_FAILED, 'A repair is done, and its push failed'],
   ['missing: a review of this head that names no weakened test is needed: fewer tests are in packages/a/tests/one.test.ts', 'It needs a review of its tests'],
   [
-    'missing: a review of this head is needed, whatever the size: the change touches what judges Research or Engineering, or a skill: packages/verification/src/citations.ts',
+    'missing: a review of this head is needed, whatever the size: the change touches what judges Research or Operations, or a skill: packages/verification/src/citations.ts',
     'It needs a review, however small it is',
   ],
   [

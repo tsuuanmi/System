@@ -127,7 +127,7 @@ export interface Left {
  *   another machine that does not answer a cancel is `cancelled` after 25 s, and may still run there.
  * - The Worker has `settle`. It answers `true`, or what the Attempt left, with no process of the Attempt alive, also
  *   for the Attempt of a Host that died, where the Worker starts processes.
- * The citation and engineering Workers of `packages/verification` run under none of these cases, and the cases hold
+ * The citation and operations Workers of `packages/verification` run under none of these cases, and the cases hold
  * nothing of `secrets`, `quota` or `account`.
  */
 export interface Worker {

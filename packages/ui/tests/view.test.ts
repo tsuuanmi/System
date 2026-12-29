@@ -1481,3 +1481,30 @@ test('the day a Work ended is the day in the time zone of the Host', () => {
   // 18:00 on the 14th there.
   inZone('America/Los_Angeles', () => assert.equal(settledBy('2026-01-15', 'failed', '2026-01-15T02:00:00.000Z'), 'done'))
 })
+
+test('a Work under the former name of its Workflow stands in the view as one of now, wherever an answer names it', () => {
+  const under = (workflow: string) => {
+    const reason = `step report failed: no Worker is left for ${workflow}.report: codex/1 (out of quota)`
+    const works = [FAILED, SECOND].map((id) => ({ id, workflow, title: 'Judge', project: 'shop', status: 'failed', admittedAt: AT, reason }))
+    return made(
+      {
+        works: { result: { works: works as any } },
+        lists: [
+          ['shop', { result: { project: 'shop', items: [{ ...works[0], when: 'now', state: 'to do', because: 'b', works: [works[0]], pulls: [] }] } as any }],
+        ],
+      },
+      (answer) => {
+        answer.running.items[0].workflow = workflow
+        for (const one of answer.ended.latest.items) one.workflow = workflow
+        answer.ended.latest.items[0].reason = reason
+        answer.ended.failures.items[0].reason = reason
+      },
+    )
+  }
+  const now = under('operations')
+  assert.deepEqual(
+    [now.running[0].workflow, now.failures.rows[0].works[0].workflow, now.ended.done[0].workflow, now.tasks[0].works[0].workflow],
+    Array(4).fill('operations'),
+  )
+  assert.deepEqual(under('engineering'), now)
+})

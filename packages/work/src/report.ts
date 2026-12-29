@@ -4,7 +4,7 @@
  * finds the ones that belong together by a map.
  */
 import type { Result, WorkView } from '@system/api'
-import { isProgram, providerOf } from './record.ts'
+import { isProgram, providerOf } from './names.ts'
 import { unmetCriteria } from './task.ts'
 
 export type Report = Result<'work.report'>

@@ -29,6 +29,7 @@ import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, GitError, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
 import { fitCheckResult, fitFigures, fitLeft, fitWorkerResult, mustFit } from './fit.ts'
+import { currentName, providerOf } from './names.ts'
 import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
@@ -48,7 +49,6 @@ import {
   lanesOf,
   nextMove,
   nextMoves,
-  providerOf,
   readsDiff,
   readySince,
   recordSchema,
@@ -98,7 +98,7 @@ export { countingWindows } from './headroom.ts'
 export { destinationRepository, fetchBranch, ghRun, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
 export { failureClass, scheduleKey } from './report.ts'
-export { isProgram, providerOf } from './record.ts'
+export { isProgram, providerOf } from './names.ts'
 export { taskErrors } from './task.ts'
 export { reportsRefusal, workflows } from './workflows.ts'
 export { hasNotes } from './projects.ts'
@@ -327,6 +327,14 @@ function boundedParts(parts: readonly Part[]): string {
     .join('\n')
 }
 
+/** What a Worker offers, under the names of now, whichever its settings use: two names of one capability are one offer, and the regular one wins. */
+function offersOf({ capabilities, standby }: Worker): Pick<Worker, 'capabilities' | 'standby'> {
+  if ([...capabilities, ...(standby ?? [])].every((name) => name === currentName(name))) return { capabilities, ...(standby && { standby }) }
+  const regular = [...new Set(capabilities.map(currentName))]
+  const left = [...new Set(standby?.map(currentName))].filter((name) => !regular.includes(name))
+  return { capabilities: regular, ...(left.length ? { standby: left } : {}) }
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const now = () => new Date().toISOString()
 
@@ -530,10 +538,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The ceiling in force of an Account: its own, else that of the row. */
   const ceilingOf = (ref: string): number => workers.find((worker) => worker.ref === ref)?.quotaCeilingPercent ?? config.quotaCeilingPercent
   /** Whether a Worker has every capability, as a regular Worker or as a stand-by. */
-  const offers = (worker: Worker, required: readonly string[]): boolean =>
-    required.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true)
+  const offers = (worker: Worker, required: readonly string[]): boolean => {
+    const { capabilities, standby } = offersOf(worker)
+    return required.every((capability) => capabilities.includes(capability) || standby?.includes(capability) === true)
+  }
   /** Whether a Worker offers something the step asks for only as a stand-by. */
-  const standsBy = (worker: Worker, required: readonly string[]): boolean => required.some((capability) => !worker.capabilities.includes(capability))
+  const standsBy = (worker: Worker, required: readonly string[]): boolean => {
+    const { capabilities } = offersOf(worker)
+    return required.some((capability) => !capabilities.includes(capability))
+  }
   /**
    * The Workers with every capability, less those of a passed-over provider and those whose login is barred, or is the one that
    * a barred ref has now: a review never goes to an Account that wrote the change, nor to one that shares its login, and an
@@ -1309,16 +1322,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
 
   const login = (worker: Worker) => worker.login ?? worker.ref
+  /** The listed Worker of a recorded ref, which can be the former name of a program. */
+  const listed = (ref: string | undefined): Worker | undefined => (ref === undefined ? undefined : workers.find((worker) => worker.ref === currentName(ref)))
   const listAttempts = () =>
     running().flatMap((work) =>
       work.view.steps.flatMap((step) => {
         const attempt = step.attempts.at(-1)
         if (step.state !== 'running' || !attempt) return []
         const dispatch = table.get(work.view.id)!.events.findLast((event) => event.type === 'dispatched' && event.attempt === attempt.id)
-        const worker = workers.find((worker) => worker.ref === attempt.worker)
-        return [
-          { work, step, attempt, login: dispatch?.type === 'dispatched' ? (dispatch.login ?? (worker ? login(worker) : attempt.worker)) : attempt.worker },
-        ]
+        const worker = listed(attempt.worker)
+        const own = dispatch?.type === 'dispatched' ? (dispatch.login ?? (worker ? login(worker) : attempt.worker)) : attempt.worker
+        // A program has no login but its ref, so one under its former name holds the place of the program of now.
+        return [{ work, step, attempt, login: own !== undefined && own === attempt.worker ? currentName(own) : own }]
       }),
     )
   const attempts = () => {
@@ -1396,7 +1411,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const earlier = ({ attempt }: { attempt: Attempt }) => `; ${unstopped(attempt)}`
   /** That an Attempt may still run. Which Accounts are missing is known once every row is mounted. */
   const unstopped = ({ id, worker }: Attempt) => {
-    const missing = complete && worker !== undefined && !workers.some(({ ref }) => ref === worker)
+    const missing = complete && worker !== undefined && !listed(worker)
     return `Attempt ${id} of ${ending.has(id) ? 'a cancelled Work' : 'an earlier Host'} is not confirmed stopped${missing ? `: its Account ${worker} is not in the settings` : ''}`
   }
   /** Why a repair is given to nobody yet: git failed when the Host asked who wrote the change, and has for less than RETURN_MS. */
@@ -1571,7 +1586,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const text = definition.kind === 'worker' && definition.produces === 'text'
       const base = definition.kind === 'worker' ? baseOf(work, definition) : undefined
       // The listed one knows the settings of now, as a new address of a machine. One whose Account was removed is still asked about what it ran.
-      const worker = workers.find((worker) => worker.ref === attempt.worker) ?? ending.get(attempt.id)?.worker
+      const worker = listed(attempt.worker) ?? ending.get(attempt.id)?.worker
       const ask =
         definition.kind === 'check'
           ? checkRunner?.settle && (() => checkRunner!.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository))
@@ -3065,11 +3080,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return workers.map((worker) => {
         const { state, until } = states[worker.ref]!
         const reading = known.get(worker.ref)?.reading
+        const { capabilities, standby } = offersOf(worker)
         return {
           ref: worker.ref,
           runtime: worker.runtime,
-          capabilities: [...worker.capabilities],
-          ...(worker.standby === undefined ? {} : { standby: [...worker.standby] }),
+          capabilities: [...capabilities],
+          ...(standby === undefined ? {} : { standby: [...standby] }),
           state,
           ...(reading === undefined ? {} : { quota: reading }),
           ...(reading === undefined && worker.quota === undefined ? {} : { quotaCeilingPercent: ceilingOf(worker.ref) }),

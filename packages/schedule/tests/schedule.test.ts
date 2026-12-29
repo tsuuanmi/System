@@ -72,6 +72,11 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
     )
   assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
   assert.doesNotThrow(() => validateSchedules({ schedules: [declaration, { ...declaration, name: 'one', reports: 1 }] }))
+  assert.deepEqual(
+    validateSchedules({ schedules: [{ ...declaration, workflow: 'engineering' }] }),
+    [{ ...declaration, workflow: 'operations' }],
+    'the former name of a Workflow is read as the name of now',
+  )
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.

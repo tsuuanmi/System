@@ -1,19 +1,17 @@
 /** One Work as the dialog of its task shows it: its steps, their Attempts, and what they took and cost. */
 import type { Result } from '@system/api'
+import { currentName, isProgram, currentNames } from '@system/work/names'
 import { cut, short } from './text.ts'
 
 /** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
 export const UNSTOPPED = /Attempt (\S+) of (?:an earlier Host|a cancelled Work) is not confirmed stopped/
-
-/** The runtimes whose Workers are programs of the Host, not Accounts. */
-export const PROGRAMS = ['citations', 'engineering']
 
 /** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
 const ATTEMPTS = 20
 const CRITERIA = 50
 
 type Attempt = Result<'work.show'>['steps'][number]['attempts'][number]
-const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.includes(worker.split('/')[0]!)
+const byProgram = ({ worker }: Attempt) => worker !== undefined && isProgram(worker)
 
 /**
  * How long an Attempt ran: what its Worker reported, else from its beginning to its end. When a lost one stopped is not
@@ -21,6 +19,9 @@ const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.incl
  */
 const ranFor = ({ status, usage, startedAt, endedAt }: Attempt) =>
   usage?.durationMs ?? (startedAt === undefined || endedAt === undefined || status === 'lost' ? undefined : Date.parse(endedAt) - Date.parse(startedAt))
+
+/** A recorded reason or what a Work waits for, cut, with the names of now. */
+const said = (text: string | undefined) => short(text && currentNames(text))
 
 /** The sum of the figures that are there, none when there is none. */
 const sum = (figures: (number | undefined)[]) => figures.reduce((all, one) => (one === undefined ? all : (all ?? 0) + one), undefined)
@@ -32,7 +33,7 @@ const sum = (figures: (number | undefined)[]) => figures.reduce((all, one) => (o
 function sumsOf({ kind, attempts }: Result<'work.show'>['steps'][number], timeOf: typeof ranFor) {
   const ended = attempts.filter(({ status }) => status !== 'running')
   const ran = ended.map(timeOf)
-  const costs = ended.flatMap((one) => (kind === 'check' || isProgram(one) ? [] : [one.usage?.costUsd]))
+  const costs = ended.flatMap((one) => (kind === 'check' || byProgram(one) ? [] : [one.usage?.costUsd]))
   const lacking = (figures: (number | undefined)[]) => figures.filter((one) => one === undefined).length || undefined
   return { ms: sum(ran), untimed: lacking(ran), costUsd: sum(costs), uncosted: lacking(costs) }
 }
@@ -59,7 +60,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
   return {
     id,
     status,
-    workflow: workflow.id,
+    workflow: currentName(workflow.id),
     title: short(title, 300),
     repairs: work.repairs,
     reviews: work.reviews?.work,
@@ -70,8 +71,8 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
       status === 'running' || (last?.step === undefined ? tried.length > 1 : last.at === work.updatedAt)
         ? undefined
         : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
-    reason: short(work.reason),
-    waiting: status === 'running' ? short(work.waiting) : undefined,
+    reason: said(work.reason),
+    waiting: status === 'running' ? said(work.waiting) : undefined,
     total: { ms: sum(steps.map(({ sums }) => sums.ms)), costUsd: sum(steps.map(({ sums }) => sums.costUsd)) },
     pr: publication?.number ?? work.reviews?.number,
     published: url || comment ? { number: publication!.number, url, comment } : undefined,
@@ -80,7 +81,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
       id: step.id,
       kind: step.kind,
       state: step.state,
-      reason: short(step.reason),
+      reason: said(step.reason),
       tries: step.attempts.length,
       ...sums,
       earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
@@ -88,11 +89,11 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
         const { id, status, worker, model, reason, unavailable, usage, report, startedAt, endedAt } = attempt
         return {
           status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status,
-          worker,
-          program: isProgram(attempt) || undefined,
+          worker: worker && currentName(worker),
+          program: byProgram(attempt) || undefined,
           model,
           unavailable,
-          reason: short(reason),
+          reason: said(reason),
           startedAt,
           endedAt,
           ms: timeOf(attempt),

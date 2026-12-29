@@ -10,7 +10,7 @@ const KIND = {
     investigate: 'Investigation',
     attest: 'Check of a report',
     sort: 'Sorting of results',
-    engineering: 'Measurement',
+    operations: 'Measurement',
   },
   NAME = {
     implement: 'Writing the change',

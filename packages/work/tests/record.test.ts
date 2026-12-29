@@ -18,6 +18,7 @@ import {
 import { expandPools, parseWorkflow, withRounds, workflows } from '../src/workflows.ts'
 import { sharedText } from '../src/shared.ts'
 import { failureClass } from '../src/report.ts'
+import { currentName, currentNames, isProgram } from '../src/names.ts'
 
 const at = '2026-12-19T00:00:00.000Z'
 const BASE = 'a'.repeat(40)
@@ -200,6 +201,63 @@ test('a stop of the Host opens each step once, keeps the Check subject, and leav
   }
 })
 
+test('only the names that the Workflow `operations` had are former names, alone and in a text, where a path stays', () => {
+  const former = ['engineering', ...['.measure', '.faults', '.report', '.verdict', '/measure', '/faults', '/verdict'].map((step) => `engineering${step}`)]
+  for (const name of former) {
+    const now = name.replace('engineering', 'operations')
+    assert.equal(currentName(name), now)
+    if (name !== 'engineering') assert.equal(currentNames(`to ${name}, (${name}) and ${name}.`), `to ${now}, (${now}) and ${now}.`)
+  }
+  const others = ['engineering/archive', 'engineering.archive', 'engineering/report', 'engineering.reports', 'engineering.report.md', 'reengineering.report']
+  for (const name of [...others, 'engineering-2', 'develop.implement']) assert.deepEqual([currentName(name), currentNames(name)], [name, name])
+  // What makes it a part of a path or of a longer name: before it, then after it.
+  for (const path of ['docs/engineering.report', 'my-engineering.report', 'a.engineering.report', 'engineering/measure/out', 'engineering.report-2'])
+    assert.equal(currentNames(`see ${path} there`), `see ${path} there`)
+  assert.deepEqual(['engineering/measure', 'operations/measure', 'engineering/archive'].map(isProgram), [true, true, false])
+})
+
+test('a Work stored under the former name of `operations` goes to the programs of now: at its beginning, once more after a stop in `measure` or `faults`, and no third time', () => {
+  const workflow = JSON.parse(JSON.stringify(workflows.operations).replaceAll('"operations', '"engineering'))
+  const next = (...events: Later[]) => nextMove(fold({ id: 'w', events: [{ ...admitted, workflow }, ...events] }))
+  const goes = (step: string, number: number, inputs: object[] = []) => ({
+    kind: 'worker',
+    step,
+    capabilities: [`operations.${step}`],
+    produces: 'text',
+    repository: 'read',
+    inputs,
+    attempt: `w.${step}.${number}`,
+    tried: [],
+  })
+  const began = (step: string, number: number, name: string): Later => ({
+    type: 'dispatched',
+    at,
+    step,
+    attempt: `w.${step}.${number}`,
+    worker: `${name}/${step}`,
+  })
+  const cut = (step: string, number: number): Later => ({ type: 'attempt-lost', at, step, attempt: `w.${step}.${number}` })
+  assert.deepEqual(next(), goes('measure', 1))
+  const first = [began('measure', 1, 'engineering'), cut('measure', 1)]
+  assert.deepEqual(next(...first), goes('measure', 2))
+  const stopped = 'the Host stopped while the Attempt was running'
+  assert.deepEqual(next(...first, began('measure', 2, 'operations'), cut('measure', 2)), { kind: 'finish', status: 'failed', reason: stopped })
+  // The program of now is asked, and what it answers of a command that is not repeated ends the Work.
+  const faults: Later[] = [
+    began('measure', 1, 'engineering'),
+    { type: 'observed', at, step: 'measure', attempt: 'w.measure.1', status: 'succeeded', output: 'sha256:measured' },
+    began('faults', 1, 'engineering'),
+    cut('faults', 1),
+  ]
+  assert.deepEqual(next(...faults), goes('faults', 2, [{ step: 'measure', output: 'sha256:measured' }]))
+  const refused: Later = { type: 'observed', at, step: 'faults', attempt: 'w.faults.2', status: 'failed', reason: 'faults is not run again' }
+  assert.deepEqual(next(...faults, began('faults', 2, 'operations'), refused), {
+    kind: 'finish',
+    status: 'failed',
+    reason: 'step faults failed: faults is not run again',
+  })
+})
+
 test('a step goes on from the change of its latest earlier Attempt that kept one, and the view says so', () => {
   const kept = (letter: string) => ({ ...change, commit: letter.repeat(40) })
   const cutOff = (number: number, change?: typeof base): Later[] => [
@@ -350,10 +408,10 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   )
   assert.deepEqual(
     Object.keys(workflows),
-    ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'],
+    ['attest', 'brainstorm', 'development', 'investigate', 'operations', 'research', 'review', 'sort'],
     'the Workflows distributed with the Host are the files of the package',
   )
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 13, 10])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version, workflows.operations!.version], [4, 13, 10, 3])
   for (const [workflow, step] of [
     ['development', 'implement'],
     ['research', 'synthesis'],

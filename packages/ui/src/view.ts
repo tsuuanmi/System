@@ -4,11 +4,12 @@
  * line to `unknown`, because an older Host lacks some operations.
  */
 import type { OperationName, Result } from '@system/api'
+import { currentName, isProgram, currentNames } from '@system/work/names'
 import { askedIn, linked } from './asked.ts'
 import { failuresOf, inWords, isMergedList, type ListItem } from './failures.ts'
 import type { Named, Names } from './names.ts'
 import { atWord, short } from './text.ts'
-import { PROGRAMS, UNSTOPPED } from './work.ts'
+import { UNSTOPPED } from './work.ts'
 
 /** The answer to one operation, or why there is none. */
 export type Answer<N extends OperationName> = { result: Result<N> } | { failed: string; missing?: true }
@@ -61,9 +62,23 @@ const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
 const NAMED_AFTER = /^\s+(?:of|in|on|from|at)\s+(?:the\s+)?(?:repository\s+)?[`*]*([\w.-]+\/[\w.-]+)/i
 
+/** A Work or a group of failures that an answer lists, with the names of now of its Workflow, in its reason and in what it waits for. */
+const ofNow = <T extends { workflow?: string | undefined; reason?: string | undefined; waiting?: string | undefined }>(one: T): T => ({
+  ...one,
+  ...(one.workflow === undefined ? {} : { workflow: currentName(one.workflow) }),
+  ...(one.reason === undefined ? {} : { reason: currentNames(one.reason) }),
+  ...(one.waiting === undefined ? {} : { waiting: currentNames(one.waiting) }),
+})
+const allOfNow = <T extends { items: Parameters<typeof ofNow>[0][] }>(list: T): T => ({ ...list, items: list.items.map(ofNow) })
+
 export function view(answers: Answers) {
   if ('failed' in answers.status) throw new Error(answers.status.failed)
-  const status = answers.status.result
+  const { running: listed, ended } = answers.status.result
+  const status = {
+    ...answers.status.result,
+    running: allOfNow(listed),
+    ended: { ...ended, failures: allOfNow(ended.failures), latest: allOfNow(ended.latest) },
+  }
   const unknown: string[] = []
   /** The operations the Host does not have, which are no failure. */
   const missing = new Set<string>()
@@ -75,7 +90,7 @@ export function view(answers: Answers) {
   const host = got('host.status', answers.host)
   const workers = got('worker.list', answers.workers)?.workers ?? []
   const research = got('research.list', answers.research)?.results ?? []
-  const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, work]))
+  const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, ofNow(work)]))
   if (answers.worksShort !== undefined) unknown.push(`work.list, further pages: ${answers.worksShort}`)
   /** The Attempts that are not confirmed stopped, as far as `status` lists them. */
   const unconfirmed = new Set(status.host.unconfirmed.items)
@@ -85,7 +100,11 @@ export function view(answers: Answers) {
     answers.shown.flatMap(([id, answer]) => {
       const work = got(`work.show ${id}`, answer)
       if (!work) return []
-      const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
+      const running = work.steps.flatMap((step) =>
+        step.attempts.flatMap(({ id, status, worker }) =>
+          status === 'running' && !unconfirmed.has(id) ? [{ id, worker: worker && currentName(worker) }] : [],
+        ),
+      )
       const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
       return [
         [
@@ -364,7 +383,7 @@ export function view(answers: Answers) {
         prs: own?.map(prOf),
         /** With `status` alone: the Works and pull requests that its reason names as its own, as they stand there. */
         holds: made ? undefined : [...named, ...pullsIn(words).map(({ ref }) => ref)],
-        works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
+        works: made?.map((work) => ({ ...ofNow(work), title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
       }
     })
   })
@@ -376,7 +395,7 @@ export function view(answers: Answers) {
   const { submitted, schedules: scheduled } = status.ended
   const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
-  const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
+  const accounts = workers.filter(({ ref }) => !isProgram(ref))
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
   const refs = new Set([
     ...accounts.map(({ ref }) => ref),

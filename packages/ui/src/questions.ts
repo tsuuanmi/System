@@ -28,6 +28,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { validateSchedules } from '@system/schedule/declaration'
+import { currentName } from '@system/work/names'
 import { taskErrors } from '@system/work/task'
 import { workflows } from '@system/work/workflows'
 import { isScalar, parse, stringify, visit } from 'yaml'
@@ -208,7 +209,7 @@ const topicOf = (file: string, schedule: string) => /^([a-z0-9]+(?:-[a-z0-9]+)*)
 
 /** Why the Host would not admit a Question for the Workflow of the entry of its Schedule; nothing where it would. */
 function refusal(entry: Record<string, unknown>, task: Record<string, unknown>): string | undefined {
-  const declared = workflows[entry.workflow as string]?.task
+  const declared = workflows[currentName(String(entry.workflow))]?.task
   if (declared === undefined) return 'the Schedule names no Workflow'
   return taskErrors(entry.round === undefined ? task : { ...task, round: String(entry.round) }, declared).join('; ') || undefined
 }

@@ -648,7 +648,7 @@ test('each Project gets its direct and Schedule Works, their wait for the first 
       'alpha',
       'succeeded',
       7,
-      [worker({ worker: 'citations/note', usage: usage(9) }), worker({ worker: 'engineering/measure', usage: usage(9) })],
+      [worker({ worker: 'citations/note', usage: usage(9) }), worker({ worker: 'operations/measure', usage: usage(9) })],
       scheduled(1),
     ),
     of('n1', undefined, 'succeeded', 2, [worker({ worker: 'codex/1', usage: usage(3) })]),

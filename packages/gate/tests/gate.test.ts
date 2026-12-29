@@ -418,7 +418,7 @@ const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 const INSTALL = 'how packages are installed'
 const UNRUN = 'a script that neither CI nor `pnpm check` runs'
-const JUDGES = 'what judges Research or Engineering, or a skill'
+const JUDGES = 'what judges Research or Operations, or a skill'
 /** The kinds that need reviews by two Accounts. The operator is asked about each other one but `JUDGES`, which needs one review. */
 const TWICE = [CHECK, LOGINS, PERMISSIONS, UNRUN]
 /** Every listed file, by what it holds. */
@@ -528,10 +528,10 @@ const FILES: Record<string, string[]> = {
     'packages/schedule/bin/faults.ts',
     'packages/schedule/bin/measure.ts',
     'packages/schedule/cases/schedules.yml',
-    ...['checks', 'citations', 'contain', 'engineering', 'index', 'page-text', 'pdf-text', 'protocol', 'remote', 'scratch'].map(
+    ...['checks', 'citations', 'contain', 'operations', 'index', 'page-text', 'pdf-text', 'protocol', 'remote', 'scratch'].map(
       (name) => `packages/verification/src/${name}.ts`,
     ),
-    ...['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'].map((name) => `packages/work/workflows/${name}.yml`),
+    ...['attest', 'brainstorm', 'development', 'operations', 'investigate', 'research', 'review', 'sort'].map((name) => `packages/work/workflows/${name}.yml`),
   ],
 }
 /** Files the repository may hold and does not. */
@@ -1266,7 +1266,7 @@ describe('the command', () => {
     }
   })
 
-  test('a small change of what judges Research or Engineering, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', {
+  test('a small change of what judges Research or Operations, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', {
     timeout: LIMIT,
   }, async (t) => {
     const [measure, sort, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/sort.yml', '.agents/skills/test/lean.md']
@@ -1275,7 +1275,7 @@ describe('the command', () => {
       change: { [measure]: undefined, [sort]: undefined, 'docs/sort.yml': 'id: sort\n', [skill]: lines(400), 'packages/api/cases/new.yml': 'id: new\n' },
       reviews: [{ head: 'a'.repeat(40) }],
     })
-    const what = `the change touches what judges Research or Engineering, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, sort].join('; ')}$`
+    const what = `the change touches what judges Research or Operations, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, sort].join('; ')}$`
     await answers(
       here,
       'not-yet',
