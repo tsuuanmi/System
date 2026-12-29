@@ -662,8 +662,8 @@ worker_install() {
     git clone --quiet "$REPOSITORY" "$work" </dev/null
   fi
   git -C "$work" fetch --quiet origin main </dev/null
-  # A short commit names only what is here already; a whole one is fetched.
-  git -C "$work" rev-parse --verify --quiet "${TO:-HEAD}^{commit}" >/dev/null || git -C "$work" fetch --quiet origin "$TO" </dev/null || true
+  # A whole commit is fetched; a short one, which no remote takes, names only what is here now.
+  [[ -z $TO ]] || git -C "$work" fetch --quiet origin "$TO" </dev/null 2>/dev/null || true
   commit=$(git -C "$work" rev-parse --verify --quiet "${TO:-origin/main}^{commit}") || die "--to $TO names no commit of System."
   git -C "$work" checkout --quiet --detach "$commit"
   (cd "$work" && corepack pnpm install --frozen-lockfile </dev/null >&2)

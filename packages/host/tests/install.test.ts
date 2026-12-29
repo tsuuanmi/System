@@ -923,6 +923,13 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.equal((await worker('--to', right)).status, 0)
   assert.equal(git(work, 'rev-parse', 'HEAD'), right)
 
+  // A second run of the same commit that is cut leaves nothing that is said to be there.
+  m.standIn('corepack', 'exit 1')
+  assert.notEqual((await worker('--to', right)).status, 0)
+  assert.equal((await worker('--check', '--to', right)).status, 1)
+  rmSync(join(m.bin, 'corepack'))
+  assert.equal((await worker('--to', right)).status, 0)
+
   // A git of another version than the Host's is built, never from an archive with another sum.
   m.standIn('git', `[ "$1" != --version ] || { echo 'git version 2.53.0'; exit; }\nexec /usr/bin/git "$@"`)
   m.standIn('make')
