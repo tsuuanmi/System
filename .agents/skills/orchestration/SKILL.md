@@ -228,7 +228,17 @@ Always asked, whatever the size:
 - a test deleted, skipped, loosened, a changed time limit included, or isolated so that
   it hides the machine, also in a small change of tests only. A new line that begins with a
   call such as `test.skip(` is always one of these; a lower count, or another line that names
-  a skip, is none once a review says so, as above;
+  a skip, is none once a review says so, as above. Every other test deleted, skipped, loosened
+  or isolated is asked, also in a pull request with the exception that follows, and so is every
+  other point of this list. The exception, which
+  [the gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md#the-operator-and-the-order-of-work):
+  a deleted test is not asked again when all of these hold:
+  - the operator's answer that approves deleting its feature is recorded, in the project's
+    notes or on the pull request, and named there;
+  - the test is about that feature alone;
+  - a review that counts for the head names each such test and says that it is about that
+    feature alone;
+  - the test goes in the same pull request as the feature;
 - every release and every step on the installed Host;
 - a pull request of the
   [findings loop](../../../docs/architecture/findings-loop.md)
