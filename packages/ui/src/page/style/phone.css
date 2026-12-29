@@ -91,6 +91,12 @@
     border-width: 1px 0 0;
     border-radius: 16px 16px 0 0;
   }
+  /* A browser without `dvh` would take the whole limit away for `env`. */
+  @supports (height: 100dvh) {
+    #pop {
+      max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
+    }
+  }
   #pop :is(.go, button) {
     min-height: 44px;
   }

@@ -70,19 +70,21 @@ const questionsNow = () => D.asked.filter((a) => mine(a) && !leaves(a) && !twins
 
 // What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits, which stays
 // while it is in the list, whatever a read brings before it. A chosen question whose pull requests are over and a Work that ended
-// stay until another is chosen, so that what became of them is seen.
+// stay until another is chosen, so that what became of them is seen. `S.at` has the question and its key as they were read.
 const atNow = () => {
   const k = named0() ? S.under : partNamed(),
     at = S.at
   if (k && partIs(k)) return { kind: 'part', key: k }
   if (at?.kind === 'wait') {
-    const now = D.asked.find((a) => askId(a) === at.key)
-    if (now) at.a = now
-    if (mine(at.a) && (now ? !twins(now).length : settled(at.a))) return at
+    const i = R.asked.findIndex((a) => askId(a, R.asked) === at.key),
+      now = D.asked[i],
+      a = now || veiled(at.a)
+    if (now) at.a = R.asked[i]
+    if (mine(a) && (now ? !twins(now).length : settled(a))) return { ...at, key: now ? askId(now) : veiled(at.key), a }
   }
   if (at?.kind === 'sign' && out().includes(at.key)) return at
   if (at?.kind === 'run') {
-    const w = rowOf(at.key) || W?.row
+    const w = rowOf(at.key) || veiled(W?.row)
     if (w && mine(w)) return at
   }
   const L = [...questionsNow().map((a) => ({ kind: 'wait', key: askId(a), a })), ...out().map((key) => ({ kind: 'sign', key }))],

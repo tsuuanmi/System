@@ -1694,6 +1694,25 @@ test('a mark of a footnote shows its source to a resting pointer and to a press,
       ['12px', '645px'],
     ],
   )
+  // A source higher than the window, of 810 px, is as high as the style lets it be: it scrolls between the margins.
+  const [, less] =
+    /max-height:calc\(100vh - (\d+)px\);max-height:calc\(100dvh - \1px\);overflow:auto/.exec(declared('#pop')) ?? assert.fail('the style bounds no source')
+  const top = (bottom: number, high: number) => {
+    Object.assign(at.byId('cite-1-1'), { getBoundingClientRect: () => ({ left: 500, bottom, top: bottom - 15 }) })
+    Object.assign(pop, { offsetHeight: Math.min(high, 810 - Number(less)), style: {} })
+    at.emit('click', on('1-1'))
+    leave()
+    return Number.parseInt(pop.style.top)
+  }
+  for (const high of [120, 380, 700, 5000])
+    for (const bottom of [-200, 15, 300, 405, 668, 680, 790, 1200]) {
+      const y = top(bottom, high)
+      assert.ok(y >= 12 && y + pop.offsetHeight <= 810 - 12, `${high} px at ${bottom}: ${y}`)
+    }
+  assert.match(
+    STYLE.slice(STYLE.indexOf(`@media${PHONE}{`)),
+    /@supports \(height:100dvh\)\{#pop\{max-height:calc\(100dvh - env\(safe-area-inset-top\) - 24px\)\}\}/,
+  )
   assert.match(STYLE.slice(STYLE.indexOf(`@media${PHONE}{`)), /#pop\{inset:auto 0 0!important/)
   // A read keeps it open, beside the mark that was drawn anew.
   at.press({ now: '1' })
@@ -1846,6 +1865,50 @@ test('questions, answers and what was learned stand behind the report with their
   ])
   assert.deepEqual(await count((view) => Object.assign(view, { resultsMore: true })), ['Questions 1', 'Answers 1+', 'Learned 3'])
   assert.deepEqual(await count((view) => (view.settings.turns[0].more = 5)), ['Questions 1+', 'Answers 1', 'Learned 3'])
+  // Questions that were not read may be of this topic as well: those of the settings, and of a Schedule of its Project.
+  const other =
+    (turn: object, project = 'shop') =>
+    (view: any) => {
+      view.settings.entries[1].project = project
+      view.settings.turns = [{ name: 'five', questions: [], refused: [], resting: 0, ...turn }]
+    }
+  const failed = { questions: undefined, refused: undefined, resting: undefined, failed: 'no such directory' }
+  const elsewhere = { questions: [{ title: 'Else?', topic: 'else' }], more: 3 }
+  for (const change of [
+    (view: any) => Object.assign(view.settings, { failed: 'the settings file is not YAML', entries: [], aside: [], turns: [] }, (view.schedules = [])),
+    other(failed),
+    other(elsewhere),
+    // One that the settings do not have, of which the page reads no Question, nor its Project where it never ran.
+    (view: any) => ((view.settings.turns = []), view.schedules.push({ name: 'lone', troubles: [] })),
+    (view: any) => ((view.settings.turns = []), view.schedules.push({ name: 'lone', project: 'shop', troubles: [] })),
+  ]) {
+    const one = await reported(NOTE, 1440, change)
+    assert.equal(behind(one.shown())[0]![2], 'Questions not known')
+    for (const phone of [false, true]) {
+      one.at.turn(phone)
+      one.at.go(`${hash}&part=questions`)
+      assert.match(text(one.shown()), / Questions Not known\./)
+      assert.doesNotMatch(text(one.shown()), /No question yet/)
+    }
+  }
+  // Beside one that is known the number is the least, and a Schedule without a Question does not speak for the others.
+  const often = { name: 'often', questions: [{ title: 'Which?', topic: 'retries' }], refused: [], resting: 0 }
+  assert.equal((await count((view) => (other(failed)(view), view.settings.turns.push(often))))[0], 'Questions 1+')
+  const own = await reported(NOTE, 1440, (view) => {
+    other(failed)(view)
+    view.settings.entries[0].name = view.schedules[0].name = 'retries'
+    view.settings.turns.push({ ...often, name: 'retries', questions: [] })
+  })
+  assert.equal(behind(own.shown())[0]![2], 'Questions not known')
+  own.at.go(`${hash}&part=questions`)
+  assert.match(text(own.shown()), / Questions Edit Questions not known\. /)
+  const unread = (view: any) => {
+    view.settings.entries[0].name = view.schedules[0].name = 'retries'
+    view.settings.turns = []
+  }
+  assert.equal((await count(unread))[0], 'Questions not known')
+  // Those of another Project are none of this one.
+  for (const turn of [failed, elsewhere]) assert.equal((await count(other(turn, 'library')))[0], 'Questions 0')
   const none = await reported(NOTE, 1440, (view) => {
     view.results = []
     view.settings.turns = []
@@ -11586,6 +11649,86 @@ test('what Home put beside the list by itself stays when a read brings a newer q
   assert.match(pane(), /^Sign in Codex 2 /)
   await read(view([newer!]))
   assert.match(pane(), /^Sign in Codex 2 /)
+})
+
+test('what Home keeps of an earlier read has its emails hidden as the rest: a question that is over, a Work that ended and why a press was refused', async () => {
+  const mail = 'desk@example.com'
+  const shown: any = busy((answer) => {
+    answer.operator.asked.items[0].text = `- 2026-01-15 07:00 UTC: Raise the limit? Recommend: yes.\n- 2026-01-15 06:00 UTC: Merge PR 41? Recommend: yes, says ${mail}.`
+    answer.running.items[0].title = `Write to ${mail}`
+  })
+  shown.approve = { repository: 'example/shop', token: 'made-up', presses: [] }
+  const at = await page(shown, {
+    approve: async (_, body: any) => (body?.do === 'merge' ? { status: 409, body: { refused: `${mail} holds it` } } : { status: 200, body: { read: read() } }),
+  })
+  at.turn(false, 1320)
+  const html = () => at.byId('view').innerHTML
+  const again = async (next: object) => {
+    Object.assign(shown, next)
+    at.press({ now: '1' })
+    await at.settle()
+  }
+  /** What stands in the pane says the email, or "hidden" in its place, which is then nowhere on the page. */
+  const says = (hidden: boolean, words: (mail: string) => string) => {
+    const pane = text(paneOf(html())).toLowerCase()
+    assert.ok(pane.includes(words(hidden ? 'hidden' : mail).toLowerCase()), pane)
+    assert.equal(html().toLowerCase().includes(mail), !hidden)
+  }
+  const both = (words: (mail: string) => string) => {
+    says(false, words)
+    at.press({ hide: '1' })
+    says(true, words)
+    at.press({ hide: '1' })
+    says(false, words)
+  }
+  const [, merge, , run] = [...html().matchAll(/<button class="it" id="([^"]*)" data-(?:wait|sign|run)=/g)].map(([, id]) => id!)
+  // A press that was refused, whose reason only the page has.
+  pressRow(at, merge!)
+  at.press({ review: '41' })
+  await at.settle()
+  at.press({ merge: HEAD })
+  await at.settle()
+  at.dialog().close()
+  both((mail) => `PR 41: Not sent. ${mail} holds it`)
+  both((mail) => `Recommended: yes, says ${mail}.`)
+  // The Work ended, and the question is over and in the notes no more. It is hidden also when it was chosen so.
+  const { running, asked } = shown
+  const over = {
+    running: [],
+    asked: asked.slice(0, 1),
+    began: '2026-01-15T09:06:00.000Z',
+    approve: { ...shown.approve, presses: [pressOf(41, 'merged', { ended: '2026-01-15T09:05:00.000Z' })] },
+  }
+  const before = { running, asked, began: shown.began, approve: shown.approve }
+  for (const chosen of [false, true])
+    for (const [id, words] of [
+      [merge, (mail: string) => `Recommended: yes, says ${mail}.`],
+      [run, (mail: string) => `Write to ${mail}`],
+    ] as const) {
+      await again(before)
+      if (chosen) at.press({ hide: '1' })
+      const [row] = [...html().matchAll(/<button class="it" id="([^"]*)" data-(?:wait|run)=/g)]
+        .map(([, one]) => one!)
+        .filter((one) => one === id!.replace(mail, 'hidden') || one === id)
+      pressRow(at, row!)
+      await at.settle()
+      says(chosen, words)
+      await again(over)
+      assert.ok(!html().includes(`id="${row}"`), 'its row is gone')
+      says(chosen, words)
+      if (chosen) at.press({ hide: '1' })
+      both(words)
+    }
+  // Chosen on a phone, it stands beside the list once the window is wide.
+  await again(before)
+  at.press({ hide: '1' })
+  at.turn(true)
+  pressRow(at, merge!.replace(mail, 'hidden'))
+  at.dialog().close()
+  await again(over)
+  at.turn(false, 1320)
+  at.press({ hide: '1' })
+  both((mail) => `Recommended: yes, says ${mail}.`)
 })
 
 test('the dialog of a failed Work stays open over a read where another thing stands beside the list, also when that Work was chosen on Home before, and goes where it stands there itself', async () => {

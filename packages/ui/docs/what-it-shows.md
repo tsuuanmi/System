@@ -52,4 +52,4 @@ From 821 px on, but not on a phone on its side, the page is as high as the windo
 
 ## Hide emails
 
-The switch at the end of Home makes every email read "hidden", for a screenshot, in this browser. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part.
+The switch at the end of Home makes every email read "hidden", for a screenshot, in this browser, also in what stays beside the list after it left it. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part.

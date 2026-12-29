@@ -44,10 +44,10 @@ const short = (t, most = 85) =>
         .slice(0, most)
         .replace(/[\uD800-\uDBFF]$/, '') + '…'
 
-// Two that begin alike differ in the rest, and two that are the same in their place.
-const askId = (a) => {
+// Two that begin alike differ in the rest, and two that are the same in their place in `L`.
+const askId = (a, L = D.asked) => {
   const k = (x) => `ask ${x.project} ${[x.at || x.said, x.recommend, x.rest, x.question || x.note].join(' ')}`,
-    nth = D.asked.filter((x) => k(x) === k(a)).indexOf(a)
+    nth = L.filter((x) => k(x) === k(a)).indexOf(a)
   return k(a) + (nth > 0 ? ` ${nth + 1}` : '')
 }
 

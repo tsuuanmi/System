@@ -109,7 +109,8 @@ const act = {
   wait: (k) => {
     const a = D.asked.find((x) => askId(x) === k)
     if (!a) return
-    pick({ kind: 'wait', key: k, a })
+    const read = R.asked[D.asked.indexOf(a)]
+    pick({ kind: 'wait', key: askId(read, R.asked), a: read })
     if (wide()) return
     show(askHtml(a))
     shownAsk = [k, a]

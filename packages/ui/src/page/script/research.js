@@ -182,8 +182,9 @@ const wholeOf = (t, more = '') => `<span data-fit="" class="t"${more}>${e(bare(t
 const answerRow = (r) =>
   `<button class="it an" id="answer-${e(r.id)}" data-answer="${e(r.id)}"${tip(r.title || r.id)}><span>${wholeOf(r.title || r.id)}<span class="d">${ago(r.at)} ago</span></span>${mark(r.status === 'failed' ? ['failed', 'Failed'] : r.status === 'cancelled' ? ['stalled', 'Cancelled'] : r.points?.found === 0 || r.evidence === 'not found' ? ['nothing', 'Found nothing'] : undefined)}</button>`
 
-// What there is to say of a Schedule beside its Questions, with its name where more than one is meant.
-const scheduleSays = (s, name) => {
+// What there is to say of a Schedule beside its Questions, with its name where more than one is meant. `open` is whether another
+// may have a question of the Topic.
+const scheduleSays = (s, name, open) => {
   const t = s.turn,
     say = (x) => x && (name ? `${s.name}: ${x}` : x),
     due =
@@ -192,7 +193,7 @@ const scheduleSays = (s, name) => {
         : t?.questions && ahead(s) && !s.unread && t.questions.some((q) => comes(s, q))
           ? ''
           : t?.questions && !t.questions.length && !t.refused.length
-            ? `No question yet. ${nextSays(s)}`
+            ? `${open ? 'Questions not known' : 'No question yet'}. ${nextSays(s)}`
             : nextSays(s)
   return (
     bad(say(trouble(s))) +
@@ -205,6 +206,14 @@ const scheduleSays = (s, name) => {
 // The Questions of a Topic in the files of a Schedule: `k` says which, those that are asked or those that are refused.
 const heldBy = (t, s, k) => (s.turn?.[k] || []).map((q, i) => ({ ...q, i, s })).filter((q) => (q.topic ?? s.name) === t.id)
 
+// Whether a question of the Topic may be one that was not read: of settings that failed, or of a Schedule of its Project, since only
+// the name of its file tells the Topic. A Schedule without a Project may be of any.
+const unasked = (t) =>
+  !D.settings ||
+  !!D.settings.failed ||
+  t.schedules.some((s) => !s.turn) ||
+  plans().some((s) => (!s.project || s.project === t.project) && (s.turn ? s.turn.failed || s.turn.more : !s.entry))
+
 const asked = (t, h) => {
   const L = t.schedules,
     many = L.length > 1,
@@ -213,7 +222,7 @@ const asked = (t, h) => {
     when = (q) => (comes(q.s, q) ? (q.i ? 'about ' : '') + soon(q.at) : ''),
     asked = L.flatMap((s) => of(s, 'questions'))
   return `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Edit ${e(s.name)}">Edit${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>${L.map(
-    (s) => scheduleSays(s, many || topicsOf(s).length > 1),
+    (s) => scheduleSays(s, many || topicsOf(s).length > 1, unasked(t)),
   ).join('')}${asked
     .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
     .map(
@@ -248,7 +257,7 @@ const BEHIND = [
     'questions',
     'Questions',
     (t) => t.schedules.flatMap((s) => [...heldBy(t, s, 'questions'), ...heldBy(t, s, 'refused')]).length,
-    (t) => !D.settings || t.schedules.some((s) => !s.turn || s.turn.failed || s.turn.more),
+    unasked,
     (t, h) => (t.schedules.length ? asked(t, h) : ''),
     'No question yet.',
   ],

@@ -13,8 +13,8 @@ A Worker wrote the answers and the notes, with words of websites. So HTML is sho
 The report is the note of the topic. Its line says the day of the last answer or insight, and one minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it. Where its file was left out, or may be one that was not read, it says that the report and what was learned are not known, and why.
 
 - **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
-- **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
-- **Behind the report** stand Questions, Answers and Learned, each with its number, and each question and answer with its whole title, as far as two lines hold it: "3+" when more were not read, "not known" when none was. Each has an address of its own, as the topic has.
+- **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source; one higher than the window scrolls. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
+- **Behind the report** stand Questions, Answers and Learned, each with its number, and each question and answer with its whole title, as far as two lines hold it: "3+" when more were not read, "not known" when none was. Questions that were not read count for each topic they may be of: all when the settings could not be read, and those of the same Project when a Schedule could not be read, has more than were read or is not in the settings. Each has an address of its own, as the topic has.
 
 ## Questions
 

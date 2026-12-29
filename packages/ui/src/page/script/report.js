@@ -175,7 +175,9 @@ const popAt = () => {
   const p = $('pop'),
     high = p.offsetHeight
   p.style.left = Math.max(12, Math.min(m.left - 20, innerWidth - p.offsetWidth - 12)) + 'px'
-  p.style.top = Math.max(12, m.bottom + 10 + high < innerHeight ? m.bottom + 10 : m.top - high - 10) + 'px'
+  // Below the mark, or above it where there is no room, and never over a margin of the window: the style keeps it lower than that.
+  const end = innerHeight - high - 12
+  p.style.top = Math.max(12, Math.min(m.bottom + 10 <= end ? m.bottom + 10 : m.top - high - 10, end)) + 'px'
 }
 
 const popHtml = (x) =>

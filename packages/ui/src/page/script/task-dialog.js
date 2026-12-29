@@ -25,10 +25,10 @@ const worksAt = (X) => readAt(X.at ? `, its Works at ${till(X.at)}` : '')
 const GONE = 'No longer listed'
 
 // The row that holds the Work whose dialog is open: of failed Works, or the one of a running Work or a published change.
-const rowOf = (id) => {
-  const failed = D.failures.rows.find((r) => r.works.some((w) => w.id === id)),
-    r = D.running.find((w) => w.id === id),
-    w = r || D.ended.done.find((w) => w.id === id && w.workflow === 'development' && link(w.url))
+const rowOf = (id, V = D) => {
+  const failed = V.failures.rows.find((r) => r.works.some((w) => w.id === id)),
+    r = V.running.find((w) => w.id === id),
+    w = r || V.ended.done.find((w) => w.id === id && w.workflow === 'development' && link(w.url))
   return (
     failed ||
     (w && {
@@ -46,9 +46,9 @@ const ENDS = ['succeeded', 'failed', 'cancelled']
 // `t` holds what was read of the Work.
 const workHtml = (t, pane) => {
   const now = rowOf(t.work),
-    was = t.row,
+    was = veiled(t.row),
     runs = D.running.find((r) => r.id === t.work)
-  if (now) t.row = now
+  if (now) t.row = rowOf(t.work, R)
   const b =
     now ||
     (was?.why === false && {
