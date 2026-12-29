@@ -6,13 +6,13 @@ related: ["[[docs/operations/schedule-status]]", "[[docs/architecture/system-arc
 
 ## Schedule as a Coordinator
 
-A Schedule asks Questions, in order, for one Project that is an approved workspace. It needs the operator's approval beforehand. Cadence: [Schedules and Questions](../../.agents/skills/research/schedules.md).
+A Schedule asks Questions, in order, for one Project: an approved workspace or, without a `round`, [a directory in the Host home](../../packages/work/docs/submit-a-work.md#project-and-memory). It needs the operator's approval beforehand. Cadence: [Schedules and Questions](../../.agents/skills/research/schedules.md).
 
 ### Write Questions
 
 Put `.yml` Task files of the Workflow in `<Host home>/projects/<project>/schedules/<schedule>/` before you declare it. Names give the order ([the rule](../../packages/schedule/docs/a-firing.md#questions)), and changed files need no restart. When the Schedule has a `round`, its files hold none.
 
-Try one by hand, with the Schedule's own `--tier` and `--reports`, and a new `--key` to try an unchanged file again. Leave out `--project` when the Host does not serve the Project or its Memory may not go to outside websites:
+Try one by hand, with the Schedule's own `--tier` and `--reports`, and a new `--key` to try an unchanged file again. Give another Project when the Host does not have this one or its Memory may not go to outside websites:
 
 ```sh
 system work submit --workflow research --project <project> --task <file>

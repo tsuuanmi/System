@@ -90,7 +90,7 @@ Then ask for `status` in the client. Anything else: [When a device does not get 
 
 [Private text](private-data.md) goes into no Work. With mode `submit` the client:
 
-1. calls `status` and picks a Project with a work list ([make one](list-of-the-work.md#change-the-list) on the Host's machine);
+1. calls `status` and picks a Project with a work list ([make one](list-of-the-work.md#change-the-list) on the Host's machine, or add a Project for research with `project_add`);
 2. picks an item of it, or adds one with `todo_add`;
 3. calls `work_submit` once, with the `key` `<item>/<n>` and, without a repository, its `project` ([Submit once](submit-and-follow.md));
 4. follows it with `work_wait` and reads it with `work_show`.
@@ -99,6 +99,6 @@ A repository is a full path on the Host's machine, and the Worker sees no file o
 
 ## What a token may and may not do
 
-- **Both modes** read `status`, Works with their Tasks, logs and results, research and work lists. What is read goes to the provider of the client.
-- **`submit`** also submits Works, but none of the Workflow `engineering` ([why](../../packages/host/docs/other-machines.md)), and adds and changes items of a work list. **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
+- **Both modes** read `status`, Works with their Tasks, logs and results, research, Projects with their topics, and work lists. What is read goes to the provider of the client.
+- **`submit`** also submits Works, but none of the Workflow `engineering` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, and adds [Projects for research and topics](../../packages/api/docs/projects-and-topics.md#add-one). **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
 - **Neither** publishes a Work again, cancels one, lists the Accounts, changes settings, merges or releases.

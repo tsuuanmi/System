@@ -9,7 +9,7 @@ Part of [api](../README.md). `research.list` and `research.show` read these fiel
 
 | Field | What it says |
 | --- | --- |
-| `topic` | The [Schedule](../../schedule/README.md) or the Topic of a [`reports`](../../reports/README.md) command that asked. Absent for a Work submitted another way |
+| `topic` | The `topic` the Work was submitted with. Else the [Schedule](../../schedule/README.md) or the Topic of a [`reports`](../../reports/README.md) command that asked, by the key. Absent when neither names one |
 | `answeredBy` | The Workers whose report or idea steps succeeded |
 | `outcome` | `change needed`, `no change needed` or `cannot tell`, from the line `Decision: ...` |
 | `points` | `found`, `asked` and `missing`, from the line `Evidence: <n> of <m> found; missing: <point>; <point>` |

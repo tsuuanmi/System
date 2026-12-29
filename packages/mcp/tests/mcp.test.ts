@@ -62,7 +62,18 @@ test('initialize tells the client when to use System, which Workflow takes which
   }
   assert.match(tools.find((tool: any) => tool.name === 'status').description, /lastAt is before host\.servingSince .*not as repaired/)
   const submit = tools.find((tool: any) => tool.name === 'work_submit')
-  assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'project', 'ref', 'replay', 'reports', 'repository', 'task', 'tier', 'workflow'])
+  assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), [
+    'key',
+    'project',
+    'ref',
+    'replay',
+    'reports',
+    'repository',
+    'task',
+    'tier',
+    'topic',
+    'workflow',
+  ])
   assert.deepEqual(submit.inputSchema.required.sort(), ['task'])
   for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
 })
@@ -192,7 +203,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.deepEqual(reached, ['work.list'], 'a tool that is served does reach the Host')
 })
 
-test('with --submit, tools/list holds the read-only operations, work.submit and the two of the work list, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {
+test('with --submit, tools/list holds the read-only operations, work.submit, the two of the work list and those that add a Project and a topic, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
@@ -200,6 +211,8 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
     'artifact_read',
     'evolution_list',
     'host_status',
+    'project_add',
+    'project_list',
     'research_cleanable',
     'research_findings',
     'research_insights',
@@ -209,6 +222,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
     'todo_add',
     'todo_change',
     'todo_list',
+    'topic_add',
     'work_list',
     'work_report',
     'work_show',
@@ -231,6 +245,9 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
     'Call status first',
     'the key <item>/<n>',
     'todo_add',
+    'project_list',
+    'project_add',
+    'topic_add',
     'You cannot',
     "Merging and releasing are done on the Host's machine",
     'exactly the same request again',

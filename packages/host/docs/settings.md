@@ -51,7 +51,7 @@ A row that refuses its edit goes on with the config it has, and the other rows s
 - A plain value among the rows of an `insert`: **the next start fails**.
 - An unknown key, such as `accounts` beside `config`: no effect.
 - Two patches that both give a row a `config`: only the last one counts.
-- A Schedule whose `project` is no workspace: each of its Firings is refused.
+- A Schedule whose `project` is no workspace and had no directory under `projects/` when the file was read: each of its Firings is refused.
 
 ## Marks of an Account
 

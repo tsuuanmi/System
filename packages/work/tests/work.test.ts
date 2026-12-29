@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Session } from 'node:inspector/promises'
 import type { AddressInfo } from 'node:net'
@@ -23,6 +23,7 @@ import { fold, type WorkRecord } from '../src/record.ts'
 import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { status } from '../../host/src/status.ts'
+import { listResearch } from '../../research/src/results.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
 import {
   profile,
@@ -3112,7 +3113,8 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     }),
   ]
   const pooled = await finished(
-    (await work.submit({ workflow: 'research', task: { title: 'Question', goal: 'A slow answer.', decides: 'A course', evidence: 'Pages' } })).work,
+    (await work.submit({ workflow: 'research', project: 'named', task: { title: 'Question', goal: 'A slow answer.', decides: 'A course', evidence: 'Pages' } }))
+      .work,
   )
   assert.deepEqual(attempts(pooled), [['soon/1', undefined]], pooled.reason)
   remove.forEach((one) => one())
@@ -4731,7 +4733,11 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   const rest = ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
   const pool = [registerWorker('a/1', ['research.investigate', ...rest]), registerWorker('c/1', ['other'], ['research.investigate'])]
   const wrote = async (goal: string) => {
-    const { work: id } = await work.submit({ workflow: 'research', task: { title: 'Question', goal, decides: 'A course', evidence: 'Pages' } })
+    const { work: id } = await work.submit({
+      workflow: 'research',
+      project: 'named',
+      task: { title: 'Question', goal, decides: 'A course', evidence: 'Pages' },
+    })
     return (await finished(id)).steps.flatMap((step) => (step.id.endsWith('.report') ? [step.writer] : [])).sort()
   }
   assert.deepEqual(await wrote('One regular provider.'), ['a/1', 'c/1'])
@@ -4848,6 +4854,107 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   assert.equal('project' in plain, false)
   assert.equal('memory' in plain, false)
   assert.ok(seen.worker.slice(3).every((r) => !('memory' in r)))
+})
+
+/** What `research.list` says of the Works of this Host: each Work with its Project and its topic. */
+const researchBy = async (filter: Partial<Input<'research.list'>>) => {
+  const store = { fields: () => undefined, keep: async () => {}, handled: () => undefined, overdueMs: Infinity }
+  const { results } = await listResearch(work.facts().works, ctx.artifacts, store, operations['research.list'].params.parse(filter))
+  return results.map(({ work: id, project, topic }) => [id, project, topic])
+}
+const everyResearchStep = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
+
+test('a research keeps the topic it was given, also after a restart; the topic is part of the request, and one without a topic is the request it was', async (t) => {
+  t.after(registerWorker('pages/1', everyResearchStep))
+  const task = { title: 'Mulch', goal: 'Which mulch keeps water?', decides: 'What is bought.', evidence: 'Measurements.' }
+  const ask = (more: object) => work.submit({ workflow: 'research', project: 'named', task, reports: 1, ...more })
+  const count = work.counts().total
+  await assert.rejects(ask({ project: undefined, topic: 'soil' }), refused(/^topic: .*project/))
+  await assert.rejects(
+    work.submit({ workflow: 'brainstorm', project: 'named', task: { title: 'Idea', goal: 'One.' }, topic: 'soil' }),
+    refused(/^topic: the Workflow brainstorm .*research/),
+  )
+  assert.equal(work.counts().total, count)
+  const { params } = operations['work.submit']
+  for (const topic of ['Soil', 'soil water', '../soil', 'a'.repeat(101)])
+    assert.equal(params.safeParse({ workflow: 'research', project: 'named', task, topic }).success, false, topic)
+
+  const [plain, soil, water] = [await ask({}), await ask({ topic: 'soil' }), await ask({ topic: 'water' })]
+  assert.equal(new Set([plain.work, soil.work, water.work]).size, 3, 'another topic is another request')
+  const asked = { project: 'named', task, workflow: 'research', reports: 1 }
+  assert.equal(plain.key, hashDomain('system.work.key/v1', asked))
+  const admittedOf = (id: string) => work.facts().works.find(({ view }) => view.id === id)!.events[0] as unknown as Record<string, unknown>
+  assert.equal(admittedOf(plain.work).request, hashDomain('system.work.request/v1', asked))
+  assert.equal('topic' in admittedOf(plain.work), false)
+  assert.deepEqual([(await ask({ topic: 'soil' })).work, (await ask({ topic: 'soil' })).duplicate], [soil.work, true])
+  // A key in the form of a Schedule names another topic: the one given goes first.
+  const keyed = await ask({ topic: 'soil', key: 'schedule/daily/1' })
+  await assert.rejects(ask({ topic: 'water', key: 'schedule/daily/1' }), refused(/already admitted Work .* for a different request/))
+  await assert.rejects(ask({ key: 'schedule/daily/1' }), refused(/already admitted Work .* for a different request/))
+  for (const { work: id } of [plain, soil, water, keyed]) await finished(id)
+
+  await ctx.fiber.dispose()
+  await start()
+  assert.deepEqual((await researchBy({ topic: 'soil' })).toSorted(), [keyed.work, soil.work].map((id) => [id, 'named', 'soil']).toSorted())
+  assert.deepEqual(await researchBy({ topic: 'daily' }), [])
+  assert.deepEqual(
+    (await researchBy({ project: 'named' })).find(([id]) => id === plain.work),
+    [plain.work, 'named', undefined],
+  )
+})
+
+test('a prose Work is admitted for a Project that has only its directory in the Host home, made while the Host serves; what is no such directory is refused, with the Projects there are', async (t) => {
+  t.after(registerWorker('pages/1', everyResearchStep))
+  t.after(registerWorker('prose/1', ['brainstorm.idea', 'brainstorm.synthesis']))
+  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
+  const projects = join(home, 'projects')
+  rmSync(projects, { recursive: true, force: true })
+  t.after(() => rmSync(projects, { recursive: true, force: true }))
+  const task = { title: 'Mulch', goal: `Which mulch keeps water? ${nextSerial()}`, decides: 'What is bought.', evidence: 'Measurements.' }
+  const ask = (project: string, more: object = {}) => work.submit({ workflow: 'research', project, task, reports: 1, ...more })
+  const count = work.counts().total
+  await assert.rejects(ask('garden'), refused(/^the Project garden is not there: .*; there are: named, stranger, third-repo$/))
+
+  mkdirSync(join(projects, 'garden'), { recursive: true })
+  mkdirSync(join(projects, 'Orchard'))
+  mkdirSync(join(projects, 'named'))
+  mkdirSync(join(projects, '.hidden'))
+  mkdirSync(join(projects, 'two words'))
+  writeFileSync(join(projects, 'file'), '')
+  symlinkSync(join(projects, 'garden'), join(projects, 'link'))
+  symlinkSync(join(projects, 'gone'), join(projects, 'dangling'))
+  for (const name of ['../projects/garden', 'garden/', './garden', '..', '.hidden', 'two words', 'file', 'link', 'dangling', 'absent', 'x'.repeat(300)])
+    await assert.rejects(ask(name), refused(/ is not there: .*; there are: garden, named, Orchard, stranger, third-repo$/), name)
+  await assert.rejects(ask('garden', { task: { ...task, round: '7' } }), refused(/^round: the Project garden names no pull request destination$/))
+  // What reads a repository takes a workspace alone, and is told of no other.
+  await assert.rejects(work.submit({ workflow: 'investigate', project: 'garden', task }), refused(/reads a repository; repository is required/))
+  await assert.rejects(
+    work.submit({ workflow: 'development', project: 'garden', task: taskObject('No repository.') }),
+    refused(/repository is required for the Workflow development/),
+  )
+  await assert.rejects(submit({ repository: join(projects, 'garden') }), refused(/is not a (git repository|workspace of this Host)/))
+  assert.equal(work.counts().total, count)
+
+  const bare = await finished((await ask('garden', { topic: 'soil' })).work)
+  assert.deepEqual([bare.status, bare.project, bare.memory], ['succeeded', 'garden', undefined], bare.reason)
+  assert.ok((await researchBy({ project: 'garden', topic: 'soil' })).some(([id]) => id === bare.id))
+  assert.equal((await every()).find(({ id }) => id === bare.id)!.project, 'garden')
+  writeFileSync(join(projects, 'garden', 'memory.md'), 'The beds are raised.\n')
+  seen.worker = []
+  const idea = await finished((await work.submit({ workflow: 'brainstorm', project: 'garden', task: { title: 'Beds', goal: 'Name one.' } })).work)
+  assert.equal(await read(idea.memory), 'The beds are raised.\n')
+  assert.ok(seen.worker.length === 3 && seen.worker.every(({ memory }) => memory === 'The beds are raised.\n'))
+
+  // 53 there are, with the three workspaces and no name twice: 50 are named.
+  rmSync(projects, { recursive: true })
+  for (let i = 10; i < 60; i++) mkdirSync(join(projects, `bed-${i}`), { recursive: true })
+  mkdirSync(join(projects, 'named'))
+  const first = Array.from({ length: 50 }, (_, i) => `bed-${i + 10}`).join(', ')
+  await assert.rejects(ask('absent'), (error: Error) => error.message.endsWith(`; there are: ${first} and 3 more`))
+  rmSync(join(projects, 'bed-59'), { recursive: true })
+  rmSync(join(projects, 'bed-58'), { recursive: true })
+  rmSync(join(projects, 'bed-57'), { recursive: true })
+  await assert.rejects(ask('absent'), (error: Error) => error.message.endsWith('bed-56, named, stranger, third-repo'))
 })
 
 test('a prose step fails on missing, blank or oversized text', async (t) => {
@@ -5923,6 +6030,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
       const receipt = await work.submit({
         key: `schedule/lanes/${++number}`,
         workflow: 'research',
+        project: 'named',
         task: task(`Lanes ${number}`),
         ...(reports === undefined ? {} : { reports }),
       })
@@ -6108,7 +6216,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
           if (ref === 'a/1') await gate
           return { status: 'succeeded', text: `Text of ${request.step}` }
         }
-        const { work: id } = await work.submit({ workflow: 'research', task: task(`Take the one that is back, ${waits}`), reports: 2 })
+        const { work: id } = await work.submit({ workflow: 'research', project: 'named', task: task(`Take the one that is back, ${waits}`), reports: 2 })
         try {
           if (waits) await soon('the lane waits for b/1', () => work.show(id)!.waiting === 'an Account: b/1 runs 1 of 1 Attempts')
           else await soon('a/1 runs the other lane', () => work.show(id)!.steps.some((step) => step.state === 'running'))
@@ -6179,7 +6287,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
       if (request.step.endsWith('.report') && ref !== 'a/2') await reports
       return { status: 'succeeded', text: `Text of ${request.step}` }
     }
-    const receipt = await work.submit({ workflow: 'research', task: task('Do not wait for c'), reports: 3 })
+    const receipt = await work.submit({ workflow: 'research', project: 'named', task: task('Do not wait for c'), reports: 3 })
     const lanes = () => work.show(receipt.work)!.steps.filter((step) => step.id.endsWith('.report'))
     await until(
       () =>
@@ -6222,7 +6330,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
       work.registerWorker({ ref: 'b/1', login: 'b', runtime: 'fake', capabilities: investigates, run: (request) => behave.worker(request, 'b/1') })
     second()
     steps()
-    const { work: id } = await work.submit({ workflow: 'research', task: task('Restarted'), reports: 2 })
+    const { work: id } = await work.submit({ workflow: 'research', project: 'named', task: task('Restarted'), reports: 2 })
     const wrote = () =>
       work
         .show(id)!
@@ -6245,19 +6353,52 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
   })
 })
 
+test('a new research without a Project is refused before anything is recorded, with what to call; a replay and a Work that is there under its key are answered as before', async (t) => {
+  for (const ref of ['a/1', 'b/1'])
+    t.after(registerWorker(ref, ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']))
+  const task = { title: 'Question', goal: 'Whose is it?', decides: 'A course', evidence: 'Pages' }
+  const files = () => readdirSync(home, { recursive: true }).length
+  const before = [work.counts().total, files()]
+  for (const asked of [{}, { key: 'mine/1' }])
+    await assert.rejects(work.submit({ workflow: 'research', task, ...asked }), refused(/^project: .*project\.list.*project\.add/))
+  assert.deepEqual([work.counts().total, files()], before)
+
+  const replay = await work.submit({ workflow: 'research', task, replay: 'again' })
+  const { status, project } = await finished(replay.work)
+  assert.equal(project, undefined)
+  // The record of a Work that was admitted without a Project, under a key given and under the one its request makes.
+  const table = ctx.storageDomain.get('system_work')!.table('work')
+  const { events } = table.get(replay.work) as import('../src/record.ts').WorkRecord
+  const { replay: _replay, ...admitted } = events[0] as Extract<(typeof events)[number], { type: 'admitted' }>
+  const request = hashDomain('system.work.request/v1', { task, workflow: 'research' })
+  for (const key of ['mine/1', hashDomain('system.work.key/v1', { task, workflow: 'research' })]) {
+    const id = workIdOf(key)
+    await table.put(id, { id, events: [{ ...admitted, key, request }, ...events.slice(1)] })
+    const again = await work.submit({ workflow: 'research', task, ...(key === 'mine/1' ? { key } : {}) })
+    assert.deepEqual(again, { work: id, status, key, duplicate: true })
+  }
+  await assert.rejects(
+    work.submit({ workflow: 'research', task: { ...task, goal: 'Other' }, key: 'mine/1' }),
+    refused(/already admitted Work .* for a different request/),
+  )
+})
+
 test("the number of reports is refused below the pool's minimum, when it is not a whole number, and for a Workflow without a pool", async (t) => {
   for (const ref of ['a/1', 'b/1'])
     t.after(registerWorker(ref, ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']))
   const count = work.counts().total
   const task = { title: 'Question', goal: 'Sources', decides: 'A course', evidence: 'Pages' }
   for (const reports of [0, -2, 2.5, '3', 101] as number[])
-    await assert.rejects(work.submit({ workflow: 'research', task, reports }), refused(/^reports: expected a whole number from 1 to 100/))
+    await assert.rejects(work.submit({ workflow: 'research', project: 'named', task, reports }), refused(/^reports: expected a whole number from 1 to 100/))
   await assert.rejects(
     work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'One' }, reports: 3 }),
     refused(/^reports: the Workflow brainstorm has no pool/),
   )
   assert.equal(work.counts().total, count)
-  const [three, two] = [await work.submit({ workflow: 'research', task, reports: 3 }), await work.submit({ workflow: 'research', task, reports: 2 })]
+  const [three, two] = [
+    await work.submit({ workflow: 'research', project: 'named', task, reports: 3 }),
+    await work.submit({ workflow: 'research', project: 'named', task, reports: 2 }),
+  ]
   assert.notEqual(three.work, two.work, 'another number is another request')
   await Promise.all([finished(three.work), finished(two.work)])
 })
@@ -6355,7 +6496,7 @@ test('research asks by default one report for each provider at once, each from a
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
   const question = { title: 'Question', goal: 'Outside sources', decides: 'Choose a course', evidence: 'Opened pages' }
-  const receipt = await work.submit({ workflow: 'research', task: question })
+  const receipt = await work.submit({ workflow: 'research', project: 'named', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
   assert.equal(done.workflow.version, 13)
@@ -6393,7 +6534,7 @@ test('research asks by default one report for each provider at once, each from a
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
   seen.worker.length = 0
-  const one = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
+  const one = await finished((await work.submit({ workflow: 'research', project: 'named', task: { ...question, title: 'Another question' } })).work)
   assert.equal(one.status, 'succeeded', one.reason)
   assert.match(one.reason!, /^the pool reports went on with 1 of 3 reports, 2 missing: reports-\d, reports-\d$/)
   assert.deepEqual(
@@ -6460,7 +6601,7 @@ test('a research keeps its report when a page no longer holds a passage at the l
     }
   }
   const done = await finished(
-    (await work.submit({ workflow: 'research', task: { title: 'Prices', goal: 'Prices', decides: 'A course', evidence: 'Pages' } })).work,
+    (await work.submit({ workflow: 'research', project: 'named', task: { title: 'Prices', goal: 'Prices', decides: 'A course', evidence: 'Pages' } })).work,
   )
   assert.equal(done.status, 'succeeded', done.reason)
   const text = (await ctx.get('artifacts')!.readText(done.result!))!.text
@@ -6499,7 +6640,11 @@ test('a quotations step that fails for its own reason during a stop runs again, 
     }
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
-  const { work: id } = await work.submit({ workflow: 'research', task: { title: 'Prices at a stop', goal: 'Prices', decides: 'A course', evidence: 'Pages' } })
+  const { work: id } = await work.submit({
+    workflow: 'research',
+    project: 'named',
+    task: { title: 'Prices at a stop', goal: 'Prices', decides: 'A course', evidence: 'Pages' },
+  })
   const step = (name: string) => work.show(id)!.steps.find((one) => one.id === name)!
   await until(() => step('quotations').state === 'running')
   work.holdMoves()

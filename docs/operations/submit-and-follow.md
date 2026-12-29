@@ -19,7 +19,7 @@ A repair or review of a Work of the item needs none, but every Work from [anothe
 
 ## Which project
 
-A Work without a `repository` names as `project` the Project its answer is for. No operation sets it later. A review takes the Project of the Work it reads. Leave `project` out only when the Host does not serve that Project or its Memory may not go to outside websites.
+A Work without a `repository` names as `project` the Project its answer is for. No operation sets it later. A review takes the Project of the Work it reads. A new `research` is refused without one: [which to give](ask-for-research.md#ask). For another Workflow leave it out only when the Host has no such Project or its Memory may not go to outside websites.
 
 ## Wait for the end
 

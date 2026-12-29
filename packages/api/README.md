@@ -34,6 +34,7 @@ The client contract: one table of the operations a client can ask of a Host, wit
 | Read an error, or send again | [Failures](docs/failures.md) |
 | Read how System is doing | [The status](docs/status.md) |
 | Read or change the work list of a Project | [The work list](docs/work-list.md) |
+| See or add Projects and research topics | [Projects and topics](docs/projects-and-topics.md) |
 | Read the fields of a research result | [A research result](docs/research-results.md) |
 | Read what Works cost and why they failed, how Schedules did, what Accounts lost | [The report](docs/report.md) |
 

@@ -11,8 +11,8 @@ Name what the Topic watches, or decides: then it ends with the decision.
 `round` or [`reports.yml`](../../../packages/reports/README.md) can post results on a pull request. Add to a Schedule that
 covers the Topic (`schedules` of `host status`); a second is only for another cadence. Unless its results go to files, a Schedule holds one Topic.
 
-A project that the Host does not serve asks by one-off `research` Works without `project`, or in a served one the operator
-chooses, whose Memory goes along. One with [sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say)
+A project that the Host does not serve asks by one-off `research` Works in [a Project for research](../../../packages/api/docs/projects-and-topics.md#add-one),
+or in a served one the operator chooses, whose Memory goes along. One with [sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say)
 must not be served and asks only in general terms that name nothing of it.
 
 To post results on a pull request, follow [research on a Round](../../../docs/operations/ask-for-research.md#follow-a-round).

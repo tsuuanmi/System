@@ -367,8 +367,9 @@ export function readResult(
 }
 
 const admission = ({ events }: Work) => (events[0]?.type === 'admitted' ? events[0] : undefined)
-/** The Schedule that asked, or the Topic whose Question the command of `reports` asked: both stand in the key. */
+/** The topic it was submitted with; else the Schedule that asked, or the Topic whose Question the command of `reports` asked: both stand in the key. */
 const topicOf = (work: Work) =>
+  admission(work)?.topic ??
   /^(?:schedule\/([^/]+)\/|reports\/[^/]+\/(.+?)--)/
     .exec(admission(work)?.key ?? '')
     ?.slice(1)
@@ -489,6 +490,24 @@ function became(work: Work, store: Store, now: number): Pick<Shown, 'handled' | 
   return work.view.replay === undefined && status === 'succeeded' && endedAt !== undefined && now - Date.parse(endedAt) > store.overdueMs
     ? { overdue: true }
     : {}
+}
+
+/** Of each Project, the topics that its results name, each with how many of them succeeded and the day in UTC of the last that did. */
+export type TopicResults = Map<string, Map<string, { results: number; last?: string }>>
+export function topicResults(works: readonly Work[]): TopicResults {
+  const projects: TopicResults = new Map()
+  for (const work of works) {
+    const { project, status, replay } = work.view
+    const topic = topicOf(work)
+    if (project === undefined || topic === undefined || replay !== undefined || !isResult(work)) continue
+    const topics = projects.get(project) ?? new Map<string, { results: number; last?: string }>()
+    projects.set(project, topics)
+    const { results, last = '' } = topics.get(topic) ?? { results: 0 }
+    const day = status === 'succeeded' ? recorded(work).endedAt?.slice(0, 10) : undefined
+    const latest = day !== undefined && day > last ? day : last
+    topics.set(topic, { results: results + (status === 'succeeded' ? 1 : 0), ...(latest === '' ? {} : { last: latest }) })
+  }
+  return projects
 }
 
 export async function listResearch(

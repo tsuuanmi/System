@@ -5,7 +5,7 @@ related: ["[[packages/ui/docs/research]]", "[[docs/operations/research-notes]]"]
 ---
 # The files of learning
 
-Part of [ui](../README.md). `<Host home>/projects/<project>/learning/<topic>.yml` holds what the answers on one Topic taught. A pass outside the Host writes it, whole and by a rename; the page writes none.
+Part of [ui](../README.md). `<Host home>/projects/<project>/learning/<topic>.yml` holds what the answers on one Topic taught. A pass outside the Host writes it, whole and by a rename; [`topic.add`](../../api/docs/projects-and-topics.md#add-one) makes one that only names a topic. The page writes none.
 
 | Key | Holds |
 | --- | --- |

@@ -10,6 +10,7 @@ import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
 import { acquireLock, LockHeld } from './lock.ts'
+import { addProject, addTopic, listProjects } from './projects.ts'
 import { itemState, status, todoList } from './status.ts'
 import { addItem, changeItem, type Edited } from './todo-edit.ts'
 
@@ -58,6 +59,9 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
       settings: settings(),
       ...work.capacity(),
     }),
+    'project.list': (params) => listProjects(hostHome(), work.facts().projects, research().topics(), params),
+    'project.add': (params) => addProject(hostHome(), work.facts().projects, params),
+    'topic.add': (params) => addTopic(hostHome(), work.facts().projects, params),
     'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),
     'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
     'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),

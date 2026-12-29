@@ -23,7 +23,7 @@ claude mcp add system --env SYSTEM_HOME=/path/to/home -- node /absolute/path/to/
 | --- | --- |
 | none | Every operation |
 | `--read-only` | The operations the table marks `read`. Not `account.list`, which shows the emails of Accounts |
-| `--submit <machine>` | Those of `--read-only`, `work.submit`, `todo.add` and `todo.change` |
+| `--submit <machine>` | Those of `--read-only`, `work.submit`, `todo.add`, `todo.change`, `project.add` and `topic.add` |
 
 A tool that a mode leaves out does not exist for the client. A mistyped option ends the server with exit 2: it never serves every tool.
 

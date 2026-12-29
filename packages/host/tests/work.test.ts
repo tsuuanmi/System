@@ -1505,7 +1505,7 @@ exec '${realGit}' "$@"
       synthesis: `Combined report.\n${quotation}`,
     }
     const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
-    const refused = await client.call('work_submit', { workflow: 'research', task: question })
+    const refused = await client.call('work_submit', { workflow: 'research', project: 'repo', task: question })
     assert.equal(refused.isError, true)
     assert.match(JSON.stringify(refused.content), /decides: missing; evidence: missing/)
     assert.match(
@@ -1513,7 +1513,10 @@ exec '${realGit}' "$@"
       /decides: missing; evidence: missing\. Declared fields:[^]*decides \(text, required\), evidence \(text, required\)/,
     )
     const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
-    const research = await client.call('work_submit', { workflow: 'research', task: asked })
+    // A Project that has only its directory, added while this Host serves.
+    const added = await client.call('project_add', { project: 'garden', description: 'Plants' })
+    assert.equal(added.isError, undefined, JSON.stringify(added.content))
+    const research = await client.call('work_submit', { workflow: 'research', project: 'garden', topic: 'soil', task: asked })
     assert.equal(research.isError, undefined, JSON.stringify(research.content))
     const steps = ['reports-1.report', 'reports-1.citations', 'reports-2.report', 'reports-2.citations', 'synthesis', 'quotations', 'citations']
     {
@@ -1529,7 +1532,7 @@ exec '${realGit}' "$@"
       )
       assert.deepEqual(
         [done.repository, done.project, done.memory, done.candidate, done.check, done.integration],
-        [undefined, undefined, undefined, undefined, undefined, { state: 'none' }],
+        [undefined, 'garden', undefined, undefined, undefined, { state: 'none' }],
       )
       const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
       assert.ok(finalText.startsWith('Left out: a statement, as it rests on a quotation no citation check found.\n\n---\n'), finalText)
@@ -1558,10 +1561,15 @@ exec '${realGit}' "$@"
       assert.match(prompt, /a last section headed `Findings`/)
       const shown = JSON.parse((await system(home, 'research', 'show', '--work', done.id)).stdout)
       assert.deepEqual([shown.title, shown.question.decides, shown.answeredBy, shown.result], [asked.title, asked.decides, [first, second], done.result])
-      const { results } = JSON.parse((await system(home, 'research', 'list', '--text', 'left out')).stdout)
+      const { results } = JSON.parse((await system(home, 'research', 'list', '--topic', 'soil', '--text', 'left out')).stdout)
       assert.deepEqual(
-        results.map(({ work }: { work: string }) => work),
-        [done.id],
+        results.map(({ work, project, topic }: Record<string, string>) => [work, project, topic]),
+        [[done.id, 'garden', 'soil']],
+      )
+      const [garden] = (await client.call('project_list', { project: 'garden' })).structuredContent.projects
+      assert.deepEqual(
+        garden.topics.items.map(({ topic, results }: { topic: string; results: number }) => [topic, results]),
+        [['soil', 1]],
       )
       assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
       // What it was sorted into is written by one client and read by another.
@@ -1605,11 +1613,11 @@ exec '${realGit}' "$@"
     }
     // One report, asked for by the tool and by the command line: the same request, so the same Work.
     const single = { ...asked, title: 'Answer from one report.' }
-    const alone = await client.call('work_submit', { workflow: 'research', task: single, reports: 1 })
+    const alone = await client.call('work_submit', { workflow: 'research', project: 'repo', task: single, reports: 1 })
     assert.equal(alone.isError, undefined, JSON.stringify(alone.content))
     const file = join(dir, 'question.json')
     writeFileSync(file, JSON.stringify(single))
-    const typed = (reports: string) => system(home, 'work', 'submit', '--workflow', 'research', '--task', file, '--reports', reports)
+    const typed = (reports: string) => system(home, 'work', 'submit', '--workflow', 'research', '--project', 'repo', '--task', file, '--reports', reports)
     const again = await typed('1')
     assert.equal(again.status, 0, again.stderr)
     assert.equal(JSON.parse(again.stdout).work, alone.structuredContent.work)
@@ -1624,7 +1632,7 @@ exec '${realGit}' "$@"
       brief.includes('With two reports or more, say where they differ and what only one of them found; with one, do not say that reports agree or differ.'),
       brief,
     )
-    const none = await client.call('work_submit', { workflow: 'research', task: single, reports: 0 })
+    const none = await client.call('work_submit', { workflow: 'research', project: 'repo', task: single, reports: 0 })
     assert.equal(none.isError, true)
     for (const said of [JSON.stringify(none.content), (await typed('0')).stderr]) assert.match(said, />=1 → at reports/)
     assert.equal(fetched, 0, 'a real Host never connects to the local page')
@@ -2302,6 +2310,24 @@ ${claim}`,
     assert.equal(statSync(file).mode & 0o777, 0o640)
     assert.deepEqual(readdirSync(notes), ['TODO.yml'], 'no other file is left')
 
+    // A Project that is added is known to the running Host at once, through both routes.
+    assert.deepEqual(await viaMcp('project_add', { project: 'garden', description: 'Plants' }), { project: 'garden', description: 'Plants' })
+    assert.equal((await viaMcp('todo_add', { project: 'garden', id: 'one', title: 'T', when: 'now' })).item.state, 'to do')
+    const topic = await system(home, 'topic', 'add', '--project', 'garden', '--topic', 'water', '--title', 'Watering')
+    assert.equal(topic.status, 0, topic.stderr)
+    const projects = JSON.parse((await system(home, 'project', 'list')).stdout)
+    assert.deepEqual(projects, {
+      projects: [
+        {
+          name: 'garden',
+          description: 'Plants',
+          workspace: false,
+          topics: { items: [{ topic: 'water', title: 'Watering', report: 'no', results: 0 }], omitted: 0 },
+        },
+        { name: 'repo', workspace: true, topics: { items: [], omitted: 0 } },
+      ],
+    })
+
     // A list longer than `status` has room for is whole over the pages of `todo list`, which a read-only connection may ask and which writes nothing.
     const ids = Array.from({ length: 130 }, (_, n) => `item-${n}`)
     const kept = readFileSync(file)
@@ -2323,6 +2349,11 @@ ${claim}`,
       read.structuredContent.items.map(({ id }: { id: string }) => id),
       ids,
     )
+    assert.deepEqual((await readOnly.call('project_list', {})).structuredContent, projects)
+    for (const tool of ['project_add', 'topic_add']) {
+      const reply = await readOnly.rpc('tools/call', { name: tool, arguments: { project: 'garden', description: 'D', topic: 't', title: 'T' } })
+      assert.match(reply.error?.message ?? reply.result.content[0].text, /not found/, tool)
+    }
     assert.deepEqual(tree(join(home, 'projects')), unchanged)
     writeFileSync(file, kept)
 
@@ -2450,6 +2481,16 @@ ${claim}`,
     )
     writeFileSync(list, whole)
     await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
+    // It adds a Project and a topic too, and no answer shows an email that the files hold.
+    const plants = await accepted('project_add', { project: 'garden', description: 'Plants of ann@example.com' })
+    const water = await accepted('topic_add', { project: 'garden', topic: 'water', title: 'Water, says ann@example.com' })
+    const { projects } = await accepted('project_list', {})
+    assert.deepEqual([plants.description, water.title], ['Plants of [email]', 'Water, says [email]'])
+    assert.deepEqual([projects[0].description, projects[0].topics.items[0].title], ['Plants of [email]', 'Water, says [email]'])
+    assert.match(
+      await refusal('work_submit', { workflow: 'research', task: { title: 'T', goal: 'G', decides: 'D', evidence: 'E' }, key: 'total/1' }),
+      /project: .*project\.list.*project\.add/,
+    )
     // A connection that may only submit reads the whole list too.
     const unchanged = tree(join(home, 'projects'))
     assert.deepEqual(
@@ -2927,12 +2968,13 @@ ${schedule('repo')}${schedule(secret)}- insert:
       ['kimi-website', 'within'],
     )
 
-    // A workspace that only the file lists is one too: the restart brings it.
+    // A workspace that only the file lists is one too: the restart brings it. So is a Project that has only its directory in the Host home.
+    mkdirSync(join(home, 'projects', 'garden'), { recursive: true })
     const work = patches[0]!.config as { workspaces: { path: string }[] }
     const later = [{ id: 'work', config: { ...work, workspaces: [...work.workspaces, { ...work.workspaces[0], name: 'later' }] } }, patches[1]]
     writeFileSync(
       path,
-      `${JSON.stringify([...later, { id: 'schedule', config: { schedules: ['repo', 'later'].map((project) => ({ name: project, project, workflow: 'research', at: '2999-01-01' })) } }])}`,
+      `${JSON.stringify([...later, { id: 'schedule', config: { schedules: ['repo', 'later', 'garden'].map((project) => ({ name: project, project, workflow: 'research', at: '2999-01-01' })) } }])}`,
     )
     const { settings } = await settled(({ reason }) => reason === undefined)
     assert.equal(settings!.reason, undefined)

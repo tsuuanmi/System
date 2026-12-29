@@ -15,7 +15,7 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Insight | One claim that several Findings of a Project support together, with the one next step it asks for. |
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. |
-| Project | An approved workspace under a name, with its Check and its Memory. |
+| Project | An approved workspace under a name, with its Check and its Memory; or a name with only a directory in the Host home, for [Works without a repository](packages/work/docs/submit-a-work.md#project-and-memory). |
 | Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine. The Host gives them to every Worker, but for the readers of a [`diff-review`](packages/work/docs/review.md#read-a-diff-without-a-checkout). |
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and evidence are read, where it is reviewed, and what is merged. |

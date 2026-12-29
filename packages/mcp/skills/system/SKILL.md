@@ -27,6 +27,8 @@ Read `docs/operations/answer-how-system-is-doing.md`, call `status`, then read t
 - Ideas, or a choice from what is known: a `brainstorm` Work. A report written elsewhere: an `attest` Work; a long one can pass the limits of the check.
 - The same question over time: a Schedule, or a Question in one. Ask the operator first (`.agents/skills/research/schedules.md`).
 
+Give each `research` the `project` its answer is for, without which it is refused, and a `topic`, a lower-case slug such as `retry-methods`. Call `project_list` first and use those that fit. Add one with `project_add` or `topic_add` only when none does: this needs no restart. It adds a Project for research only: one with a repository is registered by the operator.
+
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets. Ask in general terms.
 
 ## What may a Task say?

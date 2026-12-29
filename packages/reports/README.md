@@ -35,7 +35,7 @@ One command, for a timer, that carries the results of research Topics into priva
 `<Host home>/reports.yml` is a list of entries. Every field is required and an unknown one is refused:
 
 ```yaml
-- project: garden             # an approved workspace: its Memory goes with each Question
+- project: garden             # a Project of the Host: its Memory goes with each Question
   schedule: weekly            # the directory of the Questions
   repository: example/answers # owner/name on GitHub, private
   base: main                  # the branch the pull requests target

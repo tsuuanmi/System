@@ -57,6 +57,7 @@ Its own row is [`machines`](docs/other-machines.md).
 | `src/index.ts`, `src/handlers.ts` | The readiness report, and the operations |
 | `src/status.ts`, `src/todo.ts`, `src/todo-edit.ts` | [`status`](../api/docs/status.md), and a Project's work list |
 | `src/home.ts`, `src/lock.ts` | The home and its locks |
+| `src/projects.ts` | [Projects and topics](../api/docs/projects-and-topics.md) |
 | `src/settings.ts`, `src/machines.ts` | Edits while the Host serves, and the row `machines` |
 | `src/release.ts`, `src/service.ts` | The update, and what it asks of the service manager |
 | `src/unit.ts`, `src/awake.ts` | The unit, and keeping awake |

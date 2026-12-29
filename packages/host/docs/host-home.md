@@ -66,11 +66,12 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes only `TODO.yml`, when a client [changes the list](../../api/docs/work-list.md#change-the-list), and keeps no copy of the earlier one. It reads:
+The Host writes only when a client asks: `TODO.yml` when it [changes the list](../../api/docs/work-list.md#change-the-list), keeping no copy of the earlier one, and a new Project or topic when it [adds one](../../api/docs/projects-and-topics.md#add-one), first made as `.new-project` in the home. It reads:
 
 - `memory.md` at admission, for every Worker but the readers of a [`diff-review`](../../work/docs/review.md#read-a-diff-without-a-checkout);
 - the Questions in `schedules/<name>/*.yml` at each Firing; the dashboard [writes them](../../ui/docs/change-schedules.md#ask-a-question) too;
-- `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md).
+- `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md);
+- `project.yml`, `learning/` and the names in `schedules/` for [`project.list`](../../api/docs/projects-and-topics.md#see-them).
 
 The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
 

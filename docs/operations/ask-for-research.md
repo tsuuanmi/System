@@ -15,8 +15,9 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/READM
 ## Ask
 
 1. Look for an earlier result: the notes, the project's documents, then `research_list` with a word of the question in `text`. An `investigate` result is only in `work_list`.
-2. Ask one question a Work: a check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
-3. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` named one by one:
+2. For `research`, call `project_list`: use the Project and the topic that fit, and [add one](../../packages/api/docs/projects-and-topics.md#add-one) with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
+3. Ask one question a Work: a check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
+4. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` named one by one:
 
    ```yaml
    title: Which retry method suits a client of a rate-limited service
@@ -26,10 +27,10 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/READM
      Official documentation counts; a forum post alone does not. At most 15 quotations.
    ```
 
-4. Submit:
+5. Submit:
 
    ```sh
-   system work submit --workflow research --project <name> --task question.yml
+   system work submit --workflow research --project <name> --topic <topic> --task question.yml
    system work submit --workflow investigate --repository <workspace> --ref <commit> --task question.yml
    system work submit --workflow attest --task report.yml     # the report as `report` in the Task
    system work submit --workflow sort --task sort.yml

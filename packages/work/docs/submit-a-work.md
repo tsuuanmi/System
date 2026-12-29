@@ -1,6 +1,6 @@
 ---
 summary: What a submission needs, its key, its tier, and the Memory it gets
-covers: [packages/work/src/task.ts]
+covers: [packages/work/src/task.ts, packages/work/src/projects.ts]
 related: ["[[packages/work/docs/workflows]]"]
 ---
 # Submit a Work
@@ -9,11 +9,11 @@ Code: `admit` in `src/index.ts`. What `work.submit` takes:
 
 - `development`, the default, needs `repository`, an approved workspace, and `ref`, by default `HEAD`: the base of the change. `investigate` and `engineering` only read that commit.
 - `review` and `diff-review` need `reviews`, the Work whose pull request is read.
-- `brainstorm`, `research`, `attest` and `sort` need no parameter; `project` is optional.
+- `research` needs `project`, unless it is a replay, and takes a `topic`. For `brainstorm`, `attest` and `sort`, `project` is optional.
 
 Only `development`, `investigate` and `engineering` take `repository` and `ref`. A Worker for each step must be registered, and for a change the Check runner too.
 
-The Task is an object with [the fields that the Workflow declares](../../../docs/operations/write-a-task.md#the-fields-of-each-workflow). `workflow`, `repository`, `ref`, `project`, `tier`, `key`, `replay` and `reports` are parameters beside it.
+The Task is an object with [the fields that the Workflow declares](../../../docs/operations/write-a-task.md#the-fields-of-each-workflow). `workflow`, `repository`, `ref`, `project`, `tier`, `key`, `replay`, `reports` and `topic` are parameters beside it.
 
 ## The key
 
@@ -30,12 +30,16 @@ The ID of the Work is made from the key. A request sent again with its key finds
 
 ## Project and Memory
 
-A workspace is a Project. Its Memory is `projects/<name>/memory.md` in the Host home (`DSH_HOME`). The Host never writes one.
+A workspace is a Project. So is, for a Work that needs no repository, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
+
+The Memory is `projects/<name>/memory.md`. The Host never writes one.
 
 - A Work with a repository belongs to that Project. One without may name `project` for its Memory. A review has the Project of the Work it reads.
 - A `diff-review` never gets the Memory, because what it gives leaves the machine.
 - The text is stored at admission, so a later edit reaches only later Works. At most 16 KiB is kept, and a line says how much was cut.
 - A file that cannot be read refuses the submission.
+
+`topic`, a lower-case slug of at most 100 characters, says to which [topic](../../api/docs/projects-and-topics.md) of its Project a `research` belongs. It is part of the request: the same Task with another topic is another Work. For another Workflow, or without `project`, it is refused.
 
 ## From another machine
 

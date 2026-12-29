@@ -79,11 +79,11 @@ A test in `tests/` has the name of its file, or is given here.
 - `src/index.ts`: admission, the lane, routing, reviews, repairs. `tests/work.test.ts`, and `repair`, `review`, `rounds`, `cancel` beside it
 - `src/record.ts`: the events, and what follows from them
 - `src/ports.ts`, `src/fit.ts`: what a Worker and the Check runner may return
-- `src/task.ts`, `src/workflows.ts`, `src/shared.ts`, `src/step-text.ts`, `src/log.ts`, `src/places.ts`: `tests/work.test.ts`
+- `src/task.ts`, `src/workflows.ts`, `src/shared.ts`, `src/step-text.ts`, `src/log.ts`, `src/places.ts`, `src/projects.ts`: `tests/work.test.ts`
 - `src/headroom.ts`, `src/readings.ts`, `src/accounts.ts`: Accounts
 - `src/publish.ts`, `src/diff-text.ts`: every published text. `tests/publishing.test.ts`, `tests/diff-review.test.ts`
 - `src/report.ts`, `src/pull-requests.ts`: [`work.report`](../../docs/operations/answer-how-system-is-doing.md#read-the-work-report)
-- `src/processes.ts`, `src/macos.ts`: namespaces, and the end of processes
+- `src/processes.ts`, `src/macos.ts`: namespaces, the end of processes
 - `src/ssh.ts`, `src/elsewhere.ts`: other machines
 
 Test one: `node --test packages/work/tests/record.test.ts`.
