@@ -84,6 +84,8 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   const faults: [string, string, string, string][] = [
     ['a broken link, also outside the pages', 'AGENTS.md', '[gone](gone.md)\n', 'AGENTS.md: broken link gone.md'],
     ['a heading that is not there', 'AGENTS.md', '[no](docs/use.md#no)\n', 'AGENTS.md: no such heading docs/use.md#no'],
+    ['a heading that is only in a comment', 'AGENTS.md', '<!--\n# No\n-->\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
+    ['an anchor that is only in a comment', 'AGENTS.md', '<!-- <a id="no"></a> -->\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
     ['a broken link with a space', 'AGENTS.md', '[gone](<my gone.md>)\n', 'AGENTS.md: broken link my gone.md'],
     ['a broken link between spaces', 'AGENTS.md', '[gone]( gone.md )\n', 'AGENTS.md: broken link gone.md'],
     ['a broken link with a title', 'AGENTS.md', "[gone](gone.md 'Gone')\n", 'AGENTS.md: broken link gone.md'],
@@ -155,6 +157,9 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   write('docs/research/README.md', `---\nsummary: Records\n---\n${'word '.repeat(2000)}`)
   assert.doesNotMatch(run(['check']).stderr, /research\/README\.md: \d+ words/)
   rmSync(join(root, 'docs/research'), { recursive: true })
+  write('AGENTS.md', '# Agents\n\n[Count](packages/count/count(1).txt)\n')
+  write('packages/count/count(1).txt', '1\n')
+  assert.equal(run(['check']).status, 0, 'a link holds the parentheses of its file')
   write('AGENTS.md', '# Agents\n\nCall f[0](a, b).\n')
   assert.equal(run(['check', '.']).status, 0, 'a call is no link, and `.` is the whole tree')
   assert.equal(run(['check', './docs/use.md']).status, 0)

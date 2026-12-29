@@ -43,7 +43,7 @@ From then on the text of `waiting` no longer counts either. `done` ends such a w
 To an item belong the Project's Works with the key `<item id>/<number>`, those in `works`, their repairs and reviews, their pull requests and those in `pulls`. A review of its Work is not its last Work. Its state is the first that fits:
 
 1. **waiting**: without `done`, an entry of `until` has not come and none of its Works runs, also when its pull requests are merged.
-2. **done**: nothing of it runs or is open, and `done` is set. Or, without `more`, it has pull requests, all merged, and no last Work that stopped short after them. Or [finished research](#finished-research) closes it.
+2. **done**: nothing of it runs or is open, and `done` is set. Or nothing runs and, without `more`, it has pull requests, all merged, and no last Work that stopped short after them. Or [finished research](#finished-research) closes it.
 3. **waiting**: none of its Works runs, and `waiting` is set without an `until` that has entries. With `done` this is so while a pull request is open.
 4. **in progress**: a Work runs, a pull request is open or `doing` is set; or its last Work succeeded without a pull request, or `more` is set and one is merged.
 5. **to do**: everything else.

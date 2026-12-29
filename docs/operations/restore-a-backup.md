@@ -19,8 +19,8 @@ On a new machine, first [install the Host](install.md), with the repositories at
     for job in system-backup system-host; do
       sudo launchctl bootout "system/$job"
       n=0
-      # 3 or 113 says that there is no such job.
-      while launchctl print "system/$job" >/dev/null 2>&1; code=$?; [ "$code" != 3 ] && [ "$code" != 113 ]; do
+      # Only 113 without a word on a job says that there is none.
+      while told=$(sudo launchctl print "system/$job" 2>/dev/null); code=$?; [ "$code" != 113 ] || [ -n "$told" ]; do
         n=$((n + 1))
         [ "$n" -le 60 ] || { echo "$job is not known to be gone ($code): do not begin step 2" >&2; exit 1; }
         sleep 1

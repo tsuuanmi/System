@@ -30,7 +30,7 @@ The ID of the Work is made from the key. A request sent again with its key finds
 
 ## Project and Memory
 
-A workspace is a Project. So is, for a Work that needs no repository, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
+A workspace is a Project. So is, for a Work that needs no repository and is no review, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
 
 The Memory is `projects/<name>/memory.md`. The Host never writes one.
 
@@ -39,7 +39,7 @@ The Memory is `projects/<name>/memory.md`. The Host never writes one.
 - The text is stored at admission, so a later edit reaches only later Works. At most 16 KiB is kept, and a line says how much was cut.
 - A file that cannot be read refuses the submission.
 
-`topic`, a lower-case slug of at most 100 characters, says to which [topic](../../api/docs/projects-and-topics.md) of its Project a `research` belongs. It is part of the request: the same Task with another topic is another Work. For another Workflow, or without `project`, it is refused.
+`topic`, a lower-case slug of at most 100 characters, says to which [topic](../../api/docs/projects-and-topics.md) of its Project a `research` belongs. It is part of the request: the same Task with another topic is another Work, and under the same `key` it is refused. For another Workflow, or without `project`, it is refused.
 
 ## From another machine
 
