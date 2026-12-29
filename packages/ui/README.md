@@ -31,6 +31,7 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 | Read what a release changed | [Changelog](docs/changelog.md) |
 | Know a short name, show one Project | [Rows and Projects](docs/rows-and-projects.md) |
 | Read answers of research | [Research](docs/research.md) |
+| See whether a product keeps its limits | [Operations](docs/operations-page.md) |
 | Label an Account | [Names](docs/names.md) |
 | Edit a Schedule, ask a Question | [Change Schedules](docs/change-schedules.md) |
 | Approve a pull request | [Approve a merge](docs/approve-a-merge.md) |

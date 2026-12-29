@@ -27,21 +27,23 @@ export interface Topic {
   /** The Works whose answers belong to the Topic. */
   answers: string[]
 }
-/** `more`: how many files of a Project are past the limit, and not read. */
-export interface Learning {
-  topics: Topic[]
+/** The files that are not read. `more`: how many of a Project are past the limit. */
+export interface Unread {
   refused: { project: string; file: string; why: string }[]
   more: { project: string; count: number }[]
 }
+export interface Learning extends Unread {
+  topics: Topic[]
+}
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
-const isDay = (value: unknown) =>
+export const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+export const isDay = (value: unknown) =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
-const isTime = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
+export const isTime = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
 const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
 const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
-const straight = (value: string) => value.replace(/\p{Bidi_Control}/gu, '')
+export const straight = (value: string) => value.replace(/\p{Bidi_Control}/gu, '')
 
 function insightOf(value: unknown, nth: string): Insight {
   if (!isMap(value)) throw refused(`${nth} is no map`)
@@ -54,7 +56,8 @@ function insightOf(value: unknown, nth: string): Insight {
   return { learned: straight(learned), why: straight(why), do: next && straight(next), source: straight(source as string), since: since as string }
 }
 
-function topicOf(path: string, file: string): Omit<Topic, 'project'> | undefined {
+/** The map that a file holds, or nothing where it is gone. */
+function mapOf(path: string): Record<string, unknown> | undefined {
   const stat = lstatSync(path, { throwIfNoEntry: false })
   // Taken away since it was listed.
   if (!stat) return undefined
@@ -64,6 +67,10 @@ function topicOf(path: string, file: string): Omit<Topic, 'project'> | undefined
   const { document, value } = parsed(found.bytes.toString(), '', false)
   if (keyTwice(document)) throw refused('is not YAML that can be read: DUPLICATE_KEY')
   if (!isMap(value)) throw refused('is not a YAML map')
+  return value
+}
+
+function topicOf(value: Record<string, unknown>, file: string): Omit<Topic, 'project'> {
   const { topic, title, updated, work, insights, note, answers = [] } = value
   if (typeof topic !== 'string' || `${topic}.yml` !== file) throw refused('topic is not the name of the file')
   if (!isText(title)) throw refused('title is no text')
@@ -79,14 +86,14 @@ function topicOf(path: string, file: string): Omit<Topic, 'project'> | undefined
   return { ...named, note: straight(note), insights: insights.map((one, n) => insightOf(one, `insight ${n + 1}`)) }
 }
 
-/** The Topics of every Project of the Host home, and the files that cannot be used. */
-export function readLearning(home: string): Learning {
-  const found: Learning = { topics: [], refused: [], more: [] }
+/** Gives `take` the map of each file `projects/<project>/<part>/*.yml` of the Host home; the files it cannot use are the answer. */
+export function eachFile(home: string, part: string, take: (project: string, value: Record<string, unknown>, file: string) => void): Unread {
+  const unread: Unread = { refused: [], more: [] }
   const tried = (project: string, file: string, run: () => void) => {
     try {
       run()
     } catch (error) {
-      found.refused.push({ project, file, why: error instanceof Refused ? error.message.trim() : `could not be read (${codeOf(error)})` })
+      unread.refused.push({ project, file, why: error instanceof Refused ? error.message.trim() : `could not be read (${codeOf(error)})` })
     }
   }
   tried('', 'projects', () => {
@@ -97,17 +104,23 @@ export function readLearning(home: string): Learning {
       : readdirSync(projects, { withFileTypes: true })
           .filter((one) => one.isDirectory())
           .sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      tried(project, 'learning', () => {
-        const directory = below(join(projects!, project), 'learning', false)
+      tried(project, part, () => {
+        const directory = below(join(projects!, project), part, false)
         const files = ymls(directory)
         for (const file of files.slice(0, MOST_LISTED))
           tried(project, file, () => {
-            const topic = topicOf(join(directory!, file), file)
-            if (topic) found.topics.push({ project, ...topic })
+            const value = mapOf(join(directory!, file))
+            if (value) take(project, value, file)
           })
-        if (files.length > MOST_LISTED) found.more.push({ project, count: files.length - MOST_LISTED })
+        if (files.length > MOST_LISTED) unread.more.push({ project, count: files.length - MOST_LISTED })
       })
     }
   })
-  return found
+  return unread
+}
+
+/** The Topics of every Project of the Host home, and the files that cannot be used. */
+export function readLearning(home: string): Learning {
+  const topics: Topic[] = []
+  return { topics, ...eachFile(home, 'learning', (project, value, file) => topics.push({ project, ...topicOf(value, file) })) }
 }

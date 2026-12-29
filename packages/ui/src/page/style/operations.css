@@ -1,0 +1,45 @@
+/* The three stages of a product, on one line. */
+.stages {
+  display: flex;
+  gap: 4px;
+  margin: 12px -12px 18px;
+}
+.stages a {
+  padding: 6px 12px;
+  border-radius: 999px;
+  text-decoration: none;
+  font-size: var(--small);
+  color: var(--dim);
+}
+.stages a:hover,
+.stages [aria-current] {
+  background: var(--on);
+  color: var(--ink);
+}
+
+/* A limit: its title, its value and what it may be, which stand below the title where one line has no room for them. */
+.limits summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  color: var(--ink);
+}
+.limits summary:hover {
+  background: var(--on);
+}
+.limits summary > .t {
+  flex: 1 1 20em;
+}
+.limits .v {
+  flex: 0 1 9.5em;
+  font-size: var(--small);
+}
+/* The sign of a fold keeps its room when it is open, so that the values stay in line. */
+.limits [open] > summary::after {
+  content: '›';
+  rotate: 90deg;
+}
+.limits details > p {
+  margin-bottom: 8px;
+}

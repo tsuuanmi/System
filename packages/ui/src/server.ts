@@ -19,6 +19,7 @@ import { readNames, writeLabel } from './names.ts'
 import { readPage } from './page.ts'
 import { ownConnections } from './peer.ts'
 import { readLearning } from './learning.ts'
+import { readOperations } from './operations.ts'
 import { read, readAnswer, readWorks, type Session } from './read.ts'
 import { createQuestions } from './questions.ts'
 import { Refused, type Schedules } from './schedules.ts'
@@ -310,6 +311,7 @@ export function createUi(options: Options): Server {
             ...labelled,
             settings: { ...options.schedules.view(), turns: await questions!.turns(), ...(schedules ? { token } : {}) },
             learning: readLearning(options.schedules.home),
+            operations: readOperations(options.schedules.home),
           }
         : labelled
       // A page that holds this very view is told only what is beside it.
