@@ -24,7 +24,7 @@ import { lstat, open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ApiError, projectName, type Params, type Result } from '@system/api'
 import { pairOf } from '@system/api/questions'
-import { topicResults } from '@system/research/results'
+import type { TopicResults } from '@system/research'
 import type { Facts } from '@system/work'
 import { withoutEmails } from '@system/work/report'
 import { parse, stringify } from 'yaml'
@@ -180,7 +180,8 @@ async function describe(home: string, name: string, workspace: boolean, results:
 /** One page of the Projects. What cannot be read is said beside what can. */
 export async function listProjects(
   home: string,
-  { projects, works }: Pick<Facts, 'projects' | 'works'>,
+  projects: Projects,
+  results: TopicResults,
   { project, after, limit }: Params<'project.list'>,
 ): Promise<Result<'project.list'>> {
   let notes: Dirent[] = []
@@ -196,7 +197,6 @@ export async function listProjects(
   const odd = notes.filter((one) => one.isDirectory() && !one.name.startsWith('.') && !names.includes(one.name)).length
   if (odd > 0) unknown = `${odd} ${odd === 1 ? 'directory' : 'directories'} under projects in the Host home left out: the name fits no Project`
   const from = names.filter((name) => (project === undefined || name === project) && (after === undefined || name > after))
-  const results = topicResults(works)
   const listed: Listed[] = []
   let bytes = 0
   for (const name of from.slice(0, limit)) {

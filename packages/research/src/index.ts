@@ -13,8 +13,9 @@ import { recordedPullRequestStates, type Facts } from '@system/work'
 import { z } from 'zod'
 import { choose, endedAt, type Chosen } from './clean.ts'
 import { findingsTable, insightsTable, listFindings, listInsights, pendingTable, planned, store as storeEntries } from './findings.ts'
-import { listResearch, researchWork, showResearch, type Fields, type Handled, type Store } from './results.ts'
+import { listResearch, researchWork, showResearch, topicResults, type Fields, type Handled, type Store, type TopicResults } from './results.ts'
 
+export type { TopicResults } from './results.ts'
 export const name = 'research'
 export const inject = ['storageDomain', 'artifacts', 'work']
 
@@ -60,6 +61,7 @@ const PARTS_MS = 15_000
 export interface ResearchService {
   list(params: Params<'research.list'>): Promise<Result<'research.list'>>
   show(work: string): Promise<Result<'research.show'>>
+  topics(): TopicResults
   change(params: Params<'research.change'>): Promise<Result<'research.change'>>
   findings(params: Params<'research.findings'>): Result<'research.findings'>
   insights(params: Params<'research.insights'>): Result<'research.insights'>
@@ -165,6 +167,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       if (params.project !== undefined) requireProject(params.project)
       return listResearch(work.facts().works, artifacts, store, params)
     },
+    topics: () => topicResults(work.facts().works),
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
     change: ({ works: ids, handled: to, note }) =>
       inTurn(async () => {

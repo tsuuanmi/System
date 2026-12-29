@@ -37,6 +37,7 @@ import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { diffText, PROMPT_ROOM, refuseSecrets, saysPart, sentSize } from './diff-text.ts'
 import { places } from './places.ts'
+import { hasNotes, projectsThere } from './projects.ts'
 import {
   checkSchema,
   endingStep,
@@ -105,6 +106,7 @@ export { failureClass, scheduleKey } from './report.ts'
 export { isProgram, providerOf } from './record.ts'
 export { taskErrors } from './task.ts'
 export { reportsRefusal, workflows } from './workflows.ts'
+export { hasNotes } from './projects.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
@@ -2365,6 +2367,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const workflow = shapeOf(declared)
     const wrong = params.reports === undefined ? undefined : reportsRefusal(workflow.id, params.reports)
     if (wrong !== undefined) throw new ApiError('refused', wrong)
+    if (params.topic !== undefined) {
+      if (workflow.id !== 'research') throw new ApiError('refused', `topic: the Workflow ${workflow.id} takes none; only a research has a topic`)
+      if (params.project === undefined) throw new ApiError('refused', 'topic: a topic belongs to a Project; name it with project')
+    }
     const errors = taskErrors(params.task, declared.task)
     if (errors.length)
       throw new ApiError(
@@ -2377,6 +2383,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let repository: string | undefined
     let base: GitTree | undefined
     let approved: (typeof config.workspaces)[number] | undefined
+    /** The Project of a prose Work that is no workspace: a directory in the Host home. */
+    let notes: string | undefined
     let repair: Admitted['repair']
     let untold = params.tier === undefined && workflow.id === 'development' ? DEVELOPMENT_TIER : undefined
     let record: WorkerRequest['record']
@@ -2400,10 +2408,21 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         review = found.review
         evidence = found.evidence
       }
-      const project = params.project ?? (review === undefined ? undefined : state(review.work)?.view.project)
-      if (project !== undefined) {
-        approved = config.workspaces.find((one) => projectName(one) === project)
-        if (!approved) throw new ApiError('refused', `the Project ${project} is not a workspace of this Host`)
+      const named = params.project ?? (review === undefined ? undefined : state(review.work)?.view.project)
+      if (named !== undefined) {
+        const home = process.env.DSH_HOME
+        approved = config.workspaces.find((one) => projectName(one) === named)
+        // A review reads the repository of a pull request, so its Project is a workspace.
+        if (!approved && !reviewing && (await hasNotes(home, named))) notes = named
+        if (!approved && notes === undefined) {
+          const there = await projectsThere(config.workspaces.map(projectName), reviewing ? undefined : home)
+          throw new ApiError(
+            'refused',
+            reviewing
+              ? `the Project ${named} is not a workspace of this Host; ${there}`
+              : `the Project ${named} is not there: it is no workspace of this Host, and projects/ in the Host home has no directory of that name that is no link (project.add makes one, for research); ${there}`,
+          )
+        }
       }
       if (params.task.round !== undefined && params.replay === undefined) {
         if (params.project === undefined)
@@ -2477,12 +2496,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if ((await resolve(repository!, `refs/heads/${type}`)) !== undefined)
         throw new ApiError('refused', `branch: the repository has a branch named ${type}, and git cannot hold ${type}/... beside it`)
     }
-    const project = approved === undefined ? undefined : projectName(approved)
+    const project = approved === undefined ? notes : projectName(approved)
     const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
     // Only what was asked, so that the same request finds its Work whatever tier the Host gave it.
     const asked = { ...(params.tier === undefined ? {} : { tier: params.tier }), ...(params.replay === undefined ? {} : { replay: params.replay }) }
     const lanes = params.reports === undefined ? {} : { reports: params.reports }
-    const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked, ...lanes })
+    const topic = params.topic === undefined ? {} : { topic: params.topic }
+    const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked, ...lanes, ...topic })
     const pinned = base?.commit ?? review?.head.commit
     const key =
       params.key ??
@@ -2493,6 +2513,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(pinned === undefined ? {} : { commit: pinned }),
         ...asked,
         ...lanes,
+        ...topic,
       })
     const id = workIdOf(key)
     // Only from here does one admission wait for another: what is above reads repositories and the git host, and can be slow.
@@ -2592,6 +2613,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             workflow: expanded,
             ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }),
             ...(project === undefined ? {} : { project }),
+            ...topic,
             ...(sender ? { submittedFrom: sender.machine } : {}),
             ...(destination ? { destination } : {}),
             ...(repair ? { repair: { ...repair, record: recordArtifact!.id } } : {}),

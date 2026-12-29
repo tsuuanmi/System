@@ -59,7 +59,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
       settings: settings(),
       ...work.capacity(),
     }),
-    'project.list': (params) => listProjects(hostHome(), work.facts(), params),
+    'project.list': (params) => listProjects(hostHome(), work.facts().projects, research().topics(), params),
     'project.add': (params) => addProject(hostHome(), work.facts().projects, params),
     'topic.add': (params) => addTopic(hostHome(), work.facts().projects, params),
     'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),

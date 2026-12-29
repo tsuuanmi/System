@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./results": "./src/results.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",

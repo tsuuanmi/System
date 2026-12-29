@@ -367,8 +367,9 @@ export function readResult(
 }
 
 const admission = ({ events }: Work) => (events[0]?.type === 'admitted' ? events[0] : undefined)
-/** The Schedule that asked, or the Topic whose Question the command of `reports` asked: both stand in the key. */
+/** The topic it was submitted with; else the Schedule that asked, or the Topic whose Question the command of `reports` asked: both stand in the key. */
 const topicOf = (work: Work) =>
+  admission(work)?.topic ??
   /^(?:schedule\/([^/]+)\/|reports\/[^/]+\/(.+?)--)/
     .exec(admission(work)?.key ?? '')
     ?.slice(1)
@@ -492,8 +493,9 @@ function became(work: Work, store: Store, now: number): Pick<Shown, 'handled' | 
 }
 
 /** Of each Project, the topics that its results name, each with how many of them succeeded and the day in UTC of the last that did. */
-export function topicResults(works: readonly Work[]): Map<string, Map<string, { results: number; last?: string }>> {
-  const projects = new Map<string, Map<string, { results: number; last?: string }>>()
+export type TopicResults = Map<string, Map<string, { results: number; last?: string }>>
+export function topicResults(works: readonly Work[]): TopicResults {
+  const projects: TopicResults = new Map()
   for (const work of works) {
     const { project, status, replay } = work.view
     const topic = topicOf(work)

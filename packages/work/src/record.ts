@@ -128,6 +128,8 @@ const admitted = z
     source: gitTree.optional(),
     base: gitTree.optional(),
     project: z.string().optional(),
+    /** The topic a research was submitted with; absent when none was given, also where the key names one. */
+    topic: z.string().optional(),
     /** The other machine a session submitted it from. Never written for the Host's own: a release that does not know the field refuses the record. */
     submittedFrom: z.string().optional(),
     /** The Artifact holding the instructions. */

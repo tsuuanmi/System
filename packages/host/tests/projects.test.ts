@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operations } from '@system/api'
 import type { Facts } from '@system/work'
+import { topicResults } from '../../research/src/results.ts'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { addProject, addTopic, listProjects } from '../src/projects.ts'
 import { addItem } from '../src/todo-edit.ts'
@@ -45,8 +46,8 @@ function homeOf(t: TestContext, files: Record<string, string> = {}): string {
   return home
 }
 const workspaces = (...names: string[]) => names.map((name) => ({ name, path: `/srv/secret-place/${name}` }))
-const list = async (home: string, facts: Partial<Facts> = {}, params: object = {}) =>
-  operations['project.list'].result.parse(await listProjects(home, { projects: [], works: [], ...facts }, operations['project.list'].params.parse(params)))
+const list = async (home: string, { projects = [], works = [] }: Partial<Facts> = {}, params: object = {}) =>
+  operations['project.list'].result.parse(await listProjects(home, projects, topicResults(works), operations['project.list'].params.parse(params)))
 const project = (home: string, name: string, description = 'What for', projects: Facts['projects'] = []) =>
   addProject(home, projects, operations['project.add'].params.parse({ project: name, description }))
 const topic = (home: string, name: string, slug: string, title = 'A title', projects: Facts['projects'] = []) =>

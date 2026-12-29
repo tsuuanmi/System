@@ -428,7 +428,7 @@ Each fault names the row, the line and, where one is at fault, the key, and no v
 | A plain value, such as a text, among the rows of an `insert`. | The next start fails on it, whatever a later patch of the file does. |
 | A key of a row that the Loader does not define, such as `accounts` beside `config` or `disable`; beside `insert`, any key but `id`. | It has no effect. |
 | A patch that gives a row a `config` where an earlier one of the file gave it one. A patch that DSH skips, such as one with another `name` than the row's, gives none. | Only the last one counts. |
-| A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row. | Each of its Firings is refused when it is due. |
+| A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row, and had no directory under `projects/` when the file was read. | Each of its Firings is refused when it is due. |
 
 A file that is missing changes nothing at first, and `settings.reason` says so: what it said last
 holds, for the `machines` row too. After some ten seconds without it (20 reads in a row) it counts as
