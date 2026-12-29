@@ -68,8 +68,12 @@ const factOf = (t) => {
 
 // How a thing stands, a word at the right of its row: only one that runs or failed has a colour.
 const mark = (s) => (s ? `<span class="st ${s[0]}">${e(s[1])}</span>` : '')
+// The sign of a task that stands in the group In progress though nothing is known to move it.
+const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'] },
+  sign = (t) => mark(own(SIGNS, t.column)),
+  ends = (t) => (sign(t) ? `<span class="ends">${sign(t)}${mark(factOf(t))}</span>` : mark(factOf(t)))
 const taskRow = (t) =>
-  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(taskName(t))}</span>${mark(factOf(t))}</a>`
+  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(taskName(t))}</span>${ends(t)}</a>`
 
 // Without a Worker, and not only one whose Worker the page does not know.
 const alone = (t) => !t.workers.length && !t.unsure

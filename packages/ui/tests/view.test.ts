@@ -1,7 +1,7 @@
 /** The rules that turn the answers of a Host into what the page shows, on made-up answers that fit `@system/api`. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { stateOf } from '../../host/src/todo.ts'
+import { stateOf, statesOf } from '../../host/src/todo.ts'
 import { view, type Answers } from '../src/view.ts'
 import { detail } from '../src/work.ts'
 import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
@@ -1319,6 +1319,77 @@ function settledBy(
   assert.equal(failures.rows.length, 1)
   return failures.rows[0].later
 }
+
+test('with only the status, the words of a waiting task are by hand where they do not end in what the Host says of `until`', () => {
+  const [ran, failed, cancelled, gone] = [1, 2, 3, 4].map((n) => `w-${String(n).padStart(16, '0')}`) as [string, string, string, string]
+  const works = Object.entries({ [ran]: 'running', [failed]: 'failed', [cancelled]: 'cancelled' }).map(([id, status]) => ({
+    view: { id, status },
+    events: [{ type: 'terminal', at: AT }],
+    publishing: false,
+  }))
+  // What an item has beside its `id`, each waiting; the Works and pull requests it names are linked to it as the Host does.
+  const items = [
+    { waiting: 'Which?' },
+    { waiting: 'Ask; #7 is open; then tell' },
+    { waiting: 'the item in the window is not there' },
+    { waiting: 'Merge once #7 is open' },
+    { waiting: 'Which?', works: [failed] },
+    { waiting: 'Which?', works: [gone] },
+    { waiting: `Which? ${'And why? '.repeat(40)}`, works: [gone] },
+    { until: ['2999-01-08'] },
+    { until: ['2999-01-08'], waiting: 'Which?', works: [failed] },
+    { until: ['#7'], waiting: 'Which?' },
+    { until: ['#8'] },
+    { until: ['#9'] },
+    { until: ['#9', '#7'], waiting: 'Which? '.repeat(60) },
+    { until: [ran] },
+    { until: [failed] },
+    { until: [cancelled] },
+    { until: [gone], waiting: 'Which?', works: [gone] },
+    { until: ['nowhere'] },
+    { until: ['t7'] },
+    { until: ['t20'] },
+    { until: ['t19'] },
+    { until: ['t10', 't19'] },
+    { until: ['#7', '2999-01-08', ran, 't7'] },
+    { until: ['t7', 'item-with-a-long-id-of-many-words-in-it', 'item-with-another-long-id-of-many-words-in-it', 't10'] },
+    // The third is cut before its words tell its form.
+    { until: [gone, `item${'-of-many-words'.repeat(9)}`, 't7'] },
+    // The second is cut inside the "w-" or the "the " it begins with: after "w", "t", "th" and "the".
+    { until: ['x'.repeat(193), ran] },
+    ...[193, 192, 191].map((long) => ({ until: ['x'.repeat(long), 't7'] })),
+  ].map((more, n) => ({ id: `t${n}`, title: `T${n}`, when: 'now', ...more }))
+  const rows = items.map((item) => ({ item, linked: { works: works.filter(({ view }) => 'works' in item && item.works?.includes(view.id)), pulls: [] } }))
+  const pull = (number: number) => (number === 9 ? { unknown: 'gh is not signed in; try again' } : { state: number === 7 ? 'open' : 'closed' })
+  const stated = statesOf(rows as never, works as never, 'example/shop', ({ number }) => pull(number) as never)
+  // `status` cuts a long text, with 3 bytes for the mark: the wait keeps half of its bytes, and what stands before it the rest.
+  const cut = (all: string, most: number) => (all.length <= most ? all : `${all.slice(0, most - 3)}…`)
+  const said = ({ because, waits = because }: { because: string; waits?: string }) => {
+    if (because.length <= 220 || waits === because) return cut(because, 220)
+    const last = cut(waits, 110)
+    return `${cut(because.slice(0, -waits.length - 2), 218 - Buffer.byteLength(last))}; ${last}`
+  }
+  const { tasks } = made({}, (answer) => {
+    answer.todo.items = [
+      {
+        project: 'shop',
+        list: {
+          ...{ omitted: 0, omittedNotDone: 0, doneEarlier: 0 },
+          items: items.map(({ id, title, when }) => ({ id, title, when, state: stated.get(id)!.state, because: said(stated.get(id)!) })),
+        },
+      },
+    ]
+  })
+  assert.ok([...stated.values()].every(({ state }) => state === 'waiting'))
+  assert.deepEqual(
+    tasks.slice(-4).map(({ because }: any) => because.split('; ')[1]),
+    ['w…', 't…', 'th…', 'the…'],
+  )
+  assert.deepEqual(
+    tasks.map(({ because, byHand }: any) => [because, byHand]),
+    tasks.map(({ id, because }: any) => [because, stated.get(id)!.byHand === 'waiting']),
+  )
+})
 
 test('a cancelled Work is no failed one and no success of its title', () => {
   const works = [

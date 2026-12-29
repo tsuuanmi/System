@@ -113,7 +113,7 @@ const prune = () => {
   if (!D.unknown.length && !projectNames().includes(S.project)) S.project = ''
   if (D.listsUnknown) return
   const T = D.tasks
-  if (!T.some((t) => t.column === S.status)) S.status = ''
+  if (!T.some((t) => stateGroup(t) === S.status)) S.status = ''
   if (!(S.worker === '-' ? T.some(alone) : T.some((t) => t.workers.includes(S.worker)))) S.worker = ''
   if (!T.some((t) => t.when === S.when)) S.when = ''
 }

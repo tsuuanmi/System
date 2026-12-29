@@ -16,7 +16,7 @@ const runningNow = () => D.running.filter(mine).sort((a, b) => b.since.localeCom
 
 // The published changes that no task shown here names: the last group of Tasks, which says where there may be more. While words are
 // typed it has only those with them. With only the words of `status` a task tells its pull requests by their numbers; `unsure` is
-// where a task may have more than it tells; of those under Later, only one that waits, whose words are by hand.
+// where a task may have more than it tells; of those under Later, only one that waits: `byHand` is then true or false.
 const changed = (p, typed) => {
   const held = new Set(D.tasks.flatMap((t) => [...(t.works || []).map((w) => w.id), ...[...(t.prs || []), ...t.pulls].map((x) => x.url)])),
     urls = new Set(),
@@ -31,7 +31,8 @@ const changed = (p, typed) => {
         ? D.tasksWhole.includes(w.project)
         : !D.listsLeft && !D.listsUnknown && !Object.keys({ ...D.tasksLeft, ...D.tasksUnknown }).length) ||
       worded(w).some(
-        (t) => t.column !== 'todo' && (t.column !== 'later' || t.byHand) && (!t.pulls.length || /\d more\b|…/.test(t.because)),
+        (t) =>
+          t.column !== 'todo' && (t.column !== 'later' || t.byHand !== undefined) && (!t.pulls.length || /\d more\b|…/.test(t.because)),
       ),
     L = D.ended.done.filter(
       (w) =>
