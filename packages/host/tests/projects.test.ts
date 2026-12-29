@@ -75,6 +75,7 @@ test('project.list gives each workspace and each notes directory once, by name, 
     'projects/garden/schedules/monthly/Any name.yml': 'title: Any?\n',
     'projects/repo/TODO.yml': 'items: []\n',
     'projects/a-file': '',
+    'outside.yml': 'topic: ../../../outside\ntitle: Outside\n',
     'projects/.git/HEAD': '',
   })
   const works = [
@@ -82,6 +83,8 @@ test('project.list gives each workspace and each notes directory once, by name, 
     work('garden', 'reports/garden/water--how-much.yml/0b', '2026-03-04'),
     work('garden', 'reports/garden/water--how-much.yml/0c', '2026-03-03'),
     work('garden', 'schedule/monthly/1', '2026-04-01', { workflow: 'brainstorm' }),
+    // A client chooses its key, so the topic in it can be a path, which is not followed.
+    work('garden', 'reports/garden/../../../outside--q/1', '2026-02-01'),
     // None of these counts: one failed, one runs, one is a replay, one is of another Workflow, one has no topic and one is of a Project that is gone.
     work('garden', 'schedule/weekly/1', '2026-05-01', { status: 'failed' }),
     work('garden', 'schedule/monthly/2'),
@@ -103,6 +106,7 @@ test('project.list gives each workspace and each notes directory once, by name, 
           items: [
             { topic: 'monthly', report: 'no', results: 1, last: '2026-04-01' },
             { topic: 'water', title: 'Watering, [email]', report: 'yes', results: 3, last: '2026-03-04' },
+            { topic: '../../../outside', report: 'no', results: 1, last: '2026-02-01' },
             { topic: 'light', report: 'no', results: 0 },
             { topic: 'soil', title: 'Soil', report: 'no', results: 0 },
             { topic: 'weekly', report: 'no', results: 0 },

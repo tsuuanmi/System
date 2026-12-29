@@ -19,8 +19,8 @@ ID, not a transcript or the previous operator's credentials.
   machine without Tailscale, [an SSH key for it](setup.md#submit-from-another-device). If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
   ask again first.
-- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
-  `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
+- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` need no
+  approval of one. `development`, `investigate` and `engineering` run only in a repository the operator
   listed on the Host, and a `review` reads only a Work of one. `project`, which a Schedule always gives, names one or a
   [Project that has only its directory](../../packages/work/README.md#projects-and-memory) in the Host home. To
   register a repository, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
@@ -136,7 +136,7 @@ acceptance:
 | --- | --- | --- | --- |
 | `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` | `repository`, maybe `ref` |
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
-| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round` or `topic`, otherwise optional; maybe `topic` |
+| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project`, maybe `topic` |
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
 | `sort` | `title`, `goal`, `known`, `results` | `context`, `constraints` | maybe `project` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
@@ -322,8 +322,8 @@ evidence: >
 ```
 
 For `research`, give the capabilities `research.investigate` and `research.synthesis` to Accounts whose Workers can open
-pages: today the website Workers. Submit with `system work submit --workflow research --task question.yml`. The Host refuses
-`repository` and `ref`. Give `--project <name>`, [an approved workspace or a directory in the Host home](../../packages/work/README.md#projects-and-memory),
+pages: today the website Workers. Submit with `system work submit --workflow research --project <name> --task question.yml`. The Host refuses
+`repository` and `ref`. The Project is [an approved workspace or a directory in the Host home](../../packages/work/README.md#projects-and-memory),
 such as one that `project add` made: every step then gets its Memory, and [a round](#follow-research-on-a-round) needs a workspace.
 Give `--topic <slug>` too, so that `system research list --project <name> --topic <slug>` finds the result.
 

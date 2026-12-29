@@ -165,7 +165,12 @@ async function describe(home: string, name: string, workspace: boolean, results:
   const order = [...topics].sort(([a, { last: x = '' }], [b, { last: y = '' }]) => (x !== y ? (x > y ? -1 : 1) : a < b ? -1 : 1))
   const items: Topic[] = []
   for (const [topic, counted] of order.slice(0, most)) {
-    const said = files ? await fileOf(join(directory, 'learning', `${topic}.yml`), topic) : { report: 'unknown' as const }
+    // A topic comes from the key of a Work too, which its client chose: one with a slash names no file here.
+    const said = topic.includes('/')
+      ? { report: 'no' as const }
+      : files
+        ? await fileOf(join(directory, 'learning', `${topic}.yml`), topic)
+        : { report: 'unknown' as const }
     items.push({ topic: line(topic, MOST.name), ...said, ...counted })
   }
   return {

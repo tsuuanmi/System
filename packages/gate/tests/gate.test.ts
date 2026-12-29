@@ -472,6 +472,7 @@ const FILES: Record<string, string[]> = {
     'packages/api/src/socket.ts',
     'packages/host/cordis.yml',
     'packages/host/src/machines.ts',
+    'packages/host/src/projects.ts',
     'packages/host/src/scratch.ts',
     'packages/host/src/settings.ts',
     'packages/host/src/todo-edit.ts',
@@ -484,6 +485,7 @@ const FILES: Record<string, string[]> = {
     'packages/mcp/src/row.ts',
     'packages/runtime/bin/worker-machine.ts',
     ...['antigravity', 'claude-code', 'codex', 'index', 'remote'].map((name) => `packages/runtime/src/${name}.ts`),
+    'packages/work/src/projects.ts',
   ],
   [RULE]: [
     'CLAUDE.md',
