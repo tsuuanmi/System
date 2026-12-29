@@ -711,6 +711,135 @@ test('a review goes to a login that has not read the same head of the pull reque
   assert.equal(await ended(await review()), 'renamed/1', 'the only login takes a further review')
 })
 
+test('an ended Work of the Workflow `diff-review`, which this release cannot run, is listed and shown as it was, and counts nowhere as a review', {
+  timeout: 300_000,
+}, async (t) => {
+  await gitHost(t)
+  answerHere()
+  await ctx.fiber.dispose()
+  await start(4, [], true)
+  const original = await publication((await submit()).work)
+  const { number, url, repository } = original.publication!
+  /** By its quota the reviewer is preferred to the reader of the diff. */
+  const readers = () => {
+    for (const [ref, percentUsed] of [
+      ['reviewer/1', 5],
+      ['muse-website/1', 60],
+    ] as const)
+      t.after(
+        work.registerWorker({
+          ref,
+          runtime: 'fake',
+          capabilities: ['review.finding'],
+          quota: async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed } } } }),
+          run: async () => ({ status: 'succeeded', text: short(), model: 'm' }),
+        }),
+      )
+  }
+  readers()
+  const review = async (title: string) => publication((await work.submit({ workflow: 'review', task: { title, reviews: original.id } })).work)
+  const comment = () => github().prs.find((p: any) => p.number === number).comments[0].body
+  const reviewed = await review('Read it')
+  assert.equal(reviewed.steps[0]!.attempts[0]!.worker, 'reviewer/1')
+  const before = comment()
+  assert.match(before, /^\*\*Clean:\*\* none of 1 review/m)
+
+  // The record as a release that had the Workflow wrote it: one lane answered, the other failed, and that Host stopped before it could post them.
+  const at = '2026-12-27T00:00:00.000Z'
+  const id = 'w-stored-reading'
+  const put = async (kind: string, text: string) => (await ctx.artifacts.putText({ kind, text, work: id })).id
+  const [task, diff, output] = [
+    await put('task', JSON.stringify({ title: 'Read the diff', reviews: original.id })),
+    await put('diff', 'This text holds the Task of a change and then its whole diff.\n'),
+    await put('text', 'Short findings:\n- important: added.txt:1: it is wrong\n'),
+  ]
+  const lanes = ['readings-1', 'readings-2']
+  const reads = lanes.map((lane) => `${lane}.read`)
+  const line = { kind: 'line', required: true }
+  const stored = {
+    id,
+    events: [
+      {
+        type: 'admitted',
+        at,
+        key: id,
+        request: id,
+        task,
+        project: 'named',
+        workflow: {
+          id: 'diff-review',
+          version: 1,
+          task: { title: line, reviews: line },
+          steps: reads.map((step) => ({ id: step, kind: 'worker', capability: 'review.diff', produces: 'text', instructions: 'Read it.' })),
+          pools: [{ id: 'readings', min: 1, members: lanes.map((lane, index) => ({ lane, steps: [reads[index]] })) }],
+        },
+        review: {
+          work: original.id,
+          number,
+          url,
+          repository,
+          head: original.candidate,
+          mergeBase: original.base!.commit,
+          evidence: diff,
+          writers: ['fake/1'],
+        },
+      },
+      { type: 'dispatched', at, step: reads[0], attempt: `${id}.${reads[0]}.1`, worker: 'chatgpt-website/1' },
+      { type: 'dispatched', at, step: reads[1], attempt: `${id}.${reads[1]}.1`, worker: 'muse-website/1' },
+      { type: 'observed', at, step: reads[0], attempt: `${id}.${reads[0]}.1`, status: 'failed', reason: 'a server fault' },
+      { type: 'observed', at, step: reads[1], attempt: `${id}.${reads[1]}.1`, status: 'succeeded', output, model: 'm' },
+      { type: 'terminal', at, status: 'succeeded', reason: 'the pool readings went on with 1 of 2 reports, 1 missing: readings-1' },
+    ],
+  }
+  const ledger = () => ctx.storageDomain.get('system_work')!.table('work')
+  await ledger().put(id, stored)
+  await ctx.fiber.dispose()
+  const said = t.mock.method(process.stderr, 'write')
+  await start(4, [], true)
+  readers()
+
+  const view = operations['work.show'].result.parse(work.show(id))
+  assert.deepEqual([view.status, view.workflow, 'result' in view], ['succeeded', { id: 'diff-review', version: 1 }, false])
+  assert.deepEqual(view.reviews, { work: original.id, number, url, head: original.candidate!.commit, mergeBase: original.base!.commit, diff })
+  assert.deepEqual(
+    view.steps.map(({ state, attempts }) => [state, attempts[0]!.output]),
+    [
+      ['failed', undefined],
+      ['succeeded', output],
+    ],
+  )
+  const row = operations['work.list'].result.parse({ works: await every() }).works.find((one) => one.id === id)
+  assert.deepEqual([row?.workflow, row?.status, row?.title, row?.reviews], ['diff-review', 'succeeded', 'Read the diff', { number, url }])
+
+  await assert.rejects(work.publish(id), refused(/only a review that succeeded is posted/))
+  const lines = said.mock.calls.map((call) => String(call.arguments[0]))
+  said.mock.restore()
+  assert.deepEqual(
+    lines.filter((one) => one.includes(id)),
+    [],
+    'a start does not try to post it',
+  )
+  await work.publish(reviewed.id)
+  assert.equal(comment(), before, 'the comment names the one review and is as it was')
+  const next = await review('Read it again')
+  assert.equal(next.steps[0]!.attempts[0]!.worker, 'muse-website/1', 'who only read the diff has not reviewed the head')
+  assert.match(comment(), /^\*\*Clean:\*\* none of 2 review/m)
+
+  // A repair of the same head is given the reviews of it and nothing of the reading.
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'repaired.txt') })
+  const repaired = await publication(
+    (await work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair it.'), repairs: original.id } })).work,
+  )
+  assert.equal(repaired.base!.commit, view.reviews!.head)
+  const { reviews, works } = seen.worker.find((request) => request.work === repaired.id)!.record!
+  assert.deepEqual(
+    [...reviews.matchAll(/^Review Work (\S+) by/gm)].map(([, name]) => name),
+    [reviewed.id, next.id],
+  )
+  assert.ok(![reviews, works].some((text) => text.includes(id) || text.includes('it is wrong')), `${reviews}${works}`)
+  assert.deepEqual(ledger().get(id), stored, 'its record is as that release wrote it')
+})
+
 test('the reviews and repairs of a pull request stand in one comment of the Host in their order, under the state of the newest head', {
   timeout: 900_000,
 }, async (t) => {
@@ -1065,6 +1194,39 @@ test('the comment on reviews and repairs says clean only of numbers it could rea
     )
   }
   assert.ok(cleaned < 100, 'only what can be shown is made fit to publish')
+  // The whole text, to the last character: a review of an earlier head, a repair, a review inside a Work and one with more findings than fit.
+  const whole = (asWritten: boolean) =>
+    summaryBody(
+      [
+        { work: 'w-1', head: 'b'.repeat(40), found: findingsOf(short('important: a.ts:3: loses a line')), clean: (text) => text },
+        { work: 'w-2', head },
+        { work: 'w-3.review.1', head, found: findingsOf(short('important: a.ts:4: tells @someone', 'minor: a.ts:9: a name')), clean: (text) => text },
+        { work: 'w-4', head, found: findingsOf(short(`important: ${'y'.repeat(1_001)}`)), clean: (text) => text },
+      ],
+      head,
+      asWritten,
+    )
+  const pinned = (note: string, finding: string) => `System Host: the reviews and repairs of this pull request
+
+**Not clean:** 2 of 2 review(s) name an important finding on the newest head \`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\`.
+
+${note}- Review \`w-1\`, head \`bbbbbbbbbbbb\`: important 1, minor 0, tests weakened 0
+- Repair \`w-2\`, head \`aaaaaaaaaaaa\`
+- Review \`w-3.review.1\`, head \`aaaaaaaaaaaa\`: important 1, minor 1, tests weakened 0
+- Review \`w-4\`, head \`aaaaaaaaaaaa\`: important 1, minor 0, tests weakened 0
+
+Important findings on the newest head:
+
+- \`w-3.review.1\`: ${finding}
+- 1 important finding(s) are left out here; they are in the text of \`w-4\`.
+
+The Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its \`result\`, and that of a repair its \`task\` and report: \`system work show --work <Work ID>\` names them, and \`system artifact read --artifact <Artifact ID>\` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the \`output\` of the Attempt.
+`
+  assert.equal(whole(false), pinned('', 'a.ts:4: tells `@someone`'))
+  assert.equal(
+    whole(true),
+    pinned('This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.\n\n', '`a.ts:4: tells @someone`'),
+  )
   // A long finding is cut; one too long to be made fit to publish at a bounded cost is only counted.
   const long = (length: number) => {
     const read: number[] = []

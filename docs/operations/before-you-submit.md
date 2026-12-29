@@ -8,7 +8,7 @@ related: ["[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
 2. **The repository is approved**, where the Workflow needs it.
 
    - `development`, `investigate` and `engineering` need a repository the operator listed on the Host.
-   - `review` and `diff-review` need a Work that opened a pull request.
+   - `review` needs a Work that opened a pull request.
    - The others need none. `research` needs a [Project](../../packages/api/docs/projects-and-topics.md), which can be one without a repository.
 
    You prepare the row; the operator approves it and the restart: [Add a Project](add-a-project.md), [Remove a Project](add-a-project.md#remove-a-project).
