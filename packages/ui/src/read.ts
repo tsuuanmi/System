@@ -3,7 +3,7 @@
  * or of a command that speaks MCP on stdio. Nothing else is asked, and none of these changes anything.
  */
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { Input, OperationName } from '@system/api'
+import type { Input, OperationName, Result } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
 import { ApiError } from '@system/api'
 import { readNames } from './names.ts'
@@ -155,17 +155,17 @@ async function back(
   return { works: { result: { works, ...(next === undefined ? {} : { next }) } }, ...(short === undefined ? {} : { short }) }
 }
 
-/** The whole text of an answer of research, or, where it has none, why. */
+/** The whole text of an answer of research with the passages it quotes, or, where it has none, why. */
 export function readAnswer(
   session: Session,
   work: string,
   ms = READ_MS,
-): Promise<{ text?: string; reason?: string | undefined; failed?: string; missing?: true }> {
+): Promise<{ text?: string; reason?: string | undefined; failed?: string; missing?: true } & Partial<Pick<Result<'research.show'>, 'citations'>>> {
   const answer = asker(session)
   const reading = async () => {
     const shown = await answer('research.show', { work })
     if ('failed' in shown) return shown
-    const { result: artifact, reason } = shown.result
+    const { result: artifact, reason, citations } = shown.result
     if (artifact === undefined) return { reason }
     let text = ''
     for (let offset: number | undefined = 0; offset !== undefined; ) {
@@ -174,7 +174,7 @@ export function readAnswer(
       text += part.result.text
       offset = part.result.next
     }
-    return { text, reason }
+    return { text, reason, citations }
   }
   return within(session, ms, reading())
 }

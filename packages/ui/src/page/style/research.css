@@ -57,7 +57,7 @@
   flex: 1;
 }
 
-/* What the middle shows beside a report, in a column of the same width. */
+/* What the middle shows in place of a report, in a narrower column. */
 .behind {
   max-width: 690px;
   margin: 0 auto;
