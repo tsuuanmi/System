@@ -987,16 +987,22 @@ test('a Question rests only beside one that the Host would admit for the Workflo
   assert.equal((await sorting.press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 200)
   // A Task of `sort` has other fields than one of `research`, and no round.
   const brief = 'title: t\ngoal: g\nknown: k\nresults: r\n'
-  for (const [round, taken] of [
-    ['', 200],
-    ['\n        round: 7', 422],
+  // The settings can still have the former name of a Workflow.
+  const judged = 'title: t\ncase: small\nsince: 2026-01-01T00:00:00Z\nuntil: 2026-01-02T00:00:00Z\n'
+  for (const [workflow, own, round, taken] of [
+    ['sort', brief, '', 200],
+    ['sort', brief, '\n        round: 7', 422],
+    ['engineering', judged, '', 200],
   ] as const) {
-    const other = await site(t, SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', `workflow: sort\n        at: weekly${round}\n`))
+    const other = await site(
+      t,
+      SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', `workflow: ${workflow}\n        at: weekly${round}\n`),
+    )
     other.put('a.yml')
     other.put('b.yml')
     const move = () => other.press({ do: 'rest', name: 'weekly', file: 'a.yml' })
-    assert.equal((await move()).status, 422, 'a brief of research is none of sort')
-    other.put('c.yml', brief)
-    assert.equal((await move()).status, taken, round)
+    assert.equal((await move()).status, 422, `a brief of research is none of ${workflow}`)
+    other.put('c.yml', own)
+    assert.equal((await move()).status, taken, `${workflow}${round}`)
   }
 })

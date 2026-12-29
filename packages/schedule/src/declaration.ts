@@ -1,5 +1,6 @@
 /** What the settings of one Schedule may hold. A file of its own, so that a client checks an entry without the row and the Work service. */
 import { operations, type Params } from '@system/api'
+import { currentName } from '@system/work/names'
 import { reportsRefusal } from '@system/work/workflows'
 
 export interface Declaration {
@@ -31,14 +32,15 @@ export function validateSchedules(config: unknown): Declaration[] {
     if (typeof value.name !== 'string' || value.name.length > 40 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value.name))
       refuse('name must be 1 to 40 lowercase letters or digits with single hyphens')
     if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.project as string)) refuse('project must be a Project name')
-    if (!operations['work.submit'].params.shape.workflow.safeParse(value.workflow).success) refuse('workflow must name a Workflow')
+    const workflow = currentName(value.workflow as string)
+    if (!operations['work.submit'].params.shape.workflow.safeParse(workflow).success) refuse('workflow must name a Workflow')
     if (!operations['work.submit'].params.shape.tier.safeParse(value.tier).success) refuse('tier must be economy, standard or frontier')
     if (value.round !== undefined && (typeof value.round !== 'number' || !Number.isSafeInteger(value.round) || value.round < 1))
       refuse('round must be a positive whole number')
-    const wrong = value.reports === undefined ? undefined : reportsRefusal(value.workflow as string, value.reports)
+    const wrong = value.reports === undefined ? undefined : reportsRefusal(workflow, value.reports)
     if (wrong !== undefined) refuse(wrong)
     if (names.has(value.name as string)) refuse('name is used twice')
     names.add(value.name as string)
-    return value as unknown as Declaration
+    return { ...value, workflow } as unknown as Declaration
   })
 }

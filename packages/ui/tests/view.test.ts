@@ -1484,7 +1484,8 @@ test('the day a Work ended is the day in the time zone of the Host', () => {
 
 test('a Work under the former name of its Workflow stands in the view as one of now, wherever an answer names it', () => {
   const under = (workflow: string) => {
-    const works = [FAILED, SECOND].map((id) => ({ id, workflow, title: 'Judge', project: 'shop', status: 'failed', admittedAt: AT }))
+    const reason = `step report failed: no Worker is left for ${workflow}.report: codex/1 (out of quota)`
+    const works = [FAILED, SECOND].map((id) => ({ id, workflow, title: 'Judge', project: 'shop', status: 'failed', admittedAt: AT, reason }))
     return made(
       {
         works: { result: { works: works as any } },
@@ -1495,6 +1496,8 @@ test('a Work under the former name of its Workflow stands in the view as one of 
       (answer) => {
         answer.running.items[0].workflow = workflow
         for (const one of answer.ended.latest.items) one.workflow = workflow
+        answer.ended.latest.items[0].reason = reason
+        answer.ended.failures.items[0].reason = reason
       },
     )
   }

@@ -6,6 +6,9 @@
  */
 export const currentName = (name: string): string => name.replace(/^engineering(?=[./]|$)/, 'operations')
 
+/** A text with the names of now of the capabilities and programs it names, such as a recorded reason; a path in it stays. */
+export const currentNames = (text: string): string => text.replace(/(?<![\w./-])engineering[./](?:measure|faults|report|verdict)(?![\w/-]|\.\w)/g, currentName)
+
 /** Who answers a Worker's steps: the part of its ref before the slash. */
 export const providerOf = (ref: string): string => ref.split('/')[0]!
 

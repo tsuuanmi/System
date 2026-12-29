@@ -4540,8 +4540,11 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
     }),
     // One stored under the former name of its Workflow, and one of now.
     ...['engineering', 'operations'].map((name, n) =>
-      shownWork(7 + 2 * n, [['measure', 'succeeded', [['succeeded', `${name}/measure`]]]], (work) => {
+      shownWork(7 + 2 * n, [['measure', 'failed', [['failed', `${name}/measure`]]]], (work) => {
         work.workflow = { id: name, version: 1 }
+        work.reason = `the step went to ${name}/measure, ${name}.report; see docs/engineering.report`
+        work.steps[0].reason = `the Worker ${name}/measure stopped`
+        work.steps[0].attempts[0].reason = `no Worker is left for ${name}.measure: none`
       }),
     ),
   ]
@@ -4580,7 +4583,7 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
   const measured = shown.slice(0, 2).map((row) => text(row).replaceAll(/w-0+\d|Title \d/g, ''))
   assert.match(measured[0]!, /Measuring Host .* operations\/measure/)
   assert.equal(measured[0], measured[1])
-  assert.doesNotMatch(at.dialog().innerHTML, /engineering/)
+  assert.doesNotMatch(at.dialog().innerHTML.replaceAll('docs/engineering.report', ''), /engineering/)
   // An address that is not https is named and not linked, of a pull request of the task and of what a Work published.
   const url = 'javascript:alert(1)'
   const bad = shownWork(1, [], (work) => {

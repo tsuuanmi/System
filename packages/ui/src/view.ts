@@ -4,7 +4,7 @@
  * line to `unknown`, because an older Host lacks some operations.
  */
 import type { OperationName, Result } from '@system/api'
-import { currentName, isProgram } from '@system/work/names'
+import { currentName, isProgram, currentNames } from '@system/work/names'
 import { askedIn, linked } from './asked.ts'
 import { failuresOf, inWords, isMergedList, type ListItem } from './failures.ts'
 import type { Named, Names } from './names.ts'
@@ -62,13 +62,22 @@ const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
 const NAMED_AFTER = /^\s+(?:of|in|on|from|at)\s+(?:the\s+)?(?:repository\s+)?[`*]*([\w.-]+\/[\w.-]+)/i
 
-/** A Work that an answer lists, with the name of now of its Workflow. */
-const ofNow = <T extends { workflow?: string | undefined }>(work: T): T =>
-  work.workflow === undefined ? work : { ...work, workflow: currentName(work.workflow) }
+/** A Work or a group of failures that an answer lists, with the names of now of its Workflow and in its reason. */
+const ofNow = <T extends { workflow?: string | undefined; reason?: string | undefined }>(one: T): T => ({
+  ...one,
+  ...(one.workflow === undefined ? {} : { workflow: currentName(one.workflow) }),
+  ...(one.reason === undefined ? {} : { reason: currentNames(one.reason) }),
+})
+const allOfNow = <T extends { items: Parameters<typeof ofNow>[0][] }>(list: T): T => ({ ...list, items: list.items.map(ofNow) })
 
 export function view(answers: Answers) {
   if ('failed' in answers.status) throw new Error(answers.status.failed)
-  const status = answers.status.result
+  const { running: listed, ended } = answers.status.result
+  const status = {
+    ...answers.status.result,
+    running: allOfNow(listed),
+    ended: { ...ended, failures: allOfNow(ended.failures), latest: allOfNow(ended.latest) },
+  }
   const unknown: string[] = []
   /** The operations the Host does not have, which are no failure. */
   const missing = new Set<string>()
@@ -259,7 +268,7 @@ export function view(answers: Answers) {
       id,
       title,
       project,
-      workflow: currentName(workflow),
+      workflow,
       since: admittedAt,
       step: atCheck ? 'check' : (read?.step ?? step),
       workers,
@@ -450,7 +459,7 @@ export function view(answers: Answers) {
       }),
       /** The Works a Coordinator submitted that succeeded, with the pull request each published to or read. */
       done: status.ended.latest.items.flatMap(({ id, title, project, workflow, status: how, endedAt, pullRequest }) =>
-        how === 'succeeded' ? [{ id, title, project, workflow: currentName(workflow), at: endedAt, url: pullRequest }] : [],
+        how === 'succeeded' ? [{ id, title, project, workflow, at: endedAt, url: pullRequest }] : [],
       ),
       /** How many Works of Schedules that succeeded may have published a change, which no row shows. */
       scheduled: untold > 0 ? untold : undefined,
