@@ -702,6 +702,7 @@ test('--check says what is missing and what is there, and changes and starts not
   const calls = m.called().length
   const whole = await install(m, ['--check'])
   assert.equal(whole.status, 0, whole.stdout + whole.stderr)
+  assert.match(whole.stdout, /^ok[^]*\nNothing is missing, and nothing was changed\.\n$/)
   assert.doesNotMatch(whole.stdout, /^missing/m)
   assert.doesNotMatch(m.called().slice(calls), /^(curl|sudo)|enable|start|bootstrap/m)
 })
