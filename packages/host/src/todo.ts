@@ -185,8 +185,10 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   const noPull = last?.view.status === 'succeeded' && !stopped && pullOf(last).length === 0
   /** The last Work changes no repository and ended well: when it ended. */
   const answeredAt = noPull && last!.view.repository === undefined ? last!.events.findLast(({ type }) => type === 'terminal')?.at : undefined
+  /** Every Work of the item is held and an answer: a change, or a review of one, can leave a pull request open or to be made. */
+  const onlyAnswers = notHeld.length === 0 && works.every(({ view }) => view.repository === undefined && view.reviews === undefined)
   /** Its last Work alone would make it done, were it not for `doing` or a wait. */
-  const answered = answeredAt !== undefined && !item.more && pulls.length === 0
+  const answered = answeredAt !== undefined && !item.more && pulls.length === 0 && onlyAnswers
   const closes = answered && item.doing === undefined && text === undefined
   if (goesOn.length === 0 && (item.done !== undefined || closes || (!item.more && pulls.length > 0 && known.every(({ state }) => state === 'merged')))) {
     if (unknown.length > 0) {

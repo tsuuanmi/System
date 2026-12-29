@@ -386,9 +386,7 @@ const todoParams = {
     'The whole list of what ends the wait by itself, once all of it has come: a day (2027-01-08) when it begins on the Host, a pull request of the repository the Project publishes to (#688) when it is merged, a Work ID when that Work succeeded, the id of another item of the list when that is done. Until then the item is waiting, with or without the text of waiting; afterwards that text counts no more. Not a place in the list, which before and after give. Empty for none. On the command line, with commas between them.',
   ),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
-  more: todoFields.more.describe(
-    'true when something follows, so that neither a merge nor a Work that changes no repository, such as research, finishes the item; false for not.',
-  ),
+  more: todoFields.more.describe('true when something follows, so that neither a merge nor finished research finishes the item; false for not.'),
   found: z
     .union([z.iso.date(), z.literal('')])
     .optional()

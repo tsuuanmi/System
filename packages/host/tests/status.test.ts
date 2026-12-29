@@ -604,7 +604,7 @@ test('the state of each item follows from its Works, its pull requests and the l
       `its last Work ${id(3)} failed; ERROR`,
     ],
     ['by-hand', 'doing: By hand', 'in progress', 'By hand'],
-    ['no-pull-request', `works: [${id(3)}, ${id(2)}]`, 'done', `${id(2)} succeeded on ${at(2 * 60_000).slice(0, 10)} and changes no repository`],
+    ['no-pull-request', `works: [${id(3)}, ${id(2)}]`, 'in progress', `${id(2)} succeeded without a pull request; nothing further is linked`],
     ['round', `works: [${id(6)}]`, 'done', `${id(6)} succeeded on ${at(6 * 60_000).slice(0, 10)} and changes no repository`],
     ['more', 'more: true, pulls: [1]', 'in progress', '#1 is merged; nothing further is linked', 'ERROR'],
     ['failed', `works: [${id(3)}]`, 'to do', `its last Work ${id(3)} failed`],
@@ -629,6 +629,7 @@ test('the state of each item follows from its Works, its pull requests and the l
       `done on ${today}, says the list; its last Work ${id(3)} failed`,
       `its last Work ${id(3)} failed; ERROR`,
     ],
+    ['merged-review', `works: [${id(7)}], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR'],
     ['doing-and-no-pull-request', `works: [${id(2)}], doing: By hand`, 'in progress', 'By hand'],
     ['doing-and-more', 'more: true, pulls: [1], doing: By hand', 'in progress', 'By hand'],
   ]
@@ -886,7 +887,7 @@ test('an item says the same on a page of its own as in `status`, however far wha
   assert.deepEqual(await page(), [{ state: 'waiting', because: 'the item i1 is not done (waiting)' }])
 })
 
-test('an item whose last Work only answers is done when that Work ended, unless `more`, `doing`, a wait, a pull request or a stop holds it', async (t) => {
+test('an item that holds nothing but answers is done when the last one ended, unless `more`, `doing`, a wait, a pull request or a stop holds it', async (t) => {
   const answer = (n: number, id: string, later: object[] = []) =>
     record(
       n,
@@ -899,6 +900,28 @@ test('an item whose last Work only answers is done when that Work ended, unless 
     answer(3, 'research', [{ ...published(3), outcome: 'failed', reason: 'x', number: undefined, url: undefined }]),
     answer(2, 'investigate'),
     answer(1, 'research'),
+    record(10, { status: 'failed', reason: 'x' }, { admitted: { ...change, key: 'k10' } }),
+    record(11, { status: 'succeeded' }, { admitted: { ...change, key: 'k11' }, later: [{ type: 'published', at: at(0), outcome: 'failed', reason: 'x' }] }),
+    record(12, { status: 'succeeded' }, { admitted: { ...change, key: 'k12' }, later: [published(7)] }),
+    // It reads the pull request of a change that no item below holds.
+    record(
+      9,
+      { status: 'succeeded' },
+      {
+        admitted: {
+          review: {
+            work: idOf(12),
+            number: 7,
+            url: 'u',
+            repository: 'test/project',
+            head: change.base,
+            mergeBase: commit,
+            evidence: 'e',
+            writers: [],
+          },
+        },
+      },
+    ),
   ]
   const { sources } = board(t, works, [
     { number: 6, state: 'CLOSED' },
@@ -911,7 +934,14 @@ test('an item whose last Work only answers is done when that Work ended, unless 
     sources.home,
     'repo',
     listing([
-      `research, works: [${development}, ${research}]`,
+      `research, works: [${investigate}, ${research}]`,
+      // Not every Work of these is held and an answer.
+      `review, works: [${idOf(9)}]`,
+      `after-review, works: [${idOf(9)}, ${research}]`,
+      `after-change, works: [${development}, ${research}]`,
+      `after-failed, works: [${idOf(10)}, ${research}]`,
+      `after-unpublished, works: [${idOf(11)}, ${investigate}]`,
+      `not-held, works: [${research}, w-ffffffffffffffff]`,
       `investigate, works: [${investigate}]`,
       `merged, works: [${research}], pulls: [8]`,
       `more, works: [${research}], more: true`,
@@ -932,6 +962,12 @@ test('an item whose last Work only answers is done when that Work ended, unless 
   assert.deepEqual(await boardOf(sources), {
     research: `done: ${research} succeeded on ${today} and changes no repository`,
     investigate: `done: ${investigate} succeeded on ${at(120_000).slice(0, 10)} and changes no repository`,
+    review: nothing(idOf(9)),
+    'after-review': nothing(research),
+    'after-change': nothing(research),
+    'after-failed': nothing(research),
+    'after-unpublished': nothing(investigate),
+    'not-held': `in progress: the Host holds no Work w-ffffffffffffffff; ${research} succeeded without a pull request; nothing further is linked`,
     merged: `done: #8 is merged, the last on ${at(HOUR).slice(0, 10)}`,
     more: nothing(research),
     doing: 'in progress: By hand',
