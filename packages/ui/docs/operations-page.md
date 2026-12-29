@@ -58,7 +58,7 @@ It stands beside the list, until you choose one the first. In a window of one co
 
 | Key of a measure | Holds |
 | --- | --- |
-| `id` | Lower-case letters, digits and single hyphens |
+| `id` | Lower-case letters, digits and single hyphens, once in a file |
 | `title` | What is limited |
 | `unit` | A text, which may be empty |
 | `min` or `max` | The limit, a number: exactly one of the two |
@@ -67,4 +67,4 @@ It stands beside the list, until you choose one the first. In a window of one co
 | `why` | May be left out: why the value is not known |
 | `history` | May be left out: at most 400 pairs of a day, `2026-12-29`, and a number or `null` |
 
-Any other key is passed over, so the program can write more, such as `since`, `until`, `release` and `tasks`. A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole. At most 200 files of a Project are read.
+A key that may be left out is left out, not empty text or `null`: `"why": null` is a wrong field. Any other key is passed over, so the program can write more, such as `since`, `until`, `release` and `tasks`. A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole. At most 200 files of a Project are read.

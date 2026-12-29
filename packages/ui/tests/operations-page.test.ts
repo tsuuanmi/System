@@ -96,6 +96,8 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
     html,
     location,
     focused,
+    /** The element with this ID has the focus. */
+    focus: (id: string) => void (context.document.activeElement = { id }),
     head: (): string => byId('pj').innerHTML,
     /** Follow a link of the page. */
     go(to: string) {
@@ -159,7 +161,7 @@ test('a product shows its broken limits first, then those not known, then those 
       measure('unknown', { value: null, why: 'The record is too young.', how: 'Due times without a record.' }),
       measure('above', { unit: 'USD', max: 6, value: 6.5, how: 'The cost of a day.' }),
       measure('top', { max: 0, value: 0 }),
-      measure('below', { unit: '%', min: 85, max: undefined, value: 84.9, history: days }),
+      measure('below', { unit: '%', min: 85, max: undefined, value: 84.9, history: [...days].reverse() }),
     ],
     stops: [
       { title: 'First review', count: 10 },
@@ -260,6 +262,12 @@ test('in one column the list stands first and a product at its own address, with
   assert.equal(chosen(), 'shop/example')
   wide.go('#operations?product=shop/other')
   assert.deepEqual([chosen(), wide.focused.at(-1)], ['shop/other', 'mid'])
+  // After a press on a row the focus stays in the list.
+  const before = wide.focused.length
+  wide.focus('product-shop/example')
+  wide.go('#operations?product=shop/example')
+  assert.deepEqual([chosen(), wide.focused.slice(before)], ['shop/example', []])
+  wide.go('#operations?product=shop/other')
   wide.go('#research')
   wide.go('#operations')
   assert.deepEqual([chosen(), wide.location.hash], ['shop/other', '#operations?product=shop/other'])

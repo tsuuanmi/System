@@ -76,13 +76,16 @@ function productOf(value: Record<string, unknown>, file: string): Omit<Product, 
   if (typeof stage !== 'string' || !STAGES.includes(stage)) throw refused('stage is not research, development or operations')
   if (!isTime(updated)) throw refused('updated is no time')
   if (!Array.isArray(measures) || measures.length > MOST_MEASURES) throw refused(`measures is no list of at most ${MOST_MEASURES}`)
+  const limits = measures.map((one, n) => measureOf(one, `measure ${n + 1}`))
+  // The page tells the limits of a product apart by their IDs, and finds their tasks by them.
+  if (new Set(limits.map(({ id }) => id)).size < limits.length) throw refused('an id of measures is there twice')
   if (!isStops(stops)) throw refused(`stops is no list of at most ${MOST_STOPS} titles with a number`)
   return {
     product,
     title: straight(title),
     stage,
     updated: updated as string,
-    measures: measures.map((one, n) => measureOf(one, `measure ${n + 1}`)),
+    measures: limits,
     stops: stops.map(({ title, count }) => ({ title: straight(title), count })),
   }
 }

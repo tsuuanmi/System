@@ -102,8 +102,14 @@ test('a file of a product that cannot be used is left out whole and named with w
       'product: example\ntitle: A\nstage: research\nupdated: "2026-01-14T14:25:41Z"\nmeasures: [{ id: a, title: A, unit: "", max: 1, value: .inf }]',
       'value of measure 1 is neither a number nor null',
     ],
-    [second({ how: 3 }), 'how of measure 2 is no text'],
-    [second({ why: 3 }), 'why of measure 2 is no text'],
+    // What may be left out is left out, and not empty or null.
+    ...[3, '', null].flatMap((one): [object, string][] => [
+      [second({ how: one }), 'how of measure 2 is no text'],
+      [second({ why: one }), 'why of measure 2 is no text'],
+    ]),
+    [second({ history: null }), history],
+    [product({ stops: null }), 'stops is no list of at most 20 titles with a number'],
+    [second({}), 'an id of measures is there twice'],
     ...['secret', ['secret'], [['secret', 1]], [['2026-01-14', 'secret']], list(401, ['2026-01-14', 1])].map((one): [object, string] => [
       second({ history: one }),
       history,
