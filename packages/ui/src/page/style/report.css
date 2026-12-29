@@ -219,11 +219,8 @@
 
 /* Where the pane has the room, a heading stands beside its text, in a report and in what the middle shows in its place. */
 @container report (min-width: 860px) {
-  .whole.report,
-  .behind {
-    max-width: 1300px;
-  }
   .whole.report {
+    max-width: 1300px;
     font-size: 1.0625rem;
   }
   .whole.report .top0 {
@@ -246,8 +243,10 @@
     padding-top: 24px;
     border-top: 1px solid var(--line);
   }
-  /* The rows have room of their own, so the first line of each side is the same. */
+  /* A day or "Answers" is a word or two, so its column is narrow. The rows have room of their own, so the first line of each side
+     is the same. */
   .behind > section {
+    grid-template-columns: 9rem minmax(0, 1fr);
     align-items: baseline;
     margin-top: 12px;
     padding-top: 12px;

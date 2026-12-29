@@ -1558,13 +1558,14 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
     /<\/div><hr class="over"><section><h3.*<p>D<\/p><hr><p>d<\/p><hr class="over"><\/div><\/section><section>.*<hr><\/div>/,
   )
   assert.match(declared('.whole.report>section>.s2:only-child', beside), /grid-column:1 \/ -1/)
-  // What is new and what stands behind a report have its box and its columns there, and below that width one narrower column.
-  for (const [one, same] of [
-    ['.behind', '.whole.report'],
-    ['.behind>section', '.whole.report>section'],
-  ] as const)
-    assert.ok(declared(same, beside).startsWith(declared(one, beside).split(';margin-top')[0]!) && declared(one, beside), one)
-  assert.match(declared('.behind', narrow), /max-width:690px;margin:0 auto/)
+  // What is new and what stands behind a report have its box at each width, which no container query sets, and from that width on
+  // its grid with a narrow first column, since a day or "Answers" is a word or two. The later of two rules holds, and the report keeps its columns.
+  assert.equal(declared('.behind', narrow), `${/max-width:\d+px/.exec(declared('.whole.report', beside))![0]};margin:0 auto`)
+  assert.equal(declared('.behind', broad), '')
+  const grids = (one: string) => [...declared(one, beside).matchAll(/grid-template-columns:([^;]*)/g)].map(([, columns]) => columns)
+  assert.deepEqual(grids('.whole.report>section'), ['minmax(0,5fr) minmax(0,13fr)'])
+  assert.equal(grids('.behind>section').at(-1), '9rem minmax(0,1fr)')
+  assert.match(declared('.behind>section', beside), /^display:grid;[^]*column-gap:clamp\(32px,4cqi,56px\);[^]*align-items:baseline/)
   assert.equal(declared('.behind>section', narrow), '')
   assert.match(declared('.behind>section>.hh:only-child', beside), /grid-column:1 \/ -1/)
   // For that each of its headings stands in a section of its own, right in the column, with what it heads in one element beside it.

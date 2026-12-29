@@ -62,9 +62,9 @@ h4.hh {
   flex: 1;
 }
 
-/* What the middle shows in place of a report. Where the pane has the room, `report.css` gives it the box of one. */
+/* What the middle shows in place of a report, in the box of one. */
 .behind {
-  max-width: 690px;
+  max-width: 1300px;
   margin: 0 auto;
 }
 .behind > h2:first-child {
