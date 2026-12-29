@@ -1,28 +1,9 @@
 /** The script of the page, run against a stand-in DOM, on views made from made-up answers. No browser. */
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createContext, Script } from 'node:vm'
-import type { Node } from 'typescript/ast'
-import {
-  isArrayLiteralExpression,
-  isArrowFunction,
-  isBlock,
-  isCallExpression,
-  isConditionalExpression,
-  isFunctionDeclaration,
-  isIdentifier,
-  isNumericLiteral,
-  isPropertyAssignment,
-  isStringLiteralLikeNode,
-  isTemplateExpression,
-  isVariableDeclaration,
-} from 'typescript/ast/is'
-import { API } from 'typescript/sync'
 import { rowConfig } from '@system/work'
 import type { Named } from '../src/names.ts'
 import { readPage } from '../src/page.ts'
@@ -99,9 +80,6 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
     ...change,
   })
 
-/** What the dialog of a question says of its pull requests. */
-const PART = /<div id="fates">([\s\S]*?)<\/div>/
-
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
 async function page(
   shown: unknown,
@@ -109,7 +87,6 @@ async function page(
     storage = new Map<string, string>(),
     label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }),
     gate = {} as { held?: Promise<unknown> },
-    approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     hash = '',
     item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
@@ -163,11 +140,6 @@ async function page(
   /** Whether the page holds an element of this ID now: one of its own, or one in what it wrote. The heading of a dialog gets its ID there. */
   const there = (id: string) =>
     id === 'dh' ? byId('dlg').innerHTML.includes('<h2') : IDS.has(id) || [...elements.values()].some(({ innerHTML }) => innerHTML.includes(`id="${id}"`))
-  // A part of the dialog that is written again changes the dialog.
-  Object.defineProperty(byId('fates'), 'innerHTML', {
-    get: () => PART.exec(byId('dlg').innerHTML)?.[1] ?? '',
-    set: (html: string) => void (byId('dlg').innerHTML = byId('dlg').innerHTML.replace(PART, () => `<div id="fates">${html}</div>`)),
-  })
   // As in a browser: the option marked as selected, or else the first.
   Object.defineProperty(byId('qproject'), 'value', {
     get: () => {
@@ -256,10 +228,6 @@ async function page(
         const answer = await item(new URLSearchParams(url.slice(url.indexOf('?'))))
         return { ok: answer.status === 200, status: answer.status, json: async () => JSON.parse(JSON.stringify(answer.body)) }
       }
-      if (url.startsWith('approve')) {
-        const answer = await approve(url, options?.body === undefined ? undefined : JSON.parse(options.body))
-        return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
-      }
       if (url.startsWith('questions.json')) {
         const then = await questions(new URLSearchParams(url.slice(url.indexOf('?'))).get('schedule'))
         return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(then)) }
@@ -278,8 +246,8 @@ async function page(
       }
       if (options?.method !== 'POST') {
         views.push(url)
-        const { tag, reading, error, approve } = shown as any
-        const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error, approve } : shown)
+        const { tag, reading, error } = shown as any
+        const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error } : shown)
         await gate.held
         return { ok: true, json: async () => JSON.parse(then) }
       }
@@ -592,9 +560,9 @@ test('a press on a question opens it whole, with what is recommended, its Projec
   )
   const whole = `yes, ${'word '.repeat(39)}`.trim()
   assert.equal(whole.length, 199)
-  assert.ok((await advised(`${whole}.`)).includes(`<b>I recommend: yes</b>${whole.slice(3)}.</p><div id="fates"></div><p class="d gap">You answer`))
-  assert.ok((await advised(`${whole} end.`)).includes(`<b>I recommend: yes</b>${whole.slice(3)}…</p><div id="fates"></div><details data-note="why `))
-  assert.match(await advised(`${whole}s.`), /word…<\/p><div id="fates"><\/div><details/)
+  assert.ok((await advised(`${whole}.`)).includes(`<b>I recommend: yes</b>${whole.slice(3)}.</p><p class="d gap">You answer`))
+  assert.ok((await advised(`${whole} end.`)).includes(`<b>I recommend: yes</b>${whole.slice(3)}…</p><details data-note="why `))
+  assert.match(await advised(`${whole}s.`), /word…<\/p><details/)
   assert.ok((await advised(`${whole} end.`)).includes(`<summary>Why</summary><div class="note gap say">${whole} end.</div>`))
   assert.match(await advised('merge it by hand'), /<b>I recommend: merge it by hand<\/b><\/p>/)
 })
@@ -3253,9 +3221,6 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
   assert.match(systemOf(unknown), /<button data-hide="1" role="switch" aria-checked="true">/)
   open.press({ hide: '1' })
   assert.match(text(open.press({ acc: 'claude-code/1' })), /night@example\.com/)
-  const review = await approving([is({ read: read('ask', { title: `By ${mail('title')}`, reasons: [`ask: ${mail('line')}`] }) })])
-  review.at.press({ hide: '1' })
-  assert.doesNotMatch(await review.open(), /@example\.com/)
 })
 
 test('with Hide emails on, an address that a report or an answer writes with escapes is nowhere in the page, and with it off it is read', async () => {
@@ -3936,12 +3901,6 @@ test('a task waits for the operator while an open pull request of it is named by
   }
   assert.deepEqual(await waits('May example/other#41 be merged? Recommend: yes.', [pullAt(41)], { change: other }), ['In progress 1'])
   assert.deepEqual(await waits('May example/shop#41 be merged? Recommend: yes.', [pullAt(41)], { change: other }), ['Waits for you 1'])
-  // Merged by a press of this page, before the lists tell it.
-  const view = lists([item('Merge', { state: 'in progress', pulls: [pullAt(41)] })], {}, (answer) => {
-    answer.operator.asked.items = [{ project: 'shop', text: `- ${asks}`, omitted: 0 }]
-  })
-  const pressed = { ...view, began: AT, approve: { repository: 'example/shop', presses: [], closed: [{ number: 41, merged: true, at: AT }] } }
-  assert.deepEqual(grouped((await page(pressed))('#tasks')).map(({ heading }) => heading)[0], 'In progress 1')
 })
 
 test('the row of a task is its dot, its name and one fact at most: a failed CI, else the step that runs, a last Work that failed, its open pull request, the day it is due', async () => {
@@ -5719,817 +5678,27 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   assert.match(text(other.dialog().innerHTML), /This task is not in the list\./)
 })
 
-const HEAD = '0123456789ab'.padEnd(40, 'c')
 const PULL = 'https://github.com/example/shop/pull/41'
-
-/** A page that may approve in example/shop, whose dashboard answers a press or a question with the next of `replies`. */
-async function approving(replies: ({ status?: number; body: object } | 'lost' | Promise<{ status?: number; body: object }>)[], shown: object = made()) {
-  const sent: unknown[] = []
-  const view = { ...shown, approve: { repository: 'Example/Shop', token: 'made-up' } }
-  const at = await page(view, {
-    approve: async (url, body) => {
-      sent.push(body ?? url)
-      const next = await replies.shift()
-      if (!next) throw new Error(`nothing more to answer: ${url}`)
-      if (next === 'lost') throw new TypeError('no connection')
-      return { status: next.status ?? 200, body: next.body }
-    },
-  })
-  const open = async () => {
-    at.press({ review: '41' })
-    await at.settle()
-    return at.byId('appr').innerHTML
-  }
-  const press = async (dataset: Record<string, string>) => {
-    at.press(dataset)
-    await at.settle()
-    return at.byId('appr').innerHTML
-  }
-  /** After the time the page waits, what the dialog shows. */
-  const next = async () => {
-    await at.later()
-    return at.byId('appr').innerHTML
-  }
-  return { at, sent, open, press, next }
-}
-
-const read = (answer = 'ask', more: object = {}) => ({
-  shown: 'as-read',
-  title: 'A <img src=x onerror="a()"> receipt',
-  head: HEAD,
-  url: PULL,
-  answer,
-  reasons: ['met: <b>one</b>', 'ask: a test file', 'missing: a review'],
-  ...more,
-})
-const is = (state: object) => ({ body: { number: 41, ...state } })
-
-// The lines of the gate, as `packages/gate/src/index.ts` and `rule.ts` print them.
-const DEV = 'c3214f263763bde2a3c645318cee89016f3ebceb'
-const TESTED = '7f81e622917dc21e744a17daf44310536fff7e16'
-const REVIEWED_BY = 'w-9eea4a1eb5dbe233'
-const behind = `missing: the head does not hold the newest dev ${DEV}`
-const PUSH_FAILED = `missing: the repair Work ${REVIEWED_BY} succeeded and its push failed; \`system work publish --work ${REVIEWED_BY}\` tries it again`
-const MISSING: [string, string][] = [
-  [`missing: the check \`check\` did not run on ${HEAD}`, 'Tests have not run yet'],
-  ['missing: the check `check` is in_progress', 'Tests are still running'],
-  ['missing: the check `docs` ended failure', 'Tests failed'],
-  ['missing: the status `ci/other` is pending', 'Tests are still running'],
-  ['missing: the status `ci/other` is failure', 'Tests failed'],
-  [`missing: the head conflicts with the newest dev, ${DEV}`, 'It conflicts with the newest dev'],
-  [`${behind}, and no run of \`check\` that succeeded on it covers the join`, 'No tests have passed with the newest dev'],
-  [
-    `${behind}, and which dev the run of \`check\` tested cannot be told: its log names ${TESTED}, which is not a commit of dev`,
-    'It is not known which dev the tests ran with',
-  ],
-  ['missing: a conversation is open on packages/a/b.ts', 'A conversation is open'],
-  [`missing: the review Work ${REVIEWED_BY} of this head is still running`, 'A review is still running'],
-  [`missing: the review Work ${REVIEWED_BY} of an earlier head is still running`, 'A review is still running'],
-  [`missing: the review of Work ${REVIEWED_BY} is still running, or a repair after it`, 'Its own review and repairs still go on'],
-  ['missing: no review Work that succeeded has read this pull request', 'No finished review yet'],
-  [`missing: the review Work ${REVIEWED_BY} read ${TESTED}, and the commits after it are not all clean merges of dev`, 'It changed after its last review'],
-  [`missing: the review Work ${REVIEWED_BY} does not end with the fixed line, so what it found is not known`, 'What a review found is not known'],
-  [`missing: the review Work ${REVIEWED_BY} names 2 important finding(s)`, 'A review found an important problem'],
-  [`missing: the review Attempt ${REVIEWED_BY}.review.1 (an earlier head) names 1 important finding(s)`, 'A review found an important problem'],
-  [
-    'missing: 250 lines outside tests and documents are more than 200: reviews by two Accounts are needed, and there is claude-code/1',
-    'It is large and needs reviews by two Accounts',
-  ],
-  [
-    'missing: reviews of this head by two Accounts are needed, and there is claude-code/1: the change touches the merge rule: packages/gate/src/rule.ts',
-    'It needs reviews by two Accounts',
-  ],
-  [`missing: the repair Work ${REVIEWED_BY} is still running`, 'A repair is still running'],
-  [`missing: the repair Work ${REVIEWED_BY} succeeded and has still to push its commit`, 'A repair is done but not yet pushed'],
-  [PUSH_FAILED, 'A repair is done, and its push failed'],
-  ['missing: a review of this head that names no weakened test is needed: fewer tests are in packages/a/tests/one.test.ts', 'It needs a review of its tests'],
-  [
-    'missing: a review of this head is needed, whatever the size: the change touches what judges Research or Engineering, or a skill: packages/verification/src/citations.ts',
-    'It needs a review, however small it is',
-  ],
-  [
-    `missing: a review of this head by version 8 or later of its Workflow is needed, which says what to count of a line that names a skip; not counted: the review Work ${REVIEWED_BY} is of version 7: a new line names a skip or its guard: packages/a/tests/one.test.ts`,
-    'It needs a review by the newer review rules',
-  ],
-  ['missing: the check `docs` ended startup_failure', 'Tests failed'],
-  ['missing: the check `docs` ended cancelled', 'Tests were cancelled'],
-  ['missing: the check `check` ended skipped', 'Tests were skipped'],
-  ['missing: the check `docs` ended timed_out', 'Tests ran out of time'],
-  ['missing: the check `docs` ended neutral', 'Tests ended without a result'],
-  ['missing: the check `docs` ended stale', 'Tests ended without a result'],
-  ['missing: the check `deploy` ended action_required', 'A check waits for a person'],
-  ['missing: the check `deploy` is waiting', 'A check waits for a person'],
-]
-/** What the dialog shows without opening a fold. */
-const unfolded = (html: string) => html.replace(/<details[\s\S]*?<\/details>/g, ' ')
-const why = (html: string) => text(/<p id="why">([\s\S]*?)<\/p>/.exec(html)![1]!)
-const shownOf = async (answer: string, reasons: string[]) => (await approving([is({ read: read(answer, { title: 'A receipt', reasons }) })])).open()
-
 const occurrences = (words: string, all: string) => all.split(words).length - 1
-const WAITING = 'You have nothing to do now.'
-const PERHAPS = 'It may wait for you: read the list, then look at the pull request.'
-/** The lines that may wait for the operator. */
-const YOURS = [
-  PUSH_FAILED,
-  'missing: a conversation is open on packages/a/b.ts',
-  'missing: the check `deploy` ended action_required',
-  'missing: the check `deploy` is waiting',
-]
 
-test('each cause of a read stands once above the last fold, in the list and in short words, and the sentence says only who acts next', async () => {
-  for (const [line, cause] of MISSING) {
-    const html = await shownOf('not-yet', [line])
-    // The verdict, the sentence, and the list with its one cause.
-    assert.match(
-      text(unfolded(html)),
-      new RegExp(`Cannot be merged yet ${YOURS.includes(line) ? PERHAPS : WAITING} Still waited for ${cause} (Read again)?$`),
-      line,
-    )
-    assert.ok(cause.split(' ').length <= 10 && !/\b(head|join|covers?)\b/i.test(cause), cause)
-  }
-  const other = [MISSING[10]![0].replace(REVIEWED_BY, 'w-a623a27dc1896a97'), 'missing: the sky is <grey>', 'missing: the sky is <grey>']
-  const seen = text(unfolded(await shownOf('not-yet', [...MISSING.map(([line]) => line), ...other])))
-  // While tests run, it says no more than that.
-  for (const cause of [...MISSING.map(([, cause]) => cause), 'missing: the sky is <grey>'])
-    assert.equal(occurrences(cause, seen), cause === 'Tests have not run yet' ? 0 : 1, `${cause}: ${seen}`)
-})
-
-test('a check that ran before the newest dev is one short line, no cause to wait for, and the button is there', async () => {
-  const aged = `missing: the run of \`check\` tested the join with dev ${TESTED}, which is out of date: since then dev, now ${DEV}, changed pnpm-lock.yaml`
-  const line = 'Its check ran before the newest changes of dev\\.'
-  for (const [answer, more, said, button] of [
-    ['merge', [], `Can be merged Nothing is missing: press Approve and merge to merge it\\. ${line} Approve and merge merges`, true],
-    ['ask', ['ask: one'], `Can be merged if you agree Nothing is missing: .* ${line} Yours to decide ask: one Approve and merge merges`, true],
-    ['not-yet', [MISSING[0]![0]], `Cannot be merged yet ${WAITING} ${line} Still waited for Tests have not run yet (Read again)?$`, false],
-  ] as const) {
-    const html = await shownOf(answer, [aged, ...more])
-    assert.match(text(unfolded(html)), new RegExp(said))
-    assert.equal(html.includes('data-merge'), button, answer)
-  }
-})
-
-test('the dialog knows each `missing:` line that the source of the gate can print', async (t) => {
-  const api = new API()
-  t.after(() => api.close())
-  using parsed = api.createSourceFileFromFile(join(import.meta.dirname, '../../gate/src/index.ts'))
-  const nodes = (from: Node): Node[] => {
-    const all = [from]
-    from.forEachChild((child) => {
-      all.push(...nodes(child))
-    })
-    return all
-  }
-  const all = nodes(parsed.sourceFile)
-  const declared = (name: string) => all.find((node) => (isVariableDeclaration(node) || isFunctionDeclaration(node)) && node.name?.getText() === name)
-  /** The texts an expression can give, with 7 for what only a run knows. */
-  const texts = (node: Node): string[] => {
-    if (isStringLiteralLikeNode(node) || isNumericLiteral(node)) return [node.text]
-    if (isConditionalExpression(node)) return [...texts(node.whenTrue), ...texts(node.whenFalse)]
-    if (isTemplateExpression(node))
-      return node.templateSpans.reduce(
-        (heads, { expression, literal }) => heads.flatMap((head) => texts(expression).map((text) => head + text + literal.text)),
-        [node.head.text],
-      )
-    // What a function of one expression gives.
-    const called = isCallExpression(node) ? declared(node.expression.getText()) : undefined
-    if (called && isVariableDeclaration(called) && called.initializer && isArrowFunction(called.initializer) && !isBlock(called.initializer.body))
-      return texts(called.initializer.body)
-    const found = isIdentifier(node) ? declared(node.text) : undefined
-    return found && isVariableDeclaration(found) && found.initializer ? texts(found.initializer) : ['7']
-  }
-  const calls = (form: RegExp) => all.filter(isCallExpression).filter((node) => form.test(node.expression.getText()))
-  /** The lines of the first value of `missing`; a value that is no list stands for itself. */
-  const first = all
-    .filter(isVariableDeclaration)
-    .filter((node) => node.name.getText() === 'missing')
-    .flatMap(({ initializer }) => (!initializer ? [] : isArrayLiteralExpression(initializer) ? [...initializer.elements] : [initializer]))
-  const pushed = [...first, ...calls(/\bmissing\b.*\.push$/).flatMap((node) => [...node.arguments])]
-  const literal = (node: Node) => isStringLiteralLikeNode(node) || isTemplateExpression(node)
-  // The ways in that hold no text themselves. Another one is to be followed here too.
-  assert.deepEqual(
-    [...pushed.filter((node) => !literal(node)), ...calls(/^need$/).map((node) => node.arguments[0]!)].map((node) =>
-      node
-        .getText()
-        .replace(/^\.{3}\(/, '...')
-        .replace(/\([^]*/, ''),
-    ),
-    ['...failures', 'join.missing', '...await repairsOf', 'red', 'await open'],
-  )
-  const given = [
-    ...pushed,
-    ...all
-      .filter(isPropertyAssignment)
-      .filter((node) => node.name.getText() === 'missing')
-      .map((node) => node.initializer),
-    ...['checked', 'open', 'repairsOf'].flatMap((name) => nodes(declared(name)!)),
-  ]
-  const lines = given
-    .filter(literal)
-    .flatMap(texts)
-    .filter((text) => text.includes(' '))
-  // Each line the dialog is tried with is one of these: a 7 stands for what only a run knows.
-  const forms = lines.map(
-    (line) =>
-      new RegExp(
-        `^missing: ${line
-          .split('7')
-          .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-          .join('.+')}$`,
-      ),
-  )
-  assert.deepEqual(
-    MISSING.map(([line]) => line).filter((line) => !forms.some((form) => form.test(line))),
-    [],
-    lines.join('\n'),
-  )
-  for (const line of lines) assert.doesNotMatch(text(unfolded(await shownOf('not-yet', [`missing: ${line}`]))), /missing:/, line)
-})
-
-test('the answers read as whether it can be merged, the operator is said to have nothing to do only when each line has a cause that ends without them, and a dialog that waits shows no commit but its own, no Work and no word of the gate', async () => {
-  const asks = [
-    'ask: the change touches the merge rule: packages/gate/README.md; packages/gate/bin/gate.ts',
-    `ask: the review Work ${REVIEWED_BY} names 1 test(s) deleted, skipped, loosened or isolated`,
-    `ask: the review Work ${REVIEWED_BY} does not end with the fixed line, so what it found is not known`,
-  ]
-  for (const [answer, words, sentence] of [
-    ['merge', 'Can be merged', 'Nothing is missing: press Approve and merge to merge it.'],
-    ['ask', 'Can be merged if you agree', 'Nothing is missing: if you agree to what is yours to decide, press Approve and merge.'],
-    ['not-yet', 'Cannot be merged yet', PERHAPS],
-  ] as const) {
-    const html = await shownOf(answer, answer === 'merge' ? ['met: all'] : answer === 'ask' ? asks : [...MISSING.map(([line]) => line), ...asks])
-    assert.ok(html.includes(`<b>${words}</b>`), html)
-    assert.equal(why(html), sentence)
-    const seen = text(unfolded(html))
-    assert.doesNotMatch(seen.replaceAll(HEAD.slice(0, 12), ''), /[0-9a-f]{12}|w-[0-9a-f]|\b(join|gate|head)\b|packages\//i, seen)
-  }
-  const known = MISSING.map(([line]) => line).filter((line) => !YOURS.includes(line))
-  assert.equal(why(await shownOf('not-yet', [...known, 'ask: fewer tests are in packages/a/tests/one.test.ts'])), WAITING)
-  for (const line of [...YOURS, 'missing: the sky is <grey>', 'note: of <another> form'])
-    assert.equal(why(await shownOf('not-yet', [known[0]!, line])), PERHAPS, line)
-  assert.equal(why(await shownOf('not-yet', [])), PERHAPS)
-})
-
-test("what is still waited for and what is the operator's to decide stand apart, each only when it has something", async () => {
-  const asks = [
-    'ask: the change touches the merge rule: packages/gate/README.md; packages/gate/bin/gate.ts; packages/gate/src/rule.ts (a); packages/gate/src/rule.ts (b)',
-    'ask: fewer tests are in packages/a/tests/one.test.ts',
-    'ask: fewer tests are in packages/a/tests/two.test.ts',
-    'ask: a test may be skipped or isolated: packages/a/tests/one.test.ts',
-    'ask: a test file is removed: packages/a/tests/three.test.ts',
-    'ask: fewer assertions are in packages/a/tests/one.test.ts',
-    'ask: pnpm-lock.yaml: adds or changes left@1.0.0',
-    'ask: packages/a/package.json changes its scripts, and an install script may run',
-    'ask: packages/a/logo.png is binary, so what changed in it cannot be read',
-    'ask: the pull request goes into main, not dev',
-    `ask: the review Work ${REVIEWED_BY} names what the operator is asked about: dependency`,
-    'ask: a new kind of <question>',
-  ]
-  const html = await shownOf('not-yet', [MISSING[10]![0], 'missing: a new kind of want', ...asks])
-  const seen = text(unfolded(html))
-  assert.match(
-    seen,
-    /Still waited for A review is still running missing: a new kind of want Yours to decide Not now: you decide when the rest is there\. The change touches the merge rule \(3 files\) Fewer tests \(2 files\) A test may be skipped or isolated \(1 file\) A test file is removed \(1 file\) Fewer assertions \(1 file\) The lock file pnpm-lock\.yaml adds or changes left@1\.0\.0 Scripts of a package change, and an install script may run \(1 file\) A binary file changed, so what changed in it cannot be read \(1 file\) It goes into main, not dev A review names what you are asked about: a dependency\. Read more in the comment on PR #41 ask: a new kind of <question> /,
-  )
-  // The paths are there, folded.
-  assert.match(html, /<li>packages\/gate\/bin\/gate\.ts<\/li>/)
-  const waited = text(unfolded(await shownOf('not-yet', [MISSING[10]![0]])))
-  assert.ok(waited.includes('Still waited for') && !waited.includes('Yours to decide'), waited)
-  const yours = await shownOf('ask', [asks[0]!])
-  assert.ok(!text(yours).includes('Still waited for') && !text(yours).includes('Not now'), yours)
-  // Above the button, and without opening anything.
-  assert.match(text(unfolded(yours)), /Yours to decide The change touches the merge rule \(3 files\) .*Approve and merge/)
-})
-
-test('two lines are one decision only when nothing but the path differs; what the reviews name is said once, in the words of the lines of the gate, with where to read more, and what only an earlier review names where no review of this head does', async () => {
-  const given = (kinds: string, work = REVIEWED_BY, how = '') => `ask: the review Work ${work}${how} names what the operator is asked about: ${kinds}`
-  const weakened = (count: number, work = REVIEWED_BY, how = '') =>
-    `ask: the review Work ${work}${how} names ${count} test(s) deleted, skipped, loosened or isolated`
-  const [other, before] = ['w-a623a27dc1896a97', ' (an earlier head)']
-  const more = '. Read more in the comment on PR #41'
-  const items = async (...asks: string[]) => [...unfolded(await shownOf('ask', asks)).matchAll(/<li>([\s\S]*?)<\/li>/g)].map((one) => text(one[1]!))
-  // One on the lock file or the workspace file names that file.
-  assert.deepEqual(
-    await items(
-      'ask: pnpm-lock.yaml: moves left of packages/a from 1.0.0 to 2.0.0',
-      'ask: pnpm-lock.yaml: moves left of packages/b from 1.0.0 to 2.0.0',
-      'ask: pnpm-lock.yaml: moves left of . from 1.0.0 to 2.0.0',
-    ),
-    [
-      'The lock file pnpm-lock.yaml moves left of packages/a from 1.0.0 to 2.0.0',
-      'The lock file pnpm-lock.yaml moves left of packages/b from 1.0.0 to 2.0.0',
-      'The lock file pnpm-lock.yaml moves left of the root package from 1.0.0 to 2.0.0',
-    ],
-  )
-  assert.deepEqual(await items('ask: pnpm-workspace.yaml: the catalog adds or changes left', 'ask: pnpm-workspace.yaml: allowBuilds changes'), [
-    'The workspace file pnpm-workspace.yaml: the catalog adds or changes left',
-    'The workspace file pnpm-workspace.yaml: allowBuilds changes',
-  ])
-  assert.deepEqual(await items(...Array(2).fill('ask: pnpm-workspace.yaml: allowBuilds changes'), ...Array(2).fill('ask: a new kind of question')), [
-    'The workspace file pnpm-workspace.yaml: allowBuilds changes',
-    'ask: a new kind of question',
-  ])
-  assert.deepEqual(await items('ask: pnpm-lock.yaml is added or removed', 'ask: pnpm-workspace.yaml is added or removed'), [
-    'The lock file pnpm-lock.yaml is added or removed',
-    'The workspace file pnpm-workspace.yaml is added or removed',
-  ])
-  assert.deepEqual(
-    await items(
-      'ask: pnpm-lock.yaml cannot be read: not a lock file',
-      'ask: packages/a/package.json cannot be read: no JSON',
-      'ask: packages/b/package.json cannot be read: no JSON',
-      'ask: packages/c/package.json cannot be read: cut',
-    ),
-    [
-      'The lock file pnpm-lock.yaml cannot be read: not a lock file',
-      'A package file cannot be read: no JSON (2 files)',
-      'A package file cannot be read: cut (1 file)',
-    ],
-  )
-  assert.deepEqual(
-    await items(
-      ...['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'packages/a/logo.png'].map((path) => `ask: ${path} is binary, so what changed in it cannot be read`),
-    ),
-    [
-      'The lock file pnpm-lock.yaml is binary, so what changed in it cannot be read',
-      'The workspace file pnpm-workspace.yaml is binary, so what changed in it cannot be read',
-      'A binary file changed, so what changed in it cannot be read (1 file)',
-    ],
-  )
-  // A line of a review that is printed twice is one review.
-  assert.deepEqual(await items(...Array(2).fill(`ask: the review Work ${REVIEWED_BY} names 1 test(s) deleted, skipped, loosened or isolated`)), [
-    'A review names 1 test deleted, skipped, loosened or isolated. Read more in the comment on PR #41',
-  ])
-  assert.deepEqual(await items(given('credentials, permissions, merge-rule, check, ci, dependency, <new>')), [
-    `A review names what you are asked about: logins or credentials, permissions, the merge rule, the code that runs or contains the Check, CI or what \`pnpm check\` runs, a dependency, <new>${more}`,
-  ])
-  const lines = [
-    given('merge-rule'),
-    given('merge-rule, ci', other),
-    given('ci, dependency', other, before),
-    given('dependency', REVIEWED_BY, before),
-    weakened(1),
-    weakened(1, other),
-    weakened(1, other, before),
-    weakened(2, REVIEWED_BY, before),
-  ]
-  assert.deepEqual(await items(...lines), [
-    `A review names what you are asked about: the merge rule, CI or what \`pnpm check\` runs${more}`,
-    `An earlier review names what you are asked about: a dependency${more}`,
-    `2 reviews name tests deleted, skipped, loosened or isolated${more}`,
-    `2 earlier reviews name tests deleted, skipped, loosened or isolated${more}`,
-  ])
-  // A like number does not say that the tests are the same.
-  assert.deepEqual(await items(weakened(1), weakened(1, other, before)), [
-    `A review names 1 test deleted, skipped, loosened or isolated${more}`,
-    `An earlier review names 1 test deleted, skipped, loosened or isolated${more}`,
-  ])
-  const without = `ask: the review Work ${REVIEWED_BY} does not end with the fixed line, so what it found is not known`
-  assert.deepEqual(await items(without, without.replace(REVIEWED_BY, other)), [`What a review found is not known${more}`])
-  const html = await shownOf('ask', lines)
-  assert.match(unfolded(html), /Read more in the comment on <a href="https:\/\/github\.com\/example\/shop\/pull\/41">PR #41<\/a><\/li>/)
-  // All of them stand in the last fold.
-  assert.deepEqual(
-    [
-      ...html
-        .split('The lines as they were given</summary>')[1]!
-        .split('</details>')[0]!
-        .matchAll(/<li>([\s\S]*?)<\/li>/g),
-    ].map((one) => text(one[1]!)),
-    lines,
-  )
-})
-
-test('the lines of the gate stand whole in a fold, which stays open over a new paint', async () => {
-  const reasons = [MISSING[8]![0], `ask: the review Work ${REVIEWED_BY} names what the operator is asked about: check`, 'note: of <another> form']
-  const state = is({ read: read('not-yet', { reasons }) })
-  const { at, open } = await approving([state, state])
-  let html = await open()
-  const fold = /<details data-note="([^"]*)"><summary>The lines as they were given<\/summary>([\s\S]*?)<\/details>/.exec(html)!
-  assert.deepEqual(
-    [...fold[2]!.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((one) => text(one[1]!)),
-    reasons,
-  )
-  // A line of a form that has no side is shown outside the fold as well.
-  assert.ok(text(unfolded(html)).includes('note: of <another> form'), html)
-  at.emit('toggle', { open: true, dataset: { note: fold[1]!.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))) } })
-  at.press({ close: '1' })
-  html = await open()
-  assert.match(html, /<details data-note="[^"]*" open><summary>The lines as they were given/)
-})
-
-test('the focus goes back to the fold it was on when the dialog is painted again, and to the heading where that is gone', async () => {
-  for (const there of [true, false]) {
-    const reasons = ['ask: one']
-    const { at, open, next } = await approving([
-      is({ read: read('ask', { reasons }), merge: { head: HEAD, url: PULL } }),
-      is({ read: read('ask', { reasons }), merge: { head: HEAD, url: PULL, ok: true, merged: true } }),
-    ])
-    const focused: string[] = []
-    await open()
-    const box = at.byId('appr')
-    const summary = { focus: () => focused.push('fold') }
-    Object.assign(box, {
-      contains: () => true,
-      querySelector: (selector: string) =>
-        there && selector === '[data-note="lines 41"]>summary' && box.innerHTML.includes('data-note="lines 41"') ? summary : null,
-    })
-    Object.assign(at.byId('dh'), { focus: () => focused.push('heading') })
-    at.focus({ tagName: 'SUMMARY', parentElement: { dataset: { note: 'lines 41' } }, classList: { contains: () => false } })
-    await next()
-    assert.deepEqual(focused, [there ? 'fold' : 'heading'])
-  }
-})
-
-test('after a press the dialog says nothing of the read before it that the end contradicts', async () => {
-  const before = { read: read('ask', { title: 'A receipt', reasons: ['ask: fewer tests are in packages/a/tests/one.test.ts'] }) }
-  const merge = { head: HEAD, url: PULL }
-  const old = /Can be merged|Cannot be merged|Nothing is missing|nothing to do|may wait for you|Fewer tests/
-  const cases: [string, object, RegExp][] = [
-    ['it runs', merge, /Merging into dev/],
-    [
-      'refused',
-      { ...merge, ok: false, merged: false, reason: 'the gate answers not-yet', answer: 'not-yet', reasons: [MISSING[1]![0]] },
-      /Not merged\. the gate answers not-yet Still waited for Tests are still running Read again$/,
-    ],
-    ['refused without lines', { ...merge, ok: false, merged: false, reason: '`check` on dev is in_progress' }, /Not merged\./],
-    ['not known', { ...merge, ok: false, merged: 'unknown', reason: 'cut' }, /The outcome is not known\./],
-    ['merged', { ...merge, ok: true, merged: true }, /Merged into dev\./],
-  ]
-  for (const [name, end, said] of cases) {
-    const html = await (await approving([is({ ...before, merge: end })])).open()
-    const seen = text(unfolded(html))
-    assert.match(seen, said, name)
-    assert.doesNotMatch(seen, old, name)
-    assert.doesNotMatch(html, /data-merge/, name)
-    // One fold of lines: those of the end, or else those before the press, said to be so.
-    const folds = [...html.matchAll(/<summary>(The lines[^<]*)<\/summary><ul><li>([^<]*)/g)].map(([, title, line]) => [title, text(line!)])
-    assert.deepEqual(
-      folds,
-      [name === 'refused' ? ['The lines as they were given', MISSING[1]![0]] : ['The lines as they were given before the press', before.read.reasons[0]]],
-      name,
-    )
-  }
-  // Whether the press arrived is not known.
-  const lost = await approving([is(before), 'lost'])
-  await lost.open()
-  assert.doesNotMatch(text(unfolded(await lost.press({ merge: HEAD }))), old)
-  const again = await approving([
-    is({ ...before, merge: { ...merge, ok: false, merged: false, unshown: true, reason: 'new', answer: 'ask', reasons: before.read.reasons } }),
-    'lost',
-  ])
-  assert.match(text(unfolded(await again.open())), /Can be merged if you agree .*Not merged/)
-  const pressed = text(unfolded(await again.press({ merge: HEAD })))
-  assert.match(pressed, /Whether anything was started is not known/)
-  assert.doesNotMatch(pressed, new RegExp(`${old.source}|Not merged`))
-  // The dashboard no longer knows of the merge.
-  const forgot = await approving([is({ ...before, merge }), is({ ...before })])
-  await forgot.open()
-  const html = text(await forgot.next())
-  assert.match(html, /The outcome is not known/)
-  assert.doesNotMatch(html, old)
-})
-
-test('a read of a pull request that is merged or closed says so, and nothing of what a merge would need', async () => {
-  const commit = 'd'.repeat(40)
-  const cases: [object, RegExp][] = [
-    [{ merged: true, into: 'dev', commit }, /Merged It is merged into dev, as commit dddddddddddd \./],
-    [{ merged: true, into: 'release' }, /Merged It is merged into release, not dev\./],
-    [{ merged: false, into: 'dev' }, /Closed It was closed without a merge, so there is nothing to merge\./],
-  ]
-  for (const [closed, said] of cases) {
-    const { open } = await approving([is({ read: { title: 'A receipt', head: HEAD, url: PULL, closed } })])
-    const html = await open()
-    assert.match(text(html), said)
-    assert.doesNotMatch(text(html), /Evidence|Cannot|Can be|missing|waited|decide|Approve/)
-    assert.doesNotMatch(html, /data-merge/)
-    // The commit and its hash stay on one line, also where a finger makes the link a box.
-    if ('commit' in closed) assert.match(html, /as <span class="keep">commit <a [^>]*><code>d{12}<\/code><\/a>\.<\/span>/)
-    if ('commit' in closed) assert.ok(html.includes(`<a href="https://github.com/example/shop/commit/${commit}"><code>dddddddddddd</code></a>`), html)
-  }
-  // A command that knows no `closed` gives the lines of the gate, with what else it finds.
-  const { open } = await approving([
-    is({
-      read: read('not-yet', {
-        title: 'A receipt',
-        reasons: ['missing: the pull request is closed', MISSING[1]![0], 'missing: of no form', 'ask: fewer tests are in packages/a/tests/one.test.ts'],
-      }),
-    }),
-  ])
-  const html = await open()
-  assert.match(text(unfolded(html)), /Closed It is no longer open, so there is nothing to merge\. (Read again)?$/)
-  assert.doesNotMatch(html, /data-merge/)
-  assert.equal(html.match(/<li>/g)!.length, 4)
-})
-
-test('after a merge stopped for what was not shown, the dialog shows what the gate gives now, and a press on that merges', async () => {
-  const before = read('merge', { reasons: ['met: all'], shown: 'first' })
-  const after = read('ask', { reasons: ['ask: a test was removed'], shown: 'second' })
-  const stopped = {
-    head: HEAD,
-    url: PULL,
-    ok: false,
-    merged: false,
-    unshown: true,
-    reason: 'the gate now answers ask with what was not shown: ask: a test was removed',
-    answer: 'ask',
-    reasons: ['ask: a test was removed'],
-    ended: '2026-01-15T09:00:00Z',
-  }
-  const { sent, open, press, next, at } = await approving([
-    is({ read: before }),
-    is({ read: before, merge: { head: HEAD, url: PULL } }),
-    is({ read: after, merge: stopped }),
-    is({ read: after, merge: { head: HEAD, url: PULL } }),
-  ])
-  await open()
-  await press({ merge: HEAD })
-  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'first' })
-  const html = await next()
-  assert.match(
-    text(html),
-    /Can be merged if you agree .*Yours to decide ask: a test was removed .*Approve and merge .*Not merged: what is yours to decide has changed\. Read it above\./,
-  )
-  // The verdict and the list are those of the refusal, and the list alone has what was not shown.
-  assert.equal(occurrences('ask: a test was removed', text(unfolded(html))), 1)
-  assert.doesNotMatch(text(unfolded(html)), /Nothing is missing: press/)
-  assert.match(html, new RegExp(`<button data-merge="${HEAD}">Approve and merge</button>`))
-  await press({ merge: HEAD })
-  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'second' })
-  assert.match(text(at.byId('appr').innerHTML), /Merging into dev/)
-  // Once the read is over 30 minutes old it is not given, and the reasons stand with the end of the merge.
-  const later = await approving([is({ merge: stopped })])
-  assert.match(text(await later.open()), /Not merged: what is yours to decide has changed\. Yours to decide ask: a test was removed The lines/)
-})
-
-test('Review stands on each open pull request of the repository, on System and in the dialog of a question that links one', async () => {
+test('a pull request that passes the gate and waits for its merge stands on System and in the question that names it, with its link and no button that merges it', async () => {
   const shown = made((answer) => {
-    answer.pullRequests.items.push({
-      repository: 'example/other',
-      open: { items: [{ number: 7, title: 'Other', url: 'https://github.com/example/other/pull/7', draft: false, checks: 'passed' }], omitted: 0 },
-    })
-    answer.operator.asked.items = [
-      {
-        project: 'Shop',
-        text: 'Look:\n- merge example/shop#41?\n- and https://example.com/shop/pull/41.\n- not example/other#7, #41, item#41, https://example.com/shop/pull/410 or example/shop#99',
-        omitted: 0,
-      },
-    ]
+    answer.pullRequests.items[0].open.items = [pullOf(41)]
+    answer.operator.asked.items = [{ project: 'shop', text: '- 2026-01-15 07:00 UTC: Merge PR 41? Recommend: yes.', omitted: 0 }]
   })
-  const { at } = await approving([], shown)
-  const buttons = (html: string) => html.match(/<button[^>]*data-review="\d+"/g) ?? []
-  assert.equal(buttons(systemOf(at)).length, 1)
-  assert.match(systemOf(at), /data-review="41" aria-label="Review PR 41">Review<\/button>/)
-  assert.deepEqual(
-    sheets(at).map((html) => buttons(html).length),
-    [1, 1, 0],
-  )
-  assert.match(sheets(at)[0]!, /<button class="main" id="review-q-41" data-review="41" aria-label="Review PR 41">Review PR 41<\/button>/)
-  for (const hash of ['', '#tasks', '#research']) assert.deepEqual(buttons(at(hash)), [], hash)
-  const none = await page(shown)
-  for (const html of [systemOf(none), ...sheets(none)]) assert.deepEqual(buttons(html), [])
-})
-
-test('the dialog shows what the read says as text, the missing first, and has the button only for merge and ask', async () => {
-  for (const [answer, words, button] of [
-    ['merge', 'Can be merged', true],
-    ['ask', 'Can be merged if you agree', true],
-    ['not-yet', 'Cannot be merged yet', false],
-  ] as const) {
-    const { at, sent, open, next } = await approving([is({}), is({ reading: true }), is({ read: read(answer) })])
-    at.go('#home?part=pulls')
-    assert.match(text(await open()), /Reading the pull request/)
-    const html = await next()
-    assert.deepEqual(sent, ['approve?number=41', { token: 'made-up', do: 'read', number: 41 }, 'approve?number=41'])
-    assert.ok(!html.includes('<img') && !html.includes('<b>one'), html)
-    assert.match(text(html), new RegExp(`A <img src=x onerror="a\\(\\)"> receipt PR #41 , commit 0123456789ab ${words} `))
-    assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/41">PR #41<\/a>/)
-    assert.match(html, new RegExp(`<a href="https://github\\.com/example/shop/commit/${HEAD}"><code>0123456789ab</code></a>`))
-    assert.match(
-      text(html),
-      /Still waited for missing: a review Yours to decide .*ask: a test file .*The lines as they were given met: <b>one<\/b> ask: a test file missing: a review/,
-    )
-    assert.equal(html.includes(`<button data-merge="${HEAD}">Approve and merge</button>`), button, answer)
-    assert.equal(/merges this commit into dev/.test(text(html)), button, answer)
-    // The read has ended: nothing more is asked of it.
-    await at.later()
-    assert.equal(sent.length, 3)
-  }
-})
-
-test('the dialog of a pull request shows where it is, asks on while it goes, and stops asking when it is closed', async () => {
-  const merge = { head: HEAD, url: PULL }
-  // A second opening shows the merge that is under way, and starts nothing.
-  const { at, sent, open, press, next } = await approving([
-    is({ read: read() }),
-    is({ read: read(), merge: { ...merge, waits: 7 } }),
-    is({ read: read(), merge: { ...merge, waits: 'dev', reason: '`check` on dev ended failure' } }),
-    'lost',
-    is({ merge: { ...merge, ok: true, merged: true } }),
-  ])
-  assert.match(await open(), /data-merge/)
-  assert.equal(sent.length, 1)
-  let html = await press({ merge: HEAD })
-  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'as-read' })
-  assert.ok(!html.includes('data-merge') && !html.includes('data-reread'), html)
-  assert.match(text(html), /Waiting for the merge of PR 7, then merging into dev.*Closing this stops nothing/)
-  at.press({ close: '1' })
-  await next()
-  assert.equal(sent.length, 2)
-  assert.match(
-    text(await open()),
-    /Waiting for a dev whose check succeeds, then merging into dev.*The approval holds until then\. Closing this stops nothing\. `check` on dev ended failure/,
-  )
-  assert.match(text(await next()), /The dashboard could not be asked; asking again/)
-  html = await next()
-  assert.match(text(html), /Merged into dev\./)
-  await next()
-  assert.equal(sent.length, 5)
-})
-
-test('an approval that waits says what for, and has one button that takes it back; one that runs has none', async () => {
-  const merge = { head: HEAD, url: PULL }
-  const button = `<button data-takeback="${HEAD}">Take the approval back</button>`
-  const waits = (more: object) => is({ merge: { ...merge, ...more } })
-  const gate = waits({
-    waits: 'gate',
-    reason: 'the gate answers not-yet',
-    reasons: ['missing: no review Work that succeeded has read this pull request', 'ask: one'],
-  })
-  for (const [state, said] of [
-    [
-      gate,
-      /^Waiting for what is still missing, then merging into dev the commit 0123456789ab \. The approval holds until then\. Closing this stops nothing\. Still waited for No finished review yet Take the approval back$/,
-    ],
-    [waits({ waits: 'again', reason: 'gh pr view failed' }), /^Waiting for the next try, then merging .* Gh pr view failed Take the approval back$/],
-    [waits({ waits: 7 }), /^Waiting for the merge of PR 7, .* Take the approval back$/],
-  ] as const) {
-    const html = await (await approving([state])).open()
-    assert.match(text(unfolded(html)), said)
-    assert.equal(occurrences(button, html), 1)
-  }
-  const runs = await approving([is({ merge })])
-  assert.doesNotMatch(await runs.open(), /data-takeback/)
-
-  const taken = await approving([
-    gate,
-    is({ merge: { ...merge, ok: false, merged: false, reason: 'the approval was taken back', ended: '2026-01-15T09:00:00Z' } }),
-  ])
-  await taken.open()
-  const html = await taken.press({ takeback: HEAD })
-  assert.deepEqual(taken.sent.at(-1), { token: 'made-up', do: 'take-back', number: 41, head: HEAD })
-  assert.match(text(html), /^The approval of commit 0123456789ab ended at .* Not sent\. The approval was taken back\. Read again$/)
-  // Its merge began meanwhile.
-  const late = await approving([gate, { status: 409, body: { refused: 'its merge runs already, so it cannot be taken back' } }, is({ merge })])
-  await late.open()
-  assert.match(text(await late.press({ takeback: HEAD })), /^Not taken back: its merge runs already, so it cannot be taken back\. Merging into dev/)
-  const lost = await approving([gate, 'lost', gate])
-  await lost.open()
-  assert.match(text(await lost.press({ takeback: HEAD })), /^Whether it was taken back is not known\. Asking the dashboard for the state\./)
-})
-
-test('each end of a merge has its own sentence, none says merged or failed when that is not known, and the page asks for the view', async () => {
-  const merge = { head: HEAD, url: PULL }
-  const ends: [object, RegExp][] = [
-    [{ ok: true, merged: true }, /^Merged into dev\.$/],
-    [{ ok: true, merged: true, reason: 'it was merged already' }, /^Merged into dev\. it was merged already$/],
-    // A signal or the time limit after its own merge, and a pull request that was merged before at another head.
-    [
-      { ok: false, merged: true, reason: 'stopped by SIGTERM during gh pr view' },
-      /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: stopped by SIGTERM during gh pr view$/,
-    ],
-    [
-      { ok: false, merged: true, reason: 'it was merged already, at the head <i>other</i>' },
-      /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: it was merged already, at the head <i>other<\/i>$/,
-    ],
-    [
-      { ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] },
-      /^Not merged\. the gate answers <i>not-yet<\/i> Still waited for missing: a review$/,
-    ],
-    [{ ok: false, merged: false, reason: 'the approval was taken back' }, /^Not sent\. The approval was taken back\.$/],
-    [
-      { ok: false, merged: false, reason: 'the approval was taken back', unkept: 'A start would try it <i>again</i>.' },
-      /^Not sent\. The approval was taken back\. A start would try it <i>again<\/i>\.$/,
-    ],
-    [
-      { ok: false, merged: 'unknown', reason: 'gh pr merge <i>failed</i>' },
-      /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge <i>failed<\/i>$/,
-    ],
-    [{ ok: false, merged: 'unknown', reason: "the command's answer is not the one JSON line that was expected" }, /^The outcome is not known\./],
-    [{ ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' }, /^The outcome is not known\./],
-    [{ ok: false, merged: 'unknown', reason: 'the command did not answer within 35 min' }, /^The outcome is not known\..*did not answer within 35 min$/],
-    // The command wrote the comment that records the approval.
-    [{ ok: false, merged: false, recorded: true, reason: 'why' }, /^Not merged\. why The pull request holds the comment that records your approval\.$/],
-    [
-      { ok: false, merged: true, recorded: true, reason: 'why' },
-      /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval is\. The command said: why$/,
-    ],
-  ]
-  for (const [end, sentence] of ends) {
-    const { at, open } = await approving([is({ merge: { ...merge, ...end } })])
-    const html = await open()
-    // The server reads System again by itself.
-    assert.deepEqual(at.viewed(), ['view.json?open', 'view.json'])
-    const said = text(/<div id="end">([\s\S]*?)<\/div>/.exec(html)![1]!)
-    assert.match(said, sentence, JSON.stringify(end))
-    assert.doesNotMatch(said, /merged nothing/)
-    assert.match(html, /data-reread/)
-  }
-})
-
-test('a read that failed, a press that was refused and a dashboard that forgot are each said for what they are', async () => {
-  const failed = await approving([is({ read: { failed: 'gh <failed>' } }), is({ reading: true })])
-  assert.match(text(await failed.open()), /The pull request could not be read: gh <failed>/)
-  await failed.press({ reread: '1' })
-  assert.deepEqual(failed.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
-
-  const refused = await approving([
-    is({ read: read() }),
-    { status: 409, body: { refused: 'another merge is under way, of pull request <i>#7</i>' } },
-    is({ read: read() }),
-  ])
-  await refused.open()
-  assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: another merge is under way, of pull request <i>#7<\/i>\./)
-
-  // An answer to an earlier question that comes after a press is dropped: it is not what the press began.
-  for (const [button, began, shows] of [
-    [{ merge: HEAD }, is({ merge: { head: HEAD, url: PULL } }), /Merging into dev/],
-    [{ reread: '1' }, is({ reading: true }), /Reading the pull request/],
-  ] as const) {
-    let late!: (answer: ReturnType<typeof is>) => void
-    const again = await approving([
-      is({ read: read() }),
-      { status: 409, body: { refused: 'busy' } },
-      { status: 500, body: {} },
-      new Promise((resolve) => (late = resolve)),
-      began,
-    ])
-    await again.open()
-    await again.press({ merge: HEAD })
-    await again.next()
-    assert.match(text(await again.press(button)), shows)
-    late(is({}))
-    await again.at.settle()
-    assert.match(text(again.at.byId('appr').innerHTML), shows)
-  }
-
-  // A proxy may fail after the server took the press: only a refusal of the server says that nothing was started.
-  const proxied = await approving([is({ read: read() }), { status: 502, body: {} }, is({ read: read(), merge: { head: HEAD, url: PULL } })])
-  await proxied.open()
-  const unknown = text(await proxied.press({ merge: HEAD }))
-  assert.match(unknown, /Whether anything was started is not known\. Asking the dashboard for the state\./)
-  assert.doesNotMatch(unknown, /Nothing was started/)
-  assert.match(text(await proxied.next()), /Merging into dev/)
-  assert.equal(proxied.sent.at(-1), 'approve?number=41')
-
-  // The dashboard was started again during a merge: what became of it is not known.
-  const forgot = await approving([is({ read: read() }), is({ merge: { head: HEAD, url: PULL } }), is({})])
-  await forgot.open()
-  await forgot.press({ merge: HEAD })
-  const html = await forgot.next()
-  assert.match(text(html), /The dashboard no longer knows of this merge\. The outcome is not known\./)
-  assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/41">/)
-  assert.doesNotMatch(text(html), /Merged into|Not merged|failed/)
-
-  // The press may not have arrived: then the page says so, and the server's state decides.
-  const lost = await approving([is({ read: read() }), 'lost', is({ read: read() })])
-  await lost.open()
-  assert.match(text(await lost.press({ merge: HEAD })), /Whether anything was started is not known\./)
-  assert.match(await lost.next(), /data-merge/)
-})
-
-test('the dialog is worked by buttons, and closing it puts the focus on what opened it, also in a new view, and else on the heading', async () => {
-  const { at, open } = await approving([is({ read: read() })])
-  const focused: string[] = []
-  const opens = (id: string) => at.found.set(`#${id}`, { focus: () => focused.push(id) })
-  at.go('#home?part=pulls')
-  opens('review-h-41')
-  at.focus({ id: 'review-h-41' })
-  assert.match(await open(), /<p class="gap act"><button data-merge="[0-9a-f]{40}">Approve and merge<\/button>.*<button data-reread="1">/)
-  assert.match(
-    at.byId('dlg').innerHTML,
-    /<h2>Review pull request #41<\/h2><div id="appr" aria-live="polite">.*<button class="round" data-close="1" aria-label="Close"><svg [^>]*aria-hidden="true">/,
-  )
-  at.dialog().close()
-  assert.deepEqual(focused.splice(0), ['review-h-41'])
-  // A row of Home, pressed in a browser that gives a pressed button no focus; Review in its dialog goes back to the row too.
-  at.focus({ dataset: {}, closest: () => null })
-  const [{ wait }] = waiting(at('')) as unknown as [{ wait: string }]
-  focused.length = 0
-  const id = 'the-row'
-  opens(id)
-  const row = () => at.emit('click', { closest: (selector: string) => (selector === 'button' ? { id, dataset: { wait } } : null) })
-  row()
-  at.press({ review: '41' })
-  at.press({ now: '1' })
-  await at.settle()
-  at.dialog().close()
-  assert.deepEqual(focused.splice(0), [id])
-  // A question that is answered meanwhile has no row any more.
-  row()
-  at.found.delete(`#${id}`)
-  at.byId('view').querySelector = (selector: string) => ({ focus: () => focused.push(selector) })
-  at.dialog().close()
-  assert.deepEqual(focused, ['h1'])
+  // With all that a view would give to a page that may merge.
+  const at = await page({ ...shown, approve: { repository: 'example/shop', token: 'made-up', presses: [], closed: [] } })
+  const link = `<a href="${PULL}">PR 41</a>`
+  const pulls = partOf(at, 'pulls')
+  assert.ok(pulls.includes(link), pulls)
+  assert.match(text(pulls), /PR 41 Pull 41 CI passed, waits for its merge/)
+  assert.doesNotMatch(pulls, /<button(?! class="round" data-close)/)
+  at.go('#home')
+  const [asked] = sheets(at)
+  assert.ok(asked!.includes(link), asked)
+  assert.deepEqual(asked!.match(/<button[^>]*>/g), ['<button class="round" data-close="1" aria-label="Close">'])
+  // Nothing else of the page knows the way to a merge.
+  assert.doesNotMatch(SOURCE, /approve|data-(?:review|merge)/i)
 })
 
 test('closing a dialog puts the focus on what opened it, also a link that got no focus from the press and with a new view in between, and else on the heading', async () => {
@@ -6578,238 +5747,6 @@ test('closing a dialog puts the focus on what opened it, also a link that got no
   again.byId('view').querySelector = (selector: string) => ({ focus: () => focused.push(selector) })
   again.dialog().close()
   assert.deepEqual(focused, ['h1'])
-})
-
-test('a merge gone from the state is not known also beside a new read; a first question that failed still starts the read; only https is a link', async () => {
-  const merge = { head: HEAD, url: PULL }
-  const gone = await approving([is({ merge }), is({ reading: true })])
-  await gone.open()
-  assert.match(text(await gone.next()), /no longer knows of this merge/)
-
-  const first = await approving(['lost', is({}), is({ read: read('merge', { url: 'javascript:alert(1)' }) })])
-  assert.match(text(await first.open()), /could not be asked; asking again/)
-  const html = await first.next()
-  assert.deepEqual(first.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
-  assert.ok(html.includes('PR #41') && !html.includes('<a '), html)
-
-  // A token of an earlier start: the view is read again, which gives the new one.
-  const stale = await approving([is({ read: read() }), { status: 403, body: { refused: 'this page was started again' } }, is({})])
-  await stale.open()
-  const views = stale.at.views()
-  assert.match(text(await stale.press({ merge: HEAD })), /Nothing was started: this page was started again\./)
-  assert.equal(stale.at.views(), views + 1)
-})
-
-test('a late answer for one pull request does not reach the dialog of another', async () => {
-  // The late one is the answer to a question, or to a press.
-  for (const pressed of [false, true]) {
-    let arrive = (_: { body: object }) => {}
-    const late = new Promise<{ body: object }>((resolve) => (arrive = resolve))
-    const other = is({ read: read('ask', { title: 'The other one' }) })
-    const { at, open, press } = await approving(pressed ? [is({ read: read() }), late, other] : [late, other])
-    await open()
-    if (pressed) await press({ merge: HEAD })
-    const shown = await press({ review: '42' })
-    assert.match(text(shown), /The other one/)
-    arrive(is({ merge: { head: HEAD, url: PULL, ok: true, merged: true } }))
-    await at.settle()
-    assert.equal(at.byId('appr').innerHTML, shown, String(pressed))
-  }
-})
-
-test('the dialog is not written again while nothing changed, also when the browser gives its quotes back as plain signs', async () => {
-  const state = is({ read: read('ask', { title: 'The "new" receipt\'s total' }), merge: { head: HEAD, url: PULL } })
-  const { at, open, next } = await approving([state, state, state])
-  let html = ''
-  let written = 0
-  let focused = 0
-  // A browser writes these two as signs in the HTML of a text.
-  Object.defineProperty(at.byId('appr'), 'innerHTML', {
-    get: () => html.replace(/&#34;/g, '"').replace(/&#39;/g, "'"),
-    set: (value: string) => void (written++, (html = value)),
-  })
-  Object.assign(at.byId('appr'), { contains: () => true })
-  Object.assign(at.byId('dh'), { focus: () => focused++ })
-  assert.match(text(await open()), /The "new" receipt's total/)
-  const before = [written, focused]
-  await next()
-  await next()
-  assert.deepEqual([written, focused], before)
-})
-
-test('of a pull request that was merged already into another branch, the page says where, and not that it is in dev', {
-  skip: process.platform !== 'linux' && 'merging needs Linux',
-}, async (t) => {
-  // The command itself, with the stand-in `gh` of its own tests, so that the page is given what it really answers.
-  const dir = mkdtempSync(join(tmpdir(), 'system-ui-base-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const [bin, checkout, file] = [join(dir, 'bin'), join(dir, 'checkout'), join(dir, 'gh.json')]
-  mkdirSync(bin)
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, 'support', 'approve-gh.ts')}' "$@"\n`, { mode: 0o755 })
-  symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), join(bin, 'git'))
-  const env = { HOME: dir, PATH: bin, GH_STATE: file }
-  const repository = `example/shop-${randomUUID()}`
-  execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
-  execFileSync(join(bin, 'git'), ['-C', checkout, 'remote', 'add', 'origin', `https://github.com/${repository}.git`], { env })
-  writeFileSync(
-    file,
-    JSON.stringify({
-      repository,
-      pull: { number: 41, title: 'A change', url: PULL, state: 'MERGED', isDraft: false, baseRefName: 'release', headRefOid: HEAD },
-    }),
-  )
-  const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'bin', 'approve.ts'), checkout], {
-    env,
-    input: `${JSON.stringify({ do: 'merge', number: 41, head: HEAD, answer: 'merge', reasons: [] })}\n`,
-    encoding: 'utf8',
-    timeout: 60_000,
-  })
-  const { ok, merged, reason } = JSON.parse(stdout) as { ok: boolean; merged: boolean; reason: string }
-  const { open } = await approving([is({ merge: { head: HEAD, url: PULL, ok, merged, reason } })])
-  const said = text(await open())
-  assert.doesNotMatch(said, /Merged into dev/)
-  assert.match(said, /The pull request is merged\..*it was merged already, into release, not dev/)
-})
-
-test('an end of a merge names its commit and its time, and an old one makes a new read as the dialog opens', async () => {
-  const end = { head: HEAD, url: PULL, ok: true, merged: true, ended: '2026-10-01T03:04:00Z' }
-  const recent = await approving([is({ merge: end })])
-  const html = text(await recent.open())
-  assert.match(html, new RegExp(`The merge of commit ${HEAD.slice(0, 12)} ended at [^.]*\\d\\d:04`))
-  assert.match(html, /Merged into dev\./)
-  assert.equal(recent.sent.length, 1)
-
-  const old = await approving([is({ merge: { ...end, old: true } }), is({ reading: true })])
-  assert.match(text(await old.open()), /Reading the pull request/)
-  assert.deepEqual(old.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
-  // A dialog that only watches keeps an old end: nothing is read over it.
-  const watched = await approving([is({ merge: { ...end, ok: undefined, merged: undefined, ended: undefined } }), is({ merge: { ...end, old: true } })])
-  await watched.open()
-  assert.match(text(await watched.next()), /Merged into dev\./)
-  assert.equal(watched.sent.length, 2)
-})
-
-test('until its answer a press of the dialog of a pull request is said to be sent and has no button, and after the time limit, or where it was lost, its outcome is not known and there is no button until the state is read', async () => {
-  const { at, open, press } = await approving([is({ read: read() }), new Promise(() => {}), is({ read: read() })])
-  await open()
-  const html = () => at.byId('appr').innerHTML
-  await press({ merge: HEAD })
-  assert.match(html(), /Sending…/)
-  assert.doesNotMatch(html(), /data-merge|data-reread/)
-  await at.overdue()
-  assert.match(text(html()), /Whether anything was started is not known/)
-  assert.doesNotMatch(html(), /Sending…/)
-  await at.later()
-  assert.match(html(), /data-merge/)
-  // Opened again before the answer, the dialog has no button to merge either.
-  let refuse = () => {}
-  const twice = await approving([
-    is({ read: read() }),
-    new Promise((resolve) => {
-      refuse = () => resolve({ status: 409, body: { refused: 'no' } })
-    }),
-    is({ read: read() }),
-    is({ read: read() }),
-  ])
-  await twice.open()
-  await twice.press({ merge: HEAD })
-  twice.at.dialog().close()
-  assert.doesNotMatch(await twice.open(), /data-merge/)
-  refuse()
-  await twice.at.settle()
-  assert.match(twice.at.byId('appr').innerHTML, /data-merge/)
-  assert.match(text(twice.at.byId('appr').innerHTML), /^Nothing was started: no\./)
-  // Without an answer the reopened dialog says so, and has no button until the state is read, a read that ends after the limit too.
-  const lost = await approving([is({ read: read() }), new Promise(() => {}), is({ read: read() }), new Promise(() => {}), is({ read: read() })])
-  await lost.open()
-  await lost.press({ merge: HEAD })
-  lost.at.dialog().close()
-  await lost.open()
-  await lost.at.overdue()
-  const unknown = () => {
-    assert.match(text(lost.at.byId('appr').innerHTML), /^Whether anything was started is not known/)
-    assert.doesNotMatch(lost.at.byId('appr').innerHTML, /data-merge/)
-  }
-  unknown()
-  await lost.at.later()
-  unknown()
-  await lost.at.overdue()
-  assert.match(text(lost.at.byId('appr').innerHTML), /^The dashboard could not be asked; asking again\./)
-  assert.match(await lost.next(), /data-merge/)
-  // It knows that a merge was sent, also where the state tells of none.
-  const forgot = await approving([is({ read: read() }), new Promise(() => {}), is({ read: read() }), is({})])
-  await forgot.open()
-  await forgot.press({ merge: HEAD })
-  forgot.at.dialog().close()
-  await forgot.open()
-  await forgot.at.overdue()
-  assert.match(text(await forgot.next()), /The dashboard no longer knows of this merge\. The outcome is not known\./)
-  // A refusal is said at once, while the state is still read, and there is no button until it is.
-  let state = (_: { body: object }) => {}
-  const slow = await approving([
-    is({ read: read() }),
-    { status: 409, body: { refused: 'it is no' } },
-    new Promise((resolve) => {
-      state = resolve
-    }),
-  ])
-  await slow.open()
-  const refused = await slow.press({ merge: HEAD })
-  assert.match(text(refused), /^Nothing was started: it is no\./)
-  assert.doesNotMatch(refused, /Sending…|data-merge|data-reread/)
-  state(is({ read: read() }))
-  await slow.at.settle()
-  assert.match(slow.at.byId('appr').innerHTML, /Nothing was started: it is no\..*data-merge/)
-  // Where the state could not be read there is still no button, and the refusal stands until it is.
-  const deaf = await approving([is({ read: read() }), { status: 409, body: { refused: 'it is no' } }, 'lost', 'lost', is({ read: read() })])
-  await deaf.open()
-  for (const html of [await deaf.press({ merge: HEAD }), await deaf.next()]) {
-    assert.match(text(html), /^Nothing was started: it is no\. The dashboard could not be asked; asking again\./)
-    assert.doesNotMatch(html, /data-merge|data-reread/)
-  }
-  assert.match(await deaf.next(), /Nothing was started: it is no\.<.*data-merge/)
-  // Where the answers to the press and to the next question are lost.
-  for (const press of [{ merge: HEAD }, { reread: '1' }] as Record<string, string>[]) {
-    const at = await approving([is({ read: read() }), 'lost', 'lost', is({ read: read() })])
-    await at.open()
-    assert.doesNotMatch(await at.press(press), /<button/)
-    assert.doesNotMatch(await at.next(), /<button/)
-    assert.match(await at.next(), /data-merge/)
-  }
-})
-
-test('after a refusal in plain text the page says that the dashboard cannot approve now, and stops asking', async () => {
-  // Such a refusal has no JSON to read.
-  const plain = (status: number) => ({ status, body: undefined as unknown as object })
-  const cannot = async (at: Awaited<ReturnType<typeof approving>>, html: string, unknown: boolean) => {
-    assert.match(text(html), /The dashboard cannot approve now/)
-    assert.equal(/The outcome of the merge is not known\. Look at PR #41/.test(text(html)), unknown, html)
-    assert.doesNotMatch(html, /<button/)
-    const asked = at.sent.length
-    await at.next()
-    assert.equal(at.sent.length, asked)
-  }
-  for (const status of [403, 404]) {
-    const asked = await approving([plain(status)])
-    await cannot(asked, await asked.open(), false)
-  }
-  for (const status of [403, 405]) {
-    const pressed = await approving([is({ read: read() }), plain(status)])
-    await pressed.open()
-    await cannot(pressed, await pressed.press({ merge: HEAD }), false)
-  }
-  // While a merge was watched, or after a press that was not answered, what became of it is not known.
-  const watching = await approving([is({ merge: { head: HEAD, url: PULL } }), plain(404)])
-  await watching.open()
-  await cannot(watching, await watching.next(), true)
-  const unanswered = await approving([is({ read: read() }), 'lost', plain(404)])
-  await unanswered.open()
-  await unanswered.press({ merge: HEAD })
-  await cannot(unanswered, await unanswered.next(), true)
-  // A refusal of another press, after a read that was refused too.
-  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'busy' } }, plain(404)])
-  await refused.open()
-  await cannot(refused, await refused.press({ merge: HEAD }), false)
 })
 
 type Listed = [n: number, status: 'running' | 'succeeded' | 'failed', title: string, hour: number, more?: object]
@@ -7884,14 +6821,15 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     '\n#pulls-in .li>div:first-child,#view .acc>span{display:block;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   ])
     assert.ok(wideLayout.includes(rule), rule)
-  // In every window a pull request is its title, its state below it and the button beside both, as close as another row of two lines.
+  // A pull request is a row as others are, its state at the right or, where there is no room, below: as close then as another row of two lines.
   const room = /padding:5px (?:0|12px)(?:;|$)/
   for (const row of ['#pulls-in .li', '.acc']) {
     assert.match(declared(row), room, row)
     assert.match(declared(row), /line-height:1\.35(?:;|$)/, row)
   }
-  assert.match(declared('#pulls-in .li'), /^display:grid;grid-template-columns:minmax\(0,1fr\) auto;gap:0 16px;/)
-  assert.match(declared('#pulls-in .li>button'), /^grid-area:1 \/ 2 \/ span 2;margin:-3px 0$/)
+  assert.match(declared('#pulls-in .li'), /^gap:0 16px;/)
+  assert.match(declared('.li'), /^display:flex;flex-wrap:wrap;/)
+  assert.ok(!STYLE.includes('#pulls-in .li>button'), 'a pull request has no button')
   // Under a finger the number is no wider than its digits, and 44 px high without moving the lines apart, also where a line is cut.
   assert.equal(declared('#pulls-in .li>div:first-child>a[href]', finger), 'display:inline;min-width:0;padding-block:14px')
   assert.equal(declared('#pulls-in .li>div:first-child', finger), 'padding-block:14px;margin-block:-14px')
@@ -8011,22 +6949,6 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   assert.match(rule, /overflow-wrap:anywhere/)
   assert.match(/\.sum\{[^}]*\}/.exec(SOURCE)![0], /overflow-wrap:anywhere/)
   for (const [, name] of SOURCE.matchAll(/(--[\w-]+):/g)) assert.ok(SOURCE.includes(`var(${name})`), name)
-  // The buttons that merge and that open Review are readable in both schemes.
-  const [, ground, ink] =
-    /dialog :is\(\.main,\[data-merge\]\),\.home \.main\{background:var\((--\w+)\);border-color:var\(\1\);color:var\((--\w+)\);font-weight:600\}/.exec(SOURCE)!
-  const light = (hex: string) =>
-    [1, 3, 5]
-      .map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
-      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0)
-  const schemes = [...SOURCE.matchAll(/\{color-scheme:(?:light|dark);([^}]*)\}/g)].map(
-    ([, set]) => new Map(set!.split(';').map((one) => one.split(':') as [string, string])),
-  )
-  assert.equal(schemes.length, 3)
-  for (const colors of schemes) {
-    const [a, b] = [light(colors.get(ground!)!), light(colors.get(ink!)!)]
-    assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${colors.get(ground!)} on ${colors.get(ink!)}`)
-  }
   // A field in view stands above the bar of pages.
   assert.match(phone, /\nhtml\{scroll-padding-bottom:calc\(64px \+ env\(safe-area-inset-bottom\)\)\}/)
   // The buttons and fields of the dialog of a Schedule are large, without `:has`, which drops the whole rule in a browser that does not know it.
@@ -9757,7 +8679,6 @@ test('Home says how many open pull requests have failing checks in the colour of
 const asks = async (
   questions: string[],
   {
-    approve = true,
     repositories = ['example/shop'],
     cut = {} as object,
     pulls = undefined as object[] | undefined,
@@ -9789,9 +8710,11 @@ const asks = async (
     },
     { ...noAccounts, ...(lists ? { lists } : {}) },
   )
-  const at = await page(approve ? { ...shown, approve: { repository: 'example/shop', token: 'made-up' } } : shown)
+  const at = await page(shown)
   const rows = sheets(at).join('')
-  return { shown, at, rows, buttons: [...rows.matchAll(/data-review="(\d+)"/g)].map(([, number]) => Number(number)) }
+  /** The pull requests of the first repository that they link, each once. */
+  const links = [...new Set([...rows.matchAll(/<a href="https:\/\/github\.com\/example\/shop\/pull\/(\d+)"/gi)].map(([, number]) => Number(number)))]
+  return { shown, at, rows, links }
 }
 
 test('a row is named after its question or the first sentence of its note, and only one that is nothing else than whether to merge PR 41 is named so whatever way it names that', async () => {
@@ -9954,7 +8877,7 @@ test('an address in the text of a question is a link that ends before the mark a
   assert.ok(paneOf(at()).includes(`<h2><span class="say">Use ${link('https://example.com/a')}?</span></h2>`), at())
 })
 
-test('a question that names a pull request that a cut list does not hold, by its link or as owner/name#41, has "Review" and is a link in the text', async () => {
+test('a question that names a pull request that a cut list does not hold, by its link, as owner/name#41 or by its number, is a link in the text', async () => {
   const cut = { omitted: 4 }
   for (const words of [
     'Merge https://github.com/example/shop/pull/370?',
@@ -9962,12 +8885,11 @@ test('a question that names a pull request that a cut list does not hold, by its
     'Merge Example/Shop#370 (https://github.com/example/shop/pull/370)?',
   ]) {
     const one = await asks([words], { cut })
-    assert.deepEqual(one.buttons, [370], words)
+    assert.deepEqual(one.links, [370], words)
     assert.match(one.rows, /<h2[^>]*>.*<a href="https:\/\/github\.com\/example\/shop\/pull\/370">[^<]*370<\/a>.*<\/h2>/i, words)
-    assert.match(text(one.rows), /shop, asked 2 h ago Review PR 370 You answer/, words)
   }
   // Also where `status` only says that there are more, could not read the list, or left the repository out.
-  assert.deepEqual((await asks(['Merge example/shop#370?'], { cut: { atLeast: true } })).buttons, [370])
+  assert.deepEqual((await asks(['Merge example/shop#370?'], { cut: { atLeast: true } })).links, [370])
   for (const change of [
     (answer: any) => {
       answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }]
@@ -9981,28 +8903,15 @@ test('a question that names a pull request that a cut list does not hold, by its
       change(answer)
       answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: 'Merge example/shop#370?' }]
     }, noAccounts)
-    assert.match(sheets(await page({ ...shown, approve: { repository: 'example/shop', token: 'made-up' } }))[0]!, /data-review="370"/)
+    assert.match(sheets(await page(shown))[0]!, /<a href="https:\/\/github\.com\/example\/shop\/pull\/370">/)
   }
   // With the sole repository, a number alone too.
-  assert.deepEqual((await asks(['Merge pull request 370?'], { cut })).buttons, [370])
-  // The button opens the dialog of that number.
-  const { at, sent } = await approving([is({ reading: true })], (await asks(['Merge example/shop#370?'], { cut })).shown)
-  assert.match(at.press({ review: '370' }), /Review pull request #370/)
-  await at.settle()
-  assert.deepEqual(sent, ['approve?number=370'])
-  // No row where the page may not approve, none of another repository, and none for a number that is cut.
-  for (const [words, approve] of [
-    ['Merge example/shop#370?', false],
-    ['Merge example/other#370?', true],
-    ['Merge https://github.com/example/other/pull/370?', true],
-    ['Merge example/shop#37…', true],
-  ] as const) {
-    const one = await asks([words], { cut, approve })
-    assert.doesNotMatch(one.rows, /data-review/, words)
-  }
+  assert.deepEqual((await asks(['Merge pull request 370?'], { cut })).links, [370])
+  // None for a number that is cut.
+  assert.doesNotMatch((await asks(['Merge example/shop#37…'], { cut })).rows, /<a /)
 })
 
-test('a question has in its dialog each pull request that it is known to name, with its title and its repository beside "Review", and none that it may not mean or that the page does not know', async () => {
+test('a question has in its dialog each pull request that it is known to name, with its title, its repository and its link, and none that it may not mean or that the page does not know', async () => {
   const cut = { cut: { omitted: 4 } }
   const several = { repositories: ['example/shop', 'example/library'] }
   const task = { pulls: [{ repository: 'example/shop', number: 12, state: 'merged' }] }
@@ -10016,7 +8925,7 @@ test('a question has in its dialog each pull request that it is known to name, w
     'Merge #370?',
   ]
   const capitals = ['Merge Example/Shop#365?', 'Merge https://github.com/Example/Shop/pull/365?']
-  const cases: [why: string, options: Parameters<typeof asks>[1], buttons: number[], words: string[]][] = [
+  const cases: [why: string, options: Parameters<typeof asks>[1], links: number[], words: string[]][] = [
     [
       'by its link, as owner/name#41 or by a bare number',
       {},
@@ -10031,7 +8940,7 @@ test('a question has in its dialog each pull request that it is known to name, w
       ],
     ],
     [
-      'it may be about another repository, and shows which one "Review" reads',
+      'it may be about another repository, and shows of which one the link is',
       {},
       [41],
       [
@@ -10046,12 +8955,7 @@ test('a question has in its dialog each pull request that it is known to name, w
     ['other capital letters, several repositories', several, [365], capitals],
     ['two in one question', {}, [365, 366], ['Merge pull requests 365 and 366?', 'Merge PRs 365, 366?', 'Merge pull request 365 before pull request 366?']],
     ['another repository, by its link or owner/name', {}, [], ['Merge example/other#365?', 'Merge https://github.com/example/other/pull/365?']],
-    [
-      'one the page does not know',
-      {},
-      [],
-      ['Merge pull request 999?', 'Merge PR 36…', 'Raise the limit to 365?', 'Merge example/shop#999?', 'Merge https://github.com/example/shop/pull/999?'],
-    ],
+    ['one the page does not know', {}, [], ['Merge pull request 999?', 'Merge PR 36…', 'Raise the limit to 365?', 'Merge example/shop#999?']],
     ['a number alone, several repositories', { ...several, ...cut }, [], alone],
     ['a number alone, several repositories, whatever its tasks have', { ...several, ...cut, ...task }, [], alone],
     ['a number alone, several repositories, each list whole', several, [], ['Merge pull request 365?']],
@@ -10078,93 +8982,18 @@ test('a question has in its dialog each pull request that it is known to name, w
       ['Merge PR 370?', 'Merge PR 370 of Example/Shop?', 'Close issue #12 and merge PR 370?', 'Merge PR 370, as example/other#12 needs it?'],
     ],
   ]
-  for (const [why, options, buttons, all] of cases)
+  for (const [why, options, links, all] of cases)
     for (const words of all) {
       const one = await asks([words], options)
-      assert.deepEqual(one.buttons, buttons, `${why}: ${words}`)
-      if (options === several || options?.pulls || options?.repositories) assert.equal(/PR \d+<\/a>/.test(one.rows), buttons.length > 0, `${why}: ${words}`)
-      for (const number of buttons)
-        if (number !== 370)
-          assert.ok(
-            text(one.rows).includes(`Pull ${number} example/shop PR ${number} ${buttons.length === 1 ? `Review PR ${number} ` : ''}`),
-            `${why}: ${words}: ${text(one.rows)}`,
-          )
+      assert.deepEqual(one.links.toSorted(), links, `${why}: ${words}`)
+      if (options === several || options?.pulls || options?.repositories) assert.equal(/PR \d+<\/a>/.test(one.rows), links.length > 0, `${why}: ${words}`)
+      for (const number of links)
+        if (number !== 370) assert.ok(text(one.rows).includes(`Pull ${number} example/shop PR ${number} `), `${why}: ${words}: ${text(one.rows)}`)
     }
-  assert.deepEqual((await asks(['Merge pull request 365?', 'Close PR 41?'])).buttons, [365, 41], 'one in each of two questions')
-  // Where the page cannot approve, its link, after its title and its repository.
-  const linked = await asks(['Merge pull request 365?'], { approve: false })
+  assert.deepEqual((await asks(['Merge pull request 365?', 'Close PR 41?'])).links, [365, 41], 'one in each of two questions')
+  // Its link stands after its title and its repository.
+  const linked = await asks(['Merge pull request 365?'])
   assert.match(linked.rows, /Pull 365<\/p><p class="d say">example\/shop <a href="https:\/\/github\.com\/example\/shop\/pull\/365">PR 365<\/a>/)
-  assert.deepEqual(linked.buttons, [])
-})
-
-test('on System, where more pull requests of the repository are not shown, a number opens the dialog of that pull request', async () => {
-  const cut = (
-    change: (answer: any) => void = (answer) => {
-      answer.pullRequests.items[0].open.omitted = 3
-    },
-  ) => made(change)
-  const { at, sent } = await approving([is({ reading: true })], cut())
-  const health = systemOf(at)
-  at.turn(false)
-  at.go('#home?part=pulls')
-  assert.match(health, /<label for="num">Review a pull request of Example\/Shop by its number<\/label>/)
-  assert.match(health, /<input id="num" inputmode="numeric" autocomplete="off" value="">/)
-  assert.match(health, /<button id="bynum" data-bynum="1">Review<\/button>/)
-  const type = (value: string) => {
-    at.byId('num').value = value
-    at.emit('input', { id: 'num', value })
-  }
-  for (const value of ['', 'x', '0', '-4', '4.5', '1e3', '#41', '1234567890', '41 42']) {
-    type(value)
-    at.press({ bynum: '1' })
-    assert.equal(at.dialog().open, false, value)
-    assert.equal(at.byId('numwhy').textContent, 'Type a number of 1 to 9 digits.', value)
-  }
-  // What is typed, and what was said of it, stay when the page reads again.
-  at.press({ now: '1' })
-  await at.settle()
-  assert.match(at.byId('view').innerHTML, /<input id="num" [^>]*value="41 42">.*<p id="numwhy" class="bad" role="alert">Type a number of 1 to 9 digits\.<\/p>/s)
-  // The caret stays where it was, also in the field that was drawn again.
-  const caret: number[][] = []
-  at.found.set('#num', { focus: () => {}, setSelectionRange: (...range: number[]) => void caret.push(range) })
-  at.focus({ id: 'num', selectionStart: 2, selectionEnd: 2, closest: () => null })
-  at.press({ now: '1' })
-  await at.settle()
-  assert.deepEqual(caret, [[2, 2]])
-  at.focus({ dataset: {}, closest: () => null })
-  type('370')
-  assert.equal(at.byId('numwhy').textContent, '')
-  assert.deepEqual(sent, [])
-  at.emit('keydown', { id: 'num' }, { key: 'Enter' })
-  await at.settle()
-  assert.match(at.dialog().innerHTML, /Review pull request #370/)
-  assert.deepEqual(sent, ['approve?number=370'])
-  // The repository may be among those that `status` left out whole.
-  const left = await approving(
-    [],
-    cut((answer) => {
-      answer.pullRequests = { items: [], omitted: 2 }
-    }),
-  )
-  assert.match(systemOf(left.at), /<input id="num"/)
-  // None where the list of the repository is whole and only other repositories are left out.
-  const others = await approving(
-    [],
-    cut((answer) => {
-      answer.pullRequests.omitted = 2
-    }),
-  )
-  assert.doesNotMatch(systemOf(others.at), /id="num"/)
-  // None where the list of the repository is whole, also when another is cut, and none where the page may not approve.
-  const other = await approving(
-    [],
-    cut((answer) => {
-      answer.pullRequests.items.push({ repository: 'example/other', open: { items: [], omitted: 3 } })
-    }),
-  )
-  assert.doesNotMatch(systemOf(other.at), /id="num"/)
-  assert.doesNotMatch(systemOf(await page(cut())), /id="num"/)
-  assert.doesNotMatch((await approving([], cut())).at(''), /id="num"/)
 })
 
 const account = (ref: string, state: string, windows?: object, more: object = {}) => ({
@@ -10185,441 +9014,27 @@ const quotaRows = (html: string) =>
     ]),
   )
 
-/** A press as the view tells it. */
-const pressOf = (number: number, state: string, more: object = {}) => ({
-  number,
-  head: HEAD,
-  url: `https://github.com/example/shop/pull/${number}`,
-  at: '2026-01-15T08:59:00.000Z',
-  state,
-  ...more,
-})
-/** The rows of Home that wait or tell of a press: their lines, and their state at the right. */
-const following = (html: string) =>
-  [...html.matchAll(/<button class="it[^"]*" id="[^"]*" data-wait=[\s\S]*?<\/button>/g)].map(([row]) => ({
-    lines: [...row.matchAll(/<span (?:data-fit="" )?class="[td]">([\s\S]*?)<\/span>/g)].map(([, line]) => text(line!)),
-    state: text(/<span class="st[^"]*">([\s\S]*?)<\/span>/.exec(row)?.[1] ?? ''),
-  }))
-/** Pages on one dashboard whose view and answers a test sets; its presses are those of `shown.approve`. */
-async function pressing(questions: string[], open = [41, 365], { repositories = ['example/shop'], cut = {} as object } = {}) {
-  const made0 = (numbers: number[], at: string) => ({
-    ...made((answer) => {
+test('a page that is seen again after 15 seconds has System read anew; a refresh is asked for until its view is there; and a page names the view that it holds, which stays without a new one and goes with one', async () => {
+  const made0 = (at: string) =>
+    made((answer) => {
       quiet(answer)
       answer.at = at
-      answer.pullRequests.items = repositories.map((repository, n) => ({
-        repository,
-        open: { omitted: 0, items: n ? [] : numbers.map((number) => pullOf(number)), ...(n ? {} : cut) },
-      }))
-      answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: questions.map((one) => `- 2026-01-15 07:00 UTC: ${one}`).join('\n'), omitted: 0 }]
-    }, noAccounts),
-    began: at,
-    approve: { repository: 'Example/Shop', token: 'made-up', presses: [] as object[], closed: [] as object[] },
-  })
-  const shown: any = made0(open, AT)
-  /** A new view, read at `at`, in which these are open; the presses stay. */
-  const next = (numbers: number[], at: string) => Object.assign(shown, made0(numbers, at), { approve: shown.approve })
-  let answer: { status: number; body: object } | Promise<{ status: number; body: object }> = { status: 200, body: {} }
-  let state = {}
-  const sent: any[] = []
-  const storage = new Map<string, string>()
-  const opened = () =>
-    page(shown, {
-      storage,
-      approve: async (url, body) => {
-        sent.push(body ?? url)
-        if (body?.do === 'merge') return answer
-        return { status: 200, body: { number: 41, read: read('merge'), ...state } }
-      },
-    })
-  const at = await opened()
-  /** The whole way of the operator, up to the press. */
-  const approve = async () => {
-    at.press({ review: '41' })
-    await at.settle()
-    at.press({ merge: HEAD })
-    await at.settle()
-  }
-  return {
-    at,
-    shown,
-    next,
-    sent,
-    opened,
-    storage,
-    approve,
-    answers: (to: typeof answer) => (answer = to),
-    finds: (found: object) => (state = { read: found }),
-    row: () => following(at.byId('view').innerHTML)[0],
-  }
-}
-
-test('from the press on the rows of the pull request say what becomes of it, in every window, and end as merged, not merged and why, or not sent', async () => {
-  const one = await pressing(['Merge PR 41?'])
-  const { at, shown, row } = one
-  assert.deepEqual(row(), { lines: ['Merge PR 41?'], state: '2 h ago' })
-  let arrive = (_: { status: number; body: object }) => {}
-  one.answers(new Promise((resolve) => (arrive = resolve)))
-  await one.approve()
-  assert.deepEqual(row(), { lines: ['Merge PR 41?'], state: 'Merging…' })
-  assert.match(systemOf(at), /<button id="review-h-41" data-review="41" aria-label="Merging…, review PR 41">Merging…<\/button>/)
-  at()
-  // A view of before the press says nothing of it, and closing the dialog changes nothing.
-  at.press({ close: '1' })
-  await at.later()
-  assert.equal(row()!.state, 'Merging…')
-  arrive({ status: 200, body: { number: 41, merge: { head: HEAD, url: PULL } } })
-  // The words by which the page tells such an end are those that the server gives.
-  const taken = 'the approval was taken back'
-  assert.ok(readFileSync(join(import.meta.dirname, '..', 'src', 'approve-button.ts'), 'utf8').includes(`'${taken}'`))
-  const ended = '2026-01-15T09:05:00.000Z'
-  at.press({ wait: (waiting(at.byId('view').innerHTML) as unknown as [{ wait: string }])[0].wait })
-  for (const [press, state, why] of [
-    [pressOf(41, 'runs'), 'Merging…', ''],
-    [pressOf(41, 'waits', { waits: 'dev', reason: '`check` on dev ended failure' }), 'Waiting for dev', ''],
-    [
-      pressOf(41, 'waits', { waits: 'gate', reason: 'the gate answers not-yet', reasons: [MISSING[13]![0], MISSING[1]![0], 'ask: one'] }),
-      'Waiting',
-      'It changed after its last review and 1 more',
-    ],
-    [pressOf(41, 'waits', { waits: 'gate', reasons: [MISSING[1]![0]] }), 'Waiting', 'Tests are still running'],
-    [pressOf(41, 'waits', { waits: 'again', reason: 'the gate <b>failed</b>' }), 'Trying again', 'The gate <b>failed</b>'],
-    [pressOf(41, 'waits', { waits: 7 }), 'Waiting for PR 7', ''],
-    [pressOf(41, 'not-merged', { ended, reason: 'the gate <b>answers</b> not-yet' }), 'Not merged', 'The gate <b>answers</b> not-yet'],
-    [pressOf(41, 'not-merged', { ended, reason: taken }), 'Not sent', 'The approval was taken back'],
-    [pressOf(41, 'not-known', { ended, reason: 'stopped' }), 'Not known', 'Look at the pull request on GitHub'],
-    [pressOf(41, 'merged', { ended }), 'Merged', ''],
-  ] as const) {
-    shown.approve.presses = [press]
-    await at.later()
-    assert.deepEqual(row(), { lines: ['Merge PR 41?'], state })
-    // Another browser, or this one after a reload.
-    const other = await one.opened()
-    assert.deepEqual(following(other()), [{ lines: ['Merge PR 41?'], state }])
-    assert.match(systemOf(other), new RegExp(`data-review="41"[^>]*>${state}</button>`))
-    // The dialog of the question has the whole of it, and changes with it while it is open.
-    assert.ok(text(at.byId('fates').innerHTML).startsWith(`PR 41: ${state}${why && `. ${why}`}`), state)
-    const [{ wait }] = waiting(other()) as unknown as [{ wait: string }]
-    assert.ok(text(other.press({ wait })).includes(`PR 41: ${state}`), state)
-  }
-  assert.ok(!systemOf(at).includes('<b>answers'))
-})
-
-test('that the file of the approvals could not be read or written is said on System, and counts as a part that was not read; without a repository to approve in there is no Review', async () => {
-  const { at, shown } = await pressing(['Merge PR 41?'])
-  const parts = () => Number(/Not read (\d+)/.exec(text(systemOf(at)))![1])
-  const before = parts()
-  assert.doesNotMatch(text(systemOf(at)), /approvals/i)
-  shown.approve.trouble = 'The approvals that waited could not be read: <it> is not JSON.'
-  await at.later()
-  assert.match(text(systemOf(at)), /The approvals that waited could not be read: <it> is not JSON\./)
-  assert.equal(parts(), before + 1)
-  // A page that offers no approval names no repository for them.
-  assert.match(systemOf(at), /data-review=/)
-  shown.approve.repository = ''
-  await at.later()
-  assert.doesNotMatch(systemOf(at), /data-review=|data-bynum=/)
-})
-
-test('a press that the dashboard refused, did not answer or forgot is said for what it is, and nothing is said to be merged', async () => {
-  const refused = await pressing(['Merge PR 41?'])
-  refused.answers({ status: 409, body: { refused: 'another read gave another answer' } })
-  await refused.approve()
-  assert.deepEqual(refused.row(), { lines: ['Merge PR 41?'], state: 'Not sent' })
-  // It stays until the view tells of a press or an end after it, not of one from before.
-  refused.shown.approve.presses = [pressOf(365, 'runs')]
-  await refused.at.later()
-  assert.equal(refused.row()!.state, 'Not sent')
-  refused.shown.approve.presses = [pressOf(41, 'runs')]
-  await refused.at.later()
-  assert.equal(refused.row()!.state, 'Merging…')
-  // A dashboard that was started again knows no press: the row is as before it.
-  Object.assign(refused.shown.approve, { token: 'another', presses: [] })
-  await refused.at.later()
-  assert.deepEqual(refused.row(), { lines: ['Merge PR 41?'], state: '2 h ago' })
-  // An end that the view tells later stands for what was refused before it.
-  const [early, late] = ['2026-01-15T09:01:00.000Z', '2026-01-15T09:02:00.000Z']
-  for (const [before, after] of [
-    [{ presses: [pressOf(41, 'runs')] }, { presses: [pressOf(41, 'merged', { ended: late })] }],
-    [{ closed: [{ number: 41, at: early, merged: true }] }, { closed: [{ number: 41, at: late, merged: true }] }],
-  ]) {
-    const one = await pressing(['Merge PR 41?'])
-    one.answers({ status: 409, body: { refused: 'busy' } })
-    Object.assign(one.shown.approve, before)
-    await one.at.later()
-    await one.approve()
-    await one.at.later()
-    // What the view says goes on stands before a press that was refused.
-    assert.equal(one.row()!.state, 'presses' in before! ? 'Merging…' : 'Not sent')
-    Object.assign(one.shown.approve, after)
-    await one.at.later()
-    assert.equal(one.row()!.state, 'Merged')
-  }
-  // So it is with a press that was taken and that the next view does not tell.
-  const taken = await pressing(['Merge PR 41?'])
-  taken.answers({ status: 200, body: { number: 41, merge: { head: HEAD, url: PULL } } })
-  await taken.approve()
-  assert.equal(taken.row()!.state, '2 h ago')
-
-  const lost = await pressing(['Merge PR 41?'])
-  const none = Promise.reject(new TypeError('no connection'))
-  none.catch(() => {})
-  lost.answers(none)
-  await lost.approve()
-  assert.equal(lost.row()!.state, 'Not known')
-  lost.shown.approve.presses = [pressOf(41, 'waits', { waits: 'dev' })]
-  await lost.at.later()
-  assert.equal(lost.row()!.state, 'Waiting for dev')
-})
-
-test('a question is over when each pull request it names is, and leaves with the next view, while a refused press keeps its row', async () => {
-  const ended = '2026-01-15T09:05:00.000Z'
-  const [now, then] = ['2026-01-15T09:04:00.000Z', '2026-01-15T09:06:00.000Z']
-  const merged = pressOf(41, 'merged', { ended })
-  const closed = { number: 41, url: PULL, at: ended, merged: false, into: 'dev' }
-  const seen = async (questions: string[], approve: object, open: number[], more: object = {}) => {
-    const one = await pressing(questions, [41, 365], more)
-    one.next([41, 365], now)
-    Object.assign(one.shown.approve, approve)
-    await one.at.later()
-    const shows = () => [headings(one.at.byId('view').innerHTML)[0], following(one.at.byId('view').innerHTML).map(({ state }) => state)]
-    const before = shows()
-    one.next(open, then)
-    await one.at.later()
-    // Also in a browser that opens now.
-    const after = shows()
-    assert.deepEqual([headings((await one.opened())())[0], after[0]], [after[0], after[0]])
-    return { ...one, before, after }
-  }
-  for (const [approve, state] of [
-    [{ presses: [merged] }, 'Merged'],
-    [{ closed: [closed] }, 'Closed'],
-    [{ closed: [{ ...closed, merged: true }] }, 'Merged'],
-  ] as const) {
-    for (const words of [
-      'Merge PR 41?',
-      'Merge example/shop#41?',
-      `Merge ${PULL}?`,
-      `May ${PULL} be merged?`,
-      `Merge ${PULL}`,
-      'Merge PR 41, that is example/shop#41, #41?',
-      'Close #41?',
-      'May PR 41 go in, with the new rule?',
-    ]) {
-      const { before, after } = await seen([words], approve, [365])
-      assert.deepEqual(
-        [before, after],
-        [
-          ['1 All quiet', [state]],
-          ['1 All quiet', []],
-        ],
-        words,
-      )
-    }
-  }
-  // One that names more stays until all are, also where the view no longer lists the first.
-  const both = await seen(['Merge PRs 41 and 365?'], { presses: [merged] }, [365])
-  assert.deepEqual(
-    [both.before, both.after],
-    [
-      ['1 1 thing for you', ['1 of 2 merged']],
-      ['1 1 thing for you', ['1 of 2 merged']],
-    ],
-  )
-  both.shown.approve.presses.push(pressOf(365, 'merged', { ended: '2026-01-15T09:07:00.000Z' }))
-  both.next([], '2026-01-15T09:08:00.000Z')
-  await both.at.later()
-  assert.match(both.at.byId('view').innerHTML, /^<h1>All quiet/)
-  // One of which another number is not known to be over stays, and says what became of the first.
-  for (const more of [{}, { cut: { omitted: 4 } }]) {
-    for (const words of [
-      'Merge PR 41 and #370?',
-      'Merge example/shop#41 and #7?',
-      'Merge PR 41 and 365?',
-      'Merge PR 41 within 30 minutes?',
-      'Merge PR 41 and no.370?',
-      'Merge PR 41, after pull/370?',
-      'Merge PR 41 and GH-370?',
-      'Merge PR 41, that is PR-41/370?',
-      'Merge PR 41, that is PR41-370?',
-      'Merge PR 41, that is PR-41.370?',
-      'Merge PR 41, that is pull/41/370?',
-    ]) {
-      const { before, after } = await seen([words], { presses: [merged] }, [365], more)
-      assert.deepEqual(
-        [before, after],
-        [
-          ['1 1 thing for you', ['Merged']],
-          ['1 1 thing for you', ['Merged']],
-        ],
-        words,
-      )
-    }
-  }
-  const mixed = await seen(['Merge PRs 41 and 365?'], { presses: [merged], closed: [{ ...closed, number: 365 }] }, [])
-  assert.deepEqual(
-    [mixed.before, mixed.after],
-    [
-      ['1 All quiet', ['1 merged, 1 closed']],
-      ['1 All quiet', []],
-    ],
-  )
-  assert.deepEqual((await seen(['Merge PRs 41, 365 and 366?'], { presses: [merged], closed: [{ ...closed, number: 365 }] }, [366])).after, [
-    '1 1 thing for you',
-    ['1 merged, 1 closed of 3'],
-  ])
-  // One that is not open any more, whatever became of it, holds nothing back and is not counted.
-  const unknown = pressOf(365, 'not-known', { ended })
-  assert.deepEqual((await seen(['Merge PRs 41 and 365?'], { presses: [merged, unknown] }, [])).after, ['1 All quiet', []])
-  assert.deepEqual((await seen(['Merge PRs 41 and 370?'], { presses: [merged] }, [365])).before, ['1 All quiet', ['Merged']])
-  // The same number of another repository is another pull request, and so is one of a list that was cut. Beside the plain
-  // forms any digit, and any github.com, may name one more.
-  const several = { repositories: ['example/shop', 'example/other'] }
-  const table: [words: string, more?: object][] = [
-    ['Merge https://github.com/example/shop/pull/41—#370?'],
-    ['Merge PR 41 and _github.com/example/far/pull/41_?'],
-    ["Merge github.com/example/far's PR 41?"],
-    ['Merge PR 41, not https://github.com/example/far?u=https://www.github.com/example/other/pull/41?'],
-    ['Merge PR 41 of example/other?'],
-    ['Merge https://github.com/example/other/pull/41?'],
-    ['Merge PR 41?', several],
-    ['Merge example/shop#41 and PR 7?', several],
-    ['Merge PR 41 and PR 370?', { cut: { omitted: 4 } }],
-    ['Merge example/shop#41 and PR 41 of example/far?'],
-    ['Merge PR #41 and example/far PR #41?'],
-    ['Merge PR 41 and github.com/example/far/pull/41?'],
-    ['Merge PR 41 and http://github.com/example/far/pull/41?'],
-    ['Merge PR 41 and https://www.github.com/example/far/pull/41?'],
-    ['Merge PR 41 and GitHub.com/example/far?'],
-    ['Merge PR 41 of github.com/example/far?'],
-    ['Merge PR 41 of https://github.com/example/far?'],
-    ['Merge PR 41 and github.com/example/far#370?'],
-    [`Merge ${PULL}?w=1 now?`],
-    [`Merge ${PULL}/files?`],
-    ['Merge PR 41 and https://github.com/example/far/pull/37… now?'],
-    [`Merge ${PULL}#370?`],
-    ['Merge #41, that is PR-41?'],
-    ['Merge #41#370?'],
-    ['Merge PR 41, as no-2.md says?'],
-    ['Merge PR 41 with utf8?'],
-    ['Merge PR 41 for v1.2.3?'],
-    ['Merge PR 41 and PR ٣٧٠?'],
-  ]
-  for (const [words, more] of table) assert.equal((await seen([words], { presses: [merged] }, [365], more)).after[0], '1 1 thing for you', words)
-  const refused = await seen(['Merge PR 41?'], { presses: [pressOf(41, 'not-merged', { ended, reason: 'refused' })] }, [41, 365])
-  assert.deepEqual(refused.after, ['1 1 thing for you', ['Not merged']])
-  // One that was closed and is open again asks again, also while the server still tells the read that found it closed.
-  const again = await seen(['Merge PR 41?'], { closed: [closed] }, [365])
-  again.next([41, 365], '2026-01-15T09:09:00.000Z')
-  await again.at.later()
-  assert.deepEqual([headings(again.at.byId('view').innerHTML)[0], again.row()], ['1 1 thing for you', { lines: ['Merge PR 41?'], state: '2 h ago' }])
-  // A read of the dialog that finds it closed asks for a new view, in which the question can leave.
-  const found = await pressing(['Merge PR 41?'])
-  found.finds({ ...read('not-yet'), closed: { merged: true, into: 'dev' } })
-  found.at.press({ review: '41' })
-  await found.at.settle()
-  assert.equal(found.at.viewed().at(-1), 'view.json?refresh')
-  // The server tells an end for 30 minutes. A question that the notes still hold after that is shown again.
-  const old = await seen(['Merge PR 41?'], { presses: [merged] }, [365])
-  old.shown.approve.presses = []
-  await old.at.later()
-  assert.match(old.at.byId('view').innerHTML, /^<h1>1 thing for you/)
-  assert.equal(old.storage.size, 0)
-})
-
-test('the open dialog of a question follows its pull requests with each view to the end, and keeps the focus or gives it to the heading', async () => {
-  const said = (one: Awaited<ReturnType<typeof pressing>>) => text(one.at.byId('fates').innerHTML)
-  const open = (one: Awaited<ReturnType<typeof pressing>>) => {
-    one.at.press({ wait: (waiting(one.at.byId('view').innerHTML) as unknown as [{ wait: string }])[0].wait })
-    const focused: string[] = []
-    for (const id of ['dh', 'review-q-41'])
-      Object.assign(one.at.byId(id), { id, closest: () => null, dataset: {}, focus: () => void (focused.push(id), one.at.focus(one.at.byId(id))) })
-    one.at.byId('review-q-41').focus()
-    return focused
-  }
-  const ended = '2026-01-15T09:05:00.000Z'
-  // The notes may hold the question after the end, or not any more.
-  for (const held of [true, false]) {
-    const one = await pressing(['Merge PR 41?'])
-    const focused = open(one)
-    one.shown.approve.presses = [pressOf(41, 'runs')]
-    await one.at.later()
-    assert.deepEqual([said(one), focused.at(-1)], ['PR 41: Merging… Review PR 41', 'review-q-41'])
-    one.shown.approve.presses = [pressOf(41, 'merged', { ended })]
-    one.next([365], '2026-01-15T09:06:00.000Z')
-    if (!held) one.shown.asked = []
-    await one.at.later()
-    assert.deepEqual([said(one), focused.at(-1), one.at.timers.length], ['PR 41: Merged', 'dh', 1])
-  }
-  // One that is over while the view still lists it cannot be reviewed.
-  const listed = await pressing(['Merge PR 41?'])
-  open(listed)
-  listed.shown.approve.presses = [pressOf(41, 'merged', { ended })]
-  await listed.at.later()
-  assert.equal(said(listed), 'PR 41: Merged')
-  // One that was not open when the dialog was opened can be open in a later view.
-  const later = await pressing(['Merge PR 41?'], [365])
-  open(later)
-  assert.equal(said(later), '')
-  later.shown.approve.presses = [pressOf(41, 'not-known', { ended })]
-  await later.at.later()
-  assert.equal(said(later), 'PR 41: Not known. Look at the pull request on GitHub')
-  later.shown.approve.presses = []
-  later.next([41, 365], '2026-01-15T09:06:00.000Z')
-  await later.at.settle()
-  later.at.press({ now: '1' })
-  await later.at.settle()
-  assert.equal(said(later), 'Review PR 41')
-  // Where nothing has the focus, a new view gives it to nothing.
-  const nowhere = await pressing(['Merge PR 41?'])
-  const focused = open(nowhere)
-  nowhere.at.focus(null as never)
-  focused.length = 0
-  nowhere.shown.approve.presses = [pressOf(41, 'runs')]
-  await nowhere.at.later()
-  assert.deepEqual([said(nowhere), focused], ['PR 41: Merging… Review PR 41', []])
-})
-
-test('a page that is seen asks again within ten seconds, without saying that it reads and without losing what is open, and reads System anew when it is seen again after 15 seconds', async () => {
-  const one = await pressing(['Merge PR 41?'])
-  const { at, shown } = one
+    }, noAccounts)
+  const shown: any = made0(AT)
+  const at = await page(shown)
   const sync = () => at.byId('sync').textContent
-  const waited = () => at.delays.at(-1)!
-  // Also while no press is known: one of another browser shows as soon.
-  assert.deepEqual([at.timers.length, waited() <= 9000, sync()], [1, true, ''])
-  at.byId('view').innerHTML = 'as it stands'
-  const said: string[] = []
-  let words = ''
-  Object.defineProperty(at.byId('sync'), 'textContent', { get: () => words, set: (value: string) => void said.push((words = value)) })
-  await at.later()
-  assert.deepEqual([at.byId('view').innerHTML, at.timers.length, said.join('')], ['as it stands', 1, ''])
-  shown.approve.presses = [pressOf(41, 'runs')]
-  await at.later()
-  assert.deepEqual([one.row()!.state, at.timers.length, waited() <= 9000, sync()], ['Merging…', 1, true, ''])
-  // After the end it asks on until the view that began after it is there, whatever fails meanwhile; System is read by the server.
-  shown.approve.presses = [pressOf(41, 'not-merged', { ended: '2026-01-15T09:05:00.000Z', reason: 'refused' })]
-  await at.later()
-  assert.equal(waited(), 3000)
-  Object.assign(shown, { reading: true })
-  await at.later()
-  assert.match(sync(), /Reading…$/)
-  one.next([41], '2026-01-15T09:06:00.000Z')
-  delete shown.reading
-  await at.later()
-  assert.equal(sync(), '')
-  assert.deepEqual([[...new Set(at.viewed())], waited()], [['view.json?open', 'view.json'], 8000])
-
-  // A window that comes back: after more than 15 seconds with a new read, and before that without.
-  for (const [seconds, asks] of [
-    ['10', 'view.json'],
-    ['16', 'view.json?open'],
+  // A window that comes back: after more than 15 seconds with a new read, and before that with none.
+  for (const [seconds, asked] of [
+    ['10', []],
+    ['16', ['view.json?open']],
   ] as const) {
-    at.passTo('2026-01-15T09:07:00.000Z')
+    at.passTo('2026-01-15T09:02:00.000Z')
     at.seen(false)
-    await at.later()
-    at.passTo(`2026-01-15T09:07:${seconds}.000Z`)
+    const before = at.views()
+    at.passTo(`2026-01-15T09:02:${seconds}.000Z`)
     at.seen(true)
     await at.settle()
-    assert.equal(at.viewed().at(-1), asks, seconds)
+    assert.deepEqual(at.viewed().slice(before), asked, seconds)
   }
 
   // The server begins no read within 15 seconds of the last: a press on Refresh says that it reads until the new view is there.
@@ -10629,31 +9044,33 @@ test('a page that is seen asks again within ten seconds, without saying that it 
   await at.later()
   assert.equal(at.viewed().at(-1), 'view.json?refresh')
   assert.match(sync(), /Reading…$/)
-  one.next([41], '2026-01-15T09:08:00.000Z')
+  Object.assign(shown, made0('2026-01-15T09:03:00.000Z'))
   await at.later()
-  assert.equal(sync(), '')
-  await at.later()
-  assert.equal(at.viewed().at(-1), 'view.json')
+  assert.deepEqual([sync(), at.timers.length], ['', 0])
+
   // It names the view it holds. An answer without the view leaves that as it is, and what it tells beside is new.
+  const again = async () => {
+    at.press({ now: '1' })
+    await at.settle()
+  }
   shown.tag = 'abc'
+  await again()
+  const held = at.byId('view').innerHTML
   shown.error = 'gone'
-  await at.later()
+  await again()
+  assert.equal(at.byId('old').hidden, false)
   delete shown.error
-  shown.approve.presses = [pressOf(41, 'runs')]
-  await at.later()
-  assert.equal(at.viewed().at(-1), 'view.json?have=abc')
-  assert.deepEqual([one.row(), at.byId('old').hidden], [{ lines: ['Merge PR 41?'], state: 'Merging…' }, true])
-  at.press({ now: '1' })
-  await at.settle()
+  await again()
   assert.equal(at.viewed().at(-1), 'view.json?refresh&have=abc')
+  assert.deepEqual([at.byId('view').innerHTML, at.byId('old').hidden], [held, true])
   // Of another view nothing of the one it held stays.
   shown.namesFailed = 'made up'
   shown.tag = 'def'
-  await at.later()
+  await again()
   assert.match(systemOf(at), /The names could not be read: made up/)
   delete shown.namesFailed
   shown.tag = 'ghi'
-  await at.later()
+  await again()
   assert.doesNotMatch(systemOf(at), /The names could not be read/)
 })
 
@@ -11092,7 +9509,7 @@ const lined = (html: string) =>
     ...[...row.matchAll(/<span class="st[^>]*>([^<]*)</g)].map(([, one]) => plain(one!)),
   ])
 
-test('in the wide layout a question on Home is one line, the question alone with its Project and age at the right, and keeps what went wrong with its pull request', async () => {
+test('in the wide layout a question on Home is one line, the question alone with its Project and age at the right', async () => {
   const at = await page(
     asking(
       {
@@ -11142,14 +9559,6 @@ test('in the wide layout a question on Home is one line, the question alone with
   at.turn(false, 800)
   assert.deepEqual(lined(at())[0], ['Raise the limit?', 'shop', '2 h ago'])
   const { shown } = await asks(['Merge PR 41? Recommend: yes.'])
-  const merge = await page({
-    ...shown,
-    approve: { repository: 'example/shop', token: 'made-up', presses: [{ number: 41, at: AT, ended: AT, state: 'not-merged', reason: 'the head moved' }] },
-  })
-  // It is the one fact of the row, and why stands beside it.
-  merge.turn(false)
-  assert.deepEqual(lined(merge()), [['Merge PR 41?', 'shop', 'Not merged']])
-  assert.match(text(paneOf(merge())), /The head moved/)
   const calm = await page(shown)
   calm.turn(false)
   assert.deepEqual(lined(calm()), [['Merge PR 41?', 'shop', '2 h ago']])
@@ -12126,7 +10535,7 @@ const busy = (change: (answer: any) => void = () => {}, more: Partial<Answers> =
   )
 
 test('Home has the groups "For you", "Running" and "To check", then the quota and System, in this order in each layout, and each row has a name and one fact', async () => {
-  const at = await page({ ...busy(), approve: { repository: 'example/shop', token: 'made-up', presses: [] } }, { changelog: async () => changelogOf() })
+  const at = await page(busy(), { changelog: async () => changelogOf() })
   await at.settle()
   const all = [
     ['For you', 'Raise the limit of the export <b>now</b>? | 2 h ago', 'Merge PR 41? | 3 h ago', 'Sign in Codex 2 | 6 h ago'],
@@ -12169,7 +10578,7 @@ test('Home has the groups "For you", "Running" and "To check", then the quota an
 })
 
 test('in the wide layout the first that waits stands beside the list, and a press puts another there, marks its row and stays over a read; a question is the question, what is recommended, then the rest', async () => {
-  const shown = { ...busy(), approve: { repository: 'example/shop', token: 'made-up', presses: [] } }
+  const shown = busy()
   const at = await page(shown)
   at.turn(false, 1320)
   const pane = () => text(paneOf(at.byId('view').innerHTML))
@@ -12179,7 +10588,7 @@ test('in the wide layout the first that waits stands beside the list, and a pres
   assert.match(pane(), asked)
   assert.deepEqual(marked(at), [limit])
   for (const [id, says] of [
-    [merge, /^shop Merge PR 41 \? Asked 3 h ago Recommended: yes\. .*Pull 41 example\/shop PR 41 Review PR 41 You answer in your chat/],
+    [merge, /^shop Merge PR 41 \? Asked 3 h ago Recommended: yes\. .*Pull 41 example\/shop PR 41 You answer in your chat/],
     [sign, /^Sign in Codex 2 Signed out, seen 6 h ago codex\/2 .*Running Nothing is running/],
     [run, /^shop The export command writes CSV Began 19 min ago, w-0{15}1 .*Steps /],
     ['look-stalled', /^Stalled tasks Nobody works on it\. A$/],
@@ -12197,12 +10606,6 @@ test('in the wide layout the first that waits stands beside the list, and a pres
       await at.settle()
     }
   }
-  // Its button is the one of its dialog, and opens the same dialog of the merge.
-  pressRow(at, merge)
-  const button = /<button class="main" id="review-[^"]*" data-review="41"[^>]*>Review PR 41<\/button>/
-  assert.match(paneOf(at.byId('view').innerHTML), button)
-  assert.match(text(at.press({ review: '41' })), /^Review pull request #41 /)
-  at.dialog().close()
   // Text is text there too.
   pressRow(at, limit)
   assert.ok(!paneOf(at.byId('view').innerHTML).includes('<b>now'))
@@ -12308,7 +10711,7 @@ test('a running Work chosen on Home and the task beside the list of Tasks each s
 })
 
 test('on a phone a press on a question, a sign-in, a running Work, a row to check and a part of System opens the dialog, and nothing stands beside the list', async () => {
-  const at = await page({ ...busy(), approve: { repository: 'example/shop', token: 'made-up', presses: [] } })
+  const at = await page(busy())
   at.turn(true, 402)
   const [limit, , sign, run] = [...at.byId('view').innerHTML.matchAll(/<button class="it" id="([^"]*)" data-(?:wait|sign|run)=/g)].map(([, id]) => id!)
   for (const [id, says] of [
@@ -12389,13 +10792,8 @@ test('the page has four pages, each at its address; #system and #health open Hom
   }
 })
 
-test('each part of System is reached from a row of Home with the whole of it, and beside the list a number opens the review of a pull request', async () => {
-  const at = await page({
-    ...busy((answer) => {
-      answer.pullRequests.omitted = 1
-    }),
-    approve: { repository: 'example/hidden', token: 'made-up', presses: [] },
-  })
+test('each part of System is reached from a row of Home with the whole of it', async () => {
+  const at = await page(busy())
   at.turn(false, 1320)
   const seen = [...at.byId('view').innerHTML.matchAll(/<a class="it" id="([^"]*)" href="#home\?part=(\w+)"/g)].map(([, id, part]) => [id!, part!])
   assert.deepEqual(seen, [
@@ -12413,11 +10811,6 @@ test('each part of System is reached from a row of Home with the whole of it, an
     assert.match(paneOf(at.byId('view').innerHTML), new RegExp(`<section class="in" id="${part}-in">.{20}`, 's'), id)
     assert.deepEqual(marked(at), [id])
   }
-  pressRow(at, 'at-pulls')
-  assert.match(paneOf(at.byId('view').innerHTML), /<label for="num">Review a pull request of example\/hidden by its number<\/label>/)
-  at.byId('num').value = '77'
-  at.emit('input', { id: 'num', value: '77' })
-  assert.match(text(at.press({ bynum: '1' })), /^Review pull request #77 /)
 })
 
 test('a running Work is on Home and not on Tasks, and no row of Home says what another says', async () => {
@@ -12748,16 +11141,12 @@ test('of two common reasons that differ only in an email, unfolding one leaves t
   )
 })
 
-test('what Home keeps of an earlier read has its emails hidden as the rest: a question that is over, a Work that ended and why a press was refused', async () => {
+test('what Home keeps of an earlier read has its emails hidden as the rest: a Work that ended', async () => {
   const mail = 'desk@example.com'
   const shown: any = busy((answer) => {
-    answer.operator.asked.items[0].text = `- 2026-01-15 07:00 UTC: Raise the limit? Recommend: yes.\n- 2026-01-15 06:00 UTC: Merge PR 41? Recommend: yes, says ${mail}.`
     answer.running.items[0].title = `Write to ${mail}`
   })
-  shown.approve = { repository: 'example/shop', token: 'made-up', presses: [] }
-  const at = await page(shown, {
-    approve: async (_, body: any) => (body?.do === 'merge' ? { status: 409, body: { refused: `${mail} holds it` } } : { status: 200, body: { read: read() } }),
-  })
+  const at = await page(shown)
   at.turn(false, 1320)
   const html = () => at.byId('view').innerHTML
   const again = async (next: object) => {
@@ -12778,54 +11167,22 @@ test('what Home keeps of an earlier read has its emails hidden as the rest: a qu
     at.press({ hide: '1' })
     says(false, words)
   }
-  const [, merge, , run] = [...html().matchAll(/<button class="it" id="([^"]*)" data-(?:wait|sign|run)=/g)].map(([, id]) => id!)
-  // A press that was refused, whose reason only the page has.
-  pressRow(at, merge!)
-  at.press({ review: '41' })
-  await at.settle()
-  at.press({ merge: HEAD })
-  await at.settle()
-  at.dialog().close()
-  both((mail) => `PR 41: Not sent. ${mail} holds it`)
-  both((mail) => `Recommended: yes, says ${mail}.`)
-  // The Work ended, and the question is over and in the notes no more. It is hidden also when it was chosen so.
-  const { running, asked } = shown
-  const over = {
-    running: [],
-    asked: asked.slice(0, 1),
-    began: '2026-01-15T09:06:00.000Z',
-    approve: { ...shown.approve, presses: [pressOf(41, 'merged', { ended: '2026-01-15T09:05:00.000Z' })] },
+  // The Work ended. It is hidden also when it was chosen so.
+  const { running } = shown
+  const words = (mail: string) => `Write to ${mail}`
+  for (const chosen of [false, true]) {
+    await again({ running })
+    if (chosen) at.press({ hide: '1' })
+    const row = `run-${RUNNING}`
+    pressRow(at, row)
+    await at.settle()
+    says(chosen, words)
+    await again({ running: [] })
+    assert.ok(!html().includes(`id="${row}"`), 'its row is gone')
+    says(chosen, words)
+    if (chosen) at.press({ hide: '1' })
+    both(words)
   }
-  const before = { running, asked, began: shown.began, approve: shown.approve }
-  for (const chosen of [false, true])
-    for (const [id, words] of [
-      [merge, (mail: string) => `Recommended: yes, says ${mail}.`],
-      [run, (mail: string) => `Write to ${mail}`],
-    ] as const) {
-      await again(before)
-      if (chosen) at.press({ hide: '1' })
-      const [row] = [...html().matchAll(/<button class="it" id="([^"]*)" data-(?:wait|run)=/g)]
-        .map(([, one]) => one!)
-        .filter((one) => one === id!.replace(mail, 'hidden') || one === id)
-      pressRow(at, row!)
-      await at.settle()
-      says(chosen, words)
-      await again(over)
-      assert.ok(!html().includes(`id="${row}"`), 'its row is gone')
-      says(chosen, words)
-      if (chosen) at.press({ hide: '1' })
-      both(words)
-    }
-  // Chosen on a phone, it stands beside the list once the window is wide.
-  await again(before)
-  at.press({ hide: '1' })
-  at.turn(true)
-  pressRow(at, merge!.replace(mail, 'hidden'))
-  at.dialog().close()
-  await again(over)
-  at.turn(false, 1320)
-  at.press({ hide: '1' })
-  both((mail) => `Recommended: yes, says ${mail}.`)
 })
 
 test('the dialog of a failed Work stays open over a read where another thing stands beside the list, also when that Work was chosen on Home before, and goes where it stands there itself', async () => {

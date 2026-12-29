@@ -359,7 +359,7 @@ test('what the Host cannot tell is shown: its problems, a cut note, and pull req
     'settings wait for a restart: schedule',
     'an edit of the settings was refused: the settings file is not YAML',
   ])
-  assert.deepEqual(all.asked, [{ project: 'shop', note: 'keep it? …', cut: true, unsure: true }])
+  assert.deepEqual(all.asked, [{ project: 'shop', note: 'keep it? …', cut: true }])
   assert.equal(all.askedUnknown, 'projects could not be listed')
   assert.deepEqual(all.unknown, [
     'pull requests of example/shop: gh is not signed in',
@@ -368,7 +368,6 @@ test('what the Host cannot tell is shown: its problems, a cut note, and pull req
   ])
 })
 
-/** What is asked, without `unsure`, which has its own test. */
 const askedOf = (...texts: (string | [string, number])[]) =>
   made({}, (answer) => {
     answer.operator.asked.items = texts.map((one, n) => ({
@@ -377,7 +376,7 @@ const askedOf = (...texts: (string | [string, number])[]) =>
       text: typeof one === 'string' ? one : one[0],
       omitted: typeof one === 'string' ? 0 : one[1],
     }))
-  }).asked.map(({ unsure, ...one }: any) => one)
+  }).asked as any[]
 
 test('an item in the form of a question is its question, recommendation and time, the newest first over all Projects, and notes follow', () => {
   const at = '2026-01-15T08:00:00.000Z'
@@ -456,51 +455,34 @@ test('a note in brackets after the date is no part of the time or the question, 
   )
 })
 
-test('a question tells the pull requests it names that may be open and those that are not any more, and when it may name another', () => {
+test('a question tells the pull requests it names that may be open', () => {
   const pull = (number: number) => ({ number, title: 'x', url: `https://github.com/example/shop/pull/${number}`, draft: false, checks: 'passed' })
-  const told = (question: string, { others = [] as object[], open = {} as object, omitted = 0 } = {}) => {
+  const told = (question: string, { others = [] as object[], open = {} as object } = {}) => {
     const { asked } = made({}, (answer) => {
       answer.pullRequests.items = [{ repository: 'example/shop', open: { items: [pull(41)], omitted: 0, ...open } }, ...others]
-      answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 07:00 UTC: ${question}`, omitted }]
+      answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 07:00 UTC: ${question}`, omitted: 0 }]
     })
-    const numbers = (list: any[] | undefined) => (list ?? []).map(({ repository, number }) => `${repository}#${number}`)
-    return [numbers(asked[0].linked), numbers(asked[0].gone), asked[0].unsure]
+    return (asked[0].linked ?? []).map(({ repository, number }: any) => `${repository}#${number}`)
   }
   const other = { others: [{ repository: 'example/other', open: { items: [], omitted: 0 } }] }
   const [o, g] = ['example/shop#41', 'example/shop#39']
-  for (const [question, linked, gone, unsure, more] of [
-    ['Merge PRs 41 and 39?', [o], [g]],
-    ['Merge PR 39?', [], [g]],
-    ['Merge #39?', [], [g]],
-    ['Merge example/shop#39, that is https://github.com/example/shop/pull/39?', [], [g]],
-    ['Raise it?', [], []],
+  for (const [question, linked, more] of [
+    ['Merge PRs 41 and 39?', [o]],
+    ['Merge PR 39?', []],
+    ['Merge example/shop#39, that is https://github.com/example/shop/pull/39?', []],
+    ['Raise it?', []],
     // A list that is not whole, or was not read, does not tell that one is over.
-    ['Merge PR 39?', [g], [], undefined, { open: { omitted: 2 } }],
-    ['Merge #39?', [], [], true, { open: { omitted: 2 } }],
-    ['Merge PR 39?', [g], [], undefined, { open: { atLeast: true } }],
+    ['Merge PR 39?', [g], { open: { omitted: 2 } }],
+    ['Merge #39?', [], { open: { omitted: 2 } }],
+    ['Merge PR 39?', [g], { open: { atLeast: true } }],
+    ['Merge PR 41 and #370?', [o], { open: { omitted: 2 } }],
     // With several repositories a number alone is of none, and one said to be of another is not of this one.
-    ['Merge PR 39?', [], [], true, other],
-    ['Merge example/other#39?', [], ['example/other#39'], undefined, other],
-    ['Merge PR 39 of example/far?', [], [], true],
-    ['Merge https://github.com/example/far/pull/39?', ['example/far#39'], []],
-    // Any other number may be one, in whatever form and meaning, and so may what the notes were cut before.
-    ['Merge PR 41 and #370?', [o], [], true, { open: { omitted: 2 } }],
-    ['Merge example/shop#41 and #7?', [o], [], true, { open: { omitted: 2 } }],
-    ['Merge PR 41 and 365?', [o], [], true],
-    ['Merge PR 41 within 30 minutes?', [o], [], true],
-    ['Merge PR 41, (365)?', [o], [], true],
-    ['Merge PRs 41-43?', [o], [], true],
-    ['Merge PR 41 and PR-370?', [o], [], true],
-    ['Merge https://github.com/example/shop/pull/41,370?', [o], [], true],
-    ['Merge PR 39? Recommend: ye', [], [g], true, { omitted: 9 }],
-    ['Raise it? Recommend: ye', [], [], true, { omitted: 9 }],
-    // So may a digit of a word or an address, and an address with more than one mark behind it.
-    ['May PR 41 go in, with the new rule?', [o], []],
-    ['Merge PR 41 with utf8?', [o], [], true],
-    ['Merge PR 41, see https://example.com/a-8?', [o], [], true],
-    ['Merge example/shop#39 (https://github.com/example/shop/pull/39)?', [], [g], true],
-  ] as [string, string[], string[], true?, object?][])
-    assert.deepEqual(told(question, more), [linked, gone, unsure], question)
+    ['Merge PR 39?', [], other],
+    ['Merge example/other#39?', [], other],
+    ['Merge PR 39 of example/far?', []],
+    ['Merge https://github.com/example/far/pull/39?', ['example/far#39']],
+  ] as [string, string[], object?][])
+    assert.deepEqual(told(question, more), linked, question)
 })
 
 test('only the last item of a cut text is marked as cut, and a glob keeps its stars', () => {
@@ -533,7 +515,7 @@ test('a cut text that begins by saying nothing is asked is still asked', () => {
   const { asked } = made({}, (answer) => {
     answer.operator.asked.items = [{ project: 'shop', text: 'Nothing.', omitted: 40 }]
   })
-  assert.deepEqual(asked, [{ project: 'shop', note: 'Nothing. …', cut: true, unsure: true }])
+  assert.deepEqual(asked, [{ project: 'shop', note: 'Nothing. …', cut: true }])
 })
 
 test('a Work not read one by one that names the Check is at the Check, and one that waits for a place for it waits', () => {

@@ -10,15 +10,14 @@ const GROUPS = [
   ['done', 'Done', false],
 ]
 
-// The pull requests of a task that are open: by its list, or without that by the list of the open ones, which `seen` is of. One
-// that a press of this page merged is not.
+// The pull requests of a task that are open: by its list, or without that by the list of the open ones, which `seen` is of.
 const stillOpen = (t) =>
     (t.prs || t.pulls)
       .map((p) => {
         const seen = p.url && D.pulls.find((x) => x.url === p.url)
         return { ...p, seen, repository: seen?.repository ?? /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url || '')?.[1] ?? '' }
       })
-      .filter((p) => (p.state === 'open' || (!p.state && p.seen)) && !done(fateAt(p))),
+      .filter((p) => p.state === 'open' || (!p.state && p.seen)),
   // Whether something asked of the operator in the same Project names one of them.
   waitsFor = (t) => {
     const asked = D.asked.filter((a) => a.project === t.project).flatMap((a) => a.linked || [])

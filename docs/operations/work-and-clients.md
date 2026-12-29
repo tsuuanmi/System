@@ -25,7 +25,7 @@ A Coordinator writes an answer down when it is given, with date, time and zone a
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch | A signed comment on each pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
-| A merge [approved on the dashboard](../../packages/ui/docs/approve-a-merge.md) | A comment that the [command](../../packages/ui/docs/merge-command.md) writes before it sends the merge, and without which it sends none. It starts `**Dashboard (approve command)**`, and holds the time of the press and no login, name or words of the operator | That head commit. It records an approval, not a merge |
+| A merge approved by a request to the [merge command](../../packages/ui/docs/merge-command.md) | A comment that it writes before it sends the merge, and without which it sends none. It starts `**Dashboard (approve command)**`, and holds the time of the approval and no login, name or words of the operator | That head commit. It records an approval, not a merge |
 | A release | A line in `HANDOFF.md`, beside the comment on each pull request | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head, and the release commit once they are merged |
 | A standing rule | `coordinator.md` | What the rule covers |
 | Anything else asked once | A line in `HANDOFF.md` | What was asked about |
@@ -62,7 +62,7 @@ A `development` Work goes on. The Host gives the pull request to a reviewer whos
 4. **Repair** what is left, once the Work has ended. Omit `ref`: the Host pins the remote head, human commits included. The repair [waits for the Account that wrote the change](../../packages/work/docs/repairs.md) and pushes to the same branch, never by force. Before you ask for a review of the new head, wait until `publication.attempts` has an entry that did not fail.
 5. **Merge** when the check named `check` has passed, no conversation is open, and the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows it or the operator said yes. Mark the pull request ready and squash-merge it, or, when the [gate](../../packages/gate/README.md#how-it-works) answers `merge`, leave that to the [merge program](../../packages/merge/README.md). A yes does not lift the hold of a noted correction. The Host never merges, deletes a remote branch, or edits or closes a pull request.
 
-The operator can also approve on the [dashboard](../../packages/ui/docs/approve-a-merge.md), without a Coordinator. A press holds for that head alone: push nothing to the branch that need not be there, and do not ask for the press again. Read the run of `check` on `dev` after such a merge too. A Coordinator does not run the command.
+The operator can also approve by the [merge command](../../packages/ui/docs/merge-command.md), without a Coordinator. That holds for that head alone. Read the run of `check` on `dev` after such a merge too. A Coordinator does not run the command.
 
 A workspace without a destination keeps a local branch and says why. There the Coordinator may push it and open the draft by hand, with a body of the same form. A Work that failed before its first Check passed has no pull request.
 

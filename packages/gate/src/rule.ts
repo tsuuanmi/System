@@ -82,7 +82,7 @@ const FILES: [string, { test(path: string): boolean }][] = [
   ],
   [
     RULE,
-    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/,
+    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/,
   ],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
@@ -159,9 +159,6 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/architecture/work-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
-  // Who may press the merge button of the dashboard.
-  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
-  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'approveConfig', 'rowConfig']],
   // What ends the address of the page with the Host.
   [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
   // Which file is the code that the merge program merges with.

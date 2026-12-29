@@ -30,29 +30,6 @@ const act = {
     return load(true)
   },
   save,
-  review: (v) => {
-    const n = +v
-    show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`)
-    shownPull = { number: n, state: {} }
-    follow(turn, true)
-  },
-  bynum: () => {
-    const v = S.num.trim()
-    if (/^[1-9]\d{0,8}$/.test(v)) return act.review(v)
-    S.numWhy = $('numwhy').textContent = 'Type a number of 1 to 9 digits.'
-  },
-  reread: () => {
-    shownPull.lost = shownPull.sent = undefined
-    ask({ do: 'read', number: shownPull.number }, ++turn)
-  },
-  merge: (head) => {
-    if (shownPull.sends || unanswered(shownPull.number)) return
-    shownPull.sent = shownPull.state.read?.url || true
-    ask({ do: 'merge', number: shownPull.number, head, shown: shownPull.state.read?.shown }, ++turn)
-  },
-  takeback: (head) => {
-    if (!shownPull.sends) ask({ do: 'take-back', number: shownPull.number, head }, ++turn)
-  },
   hide: () => {
     hide = !hide
     try {
@@ -109,11 +86,10 @@ const act = {
   wait: (k) => {
     const a = D.asked.find((x) => askId(x) === k)
     if (!a) return
-    const read = R.asked[D.asked.indexOf(a)]
-    pick({ kind: 'wait', key: askId(read, R.asked), a: read })
+    pick({ kind: 'wait', key: askId(R.asked[D.asked.indexOf(a)], R.asked) })
     if (wide()) return
     show(askHtml(a))
-    shownAsk = [k, a]
+    shownAsk = k
   },
   sign: (r) => {
     pick({ kind: 'sign', key: r })

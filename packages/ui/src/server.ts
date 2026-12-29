@@ -1,18 +1,16 @@
 /**
  * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
- * the last good view in memory. It writes in three cases, and takes both only with a login to allow and a Unix socket or, on
+ * the last good view in memory. It writes in two cases, and takes both only with a login to allow and a Unix socket or, on
  * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
- * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
- * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home and their
- * Question files, when it was given them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
- * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
+ * of an Account in the operator's names file, when it has that file; and it edits the Schedules in the settings file of its
+ * Host home and their Question files, when it was given them. `bin/ui.ts` gives it these on a port only for the row, which
+ * does so with `serve` alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow. With a path, which the row gives with `serve`, only what is
  * asked under it is answered.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
-import type { Approvals } from './approve-button.ts'
 import type { Changelogs } from './changelog-read.ts'
 import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
@@ -35,8 +33,6 @@ export interface Options {
   path?: string
   /** The operator's names file, read with every read, and written by a save of a label. */
   names?: string
-  /** Reads and merges for the operator. */
-  approve?: Approvals
   /** Tells what each release brought, to whoever may read the page. */
   changelog?: Changelogs
   /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
@@ -65,7 +61,7 @@ const MOST_BRIEF = 512 * 1024
 
 /** The last good view, and why the last read failed. */
 function keeper({ open, names, now = Date.now, readMs }: Options) {
-  let good: { view: View & { began: string }; began: number } | undefined
+  let good: { view: View; began: number } | undefined
   let error: string | undefined
   let began: number | undefined
   /** When the last read that ended failed; nothing after a good one. */
@@ -73,15 +69,13 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let reading: Promise<void> | undefined
   /** The writes of the settings so far. */
   let writes = 0
-  /** A merge ended during the read that runs, which may not show it. */
-  let another = false
   const begin = () => {
     const at = (began = now())
     const after = writes
     reading = (async () => read(open(), readMs, names))()
       .then(
         (view) => {
-          good = { view: { ...view, began: new Date(at).toISOString() }, began: after === writes ? at : -Infinity }
+          good = { view, began: after === writes ? at : -Infinity }
           error = failedAt = undefined
         },
         (failure: Error) => {
@@ -91,15 +85,13 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
       )
       .finally(() => {
         reading = undefined
-        if (another) begin()
       })
-    another = false
   }
   /**
    * The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for.
    * A read that began before a write does not show it, so the next ask begins another.
    */
-  const view = async (asked?: 'refresh' | 'open'): Promise<Partial<View> & { began?: string; error?: string; reading?: true }> => {
+  const view = async (asked?: 'refresh' | 'open'): Promise<Partial<View> & { error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
@@ -165,14 +157,8 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     began = failedAt = undefined
     if (good) good.began = -Infinity
   }
-  /** After a merge System is read again by itself: at once, or when the read that runs is over. */
-  const merged = () => {
-    written()
-    if (reading) another = true
-    else begin()
-  }
   /** The Accounts and the Projects are those of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, answer, written, merged })
+  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, answer, written })
 }
 
 /**
@@ -235,7 +221,6 @@ const ROUTES = [
   '/item.json',
   '/failed.json',
   '/answer.json',
-  '/approve',
   '/label',
   '/schedule',
   ...HOME_SCREEN.keys(),
@@ -257,7 +242,6 @@ export function createUi(options: Options): Server {
   const page = readPage()
   const policy = policyOf(page)
   const view = keeper(options)
-  options.approve?.onEnd(view.merged)
   const questions = options.schedules && createQuestions(options.schedules)
   /** Given only in the view, so that a write comes from a page that could read it. */
   const token = randomBytes(32).toString('hex')
@@ -277,7 +261,7 @@ export function createUi(options: Options): Server {
       })
       response.end(body)
     }
-    // Without this an exception would end the process, and with it a merge that runs. Its message can hold a line of a file.
+    // Without this an exception would end the process. Its message can hold a line of a file.
     answer(request, send).catch((error: unknown) => {
       const route = (request.url ?? '').slice(under.length).split('?')[0]!
       process.stderr.write(`ui: ${error instanceof Error ? error.name : 'an exception'} in ${ROUTES.includes(route) ? route : 'another route'}\n`)
@@ -291,10 +275,8 @@ export function createUi(options: Options): Server {
       return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = url.slice(under.length).split('?')
     const writes = mayWrite() ? options.names : undefined
-    const approve = mayWrite() ? options.approve : undefined
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
-    if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
     const schedules = mayWrite() ? options.schedules : undefined
     if (schedules && request.method === 'POST' && path === '/schedule')
       return json(await pressSchedule(await written(request, MOST_BRIEF), schedules, questions!, view.projects(), view.written))
@@ -323,7 +305,6 @@ export function createUi(options: Options): Server {
           tag,
           error,
           reading,
-          ...(approve ? { approve: { repository: approve.repository, token, ...approve.told() } } : {}),
         },
       ])
     }
@@ -340,8 +321,6 @@ export function createUi(options: Options): Server {
       const answer = await route(query)
       if (answer) return send(200, 'application/json', JSON.stringify(answer))
     }
-    const number = /^number=([1-9]\d{0,14})$/.exec(query ?? '')?.[1]
-    if (approve && path === '/approve' && number) return json([200, approve.state(Number(number))])
     send(404, 'text/plain', 'Not found.\n')
   }
   /** The body of a write that comes from this page, or the status and the reason of its refusal. */
@@ -361,18 +340,6 @@ export function createUi(options: Options): Server {
     }
     if (typeof body?.token !== 'string' || !same(body.token, token)) return [403, { refused: 'this page was started again since it was read: try once more' }]
     return { body }
-  }
-  /** One press of a button of an approval. */
-  async function press(request: IncomingMessage, approve: Approvals): Promise<[number, object]> {
-    const found = await written(request)
-    if (Array.isArray(found)) return found
-    const { do: verb, number, head, shown } = found.body
-    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return [400, { refused: '`number` is a positive whole number' }]
-    const taken = verb === 'read' ? approve.read(number) : verb === 'take-back' && typeof head === 'string' ? approve.takeBack(number, head) : undefined
-    if (taken === undefined && (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string'))
-      return [400, { refused: '`do` is `read`, `take-back` with a `head`, or `merge` with a `head` and what was `shown`' }]
-    const state = taken ?? approve.merge(number, head as string, shown as string)
-    return typeof state === 'string' ? [409, { refused: state }] : [200, state]
   }
   /** One save of a label: the status and the answer. */
   async function save(request: IncomingMessage, names: string): Promise<[number, { label?: string; refused?: string }]> {

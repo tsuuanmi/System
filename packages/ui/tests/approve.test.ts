@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
 import { readState, updateState } from '../../work/tests/fixtures/ghstate.ts'
-import { approvals } from '../src/approve-button.ts'
 import { perform, reader, requestOf, SECONDS, type Progress } from '../src/approve.ts'
 import { standIns } from './support/approve-stand-ins.ts'
 
@@ -1475,103 +1474,70 @@ describe('a lock that is not free', LINUX, () => {
   })
 })
 
-test('one press on the dashboard waits for a review of the head, for a checkout that cannot be read and for a red `dev`, is merged once all are there, a day later, and its comment has the time of the press', {
-  skip: LINUX.skip,
-  timeout: LIMIT,
-}, async (t) => {
-  const here = site(t)
-  const { setTimeout: real } = globalThis
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  // The server's clock, a day behind at the press.
-  let behind = 24 * 60 * 60_000
-  const command: [string, ...string[]] = [NODE, ENTRY, '--gate', GATE, here.checkout]
-  const approve = approvals({ repository: 'example/system', command, env: here.env }, { now: () => Date.now() - behind })
-  t.after(() => approve.stop())
-  const until = async (what: () => unknown) => {
-    for (const end = performance.now() + LIMIT / 4; !what(); await new Promise((done) => real(done, 20)))
-      assert.ok(performance.now() < end, JSON.stringify(approve.state(7)))
-  }
-  approve.read(7)
-  await until(() => approve.state(7).read)
-  const { head, shown } = approve.state(7).read!
-  here.set((state) => {
-    state.gate = { answer: 'not-yet', reasons: ['missing: a review', ...MERGE.reasons] }
-    state.checks = [ended(1, 'failure')]
-  })
-  approve.merge(7, head!, shown!)
-  const { at } = approve.told().presses[0]!
-  await until(() => approve.state(7).merge!.waits || approve.state(7).merge!.ended)
-  assert.deepEqual([approve.state(7).merge!.waits, approve.state(7).merge!.reasons], ['gate', ['missing: a review', ...MERGE.reasons]])
-  // What cannot be read before anything was sent leaves it waiting.
-  renameSync(here.checkout, `${here.checkout} away`)
-  t.mock.timers.tick(60_000)
-  await until(() => (approve.state(7).merge!.waits === 'again' && approve.state(7).merge!.reason) || approve.state(7).merge!.ended)
-  assert.match(approve.state(7).merge!.reason!, /not a repository on github\.com/)
-  assert.equal(approve.state(7).merge!.ended, undefined)
-  renameSync(`${here.checkout} away`, here.checkout)
-  behind = 0
-  here.set((state) => {
-    state.gate = { answer: 'ask', reasons: MERGE.reasons }
-  })
-  t.mock.timers.tick(60_000)
-  await until(() => approve.state(7).merge!.waits === 'dev' || approve.state(7).merge!.ended)
-  assert.equal(approve.state(7).merge!.reason, '`check` on dev ended failure')
-  assert.deepEqual(here.writes(), [])
-  here.set((state) => {
-    state.checks = [ended(1, 'failure'), passed(2)]
-  })
-  t.mock.timers.tick(60_000)
-  await until(() => approve.state(7).merge!.ended)
-  assert.equal(approve.state(7).merge!.merged, true, JSON.stringify(approve.state(7)))
-  assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
-  assert.ok(here.state().comments[0]!.includes(`, at ${at.slice(0, 19).replace('T', ' ')} UTC,`), `${at}: ${here.state().comments[0]}`)
-})
-
 test(
-  'an approval of a pull request that was ready at the read, or at a try after it, ends when it is a draft again, also after a new start of the dashboard',
-  { skip: LINUX.skip, timeout: LIMIT },
-  (t) =>
-    rows(
-      [
-        ['ready at the read', false],
-        ['ready at a try after it', true],
-      ] as const,
-      async ([, isDraft]) => {
-        const here = site(t, (state) => {
-          state.pull.isDraft = isDraft
-        })
-        const file = join(here.dir, 'ui', 'approvals.json')
-        const command: [string, ...string[]] = [NODE, ENTRY, '--gate', GATE, here.checkout]
-        const start = () => {
-          const page = approvals({ repository: 'example/system', command, env: here.env }, { file })
-          t.after(() => page.stop())
-          return page
-        }
-        const until = async (what: () => unknown) => {
-          for (const end = performance.now() + LIMIT / 4; !what(); await new Promise((done) => setTimeout(done, 20))) assert.ok(performance.now() < end)
-        }
-        const first = start()
-        first.read(7)
-        await until(() => first.state(7).read)
-        const { head, shown } = first.state(7).read!
-        here.set((state) => {
-          state.gate = { answer: 'not-yet', reasons: ['missing: a review', ...MERGE.reasons] }
-          state.pull.isDraft = false
-        })
-        first.merge(7, head!, shown!)
-        await until(() => first.state(7).merge!.waits === 'gate')
-        await first.stop()
-        here.set((state) => {
-          state.gate = { answer: 'ask', reasons: MERGE.reasons }
-          state.pull.isDraft = true
-        })
-        const second = start()
-        second.start()
-        await until(() => second.state(7).merge!.ended)
-        const { merged, reason } = second.state(7).merge!
-        assert.deepEqual([merged, reason, here.writes()], [false, 'the pull request is a draft again', []])
-      },
-    ),
+  'one press, sent again, waits for a review of the head, for a checkout that cannot be read and for a red `dev`, is merged once all are there, a day later, and its comment has the time of the press',
+  LINUX,
+  async (t) => {
+    const here = site(t)
+    const { head, answer, reasons } = (await here.start(READ).done).reply
+    const pressed = new Date(Date.now() - 24 * 60 * 60_000).toISOString()
+    const again = () => here.start({ do: 'merge', number: 7, head, answer, reasons, pressed }).done
+    here.set((state) => {
+      state.gate = { answer: 'not-yet', reasons: ['missing: a review', ...MERGE.reasons] }
+      state.checks = [ended(1, 'failure')]
+    })
+    const { reply } = await again()
+    assert.deepEqual([reply.merged, reply.later, reply.answer, reply.reasons], [false, true, 'not-yet', ['missing: a review', ...MERGE.reasons]])
+    // What cannot be read before anything was sent leaves it waiting.
+    renameSync(here.checkout, `${here.checkout} away`)
+    const away = (await again()).reply
+    assert.match(away.reason, /not a repository on github\.com/)
+    assert.deepEqual([away.merged, away.later], ['unknown', true])
+    renameSync(`${here.checkout} away`, here.checkout)
+    here.set((state) => {
+      state.gate = { answer: 'ask', reasons: MERGE.reasons }
+    })
+    const red = (await again()).reply
+    assert.deepEqual([red.reason, red.merged, red.later, red.red], ['`check` on dev ended failure', false, true, true])
+    assert.deepEqual(here.writes(), [])
+    here.set((state) => {
+      state.checks = [ended(1, 'failure'), passed(2)]
+    })
+    const last = await again()
+    assert.equal(last.reply.merged, true, last.out + last.err)
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
+    assert.ok(here.state().comments[0]!.includes(`, at ${pressed.slice(0, 19).replace('T', ' ')} UTC,`), `${pressed}: ${here.state().comments[0]}`)
+  },
+)
+
+test('an approval of a pull request that was ready at the read, or at a try after it, ends when it is a draft again', LINUX, (t) =>
+  rows(
+    [
+      ['ready at the read', false],
+      ['ready at a try after it', true],
+    ] as const,
+    async ([, isDraft]) => {
+      const here = site(t, (state) => {
+        state.pull.isDraft = isDraft
+      })
+      const read = (await here.start(READ).done).reply
+      assert.equal(read.ready, isDraft ? undefined : true)
+      const { head, answer, reasons } = read
+      const press = { do: 'merge', number: 7, head, answer, reasons, pressed: new Date().toISOString() }
+      here.set((state) => {
+        state.gate = { answer: 'not-yet', reasons: ['missing: a review', ...MERGE.reasons] }
+        state.pull.isDraft = false
+      })
+      const waits = (await here.start({ ...press, ready: read.ready }).done).reply
+      assert.deepEqual([waits.merged, waits.later, waits.ready], [false, true, true])
+      here.set((state) => {
+        state.gate = { answer: 'ask', reasons: MERGE.reasons }
+        state.pull.isDraft = true
+      })
+      const { merged, reason, later } = (await here.start({ ...press, ready: waits.ready }).done).reply
+      assert.deepEqual([merged, reason, later, here.writes()], [false, 'the pull request is a draft again', undefined, []])
+    },
+  ),
 )
 
 test('the time limits are those the page of the merge command says', () => {
