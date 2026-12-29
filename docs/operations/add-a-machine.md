@@ -6,17 +6,17 @@ related: ["[[docs/operations/tailscale]]"]
 
 The result is an account `system` on the other machine without administrator rights, which the Host's user enters over SSH with one key and a pinned host key. To only read this Host or submit to it, use [a token](mcp-over-tailnet.md).
 
-**Operator** steps run at the other machine and need `sudo`. The Coordinator does the rest as the Host's user, and gives the operator each command filled in, never the private key. No password goes into a chat or a file.
+**Operator** steps run at the other machine with `sudo`. The Coordinator does the rest as the Host's user and gives the operator each command filled in, never the private key. No password goes into a chat or a file.
 
 ## Before you start
 
 - Both machines are in one [Tailscale network](tailscale.md), and a Linux machine runs `sshd`.
-- `id system` on the other machine says `no such user`. Otherwise stop: the commands below would replace that account's keys.
+- `id system` on the other machine says `no such user`. Otherwise stop.
 - [A Mac](#on-a-mac) has limits.
 
 ## 1. Make the key
 
-On the Host's machine, once for all. If `~/.ssh/system-machine` is there, use it: a new one would shut out every machine that trusts it. It has no passphrase, so it is a login: use it for nothing else.
+On the Host's machine, once for all. If `~/.ssh/system-machine` is there, use it: a new one would shut out every machine that trusts it. It has no passphrase: it is a login, for nothing else.
 
 ```sh
 ssh-keygen -t ed25519 -N '' -C system-machine -f ~/.ssh/system-machine
@@ -24,7 +24,17 @@ ssh-keygen -t ed25519 -N '' -C system-machine -f ~/.ssh/system-machine
 
 ## 2. Make the account
 
-**Operator**, with the one line of `~/.ssh/system-machine.pub` as `<public key>`. On Linux make it with `sudo adduser --disabled-password --gecos "System" system`, on a Mac with `sudo sysadminctl -addUser system -fullName "System" -password -`, which asks for the operator's password, then for a new one for the account. Then, on both:
+**Operator**, with the one line of `~/.ssh/system-machine.pub` as `<public key>`. `<version>` is the Host's `git --version`.
+
+**On Linux**, for Checks and Attempts:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash -s -- --role worker --key '<public key>' --git <version>
+```
+
+It asks before each group of `sudo` commands: packages, the account, its key and, where AppArmor needs it, [a bubblewrap for that account](when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu). Give the Coordinator the lines between BEGIN and END, with the fingerprints of step 4.
+
+**On a Mac**, make it with `sudo sysadminctl -addUser system -fullName "System" -password -`, which asks for the operator's password, then for a new one for the account. Then:
 
 ```sh
 sudo mkdir -p ~system/.ssh
@@ -34,11 +44,11 @@ sudo chmod 700 ~system/.ssh
 sudo chmod 600 ~system/.ssh/authorized_keys
 ```
 
-On a Mac open System Settings > General > Sharing and the (i) of Remote Login. **If it was off**, turn it on for "Only these users" with this account alone, and leave "Allow full disk access for remote users" off. **If it was on**, add this account to "Only these users" and remove nobody; with "All users" change nothing.
+Open System Settings > General > Sharing and the (i) of Remote Login. **If it was off**, turn it on for "Only these users" with this account alone, and leave "Allow full disk access for remote users" off. **If it was on**, add this account to "Only these users" and remove nobody; with "All users" change nothing.
 
 ## 3. Name the machine
 
-**Operator:** `tailscale ip -4` on the machine gives `<address>`. `system-builder` is a name you choose, for System's settings. In `~/.ssh/config` of the Host's user, above any `Host *`:
+**Operator:** `tailscale ip -4` on the machine gives `<address>`. `system-builder` is a name you choose. In `~/.ssh/config` of the Host's user, above any `Host *`:
 
 ```text
 Host system-builder
@@ -53,7 +63,7 @@ Where the Host's machine runs Tailscale [without administrator rights](tailscale
 
 ## 4. Compare and pin the host key
 
-1. **Operator:** read the fingerprint on the machine itself, never over the connection it is to prove. Linux: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Mac: `ssh-keyscan -t ed25519 localhost | ssh-keygen -lf -`.
+1. **Operator:** read the fingerprint on the machine itself, never over the connection it is to prove. Linux: step 2 printed it. Mac: `ssh-keyscan -t ed25519 localhost | ssh-keygen -lf -`.
 2. Read what the Host's machine is offered. `Permission denied` is expected:
 
    ```sh
@@ -83,7 +93,7 @@ Note the machine and its purpose in the [project's notes](coordinator-notes.md),
 
 Only the purpose the operator named. **A provider's login** needs the operator's own word, for each Account.
 
-- On Linux: [Checks](../../packages/verification/docs/other-machines.md#set-up-a-machine) or [Attempts](../../packages/runtime/docs/other-machines.md#set-up-a-machine), with which the Account's token goes there.
+- On Linux [install System there](../../packages/verification/docs/other-machines.md#set-up-a-machine), without `sudo`, then Checks or [Attempts](../../packages/runtime/docs/other-machines.md#set-up-a-machine), with which the Account's token goes there.
 - [Website turns](../../packages/website/docs/other-machine.md).
 - [A Host of its own](install.md#with-one-command), or [yours, moved](move-the-host.md).
 
@@ -92,7 +102,7 @@ Only the purpose the operator named. **A provider's login** needs the operator's
 - **With FileVault on** (`fdesetup status`) it is away after each restart until a person types a password that unlocks its disk. The account `system` cannot. The operator decides whether to accept that; do not advise turning FileVault off.
 - **One that sleeps is away too**: the operator sets it not to. A serving Host [holds off idle sleep only](../../packages/host/docs/launchd.md#a-mac-stays-awake).
 - **It takes no Checks or Attempts of another Host**, only website turns, and none of Muse.
-- **A Host on it is a trial, not supported.** It [serves, updates and goes back under launchd](install-on-macos.md), but is not proven with a real Account, through a night or on x86_64.
+- **A Host on it is [a trial, not supported](install-on-macos.md)**, not proven with a real Account, through a night or on x86_64.
 
 ## Undo
 

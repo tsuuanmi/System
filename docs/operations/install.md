@@ -20,7 +20,8 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 | macOS | [A trial](install-on-macos.md): 13.5 or later, with Apple's Command Line Tools |
 | Release | The head of `main`, or `bash -s -- --to <commit>` in place of `bash` |
 | Node | Its own. Before a command of these pages that calls `node`: `export PATH=~/.system/node/v<version>/bin:$PATH` |
-| sudo | It shows the commands and asks first |
+| sudo | It shows the commands and asks first: packages, linger and, where AppArmor needs it, [a bubblewrap for your group alone](when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu) |
+| Look only | `bash -s -- --check` changes nothing, and says what is missing |
 | Run again | It finishes a run cut short. It never updates or restarts a Host, nor replaces its unit or property list |
 
 **Danger:** before you start a stopped Host with a command that the script prints, be sure that the Host was not moved to another machine. Two would run on copies of one store.
