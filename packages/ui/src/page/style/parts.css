@@ -290,22 +290,39 @@ textarea {
 .work details summary {
   padding: 4px 0;
 }
-/* A step of a Work: its name with the arrow, what it took below it, and why where it failed. */
+/* A step of a Work and a try of it: a name with the arrow, what came of it and its time on one line, and why it failed below them. */
 .work .steps {
   list-style: none;
   padding: 0;
 }
-.steps > li {
+.work .steps > li {
   max-width: none;
-}
-.steps summary {
-  max-width: var(--measure);
-}
-.steps summary > span {
-  display: block;
+  margin: 0;
 }
 .steps summary {
   color: var(--ink);
+}
+.steps :is(.line, li > details > summary) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  gap: 0 14px;
+  padding: 5px 0;
+}
+.steps :is(.line, summary) > b {
+  flex: 1;
+  font-weight: 400;
+}
+.steps .st {
+  flex: 0 1 auto;
+  white-space: normal;
+}
+.steps .bad:last-child {
+  flex-basis: 100%;
+}
+.steps > li > details > :not(summary) {
+  margin-left: 14px;
 }
 .steps > li > details > summary::after {
   content: none;
@@ -313,7 +330,6 @@ textarea {
 .steps > li > details > summary > b::after {
   content: '›';
   margin-left: 8px;
-  font-weight: 400;
 }
 .steps > li > [open] > summary > b::after {
   content: none;

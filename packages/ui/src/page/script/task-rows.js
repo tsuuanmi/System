@@ -15,16 +15,6 @@ const due = (w) => {
 
 const to0 = (t) => `#${e(view0())}?task=${e(encodeURIComponent(t.project))}/${e(encodeURIComponent(t.id))}`
 
-// The short name of a task, the same in its row and where it is opened, made once for a view.
-let nameOf, namedFor
-const taskName = (t) => {
-  if (namedFor !== D) {
-    namedFor = D
-    nameOf = naming(D.tasks.map((x) => x.title))
-  }
-  return nameOf(t.title)
-}
-
 // The words typed, without regard to case and accents. Some letters are no letter with an accent to Unicode.
 const flatly = (t) =>
   t
@@ -52,8 +42,7 @@ const RUNS = RegExp('(?:^|; )' + IDS + ' runs?(?=$|;|…)'),
   },
   lastFailed = (t) =>
     t.column !== 'done' &&
-    (t.works?.length ? t.works[0].status === 'failed' : /^its last Work w-[0-9a-f]{16} failed(?=$|;|…)/.test(t.because)),
-  dueOf = (t) => 'due ' + cap(t.when).replace(/^./, (c) => c.toLowerCase())
+    (t.works?.length ? t.works[0].status === 'failed' : /^its last Work w-[0-9a-f]{16} failed(?=$|;|…)/.test(t.because))
 
 // The one fact of a row, the first that holds, with its kind. A `when` in other words than a day is none.
 const factOf = (t) => {
@@ -73,7 +62,7 @@ const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'
   sign = (t) => mark(own(SIGNS, t.column)),
   ends = (t) => (sign(t) ? `<span class="ends">${sign(t)}${mark(factOf(t))}</span>` : mark(factOf(t)))
 const taskRow = (t) =>
-  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(taskName(t))}</span>${ends(t)}</a>`
+  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(wholeName(t.title))}</span>${ends(t)}</a>`
 
 // Without a Worker, and not only one whose Worker the page does not know.
 const alone = (t) => !t.workers.length && !t.unsure

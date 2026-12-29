@@ -59,7 +59,7 @@
   display: none;
 }
 
-/* A task that is opened: its Project above its name, how it stands, and its Works, one below the other. */
+/* A task that is opened: its Project above its name, why it stands there, its facts, and its Works, one below the other. */
 .who {
   display: block;
   margin-bottom: 4px;
@@ -68,17 +68,18 @@
 .stands {
   margin-bottom: 18px;
 }
-.stands a {
-  color: var(--ink);
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 0 0 18px;
+  overflow-wrap: anywhere;
 }
-.about {
-  margin-top: 26px;
-}
-.about > details {
-  margin-top: 0;
+.facts :is(dd, details) {
+  margin: 0;
 }
 
-/* A step is a ring, a name and its facts on one line. The line from ring to ring is their order. */
+/* A Work is a ring, its kind and its facts on one line. The line from ring to ring is their order. */
 .step {
   position: relative;
 }
@@ -137,7 +138,21 @@
 .held {
   margin: 2px 0 16px 27px;
 }
-/* The title of the Work stands apart from when it ran and what it cost. */
-.held > p:first-child:not(.d) {
+/* The title of the Work, or why it failed, stands apart from its steps. */
+.held > p:first-child {
   margin-bottom: 10px;
+}
+
+/* The table of the tries scrolls in its own frame. */
+.frame {
+  overflow: auto;
+  margin: 8px 0;
+}
+.frame :is(th, td) {
+  padding: 5px 16px 5px 0;
+  font-size: var(--small);
+  white-space: nowrap;
+}
+.frame :is(th, td):nth-child(n + 5) {
+  text-align: end;
 }

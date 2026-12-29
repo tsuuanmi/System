@@ -3122,12 +3122,12 @@ test('a reason written by hand is marked, one from Works or pull requests is not
       ]
     }),
   )
-  // What the fold of a task says of it, in sentences.
+  // What an opened task says of it, in sentences.
   const row = (title: string) => {
     at.go(linkOf(at('#tasks'), title))
-    const about = text(at.dialog().innerHTML.split('<summary>About this task</summary>')[1]!)
+    const { says } = standing(at.dialog().innerHTML)
     at.dialog().close()
-    return about
+    return says ?? ''
   }
   assert.match(row('Ask'), /A word from the operator\. Written by hand/)
   assert.match(row('Old'), /Its last Work failed\. Written by hand/)
@@ -3431,7 +3431,8 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
     whole.emit('input', { id: 'find', value: name })
     assert.deepEqual(titles(whole('#tasks')), [name])
     whole.go(linkOf(whole('#tasks'), name))
-    assert.ok(text(whole.dialog().innerHTML).startsWith(`shop ${name} ${state}`), text(whole.dialog().innerHTML))
+    assert.ok(text(whole.dialog().innerHTML).startsWith(`shop ${name} `), text(whole.dialog().innerHTML))
+    assert.ok(standing(whole.dialog().innerHTML).facts[0]![1]!.startsWith(state), `${name}: ${state}`)
     whole.dialog().close()
   }
   // A group without a task is not there, and what is not shown is still said.
@@ -3564,6 +3565,97 @@ test('the row of a task is its dot, its short name and one fact at most: a faile
   assert.deepEqual(taskRows(older('#tasks')), ['Cut Running', 'Ask Failed', 'Old'])
 })
 
+/** What an opened task says between its name and its Works: its sentence, if it has one, and its facts by their words. */
+const standing = (html: string) => ({
+  says: /<p class="d stands">([\s\S]*?)<\/p>/.exec(html)?.slice(1).map(text)[0],
+  facts: [...html.matchAll(/<div><dt class="d">([^<]*)<\/dt><dd>([\s\S]*?)<\/dd><\/div>/g)].map(([, word, value]) => [word, text(value!)]),
+})
+
+test('an opened task says each of its facts once, and above them what it waits for or why it stands there, but not that its pull request is open or its Work runs', async () => {
+  const items = [
+    item('sell', {
+      title: 'Sell',
+      state: 'in progress',
+      because: `${RUNNING} runs; #41 is open`,
+      when: 'before-02-01',
+      works: [{ ...oneWork(1, 'running'), id: RUNNING }],
+      pulls: [pullAt(41)],
+    }),
+  ]
+  const at = await page(lists(items, { shown: [[RUNNING, RUNS[0]![1]]] }))
+  for (const phone of [true, false]) {
+    at.turn(phone)
+    at.go('#tasks')
+    at.go('#tasks?task=shop/sell')
+    await at.settle()
+    const html = phone ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML)
+    assert.deepEqual(standing(html), {
+      says: undefined,
+      facts: [
+        ['State', 'In progress'],
+        ['Pull request', 'PR 41 open'],
+        ['Worker', 'codex/1'],
+        ['Due', 'Before 1 Feb'],
+        ['ID', 'sell'],
+      ],
+    })
+    for (const once of ['In progress', 'PR 41', 'codex/1', 'Before 1 Feb', 'sell']) assert.equal(occurrences(once, text(html)), 1, once)
+    assert.doesNotMatch(text(html), /About this task|is open|Work runs/)
+    if (phone) at.dialog().close()
+  }
+  const of = async (more: object, change?: (answer: any) => void) => {
+    const one = await page(lists([item('a', more)], {}, change), { hash: '#tasks?task=shop/a' })
+    return standing(one.dialog().innerHTML)
+  }
+  for (const [more, says] of [
+    [{ state: 'waiting', because: 'w-00000000000000aa runs; #7 is open' }, '1 Work runs. #7 is open.'],
+    [{ state: 'waiting', because: 'a word', byHand: 'waiting' }, 'A word. Written by hand'],
+    [{ state: 'unknown', because: 'gh is not signed in' }, 'Could not be checked: gh is not signed in.'],
+    // Only what a fact says is left out: not an open pull request that is of another task, nor what else is said.
+    [{ state: 'in progress', because: '#41 is open; #8 is open; the last look', pulls: [pullAt(41)] }, '#8 is open. The last look.'],
+    [
+      { state: 'in progress', because: '#41 is open; the list says it waits for: #41 is open', pulls: [pullAt(41)] },
+      'The list says it waits for: #41 is open.',
+    ],
+    [{ state: 'in progress', because: '#41 is open', pulls: [pullAt(42)] }, '#41 is open.'],
+    // All of a wait is said, also where it names an own pull request.
+    [{ state: 'waiting', because: '#41 is open', pulls: [pullAt(41)] }, '#41 is open.'],
+    [{ state: 'in progress', because: '#7 is merged; nothing further is linked', pulls: [pullAt(7, 'merged')] }, 'Nothing further is linked.'],
+  ] as const)
+    assert.equal((await of(more)).says, says)
+  // The day of the last merge stands with the pull requests.
+  assert.deepEqual(await of({ state: 'done', because: '#7, #8 are merged, the last on 2026-01-02', pulls: [pullAt(7, 'merged'), pullAt(8, 'merged')] }), {
+    says: undefined,
+    facts: [
+      ['State', 'Done'],
+      ['Pull requests', 'PR 7 merged, PR 8 merged, the last on 2026-01-02'],
+      ['Due', 'Now'],
+      ['ID', 'a'],
+    ],
+  })
+  // One that waits for the operator says its own state too.
+  const asks = (answer: any) => {
+    answer.operator.asked.items = [{ project: 'shop', text: '- May PR 41 be merged? Recommend: yes.', omitted: 0 }]
+  }
+  assert.deepEqual((await of({ state: 'in progress', because: '#41 is open', pulls: [pullAt(41)] }, asks)).facts[0], ['State', 'Waits for you, in progress'])
+})
+
+test('the only Work of a task is open from the start, and of two none is; what was closed or opened stays so over a read', async () => {
+  const work = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]])
+  const opens = async (works: object[]) => {
+    const at = await page(lists([item('a', { works })]), { item: async () => ({ status: 200, body: { works: [work] } }), hash: '#tasks?task=shop/a' })
+    await at.settle()
+    return { at, open: () => [...at.dialog().innerHTML.matchAll(/<details class="work step"[^>]*?( open)?>/g)].map(([, open]) => !!open) }
+  }
+  assert.deepEqual((await opens([oneWork(2), oneWork(1)])).open(), [false, false])
+  const one = await opens([oneWork(1)])
+  assert.deepEqual(one.open(), [true])
+  one.at.emit('toggle', { dataset: { note: `work ${ref(1)}` }, open: false })
+  one.at.press({ now: '1' })
+  await one.at.settle()
+  assert.deepEqual(one.open(), [false])
+})
+
 test('a task shows its Works as steps from the first to the last, each with its kind, how long it took and when it began, and a press on one opens all that is said of a Work', async () => {
   const works = [
     shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (work) => {
@@ -3599,7 +3691,10 @@ test('a task shows its Works as steps from the first to the last, each with its 
     at.go('#tasks?task=shop/a')
     await at.settle()
     const html = () => (phone ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML))
-    assert.match(text(html()), /^shop Sell the stock: all that is left of it on the shelves In progress, PR 41 open, PR 7 merged Change 40 min 4 h ago /)
+    assert.match(
+      text(html()),
+      /^shop Sell the stock: all that is left of it on the shelves example\/other#9 is open\. Written by hand State In progress Pull requests PR 41 open, PR 7 merged Due Before 1 Feb ID a Change 40 min 4 h ago /,
+    )
     assert.match(
       html(),
       /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a> open, <a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a> merged/,
@@ -3614,20 +3709,15 @@ test('a task shows its Works as steps from the first to the last, each with its 
     assert.ok(held.every((one) => !/^[^>]* open>/.test(one)))
     assert.match(
       text(held[0]!.split('</summary>').slice(1).join(' ')),
-      /^Title 1 Succeeded, began 05:00, took 40 min, development, PR 41 w-0{15}1 Costs are at API prices, not what is paid\. All steps: 4 min · \$2\.00 Writing the change Opus 5\.6 · Codex 1 · 4 min · \$2\.00 .*Published: PR 41/,
+      /^Title 1 Writing the change Done 4 min Pull request PR 41 Models, time and cost Succeeded, began 05:00, took 40 min, development w-0{15}1 All steps: 4 min · \$2\.00 .* Writing the change Opus 5\.6 Codex 1 4 min .* \$2\.00 Costs are at API prices, not what is paid\./,
     )
     assert.match(
       text(held[1]!),
-      /Title 2 Failed, began 07:00, took 5 min w-0{15}2 <b>a criterion<\/b> was not met All steps: no time was recorded · no cost was recorded Review Claude 1 · failed/,
+      /Title 2 <b>a criterion<\/b> was not met Review Failed Models, time and cost Failed, began 07:00, took 5 min w-0{15}2 All steps: no time was recorded · no cost was recorded .* Review not recorded Claude 1 not recorded/,
     )
     assert.ok(!html().includes('<b>a criterion'))
-    assert.match(html(), /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a><\/p>/)
-    // The rest is one fold below, closed.
-    const [, about] = html().split('<details data-note="about shop a"><summary>About this task</summary>')
-    assert.match(
-      text(about!),
-      /^a due before 1 Feb In progress: 1 Work runs\. #41 is open\. example\/other#9 is open\. Written by hand Read at 09:00, its Works at 09:00\./,
-    )
+    assert.match(html(), /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a><\/span><\/div><\/li>/)
+    assert.match(text(html()), / Read at 09:00, its Works at 09:00\./)
     if (phone) at.dialog().close()
   }
   at.emit('toggle', { dataset: { note: `work ${ref(2)}` }, open: true })
@@ -3799,7 +3889,7 @@ test('on a phone Tasks has no table, no button for it and no second column, and 
     assert.equal(grouped(html)[0]!.heading, 'To do 1')
     at.go(linkOf(html, 'a'))
     assert.equal(at.dialog().open, true)
-    assert.match(text(at.dialog().innerHTML), /^shop A To do /)
+    assert.match(text(at.dialog().innerHTML), /^shop A .*State To do /)
     at.dialog().close()
     assert.equal(at.location.hash, '#tasks')
   }
@@ -3941,7 +4031,7 @@ test('a press on a task in the list of a phone and in the table opens its dialog
     assert.ok(!html.includes('<img'), html)
     assert.match(
       text(html),
-      /^shop <img src=x> Sell Waiting, PR 41 open, PR 7 merged, PR 9 state not known: no destination No Work yet\. About this task a due now Waiting: A word from night@example\.com\. Written by hand Read at 09:00\.$/,
+      /^shop <img src=x> Sell A word from night@example\.com\. Written by hand State Waiting Pull requests PR 41 open, PR 7 merged, PR 9 state not known: no destination Due Now ID a No Work yet\. Read at 09:00\.$/,
     )
     assert.match(html, /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a>.*<a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a>/)
     at.dialog().close()
@@ -3957,9 +4047,9 @@ test('a press on a task in the list of a phone and in the table opens its dialog
   for (const [count, says] of [
     [
       6,
-      /^shop A To do, PR 2 open, PR 5 state not known: no answer No Work yet\. .* 4 merged or closed PR 1 merged PR 3 closed PR 4 merged PR 6 merged Read at /,
+      /^shop A .*State To do Pull requests PR 2 open, PR 5 state not known: no answer 4 merged or closed PR 1 merged PR 3 closed PR 4 merged PR 6 merged Due Now .* No Work yet\. /,
     ],
-    [5, /^shop A To do, PR 1 merged, PR 2 open, PR 3 closed, PR 4 merged, PR 5 state not known: no answer No Work yet\. /],
+    [5, /^shop A .*State To do Pull requests PR 1 merged, PR 2 open, PR 3 closed, PR 4 merged, PR 5 state not known: no answer Due Now .* No Work yet\. /],
   ] as const) {
     const many = await page(lists([item('a', { pulls: pulls.slice(0, count) })]))
     many.go(linkOf(many('#tasks'), 'a'))
@@ -3973,7 +4063,10 @@ test('a press on a task in the list of a phone and in the table opens its dialog
     }),
   )
   older.go(linkOf(older('#tasks'), 'a'))
-  assert.match(text(older.dialog().innerHTML), /^shop A To do, PR 41 The Works are not known: the Host gave no whole list of this Project\./)
+  assert.match(
+    text(older.dialog().innerHTML),
+    /^shop A #41 is open\. State To do Pull request PR 41 Due Now ID a The Works are not known: the Host gave no whole list of this Project\./,
+  )
 })
 
 test('a Work folds out its steps with Worker, duration, outcome, criteria, Check verdict and what it published', async () => {
@@ -4065,27 +4158,27 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   assert.deepEqual([...rows.keys()], [ref(1), ref(4), ref(3), ref(5), ref(2)])
   assert.match(
     see(1),
-    /Change 5 min 1 min ago Title 1 Succeeded, began 09:00, took 5 min, development, PR 41 w-0000000000000001 All steps: 6 min · no cost was recorded Writing the change gpt-x · Night · 4 min 4 min, succeeded Night, gpt-x 1,200 tokens in, 30 tokens out, cost not recorded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Left to the Check fourth Evidence ran it alone Check passed · 2 min 2 min, passed host Published: PR 41/,
+    /Change 5 min 1 min ago Title 1 Writing the change 1 of 4 met, 1 left to the Check 4 min Unmet second none Blocked third no network first <b>proof<\/b> Left to the Check fourth ran it alone Check Passed 2 min Pull request PR 41 Models, time and cost Succeeded, began 09:00, took 5 min, development w-0000000000000001 All steps: 6 min · no cost was recorded .* Writing the change gpt-x Night 4 min 1,200 not recorded 30 not recorded Check Host 2 min/,
   )
   assert.ok(!html.includes('<b>proof'))
   assert.match(
     see(2),
-    /Review 5 min 1 min ago Title 2 Succeeded.*Review Claude 1 Succeeded claude-code\/1, model not recorded cost not recorded Published: comment/,
+    /Review 5 min 1 min ago Title 2 Review Done Pull request comment Models, time and cost Succeeded.* Review not recorded Claude 1 not recorded/,
   )
-  assert.match(see(3), /Research 5 min 1 min ago Title 3 .*Report, lane 1 Night Succeeded Night, model not recorded cost not recorded Synthesis succeeded/)
+  assert.match(see(3), /Research 5 min 1 min ago Title 3 Report, lane 1 Done Synthesis Done .*Report, lane 1 not recorded Night not recorded/)
   assert.match(
     see(4),
-    /Repair failed 5 min 1 min ago Title 4 Failed.*, development .*a criterion was not met.*Writing the change Night · failed gave up, ask night@example\.com Failed Night/,
+    /Repair failed 5 min 1 min ago Title 4 a criterion was not met Writing the change Failed Gave up, ask night@example\.com Models, time and cost Failed.*, development .* Night /,
   )
   assert.match(
     see(5),
-    /Change runs 1 min ago Title 5 Running, began 09:00, development w-0000000000000005 Waiting for a free Slot Writing the change Night · running Running Night, model not recorded yet Check not begun/,
+    /Change runs 1 min ago Title 5 Waiting for a free Slot Writing the change Running Check Not begun Models, time and cost Running, began 09:00, development w-0000000000000005 .* Writing the change not recorded yet Night/,
   )
-  assert.doesNotMatch(see(5), /took|passed|All steps/)
+  assert.doesNotMatch(see(5), /took|passed|All steps/i)
   const hidden = await page(view, { storage: new Map([['hide-emails', '1']]), item: async () => ({ status: 200, body: { works } }) })
   hidden.go(linkOf(hidden('#tasks'), 'a'))
   await hidden.settle()
-  assert.match(text(hidden.dialog().innerHTML), /gave up, ask hidden/)
+  assert.match(text(hidden.dialog().innerHTML), /Gave up, ask hidden/)
   assert.doesNotMatch(hidden.dialog().innerHTML, /night@example/)
   // A fold stays open over a repaint.
   at.emit('toggle', { dataset: { note: `work ${ref(1)}` }, open: true })
@@ -4094,13 +4187,130 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   assert.match(at.dialog().innerHTML, new RegExp(`data-note="work ${ref(1)}" open>`))
 })
 
-/** The rows of the steps of the Works in a dialog, closed: the lines of each. */
+/** The lines of the steps of the Works in a dialog: the name of each, what came of it, its time and why it failed. */
 const stepRows = (html: string) =>
-  [...html.matchAll(/<li><details data-note="step [^"]*"(?: open)?><summary>([\s\S]*?)<\/summary>/g)].map(([, row]) =>
-    [...row!.matchAll(/<(?:b|span)[^>]*>([^<]*)</g)].map(([, line]) => plain(line!)),
+  [...html.matchAll(/<li>(?:<details data-note="step [^"]*"(?: open)?><summary>|<div class="line">)([\s\S]*?)<\/(?:summary|div)>/g)]
+    .map(([, row]) => [...row!.matchAll(/<(?:b|span)[^>]*>([^<]+)</g)].map(([, line]) => plain(line!)))
+    .filter(([name]) => name !== 'Pull request')
+/** The table of an opened Work with a row for each try: its cells. */
+const triesOf = (html: string) =>
+  [...(/<tbody>([\s\S]*?)<\/tbody>/.exec(html)?.[1] ?? '').matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) =>
+    [...row!.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(([, cell]) => text(cell!)),
   )
+/** The criteria of an opened Work in their order: each line, and whether it is open. */
+const criteriaOf = (html: string) =>
+  [...html.matchAll(/<details data-note="crit [^"]*"( open)?><summary>([\s\S]*?)<\/summary>/g)].map(([, open, line]) => [text(line!), !!open])
+const criteria = (...statuses: string[]) => ({
+  status: 'done',
+  reason: '',
+  criteria: statuses.map((status, n) => ({ id: `c${n + 1}`, status, evidence: `proof ${n + 1} of night@example.com` })),
+})
 
-test('a Work is one row a step with its model in short, Account, time and cost, a line of the total above them, and each Attempt whole in its row, on a phone and in a wide window', async () => {
+test('an opened Work has a line for each step with what came of it and its time, its pull request, and one fold with its ID, Workflow, models and tokens', async () => {
+  const work = shownWork(
+    1,
+    [
+      ['implement', 'succeeded', [['succeeded', 'codex/1']]],
+      ['check', 'succeeded', [['succeeded', 'host']]],
+      ['review', 'succeeded', [['succeeded', 'claude-code/1']]],
+    ],
+    (one) => {
+      Object.assign(one.steps[0].attempts[0], {
+        model: 'claude-opus-5-6',
+        startedAt: '2026-01-15T08:10:00.000Z',
+        usage: { durationMs: 240_000, inputTokens: 1200, cacheReadTokens: 1100, outputTokens: 30, costUsd: 2 },
+        report: criteria('met', 'met', 'met', 'met', 'met'),
+      })
+      Object.assign(one.steps[2].attempts[0], { model: 'claude-haiku-5-5', usage: { durationMs: 120_000, costUsd: 0.5 } })
+      one.check = { verdict: 'pass', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 }
+      one.publication = { attempts: [], number: 41, url: 'https://example.com/shop/pull/41', comment: 'https://example.com/c/1' }
+    },
+    'A',
+  )
+  const at = await opensTask(work, 'succeeded')
+  const html = at.dialog().innerHTML
+  assert.deepEqual(stepRows(html), [
+    ['Writing the change', '5 of 5 met', '4 min'],
+    ['Check', 'Passed', '2 min'],
+    ['Review', 'Done', '2 min'],
+  ])
+  // A step with nothing more to say has no fold; the title is that of the task and is not said again.
+  assert.deepEqual(
+    [...html.matchAll(/data-note="step [^ ]* ([^"]*)"/g)].map(([, id]) => id),
+    ['implement'],
+  )
+  assert.match(text(html), /5 min 1 min ago Writing the change .* 2 min Pull request PR 41 , comment Models, time and cost /)
+  const [above, below] = html.split(`<details data-note="figures ${ref(1)}"><summary>Models, time and cost</summary>`) as [string, string]
+  assert.doesNotMatch(text(above), /w-0|Opus|Haiku|token|1,200|\$|development|began/i)
+  assert.match(
+    text(below),
+    /^Succeeded, began 09:00, took 5 min, development w-0{15}1 All steps: 8 min · \$2\.50 .* Costs are at API prices, not what is paid\. Read at/,
+  )
+  assert.deepEqual(triesOf(below), [
+    ['Writing the change', 'Opus 5.6', 'Codex 1', '4 min from 08:10', '1,200', '1,100', '30', '$2.00'],
+    ['Check', '', 'Host', '2 min', '', '', '', ''],
+    ['Review', 'Haiku 5.5', 'Claude 1', '2 min', 'not recorded', 'not recorded', 'not recorded', '$0.50'],
+  ])
+  assert.equal(occurrences('API prices', html), 1)
+})
+
+test('a criterion that is not met stands first and is open, with its step, until a press closes it; the others are closed, and no email stands in one', async () => {
+  const work = shownWork(1, [['implement', 'failed', [['failed', 'codex/1']]]], (one) => {
+    Object.assign(one.steps[0].attempts[0], { report: criteria('met', 'unmet', 'met'), reason: 'the second is not met' })
+  })
+  const at = await opensTask(work, 'failed')
+  const html = () => at.dialog().innerHTML
+  const step = () => new RegExp(`<details data-note="step ${ref(1)} implement"( open)?>`).exec(html())![1] === ' open'
+  assert.deepEqual(stepRows(html()), [['Writing the change', '2 of 3 met', 'The second is not met']])
+  assert.match(html(), /<span class="st failed">2 of 3 met<\/span>/)
+  assert.equal(step(), true)
+  assert.deepEqual(criteriaOf(html()), [
+    ['Unmet c2', true],
+    ['c1', false],
+    ['c3', false],
+  ])
+  assert.match(text(html()), /Unmet c2 proof 2 of night@example\.com c1 /)
+  at.emit('toggle', { dataset: { note: `step ${ref(1)} implement` }, open: false })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(step(), false)
+  at.press({ hide: '1' })
+  at.dialog().close()
+  at.go(linkOf(at('#tasks'), 'a'))
+  await at.settle()
+  assert.match(text(html()), /proof 2 of hidden/)
+  assert.doesNotMatch(html(), /night@/)
+  // What is left to the Check is neither met nor a failure, and criteria that were left out are said.
+  const more = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => {
+    one.steps[0].attempts[0].report = criteria('check', ...Array(50).fill('met'))
+  })
+  const kept = (await opensTask(more, 'succeeded')).dialog().innerHTML
+  assert.deepEqual(stepRows(kept), [['Writing the change', '49 of 50 met, 1 left to the Check, 1 not shown']])
+  assert.match(kept, /<span class="st">49 of 50 met/)
+  assert.deepEqual(criteriaOf(kept)[0], ['Left to the Check c1', false])
+  // A step that runs again says so, not what came of the try before.
+  const again = shownWork(
+    1,
+    [
+      [
+        'implement',
+        'running',
+        [
+          ['failed', 'codex/1'],
+          ['running', 'codex/1'],
+        ],
+      ],
+    ],
+    (one) => {
+      one.steps[0].attempts[0].report = criteria('unmet')
+      one.steps[0].attempts[1].startedAt = '2026-01-15T08:14:00.000Z'
+    },
+  )
+  const runs = (await opensTask(again, 'running')).dialog().innerHTML
+  assert.match(runs, /<span class="st runs">2 tries · Running since 08:14<\/span>/)
+})
+
+test('a step says how many tries it took and opens to each with its reason, and the table has a row for each with its model in short, Account, time, tokens and cost below the total, on a phone and in a wide window', async () => {
   const worker = (ref: string, from: number, to: number, usage: object, more: object = {}) => ({
     id: `a-${from}`,
     status: 'succeeded',
@@ -4154,36 +4364,44 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
     await at.settle()
     const html = phone ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML)
     assert.deepEqual(stepRows(html), [
-      ['Writing the change', 'Opus 5.6 · Claude 3 · 2 tries · 6 min · $2.10'],
-      ['Check', 'passed · 12 min'],
-      ['Review', 'claude-haiku-5-5-20260101 · Claude 1 · 3 min · $0.60'],
-      ['Repair', 'Opus 5.6 · Claude 3 · 2 tries · 2 min, 1 try without a time · $0.50, 1 try without a cost'],
-      ['Check 2', 'failed · 4 min', 'exited with 1'],
-      ['Report', 'auto · Web · 4 min'],
-      ['Quotations', 'Host · 1 min'],
+      ['Writing the change', '2 tries · Done', '6 min'],
+      ['Check', 'Passed', '12 min'],
+      ['Review', 'Done', '3 min'],
+      ['Repair', '2 tries · Done', '2 min'],
+      ['Check 2', 'Failed', '4 min', 'Exited with 1'],
+      ['Report', 'Done', '4 min'],
+      ['Quotations', 'Done', '1 min'],
     ])
-    // The arrow of a step stands in the line of its name, whose element ends with the name, and none stands below the step.
-    assert.ok(html.includes('<summary><b>Writing the change</b><span class="d">'), html)
-    const [above, below] = html.split('<ol class="steps">') as [string, string]
-    assert.match(
-      text(above),
-      /Costs are at API prices, not what is paid\. .*All steps: 32 min, 1 try without a time · \$3\.20, 1 step and 1 try without a cost$/,
+    // The arrow of a step stands in the line of its name, whose element ends with the name, and only one with more to say has it.
+    assert.ok(html.includes('<summary><b>Writing the change</b><span class="st">'), html)
+    assert.deepEqual(
+      [...html.matchAll(/data-note="step [^ ]* ([^"]*)"/g)].map(([, id]) => id),
+      ['implement', 'repair-1'],
     )
-    const opened = below.split('<li><details').map(text)
-    assert.match(
-      opened[1]!,
-      /Try 1, began 08:10, 1 min, failed claude-code\/3, claude-opus-5-6 \$0\.10 The Worker could not take it: overloaded Try 2, began 08:12, 5 min, succeeded claude-code\/3, claude-opus-5-6 1,200,000 tokens in, 1,100,000 of them from the cache, 30 tokens out, \$2\.00$/,
-    )
-    assert.match(opened[2]!, /Began 08:18, 12 min, passed$/)
-    assert.match(opened[4]!, /Try 2, began 08:35, lost, found at 08:59 claude-code\/3, model not recorded cost not recorded$/)
-    assert.match(opened[6]!, /Began 08:40, 4 min, succeeded Web, auto cost not recorded$/)
-    assert.match(opened[7]!, /Began 08:44, 1 min, succeeded Host, citations\/quote About this task /)
+    const [above, below] = html.split('Models, time and cost</summary>') as [string, string]
+    const opened = above.split('<li><').map(text)
+    assert.match(opened[1]!, /Try 1 Failed began 08:10 1 min The Worker could not take it: overloaded Try 2 Done began 08:12 5 min$/)
+    assert.match(opened[4]!, /Try 1 Done began 08:33 2 min Try 2 Lost, found at 08:59 began 08:35$/)
+    assert.match(text(below), / All steps: 32 min, 1 try without a time · \$3\.20, 1 step and 1 try without a cost Step /)
+    assert.equal(occurrences('Costs are at API prices, not what is paid.', html), 1)
+    const none = 'not recorded'
+    assert.deepEqual(triesOf(below), [
+      ['Writing the change, try 1', 'Opus 5.6', 'Claude 3', '1 min from 08:10', none, none, none, '$0.10'],
+      ['Writing the change, try 2', 'Opus 5.6', 'Claude 3', '5 min from 08:12', '1,200,000', '1,100,000', '30', '$2.00'],
+      ['Check', '', 'Host', '12 min from 08:18', '', '', '', ''],
+      ['Review', 'claude-haiku-5-5-20260101', 'Claude 1', '3 min from 08:30', none, none, none, '$0.60'],
+      ['Repair, try 1', 'Opus 5.6', 'Claude 3', '2 min from 08:33', none, none, none, '$0.50'],
+      ['Repair, try 2', none, 'Claude 3', 'not recorded from 08:35', none, none, none, none],
+      ['Check 2', '', 'Host', '4 min from 08:35', '', '', '', ''],
+      ['Report', 'auto', 'Web', '4 min from 08:40', none, none, none, none],
+      ['Quotations', '', 'Host, citations/quote', '1 min from 08:44', '', '', '', ''],
+    ])
     at.dialog().close()
   }
   assert.match(declared('.steps>li>details>summary>b::after'), /^content:'›';/)
   assert.equal(declared('.steps>li>details>summary::after'), 'content:none')
   assert.equal(declared('.steps>li>[open]>summary>b::after'), 'content:none')
-  // Another fold in a step, as "Evidence", keeps its own.
+  // Another fold in a step, as that of a criterion, keeps its own.
   assert.match(declared('summary::after'), /^content:'›';/)
   assert.equal(declared('.steps summary::after'), '')
   // Without any cost there is no word of prices; a step that runs says since when, and is not among what lacks a figure.
@@ -4200,8 +4418,8 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
   )
   const other = await opensTask(bare, 'running')
   assert.deepEqual(stepRows(other.dialog().innerHTML), [
-    ['Writing the change', 'Codex 1 · 4 min'],
-    ['Check', 'running since 08:14'],
+    ['Writing the change', 'Done', '4 min'],
+    ['Check', 'Running since 08:14'],
   ])
   assert.match(text(other.dialog().innerHTML), /All steps: 4 min · no cost was recorded/)
   assert.doesNotMatch(text(other.dialog().innerHTML), /API prices/)
@@ -4216,10 +4434,11 @@ test('a Work is one row a step with its model in short, Account, time and cost, 
   const odd = detail(open, 'Odd', ['reports-2.report-0'])
   const last = await opensTask(odd, 'running')
   assert.deepEqual(stepRows(last.dialog().innerHTML), [
-    ['Writing the change', 'Codex 1 · not finished · under $0.01', 'the Worker could not take it: quota'],
-    ['Report, lane 1', 'failed', 'no Worker is left'],
-    ['Report, lane 2', 'Codex 1 · not confirmed stopped'],
+    ['Writing the change', 'Not finished', 'The Worker could not take it: quota'],
+    ['Report, lane 1', 'Failed', 'No Worker is left'],
+    ['Report, lane 2', 'Not confirmed stopped'],
   ])
+  assert.equal(triesOf(last.dialog().innerHTML)[0]!.at(-1), 'under $0.01')
 })
 
 test('a row of a running Work on Home and one of a published change on Tasks open the steps of their Work, and the change keeps its link', async () => {
@@ -4260,8 +4479,8 @@ test('a row of a running Work on Home and one of a published change on Tasks ope
   )
   assert.match(html, /<\/button><\/div><a href="https:\/\/github\.com\/example\/shop\/pull\/3">PR 3<\/a>/)
   for (const [id, says] of [
-    [RUNNING, /^The export command writes CSV shop, w-0{15}1 Step not known Steps Change development .* Running, began/],
-    [ref(3), /^Published it shop, w-0{15}3 Steps Change development .* Succeeded, began/],
+    [RUNNING, /^The export command writes CSV shop, w-0{15}1 Step not known Steps Change runs .* Running, began .*, development /],
+    [ref(3), /^Published it shop, w-0{15}3 Steps Change .* Succeeded, began .*, development /],
   ] as const) {
     at.press({ [id === RUNNING ? 'run' : 'work']: id })
     await at.settle()
@@ -4277,7 +4496,7 @@ test('a row of a running Work on Home and one of a published change on Tasks ope
   shown.running = []
   await at.refresh({ dataset: {}, classList: { contains: () => false } })
   const gone = at.dialog().innerHTML
-  assert.match(text(gone), /Change development .* No longer listed, began .* Its steps were read while it ran\. /)
+  assert.match(text(gone), /Change no longer listed .* Its steps were read while it ran\. .* No longer listed, began .*, development /)
   assert.equal(stepRows(gone).length, 1)
 })
 
@@ -4308,8 +4527,8 @@ test('a Work that left the list keeps the end that was read of it, and where its
   ] as const) {
     reply = work(status)
     await leaves()
-    assert.match(says(), new RegExp(`Steps Change development .* ${word}, began`))
-    assert.doesNotMatch(says(), /No longer listed|read while it ran/)
+    assert.match(says(), new RegExp(`Steps Change .* ${word}, began .*, development `))
+    assert.doesNotMatch(says(), /No longer listed|read while it ran/i)
     at.dialog().close()
   }
   reply = { status: 500, body: {} }
@@ -4324,7 +4543,7 @@ test('a Work that left the list keeps the end that was read of it, and where its
   reply = work('succeeded')
   at.press({ older: '1' })
   await at.settle()
-  assert.match(says(), /Succeeded, began .* Writing the change/)
+  assert.match(says(), /Writing the change .* Succeeded, began /)
   assert.doesNotMatch(says(), /could not be read/)
 })
 
@@ -4355,7 +4574,7 @@ test('a dialog shows 10 Works and asks for older ones on a press, one read at a 
   await at.settle()
   assert.equal(rows(), 20)
   assert.match(text(at.dialog().innerHTML), /The Works could not be read: the read took over 60 s\./)
-  assert.match(text(at.dialog().innerHTML), /^shop A To do .*Its steps could not be read: gone/)
+  assert.match(text(at.dialog().innerHTML), /^shop A .*State To do .*Its steps could not be read: gone/)
   fail = false
   at.press({ older: '1' })
   held.shift()!()
@@ -4426,7 +4645,7 @@ test('the address names the open task: it opens again after a reload, and going 
   assert.deepEqual([at.dialog().open, at.location.hash], [false, '#tasks'])
   const again = await page(view, { hash: link })
   assert.equal(again.dialog().open, true)
-  assert.match(text(again.dialog().innerHTML), /^shop Sell .*About this task a b /)
+  assert.match(text(again.dialog().innerHTML), /^shop Sell .* ID a b /)
   again.dialog().close()
   assert.equal(again.location.hash, '#tasks')
   // Close after a link went back to the entry before it, and added none.
@@ -4474,8 +4693,8 @@ test('a reason says its Works in words where the Host says them, and the dialog 
   const all = text(at('#tasks'))
   assert.match(all, /its last Work failed; 1 Work runs; example\/other#278 is open/)
   for (const [title, says] of [
-    ['gone', /^shop Gone To do The Host no longer holds the Works this task names\./],
-    ['new', /^shop New To do No Work yet\./],
+    ['gone', /^shop Gone .*State To do .* ID gone The Host no longer holds the Works this task names\./],
+    ['new', /^shop New .*State To do .* ID new No Work yet\./],
   ] as const) {
     at.go(linkOf(at('#tasks'), title))
     assert.match(text(at.dialog().innerHTML), says, title)
@@ -4555,9 +4774,12 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
     .innerHTML.split(/(?=<details class="work)/)
     .slice(1)
   assert.deepEqual(
-    shown.map((row) =>
-      text(/<summary>([\s\S]*?)<\/p>\s*<p class="d">w-/.exec(row)![1]!).replace(/ 5 min 1 min ago Title \d.*?, began \d\d:\d\d, took \d+ min/, ''),
-    ),
+    shown.map((row) => {
+      const [, kind] = /<span class="n">([^<]*)</.exec(row)!
+      const [, workflow] = /, took \d+ min(?:, (\w+))?</.exec(row)!
+      const [, pull] = /<b>Pull request<\/b><span>([^<]*)</.exec(row) ?? []
+      return [kind, workflow, pull].filter(Boolean).join(', ')
+    }),
     ['Research', 'Repair, development, PR 278', 'Review, PR 278', 'Change, development, PR 290', 'Repair, development, PR 290', 'Review, PR 290'],
   )
   // An address that is not https is named and not linked, of a pull request of the task and of what a Work published.
@@ -4571,7 +4793,7 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
   other.go(linkOf(other('#tasks'), 'a'))
   await other.settle()
   const dialog = other.dialog().innerHTML
-  assert.match(text(dialog), /^shop A To do, PR 7 open .*Published: PR 41 ?, comment/)
+  assert.match(text(dialog), /^shop A .*State To do Pull request PR 7 open .*Pull request PR 41 ?, comment/)
   assert.ok(!dialog.includes('javascript:'), dialog)
 })
 
@@ -4801,10 +5023,10 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
   })
   const at = await opensTask(work, 'succeeded')
   const shown = text(at.dialog().innerHTML)
-  assert.match(shown, /Check 22 tries · failed · 2 min, 21 tries without a time/)
-  assert.doesNotMatch(shown, /passed/)
+  assert.match(shown, /Check 22 tries · Failed 2 min .* All steps: 2 min, 21 tries without a time/)
+  assert.doesNotMatch(shown, /passed/i)
   assert.match(shown, /Not published: no network/)
-  assert.match(shown, /2 earlier Attempts not shown\. Try 3, lost .* Try 22, 2 min, failed host/)
+  assert.match(shown, /2 earlier Attempts not shown\. Try 3 Lost .* Try 22 Failed 2 min /)
   // A step of a later round counts from 2, though its ID counts the repairs.
   const rounds = shownWork(
     1,
@@ -4827,10 +5049,10 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
     const at = await opensTask(many, 'succeeded')
     return stepRows(at.dialog().innerHTML).map((row) => row.join(' '))
   }
-  assert.deepEqual(await lines('pass', 'failed', 'succeeded', 'pending'), ['Check failed', 'Check 2 passed · 2 min', 'Check 3 not begun'])
-  assert.deepEqual(await lines('pass', 'succeeded', 'running'), ['Check passed · 2 min', 'Check 2 running'])
+  assert.deepEqual(await lines('pass', 'failed', 'succeeded', 'pending'), ['Check Failed', 'Check 2 Passed 2 min', 'Check 3 Not begun'])
+  assert.deepEqual(await lines('pass', 'succeeded', 'running'), ['Check Passed 2 min', 'Check 2 Running'])
   // One that ended without a Verdict leaves that of the Check before it.
-  assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Check passed · 2 min', 'Check 2 failed'])
+  assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Check Passed 2 min', 'Check 2 Failed'])
 })
 
 test('a view of an older release, without `askedMore` and `settings.workspaces`, draws every page', async () => {
@@ -4868,7 +5090,7 @@ test('a text, the Works of a task and those of a failed Work that never come end
       'dlg',
       { older: '1' },
       { works: [work] },
-      /Writing the change succeeded/,
+      /Writing the change Done/,
     ],
     [
       () => {
@@ -4878,7 +5100,7 @@ test('a text, the Works of a task and those of a failed Work that never come end
       'dlg',
       { older: '1' },
       { works: [{ ...work, id: failed }] },
-      /Writing the change succeeded/,
+      /Writing the change Done/,
     ],
   ] as const) {
     reply = never
@@ -4914,7 +5136,7 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   await at.settle()
   assert.match(
     text(at.dialog().innerHTML),
-    /Change runs 1 min ago Title 1 Running.* Waiting for a free Slot .* 1 more criterion About this task .* Read at 09:00, its Works at 09:00\.$/,
+    /Change runs 1 min ago Title 1 Waiting for a free Slot .* 1 more criterion Models, time and cost Running, .* Read at 09:00, its Works at 09:00\.$/,
   )
   Object.assign(shown, lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'failed' }] })]))
   // Written again, the dialog of the stand-in is at its top and has lost the focus, so the page has to put both back.
@@ -4938,7 +5160,7 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   at.press({ now: '1' })
   await at.settle()
   assert.equal(focused.at(-1), '[data-close="1"]')
-  assert.match(text(at.dialog().innerHTML), /Change failed 1 min ago Title 1 Failed/)
+  assert.match(text(at.dialog().innerHTML), /Change failed 1 min ago Title 1 .* Failed, began /)
   assert.match(text(at.dialog().innerHTML), /Its steps were read while it ran/)
   assert.doesNotMatch(text(at.dialog().innerHTML), /Waiting for/)
   const unread = made((answer) => {
@@ -6419,9 +6641,9 @@ test('a press on a failed Work reads it then and shows its steps, reason and pul
   await at.settle()
   assert.deepEqual(at.asked, [`work=${ref(2)}&from=0`])
   const html = () => at.dialog().innerHTML
-  assert.match(text(html()), /Why listed reason .*refused by hidden .*Writing the change .*failed.* Failed codex\/1/)
+  assert.match(text(html()), /Why listed reason .*refused by hidden Writing the change Failed .*Failed, .* Codex 1 /)
   assert.ok(html().includes('<a href="https://example.com/shop/pull/8">PR 8</a>'), html())
-  assert.match(html(), /<details class="work" data-note="work w-0000000000000002" open>/)
+  assert.match(html(), /<details class="work step failed" data-note="work w-0000000000000002" open>/)
   // It stays over a read, and once closed does not come back over another dialog.
   await at.refresh({ dataset: {}, classList: { contains: () => false } })
   assert.match(text(html()), /Writing the change/)
@@ -7130,6 +7352,16 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     'height:100dvh;max-height:none;',
   ])
     assert.ok(wideLayout.includes(rule), rule)
+  // The facts of a task stand beside its Works only where its own column has the room, whatever the window is, and nothing caps it.
+  const [, beside] =
+    /\.two>\.pane\{[^}]*container-type:inline-size\}[\s\S]*?@container \(min-width:(\d+)px\)\{\s*\.opened\{display:grid;grid-template-columns:minmax\(0,1fr\) 220px;/.exec(
+      wideLayout,
+    )!
+  assert.equal(beside, '860')
+  assert.match(wideLayout, /\.opened>\.facts\{grid-area:1 \/ 2;position:sticky;top:0;[^}]*border-left:1px solid var\(--line\)\}/)
+  assert.doesNotMatch(wideLayout, /max-width:760px|\.two>\.pane>\*/)
+  assert.match(declared('.facts'), /^display:flex;flex-wrap:wrap;/)
+  assert.match(declared('.frame'), /^overflow:auto;/)
   // An older browser drops a height in `dvh`: without the same in `vh` before it a long dialog or column would not scroll.
   const heights = [...wideLayout.matchAll(/([\w-]+:[^;{}]*\ddvh[^;{}]*)/g)].map(([, one]) => one!)
   assert.equal(heights.length, 3)
@@ -10543,10 +10775,10 @@ test('in the wide layout the table has a Project to sort by, each with its dot, 
   at.turn(false)
   assert.match(at('#tasks'), /data-usual/)
   at.go(linkOf(at('#tasks'), 'Cut'))
-  assert.match(text(at.dialog().innerHTML), /^shop Cut .* About this task Cut codex\/1 · due now In progress: /)
+  assert.match(text(at.dialog().innerHTML), /^shop Cut State In progress Worker codex\/1 Due Now ID Cut /)
   at.dialog().close()
   at.go(linkOf(at('#tasks'), 'Ask'))
-  assert.match(text(at.dialog().innerHTML), /^shop Ask .* About this task Ask due now Waiting: A word\. Written by hand /)
+  assert.match(text(at.dialog().innerHTML), /^shop Ask A word\. Written by hand State Waiting Due Now ID Ask /)
 })
 
 test('a part of System stands beside the list or in the dialog of a phone; another takes its place, a read and a window that changes keep it, and one that a read takes away leaves the first that waits', async () => {
@@ -11019,36 +11251,35 @@ test('a row has a short name made from its text, and two that would have the sam
     ['Bake the bread: with seeds and with a crust that is dark', 'Bake the bread: with seeds and with a crust that is dark'],
     ['Bake the bread: without any seeds, for the ones who ask. Soon.', 'Bake the bread: without any seeds, for the ones who ask'],
   ]
-  const at = await page(
-    made(
-      (answer) => {
-        quiet(answer)
-        answer.todo.items = [{ project: 'shop', list: listed(cases.map(([title], n) => item(`t${n}`, { title }))) }]
+  const view = made(
+    (answer) => {
+      quiet(answer)
+      answer.todo.items = []
+    },
+    {
+      research: {
+        result: {
+          results: ['Bake the bread: with seeds and with a crust that is dark', 'Bake the bread: without any seeds, for the ones who ask'].flatMap((title, n) =>
+            ['running', 'succeeded'].map((status, k) => ({
+              ...researchList().results[0]!,
+              work: `w-000000000000000${2 * n + k}`,
+              project: 'shop',
+              topic: 'bread',
+              title,
+              status,
+            })),
+          ),
+        } as any,
       },
-      {
-        research: {
-          result: {
-            results: ['Bake the bread: with seeds and with a crust that is dark', 'Bake the bread: without any seeds, for the ones who ask'].flatMap(
-              (title, n) =>
-                ['running', 'succeeded'].map((status, k) => ({
-                  ...researchList().results[0]!,
-                  work: `w-000000000000000${2 * n + k}`,
-                  project: 'shop',
-                  topic: 'bread',
-                  title,
-                  status,
-                })),
-            ),
-          } as any,
-        },
-      },
-    ),
+    },
   )
+  const running = cases.map(([title], n) => ({ ...made().running[0]!, id: ref(n + 1), title }))
+  const at = await page({ ...view, running })
   at.turn(false)
-  at.press({ more: 'todo' })
-  const names = (html: string) => [...html.matchAll(/<a class="card"[^>]*>[\s\S]*?<span class="t">([^<]*)<\/span>/g)].map(([, name]) => plain(name!))
+  // The rows of what runs.
+  const names = (html: string) => [...html.matchAll(/ data-run="[^>]*>[\s\S]*?<span data-fit="" class="t">([^<]*)<\/span>/g)].map(([, name]) => plain(name!))
   assert.deepEqual(
-    names(at('#tasks')),
+    names(at('')),
     cases.map(([, name]) => name),
   )
   // So in the lists of Research, those that run and those that ended.
@@ -11091,16 +11322,18 @@ test('the whole title of a thing stands in the title of its row and is the headi
     at.dialog().close()
     for (const mode of ['list', 'table']) {
       at.press({ mode })
-      const [, link] = /<a class="(?:card|task)"([^>]*)>/.exec(at('#tasks'))!
+      const [, link, held] = /<a class="(?:card|task)"([^>]*)>([\s\S]*?)<\/a>/.exec(at('#tasks'))!
       assert.ok(link!.includes(` title="${long}"`), link)
+      // The row of a task has it whole.
+      assert.ok(long.length > 48 && text(held!) === long, held)
     }
     at.press({ mode: 'list' })
     at.go('#tasks?task=shop/t')
     await at.settle()
     const opened = width === 820 ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML)
-    assert.ok(text(opened).startsWith(`shop ${long} To do The Works are not known`), opened)
+    assert.ok(text(opened).startsWith(`shop ${long} Nothing is linked. State To do `), opened)
     assert.equal(occurrences(long, text(opened)), 1)
-    assert.match(text(opened), /About this task t due now /)
+    assert.match(text(opened), / Due Now ID t The Works are not known/)
     at.dialog().close()
     // A name that has all the words of its title, without the marks around them, is the title.
     for (const [id, name] of [
@@ -11110,7 +11343,7 @@ test('the whole title of a thing stands in the title of its row and is the headi
       at.go(`#tasks?task=shop/${id}`)
       await at.settle()
       const whole = text(width === 820 ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML))
-      assert.ok(whole.startsWith(`shop ${name.replaceAll('`', '')} To do The Works are not known`), whole)
+      assert.ok(whole.startsWith(`shop ${name.replaceAll('`', '')} Nothing is linked. State To do `), whole)
       assert.equal([...whole.matchAll(/sweep the/gi)].length, 1, whole)
       at.dialog().close()
     }
@@ -11143,7 +11376,7 @@ test('the ID of a Work in the text of a question or a task reads "a Work", and s
   at.go('#tasks?task=shop/t')
   await at.settle()
   const task = text(at.dialog().innerHTML)
-  assert.match(task, /^shop Look at a Work once .* About this task .* 1 Work runs\. Mend what a Work left\. /)
+  assert.match(task, /^shop Look at a Work once 1 Work runs\. Mend what a Work left\. State /)
   assert.ok(!task.includes(id), task)
   at.dialog().close()
   at('#research')
@@ -11165,7 +11398,7 @@ test('a press of the pointer takes the ring of focus away, and a key that moves 
   assert.match(declared('.it'), /margin:0 -12px;padding:5px 12px;.*border-radius:10px/)
   assert.match(declared(':is(#view,#dlg) summary'), /margin-inline:-12px;padding-inline:12px;border-radius:10px/)
   assert.match(declared(':is(#view,#dlg) [open]>summary'), /margin-bottom:10px/)
-  assert.match(declared('.held>p:first-child:not(.d)'), /margin-bottom:10px/)
+  assert.match(declared('.held>p:first-child'), /margin-bottom:10px/)
   // A column takes the focus from a press in it, and keeps it with a key that scrolls it.
   assert.equal(at.root.has('tab'), true)
   for (const [event, quiet, tagName] of [
@@ -11423,13 +11656,13 @@ test('a running Work chosen on Home and the task beside the list of Tasks each s
   const pane = () => text(paneOf(at.byId('view').innerHTML))
   const onHome = (read: boolean) => {
     assert.match(pane(), /^shop The export command writes CSV Began 19 min ago, w-0{15}1 /)
-    assert.match(pane(), read ? /Writing the change Codex 1/ : /Reading the Works…/)
+    assert.match(pane(), read ? /Writing the change .*Codex 1/ : /Reading the Works…/)
     assert.doesNotMatch(pane(), /Busy|The other/)
     assert.deepEqual(marked(at), [`run-${RUNNING}`])
   }
   const onTasks = (read: boolean) => {
-    assert.match(pane(), /^shop Busy In progress /)
-    assert.match(pane(), read ? /The other .*Writing the change Codex 1/ : /Reading the Works…/)
+    assert.match(pane(), /^shop Busy .*State In progress /)
+    assert.match(pane(), read ? /The other .*Writing the change .*Codex 1/ : /Reading the Works…/)
     assert.doesNotMatch(pane(), /The export/)
     assert.deepEqual(current(at.byId('view').innerHTML), ['Busy Running'])
   }
@@ -11749,7 +11982,7 @@ test('a task that was opened from a part of Home leads back to that part, by the
         at.emit('click', { closest: (selector: string) => (selector === 'a' ? { id: row, tagName: 'A', dataset: {}, getAttribute: () => href } : null) })
         at.go(href)
         await at.settle()
-        assert.match(text(at.dialog().innerHTML), /^shop Fault Stalled/, says)
+        assert.match(text(at.dialog().innerHTML), /^shop Fault .*State Stalled/, says)
         // What was pressed in the part has the focus again.
         let focused = 0
         at.found.set(`#${row}`, { focus: () => focused++ })

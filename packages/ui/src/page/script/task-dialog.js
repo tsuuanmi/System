@@ -1,14 +1,11 @@
-// The Works in the dialog of one, as rows. `said` is the title that the heading says.
-const workRows = (X, all, full, said) => {
-  const rows = all.slice(0, X.want)
-  return (
-    (rows.some((w) => full.get(w.id)?.total?.costUsd !== undefined) ? PRICES : '') +
-    rows.map((w) => workRow(X, w, full.get(w.id), said)).join('')
-  )
-}
-
 // The Works read so far, with no email while those are hidden.
 const read0 = (X) => new Map(veil({ w: [...X.full.values()], accounts: R.accounts }).w.map((w) => [w.id, w]))
+
+// These Works as rows, under a heading that `said` a title; an `only` one is open from the start.
+const workRows = (X, L, said, only) => {
+  const full = read0(X)
+  return L.map((w) => workRow(X, w, full.get(w.id), said, only)).join('')
+}
 
 // What stands beside a list of Works: that they are read, why they were not, and the button for more.
 const rest = (X, total) =>
@@ -62,22 +59,37 @@ const workHtml = (t, pane) => {
     head = pane
       ? paneHead(whose(b.project, 'No project'), e(name), [runs && `Began ${ago(runs.since)} ago`, b.id].filter(Boolean).join(', '))
       : `<h2>${e(name)}</h2><p class="d">${whose(b.project, 'No project')}, ${e(b.id)}${b.works.length > 1 ? `, ${b.works.length} times` : ''}</p>`
-  return `${head}${runs ? `<p class="gap">${e(doing(runs))} ${workersOf(runs)}</p>` : ''}${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(t, b.works, read0(t), b.title)}${rest(t, b.works.length)}${worksAt(t)}`
+  return `${head}${runs ? `<p class="gap">${e(doing(runs))} ${workersOf(runs)}</p>` : ''}${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(t, b.works.slice(0, t.want), b.title || b.id)}${rest(t, b.works.length)}${worksAt(t)}`
 }
 
-// The reason of a task in sentences, one for each of its parts. A name that begins one, as `owner/name#41`, stays as it is.
-const sentences = (t) =>
-  why(
-    t,
-    ((t.column === 'unknown' ? 'could not be checked: ' : '') + plain(t))
-      .split('; ')
-      .filter(Boolean)
-      .map((s) => s.replace(/^\p{Ll}+(?=[\s,.:…]|$)/u, (word) => cap1(word)) + (/[.!?…]$/.test(s) ? '' : '.'))
-      .join(' '),
-  )
+// What the facts of a task say too: that Works of it run, or that pull requests of it are open or merged, the last on a day.
+const RAN = RegExp('^' + IDS + ' runs?$'),
+  STANDS = /^(\S+(?:, \S+)*)(?: and \d+ more)? (?:is|are) (open|merged)(?:, the last on ([\d-]+))?$/,
+  repeats = (t, part) => {
+    const ran = RAN.exec(part)?.[1].split(', '),
+      [, refs, state] = STANDS.exec(part) || [],
+      its = (ref) => t.pulls.find((p) => p.ref === ref)?.url
+    return ran
+      ? ran.every((id) => t.works?.some((w) => w.id === id))
+      : !!refs && refs.split(', ').every((ref) => its(ref) && t.prs?.some((p) => p.url === its(ref) && p.state === state))
+  }
 
-// A task, in its dialog and beside the list: its Project and whole name, how it stands with its pull requests, its Works as steps
-// from the first to the last, and all else in a fold.
+// Why a task stands there, in sentences: what no fact says, and all of a wait; and the last merge. A name as `owner/name#41` stays as it is.
+const standing = (t) => {
+  const parts = t.because.split('; '),
+    wait = ['waiting', 'later', 'unknown'].includes(t.column) ? 0 : parts.findIndex((s) => s.startsWith('the list says it waits for: ')),
+    gone = parts.map((s, i) => (wait < 0 || i < wait) && repeats(t, s)),
+    says = plain(t)
+      .split('; ')
+      .filter((s, i) => s && !gone[i])
+  if (t.column === 'unknown') says[0] = 'could not be checked: ' + (says[0] ?? '')
+  return {
+    last: parts.map((s, i) => gone[i] && STANDS.exec(s)?.[3]).find(Boolean),
+    says: why(t, says.map((s) => s.replace(/^\p{Ll}+(?=[\s,.:…]|$)/u, (word) => cap1(word)) + (/[.!?…]$/.test(s) ? '' : '.')).join(' ')),
+  }
+}
+
+// A task, in its dialog and beside the list: its Project and whole name, why it stands there, its facts, and its Works in order.
 const taskHtml = (X) => {
   const t = D.tasks.find((t) => t.project === X.project && t.id === X.id)
   // Not in a list that was read whole, or of a Project that no list could be of.
@@ -89,25 +101,28 @@ const taskHtml = (X) => {
   )
   // Of more than five, those that are over are one fold.
   const over = prs.length > 5 ? prs.filter((_, i) => ['merged', 'closed'].includes(t.prs?.[i].state)) : [],
-    still = prs.filter((x) => !over.includes(x))
-  const full = read0(X),
-    total = t.works?.length,
+    still = prs.filter((x) => !over.includes(x)),
+    shut = over.map((x) => `<li>${x}</li>`).join('')
+  const total = t.works?.length,
     works = !t.works
       ? '<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>'
       : !total
         ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No Work yet.'}</p>`
-        : `${rest(X, total)}<div>${t.works
-            .slice(0, X.want)
-            .reverse()
-            .map((w) => workStep(X, w, full.get(w.id)))
-            .join('')}</div>`,
-    k = `${t.project} ${t.id}`,
-    state = waitsFor(t) ? GROUPS[0][1] : own(Object.fromEntries(COL), t.column)
-  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><p class="d stands">${[state, ...still].join(', ')}</p>${works}<div class="about">${fold(
-    'about ' + k,
-    'About this task',
-    `${dim(t.id)}${dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)]))}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${sentences(t)}${t.byHand ? ' <span class="tag">Written by hand</span>' : ''}</p>${over.length ? `<div class="shut">${fold('prs ' + k, over.length + ' merged or closed', `<ul class="prs">${over.map((x) => `<li>${x}</li>`).join('')}</ul>`)}</div>` : ''}${worksAt(X)}`,
-  )}</div>`
+        : `${rest(X, total)}<div>${workRows(X, t.works.slice(0, X.want).reverse(), t.title, total === 1)}</div>`,
+    state = own(Object.fromEntries(COL), t.column),
+    { says, last } = standing(t),
+    facts = [
+      ['State', waitsFor(t) ? `${GROUPS[0][1]}, ${state.toLowerCase()}` : state],
+      [
+        prs.length === 1 ? 'Pull request' : 'Pull requests',
+        [...still, last && 'the last on ' + last].filter(Boolean).join(', ') +
+          (shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`)),
+      ],
+      ['Worker', e(t.workers.map(called).join(', '))],
+      ['Due', e(cap(t.when))],
+      ['ID', e(t.id)],
+    ].filter(([, value]) => value)
+  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2>${says || t.byHand ? `<p class="d stands">${says}${t.byHand ? ' <span class="tag">Written by hand</span>' : ''}</p>` : ''}<div class="opened"><dl class="facts">${facts.map(([word, value]) => `<div><dt class="d">${word}</dt><dd>${value}</dd></div>`).join('')}</dl><div>${works}${worksAt(X)}</div></div>`
 }
 
 // Written again, the dialog keeps its place, the focus and the cursor in a field.
