@@ -8,7 +8,7 @@ related: ["[[packages/work/docs/workflows]]"]
 Code: `admit` in `src/index.ts`. What `work.submit` takes:
 
 - `development`, the default, needs `repository`, an approved workspace, and `ref`, by default `HEAD`: the base of the change. `investigate` and `operations` only read that commit.
-- `review` and `diff-review` need `reviews`, the Work whose pull request is read.
+- `review` needs `reviews`, the Work whose pull request is read.
 - `research` needs `project`, unless it is a replay, and takes a `topic`. For `brainstorm`, `attest` and `sort`, `project` is optional.
 
 Only `development`, `investigate` and `operations` take `repository` and `ref`. A Worker for each step must be registered, and for a change the Check runner too.
@@ -30,12 +30,11 @@ The ID of the Work is made from the key. A request sent again with its key finds
 
 ## Project and Memory
 
-A workspace is a Project. So is, for a Work that needs no repository and is no `review` or `diff-review`, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
+A workspace is a Project. So is, for a Work that needs no repository and is no `review`, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
 
 The Memory is `projects/<name>/memory.md`. The Host never writes one.
 
 - A Work with a repository belongs to that Project. One without may name `project` for its Memory. A review has the Project of the Work it reads.
-- A `diff-review` never gets the Memory, because what it gives leaves the machine.
 - The text is stored at admission, so a later edit reaches only later Works. At most 16 KiB is kept, and a line says how much was cut.
 - A file that cannot be read refuses the submission.
 

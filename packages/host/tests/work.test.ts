@@ -1363,12 +1363,16 @@ exec '${realGit}' "$@"
       JSON.stringify([
         ...settings,
         { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } },
+        // A capability is a free text: one that no Workflow asks for keeps neither the Account nor the Host from starting.
+        { id: 'muse-website', config: { accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE', capabilities: ['investigate.report', 'review.diff'] }] } },
         { id: 'research', config: { delete: true, keepDays: { logs: 0 } } },
       ]),
     )
     mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
     writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
     await serve(t, home)
+    const { workers } = await call(socketPath(home), 'worker.list', {})
+    assert.deepEqual(workers.find(({ ref }) => ref === 'muse-website/1')?.capabilities, ['investigate.report', 'review.diff', 'tier.standard'])
     const client = await connect(t, home)
     const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
     const measure = async (since = '2000-01-01T00:00:00Z', until = '2100-01-01T00:00:00Z') => {
@@ -1505,6 +1509,24 @@ exec '${realGit}' "$@"
       synthesis: `Combined report.\n${quotation}`,
     }
     const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
+    // A name that is no Workflow is refused with the list of those that are, by the server of the client and by the Host.
+    const unknown = { workflow: 'diff-review', task: { title: 'Read the diff', reviews: view.id } }
+    const names = Object.keys(workflows)
+    const said = await client.call('work_submit', unknown)
+    assert.equal(said.isError, true)
+    const byHost = await call(socketPath(home), 'work.submit', unknown as never).then(
+      () => 'admitted',
+      (error: Error) => error.message,
+    )
+    for (const text of [JSON.stringify(said.content), byHost]) {
+      const listed = /expected one of ([a-z"|\\-]+)/.exec(text)?.[1]?.match(/[a-z-]+/g) ?? []
+      assert.deepEqual(listed.sort(), names.sort(), text)
+      assert.equal(
+        listed.some((name) => name === unknown.workflow),
+        false,
+        text,
+      )
+    }
     const refused = await client.call('work_submit', { workflow: 'research', project: 'repo', task: question })
     assert.equal(refused.isError, true)
     assert.match(JSON.stringify(refused.content), /decides: missing; evidence: missing/)
@@ -2576,7 +2598,6 @@ ${claim}`,
     const others: Record<string, object> = {
       attest: { project: 'repo', task: { title: 'T', report: 'R' } },
       brainstorm: { project: 'repo', task: text },
-      'diff-review': { task: { title: 'T', reviews: works[0] } },
       investigate: { repository: repo, task: asks },
       research: { project: 'repo', task: asks },
       review: { task: { title: 'T', reviews: works[0] } },
@@ -3646,15 +3667,16 @@ fs.chmodSync = (...args) => {
       t,
       [
         { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', capabilities: ['engineering.report'] },
-        { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['investigate.report'], standby: both },
+        { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['investigate.report'], standby: ['engineering.report'] },
         { ref: 'claude-code/3', tokenRef: 'TOKEN_THREE', capabilities: ['engineering.report'], standby: ['operations.report'] },
         { ref: 'claude-code/4', tokenRef: 'TOKEN_FOUR', capabilities: both },
+        { ref: 'claude-code/5', tokenRef: 'TOKEN_FIVE', capabilities: ['investigate.report'], standby: both },
       ],
       1,
     )
     writeFileSync(
       join(home, '.credentials.yaml'),
-      'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n  TOKEN_THREE: token-three\n  TOKEN_FOUR: token-four\n',
+      'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n  TOKEN_THREE: token-three\n  TOKEN_FOUR: token-four\n  TOKEN_FIVE: token-five\n',
       {
         mode: 0o600,
       },
@@ -3699,6 +3721,7 @@ fs.chmodSync = (...args) => {
         ['claude-code/2', ['investigate.report'], ['operations.report']],
         ['claude-code/3', ['operations.report'], undefined],
         ['claude-code/4', ['operations.report'], undefined],
+        ['claude-code/5', ['investigate.report'], ['operations.report']],
       ],
       'both names are one offer, and of two lists the regular one wins',
     )
@@ -3713,7 +3736,7 @@ fs.chmodSync = (...args) => {
         ['claude-code/3', 'failed', 'quota'],
         ['claude-code/4', 'failed', 'quota'],
       ],
-      'the stand-by reports when no regular Account can',
+      'the stand-by with the former name alone reports when no regular Account can',
     )
     await assert.rejects(
       submit('small', {}, 'engineering'),

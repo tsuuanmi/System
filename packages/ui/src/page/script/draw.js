@@ -1,9 +1,11 @@
-// The part of the page that a link or an address names comes into view, with the focus.
+// The part of the page that a link or an address names comes into view, with the focus. Of a heading beside its text,
+// or a mark in it, its section does: the heading stays in view while the section scrolls.
 const bring = () => {
   const s = $(want)
   if (!s) return
   want = undefined
-  s.scrollIntoView?.()
+  const beside = s.closest?.('.report > section > :is(.s2, .s3)')
+  ;(beside?.parentElement ?? s).scrollIntoView?.()
   s.focus?.({ preventScroll: true })
 }
 

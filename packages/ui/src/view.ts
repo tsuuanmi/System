@@ -62,11 +62,12 @@ const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
 const NAMED_AFTER = /^\s+(?:of|in|on|from|at)\s+(?:the\s+)?(?:repository\s+)?[`*]*([\w.-]+\/[\w.-]+)/i
 
-/** A Work or a group of failures that an answer lists, with the names of now of its Workflow and in its reason. */
-const ofNow = <T extends { workflow?: string | undefined; reason?: string | undefined }>(one: T): T => ({
+/** A Work or a group of failures that an answer lists, with the names of now of its Workflow, in its reason and in what it waits for. */
+const ofNow = <T extends { workflow?: string | undefined; reason?: string | undefined; waiting?: string | undefined }>(one: T): T => ({
   ...one,
   ...(one.workflow === undefined ? {} : { workflow: currentName(one.workflow) }),
   ...(one.reason === undefined ? {} : { reason: currentNames(one.reason) }),
+  ...(one.waiting === undefined ? {} : { waiting: currentNames(one.waiting) }),
 })
 const allOfNow = <T extends { items: Parameters<typeof ofNow>[0][] }>(list: T): T => ({ ...list, items: list.items.map(ofNow) })
 
@@ -99,7 +100,11 @@ export function view(answers: Answers) {
     answers.shown.flatMap(([id, answer]) => {
       const work = got(`work.show ${id}`, answer)
       if (!work) return []
-      const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
+      const running = work.steps.flatMap((step) =>
+        step.attempts.flatMap(({ id, status, worker }) =>
+          status === 'running' && !unconfirmed.has(id) ? [{ id, worker: worker && currentName(worker) }] : [],
+        ),
+      )
       const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
       return [
         [

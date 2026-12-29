@@ -21,7 +21,7 @@ A repair goes to [the login that wrote the change](repairs.md#who-takes-it) whil
 
 **Stand-by.** A capability that a Worker offers as `standby` ([Account](../../runtime/docs/settings.md#an-account-of-either-row)) is used only when no regular Worker can take the step: each is away, spent, barred, or busy after an Attempt of it.
 
-**A former name.** `src/names.ts` holds the one former name of a Workflow, which settings and stored Works can still have. The Host takes it as the name of now when a Worker registers, when a Schedule is read, when a step asks, and when an Attempt is settled; the dashboard shows the name of now. Two names of one capability are one offer, and the regular one wins over the stand-by. A new Work cannot ask for it.
+**A former name.** `src/names.ts` holds the one former name of a Workflow, which settings and stored Works can still have. The Host takes it as the name of now when it reads what a Worker offers, when a Schedule is read, when a step asks, and when an Attempt is settled; the dashboard shows the name of now. Two names of one capability are one offer, and the regular one wins over the stand-by. A new Work cannot ask for it.
 
 ## The order
 

@@ -58,11 +58,12 @@ const lane = (id, name, h, more = '') => {
   return `<div class="lane${more}" id="${e(id)}" role="region" aria-label="${e(name)}"${wide() ? ' tabindex="0"' : ''}>${h}</div>`
 }
 
-// A line of small text and one of a trouble, where there is any; and a fold, which stays as it was left.
+// A line of small text and one of a trouble, where there is any; and a fold, which stays as it was left and is `open` until then.
 const dim = (t) => (t ? `<p class="d">${e(t)}</p>` : ''),
   bad = (t) => (t ? `<p class="bad">${e(t)}</p>` : '')
 
-const fold = (k, name, h) => `<details data-note="${e(k)}"${S.open[k] ? ' open' : ''}><summary>${name}</summary>${h}</details>`
+const fold = (k, name, h, open) =>
+  `<details data-note="${e(k)}"${(S.open[k] ??= open || undefined) ? ' open' : ''}><summary>${name}</summary>${h}</details>`
 
 // When what a dialog shows was read; it may stay open while a new view comes.
 const readAt = (more = '') => `<p class="d gap">Read at ${till(D.at)}${more}.</p>`

@@ -20,8 +20,8 @@ const byProgram = ({ worker }: Attempt) => worker !== undefined && isProgram(wor
 const ranFor = ({ status, usage, startedAt, endedAt }: Attempt) =>
   usage?.durationMs ?? (startedAt === undefined || endedAt === undefined || status === 'lost' ? undefined : Date.parse(endedAt) - Date.parse(startedAt))
 
-/** A recorded reason, cut, with the names of now. */
-const said = (reason: string | undefined) => short(reason && currentNames(reason))
+/** A recorded reason or what a Work waits for, cut, with the names of now. */
+const said = (text: string | undefined) => short(text && currentNames(text))
 
 /** The sum of the figures that are there, none when there is none. */
 const sum = (figures: (number | undefined)[]) => figures.reduce((all, one) => (one === undefined ? all : (all ?? 0) + one), undefined)
@@ -72,7 +72,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
         ? undefined
         : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
     reason: said(work.reason),
-    waiting: status === 'running' ? short(work.waiting) : undefined,
+    waiting: status === 'running' ? said(work.waiting) : undefined,
     total: { ms: sum(steps.map(({ sums }) => sums.ms)), costUsd: sum(steps.map(({ sums }) => sums.costUsd)) },
     pr: publication?.number ?? work.reviews?.number,
     published: url || comment ? { number: publication!.number, url, comment } : undefined,

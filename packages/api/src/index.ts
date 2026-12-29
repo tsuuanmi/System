@@ -225,7 +225,7 @@ export const workView = z
     repairs: id.optional(),
     /** The label of a replay: the Work runs a recorded Task again and is never published. */
     replay: slug.optional(),
-    /** A review Work: the Work whose pull request it reads, the pull request, and the head it was pinned to. `diff`, of a diff-review alone, is the Artifact with the text its readers were given. */
+    /** A review Work: the Work whose pull request it reads, the pull request, and the head it was pinned to. `diff`, only of a stored Work of the Workflow `diff-review`, which this release cannot run, is the Artifact with the text its readers were given. */
     reviews: z.object({ work: id, number: count, url: z.string(), head: sha, mergeBase: sha, diff: id.optional() }).strict().optional(),
     publication: publicationView.optional(),
     /** `none` for prose; `blocked` when the Check failed; `done` when the candidate is on `branch`. */
@@ -915,17 +915,17 @@ export const operations = {
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
         workflow: z
-          .enum(['development', 'brainstorm', 'review', 'diff-review', 'investigate', 'research', 'attest', 'sort', 'operations'])
+          .enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest', 'sort', 'operations'])
           .default('development')
           .describe(
-            'The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; diff-review has Workers without a checkout, such as those of a website, read the Task and the diff of the open pull request of a Work in a public repository: its Task is title and reviews (the Work ID), it needs an Account whose capabilities name review.diff, one reading for each provider, and its findings stand in the comment on the pull request and do not count for the merge; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; operations runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.',
+            'The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; operations runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.',
           ),
         project: z
           .string()
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory, except diff-review. It is the name of an approved workspace or, but for a review or diff-review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. A research Task with `round` needs a workspace that names a pull request destination: the Host posts the result there. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. A research Task with `round` needs a workspace that names a pull request destination: the Host posts the result there. Omit with repository.',
           ),
         topic: slug
           .max(100)

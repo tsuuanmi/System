@@ -1157,6 +1157,9 @@ describe('the command', () => {
     const other = 'https://github.com/example/system/pull/8'
     here.review({ url: other })
     here.review({ url: other, status: 'running' })
+    // A stored reading of the diff alone names this pull request and is no review.
+    const read = here.works.get(here.review({ text: line(1, 0, 'none') }))!
+    here.works.set(read.id, { ...read, workflow: { id: 'diff-review', version: 1 } })
     const asked = [
       here.review({ url: URL.replace('example/system', 'Example/System') }),
       here.review({ named: false }),

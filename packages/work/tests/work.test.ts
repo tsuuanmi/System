@@ -2259,17 +2259,25 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await Promise.all([finished('orphan-text'), finished(prose.work)])
 })
 
-test('an Attempt of a program under its former name keeps the place of the program of now until that one confirms its end', { timeout: 120_000 }, async (t) => {
+test('an Attempt of a program under its former name keeps the place of the program of now until that one confirms its end, also of a Worker made from a class that offers the former names', {
+  timeout: 120_000,
+}, async (t) => {
   const settled = Promise.withResolvers<boolean>()
   let began = 0
-  const program = () =>
-    work.registerWorker({
-      ref: 'operations/measure',
-      runtime: 'operations',
-      capabilities: ['measure', 'faults', 'report', 'verdict'].map((step) => `operations.${step}`),
-      run: async () => (began++, { status: 'succeeded', text: 'Measured.' }),
-      settle: async () => settled.promise,
-    })
+  class Program {
+    readonly ref = 'operations/measure'
+    readonly runtime = 'operations'
+    readonly capabilities = ['measure', 'faults', 'report', 'verdict'].map((step) => `engineering.${step}`)
+    readonly #text = 'Measured.'
+    async run() {
+      began++
+      return { status: 'succeeded' as const, text: this.#text }
+    }
+    settle() {
+      return this.#text ? settled.promise : Promise.resolve(false)
+    }
+  }
+  const program = () => work.registerWorker(new Program())
   t.after(async () => {
     await ctx.fiber.dispose()
     await start()
@@ -2278,7 +2286,8 @@ test('an Attempt of a program under its former name keeps the place of the progr
   const task = { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
   const judge = () => work.submit({ workflow: 'operations', repository: repo, task, key: `judge/${nextSerial()}` })
   const { work: made } = await judge()
-  await finished(made)
+  const { status, reason } = await finished(made)
+  assert.deepEqual([status, reason], ['succeeded', undefined])
   const [admission] = (ctx.storageDomain.get('system_work')!.table('work').get(made) as WorkRecord).events
   const at = '2020-01-01T00:00:00.000Z'
   await ctx.storageDomain

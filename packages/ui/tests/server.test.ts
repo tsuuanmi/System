@@ -1178,9 +1178,10 @@ test('the route of an answer reads its whole text in parts, only for a listed on
       return { ...fields, question: {}, findings: [], citations: [], task: 'task', result: 'text', ...change }
     }) as never
   const parts = ['# One\n', 'two é']
+  const citations = [{ quote: 'two', source: 'https://example.com/a', state: 'not opened', reason: 'HTTP 404' }]
   let refuse = false
   const stand = await host(t, {
-    'research.show': show({}),
+    'research.show': show({ citations }),
     'artifact.read': (({ artifact, offset }: { artifact: string; offset: number }) => {
       if (refuse) throw new ApiError('not_found', 'the text was removed')
       return { id: artifact, kind: 'text', bytes: 12, offset, text: parts[offset ? 1 : 0], more: !offset, ...(offset ? {} : { next: 6 }) }
@@ -1199,7 +1200,7 @@ test('the route of an answer reads its whole text in parts, only for a listed on
   assert.equal((await answer(`work=${listed.work}`, {})).status, 403)
   for (const query of [`work=${ID(9)}`, '', `work=${listed.work}&from=1`]) assert.equal((await answer(query)).status, 404, query)
   assert.deepEqual(stand.asked, [])
-  assert.equal((await answer(`work=${listed.work}`)).body, JSON.stringify({ text: '# One\ntwo é' }))
+  assert.equal((await answer(`work=${listed.work}`)).body, JSON.stringify({ text: '# One\ntwo é', citations }))
   assert.deepEqual(
     (stand.asked as [string, unknown][]).map(([name, params]) => [name, (params as { offset?: number }).offset]),
     [

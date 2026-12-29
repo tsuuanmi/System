@@ -13,7 +13,7 @@ export interface Evidence {
 const SHORT = 'Short findings:'
 
 /** The short part at the end of these lines: its findings, and whether every line of it has its form. */
-export function shortPart(lines: readonly string[]): { important: string[]; minor: number; whole: boolean } {
+function shortPart(lines: readonly string[]): { important: string[]; minor: number; whole: boolean } {
   const at = lines.lastIndexOf(SHORT)
   const part = at === -1 ? [] : lines.slice(at + 1).filter((line) => line.trim())
   const entries = part.map((line) => /^- (important|minor): (.*\S)/.exec(line))
