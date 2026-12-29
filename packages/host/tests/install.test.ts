@@ -26,7 +26,7 @@ import {
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { launcherText } from '../src/release.ts'
 import { plistText } from '../src/unit.ts'
@@ -125,8 +125,8 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
   const text = script
     .replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`)
     .replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
-    // This machine may have copies of its own.
-    .replace(/^OWN_BWRAPS=.*$/m, `OWN_BWRAPS='${join(dir, 'libexec', 'system')}'`)
+    // This machine may have a copy of its own.
+    .replace(/^OWN_BWRAP=.*$/m, `OWN_BWRAP='${join(dir, 'libexec', 'bwrap')}'`)
   return {
     dir,
     user,
@@ -598,127 +598,62 @@ test('a Node whose checksum differs is not unpacked', async (t) => {
   assert.deepEqual(readdirSync(join(m.home, 'node')), [`v${NODE_VERSION}`])
 })
 
-/**
- * A machine where AppArmor lets the bubblewrap of the system make no namespace inside another, as on Ubuntu 26.04, and
- * the script with `own` and `rule` in place of the copy and its profile. With `one` it makes a single one. Its `sudo` runs what the script gives it, without
- * the owner, and the copy works once a profile was loaded for it, unless `works` is false.
- */
-function restricted(t: TestContext, { works = true, one = false } = {}) {
+/** The commands that allow user namespaces to bubblewrap where AppArmor restricts them. */
+const profile = `  printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null\n  sudo apparmor_parser -r /etc/apparmor.d/system-bwrap\n`
+
+/** A bubblewrap that fails where AppArmor restricts user namespaces, and the script with it in the place of /usr/bin/bwrap. */
+function restricted(t: TestContext) {
   const m = machine(t)
-  const own = join(m.dir, 'libexec', 'system', `bwrap-${userInfo().gid}`)
-  const rule = join(m.dir, 'system-bwrap')
-  const system = join(m.bin, 'bwrap')
-  const loaded = join(m.dir, 'loaded')
-  const single = `[ ${one ? '$#' : 99} -lt 20 ]`
-  // AppArmor goes by the file that a link leads to.
-  m.standIn('bwrap', `case "$(readlink -f "$0")" in *libexec*) ${works ? `[ -e '${loaded}' ]` : 'false'} ;; *) ${single} ;; esac`)
+  m.standIn('bwrap', 'exit 1')
   m.standIn('cat', '[ "$1" = /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && echo 1 || exec /bin/cat "$@"')
-  m.standIn(
-    'sudo',
-    `case "$1" in apparmor_parser) : > '${loaded}'; exit ;; esac
-    if [ "$1 $2 $3" = 'install -p -o' ]; then shift 8; exec install -p -m 0750 "$@"; fi
-    exec "$@"`,
-  )
-  const text = m.text.replace(/^PROFILE=.*$/m, `PROFILE='${rule}'`).replaceAll('/usr/bin/bwrap', system)
-  return { ...m, text, own, rule, system }
+  return { ...m, text: script.replace('APPARMOR_BWRAP=/usr/bin/bwrap\n', `APPARMOR_BWRAP='${join(m.bin, 'bwrap')}'\n`) }
 }
 
-test('where AppArmor stops nested namespaces, a copy of bubblewrap with a profile of its own is made after y alone, and again after an update', {
-  timeout: 300_000,
-  skip: linux,
-}, async (t) => {
+test('on a terminal the sudo commands run after y, and after no other answer', { timeout: 300_000, skip: linux }, async (t) => {
   const m = restricted(t)
+  // Reads what is piped to it, as tee does.
+  m.standIn('sudo', '[ "$1" != tee ] || /bin/cat >/dev/null')
   for (const answer of ['n', '']) {
-    const run = await onTerminal(m, answer)
+    const run = await onTerminal(m, answer, m.text)
     assert.equal(run.status, 1, run.output)
-    assert.match(run.output, /only one group can run; the restriction stays on[^]*Run them now\? \[y\/N\] [^]*this command again/)
+    assert.match(run.output, /Run them now\? \[y\/N\] [^]*this command again/)
     assert.doesNotMatch(m.called(), /^sudo/m)
   }
-  const yes = await onTerminal(m, 'y')
-  assert.equal(yes.status, 0, yes.output)
+  const yes = await onTerminal(m, 'y', m.text)
+  assert.match(yes.output, /still cannot make a process namespace/)
+  assert.match(
+    yes.output,
+    /\/etc\/apparmor\.d\/system-bwrap was written[^]*sudo apparmor_parser -R \/etc\/apparmor\.d\/system-bwrap && sudo rm \/etc\/apparmor\.d\/system-bwrap/,
+  )
+  assert.doesNotMatch(yes.output, /when-something-fails/)
   assert.deepEqual(
     m
       .called()
       .match(/^sudo .*$/gm)
       ?.sort(),
-    [
-      `sudo apparmor_parser -r ${m.rule}`,
-      `sudo install -d -m 0755 ${join(m.own, '..')}`,
-      `sudo install -p -o root -g ${userInfo().gid} -m 0750 ${m.system} ${m.own}`,
-      `sudo mv ${join(m.own, '..', 'profile')} ${m.rule}`,
-      `sudo tee ${join(m.own, '..', 'profile')}`,
-    ],
-  )
-  assert.equal(
-    readFileSync(m.rule, 'utf8'),
-    `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-bwrap ${join(m.own, '..')}/bwrap* flags=(unconfined) {\n  userns,\n}\n`,
-  )
-  // The Host's programs find it before the bubblewrap of the system.
-  const found = join(m.home, 'tools', 'bin', 'bwrap')
-  assert.equal(readlinkSync(found), m.own)
-  assert.match(readFileSync(unitFile(m), 'utf8'), new RegExp(`"PATH=${dirname(process.execPath)}:${m.home}/tools/bin:`))
-  const path = m.env.PATH!
-  for (const first of ['', `${m.home}/tools/bin:${m.home}/tools/bin:`]) {
-    m.env.PATH = first + path
-    const again = await install(m)
-    assert.equal(again.status, 0, again.stderr)
-    assert.doesNotMatch(again.stderr, asked)
-    assert.equal(readlinkSync(found), m.own)
-    assert.equal((await install(m, ['--check'])).status, 0)
-  }
-  m.env.PATH = path
-
-  // A release from before does not put the directory of the copy on its PATH, and the look says so.
-  writeFileSync(join(m.home, 'old-release'), '')
-  assert.match((await install(m)).stderr, /the release that is installed does not find the bubblewrap[^\n]* system update/)
-  assert.match((await install(m, ['--check'])).stdout, /^missing  the bubblewrap that the Host finds: .*system update/m)
-  rmSync(join(m.home, 'old-release'))
-
-  // An update of the system's package does not reach the copy.
-  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
-  const checked = await install(m, ['--check'])
-  assert.equal(checked.status, 1, checked.stdout)
-  assert.ok(checked.stdout.includes(`missing  ${m.own} is a copy of the system's bubblewrap`), checked.stdout)
-  // The older one still works, and a run that may not renew it leaves it to the Host.
-  const updated = await install(m)
-  assert.equal(updated.status, 0, updated.stderr)
-  assert.ok(updated.stderr.includes(`-m 0750 ${m.system} ${m.own}\n`), updated.stderr)
-  assert.equal(readlinkSync(found), m.own)
-
-  // A run cut before the profile was loaded has left no copy, so the next one makes both.
-  const cut = restricted(t)
-  const sudo = readFileSync(join(cut.bin, 'sudo'), 'utf8')
-  writeFileSync(join(cut.bin, 'sudo'), sudo.replace('case "$1" in apparmor_parser) ', 'case "$1" in apparmor_parser) exit 1; '))
-  assert.equal((await onTerminal(cut, 'y')).status, 1)
-  assert.equal(existsSync(cut.own), false)
-
-  // Where the system's makes one namespace, which is enough for a Host, no answer goes on without the copy.
-  const one = restricted(t, { one: true })
-  const without = await install(one)
-  assert.equal(without.status, 0, without.stderr)
-  assert.ok(without.stderr.includes(`-m 0750 ${one.system} ${one.own}\n`), without.stderr)
-  assert.match(without.stderr, /going on without it/)
-  assert.doesNotMatch(one.called(), /^sudo/m)
-  // Run by hand, the commands make the copy, and only the script leads the Host to it.
-  const byHand = without.stderr.split('\n').filter((line) => /^  (sudo|printf) /.test(line))
-  const administrator = spawnSync('/bin/bash', ['-ec', byHand.join('\n')], { env: one.env, encoding: 'utf8' })
-  assert.equal(administrator.status, 0, byHand + administrator.stderr)
-  const unlinked = await install(one, ['--check'])
-  assert.match(unlinked.stdout, /^missing  the bubblewrap that the Host finds: /m)
-  assert.equal(unlinked.status, 1)
-  assert.equal((await install(one)).status, 0)
-  assert.equal((await install(one, ['--check'])).status, 0)
-
-  const failing = restricted(t, { works: false })
-  const still = await onTerminal(failing, 'y')
-  assert.equal(still.status, 1, still.output)
-  assert.match(
-    still.output,
-    /still cannot make a process namespace[^]*To remove what these commands made, for every group: sudo apparmor_parser -R \S+; sudo rm -r /,
+    ['sudo apparmor_parser -r /etc/apparmor.d/system-bwrap', 'sudo tee /etc/apparmor.d/system-bwrap'],
   )
 })
 
 test('without a terminal the sudo commands are printed and not run', { skip: linux }, async (t) => {
+  const failing = restricted(t)
+  const run = await install(failing, [], failing.text)
+  assert.equal(run.status, 1, run.stderr)
+  // What the profile allows is said before the commands that make it.
+  assert.match(
+    run.stderr,
+    /any program of this machine can then make user namespaces through \/usr\/bin\/bwrap, which the restriction otherwise prevents\.[^]*this needs these commands/,
+  )
+  assert.ok(run.stderr.includes(profile), run.stderr)
+  assert.match(run.stderr, /this command again/)
+  assert.doesNotMatch(failing.called(), /^sudo/m)
+
+  // The profile would not reach another bubblewrap, so nothing is asked.
+  const other = await install(failing, [], script)
+  assert.equal(other.status, 1, other.stderr)
+  assert.ok(other.stderr.includes(`the first bwrap on PATH is ${join(failing.bin, 'bwrap')}`), other.stderr)
+  assert.doesNotMatch(other.stderr, asked)
+
   // Neither git nor bubblewrap: PATH holds only what the checks need.
   const bare = machine(t)
   rmSync(join(bare.bin, 'bwrap'))
@@ -768,13 +703,15 @@ test('options that do not belong to the role, and a role a machine cannot have, 
     ['--role'],
     ['--key', 'ssh-ed25519 AAAA'],
     ['--role', 'client', '--to', m.first],
-    ['--role', 'client', '--url', "https://host.example/mcp'; id"],
     ['--role', 'worker', '--key', 'ssh-ed25519 AAAA', '--to', m.first],
   ]) {
     const run = await install(m, args)
     assert.equal(run.status, 2, args.join(' '))
     assert.match(run.stderr, /^usage: /)
   }
+  // The token goes to that address, and the address into printed commands.
+  for (const url of ["https://host.example/mcp'; id", 'http://host.example/mcp', 'http://localhost.example/mcp'])
+    assert.match((await install(m, ['--role', 'client', '--url', url])).stderr, /--url takes an https address/)
   const mac = await install(machine(t, { mac: true }), ['--role', 'worker'])
   assert.equal(mac.status, 1)
   assert.match(mac.stderr, /a worker needs Linux/)
@@ -835,13 +772,37 @@ test('a client makes one token that only its user can read, shows its digest alo
   assert.ok(!m.called().includes(token), 'the token is no argument of a program')
 })
 
+/**
+ * A machine where AppArmor lets the bubblewrap of the system make no namespace inside another, as on Ubuntu 26.04, and the
+ * script with `own` and `rule` in place of the copy and its profile. Its `sudo` runs what the script gives it, without the
+ * owner, and the copy works once a profile was loaded for it.
+ */
+function nested(t: TestContext, options: Parameters<typeof machine>[1] = {}) {
+  const m = machine(t, options)
+  const own = join(m.dir, 'libexec', 'bwrap')
+  const rule = join(m.dir, 'system-worker-bwrap')
+  const system = join(m.bin, 'bwrap')
+  const loaded = join(m.dir, 'loaded')
+  // AppArmor goes by the file that a link leads to.
+  m.standIn('bwrap', `case "$(readlink -f "$0")" in *libexec*) [ -e '${loaded}' ] ;; *) [ $# -lt 20 ] ;; esac`)
+  m.standIn('cat', '[ "$1" = /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && echo 1 || exec /bin/cat "$@"')
+  m.standIn(
+    'sudo',
+    `case "$1" in apparmor_parser) : > '${loaded}'; exit ;; esac
+    if [ "$1 $2 $3" = 'install -p -o' ]; then shift 8; exec install -p -m 0750 "$@"; fi
+    exec "$@"`,
+  )
+  const text = m.text.replace(/^PROFILE=.*$/m, `PROFILE='${rule}'`).replace(/^APPARMOR_BWRAP=.*$/m, `APPARMOR_BWRAP='${system}'`)
+  return { ...m, text, own, rule, system, loaded }
+}
+
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOKG system-machine'
 
 test('for a worker the operator makes an account that the key of the Host opens, and a second run adds nothing', {
   timeout: 300_000,
   skip: linux,
 }, async (t) => {
-  const m = restricted(t)
+  const m = nested(t)
   const home = join(m.dir, 'worker')
   // The account is there once useradd ran, and has the group of this test.
   m.standIn('useradd', `mkdir '${home}'`)
@@ -865,11 +826,11 @@ test('for a worker the operator makes an account that the key of the Host opens,
 
   const printed = await run()
   assert.equal(printed.status, 1)
-  assert.match(printed.stderr, /^  sudo useradd .* --password '\*' worker-account$/m)
+  assert.match(printed.stderr, /^  sudo useradd .* --password '\*' --user-group worker-account$/m)
   assert.doesNotMatch(m.called(), /^sudo/m)
   const first = await onTerminal(m, 'y', text, args)
   assert.equal(first.status, 0, first.output)
-  assert.match(m.called(), /^sudo useradd --create-home --shell \/bin\/bash --comment System --password \* worker-account$/m)
+  assert.match(m.called(), /^sudo useradd --create-home --shell \/bin\/bash --comment System --password \* --user-group worker-account$/m)
   const authorized = join(home, '.ssh', 'authorized_keys')
   assert.equal(readFileSync(authorized, 'utf8'), `\n${PUBLIC_KEY}\n`)
   assert.equal(statSync(authorized).mode & 0o777, 0o600)
@@ -886,16 +847,39 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.match(looked.stdout, /^unknown  whether the key of the Host opens the account[^]*\nAll that could be looked at is there/m)
   assert.doesNotMatch(looked.stdout, /Nothing is missing/)
 
-  // Without a terminal the key cannot be confirmed: its command is shown, and what follows is reached.
+  assert.deepEqual(
+    m
+      .called()
+      .match(/^sudo (install|tee|mv|apparmor_parser) .*$/gm)
+      ?.slice(0, 5),
+    [
+      `sudo install -d -m 0755 ${join(m.own, '..')}`,
+      `sudo tee ${join(m.own, '..', 'profile')}`,
+      `sudo mv ${join(m.own, '..', 'profile')} ${m.rule}`,
+      `sudo apparmor_parser -r ${m.rule}`,
+      `sudo install -p -o root -g ${userInfo().gid} -m 0750 ${m.system} ${m.own}`,
+    ],
+  )
+  assert.equal(
+    readFileSync(m.rule, 'utf8'),
+    `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-worker-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`,
+  )
+  // Without a terminal nothing is confirmed: the commands are shown, and what follows is reached.
   const shown = await run()
   assert.equal(shown.status, 0, shown.stderr)
-  assert.match(shown.stderr, /^  sudo -H -u worker-account /m)
-  assert.match(shown.stdout, /once the command above for the key was run[^]*BEGIN/)
-  // A copy without its profile works until the next start of the machine only.
+  assert.match(shown.stderr, /^  sudo -H -u worker-account [^]*^  sudo apparmor_parser /m)
+  assert.match(shown.stdout, /is ready once the commands above were run\.[^]*BEGIN/)
+  // The look misses a copy without its profile and one of an older bubblewrap, and a run mends both, also a profile that is not loaded.
   rmSync(m.rule)
   assert.equal((await run(['--check'])).status, 1)
+  rmSync(m.loaded)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
   assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
-  assert.ok(existsSync(m.rule))
+  assert.ok(existsSync(m.rule) && existsSync(m.loaded))
+  assert.equal((await run(['--check'])).status, 0)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# again\n`)
+  assert.equal((await run(['--check'])).status, 1)
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
 
   // Another key goes on a line of its own, and root touches nothing in the home that the account may have made a link.
   writeFileSync(authorized, PUBLIC_KEY)
@@ -907,7 +891,11 @@ test('for a worker the operator makes an account that the key of the Host opens,
     .called()
     .slice(before)
     .match(/^sudo (?!-H -u worker-account ).*$/gm)
-  assert.equal(asRoot, null)
+  assert.ok(asRoot?.length)
+  assert.deepEqual(
+    asRoot.filter((command) => command.includes(home)),
+    [],
+  )
   // Where the bubblewrap of the system may do it already, no copy is made.
   rmSync(m.own)
   m.standIn('bwrap')
@@ -923,7 +911,7 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   timeout: 300_000,
   skip: linux,
 }, async (t) => {
-  const m = machine(t, { node: false, at: 'home' })
+  const m = nested(t, { node: false, at: 'home' })
   const answers = (answer: string) => {
     const dir = join(m.origin, 'packages', 'verification')
     mkdirSync(join(dir, 'src'), { recursive: true })
@@ -941,10 +929,16 @@ test('in its account a worker gets Node and the System of the commit asked for, 
 
   assert.equal((await worker('--check')).status, 1)
   assert.equal(existsSync(m.home), false)
+  // The operator's part comes first, and leads the account to the copy.
+  assert.match((await worker()).stderr, /the operator runs this first/)
+  mkdirSync(join(m.own, '..'))
+  assert.equal(spawnSync('cp', ['-p', m.system, m.own]).status, 0)
+  for (const path of [m.rule, m.loaded]) writeFileSync(path, '')
   const run = await worker()
   assert.equal(run.status, 0, run.stderr)
   assert.equal(git(work, 'rev-parse', 'HEAD'), right)
   assert.ok(run.stdout.includes(`  checkout: ${work}\n  node: ${join(m.user, 'system-worker', 'tools', 'node')}\n`), run.stdout)
+  assert.equal(readlinkSync(join(m.user, 'system-worker', 'tools', 'bin', 'bwrap')), m.own)
   // System hides its home from the commands of an Attempt, so what they run is not in it.
   assert.deepEqual(
     readdirSync(m.home).filter((name) => name !== 'corepack.log'),

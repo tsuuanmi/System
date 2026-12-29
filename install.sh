@@ -18,9 +18,10 @@ GIT_SHA256=7bc345dba23c9089fa71bcf4e793d13d204fdc99b96abc118b3a29c18159eb16
 # The account in which a worker runs what a Host sends.
 ACCOUNT=system
 SSH_KEYS=/etc/ssh
-# Copies of bubblewrap, each for one group alone (bwrap-<group ID>), with one AppArmor profile of their own.
-OWN_BWRAPS=/usr/local/libexec/system
-PROFILE=/etc/apparmor.d/system-bwrap
+# A copy of bubblewrap for the group of that account alone, with an AppArmor profile of its own.
+OWN_BWRAP=/usr/local/libexec/system/bwrap
+PROFILE=/etc/apparmor.d/system-worker-bwrap
+APPARMOR_BWRAP=/usr/bin/bwrap
 DAEMON=/Library/LaunchDaemons/system-host.plist
 # In the home of root, where the list waits for the look of whoever loads it.
 ROOT_COPY=/var/root/system-host.plist
@@ -28,7 +29,6 @@ ROOT_COPY=/var/root/system-host.plist
 UNIT_END=WantedBy=default.target
 PLIST_END='</plist>'
 MOVED="Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
-UNDO_SANDBOX="To remove what these commands made, for every group: sudo apparmor_parser -R $PROFILE; sudo rm -r $PROFILE $OWN_BWRAPS"
 TEMPORARY=()
 
 say() { printf 'install: %s\n' "$*" >&2; }
@@ -149,71 +149,22 @@ need_commands() {
 
 restricted() { [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null) == 1 ]]; }
 
-# OWN_BWRAP for the group with the ID $1, and COMMANDS that make it. Ubuntu restricts namespaces inside one another by
-# AppArmor, and from 25.04 on ships a profile for /usr/bin/bwrap that allows one alone. That one stays as it is: the group
-# gets a copy, under a profile for the copies. The profile is moved into its place whole, as other groups may use it, and
-# the copy comes last, so where it is there its profile is loaded. No package updates it, so one that differs from
-# /usr/bin/bwrap is made again.
-own_bwrap_of() {
-  OWN_BWRAP=$OWN_BWRAPS/bwrap-$1
-  COMMANDS=(
-    "sudo install -d -m 0755 $OWN_BWRAPS"
-    "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap $OWN_BWRAPS/bwrap* flags=(unconfined) {' '  userns,' '}' | sudo tee $OWN_BWRAPS/profile >/dev/null"
-    "sudo mv $OWN_BWRAPS/profile $PROFILE"
-    "sudo apparmor_parser -r $PROFILE"
-    "sudo install -p -o root -g $1 -m 0750 /usr/bin/bwrap $OWN_BWRAP"
-  )
-}
-OWN_BWRAP_IS="AppArmor lets no program make namespaces inside one another here. With these commands a copy of /usr/bin/bwrap may, which only one group can run; the restriction stays on for every other program."
-
-# Whether the copy has its profile and is of the bubblewrap that the system has now. Who may not read it can still see its size and time.
-own_bwrap_is_current() { [[ -e $PROFILE && -e $OWN_BWRAP && $(stat -c '%s %Y' "$OWN_BWRAP") == "$(stat -c '%s %Y' /usr/bin/bwrap)" ]]; }
-
 # Step 3: git, and a bubblewrap that really runs.
 need_packages() {
-  local why
+  local why first
   need_commands git=git bwrap=bubblewrap
-  own_bwrap_of "$(id -g)"
-  BWRAP=$(command -v bwrap)
-  ! namespace_works "$BWRAP" nested >/dev/null 2>&1 || return 0
-  if ! restricted; then
-    why=$(namespace_works "$BWRAP" 2>&1) || die "bubblewrap cannot make a process namespace (${why:-it exited with an error}): allow unprivileged user namespaces and run this again."
-    say "bubblewrap makes no namespace inside another here, so no Worker or Check that needs one runs with the sandbox on."
-    return 0
-  fi
-  if ! own_bwrap_is_current || ! namespace_works "$OWN_BWRAP" nested >/dev/null 2>&1; then
-    say "$OWN_BWRAP_IS"
-    # One namespace is enough for the Host, and for Workers and Checks that make none themselves.
-    if namespace_works "$BWRAP" >/dev/null 2>&1 || namespace_works "$OWN_BWRAP" nested >/dev/null 2>&1; then
-      ask_root "${COMMANDS[@]}" || say "to have it later, run them and then this command again."
-      namespace_works "$OWN_BWRAP" nested >/dev/null 2>&1 || {
-        say "going on without it: with the sandbox on, a Worker or Check that itself needs a namespace fails."
-        return 0
-      }
-    else
-      as_root "${COMMANDS[@]}"
-      why=$(namespace_works "$OWN_BWRAP" nested 2>&1) || die "bubblewrap still cannot make a process namespace (${why:-it exited with an error}). $UNDO_SANDBOX"
-    fi
-  fi
-  BWRAP=$OWN_BWRAP
+  why=$(namespace_works bwrap 2>&1) && return
+  restricted ||
+    die "bubblewrap cannot make a process namespace (${why:-it exited with an error}): allow unprivileged user namespaces and run this again."
+  # For bubblewrap alone: the restriction stays on for every other program.
+  first=$(command -v bwrap)
+  [[ $first -ef $APPARMOR_BWRAP ]] ||
+    die "the first bwrap on PATH is $first, and the AppArmor profile that allows user namespaces is for /usr/bin/bwrap: remove $first from PATH and run this again."
+  say "with an AppArmor profile, any program of this machine can then make user namespaces through /usr/bin/bwrap, which the restriction otherwise prevents."
+  as_root "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null" \
+    "sudo apparmor_parser -r /etc/apparmor.d/system-bwrap"
+  why=$(namespace_works bwrap 2>&1) || die "bubblewrap still cannot make a process namespace (${why:-it exited with an error}). /etc/apparmor.d/system-bwrap was written; to remove it: sudo apparmor_parser -R /etc/apparmor.d/system-bwrap && sudo rm /etc/apparmor.d/system-bwrap"
 }
-
-# The programs that go before the system's own, in a directory for PATH. Not beside Node: System puts that directory before
-# every other, also before the stand-ins of its own tests. What no longer applies goes, and the directory stays also when it
-# is empty: a Host that was started with it finds what a later run links there.
-link_tools() {
-  TOOLS=$PROGRAMS/tools/bin
-  local bwrap='' timeout=''
-  [[ $BWRAP != "$OWN_BWRAP" ]] || bwrap=$OWN_BWRAP
-  # The timeout that Ubuntu ships since 25.10 kills at once where it is to ask first; GNU's is there by this name.
-  [[ ! -x /usr/bin/gnutimeout ]] || timeout=/usr/bin/gnutimeout
-  (umask 022 && mkdir -p "$TOOLS")
-  link_tool bwrap "$bwrap"
-  link_tool timeout "$timeout"
-  export PATH=$TOOLS:$PATH
-  hash -r
-}
-link_tool() { if [[ -n $2 ]]; then ln -sfn "$2" "$TOOLS/$1"; else rm -f -- "$TOOLS/$1"; fi; }
 
 # The Host's own Node, unpacked beside its place and renamed, so no half of one is ever used.
 need_node() {
@@ -553,17 +504,6 @@ look() {
   else printf 'missing  %s: %s\n' "$what" "$how"; COMPLETE=''
   fi
 }
-nested_bwrap() {
-  local bwrap
-  for bwrap in bwrap "$OWN_BWRAP"; do ! namespace_works "$bwrap" nested || return 0; done
-  return 1
-}
-# Where the bubblewrap of the system is not enough: the copy is linked, and the release that is installed puts the directory
-# of the link on its PATH, as the unit that it prints says.
-host_finds_bwrap() {
-  namespace_works bwrap nested ||
-    { namespace_works "$PROGRAMS/tools/bin/bwrap" nested && [[ $("$HOME_DIR/bin/system" unit) == *"$PROGRAMS/tools/bin:"* ]]; }
-}
 private_file() { [[ -s $1 && $(ls -ld "$1") == -rw------* ]]; }
 finish_check() {
   [[ -n $COMPLETE ]] || { printf 'Nothing was changed. Each line says what sets up what is missing: the script is this command without --check.\n'; exit 1; }
@@ -574,14 +514,7 @@ finish_check() {
 check_host() {
   look git 'the script installs it, with sudo' command -v git
   if [[ $OS == Linux ]]; then
-    own_bwrap_of "$(id -g)"
-    if restricted; then
-      look 'bubblewrap, with a namespace inside another' 'the script allows it, with sudo' nested_bwrap
-      [[ ! -e $OWN_BWRAP ]] || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the script makes it again, with sudo' own_bwrap_is_current
-      look 'the bubblewrap that the Host finds' "the script links it into $PROGRAMS/tools/bin, where a release from before finds it after: system update" host_finds_bwrap
-    else
-      look 'bubblewrap, with a namespace' 'the script installs it, with sudo, and you allow unprivileged user namespaces' namespace_works bwrap
-    fi
+    look 'bubblewrap, with a namespace' 'the script installs it, with sudo, and where AppArmor stops it allows it that' namespace_works bwrap
   fi
   look "a release in $HOME_DIR" 'the script installs it' test -e "$HOME_DIR/current"
   look "$HOME_DIR/bin/system" 'the script writes it' test -x "$HOME_DIR/bin/system"
@@ -598,11 +531,14 @@ git_version() { local version; read -r _ _ version _ < <("$1" --version 2>/dev/n
 # The git of the distribution, unless --git names another version.
 git_fits() { [[ -z $GIT ]] || [[ $(minor_of "$(git_version "${1:-git}")") == "$(minor_of "$GIT")" ]]; }
 
-# Whether the account needs no copy, or has one. An earlier install can allow /usr/bin/bwrap itself, by a
-# profile that the one for a copy would replace.
-bwrap_for_worker() {
-  ! restricted || namespace_works /usr/bin/bwrap nested >/dev/null 2>&1 || own_bwrap_is_current
+# Ubuntu lets no program make namespaces inside one another, which a sandboxed command does, and from 25.04 on ships a
+# profile for /usr/bin/bwrap that allows one alone. That one stays as it is: the account gets a copy, under a profile of
+# its own. The profile is moved into its place whole, and the copy comes last. No package updates the copy.
+needs_copy() { restricted && ! namespace_works "$APPARMOR_BWRAP" nested >/dev/null 2>&1; }
+copy_is_current() {
+  [[ -e $PROFILE && -e $OWN_BWRAP && $(stat -c '%s %Y %g' "$OWN_BWRAP") == "$(stat -c '%s %Y' "$APPARMOR_BWRAP") $(id -g "$ACCOUNT")" ]]
 }
+bwrap_for_worker() { ! needs_copy || copy_is_current; }
 account_there() { [[ $(getent passwd "$ACCOUNT" | cut -d: -f5) =~ ^System,*$ ]]; }
 
 # The operator's part of a worker: everything that needs sudo, and nothing else.
@@ -619,8 +555,16 @@ worker_packages() {
   fi
 }
 packages_there() { worker_packages; missing_packages "${PACKAGES[@]}"; [[ ${#MISSING[@]} -eq 0 ]]; }
+# Commands for root that do no harm when they are run again, so without a y the rest goes on and says that they are open.
+worker_step() {
+  local status=0
+  ask_root "$@" || status=$?
+  [[ $status != 2 ]] || exit 1
+  [[ $status == 0 ]] || LEFT=' once the commands above were run'
+}
 worker_account() {
-  local key_file status=0 key='The account is ready.'
+  local key_file
+  LEFT=''
   worker_packages
   need_commands "${PACKAGES[@]}"
   git_fits || command -v apt-get >/dev/null ||
@@ -629,42 +573,52 @@ worker_account() {
   elif id "$ACCOUNT" >/dev/null 2>&1; then die "an account $ACCOUNT is there that this script did not make, so nothing was changed."
   else
     # The password * lets nobody in and, unlike a locked one, does not shut the key out.
-    as_root "sudo useradd --create-home --shell /bin/bash --comment System --password '*' $ACCOUNT"
+    as_root "sudo useradd --create-home --shell /bin/bash --comment System --password '*' --user-group $ACCOUNT"
   fi
   # The account writes its own file: root would follow a link that a command of a Worker or a Check has put there.
   say "the next command lets the key of the Host in, and changes nothing when that is done."
-  ask_root "sudo -H -u $ACCOUNT /bin/sh -c 'umask 077; mkdir -p ~/.ssh && cd ~/.ssh && { grep -qxF \"\$1\" authorized_keys 2>/dev/null || printf \"\\n%s\\n\" \"\$1\" >>authorized_keys; } && chmod 700 . && chmod 600 authorized_keys' sh '$KEY'" || status=$?
-  [[ $status != 2 ]] || exit 1
-  [[ $status == 0 ]] || key='The account is ready once the command above for the key was run.'
-  own_bwrap_of "$(id -g "$ACCOUNT")"
-  if ! bwrap_for_worker; then
-    say "$OWN_BWRAP_IS"
-    as_root "${COMMANDS[@]}"
+  worker_step "sudo -H -u $ACCOUNT /bin/sh -c 'umask 077; mkdir -p ~/.ssh && cd ~/.ssh && { grep -qxF \"\$1\" authorized_keys 2>/dev/null || printf \"\\n%s\\n\" \"\$1\" >>authorized_keys; } && chmod 700 . && chmod 600 authorized_keys' sh '$KEY'"
+  if needs_copy; then
+    say "AppArmor lets no program make namespaces inside one another here. With the next commands a copy of $APPARMOR_BWRAP may, which only the group of the account can run; the restriction stays on for every other program. Run again they make the same."
+    worker_step "sudo install -d -m 0755 ${OWN_BWRAP%/*}" \
+      "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-worker-bwrap $OWN_BWRAP flags=(unconfined) {' '  userns,' '}' | sudo tee ${OWN_BWRAP%/*}/profile >/dev/null" \
+      "sudo mv ${OWN_BWRAP%/*}/profile $PROFILE" \
+      "sudo apparmor_parser -r $PROFILE" \
+      "sudo install -p -o root -g $(id -g "$ACCOUNT") -m 0750 $APPARMOR_BWRAP $OWN_BWRAP"
   fi
-  printf '\n%s Give this to whoever sets up the Host; nothing in it is secret.\n===== BEGIN =====\n' "$key"
+  printf '\nThe account is ready%s. Give this to whoever sets up the Host; nothing in it is secret.\n===== BEGIN =====\n' "$LEFT"
   for key_file in "$SSH_KEYS"/ssh_host_*_key.pub; do [[ ! -e $key_file ]] || ssh-keygen -lf "$key_file"; done
   printf 'account: %s\n%s, %s, %s\n===== END =====\n' "$(id "$ACCOUNT")" "$(git --version)" "$(bwrap --version)" "$(uname -m)"
 }
 
+# The programs that go before the system's own, in a directory of its own: System puts that of Node before every other, also
+# before the stand-ins of its own tests. What no longer applies goes.
+link_tools() {
+  local tools=$PROGRAMS/tools/bin
+  mkdir -p "$tools"
+  rm -f -- "$tools/bwrap" "$tools/timeout"
+  ! needs_copy || ln -s "$OWN_BWRAP" "$tools/bwrap"
+  # The timeout that Ubuntu ships since 25.10 kills at once where it is to ask first; GNU's is there by this name.
+  [[ ! -x /usr/bin/gnutimeout ]] || ln -s /usr/bin/gnutimeout "$tools/timeout"
+}
+
 # The rest of a worker, in the account itself: no sudo. Run again with another commit it moves the checkout.
 worker_install() {
-  local work=$HOME_DIR/worker commit why own_git clone
+  local work=$HOME_DIR/worker tools=$PROGRAMS/tools/bin commit why own_git clone
   mkdir -p "$HOME_DIR" "$PROGRAMS"
   chmod 700 "$HOME_DIR" "$PROGRAMS"
   rm -f "$PROGRAMS/ready"
   need_node
-  BWRAP=bwrap
-  own_bwrap_of "$(id -g)"
-  [[ ! -x $OWN_BWRAP ]] || BWRAP=$OWN_BWRAP
   export PATH=$NODE_DIR/bin:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
   git_fits || build_git
   # On PATH by its own directory: a contained Check gets back what lies beside a bin, and not what a link leads to.
   own_git=$(own_git_path)
   export PATH=$own_git$PATH
   link_tools
+  export PATH=$tools:$PATH
   why=$(namespace_works bwrap nested 2>&1) || die "bubblewrap makes no namespace inside another here (${why:-it exited with an error}): the operator runs this first, with --role worker --key."
   # Programs of a Host's request find the tools only through the Node it names, which this is.
-  printf '#!/bin/sh\nPATH=%q:"$PATH" exec %q "$@"\n' "$TOOLS${own_git:+:${own_git%:}}" "$NODE_DIR/bin/node" >"$PROGRAMS/tools/node"
+  printf '#!/bin/sh\nPATH=%q:"$PATH" exec %q "$@"\n' "$tools${own_git:+:${own_git%:}}" "$NODE_DIR/bin/node" >"$PROGRAMS/tools/node"
   chmod 755 "$PROGRAMS/tools/node"
   if ! git --git-dir="$work/.git" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null 2>&1; then
     [[ ! -e $work ]] || die "$work is there and is no whole clone of System: move it away and run this again."
@@ -725,7 +679,6 @@ build_git() {
 
 check_worker() {
   if [[ $(id -un) != "$ACCOUNT" ]]; then
-    own_bwrap_of "$(id -g "$ACCOUNT" 2>/dev/null)"
     look 'the packages of a worker' 'the script installs them, with sudo' packages_there
     look "the account $ACCOUNT" 'the script makes it, with sudo and the key of the Host' account_there
     look 'a bubblewrap for the account' 'the script makes it, with sudo' bwrap_for_worker
@@ -734,11 +687,10 @@ check_worker() {
     return
   fi
   local node=$PROGRAMS/node/v$NODE_VERSION/bin
-  own_bwrap_of "$(id -g)"
   look "Node $NODE_VERSION" 'the script downloads it' test -x "$node/node"
   PATH=$PROGRAMS/tools/bin:$(own_git_path)$node:$PATH
   look 'bubblewrap, with a namespace inside another' 'the operator runs the script with --key, and then it is linked here' namespace_works bwrap nested
-  [[ ! -e $OWN_BWRAP ]] || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the operator runs the script with --key' own_bwrap_is_current
+  ! needs_copy || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the operator runs the script with --key' copy_is_current
   look "git${GIT:+ $(minor_of "$GIT")}" 'the script builds it' git_fits
   look "System in $HOME_DIR/worker${TO:+ at $TO}, which answered as a Host asks" 'the script puts it there' worker_at
 }
@@ -815,8 +767,8 @@ main() {
   esac
   [[ -z $KEY || $KEY =~ ^(ssh|ecdsa|sk)-[a-z0-9@.-]+\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] ||
     die "--key takes the one line of the Host's public key, as ~/.ssh/system-machine.pub has it."
-  [[ -z $URL || $URL =~ ^https?://[][A-Za-z0-9.:_/-]+$ ]] || { usage >&2; exit 2; }
-  OWN_BWRAP=''
+  [[ -z $URL || $URL =~ ^(https://[A-Za-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$ ]] ||
+    die "--url takes an https address, as the token goes there; http only for this machine itself."
   trap cleanup EXIT
   check_machine
 
@@ -827,11 +779,6 @@ main() {
   # its home from those.
   PROGRAMS=$HOME_DIR
   [[ $ROLE != worker ]] || PROGRAMS=$HOME/system-worker
-  # A shell can have the directory of link_tools on its PATH: what is asked here is what the system has.
-  PATH=:$PATH:
-  while [[ $PATH == *":$PROGRAMS/tools/bin:"* ]]; do PATH=${PATH%%":$PROGRAMS/tools/bin:"*}:${PATH#*":$PROGRAMS/tools/bin:"}; done
-  PATH=${PATH#:}
-  PATH=${PATH%:}
   case $ROLE:$CHECK in
     worker:1) check_worker; finish_check; return ;;
     client:1) check_client; finish_check; return ;;
@@ -868,9 +815,6 @@ If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If no
   fi
   GIVEN_PATH=$PATH
   export SYSTEM_HOME=$HOME_DIR COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH=${NODE%/*}:$PATH
-  if [[ $OS == Linux ]]; then
-    link_tools
-  fi
   if [[ -z $installed ]]; then install_release
   elif [[ ! -x $HOME_DIR/bin/system ]]; then repair_launcher
   fi
@@ -884,8 +828,6 @@ If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If no
     ln -s "$HOME_DIR/bin/system" "$link"
   fi
 
-  [[ $OS == Darwin || $BWRAP != "$OWN_BWRAP" ]] || PATH=$GIVEN_PATH host_finds_bwrap >/dev/null 2>&1 ||
-    say "the release that is installed does not find the bubblewrap at $OWN_BWRAP yet: run system update."
   if [[ $OS == Darwin ]]; then start_job; else start_unit; fi
   await_host
   # The copy in the Host home has done its work once the same text is in place.

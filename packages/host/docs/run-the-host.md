@@ -48,7 +48,7 @@ For a workspace with a pull request destination the Host publishes a passed cand
 
 ## The unit
 
-It runs the Node it was asked with and has the `PATH` of that shell; an install puts `tools/bin` of its Host home, if it is there, first, for every command. Printed from a release it runs whatever `current` names; printed from a checkout, that checkout. [Install it](../../../docs/operations/install.md).
+It runs the Node it was asked with and has the `PATH` of that shell. Printed from a release it runs whatever `current` names; printed from a checkout, that checkout. [Install it](../../../docs/operations/install.md).
 
 systemd starts a failed Host again after 60 seconds and never gives up, but not after exit 2 or 3 or a clean stop.
 

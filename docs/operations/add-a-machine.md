@@ -32,7 +32,7 @@ ssh-keygen -t ed25519 -N '' -C system-machine -f ~/.ssh/system-machine
 curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash -s -- --role worker --key '<public key>' --git <version>
 ```
 
-It asks before each group of `sudo` commands: packages, the account, its key and, where AppArmor needs it, [a bubblewrap for that account](when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu). Give the Coordinator the lines between BEGIN and END, with the fingerprints of step 4.
+It asks before each group of `sudo` commands: packages, the account, its key and, where AppArmor needs it, [a bubblewrap for that account](when-something-fails.md#the-bubblewrap-of-a-workers-account). Give the Coordinator the lines between BEGIN and END, with the fingerprints of step 4.
 
 **On a Mac**, make it with `sudo sysadminctl -addUser system -fullName "System" -password -`, which asks for the operator's password, then for a new one for the account. Then:
 
@@ -107,6 +107,6 @@ Only the purpose the operator named. **A provider's login** needs the operator's
 ## Undo
 
 1. Take only this machine out of System's settings: [Checks](../../packages/verification/docs/other-machines.md#take-it-back), [Attempts](../../packages/runtime/docs/other-machines.md#take-it-back). **First let the Attempts there end**: no other machine can end them. Stop a Host that runs there, and on a Mac [remove its property list](install-on-macos.md#run-it).
-2. **Operator, Linux:** note `<gid>`: `id -g system`. `sudo loginctl disable-linger system`, `sudo loginctl terminate-user system`, `sudo deluser --remove-home system`. The home can stay behind: only when `id system` says `no such user`, run `sudo rm -r /home/system`. Then `sudo rm -f /usr/local/libexec/system/bwrap-<gid>`.
+2. **Operator, Linux:** `sudo loginctl disable-linger system`, `sudo loginctl terminate-user system`, `sudo deluser --remove-home system`. The home can stay behind: only when `id system` says `no such user`, run `sudo rm -r /home/system`. Then take back [its bubblewrap](when-something-fails.md#the-bubblewrap-of-a-workers-account).
    **Operator, Mac:** turn Remote Login off, unless somebody else uses it, then `sudo sysadminctl -deleteUser system`.
 3. On the Host's machine, remove the entry in `~/.ssh/config` and `~/.ssh/system-builder.known_hosts`. With the last machine, delete the key pair too.
