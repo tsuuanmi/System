@@ -37,6 +37,16 @@ The number of agents is not a goal.
 
 A Worker writes a change in minutes; reading and proving it takes longer. So the number of Works in flight follows what can be reviewed properly, and effort goes first to a surer and cheaper review. A Worker on another Account than the writer's reads the change. The [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) says which findings hold a merge. A change at a boundary with the outside is accepted on a real run ([evidence map](../../.agents/project.md#evidence-map)).
 
+## The order of the steps
+
+Every plan takes them in order, before its Task is written.
+
+1. **Question each requirement.** Name who asked for it and what happens without it. The Operator's too is questioned, with a number or case; only they drop it.
+2. **Delete.** Before adding, look for what to delete: how often and by whom it was used, and when last. A new part that does an old one's work replaces it in the same change. When nothing ever has to be added back, too little was deleted. Ask the Operator once, for all of them, before deleting a feature, a test, data or a protection.
+3. **Simplify** only what is left.
+4. **Make faster** the longest part, measured first, waiting counted.
+5. **Automate last** what was done by hand several times and was worth doing, with a day to check it is still used.
+
 ## Add on evidence
 
 Rules, checks and parts are added for what happened, not for what might:
