@@ -6,9 +6,28 @@ const ours = (r) => [D.approve?.repository, ...D.pullsLeft.listed].some((x) => x
 const PULL =
   /((?:\b(?:pull request|PR) )?)(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+))(?![\d…/#]|\?\w)|(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])|\b(?:pull request|PR) #?(\d+)(?![\d…]|\.\d)/gi
 
+// Any other address that begins with `https://`, in a text that `e` gave, where quotes and the marks of HTML end it.
+const LINKS = RegExp(PULL.source + /|(?<![\w+.:/=?%@~-])(https:\/\/(?:&#38;|[^\s&])+)/.source, 'gi'),
+  PAIR = { ')': '(', ']': '[', '}': '{' },
+  // Without the marks after it: those of a sentence, and a bracket that it did not open. The end of a cut one is not known.
+  address = (t) => {
+    let u = t
+    for (;;) {
+      const x = u.at(-1)
+      if (x === '…') return ''
+      if (u.endsWith('&#38;') || !(PAIR[x] ? u.split(x).length > u.split(PAIR[x]).length : /[.,;:!?*`’”»]/.test(x))) break
+      u = u.slice(0, -1)
+    }
+    return /^https:\/\/[\p{L}\p{N}[]/iu.test(u) ? u : ''
+  }
+
 const to = (u, t) => `<a href="${u}">${t}</a>`,
   prose = (t, L = []) =>
-    e(t).replace(PULL, (all, pre, u, r, c, r1, c1, c2) => {
+    e(anon(t)).replace(LINKS, (all, pre, u, r, c, r1, c1, c2, web) => {
+      if (web) {
+        const w = address(web)
+        return w ? to(w, w) + web.slice(w.length) : web
+      }
       if (u) return ours(r) ? to(u, 'PR ' + c) : pre + to(u, u)
       const y = L.find((x) => x.number === +(c1 || c2) && (!r1 || x.repository.toLowerCase() === r1.toLowerCase()))
       return y ? to(`https://github.com/${y.repository}/pull/${y.number}`, all) : all
@@ -32,16 +51,12 @@ const askId = (a) => {
   return k(a) + (nth > 0 ? ` ${nth + 1}` : '')
 }
 
-// A row that opens something: an icon, one text of at most two lines, or one line and a second below it, and what goes on. In the wide
-// layout all of it is one line, with each of `at` at its right.
-const item = (id, data, icon, first, second, now, at = []) =>
-  `<button class="it${now ? ' now' : ''}" id="${e(id)}" data-${data}>${svg(icon)}<span><span data-fit="" class="t">${e(first)}</span>${second ? `<span class="d">${e(second)}</span>` : ''}</span>${now ? `<span class="st${now.bad ? ' bad' : ''}">${e(now.says)}</span>` : ''}${at
-    .filter(Boolean)
-    .map((x) => `<span class="st">${e(x)}</span>`)
-    .join('')}${svg('go')}</button>`
+// A row of Home that opens something: the dot of its Project, its name and one fact. `whole` is what the name was made from.
+const item = (id, data, project, name, fact, whole = name, now = false, bad = false) =>
+  `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${dot(project)}<span><span data-fit="" class="t">${e(name)}</span></span>${fact ? `<span class="st${bad ? ' bad' : ''}">${e(fact)}</span>` : ''}</button>`
 
-// A note reads from its first word. Only one that is nothing else than the question to merge its one linked pull request is "Merge PR 41?" and the title.
-const askRow = (a) => {
+// The one linked pull request of a question that is nothing else than whether to merge it.
+const only = (a) => {
   const says = [a.question || a.note, a.recommend && 'Recommend: ' + a.recommend, a.options, a.rest]
       .filter(Boolean)
       .join(' ')
@@ -54,30 +69,30 @@ const askRow = (a) => {
       /^(?:Merge (?!.* be merged)|May (?=.* be merged))(?:PR |pull request |([\w.-]+\/[\w.-]+)#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/)(\d+)(?: be merged)?\?(?: Recommend: \p{L}+\.?)?$/u.exec(
         says,
       ),
-    r = m && (m[1] || m[2]),
-    k = askId(a),
-    // The server has ended most cut texts with "…" already.
-    goes = (t) => t + (a.cut && !t.endsWith('…') ? ' …' : ''),
-    one = m && +m[3] === y.number && (!r || r.toLowerCase() === y.repository.toLowerCase()),
-    now = rowFate(a)
-  // In the wide layout a question stands alone, and a title is in the dialog; what went wrong is said here too.
-  if (wide())
-    return item(
-      k,
-      `wait="${e(k)}"`,
-      y ? 'merge' : 'ask',
-      one ? `Merge PR ${y.number}?` : short(goes(flat(a.question || [a.note, a.rest].filter(Boolean).join(' ')).replace(/\s+/g, ' ')), 300),
-      now?.why,
-      now,
-      [a.project, ageOf(a)],
-    )
+    r = m && (m[1] || m[2])
+  return m && +m[3] === y.number && (!r || r.toLowerCase() === y.repository.toLowerCase()) ? y : undefined
+}
+
+// What a row is named after: the question, or else the note from its first word. The server has ended most cut texts with "…" already.
+const says0 = (a) => a.question || [a.note, a.rest].filter(Boolean).join(' ') + (a.cut && !(a.rest || a.note).endsWith('…') ? ' …' : ''),
+  asks = (a) => {
+    const y = only(a)
+    return !y ? says0(a) : /^May /.test(says0(a)) ? `May PR ${y.number} be merged?` : `Merge PR ${y.number}?`
+  }
+
+// Its fact is what became of its pull requests, where that is known, and else how long ago it was asked.
+const askRow = (a, name, at) => {
+  const k = askId(a),
+    f = rowFate(a)
   return item(
     k,
     `wait="${e(k)}"`,
-    y ? 'merge' : 'ask',
-    one ? `Merge PR ${y.number}?` : short(goes(flat(says))),
-    now?.why || (one && bare(D.pulls.find((x) => x.repository === y.repository && x.number === y.number)?.title)),
-    now,
+    a.project,
+    name(asks(a)),
+    f?.says || ageOf(a),
+    flat(says0(a)),
+    at?.kind === 'wait' && at.key === k,
+    f?.bad,
   )
 }
 
@@ -122,5 +137,17 @@ const askHtml = (a) => {
       (advice === a.recommend ? '' : note(a.recommend)) +
       note(a.rest) +
       (a.cut ? '<p class="d gap">There is more in this Project’s notes than is shown here.</p>' : '')
-  return `<h2 class="ask0 say">${say(a.question || a.note)}</h2><p class="d">${e([a.project, askedAt(a)].filter(Boolean).join(', '))}</p>${listed.map((p) => `<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes ? `<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>` : ''}${a.recommendCut ? '<p class="gap">The recommendation was cut; see “Why”.</p>' : ''}${note(a.options)}<div id="fates">${reviews(a)}</div>${rest ? fold('why ' + askId(a), 'Why', rest) : ''}<p class="d gap">You answer in your chat with the Coordinator.</p>`
+  return `<h2 class="ask0 say">${say(a.question || a.note)}</h2><p class="d">${[whose(a.project), e(askedAt(a))].filter(Boolean).join(', ')}</p>${listed.map((p) => `<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes ? `<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>` : ''}${a.recommendCut ? '<p class="gap">The recommendation was cut; see “Why”.</p>' : ''}${note(a.options)}<div id="fates">${reviews(a)}</div>${rest ? fold('why ' + askId(a), 'Why', rest) : ''}<p class="d gap">You answer in your chat with the Coordinator.</p>`
+}
+
+// The same in the pane: its short name and when it was asked, then the question, what is recommended, the rest, and what can be
+// pressed. A question that its name says whole is not said again, unless it has an address to press.
+const askPane = (a) => {
+  const L = a.linked || [],
+    say = (t) => prose(t, L),
+    note = (t) => (t ? `<div class="note say">${say(t)}</div>` : ''),
+    q = a.question || a.note,
+    name = naming(D.asked.map(asks))(asks(a)),
+    listed = L.map((y) => D.pulls.find((x) => x.repository === y.repository && x.number === y.number)).filter(Boolean)
+  return `${paneHead(whose(a.project), name, cap1(askedAt(a)))}${cap1(unmarked(q).trim()) === name && !q.includes('https://') ? '' : note(q)}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<div>${reviews(a)}</div><p class="d">You answer in your chat with the Coordinator.</p>`
 }

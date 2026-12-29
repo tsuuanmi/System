@@ -105,9 +105,9 @@ const missed = (a, then = 'System is read again: look at it before you press aga
 // The dialog is not drawn again: what was typed since this save was asked for stays.
 const saved = (r, label, at) => {
   const a = D.accounts.find((x) => x.ref === r),
-    who = a && ids(a),
+    who = a && ids(a, heads(r)),
     f = $('label')
-  $('dh').textContent = title(r)
+  $('dh').textContent = heads(r)
   $('who').textContent = who || ''
   $('who').hidden = !who
   if (!f || f.dataset.typed > at) return

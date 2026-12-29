@@ -22,6 +22,8 @@ const SHOWN = 20
 const PAGES = 100
 /** The most pages of `work.list` a read follows back to the start of the period: 6,000 Works. */
 const BACK = 30
+/** The most answers of research that one page of `research.list` gives. */
+const RESULTS = 100
 /** A read that takes longer fails. */
 const READ_MS = 60_000
 
@@ -241,7 +243,7 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
   const [host, workers, research, { works, short }, shown] = await Promise.all([
     answer('host.status', {}),
     answer('worker.list', {}),
-    answer('research.list', {}),
+    answer('research.list', { limit: RESULTS }),
     paging,
     showing,
   ])

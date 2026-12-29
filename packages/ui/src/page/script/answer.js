@@ -1,10 +1,41 @@
 // The Markdown of an answer, as text: headings, lists, quotations and code by their marks, and every other line as it stands.
-// An address is a link only where it is http or https, and is always seen.
-const ADDRESS =
-  /`([^`\n]+)`|\*\*(?=\S)([^\n]{1,500}?)\*\*|\[([^\[\]\n]+)\]\((https?:\/\/[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)\)|(https?:\/\/(?:(?!\[\^)[^\s<>"`|])+)|\[\^([^\[\]\s]+)\]/gi
+// An address is a link only where it is http or https, and is always seen; of a link in a report its site is.
+const TO = /https?:\/\/(?:\\[()]|[^\s<>()])+(?:\([^\s<>()]*\)[^\s<>()]*)*/.source,
+  // A backslash before a sign of punctuation is not shown.
+  SIGN = /\\([!-/:-@[-`{-~])/.source,
+  ADDRESS = RegExp(
+    [
+      /`([^`\n]+)`/.source,
+      SIGN,
+      /\*\*(?=\S)([^\n]{1,500}?)(?<!\\)\*\*/.source,
+      /\[((?:\\.|[^[\]\\\n])+)\]/.source + `\\((${TO})\\)`,
+      `(https?:\\/\\/(?:${SIGN.replace(/[()]/g, '')}|(?!\\[\\^)[^\\s<>"\`|])+)`,
+      /\[\^([^[\]\s]+)\]/.source,
+    ].join('|'),
+    'gi',
+  ),
+  freed = (t) => t.replace(RegExp(SIGN, 'g'), '$1')
 
-// The number and the text of each footnote of the note that is drawn, by its name; an answer has none.
-let feet = new Map()
+// Of the note that is drawn: the number and the text of each footnote by its name, and how many marks each number has so far.
+// An answer has none.
+let feet = new Map(),
+  cites
+
+// The site of an address, as a browser takes it: what stands before an "@" is not it.
+const siteOf = (u) => /^https?:\/\/(?:[^\\/?#]*@)?([^\\/?#]*)/i.exec(u)[1].replace(/^www\./, '')
+
+const linked = (label, to) =>
+  label === to
+    ? `<a href="${e(to)}">${e(to)}</a>`
+    : cites
+      ? `<a href="${e(to)}">${e(label)}</a> (${e(siteOf(to))})`
+      : `${e(label)} (<a href="${e(to)}">${e(to)}</a>)`
+
+const cited = (nth) => {
+  const at = `${nth}-${(cites.get(nth) || 0) + 1}`
+  cites.set(nth, (cites.get(nth) || 0) + 1)
+  return `<button class="c" id="cite-${at}" data-foot="${at}" aria-haspopup="dialog" aria-expanded="false" aria-label="Source ${nth}">${nth}</button>`
+}
 
 // A line that begins as a fence and is none stands as it is written.
 const inline = (t) => {
@@ -12,15 +43,17 @@ const inline = (t) => {
   let out = '',
     at = 0
   for (const m of t.matchAll(ADDRESS)) {
-    const [all, code, strong, label, to, bareOne, foot] = m
+    const [all, code, sign, strong, label, to, raw, foot] = m
     out += e(t.slice(at, m.index))
     at = m.index + all.length
     if (code) out += `<code>${e(code)}</code>`
+    else if (sign) out += e(sign)
     else if (strong) out += `<b>${inline(strong)}</b>`
-    else if (to) out += (label === to ? '' : e(label) + ' (') + `<a href="${e(to)}">${e(to)}</a>` + (label === to ? '' : ')')
-    else if (foot) out += feet.has(foot) ? `<sup>${out.endsWith('</sup>') ? ', ' : ''}${feet.get(foot)[0]}</sup>` : e(all)
+    else if (to) out += linked(freed(label), freed(to))
+    else if (foot) out += feet.has(foot) ? cited(feet.get(foot)[0]) : e(all)
     // What ends a sentence, or closes a bracket that opened before the address, is no part of it.
     else {
+      const bareOne = freed(raw)
       let end = bareOne.length,
         open = bareOne.split('(').length - bareOne.split(')').length
       for (; ; end--) {
@@ -35,7 +68,7 @@ const inline = (t) => {
   return out + e(t.slice(at))
 }
 
-// The cells of a line of a table, and the table that begins at line `i`: a line of at most 3 cells over one of as many dashes.
+// The cells of a line of a table, and the table that begins at line `i`: a line of cells over one of as many dashes.
 const cells = (t) =>
   t
     .trim()
@@ -47,7 +80,7 @@ const table = (all, i) => {
   if (!all[i].includes('|') || !all[i + 1]?.includes('|')) return
   const head = cells(all[i]),
     under = cells(all[i + 1])
-  if (head.length > 3 || under.length !== head.length || !under.every((x) => /^:?-+:?$/.test(x))) return
+  if (under.length !== head.length || !under.every((x) => /^:?-+:?$/.test(x))) return
   let end = i + 2
   while (all[end]?.includes('|')) end++
   // What a row has beyond the head, as where a bar stands in its words, is in its last cell.
@@ -69,24 +102,32 @@ const table = (all, i) => {
 const fence = (t) => /^(`{3,}(?!`)(?!.*`)|~{3,}(?!~)(?!.*~))(.*)$/.exec(t) || [],
   closes = (t, tick) => t.startsWith(tick) && !t.replaceAll(tick[0], '')
 
-// With `note` it draws tables too, the texts of footnotes as a list at the end, and the first line of a quotation that begins
-// with a mark, `[!word] Title`, as its title.
-const marked = (text, note) => {
-  feet = new Map()
-  let all = text.split(/\r?\n/)
+// Whether each line stands outside a block of code, also of one that a line of a list opens.
+const outsideCode = (all) => {
   let within
-  if (note)
-    all = all.filter((x) => {
-      const rest = x.trim()
-      if (within) {
-        if (closes(rest, within)) within = undefined
-        return true
-      }
-      within = fence(rest.replace(/^(?:[-*+•]|\d{1,9}[.)])\s+/, ''))[1]
-      const [, k, t] = /^\[\^([^\[\]\s]+)\]:\s*(.*)$/.exec(x) || []
-      if (!k || feet.has(k)) return true
-      feet.set(k, [feet.size + 1, t])
-    })
+  return all.map((x) => {
+    const rest = x.trim()
+    if (within) {
+      if (closes(rest, within)) within = undefined
+      return false
+    }
+    within = fence(rest.replace(/^(?:[-*+•]|\d{1,9}[.)])\s+/, ''))[1]
+    return !within
+  })
+}
+
+const HEAD = /^(#{1,6})\s+(.*)$/,
+  RULE = /^([-*_])(?:\s*\1){2,}$/
+
+const marked = (text) => {
+  feet = new Map()
+  cites = undefined
+  return blocks(anon(text).split(/\r?\n/))
+}
+
+// The lines as HTML. Of a note it draws tables too, each in a frame that scrolls, and the first line of a quotation that begins
+// with a mark, `[!word] Title`, as its title; and it gathers the headings.
+const blocks = (all, note) => {
   let out = '',
     lines = [],
     quoted = false,
@@ -94,7 +135,7 @@ const marked = (text, note) => {
     blank = false,
     closed = false
   const lists = [],
-    levels = []
+    levels = note?.levels ?? []
   // The lines so far as one part: after a line of a list they go on with it.
   const flush = (near) => {
       if (lines.length)
@@ -148,15 +189,15 @@ const marked = (text, note) => {
     if (grid) {
       part()
       shut(0)
-      out += grid.html
+      out += framed(grid.html, note)
       i = grid.end - 1
       continue
     }
     const over = closed || (quoted && rest[0] !== '>')
     closed = false
     const item = /^(?:[-*+•]|(\d{1,9})[.)])\s+(.*)$/.exec(rest),
-      head = /^(#{1,6})\s+(.*)$/.exec(rest),
-      rule = /^([-*_])(?:\s*\1){2,}$/.test(rest),
+      head = HEAD.exec(rest),
+      rule = RULE.test(rest),
       quote = rest[0] === '>'
     // A heading ends the lists before it, and a line after an empty one, a block of code or a quotation those whose items it is not set in to.
     if (rule || head || (!item && (blank || tick || over))) {
@@ -169,8 +210,8 @@ const marked = (text, note) => {
     else if (head) {
       while (levels.at(-1) >= head[1].length) levels.pop()
       levels.push(head[1].length)
-      const h = 2 + Math.min(4, levels.length)
-      out += `<h${h}>${inline(head[2])}</h${h}>`
+      const h = (note?.base ?? 2) + Math.min(4, levels.length)
+      out += `<h${h}${note ? headed(head, note) : ''}>${inline(head[2])}</h${h}>`
     } else if (item) {
       part()
       const tag = item[1] ? 'ol' : 'ul'
@@ -197,7 +238,6 @@ const marked = (text, note) => {
   end()
   part()
   shut(0)
-  if (feet.size) out += `<hr><ol>${[...feet.values()].map(([, t]) => `<li>${inline(t)}</li>`).join('')}</ol>`
   return out
 }
 

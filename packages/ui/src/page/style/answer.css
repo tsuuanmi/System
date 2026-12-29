@@ -8,6 +8,7 @@
 .whole :is(h3, h4, h5, h6) {
   font-size: 1rem;
   font-weight: 600;
+  color: var(--ink);
   line-height: 1.35;
 }
 .whole > :is(h3, h4, h5, h6):not(:first-child) {
@@ -29,7 +30,7 @@
 }
 .whole :is(pre, code) {
   font:
-    0.875rem / 1.5 ui-monospace,
+    var(--small) / 1.5 ui-monospace,
     monospace;
 }
 
@@ -46,6 +47,7 @@
   table-layout: fixed;
 }
 .whole :is(th, td) {
+  border-bottom: 1px solid var(--line);
   white-space: normal;
 }
 .whole sup {

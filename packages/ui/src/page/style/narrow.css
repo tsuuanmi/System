@@ -1,50 +1,6 @@
 @media (max-width: 820px) {
-  body {
-    display: block;
-  }
   select,
-  .seg button {
-    min-height: 44px;
-  }
-  h1 {
-    font-size: 1.875rem;
-  }
   button {
     min-height: 44px;
-  }
-
-  .sorter {
-    display: block;
-  }
-  .usual {
-    display: none;
-  }
-  .stack thead {
-    display: none;
-  }
-  .stack tr {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 12px;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .stack td {
-    border: 0;
-    padding: 0;
-    font-size: 0.875rem;
-    color: var(--dim);
-  }
-  .stack td:first-child {
-    flex: 0 0 100%;
-    font-size: 0.9375rem;
-    color: var(--ink);
-  }
-  .stack td:empty {
-    display: none;
-  }
-  .stack .word {
-    width: auto;
-    overflow-wrap: anywhere;
   }
 }

@@ -1,0 +1,246 @@
+/* The report of a Topic, set as a printed one: the note is a text to read, with sizes of its own. */
+.whole.report {
+  max-width: 690px;
+  margin: 0 auto;
+  font-size: 1.03125rem;
+  line-height: 1.68;
+  overflow-wrap: anywhere;
+}
+.whole.report > * {
+  margin-top: 0;
+}
+.whole.report :is(p, li, h2, h3, h4, h5, h6) {
+  max-width: none;
+}
+.whole.report > #mid {
+  font:
+    400 1.9375rem / 1.2 Georgia,
+    serif;
+  color: var(--ink);
+}
+.whole.report > .when {
+  margin: 6px 0 28px;
+  font-size: var(--small);
+}
+
+.whole.report :is(.s2, .s3, .s4) {
+  color: var(--ink);
+  scroll-margin-top: 26px;
+}
+.whole.report .s2 {
+  font:
+    400 1.4375rem / 1.3 Georgia,
+    serif;
+  margin: 50px 0 14px;
+}
+.whole.report .s3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 32px 0 10px;
+}
+.whole.report .s4 {
+  font-size: 1.03125rem;
+  font-weight: 600;
+  margin: 24px 0 8px;
+}
+.whole.report :is(p, ul, ol, pre, blockquote) {
+  margin: 0 0 16px;
+}
+.whole.report :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.whole.report li {
+  margin: 0 0 10px;
+}
+.whole.report li > :is(ul, ol, p, pre, blockquote) {
+  margin: 10px 0 0;
+}
+.whole.report li::marker {
+  color: var(--dim);
+}
+.whole.report hr {
+  margin: 32px 0;
+}
+.whole.report code {
+  font-size: 0.9em;
+}
+
+/* The box at the top: the conclusion of the report. */
+.whole.report .top0 {
+  background: var(--side);
+  border-radius: 16px;
+  padding: 22px 26px;
+  margin: 0 0 24px;
+  font-size: 1.125rem;
+  line-height: 1.62;
+}
+.whole.report .top0 > :is(.name, .s2, .s3, .s4):first-child {
+  font:
+    600 var(--small) / 1.4 system-ui,
+    sans-serif;
+  color: var(--dim);
+  margin: 0 0 8px;
+}
+.whole.report .top0 > :last-child {
+  margin-bottom: 0;
+}
+
+/* A table is as wide as its columns need, and scrolls in its frame. */
+.whole.report .tb {
+  overflow: auto;
+  margin: 4px 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.whole.report table {
+  table-layout: auto;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.whole.report :is(th, td) {
+  min-width: 120px;
+  padding: 10px 16px;
+  border-bottom: 0;
+  overflow-wrap: normal;
+}
+.whole.report th {
+  font-weight: 600;
+  background: var(--side);
+}
+.whole.report tbody td {
+  border-top: 1px solid var(--line);
+}
+.whole.report tbody tr:hover {
+  background: none;
+}
+
+/* The mark of a footnote. What a press reaches is larger than what is seen. */
+.whole.report .c {
+  position: relative;
+  min-height: 0;
+  margin-left: 3px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 0.71875rem;
+  line-height: 1;
+  vertical-align: 3px;
+  color: var(--dim);
+  background: var(--on);
+  scroll-margin: 120px;
+}
+.whole.report .c::after {
+  content: '';
+  position: absolute;
+  inset: -9px -3px;
+}
+.whole.report .c:is(:hover, [aria-expanded='true']) {
+  color: var(--bg);
+  background: var(--ink);
+}
+
+/* The contents where they have no column of their own. */
+.whole.report > .toc details {
+  margin: 0 0 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.whole.report > .toc summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 0.9375rem;
+}
+.whole.report > .toc button {
+  min-height: 44px;
+  padding: 6px 18px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 0.9375rem;
+}
+.whole.report > .toc .deep {
+  padding-left: 34px;
+}
+
+.whole.report .src {
+  margin-top: 50px;
+}
+.whole.report .src > summary {
+  font:
+    400 1.4375rem / 1.3 Georgia,
+    serif;
+  color: var(--ink);
+}
+.whole.report .src ol {
+  list-style: none;
+  padding: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.whole.report .src li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: start;
+  margin: 0;
+  padding: 8px 6px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 120px;
+}
+.whole.report .src li:focus {
+  background: var(--on);
+}
+.whole.report .src .d {
+  font-family: system-ui, sans-serif;
+}
+.whole.report .src div > .d {
+  display: block;
+}
+.whole.report .src button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: var(--small);
+  color: var(--dim);
+}
+.whole.report .src button:hover {
+  background: var(--on);
+}
+
+/* The source of a mark, beside it. */
+#pop {
+  position: fixed;
+  z-index: 4;
+  width: 330px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 8px 30px #0003;
+  overflow-wrap: anywhere;
+}
+#pop b {
+  display: block;
+  font-weight: 600;
+  line-height: 1.35;
+}
+#pop .row {
+  margin-top: 12px;
+}
+#pop :is(.go, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 5px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  text-decoration: none;
+}
+#pop :is(.go, button):hover {
+  background: var(--on);
+}
