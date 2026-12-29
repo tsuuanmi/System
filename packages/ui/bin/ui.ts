@@ -70,7 +70,7 @@ function options(argv: string[]): {
     // A proxy to a port can stay when the page has ended, and then serve the page of whoever listens there. The row, which has a channel, gives it on a port only with `serve`, whose address goes with the page.
     if (values.schedules && socket === undefined && !process.send)
       throw new Error('--schedules needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve')
-    if (approve !== undefined) process.stderr.write('ui: --approve is ignored: the dashboard merges no pull request\n')
+    if (approve !== undefined) process.stderr.write('ui: --approve is ignored: the dashboard merges no pull request, also none approved on it before\n')
     return {
       ...(values.schedules ? { schedules: true } : {}),
       port: Number(port),

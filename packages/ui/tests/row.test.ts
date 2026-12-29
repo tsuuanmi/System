@@ -557,7 +557,7 @@ test('a row with serve runs a page that answers only under the path of its targe
   // A page that is started again says nothing of it.
   process.kill(pages()[0]!.pid, 'SIGKILL')
   await until('the page is started again', () => pages()[1])
-  assert.equal(count(/^ui: the setting approve is ignored: the dashboard merges no pull request$/), 1, said())
+  assert.equal(count(/^ui: the setting approve is ignored: the dashboard merges no pull request, also none approved on it before$/), 1, said())
   for (const { args, envPairs } of seen.pages()) assert.ok(![...args, ...envPairs].some((one) => /approve/i.test(one)), args.join(' '))
   assert.ok(!said().includes(secret), 'the log does not tell the path')
 })

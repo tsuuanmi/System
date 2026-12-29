@@ -424,7 +424,7 @@ test('a page started with --approve serves, says once that it is ignored, and re
   writeFileSync(good, JSON.stringify({ repository: 'example/shop', command: ['/bin/sh', '-c', `echo started >> '${started}'`] }))
   const bad = join(dir, 'bad.json')
   writeFileSync(bad, '{')
-  const said = /^ui: --approve is ignored: the dashboard merges no pull request\n$/
+  const said = /^ui: --approve is ignored: the dashboard merges no pull request, also none approved on it before\n$/
   for (const file of [bad, join(dir, 'none')]) {
     const { line, errors } = await command(t, home, ['--port', '0', '--approve', file])
     assert.equal((await fetch(line.slice('ui: '.length))).status, 200, file)

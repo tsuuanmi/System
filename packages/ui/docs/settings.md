@@ -12,7 +12,7 @@ The page gets its login in the environment, since other users can list arguments
 
 A page that ends by itself is started again after 10 seconds. The page and that command end with the Host. Only when Host and page are both killed can the command run on.
 
-The setting `approve` is passed over, whatever it holds: the page starts, and the log says once that it is ignored.
+The setting `approve` is passed over, whatever it holds: the page starts, and the log says once that it is ignored. An approval that still waited on an earlier dashboard is not carried out, and no longer shown.
 
 ## The address
 

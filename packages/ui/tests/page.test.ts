@@ -6719,14 +6719,15 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     '\n#pulls-in .li>div:first-child,#view .acc>span{display:block;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   ])
     assert.ok(wideLayout.includes(rule), rule)
-  // In every window a pull request is its title, its state below it and the button beside both, as close as another row of two lines.
+  // A pull request is a row as others are, its state at the right or, where there is no room, below: as close then as another row of two lines.
   const room = /padding:5px (?:0|12px)(?:;|$)/
   for (const row of ['#pulls-in .li', '.acc']) {
     assert.match(declared(row), room, row)
     assert.match(declared(row), /line-height:1\.35(?:;|$)/, row)
   }
-  assert.match(declared('#pulls-in .li'), /^display:grid;grid-template-columns:minmax\(0,1fr\) auto;gap:0 16px;/)
-  assert.match(declared('#pulls-in .li>button'), /^grid-area:1 \/ 2 \/ span 2;margin:-3px 0$/)
+  assert.match(declared('#pulls-in .li'), /^gap:0 16px;/)
+  assert.match(declared('.li'), /^display:flex;flex-wrap:wrap;/)
+  assert.ok(!STYLE.includes('#pulls-in .li>button'), 'a pull request has no button')
   // Under a finger the number is no wider than its digits, and 44 px high without moving the lines apart, also where a line is cut.
   assert.equal(declared('#pulls-in .li>div:first-child>a[href]', finger), 'display:inline;min-width:0;padding-block:14px')
   assert.equal(declared('#pulls-in .li>div:first-child', finger), 'padding-block:14px;margin-block:-14px')

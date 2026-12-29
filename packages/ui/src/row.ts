@@ -151,6 +151,6 @@ function page({ port, allow, names, serve, changelog, schedules }: Config): Kept
 /** The config is checked at the mount; the page starts when the Host says that it serves, so `host check` starts none. */
 export function apply(ctx: Context, raw: unknown): void {
   const config = rowConfig(raw)
-  if (isSettings(raw) && raw.approve !== undefined) say('the setting approve is ignored: the dashboard merges no pull request')
+  if (isSettings(raw) && raw.approve !== undefined) say('the setting approve is ignored: the dashboard merges no pull request, also none approved on it before')
   provideBeside(ctx, 'dashboard', config && page(config))
 }
