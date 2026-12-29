@@ -70,7 +70,9 @@ const unmet = (c) => c.status !== 'met' && c.status !== 'check',
       many0 = (is) => C.filter((c) => c.status === is).length,
       no = C.some(unmet),
       parts = C.length && [
-        `${many0('met')} of ${C.length} met`,
+        // Where some were left out, those that are shown are not told as all.
+        `${many0('met')}${a.criteriaLeft ? '' : ' of ' + C.length} met`,
+        a.criteriaLeft && no && `${C.filter(unmet).length} not met`,
         many0('check') && `${many0('check')} left to the Check`,
         a.criteriaLeft && `${a.criteriaLeft} not shown`,
         state !== 'succeeded' && !(state === 'failed' && no) && says,
@@ -106,7 +108,8 @@ const stepRow = (w, s) => {
     last = L.at(-1),
     broke = s.state === 'failed' || (s.state === 'pending' && last),
     why = (broke && (cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
-    head = `${oneLine(stepName(s.id), stepCame(s), dur(s.ms))}${why ? `<span class="bad">${e(short(why))}</span>` : ''}`,
+    took = dur(s.ms) + (s.ms !== undefined && s.untimed ? `, ${tries(s.untimed)} without a time` : ''),
+    head = `${oneLine(stepName(s.id), stepCame(s), took)}${why ? `<span class="bad">${e(short(why))}</span>` : ''}`,
     one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
     said = (t) => dim(t && !(one && t === short(why)) && t),
     inside =

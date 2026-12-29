@@ -4187,6 +4187,12 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
     /Review 5 min 1 min ago Title 2 Review Done Pull request comment Models, time and cost Succeeded.* Review not recorded Claude 1 not recorded/,
   )
   assert.match(see(3), /Research 5 min 1 min ago Title 3 Report, lane 1 Done Synthesis Done .*Report, lane 1 not recorded Night not recorded/)
+  // Below "Cost" stands that none was recorded, for each try of the three.
+  for (const n of [2, 3, 4])
+    assert.deepEqual(
+      triesOf(rows.get(ref(n))!).map((cells) => cells.at(-1)),
+      ['not recorded'],
+    )
   assert.match(
     see(4),
     /Repair failed 5 min 1 min ago Title 4 a criterion was not met Writing the change Failed Gave up, ask night@example\.com Models, time and cost Failed.*, development .* Night /,
@@ -4302,13 +4308,18 @@ test('a criterion that is not met stands first and is open, with its step, until
   assert.match(text(html()), /proof 2 of hidden/)
   assert.doesNotMatch(html(), /night@/)
   // What is left to the Check is neither met nor a failure, and criteria that were left out are said.
-  const more = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => {
-    one.steps[0].attempts[0].report = criteria('check', ...Array(50).fill('met'))
-  })
-  const kept = (await opensTask(more, 'succeeded')).dialog().innerHTML
-  assert.deepEqual(stepRows(kept), [['Writing the change', '49 of 50 met, 1 left to the Check, 1 not shown']])
-  assert.match(kept, /<span class="st">49 of 50 met/)
+  const many = async (...statuses: string[]) => {
+    const more = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.steps[0].attempts[0].report = criteria(...statuses)))
+    return (await opensTask(more, 'succeeded')).dialog().innerHTML
+  }
+  const met = (count: number) => Array<string>(count).fill('met')
+  const kept = await many('check', ...met(50))
+  assert.deepEqual(stepRows(kept), [['Writing the change', '49 met, 1 left to the Check, 1 not shown']])
+  assert.match(kept, /<span class="st">49 met/)
   assert.deepEqual(criteriaOf(kept)[0], ['Left to the Check c1', false])
+  // Then those that are shown are not told as all, also where one that was left out is not met; one that is shown is said.
+  assert.match(await many(...met(52), 'unmet'), /<span class="st">50 met, 3 not shown<\/span>/)
+  assert.match(await many('unmet', ...met(52)), /<span class="st failed">49 met, 1 not met, 3 not shown<\/span>/)
   // A step that runs again says so, not what came of the try before.
   const again = shownWork(
     1,
@@ -4394,7 +4405,7 @@ test('a step says how many tries it took and opens to each with its reason, and 
       ['Writing the change', '2 tries · Done', '6 min'],
       ['Check', 'Passed', '12 min'],
       ['Review', 'Done', '3 min'],
-      ['Repair', '2 tries · Done', '2 min'],
+      ['Repair', '2 tries · Done', '2 min, 1 try without a time'],
       ['Check 2', 'Failed', '4 min', 'Exited with 1'],
       ['Report', 'Done', '4 min'],
       ['Quotations', 'Done', '1 min'],
@@ -5057,7 +5068,7 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
   })
   const at = await opensTask(work, 'succeeded')
   const shown = text(at.dialog().innerHTML)
-  assert.match(shown, /Check 22 tries · Failed 2 min .* All steps: 2 min, 21 tries without a time/)
+  assert.match(shown, /Check 22 tries · Failed 2 min, 21 tries without a time .* All steps: 2 min, 21 tries without a time/)
   assert.doesNotMatch(shown, /passed/i)
   assert.match(shown, /Not published: no network/)
   assert.match(shown, /2 earlier Attempts not shown\. Try 3 Lost .* Try 22 Failed 2 min /)
