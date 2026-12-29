@@ -43,9 +43,11 @@ const unmeasured = () => {
 
 const inUnit = (value, unit) => e([value, unit].filter((x) => x !== '').join(' '))
 
-// The values of up to the last 14 days, where there is more than one to compare.
+// The values of up to the last 14 days, the last one of a day that is there twice, where there is more than one to compare.
 const lately = ({ history }) => {
-  const L = [...history].sort(([a], [b]) => a.localeCompare(b)).slice(-14)
+  const L = Object.entries(Object.fromEntries(history))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-14)
   return L.filter(([, value]) => value !== null).length > 1
     ? `<p class="d">${L.map(([day, value]) => `${dayOf(day)}: ${value ?? 'not known'}`).join(' · ')}</p>`
     : ''

@@ -161,7 +161,7 @@ test('a product shows its broken limits first, then those not known, then those 
       measure('unknown', { value: null, why: 'The record is too young.', how: 'Due times without a record.' }),
       measure('above', { unit: 'USD', max: 6, value: 6.5, how: 'The cost of a day.' }),
       measure('top', { max: 0, value: 0 }),
-      measure('below', { unit: '%', min: 85, max: undefined, value: 84.9, history: [...days].reverse() }),
+      measure('below', { unit: '%', min: 85, max: undefined, value: 84.9, history: [[days[15]![0], 99], ...[...days].reverse()] }),
     ],
     stops: [
       { title: 'First review', count: 10 },
