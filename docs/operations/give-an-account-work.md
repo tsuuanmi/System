@@ -12,7 +12,6 @@ An Account takes only the steps that its `capabilities` name. The default is `de
 | [A brainstorm](#ask-for-a-brainstorm) | `brainstorm.idea`, `brainstorm.synthesis` | Coding agents, websites |
 | [A question about a repository](ask-for-research.md) | `investigate.report` | Coding agents |
 | [An engineering case](judge-a-running-system.md) | `engineering.report` | Coding agents |
-| [Sorting research results](#sort-research-results) | `findings.sort` | Websites |
 
 Name all that it is to take, the default too, in its entry of `cordis.patch.yml`: `capabilities: [develop.implement, review.finding]`. The edit applies without a restart.
 
@@ -28,10 +27,6 @@ Two Workers each write a proposal; a third recommends one course. The Task has `
 system work submit --workflow brainstorm --project Website --task brainstorm.yml
 system artifact read --artifact <result>    # the `result` that `work show` names
 ```
-
-## Sort research results
-
-`sort` merges [research results](ask-for-research.md) into findings. **Its input is text from outside, so give it to website Accounts and not to a coding agent.** The Task then goes to that website. A Muse Account must have [no connected apps](add-an-account.md#a-muse-account).
 
 ## Carry findings through
 

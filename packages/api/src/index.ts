@@ -906,7 +906,7 @@ export const operations = {
   }),
   'work.submit': operation({
     summary:
-      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report written elsewhere against its sources; sort merges the research results in its Task and says which findings are new, reading no repository; engineering says whether a running system keeps the limits of a case in the repository. ' +
+      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; engineering says whether a running system keeps the limits of a case in the repository. ' +
       'The same key returns the Work already admitted instead of a second one; without a key, the same request does so only while the commit it pins has not moved. ' +
       'Before a research call project.list: a new one is refused without a project.',
     read: false,
@@ -915,10 +915,10 @@ export const operations = {
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
         workflow: z
-          .enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest', 'sort', 'engineering'])
+          .enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'engineering'])
           .default('development')
           .describe(
-            'The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.',
+            'The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.',
           ),
         project: z
           .string()

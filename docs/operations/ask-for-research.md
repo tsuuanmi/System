@@ -1,16 +1,14 @@
 ---
-summary: How to ask a question of the web or of a repository, check a report, sort results, and collect them on a pull request
-covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml, packages/work/workflows/attest.yml, packages/work/workflows/sort.yml]
+summary: How to ask a question of the web or of a repository, and collect the results on a pull request
+covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
 related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/README]]"]
 ---
 # Ask for research
 
 - `research` answers from pages on the web. It needs Accounts with `research.investigate` and `research.synthesis` whose Workers can open pages.
 - `investigate` answers from the files of an approved repository at a pinned commit. It needs `investigate.report`, on an Account whose Worker reads a checkout.
-- `attest` checks a report written elsewhere, with `research.investigate`.
-- `sort` turns research results into findings, with [`findings.sort`](give-an-account-work.md#sort-research-results).
 
-**A question goes to outside websites**, and so can a `sort` Task and, with `--project`, the Project's Memory. Put in them no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
+**A `research` question goes to outside websites**, and with it the Project's Memory. Put in them no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
 
 ## Ask
 
@@ -32,8 +30,6 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/READM
    ```sh
    system work submit --workflow research --project <name> --topic <topic> --task question.yml
    system work submit --workflow investigate --repository <workspace> --ref <commit> --task question.yml
-   system work submit --workflow attest --task report.yml     # the report as `report` in the Task
-   system work submit --workflow sort --task sort.yml
    ```
 
    `research` refuses `repository` and `ref`. Without `--ref`, `investigate` pins `HEAD`.
@@ -48,7 +44,7 @@ A Host with only one able Account refuses the Work without `--reports 1`. A Work
 
 Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its [opening](../../packages/work/docs/research.md#the-opening-of-a-result) answers what `decides` names. Its `Findings` are proposals that no program judges.
 
-- `research` holds only passages that were found on their pages. That does not show that the claim follows: [read the check](read-a-citation-check.md), also of an `attest`.
+- `research` holds only passages that were found on their pages. That does not show that the claim follows: [read the check](read-a-citation-check.md).
 - `investigate` cites files with passages that nothing checks: open them.
 
 ## Afterwards

@@ -50,7 +50,7 @@ For `research` and `investigate`. The subject is the hash of the final text.
 | Each finding names the quotation it rests on | Not built |
 | A reader of another Account says that the quotation supports the claim | Reader; no record of it |
 
-**It allows** the result to be recorded as settled. **It does not allow** a change to start from it; the [findings loop](../architecture/findings-loop.md) has a grant of its own. `attest` is judged by its quotations and a reader. A `brainstorm` and a `sort` never pass: they propose or order.
+**It allows** the result to be recorded as settled. **It does not allow** a change to start from it; the [findings loop](../architecture/findings-loop.md) has a grant of its own. A `brainstorm` never passes: it proposes.
 
 ## Engineering
 
