@@ -6,8 +6,8 @@ const V = {
     return `<h1>${waits()}</h1><div class="cols home">${lane('lane-waits', 'For you', sign() + sec(rows + faults()))}${lane('lane-quota', 'Quota', `<section id="quota" tabindex="-1">${quota()}</section>`)}</div>`
   },
   tasks: () => {
-    const p = chosen()
-    return `<h1>Tasks</h1><div class="cols">${lane('lane-tasks', 'Tasks', tasks(p).whole + running(p) + changed(p))}</div>`
+    const t = stand()
+    return `<h1>Tasks</h1><div class="cols${t ? ' two' : ''}">${lane('lane-tasks', 'Tasks', tasks(chosen()).whole)}${t ? lane(`lane-task-${t.project}/${t.id}`, 'The chosen task', taskHtml(t), ' pane') : ''}</div>`
   },
   research,
   changelog,

@@ -17,12 +17,8 @@ const show = (h) => {
   t.focus()
 }
 
-// The first filter, or on a phone, where the filters are folded away, their button.
-const first = () => {
-  const s = $('view').querySelector('.bar select')
-  s?.focus({ preventScroll: true })
-  if (s?.offsetParent === null) $('view').querySelector('.bar .fold')?.focus({ preventScroll: true })
-}
+// The first filter, or in the list, which has none, the field.
+const first = () => ($('view').querySelector('.bar select') || $('find'))?.focus({ preventScroll: true })
 
 const act = {
   unsay: (i) => {
@@ -37,10 +33,6 @@ const act = {
   part: (k) => {
     if (!wide() && isOpen(k)) S.parts = S.parts.filter((x) => x !== k)
     else openPart(k)
-    draw()
-  },
-  filters: () => {
-    S.filters = !S.filters
     draw()
   },
   review: (v) => {
@@ -76,6 +68,11 @@ const act = {
   },
   project: (p) => {
     S.project = S.project === p ? '' : p
+    // A task of another Project does not stay beside the list of this one.
+    if (S.project && beside() && named0() && named0()[0] !== p) {
+      history.replaceState(null, '', '#tasks')
+      last = location.hash
+    }
     draw()
   },
   mode: (v) => {
@@ -92,7 +89,7 @@ const act = {
     first()
   },
   more: (k) => {
-    const L = () => [...$('view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.an,.acc)`)],
+    const L = () => [...$('view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.open,.an,.acc)`)],
       was = new Set(L().map(key))
     S.more[k] = true
     draw()
@@ -100,9 +97,12 @@ const act = {
       .find((x) => !was.has(key(x)))
       ?.focus()
   },
-  older: () => {
-    if (T.asked >= T.want) T.want += 10
-    readWorks()
+  // Of the open dialog, else of the task beside the list; "again" reads its newest Works once more.
+  older: (v) => {
+    const X = ($('dlg').open && T) || P
+    if (v === 'again') return readWorks(X, 0)
+    if (X.asked >= X.want) X.want += 10
+    readWorks(X)
   },
   clear: () => {
     S.find = S.status = S.worker = S.when = S.project = ''
@@ -205,6 +205,6 @@ const act = {
     T = { work: v, want: 10, asked: 0, full: new Map(), busy: false, failed: '' }
     S.open[`work ${v}`] = true
     paint(true)
-    readWorks()
+    readWorks(T)
   },
 }

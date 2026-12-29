@@ -34,7 +34,7 @@ The Host reads `TODO.yml` at each call and derives how each item stands: **never
 
 - `id`: a lower-case slug, unique in the file. Works are linked by it, so keep it.
 - `title`: up to about 50 characters that name the result; the rest goes into `note`. The dashboard shows a [short name](../../packages/ui/docs/rows-and-projects.md#short-names) of it and of a question.
-- `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the [board](../../packages/ui/docs/what-it-shows.md#tasks).
+- `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the [page Tasks](../../packages/ui/docs/what-it-shows.md#tasks).
 - `works`, `pulls`: Work IDs that no key brings to the item, and numbers of pull requests that no Work of it made.
 - `waiting`: the question or cause it waits for. `doing`: work by hand that the Host cannot see, and since when. Remove each when it ends.
 - `more`: `true` when a merge does not finish the item.

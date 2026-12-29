@@ -1,5 +1,6 @@
-// The open task: its Project and ID, the rows its dialog shows, what was asked for, and the Works that were read.
-let T
+// What the dialog shows, and what stands beside the list of Tasks: a task by its Project and ID, or a Work; how many of its Works
+// are shown, how many were asked for, and those that were read.
+let T, P
 const KIND = {
     development: 'Change',
     review: 'Review',
@@ -157,26 +158,63 @@ const published = (w) => {
   )
 }
 
-// A row of a Work: what the list says of it, and what was read of it once that is there.
-const workRow = (info, w, under) => {
-  const k = `work ${info.id}`,
-    read = w && !w.failed ? w : {},
-    x = { ...info, admittedAt: info.at, ...read },
-    kind = x.reviews ? own(KIND, x.workflow) || 'Review' : x.repairs ? 'Repair' : own(KIND, x.workflow) || cap(x.workflow)
-  // The list is read again and a Work of the dialog once: an end that the list tells is the newer state.
+// A Work as it is known: what the list says of it, and what was read of it once that is there. The list is read again and a Work
+// once: an end that the list tells is the newer state.
+const known = (info, w) => {
+  const read = w && !w.failed ? w : {},
+    x = { ...info, admittedAt: info.at, ...read }
   if (info.status !== 'running') x.status = info.status
-  const stale = read.status === 'running' && x.status !== 'running'
-  const head = `<b>${e(kind)}</b>${kind.toLowerCase() === x.workflow ? '' : ` <span class="d">${e(x.workflow)}</span>`}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''} ${e(bare(x.title))}<br><span class="d">${e([own(ENDED, x.status) || x.status, x.admittedAt && 'began ' + till(x.admittedAt), x.took !== undefined && 'took ' + dur(x.took)].filter(Boolean).join(', '))}</span>`
-  const body = !w
-    ? T.busy
-      ? '<p class="d">Reading its steps…</p>'
-      : T.failed
-        ? ''
-        : `<p class="d">Its steps were not read: open ${T.work ? 'it' : 'the task'} again.</p>`
-    : w.missing
-      ? `<p class="d">${e(cap1(OPS['work.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
-      : w.failed
-        ? bad(`Its steps could not be read: ${w.failed}.`)
-        : `${dim(w.id)}${w.reason ? `<p class="${x.status === 'failed' ? 'bad' : 'd'}">${e(because(w.reason))}</p>` : ''}${dim(stale && `Its steps were read while it ran${info.status === GONE ? '' : `: open ${T.work ? 'it' : 'the task'} again to read its end`}.`)}${dim(!stale && w.waiting && 'Waiting for ' + because(w.waiting))}${totalOf(w)}${steps(w)}${published(w)}`
-  return `<details class="work${under ? ' under' : ''}" data-note="${e(k)}"${S.open[k] ? ' open' : ''}><summary>${head}</summary>${body}</details>`
+  x.stale = read.status === 'running' && x.status !== 'running'
+  x.kind = x.reviews ? own(KIND, x.workflow) || 'Review' : x.repairs ? 'Repair' : own(KIND, x.workflow) || cap(x.workflow)
+  x.adds = x.kind.toLowerCase() === x.workflow ? '' : x.workflow
+  x.says = [own(ENDED, x.status) || x.status, x.admittedAt && 'began ' + till(x.admittedAt), x.took !== undefined && 'took ' + dur(x.took)]
+    .filter(Boolean)
+    .join(', ')
+  return x
+}
+
+// All that was read of a Work of `X`, the open dialog or the task beside the list, or why it was not. A dialog is opened again for
+// what is newer; beside the list a button reads it.
+const workBody = (X, info, w, x) => {
+  const again = X === P ? '' : `open ${X.work ? 'it' : 'the task'} again`,
+    button = again ? '' : ' <button data-older="again">Read again</button>',
+    ran = `Its steps were read while it ran${info.status === GONE || !again ? '' : `: ${again} to read its end`}.`
+  if (!w) {
+    if (X.busy) return '<p class="d">Reading its steps…</p>'
+    return X.failed ? '' : `<p class="d">Its steps were not read${again && ': ' + again}.${button}</p>`
+  }
+  if (w.missing)
+    return `<p class="d">${e(cap1(OPS['work.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
+  if (w.failed) return bad(`Its steps could not be read: ${w.failed}.`)
+  return `${dim(w.id)}${w.reason ? `<p class="${x.status === 'failed' ? 'bad' : 'd'}">${e(because(w.reason))}</p>` : ''}${x.stale ? `<p class="d">${ran}${button}</p>` : dim(w.waiting && 'Waiting for ' + because(w.waiting))}${X.work || w.total?.costUsd === undefined ? '' : PRICES}${totalOf(w)}${steps(w)}${published(w)}`
+}
+const PRICES = '<p class="d">Costs are at API prices, not what is paid.</p>'
+
+const workFold = (info, kind, head, body) => {
+  const k = `work ${info.id}`
+  return `<details class="work${kind}" data-note="${e(k)}"${S.open[k] ? ' open' : ''}><summary>${head}</summary>${body}</details>`
+}
+
+// A row of a Work in the dialog of one.
+const workRow = (X, info, w) => {
+  const x = known(info, w)
+  return workFold(
+    info,
+    '',
+    `<b>${e(x.kind)}</b>${x.adds ? ` <span class="d">${e(x.adds)}</span>` : ''}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''} ${e(bare(x.title))}<br><span class="d">${e(x.says)}</span>`,
+    workBody(X, info, w, x),
+  )
+}
+
+// A Work as a step of its task: a ring, its kind, how long it took and how long ago it began. Only one that runs or failed has a
+// colour, and its word.
+const workStep = (X, info, w) => {
+  const x = known(info, w),
+    state = { running: 'runs', failed: 'failed' }[x.status]
+  return workFold(
+    info,
+    ' step' + (state ? ' ' + state : ''),
+    `<i class="k"></i><span class="n">${e(x.kind)}</span>${state ? mark([state, state]) : ''}${x.took === undefined ? '' : `<span class="f">${dur(x.took)}</span>`}<span class="f">${x.admittedAt ? ago(x.admittedAt) + ' ago' : ''}</span>`,
+    `<div class="held">${x.title ? `<p>${e(bare(x.title))}</p>` : ''}${dim([x.says, x.adds, x.pr && 'PR ' + x.pr].filter(Boolean).join(', '))}${workBody(X, info, w, x)}</div>`,
+  )
 }

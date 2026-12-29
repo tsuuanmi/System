@@ -8,16 +8,17 @@ const work = (r, opens, name = brief) => {
 // What `status` left out may be of any Project and on any Account, so then none is not said.
 const left = () => (D.runningLeft ? `<p class="d gap">${n(D.runningLeft, 'running Work')} not shown.</p>` : '')
 
-// The running Works, newest first, and the published changes that no task shown here names: folds of Tasks, that say what they leave out.
+// The running Works, newest first: a fold that says what it leaves out.
 const running = (p) => {
   const L = D.running.filter((r) => !p || r.project === p).sort((a, b) => b.since.localeCompare(a.since)),
     name = naming(L.map((r) => r.title || r.id))
   return L.length ? fold('running', cap1(running0(L.length)), box(L.map((r) => work(r, true, name)).join('')) + left()) : left()
 }
 
-// With only the words of `status` a task tells its pull requests by their numbers; `unsure` is where a task may have more than
-// it tells; of those under Later, only one that waits, whose words are by hand.
-const changed = (p) => {
+// The published changes that no task shown here names: the last group of Tasks, which says what it leaves out. While words are
+// typed it has only those with them. With only the words of `status` a task tells its pull requests by their numbers; `unsure` is
+// where a task may have more than it tells; of those under Later, only one that waits, whose words are by hand.
+const changed = (p, typed) => {
   const held = new Set(D.tasks.flatMap((t) => [...(t.works || []).map((w) => w.id), ...[...(t.prs || []), ...t.pulls].map((x) => x.url)])),
     urls = new Set(),
     at = (w) => /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(w.url) || [],
@@ -38,6 +39,7 @@ const changed = (p) => {
         w.workflow === 'development' &&
         link(w.url) &&
         (!p || w.project === p) &&
+        has(w, typed) &&
         !held.has(w.id) &&
         !held.has(w.url) &&
         !its(w) &&
@@ -55,18 +57,15 @@ const changed = (p) => {
       .filter(Boolean)
       .map((x) => `<p class="d gap">${x}</p>`)
       .join('')
-  return L.length || notes
-    ? fold(
-        'changes',
-        L.length ? n(L.length, 'published change') + (some ? '' : ' beside the tasks') : 'Published changes beside the tasks',
-        (L.length
-          ? box(
-              L.map(
-                (w) =>
-                  `<div class="li"><div>${opening(w.id, `${dot(w.project)}<span${tip(w.title || w.id)}>${e(name(w.title || w.id))}</span><br><span class="d">Published${w.project ? '' : ', no project'}, ended ${till(w.at)}</span>`)}</div>${pr({ url: w.url, number: at(w)[2] ?? '' })}</div>`,
-              ).join(''),
-            )
-          : '') + notes,
+  return L.length || (notes && !typed.length)
+    ? group(
+        { k: 'changes', name: 'Other published changes', open: false },
+        L.length,
+        L.map(
+          (w) =>
+            `<div class="li"><div>${opening(w.id, `${dot(w.project)}<span${tip(w.title || w.id)}>${e(name(w.title || w.id))}</span><br><span class="d">Published${w.project ? '' : ', no project'}, ended ${till(w.at)}</span>`)}</div>${pr({ url: w.url, number: at(w)[2] ?? '' })}</div>`,
+        ),
+        notes,
       )
     : ''
 }

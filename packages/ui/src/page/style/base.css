@@ -388,23 +388,10 @@ select {
 /* Quiet until the pointer is on it. */
 .round,
 [data-more],
-[data-older] {
+[data-older],
+#mode {
   border-color: #0000;
   background: none;
-}
-.seg {
-  display: inline-flex;
-  gap: 2px;
-}
-.seg button {
-  border: 0;
-  background: none;
-  color: var(--dim);
-}
-.seg button:hover,
-.seg [aria-pressed='true'] {
-  background: var(--on);
-  color: var(--ink);
 }
 select {
   appearance: none;

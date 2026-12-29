@@ -70,7 +70,7 @@ addEventListener(
       opener = undefined
     }
     if (v.target.id === 'dlg' && !$('dlg').open && T?.work) T = undefined
-    if (v.target.id !== 'dlg' || $('dlg').open || !named0()) return
+    if (v.target.id !== 'dlg' || $('dlg').open || !named0() || beside()) return
     T = undefined
     if (history.state?.task) history.back()
     else {
@@ -85,11 +85,13 @@ addEventListener('hashchange', () => {
   settle()
   const from = last
   last = location.hash
-  // Only the task in the address changed: the page under the dialog stays as it is.
+  // Only the task in the address changed: the page under the dialog stays as it is, and beside the list stands another.
   const at = (h) => h.slice(1).split('?')[0] || 'home'
   if (at(from) === at(last) && (from + last).includes('?task=')) {
     if (named0() && !from.includes('?task=')) history.replaceState({ task: true }, '')
-    return sync()
+    if (!beside()) return sync()
+    if ($('dlg').open) $('dlg').close()
+    return draw()
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
@@ -168,7 +170,7 @@ addEventListener('change', (v) => {
     return $('qproject').focus()
   }
   form(v)
-  if (['when', 'status', 'worker', 'sort'].includes(i)) {
+  if (['when', 'status', 'worker'].includes(i)) {
     S[i] = v.target.value
     draw()
   }

@@ -94,9 +94,6 @@ th button {
 [aria-sort='descending'] button::after {
   content: ' ↓';
 }
-.sorter {
-  display: none;
-}
 .bar select {
   max-width: 100%;
 }
@@ -264,11 +261,6 @@ textarea {
 }
 .work > summary {
   color: var(--ink);
-}
-.work.under {
-  margin-left: 18px;
-  border-left: 2px solid var(--line);
-  padding-left: 10px;
 }
 .work ol,
 .work ul {
