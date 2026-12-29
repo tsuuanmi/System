@@ -569,7 +569,10 @@ writing stays read-only.
 - **A git directory in a path that the `codex` row hides**, such as the Host home, is mounted once more, read-only, as `system-git` in the
   Attempt's temporary directory, and over the worktree's file `.git` a file that leads there (`hiddenGitMounts` in `src/codex.ts`). So git
   can read in the worktree, and what lies beside the git directory stays hidden. This is not done for a git directory that is itself a hidden path, or that
-  holds one or, when the turn starts, a program's socket, nor on macOS, which has no mounts. **Known limit**: a command can connect to a socket
+  holds one or, when the turn starts, a program's socket, nor on macOS, which has no mounts. Nor is it done for one that, when the turn starts, names a place
+  outside it by a relative path, which would lead to where commands may write: any relative `include.path` or `includeIf.<condition>.path` in its `config` or `config.worktree`, a
+  relative line in `objects/info/alternates`, or such a link directly in it or in its `hooks`, `objects`, `objects/info` or `objects/pack`; nor for one where these cannot be
+  read (`leadsOut`). Git then stays hidden there. **Known limit**: a hook whose own text goes to such a place is not noticed. **Known limit**: a command can connect to a socket
   that a program makes in the git directory during the turn, as git's fsmonitor daemon does, or that it bound by a relative name.
 - `lfs` is where Git LFS keeps its files. When it is not there it is made before the CLI starts, for a repository whose configuration,
   or the operator's, names the filter `lfs`. Another filter that writes in the git directory fails, and so does Git LFS with

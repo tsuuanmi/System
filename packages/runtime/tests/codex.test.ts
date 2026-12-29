@@ -41,6 +41,7 @@ import {
   mac,
   makeRepo,
   makeRequest,
+  onPath,
   operatorLogins,
   quietHostHomes,
   scratch,
@@ -949,6 +950,8 @@ test(
     const hostHome = scratch(t, undefined, '/var/tmp')
     const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
     quietHostHomes(t)
+    // Without what the machine configures for git: it can name the filter of Git LFS for every repository, which adds a mount.
+    onPath(t, 'git', (real) => `GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null exec '${real}' "$@"`)
     const place = scratch(t, undefined, '/var/tmp')
     const clone = (directory: string) => (git(place, 'clone', '-q', makeRepo(t), directory), directory)
     const hidden = clone(join(hostHome, 'the project'))
@@ -1009,6 +1012,32 @@ test(
 
     rmSync(out)
     await assert.rejects(attempt(hidden, join(hidden, '.git'), {}, '', -2), { code: 'ENOENT', path: out }, 'without one of the mounts the CLI does not start')
+
+    // By a path from its own place the git directory would lead, at the second one, to where commands may write.
+    const dotGit = (name: string) => join(clone(join(hostHome, name)), '.git')
+    const leading: [string, (common: string) => void][] = [
+      ['include.path', (common) => git(common, 'config', 'include.path', '../.gitconfig')],
+      ['includeIf', (common) => git(common, 'config', 'includeIf.gitdir:/**.path', '../.gitconfig')],
+      ['an include in config.worktree', (common) => git(common, 'config', '--file', 'config.worktree', 'include.path', '../.gitconfig')],
+      ['a configuration that git cannot read', (common) => writeFileSync(join(common, 'config.worktree'), '[broken')],
+      ['alternates', (common) => writeFileSync(join(common, 'objects/info/alternates'), `# comment\n${outside}/.git/objects\n../../src\n`)],
+      ...['shared', 'hooks/pre-push', 'objects/ab', 'objects/info/packs', 'objects/pack/a.pack'].map((link): [string, (common: string) => void] => [
+        `the link ${link}`,
+        (common) => symlinkSync(`${'../'.repeat(link.split('/').length)}README.md`, join(common, link)),
+      ]),
+    ]
+    for (const [at, [which, lead]] of leading.entries()) {
+      const common = dotGit(`leading ${at}`)
+      lead(common)
+      assert.deepEqual((await attempt(dirname(common), common)).more, [], which)
+    }
+    const staying = dotGit('staying')
+    git(staying, 'config', 'include.path', join(place, 'absent'))
+    git(staying, 'config', 'includeIf.gitdir:/**.path', '~/absent')
+    writeFileSync(join(staying, 'objects/info/alternates'), `# comment\n${outside}/.git/objects\n`)
+    symlinkSync('../description', join(staying, 'hooks/inside'))
+    symlinkSync(`/../../..${place}/absent`, join(staying, 'hooks/absolute'))
+    assert.equal((await attempt(dirname(staying), staying)).more.length, 6, 'whose paths are absolute or stay in it')
 
     const socket = join(hidden, '.git', 'a daemon')
     const server = createServer()
