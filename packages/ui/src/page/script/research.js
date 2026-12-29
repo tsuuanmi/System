@@ -21,19 +21,31 @@ const topicsOf = (s) => {
 }
 
 // The Topic of an answer: the one whose file names its Work, else that of the Question that is still asked, else what the Host
-// says, unless that is a Schedule whose Questions have Topics of their own.
+// says, unless that is a Schedule of its Project, or of any where it has none, whose Questions have Topics of their own. The
+// Host cuts the title of an answer at 200 characters: Questions of several Topics that are the same up to there place none. The
+// titles are those of `R`, since a hidden email moves the place of the cut.
 const placer = (schedules) => {
-  const named = new Map((D.learning?.topics || []).flatMap((t) => (t.answers || []).map((id) => [id, [t.project, t.topic]]))),
-    asked = new Map(
-      schedules.flatMap((s) => (s.turn?.questions || []).map((q) => [JSON.stringify([s.project, q.title]), q.topic ?? s.name])),
-    ),
-    split = new Set(schedules.filter((s) => topicsOf(s).some((t) => t !== s.name)).map((s) => s.name))
+  const titled = (project, title) => JSON.stringify([project, title.slice(0, 200)]),
+    named = new Map((D.learning?.topics || []).flatMap((t) => (t.answers || []).map((id) => [id, [t.project, t.topic]]))),
+    titles = new Map(D.results.map((r, i) => [r, R.results[i].title])),
+    split = schedules.filter((s) => topicsOf(s).some((t) => t !== s.name)),
+    asked = new Map()
+  for (const s of schedules) {
+    const whole = R.settings?.turns?.[D.settings.turns.indexOf(s.turn)]?.questions
+    for (const [i, q] of (s.turn?.questions || []).entries()) {
+      if (!q.title) continue
+      const k = titled(s.project, whole[i].title),
+        topic = q.topic ?? s.name
+      asked.set(k, (asked.get(k) ?? topic) === topic ? topic : '')
+    }
+  }
   return (r) => {
     const project = r.project || ''
     return (
       named.get(r.id) || [
         project,
-        (r.project && r.title && asked.get(JSON.stringify([project, r.title]))) || (split.has(r.topic) ? '' : r.topic || ''),
+        (r.project && r.title && asked.get(titled(project, titles.get(r)))) ||
+          (split.some((s) => s.name === r.topic && (!project || s.project === project)) ? '' : r.topic || ''),
       ]
     )
   }
@@ -42,11 +54,11 @@ const placer = (schedules) => {
 const comes = (s, q) => !s.unread && q.at && new Date(q.at) >= clock()
 
 // The times at which a Schedule asks a Question of a Topic, as far as they are to come. Without the time of any Question that of
-// the Schedule stands for its one Topic, unless the Host refuses what comes first.
+// the Schedule stands for its one Topic, unless the Host refuses what comes first or the Questions could not be read.
 const nextOf = (s, id) => {
   const L = s.turn?.questions || [],
     known = L.filter((q) => comes(s, q))
-  return known.length || L[0]?.why || topicsOf(s).length > 1
+  return known.length || L[0]?.why || s.turn?.failed || topicsOf(s).length > 1
     ? known.filter((q) => (q.topic ?? s.name) === id).map((q) => q.at)
     : ahead(s) && !s.unread
       ? [s.nextAt]
@@ -224,8 +236,9 @@ const topicHtml = (t, h) =>
     (t.schedules.length ? asked(t, h) : '') +
     (t.answers.length ? answers(t, h) : '') || none('Nothing is here yet.')
 
+// Its row, whose next time is not known where the Questions of a Schedule of it could not be read.
 const topicRow = (t, now) =>
-  `<a class="it an" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(t.title)}</span><span class="d">${t.next ? 'next ' + soon(t.next) : t.last ? 'answered ' + dm(t.last) : ''}</span></span>${mark(t.schedules.some(trouble) ? ['failed', 'In trouble'] : undefined)}</a>`
+  `<a class="it an" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(t.title)}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.next ? 'next ' + soon(t.next) : t.last ? 'answered ' + dm(t.last) : ''}</span></span>${mark(t.schedules.some(trouble) ? ['failed', 'In trouble'] : undefined)}</a>`
 
 // A Topic beyond the first six of its Project has its row drawn with all the others.
 const reach = (T, t) => {

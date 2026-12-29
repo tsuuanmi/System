@@ -876,6 +876,55 @@ test('an answer stands under the topic whose file names it, else that of the Que
   const aside = [{ id: 'i', name: 'split', project: 'shop', workflow: 'research', at: 'daily', as: 'paused', since: AT }]
   const paused = await page({ ...view, settings: { entries: view.settings.entries.slice(1), aside, turns: view.settings.turns.slice(1) } })
   assert.deepEqual(placed(paused), [[1], [2], [], [4], [3, 5], [7], [8], [], [10], [6]])
+
+  // The Host cuts the title of an answer at 200 characters. What two Questions of different topics share up to there is of neither.
+  const long = (start: string, end = start) => start.padEnd(200, start.at(-1)!) + end.repeat(50)
+  const asked = [
+    { title: long('a'), topic: 'one' },
+    { title: long('b', '1'), topic: 'one' },
+    { title: long('c', '1'), topic: 'two' },
+    { title: long('c', '2'), topic: 'two' },
+    // These differ in the last character that the Host gives.
+    { title: `${'d'.repeat(199)}1`, topic: 'one' },
+    { title: `${'d'.repeat(199)}2`, topic: 'two' },
+    { title: long('Ask a@example.com e'), topic: 'two' },
+    { title: 'Its own', topic: 'split' },
+  ]
+  const others = [
+    { title: long('b', '2'), topic: 'two' },
+    { title: long('b', '3'), topic: 'one' },
+  ]
+  const given = [...asked.map(({ title }) => ({ title })), { title: long('b'), topic: 'host' }, { title: 'Of the other Project', project: 'library' }]
+  const wide = {
+    ...view,
+    ...made(undefined, {
+      research: {
+        result: { ...researchList(), results: given.map((change, n) => one(n + 1, { ...change, title: change.title.slice(0, 200) })) } as never,
+      },
+    }),
+    schedules: [],
+    settings: {
+      ...view.settings,
+      turns: [
+        { name: 'split', questions: asked, refused: [], resting: 0 },
+        { name: 'whole', questions: others, refused: [], resting: 0 },
+      ],
+    },
+    learning: { topics: [], refused: [], more: [] },
+  }
+  // An email that is hidden moves the end of the title and not the answer.
+  for (const hidden of ['', '1']) {
+    const at = await page(wide, { storage: new Map([['hide-emails', hidden]]) })
+    const under = (project: string, topic: string) =>
+      [...at(topicAt(project, topic)).matchAll(/data-answer="w-0*(\d+)"/g)].map(([, n]) => Number(n)).sort((a, b) => a - b)
+    assert.deepEqual(
+      { one: under('shop', 'one'), two: under('shop', 'two'), none: under('shop', ''), host: under('shop', 'host') },
+      { one: [1, 5], two: [3, 4, 6, 7], none: [2], host: [9] },
+      `emails hidden: ${hidden}`,
+    )
+    // A Schedule with several topics takes nothing from the topic of its name in another Project.
+    assert.deepEqual([under('shop', 'split'), under('library', 'split'), under('library', '')], [[8], [10], []])
+  }
 })
 
 test('the answers of a topic are the newest first, 5 and a button for the rest, with a word where one failed, was cancelled or found nothing, and those that run as one line', async () => {
@@ -1146,6 +1195,34 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   // A Schedule without a file of a Question can still be opened.
   Object.assign(view.settings, { turns: [{ name: 'five', questions: [], refused: [], resting: 0 }] })
   assert.match(text((await page(view))(topicAt('shop', 'five'))), /Questions Edit No question yet\. Next at 12:00$/)
+  // The row of a topic has no next time where the Host refuses the Question that comes first, and says where they could not be read.
+  const rowOf = async (...turns: object[]) => {
+    Object.assign(view.settings, { turns })
+    return groups((await page(view))('#research'))
+      .flat()
+      .filter((row) => row.startsWith('Five'))
+  }
+  const questions = [
+    { title: 'Stuck', topic: 'five', why: 'the Host refuses it' },
+    { title: 'After it', topic: 'five' },
+  ]
+  assert.deepEqual(await rowOf({ name: 'five', questions: [{ title: 'Free', topic: 'five' }], refused: [], resting: 0 }), ['Five next 12:00'])
+  assert.deepEqual(await rowOf({ name: 'five', questions, refused: [], resting: 0 }), ['Five'])
+  const failing = { name: 'five', failed: 'no directory' }
+  assert.deepEqual(await rowOf(failing), ['Five questions not read'])
+  // So it does beside another Schedule of the topic, whose question may not be the next one.
+  const often = { name: 'often', questions: [{ title: 'Known', topic: 'five', at: '2026-01-15T11:30:00.000Z' }], refused: [], resting: 0 }
+  assert.deepEqual(await rowOf(often, failing), ['Five questions not read In trouble'])
+  // Nor does it stand before the others for a time that it does not give.
+  Object.assign(view.settings, { turns: [failing] })
+  const alpha = { project: 'shop', topic: 'alpha', title: 'Alpha', note: '', insights: [], answers: [] }
+  const beside = await page({ ...view, learning: { topics: [alpha], refused: [], more: [] } })
+  assert.deepEqual(
+    groups(beside('#research'))
+      .flat()
+      .filter((row) => /^(Alpha|Five)/.test(row)),
+    ['Alpha', 'Five questions not read'],
+  )
 })
 
 const LEARNED = (n: number, since: string, more: object = {}) => ({
@@ -5453,8 +5530,13 @@ test('Research has the paused and the deleted Schedules folded below the Project
   assert.match(text(at.press({ sch: 'odd' })), /Mon \*-\*-\* <b>:00/)
   at.press({ sedit: '1' })
   assert.doesNotMatch(at.dialog().innerHTML + at.byId('sact').innerHTML, /<b>:/)
-  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: 'daily', as, since: AT }))
-  assert.doesNotMatch((await page(scheduled({ aside })))('#research'), /<img/)
+  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: '<img at>', as, since: AT }))
+  const kept = (await page(scheduled({ aside })))('#research')
+  assert.doesNotMatch(kept, /<img/)
+  for (const as of ['paused', 'deleted']) assert.match(text(planned(kept, as)!.rows), /\. Expression <img at>\. shop /)
+  // With no Schedule in use the deleted ones can still be put back.
+  const deleted = { ...scheduled({ entries: [], aside: scheduled().settings.aside.slice(1) }), schedules: [] }
+  assert.match(text(planned((await page(deleted))('#research'), 'deleted')!.rows), /^gone Deleted .* library Put back$/)
 })
 
 test('a cadence is said in words where they are true of the expression, and else as it is written behind "Expression"', async () => {

@@ -6,13 +6,13 @@ covers: [packages/ui/src/learning.ts, packages/ui/src/page/script/research.js, p
 
 Part of [ui](../README.md). The page is divided by Project, and in each by topic. A topic shows what its answers taught, its Questions as they come next, and its answers; with none chosen stand the newest insights of all. A Worker wrote the answers, with words of websites: HTML is shown as letters, and the address of a link is always seen. Without the setting `schedules` there are no insights, cadences or Questions.
 
-A next time is "about" after the first, since a Question that fails is asked again. **A Question whose Task the Host refuses stops its Schedule**, since the Host asks that one again each time: the page says why. Correct it or rest it.
+A next time is "about" after the first, since a Question that fails is asked again. **A Question whose Task the Host refuses stops its Schedule**, since the Host asks that one again each time: the page says why. Correct it or rest it. Where the Questions of a Schedule could not be read, the row of its topic says so and gives no next time.
 
 ## What belongs to a topic
 
 - **A Question**: the topic that its file name gives, by the [rule of `reports`](../../reports/docs/ask-a-question.md). A Schedule whose Questions are not known, or that has none, stands at the topic of its own name.
 - **An insight and the note**: the file of learning, which also gives the title.
-- **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the Question in use of its Project with its title; the `topic` of `research.list`, unless that is a Schedule in use with Questions of other topics. Else it stands under "Without a topic". The Questions of a paused or deleted Schedule are not read, so they place no answer.
+- **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the Question in use of its Project with its title; the `topic` of `research.list`, unless that is a Schedule in use of its Project with Questions of other topics. Else it stands under "Without a topic". The Questions of a paused or deleted Schedule are not read, so they place no answer. The Host gives the first 200 characters of a title: Questions of different topics that are the same up to there place none either.
 
 What has no Project stands under "No project". The page reads the last 100 answers and says when there are older ones.
 
