@@ -54,7 +54,7 @@ A command that failed or timed out there runs again on the Host's machine, and t
 
 What `ssh` printed, addresses among it, is on the stderr of the Host only.
 
-**Only the commit and what it reaches is there**, under `refs/checks/`: no branch, no tag and no `origin`.
+**No branch, no tag and no `origin` is there**, only commits under `refs/checks/` with what they reach: this one, and those kept from earlier Checks.
 
 **A false pass is possible**: a test that skips itself for want of a tool passes there. Only git and Node are compared, so install what the Check looks for.
 

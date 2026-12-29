@@ -10,8 +10,8 @@ Part of [merge](../README.md), which has the steps. What holds in them:
 - With `--merge` it holds the lock of the [command of `ui`](../../ui/docs/merge-command.md), so neither merges while the other works.
 - Before it writes, it reads the pull request and `check` on `dev` again. One that changed, or that GitHub refused, is passed over for the next.
 - After a merge or join, or one whose outcome is not known, it merges and joins nothing more.
-- It joins none while the head of another ready pull request is a merge commit, also one made by hand, whose `check` has not run or still runs, unless that head was [tried](#a-head-that-was-tried).
-- After the time for judging it joins none.
+- It joins none while another ready pull request, one that the gate finds lacking or that could not be judged, has a merge commit as its head, also one made by hand, whose `check` has not run or still runs, unless that head was [tried](#a-head-that-was-tried).
+- After the time for judging it begins no further join. One whose last reading began in time is still sent.
 - It never joins into a head branch named `main` or `dev`, because the join is a commit on it.
 
 ## The ready mark

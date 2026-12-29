@@ -18,7 +18,7 @@ The limits: 20 seconds and 8 MiB for the download; 20 seconds, 4 MiB of stack an
 
 ## The text
 
-Only HTTP and HTTPS are opened, and only text, JSON and PDF. A body with a content encoding is not.
+Only HTTP and HTTPS are opened, and only text, JSON and PDF. A body with a content encoding other than `identity` is not.
 
 A page is read as UTF-8 when that breaks few characters, else as it declares.
 

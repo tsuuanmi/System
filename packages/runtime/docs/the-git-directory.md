@@ -4,7 +4,7 @@ related: ["[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/hide
 ---
 # The git directory of the repository
 
-Part of [runtime](../README.md). With the sandbox on it is mounted read-only, for the CLI itself too. **It needs git 2.31 or later.**
+Part of [runtime](../README.md). This page is about Linux; a Mac [guards less](confinement-on-macos.md#what-stays-open). With the sandbox on the git directory is mounted read-only, for the CLI itself too. **It needs git 2.31 or later.**
 
 - Commands of Claude Code may write `objects`, `lfs` and most of the worktree's own directory. So they can commit, and cannot make a branch, a tag, a stash or a worktree. Commands of Codex may write none of it.
 - `lfs` is made before the CLI starts, for a repository that uses the filter. **Another filter that writes in the git directory fails**, and so does Git LFS with an `lfs.storage` elsewhere that commands may not write.

@@ -40,7 +40,7 @@ def read(path):
 
 
 def split(path):
-    """The fields of a page, each a list, and its text."""
+    """The fields of a page, each a list, and its text. No field can have the name of a fault, which holds a colon."""
     text, fields = read(path), {}
     front = re.match(r"---\n(.*?)\n---\n", text, re.S)
     if front:
@@ -48,10 +48,10 @@ def split(path):
             key, _, value = line.partition(":")
             value = value.strip()
             if not value or line[0] in " \t-":
-                fields.setdefault("unread", []).append(line.strip())
+                fields.setdefault("unread:", []).append(line.strip())
                 continue
             if key in fields:
-                fields.setdefault("twice", []).append(key)
+                fields.setdefault("twice:", []).append(key)
             listed = value.startswith("[") and value.endswith("]") and not value.startswith("[[")
             fields[key] = [v.strip().strip("\"'") for v in (value[1:-1].split(",") if listed else [value]) if v.strip()]
         text = text[front.end():]
@@ -132,15 +132,15 @@ class Docs:
         front = package and page == f"{package[0]}/README.md"
         if not fields.get("summary"):
             yield "no `summary`"
-        for line in fields.get("unread", []):
+        for line in fields.get("unread:", []):
             yield f"a field is `name: value` or `name: [a, b]` on one line: {line}"
-        for name in fields.get("twice", []):
+        for name in fields.get("twice:", []):
             yield f"the field `{name}` stands twice"
-        for name in fields.keys() - FIELDS - {"unread", "twice"}:
+        for name in fields.keys() - FIELDS - {"unread:", "twice:"}:
             yield f"no page has a field `{name}`"
         record = RECORD.match(page)
         for other in self.pages if record else []:
-            if other < page and RECORD.match(other) and RECORD.match(other)[1] == record[1]:
+            if other != page and RECORD.match(other) and RECORD.match(other)[1] == record[1]:
                 yield f"{record[1]} is the ID of {other}"
         if record and (fields.get("id") != [record[1]] or not fields.get("status")):
             yield f"a record has `id: {record[1]}` and a `status`"

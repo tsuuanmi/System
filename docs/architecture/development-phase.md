@@ -25,7 +25,7 @@ System is still being built. A full production gate would come before the first 
 
 **A passing Check is no acceptance.** It is evidence for its exact candidate. A result without a Verdict is unverified, and accepting it by hand never records missing evidence as a pass. Integration writes stay one at a time.
 
-What is never enough by itself: the Host keeps its environment from Workers and the Check, and a Worker may not push. The Read and Edit tools of Claude Code are refused the Host home and the logins, and its token is unset before each command. That is care, not a barrier: with the sandbox off a command can read the login files and the Host home.
+What is never enough by itself: the Host keeps its environment from Workers and the Check, and a Worker may not push. The Read and Edit tools of Claude Code are refused [some paths](../../packages/runtime/docs/confinement.md#with-the-sandbox-on-or-off), and its token is unset before each command. That is care, not a barrier: with the sandbox off a command can read the login files and the Host home.
 
 ## The full set of Checks
 

@@ -15,10 +15,18 @@ On a new machine, first [install the Host](install.md), with the repositories at
 - **Mac:** begin step 2 only after `gone`. A restart of the Mac before step 5 would load both jobs again:
 
   ```sh
-  sudo launchctl bootout system/system-backup
-  sudo launchctl bootout system/system-host
-  n=0; while launchctl print system/system-host >/dev/null 2>&1; do n=$((n + 1)); [ "$n" -le 60 ] || break; sleep 1; done
-  launchctl print system/system-host >/dev/null 2>&1 && echo 'still loaded: do not begin step 2' || echo gone
+  (
+    for job in system-backup system-host; do
+      sudo launchctl bootout "system/$job"
+      n=0
+      while launchctl print "system/$job" >/dev/null 2>&1; do
+        n=$((n + 1))
+        [ "$n" -le 60 ] || { echo "$job is still loaded: do not begin step 2" >&2; exit 1; }
+        sleep 1
+      done
+    done
+    echo gone
+  )
   ```
 
 ## 2. Move aside and copy

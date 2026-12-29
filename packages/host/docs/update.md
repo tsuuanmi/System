@@ -16,7 +16,7 @@ system update [--to <rev>]    # from a checkout: pnpm host update
 1. **Fetch.** The first update clones `source/` from the origin of the running code.
 2. **Release.** `releases/<commit>` becomes a worktree of `source/`, with its production dependencies from the lockfile.
 3. **Trial.** `host check` of the release boots in `system-trial-<random>`, on copies of your settings and `.credentials.yaml`. The copies are then removed, those of a killed update by the next.
-4. **Wait.** Without a limit, until no Work runs and none is being published. The update ends without a switch when a Host that listens leaves 3 questions in a row unanswered, or no Host has answered for 300 seconds.
+4. **Wait.** Without a limit, until no Work runs and none is being published. The update ends without a switch when a Host that listens leaves 3 questions in a row unanswered, or when one that answered before stays away for 300 seconds. Where no Host listened from the start, it goes on.
 5. **Switch.** `current` names the new release, and the unit restarts. The Host must answer ready from it within 300 seconds.
 6. **After.** The launcher and the links to the skills are written. All releases but the target and `previous` are removed, if a ready Host answered from a release before the switch and `previous` is known; else none.
 

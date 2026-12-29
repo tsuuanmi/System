@@ -12,7 +12,7 @@ related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/docs/work-lis
 - `id`: a lower-case slug, unique in the file. Works are linked by it, so keep it.
 - `title`: one line.
 - `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the [board](../../packages/ui/docs/what-it-shows.md#tasks).
-- `works`, `pulls`: Work IDs that no key brings to the item, and numbers of pull requests that no Work of it made.
+- `works`, `pulls`: Work IDs that no key brings to the item, and numbers of pull requests that no Work of it made, in the repository the Project publishes to.
 - `waiting`: the question or cause it waits for. Remove it when that ends, unless `until` says what ends it.
 - `until`: [what ends the wait by itself](#a-wait-that-ends-by-itself).
 - `doing`: work by hand that the Host cannot see, and since when. Remove it when that ends.
@@ -25,7 +25,7 @@ Only the first three are required. Another field, a missing one or an `id` used 
 
 ## A wait that ends by itself
 
-`until` is a list, and the wait ends once all of it has come:
+`until` is a list, and the wait ends once all of it has come. An empty list changes nothing: `waiting` then holds.
 
 | Entry | Has come |
 | --- | --- |
@@ -34,18 +34,19 @@ Only the first three are required. Another field, a missing one or an `id` used 
 | A Work ID | When it succeeded and its result is not still being published |
 | The `id` of another item | When that is done |
 
-From then on the text of `waiting` no longer counts either. With `done` neither counts. An entry with the form of a day or of a Work ID is never read as an `id`.
+From then on the text of `waiting` no longer counts either, and with `done` neither does. An entry with the form of a day or of a Work ID is never read as an `id`.
 
 `because` names at most three entries that are missing, first those that can never come: a pull request closed without a merge, a Work that failed, was cancelled or is not there, an item that is not there or cannot end its own wait, and items that wait for each other. Change `until` then.
 
 ## The state
 
-To an item belong the Project's Works with the key `<item id>/<number>`, those in `works`, their repairs and reviews, their pull requests and those in `pulls`. Its state is the first that fits:
+To an item belong the Project's Works with the key `<item id>/<number>`, those in `works`, their repairs and reviews, their pull requests and those in `pulls`. A review of its Work is not its last Work. Its state is the first that fits:
 
-1. **done**: nothing of it runs or is open, and `done` is set. Or, without `more`, it has pull requests, all merged, and no last Work that stopped short after them. Or [finished research](#finished-research) closes it.
-2. **waiting**: none of its Works runs, and an entry of `until` has not come, or `waiting` is set without `until`.
-3. **in progress**: a Work runs, a pull request is open or `doing` is set; or its last Work succeeded without a pull request, or `more` is set and one is merged.
-4. **to do**: everything else.
+1. **waiting**: without `done`, an entry of `until` has not come and none of its Works runs, also when its pull requests are merged.
+2. **done**: nothing of it runs or is open, and `done` is set. Or, without `more`, it has pull requests, all merged, and no last Work that stopped short after them. Or [finished research](#finished-research) closes it.
+3. **waiting**: none of its Works runs, and `waiting` is set without `until`.
+4. **in progress**: a Work runs, a pull request is open or `doing` is set; or its last Work succeeded without a pull request, or `more` is set and one is merged.
+5. **to do**: everything else.
 
 `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`.
 
