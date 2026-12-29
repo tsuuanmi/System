@@ -165,7 +165,8 @@ export function makeRepo(t: TestContext): string {
     writeFileSync(join(made, 'README.md'), 'original\n')
     writeFileSync(join(made, 'src', 'a.txt'), 'a\n')
     sh(made, 'add', '-A')
-    sh(made, 'commit', '-q', '-m', 'init')
+    // The commit would else start maintenance, which goes on in the background and changes the objects while they are copied.
+    sh(made, '-c', 'maintenance.auto=false', 'commit', '-q', '-m', 'init')
     // Only a whole one is copied.
     template = made
   }

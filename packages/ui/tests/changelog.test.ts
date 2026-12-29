@@ -71,7 +71,9 @@ const world = (newest: number, moves: number[], body: (n: number) => string | nu
 const gh = (dir: string) => `#!/bin/sh
 fail() { printf %s "$1" >&2; exit 1; }
 printf '%s\\n' "$*" >> '${dir}/calls'
-page=\${*##*&page=}
+# Not \`\${*##…}\`: bash, which is /bin/sh on macOS, takes the pattern off each argument apart.
+all="$*"
+page=\${all##*&page=}
 api='api --method GET repos/${REPOSITORY}/'
 case "$*" in
   "$api"'activity?ref=refs/heads/main&per_page=100 --paginate --jq .[] | @json') step=activity page=1 ;;
