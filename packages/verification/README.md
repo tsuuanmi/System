@@ -395,7 +395,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    step 3 cannot make its fifo: just before the command that script writes into a file that the runner holds open, and when nothing is in it there
    is no Verdict, and the reason says `the Check was not run`. A command that deletes its scratch directory keeps its result;
    one that empties that file loses it.
-3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
+3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, or [`gnutimeout`](#set-up-a-machine) with the same arguments, in a small script that also waits for every
    process holding the output, through a fifo in the scratch directory, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
    an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
@@ -485,7 +485,7 @@ and never more than `checks` of them run on the Host's own machine.
    With the sandbox on, ask with it, and with the machine's `readable`; leave `sandbox` out otherwise:
 
    ```sh
-   echo '{"request":"hello","protocol":3,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
+   echo '{"request":"hello","protocol":4,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```
