@@ -4,7 +4,7 @@ covers: [packages/ui/src/text.ts]
 ---
 # ui
 
-The dashboard: one page that shows how System is doing. When set up for it, it also labels Accounts, edits Schedules, tells what a release brought, and merges a pull request you approve.
+The dashboard: one page that shows how System is doing. When set up for it, it also labels Accounts, edits Schedules, shows a release, and merges a pull request you approve.
 
 ## How it works
 
@@ -29,9 +29,10 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 | --- | --- |
 | Read Home, or hide emails | [What it shows](docs/what-it-shows.md) |
 | Read the tasks | [Tasks](docs/tasks.md) |
-| Read about a release | [Changelog](docs/changelog.md) |
+| Read a release | [Changelog](docs/changelog.md) |
 | Know a short name | [Rows and Projects](docs/rows-and-projects.md) |
-| Read answers of research | [Research](docs/research.md) |
+| Read research | [Research](docs/research.md) |
+| Read product limits | [Operations](docs/operations-page.md) |
 | Write a report | [The files of learning](docs/files-of-learning.md) |
 | Label an Account | [Names](docs/names.md) |
 | Edit a Schedule, ask a Question | [Change Schedules](docs/change-schedules.md) |
@@ -39,7 +40,7 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 | Merge by a command | [The merge command](docs/merge-command.md) |
 | Read the row's log | [The row](docs/settings.md) |
 | Know who can press | [Who can reach it](docs/who-can-reach-it.md) |
-| Start it without the row | [Run it by hand](docs/run-by-hand.md) |
+| Start it by hand | [Run it by hand](docs/run-by-hand.md) |
 | Change its looks | [Change the page](docs/change-the-page.md) |
 
 ## Settings
