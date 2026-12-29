@@ -75,11 +75,10 @@ const FILES: [string, { test(path: string): boolean }][] = [
   // `.claude/` holds settings of Claude Code, `cordis.yml` which rows run, and `install.sh` the commands an
   // administrator runs with root rights. `unit.ts` writes the property list that they install on a Mac, with the user the Host
   // runs as. The files of the runtime and `scratch.ts` hold the settings of a sandbox beside a login; the others, what
-  // another device may ask, `todo-edit.ts` and `projects.ts` of the host where it may write, and `projects.ts` of `work` which
-  // directory is a Project.
+  // another device may ask, and `todo-edit.ts` where it may write.
   [
     PERMISSIONS,
-    /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|projects|scratch|settings|todo-edit|unit)\.ts)|work\/src\/projects\.ts|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:gateway|http|mcp)|src\/(?:gateway|http|row))\.ts)$)/,
+    /^(?:\.claude\/|install\.sh$|packages\/(?:host\/(?:cordis\.yml|src\/(?:machines|scratch|settings|todo-edit|unit)\.ts)|runtime\/(?:bin\/worker-machine|src\/(?:antigravity|claude-code|codex|index|remote))\.ts|api\/src\/socket\.ts|mcp\/(?:bin\/(?:gateway|http|mcp)|src\/(?:gateway|http|row))\.ts)$)/,
   ],
   [
     RULE,
