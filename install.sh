@@ -28,7 +28,7 @@ ROOT_COPY=/var/root/system-host.plist
 UNIT_END=WantedBy=default.target
 PLIST_END='</plist>'
 MOVED="Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
-UNDO_SANDBOX="To remove what these commands made: sudo apparmor_parser -R $PROFILE; sudo rm -r $PROFILE $OWN_BWRAPS"
+UNDO_SANDBOX="To remove what these commands made, for every group: sudo apparmor_parser -R $PROFILE; sudo rm -r $PROFILE $OWN_BWRAPS"
 TEMPORARY=()
 
 say() { printf 'install: %s\n' "$*" >&2; }
@@ -151,26 +151,29 @@ restricted() { [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2
 
 # OWN_BWRAP for the group with the ID $1, and COMMANDS that make it. Ubuntu restricts namespaces inside one another by
 # AppArmor, and from 25.04 on ships a profile for /usr/bin/bwrap that allows one alone. That one stays as it is: the group
-# gets a copy, under a profile for the copies. The copy comes last, so where it is there its profile is loaded. No package
-# updates it, so one that differs from /usr/bin/bwrap is made again.
+# gets a copy, under a profile for the copies. The profile is moved into its place whole, as other groups may use it, and
+# the copy comes last, so where it is there its profile is loaded. No package updates it, so one that differs from
+# /usr/bin/bwrap is made again.
 own_bwrap_of() {
   OWN_BWRAP=$OWN_BWRAPS/bwrap-$1
   COMMANDS=(
     "sudo install -d -m 0755 $OWN_BWRAPS"
-    "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap $OWN_BWRAPS/bwrap* flags=(unconfined) {' '  userns,' '}' | sudo tee $PROFILE >/dev/null"
+    "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap $OWN_BWRAPS/bwrap* flags=(unconfined) {' '  userns,' '}' | sudo tee $OWN_BWRAPS/profile >/dev/null"
+    "sudo mv $OWN_BWRAPS/profile $PROFILE"
     "sudo apparmor_parser -r $PROFILE"
     "sudo install -p -o root -g $1 -m 0750 /usr/bin/bwrap $OWN_BWRAP"
   )
 }
 OWN_BWRAP_IS="AppArmor lets no program make namespaces inside one another here. With these commands a copy of /usr/bin/bwrap may, which only one group can run; the restriction stays on for every other program."
 
-# Whether the copy is of the bubblewrap that the system has now. Who may not read it can still see its size and time.
-own_bwrap_is_current() { [[ -e $OWN_BWRAP && $(stat -c '%s %Y' "$OWN_BWRAP") == "$(stat -c '%s %Y' /usr/bin/bwrap)" ]]; }
+# Whether the copy has its profile and is of the bubblewrap that the system has now. Who may not read it can still see its size and time.
+own_bwrap_is_current() { [[ -e $PROFILE && -e $OWN_BWRAP && $(stat -c '%s %Y' "$OWN_BWRAP") == "$(stat -c '%s %Y' /usr/bin/bwrap)" ]]; }
 
 # Step 3: git, and a bubblewrap that really runs.
 need_packages() {
   local why
   need_commands git=git bwrap=bubblewrap
+  own_bwrap_of "$(id -g)"
   BWRAP=$(command -v bwrap)
   ! namespace_works "$BWRAP" nested >/dev/null 2>&1 || return 0
   if ! restricted; then
@@ -178,12 +181,12 @@ need_packages() {
     say "bubblewrap makes no namespace inside another here, so no Worker or Check that needs one runs with the sandbox on."
     return 0
   fi
-  own_bwrap_of "$(id -g)"
   if ! own_bwrap_is_current || ! namespace_works "$OWN_BWRAP" nested >/dev/null 2>&1; then
     say "$OWN_BWRAP_IS"
-    if namespace_works "$BWRAP" >/dev/null 2>&1; then
-      # One namespace is enough for the Host, and for Workers and Checks that make none themselves.
-      ask_root "${COMMANDS[@]}" && namespace_works "$OWN_BWRAP" nested >/dev/null 2>&1 || {
+    # One namespace is enough for the Host, and for Workers and Checks that make none themselves.
+    if namespace_works "$BWRAP" >/dev/null 2>&1 || namespace_works "$OWN_BWRAP" nested >/dev/null 2>&1; then
+      ask_root "${COMMANDS[@]}" || say "to have it later, run them and then this command again."
+      namespace_works "$OWN_BWRAP" nested >/dev/null 2>&1 || {
         say "going on without it: with the sandbox on, a Worker or Check that itself needs a namespace fails."
         return 0
       }
@@ -196,14 +199,14 @@ need_packages() {
 }
 
 # The programs that go before the system's own, in a directory for PATH. Not beside Node: System puts that directory before
-# every other, also before the stand-ins of its own tests. What no longer applies goes.
+# every other, also before the stand-ins of its own tests. What no longer applies goes, and the directory stays also when it
+# is empty: a unit names it from the start, so what a later run links there is found.
 link_tools() {
   TOOLS=$PROGRAMS/tools/bin
   local bwrap='' timeout=''
   [[ $BWRAP != "$OWN_BWRAP" ]] || bwrap=$OWN_BWRAP
   # The timeout that Ubuntu ships since 25.10 kills at once where it is to ask first; GNU's is there by this name.
   [[ ! -x /usr/bin/gnutimeout ]] || timeout=/usr/bin/gnutimeout
-  [[ -n $bwrap$timeout || -d $TOOLS ]] || return 0
   (umask 022 && mkdir -p "$TOOLS")
   link_tool bwrap "$bwrap"
   link_tool timeout "$timeout"
@@ -555,8 +558,12 @@ nested_bwrap() {
   for bwrap in bwrap "$OWN_BWRAP"; do ! namespace_works "$bwrap" nested || return 0; done
   return 1
 }
-# Whether the unit finds the copy where the bubblewrap of the system is not enough.
-unit_finds_copy() { namespace_works bwrap nested || [[ $UNIT_TEXT == *"$PROGRAMS/tools/bin"* ]]; }
+# Whether the first bubblewrap on the PATH of the unit is enough.
+unit_finds_bwrap() {
+  local path bwrap
+  path=$(sed -n 's/^Environment="\{0,1\}PATH=\([^"]*\).*/\1/p' <<<"$UNIT_TEXT" | tail -n 1)
+  bwrap=$(PATH=${path:-$PATH} command -v bwrap) && namespace_works "$bwrap" nested
+}
 private_file() { [[ -s $1 && $(ls -ld "$1") == -rw------* ]]; }
 finish_check() {
   [[ -n $COMPLETE ]] || { printf 'Nothing was changed. Each line says what sets up what is missing: the script is this command without --check.\n'; exit 1; }
@@ -571,7 +578,7 @@ check_host() {
     if restricted; then
       look 'bubblewrap, with a namespace inside another' 'the script allows it, with sudo' nested_bwrap
       [[ ! -e $OWN_BWRAP ]] || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the script makes it again, with sudo' own_bwrap_is_current
-      [[ -z $UNIT ]] || look 'the bubblewrap that the Host finds' "put $PROGRAMS/tools/bin into the PATH of $UNIT, after the directory of Node" unit_finds_copy
+      [[ -z $UNIT ]] || look 'the bubblewrap that the Host finds' "the script links it into $PROGRAMS/tools/bin, which has to be in the PATH of $UNIT, after the directory of Node" unit_finds_bwrap
     else
       look 'bubblewrap, with a namespace' 'the script installs it, with sudo, and you allow unprivileged user namespaces' namespace_works bwrap
     fi
@@ -594,7 +601,7 @@ git_fits() { [[ -z $GIT ]] || [[ $(minor_of "$(git_version "${1:-git}")") == "$(
 # Whether the account needs no copy, or has one. An earlier install can allow /usr/bin/bwrap itself, by a
 # profile that the one for a copy would replace.
 bwrap_for_worker() {
-  ! restricted || namespace_works bwrap nested >/dev/null 2>&1 || own_bwrap_is_current
+  ! restricted || namespace_works /usr/bin/bwrap nested >/dev/null 2>&1 || own_bwrap_is_current
 }
 account_there() { [[ $(getent passwd "$ACCOUNT" | cut -d: -f5) =~ ^System,*$ ]]; }
 
@@ -613,10 +620,11 @@ worker_packages() {
 }
 packages_there() { worker_packages; missing_packages "${PACKAGES[@]}"; [[ ${#MISSING[@]} -eq 0 ]]; }
 worker_account() {
-  local key_file
+  local key_file status=0 key='The account is ready.'
   worker_packages
   need_commands "${PACKAGES[@]}"
-  git_fits || command -v apt-get >/dev/null || die "git here is $(git_version git), and $GIT has to be built: that is prepared for apt-get only. Install a git $(minor_of "$GIT") and run this again."
+  git_fits || command -v apt-get >/dev/null ||
+    say "git here is $(git_version git), and this script prepares the build of $GIT with apt-get only: install what it needs, or put a git $(minor_of "$GIT") at ~$ACCOUNT/system-worker/git."
   if account_there; then say "the account $ACCOUNT is there."
   elif id "$ACCOUNT" >/dev/null 2>&1; then die "an account $ACCOUNT is there that this script did not make, so nothing was changed."
   else
@@ -625,20 +633,22 @@ worker_account() {
   fi
   # The account writes its own file: root would follow a link that a command of a Worker or a Check has put there.
   say "the next command lets the key of the Host in, and changes nothing when that is done."
-  as_root "sudo -H -u $ACCOUNT /bin/sh -c 'umask 077; mkdir -p ~/.ssh && cd ~/.ssh && { grep -qxF \"\$1\" authorized_keys 2>/dev/null || printf \"\\n%s\\n\" \"\$1\" >>authorized_keys; } && chmod 700 . && chmod 600 authorized_keys' sh '$KEY'"
+  ask_root "sudo -H -u $ACCOUNT /bin/sh -c 'umask 077; mkdir -p ~/.ssh && cd ~/.ssh && { grep -qxF \"\$1\" authorized_keys 2>/dev/null || printf \"\\n%s\\n\" \"\$1\" >>authorized_keys; } && chmod 700 . && chmod 600 authorized_keys' sh '$KEY'" || status=$?
+  [[ $status != 2 ]] || exit 1
+  [[ $status == 0 ]] || key='The account is ready once the command above for the key was run.'
   own_bwrap_of "$(id -g "$ACCOUNT")"
   if ! bwrap_for_worker; then
     say "$OWN_BWRAP_IS"
     as_root "${COMMANDS[@]}"
   fi
-  printf '\nThe account is ready. Give this to whoever sets up the Host; nothing in it is secret.\n===== BEGIN =====\n'
+  printf '\n%s Give this to whoever sets up the Host; nothing in it is secret.\n===== BEGIN =====\n' "$key"
   for key_file in "$SSH_KEYS"/ssh_host_*_key.pub; do [[ ! -e $key_file ]] || ssh-keygen -lf "$key_file"; done
   printf 'account: %s\n%s, %s, %s\n===== END =====\n' "$(id "$ACCOUNT")" "$(git --version)" "$(bwrap --version)" "$(uname -m)"
 }
 
 # The rest of a worker, in the account itself: no sudo. Run again with another commit it moves the checkout.
 worker_install() {
-  local work=$HOME_DIR/worker commit why own_git
+  local work=$HOME_DIR/worker commit why own_git clone
   mkdir -p "$HOME_DIR" "$PROGRAMS"
   chmod 700 "$HOME_DIR" "$PROGRAMS"
   rm -f "$PROGRAMS/ready"
@@ -652,14 +662,16 @@ worker_install() {
   own_git=$(own_git_path)
   export PATH=$own_git$PATH
   link_tools
-  mkdir -p "$TOOLS"
   why=$(namespace_works bwrap nested 2>&1) || die "bubblewrap makes no namespace inside another here (${why:-it exited with an error}): the operator runs this first, with --role worker --key."
   # Programs of a Host's request find the tools only through the Node it names, which this is.
   printf '#!/bin/sh\nPATH=%q:"$PATH" exec %q "$@"\n' "$TOOLS${own_git:+:${own_git%:}}" "$NODE_DIR/bin/node" >"$PROGRAMS/tools/node"
   chmod 755 "$PROGRAMS/tools/node"
   if ! git --git-dir="$work/.git" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null 2>&1; then
     [[ ! -e $work ]] || die "$work is there and is no whole clone of System: move it away and run this again."
-    git clone --quiet "$REPOSITORY" "$work" </dev/null
+    clone=$(mktemp -d "$HOME_DIR/.worker.XXXXXX")
+    TEMPORARY+=("$clone")
+    git clone --quiet "$REPOSITORY" "$clone/worker" </dev/null
+    mv "$clone/worker" "$work"
   fi
   git -C "$work" fetch --quiet origin main </dev/null
   # A whole commit is fetched; a short one, which no remote takes, names only what is here now.
@@ -672,9 +684,10 @@ import { spawnSync } from 'node:child_process'
 const work = process.argv[2]
 const { PROTOCOL } = await import(`${work}/packages/verification/src/protocol.ts`)
 const input = JSON.stringify({ request: 'hello', protocol: PROTOCOL, repository: 'try', sandbox: { network: true, readable: [] } })
-const run = spawnSync(process.argv[3], [`${work}/packages/verification/bin/check-machine.ts`], { input, encoding: 'utf8' })
+const run = spawnSync(process.argv[3], [`${work}/packages/verification/bin/check-machine.ts`], { input, encoding: 'utf8', timeout: 120_000 })
 console.error(run.stdout.trim() || run.stderr.trim())
-process.exit(run.status === 0 && !JSON.parse(run.stdout).unable ? 0 : 1)
+const answer = run.status === 0 ? JSON.parse(run.stdout) : {}
+process.exit(answer.protocol === PROTOCOL && !answer.unable ? 0 : 1)
 EOF
   printf '%s\n' "$commit" >"$PROGRAMS/ready"
   cat <<EOF
@@ -692,21 +705,22 @@ EOF
 own_git_path() { [[ ! -x $PROGRAMS/git/bin/git ]] || { [[ -n $GIT ]] && git_fits; } || printf '%s:' "$PROGRAMS/git/bin"; }
 
 build_git() {
-  local build
+  local build made
   ! git_fits "$PROGRAMS/git/bin/git" || return 0
   [[ $(minor_of "$GIT_BUILD") == "$(minor_of "$GIT")" ]] ||
     die "the git here is $(git_version git), and this script builds $GIT_BUILD only: install a git $(minor_of "$GIT") at $PROGRAMS/git and run this again."
   build=$(mktemp -d)
-  TEMPORARY+=("$build" "$PROGRAMS/.git")
+  made=$(mktemp -d "$PROGRAMS/.git.XXXXXX")
+  TEMPORARY+=("$build" "$made")
   say "building git $GIT_BUILD, which takes some minutes"
   curl -fsSL -o "$build/git.tar.xz" "https://www.kernel.org/pub/software/scm/git/git-$GIT_BUILD.tar.xz" </dev/null || die "git could not be downloaded: run this again."
   printf '%s  %s\n' "$GIT_SHA256" "$build/git.tar.xz" | sha256sum --check --status || die "the checksum of the downloaded git differs from the one this script names, so nothing was unpacked: run this again."
   tar -xf "$build/git.tar.xz" -C "$build"
-  make -C "$build/git-$GIT_BUILD" -j4 prefix="$PROGRAMS/git" NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 DESTDIR="$PROGRAMS/.git" all install </dev/null >"$build/log" 2>&1 ||
+  make -C "$build/git-$GIT_BUILD" -j4 prefix="$PROGRAMS/git" NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 DESTDIR="$made" all install </dev/null >"$build/log" 2>&1 ||
     { tail -n 20 "$build/log" >&2; die "git could not be built."; }
   # Put into its place in one step, so that no half of one is ever used.
   rm -rf -- "$PROGRAMS/git"
-  mv "$PROGRAMS/.git$PROGRAMS/git" "$PROGRAMS/git"
+  mv "$made$PROGRAMS/git" "$PROGRAMS/git"
 }
 
 check_worker() {
@@ -731,7 +745,7 @@ check_worker() {
 # What a run writes at its end is the commit that was there and answered.
 worker_at() {
   local head
-  head=$(git -C "$HOME_DIR/worker" rev-parse HEAD) && [[ $(cat "$PROGRAMS/ready") == "$head" && $head == "$TO"* ]]
+  "$PROGRAMS/tools/node" --version && head=$(git -C "$HOME_DIR/worker" rev-parse HEAD) && [[ $(cat "$PROGRAMS/ready") == "$head" && $head == "$TO"* ]]
 }
 
 # A client keeps its token in one file, which every program that can read a file or a variable can use.
@@ -747,8 +761,9 @@ client() {
   chmod 600 "$dir/token"
   # A client that runs a command for its headers never has the token among its own settings.
   printf '%s\n' '#!/bin/sh' '# Prints the header with which this machine signs in to the System Host.' \
-    'printf '\''{"Authorization":"Bearer %s"}'\'' "$(cat "$(dirname "$0")/token")"' >"$dir/headers.sh"
-  chmod 700 "$dir/headers.sh"
+    'printf '\''{"Authorization":"Bearer %s"}'\'' "$(cat "$(dirname "$0")/token")"' >"$dir/headers.new"
+  chmod 700 "$dir/headers.new"
+  mv "$dir/headers.new" "$dir/headers.sh"
   cat <<EOF
 
 The token of this machine is in $dir/token. It stays here. Give this line, which is not secret, to whoever sets up the Host:
@@ -765,13 +780,15 @@ EOF
 
 check_client() {
   look "a token in $HOME_DIR/mcp/token that only you can read" 'the script makes it' private_file "$HOME_DIR/mcp/token"
-  look "$HOME_DIR/mcp/headers.sh" 'the script writes it' test -x "$HOME_DIR/mcp/headers.sh"
+  look "$HOME_DIR/mcp/headers.sh, which prints the header" 'the script writes it' prints_header
   if [[ -n $URL ]]; then look "$URL takes the token" 'the Host does not know it yet, or is not reached' client_answers; fi
 }
-# The token goes to curl on its standard input, so no other user reads it among the arguments.
+prints_header() { [[ $("$HOME_DIR/mcp/headers.sh") == *"Bearer $(cat "$HOME_DIR/mcp/token")"* ]]; }
+# Whether a Host answers there, and no other page. The token goes to curl on its standard input, so no other user reads it
+# among the arguments.
 client_answers() {
   printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME_DIR/mcp/token")" | curl -fsS --max-time 20 --config - -H 'Content-Type: application/json' \
-    -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' "$URL"
+    -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' "$URL" | grep '"serverInfo"'
 }
 
 main() {
@@ -794,6 +811,7 @@ main() {
   esac
   [[ -z $KEY || $KEY =~ ^(ssh|ecdsa|sk)-[a-z0-9@.-]+\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] ||
     die "--key takes the one line of the Host's public key, as ~/.ssh/system-machine.pub has it."
+  [[ -z $URL || $URL =~ ^https?://[][A-Za-z0-9.:_/-]+$ ]] || { usage >&2; exit 2; }
   OWN_BWRAP=''
   trap cleanup EXIT
   check_machine
@@ -805,6 +823,11 @@ main() {
   # its home from those.
   PROGRAMS=$HOME_DIR
   [[ $ROLE != worker ]] || PROGRAMS=$HOME/system-worker
+  # A shell can have the directory of link_tools on its PATH: what is asked here is what the system has.
+  PATH=:$PATH:
+  PATH=${PATH//":$PROGRAMS/tools/bin:"/:}
+  PATH=${PATH#:}
+  PATH=${PATH%:}
   case $ROLE:$CHECK in
     worker:1) check_worker; finish_check; return ;;
     client:1) check_client; finish_check; return ;;
@@ -843,7 +866,7 @@ If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If no
   export SYSTEM_HOME=$HOME_DIR COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH=${NODE%/*}:$PATH
   if [[ $OS == Linux ]]; then
     link_tools
-    [[ $BWRAP != "$OWN_BWRAP" || -z $UNIT || $UNIT_TEXT == *"$TOOLS"* ]] ||
+    [[ $BWRAP != "$OWN_BWRAP" || -z $UNIT ]] || unit_finds_bwrap >/dev/null 2>&1 ||
       say "the Host does not find $OWN_BWRAP yet: put $TOOLS into the PATH of $UNIT, after the directory of Node."
   fi
   if [[ -z $installed ]]; then install_release

@@ -13,8 +13,8 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
     machines:
       - name: builder                          # its name in the record of a Check
         ssh: checks@builder.example            # or a name in ~/.ssh/config
-        checkout: /home/checks/System          # the checkout of System there
-        node: /home/checks/node/bin/node       # its Node
+        checkout: /home/checks/.system/worker  # the checkout of System there
+        node: /home/checks/system-worker/tools/node  # its Node
         checks: 4                              # Checks at once there
         readable: [/home/checks/data]          # optional, with the sandbox
 ```
@@ -36,7 +36,7 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
    ```sh
    echo '{"request":"hello","protocol":4,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
-     /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
+     /home/checks/system-worker/tools/node /home/checks/.system/worker/packages/verification/bin/check-machine.ts
    ```
 
    `unable` in the answer says why no Check can run there. Compare the versions with the Host's yourself.
@@ -44,7 +44,7 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
 
 A Check there gets the directory of `node` and the `PATH` of a command over SSH, not of a login shell: `ssh checks@builder.example 'command -v git'` shows which git that has.
 
-`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/node/bin/node "$@"`. With the sandbox off, clean its `/tmp` yourself.
+`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/system-worker/tools/node "$@"`. With the sandbox off, clean its `/tmp` yourself.
 
 ## With the sandbox on
 

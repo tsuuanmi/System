@@ -23,8 +23,8 @@ Part of [runtime](../README.md). An Account of `claude-code` can have its Attemp
        machines:
          - name: builder
            ssh: system-builder                         # the ssh name
-           checkout: /home/system/System               # of System, there
-           node: /home/system/node/bin/node
+           checkout: /home/system/.system/worker       # of System, there
+           node: /home/system/system-worker/tools/node
            repositories: [/home/me/workspaces/System]  # paths on the Host
            attempts: 2                                 # optional; default no limit
    ```

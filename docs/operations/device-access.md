@@ -8,7 +8,7 @@ related: ["[[docs/operations/mcp-over-tailnet]]"]
 
 ## Renew one
 
-Decide again each month. **Coordinator:** change `until`. For a new token the **operator** removes `~/.system/mcp/token`, [makes another](mcp-over-tailnet.md#add-a-device) and gives only its SHA-256, the Coordinator replaces the digits of the entry, and the operator removes each registration and [registers again](mcp-over-tailnet.md#register-the-client).
+Decide again each month. **Coordinator:** change `until`. For a new token the **operator** removes `~/.system/mcp/token` (in the `SYSTEM_HOME` it was made with, if that was set), [makes another](mcp-over-tailnet.md#add-a-device) and gives only its SHA-256, the Coordinator replaces the digits of the entry, and the operator removes each registration and [registers again](mcp-over-tailnet.md#register-the-client).
 
 ## Take one back
 
