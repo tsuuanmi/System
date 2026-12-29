@@ -8,7 +8,9 @@ Part of [ui](../README.md). The list has "What is new", which holds every insigh
 
 A Worker wrote the answers and the notes, with words of websites. So HTML is shown as letters, and only an `http` or `https` address is a link. An answer shows the whole address of a link, a report its site.
 
-**An answer** shows its text first. A quotation with the address of its source is not in it, whether the citation check could read that page or not: a small number stands for it, and a press on that opens the list at the source. "Sources" at the end has one line for the check, then each source with its passages, faults first. It is open where a passage was not found, not opened or not checked. Each such passage says which, or its source does once for all. A quotation that the check does not list with a source stays in the text, and a line below the text counts those without an address, which are not checked. An answer from a Host that does not tell them is shown as written.
+**An answer** shows its text first. A quotation with the address of its source is not in it, whether the citation check could read that page or not: a small number stands for it, and a press on that opens the list at the source. A quotation that the check does not list with a source stays in the text, and a line below counts those without an address, which are not checked. An answer that comes without a list of citations is shown as written.
+
+**"Sources"** at its end has one line for the check, then each source with its passages, faults first. It is open where a passage was not found, not opened or not checked. Each such passage says which; where none of a source was opened, or none checked, the source says it once.
 
 ## A topic is its report
 
@@ -17,7 +19,8 @@ The report is the note of the topic. Its line says the day of the last answer or
 - **A heading stands beside its text** where the column of the report has 860 px or more, and else above it. One of level 3 stays in view while its text scrolls.
 - **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
 - **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source; one higher than the window scrolls. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
-- **Behind the report** stand Questions, Answers and Learned, each with its number, and each question and answer with its whole title, as far as two lines hold it: "3+" when more were not read, "not known" when none was. Questions that were not read count for each topic they may be of: all when the settings could not be read, and those of the same Project when a Schedule could not be read, has more than were read or is not in the settings. Each has an address of its own, as the topic has. None of the three is shown where no Schedule stands at the topic, no answer was read or is named in its file, and it has no insight, unless its questions are not known.
+- **Behind the report** stand Questions, Answers and Learned, each with its number, and each question and answer with its whole title, as far as two lines hold it: "3+" when more were not read, "not known" when none was. Questions that were not read count for each topic they may be of: all when the settings could not be read, and those of the same Project when a Schedule could not be read, has more than were read or is not in the settings. Each has an address of its own, as the topic has.
+- **None of the three** is shown where the topic has no Schedule, no insight and no answer, read or named in its file, unless its questions are not known.
 
 ## Questions
 
