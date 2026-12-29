@@ -557,7 +557,11 @@ test('a row with serve runs a page that answers only under the path of its targe
   // A page that is started again says nothing of it.
   process.kill(pages()[0]!.pid, 'SIGKILL')
   await until('the page is started again', () => pages()[1])
-  assert.equal(count(/^ui: the setting approve is ignored: the dashboard merges no pull request, also none approved on it before$/), 1, said())
+  assert.equal(
+    count(/^ui: the setting approve is ignored: the dashboard merges no pull request, and an approval kept in ui\/approvals\.json is not carried out$/),
+    1,
+    said(),
+  )
   for (const { args, envPairs } of seen.pages()) assert.ok(![...args, ...envPairs].some((one) => /approve/i.test(one)), args.join(' '))
   assert.ok(!said().includes(secret), 'the log does not tell the path')
 })
@@ -667,12 +671,20 @@ test('no process of the command of the changelog is left, however the page ends 
   ] as const
   for (const [n, one] of cases.entries()) {
     const what = JSON.stringify(one)
-    hangs(file, one.how)
+    writeFileSync(file, '{}')
     signalled.length = 0
     listed = undefined
     const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), changelog: 'example/shop' })
     const { pid } = await until('the page runs', () => pages()[n])
-    const pids = await hanging(t, await target(n), file)
+    const at = await target(n)
+    // A first command ends by itself before the one that hangs.
+    const asks = async (query = '') => (await fetch(`${at}/changelog.json${query}`, { headers: PAGE })).json() as Promise<{ failed?: string }>
+    await asks('?read')
+    let ended = false
+    for (const end = Date.now() + 60_000; !ended && Date.now() < end; await sleep(20)) ended = (await asks()).failed !== undefined
+    assert.ok(ended, `the first command has ended: ${what}`)
+    hangs(file, one.how)
+    const pids = await hanging(t, at, file)
     if ('stays' in one) listed = pids[0]
     if ('gone' in one) {
       process.kill(pid, one.gone)
@@ -687,6 +699,7 @@ test('no process of the command of the changelog is left, however the page ends 
     // A guard of `serve`, also one of an earlier test that ends late, is only killed: it gets no SIGTERM.
     const asked = new Set(signalled.flatMap(([group, signal]) => (signal === 'SIGTERM' ? [group] : [])))
     const toCommand = signalled.filter(([group]) => asked.has(group))
+    // The group of the command that hangs, and not that of the first, which had ended: its number could be another's by now.
     assert.deepEqual(
       [...new Set(toCommand.map(([group]) => group))].filter((group) => group !== pids[0]),
       [],
