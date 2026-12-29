@@ -435,66 +435,6 @@ const researchFields = {
   /** That it succeeded without a finding that could be read, or that a text of it could not be read or searched, and why. */
   note: z.string().optional(),
 }
-const findingId = z.string().regex(/^[a-z0-9-]+\/F[1-9][0-9]*$/, 'a finding ID is <topic>/F<number>')
-/** One finding of a Topic, as a sort of its results wrote it: a statement, not a fact. */
-export const researchFinding = z
-  .object({
-    id: findingId,
-    finding: line,
-    state: z.enum(['new', 'waiting', 'propose', 'doing', 'done', 'closed']),
-    /** Why it is in this state. */
-    reason: z.string(),
-    /** Where the code or a document shows it. */
-    passage: z.string(),
-    /** The smallest change that closes it, and how one sees that it did. */
-    change: z.string(),
-    done: z.string(),
-    /** The event it waits for. */
-    admits: z.string(),
-    /** The Works whose results named it. */
-    seen: z.array(workId),
-    /** The day of its last change. */
-    changed: z.iso.date(),
-    /** Closed because its time ran out, not because it was settled. */
-    aged: z.boolean().optional(),
-    /** The Work or the person that judged it last. */
-    by: z.string().optional(),
-    /** What carries it out. */
-    work: z.string().optional(),
-    pr: z.int32().positive().optional(),
-    source: z.string().optional(),
-  })
-  .strict()
-/** One claim that several findings support together, with its next step. */
-export const researchInsight = z
-  .object({
-    id: z.string().regex(/^I[1-9][0-9]*$/, 'an insight ID is I<number>'),
-    claim: line,
-    kind: z.enum(['act', 'check', 'decide', 'drop']),
-    step: z.string(),
-    /** Where a check looks. */
-    where: z.enum(['code', 'records']),
-    /** What is done differently if it holds, and how one sees that the step worked. */
-    changes: z.string(),
-    done: z.string(),
-    size: z.string(),
-    sure: z.string(),
-    gaps: z.array(findingId).min(1),
-    by: z.string(),
-    since: z.iso.date(),
-    /** Its place in the order in which they are to be looked at; those without one come last. */
-    rank: z.int32().positive().optional(),
-    /** Absent while nobody took it up. */
-    state: z.enum(['doing', 'done', 'closed']).optional(),
-    why: z.string().optional(),
-    /** What a look at it showed, and the Work that is looking now. */
-    found: z.string().optional(),
-    check: workId.optional(),
-  })
-  .strict()
-/** An entry as a write gives it: the fields that change, `null` for one to take away, everything for a new entry. */
-const entryOf = <T extends z.ZodRawShape>(entry: z.ZodObject<T>) =>
-  z.record(z.string(), z.unknown()).describe(`Fields: ${Object.keys(entry.shape).join(', ')}.`)
 /** What cleaning removes or would remove, by rule. */
 const cleaning = z
   .object({
@@ -1112,7 +1052,7 @@ export const operations = {
   }),
   'research.change': operation({
     summary:
-      'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark, also the one research.record makes for handled, replaces it and its note.',
+      'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark replaces it and its note.',
     read: false,
     params: z
       .object({
@@ -1133,56 +1073,6 @@ export const operations = {
       })
       .strict(),
     result: z.object({ changed: z.array(id) }).strict(),
-  }),
-  'research.findings': operation({
-    summary:
-      'List the findings that the results of research were sorted into, by Topic and number, each with its state and reason, the passage it is about, the smallest change and the results that named it. A finding is a proposal, not a fact.',
-    read: true,
-    params: z
-      .object({
-        project: projectName.describe('The Project the findings are about.'),
-        topic: slug.optional().describe('Only the findings of this Topic.'),
-        state: researchFinding.shape.state.optional().describe('Only findings in this state.'),
-        text: z.string().trim().min(1).optional().describe('Only findings that hold these words in any field, whatever their case.'),
-        after: findingId.optional().describe('The next of the answer before: list the findings that follow it.'),
-        limit: z.number().int().min(1).max(100).default(50).describe('The most findings to give.'),
-      })
-      .strict(),
-    result: z.object({ findings: z.array(researchFinding), next: findingId.optional() }).strict(),
-  }),
-  'research.insights': operation({
-    summary:
-      'List the insights of a Project: each one claim that several findings support together, with its one next step, by rank and then by number. Without state it lists those that are not done or closed.',
-    read: true,
-    params: z
-      .object({
-        project: projectName.describe('The Project the insights are about.'),
-        state: z.enum(['open', 'doing', 'done', 'closed', 'all']).default('open').describe('open: not done and not closed.'),
-      })
-      .strict(),
-    result: z.object({ insights: z.array(researchInsight) }).strict(),
-  }),
-  'research.record': operation({
-    summary:
-      'Write findings and insights of a Project. An entry with a known id changes only the fields it gives, and null takes an optional one away. One with a new id must be whole; a finding without an id gives its topic instead and gets the next number, an insight without one gets the next too. Every entry is checked before one is written, and all are written or none.',
-    read: false,
-    params: z
-      .object({
-        project: projectName.describe('The Project the entries are about.'),
-        entries: z
-          .object({
-            findings: z.array(entryOf(researchFinding)).max(200).optional(),
-            insights: z.array(entryOf(researchInsight)).max(200).optional(),
-            handled: z.array(id).max(200).optional(),
-          })
-          .strict()
-          .describe(
-            'The findings and insights to write, and in handled the Work IDs of the results they were sorted from, marked as research.change does with findings.',
-          ),
-      })
-      .strict(),
-    /** The IDs, in the order the entries were given. */
-    result: z.object({ findings: z.array(findingId), insights: z.array(z.string()) }).strict(),
   }),
   'research.cleanable': operation({
     summary:
@@ -1210,57 +1100,6 @@ export const operations = {
       })
       .strict(),
     result: cleaning,
-  }),
-  'evolution.start': operation({
-    summary:
-      'Start the run that carries one finding through its check and its change, which has its own review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
-      'Refused while the operator has the row evolution off, and while three runs are open. It merges nothing.',
-    read: false,
-    params: z
-      .object({
-        project,
-        finding: findingId.describe('The ID of the finding, <topic>/F<number>.'),
-        task: z.record(z.string(), z.unknown()).describe('The Task of the check: the fields of the Workflow investigate.'),
-        proposedBy: workId.optional().describe('The Work that proposed the finding: a check by the same provider is then asked again.'),
-      })
-      .strict(),
-    result: z.object({ run: id, duplicate: z.boolean() }).strict(),
-  }),
-  'evolution.list': operation({
-    summary:
-      'List the runs of findings, newest first: of each its state, the reason, the pull request, and every step with its Work. A run that is ready waits for the operator. next, sent as after, gives those that follow.',
-    read: true,
-    params: z
-      .object({
-        run: id.optional().describe('Only this run.'),
-        after: id.optional().describe('The run after which the page starts.'),
-        limit: z.number().int().min(1).max(100).default(20).describe('The most runs to return, at most 100.'),
-      })
-      .strict(),
-    result: z
-      .object({
-        /** Whether the operator has the row on. While it is off, no run goes on. */
-        on: z.boolean(),
-        runs: z.array(
-          z
-            .object({
-              run: id,
-              finding: z.string(),
-              project: z.string(),
-              proposedBy: id.optional(),
-              state: z.enum(['running', 'waiting', 'ready', 'merged', 'closed', 'stopped']),
-              /** Why it waits or how it ended. */
-              reason: z.string().optional(),
-              began: z.string(),
-              ended: z.string().optional(),
-              pullRequest: z.string().optional(),
-              steps: z.array(z.object({ step: z.string(), work: id, status: workStatus }).strict()),
-            })
-            .strict(),
-        ),
-        next: id.optional(),
-      })
-      .strict(),
   }),
   'work.report': operation({
     summary:

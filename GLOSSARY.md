@@ -11,8 +11,6 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet, blocked or left to the Check, with its evidence. That is a statement, not a Verdict. |
 | Repair | A change that continues from the result on a pull request, to fix what a review or a run found: a step of the same Work, or a Task that names an earlier one ([who takes it](packages/work/docs/repairs.md)). |
 | Finding | One thing a review, a run or research saw that would change something: what was seen, where, and what it would change. It is a statement, not a Verdict. An important one on a pull request is answered by a Repair and a new review, or by the Operator. One about System waits for the evidence that [admits a change](docs/requirements/philosophy.md#add-on-evidence). |
-| Evolution run | One Finding carried by the Host through its check, change, review and repairs, up to a pull request that waits for the Operator. A Coordinator or its program starts it. |
-| Insight | One claim that several Findings of a Project support together, with the one next step it asks for. |
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. |
 | Project | An approved workspace under a name, with its Check and its Memory; or a name with only a directory in the Host home, for [Works without a repository](packages/work/docs/submit-a-work.md#project-and-memory). |

@@ -1,7 +1,7 @@
 ---
 summary: Which raw text cleaning removes and after how long, what holds it back, and how a long removal goes on
 covers: [packages/research/src/clean.ts]
-related: ["[[packages/artifacts/README]]", "[[packages/research/docs/findings]]", "[[packages/host/README]]"]
+related: ["[[packages/artifacts/README]]", "[[packages/research/docs/results]]", "[[packages/host/README]]"]
 ---
 # Cleaning
 
