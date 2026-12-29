@@ -6,7 +6,7 @@ related: ["[[docs/operations/execution-and-portability]]"]
 
 This loop is a program of the operator's own, on a timer beside the Host: **this repository ships none**. One pass:
 
-1. **Submit** one [`investigate`](ask-for-research.md) Work for each Topic with new results, with at most five of them and the present note in `context`. These and the Project's Memory go to the provider of the Account that answers. Make the key from the Topic and the results.
+1. **Submit** one [`investigate`](ask-for-research.md) Work for each Topic with new results, with at most five of them and the present note in `context`. The Task says to read no file: the Worker has a checkout. These and the Project's Memory go to the provider of the Account that answers. Make the key from the Topic and the results.
 2. **Check** by program the form, the lengths, and that every address in the note stands in a result. Ask once more, under a new key, for a refused answer; then leave it out and say so.
 3. **Write** the note to `<Host home>/projects/<project>/learning/<topic>.yml` by a rename. The Host does not read it.
 

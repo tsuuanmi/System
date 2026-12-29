@@ -19,7 +19,7 @@ The operator signs in. No login value is ever shown, typed on a command line or 
 
 1. **Which Account.** The Coordinator asks the kind, new or again, the [number](add-an-account.md) and the email, and says what the kind needs first.
 2. **Sign in.** The operator does it: a website in a private window of its own, a CLI in their own terminal.
-3. **Send** a token or website login. Where the Host home is a Git repository, its [`.gitignore`](keep-the-host-home-in-git.md) must have the line `/accounts/`. The operator copies the value and runs this on their computer, here for Muse Account 2:
+3. **Send** a token or website login. Where the Host home is a Git repository, its [`.gitignore`](keep-the-host-home-in-git.md) must ignore `accounts/`: `git check-ignore accounts/x` in the Host home prints the path. The operator copies the value and runs this on their computer, here for Muse Account 2:
 
    ```sh
    N=2; ssh <host> "mkdir -p -m 700 ~/.system/accounts; rm -f ~/.system/accounts/muse$N-login.txt"
@@ -68,4 +68,4 @@ It keeps the other entries, and prints the name and no value.
 
 ## Your own Claude Code login
 
-Your sessions and `claude remote-control` use it, and stop when it ends. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. Renew it with `claude auth login`; a token of `claude setup-token` cannot serve Remote Control. A Worker on it that is marked `signed-out` stays so until its rest ends or the Host restarts.
+Your sessions and `claude remote-control` use it, and stop when it ends. **It has two end dates, and using it extends neither**: sign in again before the earlier one. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. Renew it with `claude auth login`; a token of `claude setup-token` cannot serve Remote Control. A Worker on it that is marked `signed-out` stays so until its rest ends or the Host restarts.

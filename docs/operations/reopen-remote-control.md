@@ -10,7 +10,7 @@ related: ["[[docs/operations/begin-project-notes]]"]
 ## Three rules
 
 - **`~/.local/bin/claude` stays the link** that the installer made. Never replace it with a wrapper script.
-- **Never start a server with `--no-create-session-in-dir`.** Claude Code archives its sessions when it stops.
+- **Never start a server with `--no-create-session-in-dir`.** By the vendor's documentation, not tried here, it then archives its sessions when it stops.
 - **Sessions come back only within about four hours of the stop**, by the [documentation](https://code.claude.com/docs/en/remote-control). Do not leave a project stopped.
 
 ## Once, on each machine
@@ -51,7 +51,7 @@ The projects after the one named are not touched. Fix the cause and run it again
 
 ## Which servers it does not move
 
-It finds your processes named `claude`, with `remote-control` as first argument, that work in a listed directory under its present name. It misses one started in another way or in a directory renamed since. A server's record, `~/.claude/projects/<directory>/bridge-pointer.json`, names its process, directory and threads. **It is undocumented**: when a later Claude Code changes its form, the script stops. **The script has run only against stand-ins, not against real Claude Code servers.**
+It finds your processes named `claude`, with `remote-control` as first argument, that work in a listed directory under its present name. It misses one started in another way or in a directory renamed since. A server's record, `~/.claude/projects/<directory>/bridge-pointer.json`, names its process, directory and threads. It is read under `~/.claude` only, also when `CLAUDE_CONFIG_DIR` is set. **It is undocumented**: when a later Claude Code changes its form, the script stops. **The script has run only against stand-ins, not against real Claude Code servers.**
 
 ## Go to another version
 

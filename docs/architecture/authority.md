@@ -49,4 +49,4 @@ Every other Attempt of a Worker has no exception:
 - The Host writes down the machine and its own ID before the first send, and sends again only under the same Attempt ID. From then on only that machine's answer ends the Attempt, also over a restart of the Host.
 - The login goes there for each Attempt and is written to no file. The change comes back as one commit on the pinned base, or is refused.
 
-How each works: [Checks](../../packages/verification/docs/other-machines.md), [website turns](../../packages/website/docs/other-machine.md), [Attempts](../../packages/runtime/docs/other-machines.md). Each platform is proven by itself: a pass on one says nothing of another.
+How each works: [Checks](../../packages/verification/docs/other-machines.md), [website turns](../../packages/website/docs/other-machine.md), [Attempts](../../packages/runtime/docs/other-machines.md). Each platform is proven by itself: the exact transport, isolation, denial, containment of credentials, safe interruption and cleanup, with a safe offline case that must be refused. A pass on one says nothing of another.

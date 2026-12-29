@@ -53,6 +53,8 @@ A run is judged twice: before the change is submitted, the files that the check 
 | The branch | Another head than the last review read when the change Work ended |
 | The check | A verdict other than `go`, or an answer that cannot be read |
 
+**A step also ends the run** with an answer of more than 30,000 characters, or a Task of more than 40,000.
+
 **What is pushed to the branch after the change Work ended stops nothing, and the row does not notice it.**
 
 ## What a run waits for

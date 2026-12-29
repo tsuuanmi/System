@@ -19,7 +19,7 @@ Quotations and cases are steps of a [Workflow](../work/README.md), run by the Wo
 ## Contract
 
 - It never runs without the containment that the row asks for, and never without its process namespace.
-- It cannot see or signal a process of the Host, of an Attempt or of another Check. Files are open unless the row says `sandbox: true`, and the network unless it says `network: false` too.
+- It cannot signal a process of the Host, of an Attempt or of another Check, and on Linux cannot see one. Files are open unless the row says `sandbox: true`, and the network unless it says `network: false` too.
 - From another machine only a pass is taken; any other result is run again on the Host's machine.
 - A Check that could not run gives no Verdict.
 - A quotation counts as absent only on an opened page that can prove it, and a limit of a case as met only when it was measured.

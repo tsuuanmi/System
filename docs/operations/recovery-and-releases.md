@@ -15,7 +15,7 @@ Never infer that a request is safe to repeat just because no response arrived.
 | Host stopped or killed | Follow the same Work, [as below](#after-a-host-stop) |
 | Outcome of an outside effect unknown | Look at the receiving system and the recorded effect before retrying. |
 | A Check gave no Verdict | Read the reason in `system work show`. A skipped or unavailable Check is not a pass |
-| Store lost or damaged | [Restore a backup](restore-a-backup.md) |
+| Store lost or damaged | [Restore a backup](restore-a-backup.md), first to an isolated environment: read records back, open the Artifacts they name, and report what is missing. An integrity check repairs nothing |
 
 ## After a Host stop
 

@@ -27,7 +27,7 @@ Before it posts, the Host asks the git host how the text renders. If that would 
 
 ## The comment on reviews and repairs
 
-A pull request has one, made anew when a review is published or a repair was pushed. It holds each review and repair, the important findings on the newest head, and its state, for which a [`diff-review`](review.md#read-a-diff-without-a-checkout) does not count:
+A pull request has one, made anew when a review is published or a repair was pushed. It holds each review and repair, the important findings on the newest head, and its state, for which a [`diff-review`](review.md#read-a-diff-without-a-checkout) does not count. Each reading of one gets a line, and what it calls important is shown there unchecked. The states:
 
 - `Not reviewed`: no review that succeeded read this head. One of an earlier head does not count, also where only a merge of the base came after it: the [gate](../../gate/README.md) judges that.
 - `Not clean`: a review of this head names an important finding.

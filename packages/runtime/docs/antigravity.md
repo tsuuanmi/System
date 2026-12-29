@@ -48,7 +48,7 @@ Part of [runtime](../README.md). The row registers one Worker, for the step `rev
 ## One run
 
 - **The CLI starts in an empty directory beside the checkout.** It runs the hooks and MCP servers that `.agents` of its workspace names outside its sandbox, whatever the settings deny: in the checkout, those of the change under review with the operator's rights.
-- **An action that the settings refuse ends the turn, and the review is lost.** The prompt says what they refuse.
+- **An action that the settings refuse ends the turn, and the review is lost.** The prompt says what they refuse. One of more than 190,000 bytes is refused as `too-long`.
 - **An overload, and a login that expired or was revoked, look like any other failure.** A quota reading spends no turn.
 
 ## What a run can reach
@@ -66,4 +66,4 @@ Open:
 - **Reads of `/etc`, `/run` and `/var`**, so of a repository or secret there, and of what others leave readable in `/var/tmp`.
 - **Perhaps the machine's sockets** in `/run`, a [way out of the sandbox](sockets-and-temporary-directories.md), and the operator's personal skills. Not tried.
 - **Perhaps the operator's own allow rules**, beside those of the run. Not tried.
-- A web search that the model asks of the service.
+- A web search that the model asks of the service, and a subagent that it starts in the same session.

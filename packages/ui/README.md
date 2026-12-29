@@ -16,7 +16,7 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 ## Contract
 
 - The page submits nothing, and writes and merges only what its settings turn on.
-- Only the allowed login is answered, and on Linux a port takes only connections of the page's own user.
+- With a login to allow, only that login is answered, and on Linux a port takes only connections of the page's own user.
 - `approve` and `schedules` work only where the address goes when the page goes: with `serve`, or over a socket.
 - Nothing is merged that you were not shown: not another head, and not with a new `ask:` line of the gate.
 - What was not read is "not known", never "none". A press without an answer is never "Not done".

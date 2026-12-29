@@ -29,7 +29,7 @@ So give each Question its own title. Of two active files with one title the seco
 
 ## Why a result is not written
 
-Each is named with its Work in each run.
+Each is named with its Work in each run, but a Work submitted by hand whose title no file has is not.
 
 | Cause | What ends it |
 | --- | --- |

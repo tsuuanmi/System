@@ -47,7 +47,7 @@ A backup that failed leaves every older copy in place.
 
 The LaunchDaemon `system-backup` runs at midnight, without a login. It does not make up a time missed while the Mac was off.
 
-1. As the user the Host is for, write the property list; this prints its path:
+1. As the user the Host is for, write the property list with the block below, which prints its path. First add each word of your `--to` or `--keep` as a `<string>` line of its own after `backup`, with a full path. Write `&amp;`, `&lt;` and `&gt;` for `&`, `<` and `>`, and a `\` before each `$`, backquote and `\`.
 
 ```sh
 (
@@ -87,8 +87,6 @@ EOF
   echo "$list"
 )
 ```
-
-   First add each word of your `--to` or `--keep` as a `<string>` line of its own after `backup`, with a full path. Write `&amp;`, `&lt;` and `&gt;` for `&`, `<` and `>`, and a `\` before each `$`, backquote and `\`.
 
 2. As an administrator, make a copy that only root can change, and [judge it](install-on-macos.md#what-to-look-for-in-a-property-list):
 

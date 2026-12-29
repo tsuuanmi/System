@@ -21,7 +21,7 @@ The Host applies an edit within seconds, without interrupting an Attempt; else `
 | `signed-out` | [Sign in again](#renew-a-login) |
 | `paused` | Its Provider [blocked another Account](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account) |
 
-`models` names the model of each tier it offers. Without `--tier` a `development` Work asks for `frontier` where an Account offers it, any other for `standard`. A new Account takes only the steps of a change until you add others to it. [All fields](../../packages/runtime/docs/settings.md#an-account-of-either-row).
+`models` names the model of each tier it offers. Without `--tier` a `development` Work asks for `frontier` where an Account offers it, any other for `standard`. Until you add `capabilities`, a coding-agent Account takes only the steps of a change, and a website Account only `brainstorm.idea`, on Gemini also `brainstorm.synthesis`. [All fields](../../packages/runtime/docs/settings.md#an-account-of-either-row).
 
 ## Keep a part for yourself
 

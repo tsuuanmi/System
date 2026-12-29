@@ -14,6 +14,7 @@ Part of [verification](../README.md). A Check runs in [a launchd job](../../runt
 - **Refused**, to read, write, run or link: `/Users`, `/Volumes` and every other directory in `/` that is not of the system; the shared temporary directories; the operator's home, the Host home, the login directory of every Account that signs in from a file; and `hide`.
 - **Read again:** the tools on `PATH`, the git directory of the repository and `readable`. A hidden path inside a `readable` one stays hidden, unlike on Linux; one named in both is open.
 - **Written:** the scratch directory, which holds the checkout, `HOME` and `TMPDIR`, and `writable`.
+- **Other programs:** it may not ask one to open something, send it an Apple event or attach a debugger to a process that is not its own, and may not run `top`.
 - **Network:** `network: false` refuses every address, the loopback one included. Unix sockets are open only in the scratch directory and `writable`, or when `readable` names one.
 
 ## Temporary files

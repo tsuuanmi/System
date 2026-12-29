@@ -45,8 +45,9 @@ A review that `succeeded` brings [the comment](pull-request-text.md#the-comment-
 The same Accounts are barred. The submission is also refused when:
 
 - the git host does not say that the repository is public. This is asked once, at admission;
-- something secret stands in the title, a Task, the name of a changed file or a changed file read whole, before and after the change, also one that would not be shown;
+- something secret stands in the title, a Task, the name of a changed file or the diff, also in a part that would not be shown. Each changed file is read whole too, before and after the change, but only for login values, private keys and forms over several lines: **a token on one line outside the diff is not found**;
 - the title holds an absolute path;
+- no part of the diff fits as text, or the names of the changed files alone do not fit;
 - the diff, or the changed files read whole, are larger than 8 MiB.
 
 **What counts as secret:** a [login value](publish.md#what-refuses-it) of 20 characters or more; the form of a token, a private key, or a URL with a user and a password; a name with a word such as password or token, then `=` or `:`, then a value of 8 characters or more. A value inside a call is not found, and one without quotes only when it has a letter and a digit or stands on a line `NAME=value`. The forms are `FORMS` in `src/diff-text.ts`.

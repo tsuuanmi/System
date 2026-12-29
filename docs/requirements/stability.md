@@ -44,7 +44,8 @@ After each case, read back the records, the final result and the outside effects
 - Stop the Host just before and just after it records a finished step.
 - Stop the Host while a Check runs.
 - Read the records of the previous release with the new one.
-- Interrupt an update, and make one fail.
+- Interrupt an update, and make one fail after its switch.
+- Move the branch while a release or a merge runs, and lose the answer to a push.
 - Go back to the previous release while a Work is unfinished, then update again. The update [waits until no Work is](../operations/update.md) and only then switches.
 - Deliver the same request or signal twice.
 

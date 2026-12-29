@@ -19,7 +19,7 @@ Keeps what each `research` Work and each scheduled `brainstorm` found, and the f
 - The Work and its final text stay the evidence. The marks, findings and insights are kept nowhere else.
 - A write of findings, insights and marks is whole or not at all, also when a stop breaks it off.
 - No finding or insight is deleted, and no number is used twice.
-- Of two callers that sort the same result into a new finding, or add to one `seen`, the second is told.
+- Of two callers that sort the same result into a new finding, add to one `seen` or take one ID, the second is told.
 - Nothing is removed without `delete: true` both in the settings and in the call.
 - Tasks, final results, reviews, reports of code Attempts, output of Checks and records are never removed.
 

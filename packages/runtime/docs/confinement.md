@@ -61,7 +61,7 @@ With the sandbox on these stay open:
 And always:
 
 - **Without an Account a Claude Code Worker uses the operator's own login.**
-- [Some processes](../../work/docs/how-a-work-moves.md#what-runs-at-once) are not found by the mark of an Attempt.
+- [Some processes](../../work/docs/after-a-restart.md) are not found by the mark of an Attempt.
 - With the sandbox off, an edit in place of a file in `node_modules` can change it in every checkout that shares the package store, also in one that a Check reads, until the package is installed anew.
 - The base commit of a Work is not pinned. When no branch holds it any more, git may remove it.
-- A Codex Worker has a web tool.
+- A Codex Worker has a web tool. A Claude Code Worker is offered only `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool: none that searches the web, asks the operator, schedules or publishes. This limits its tools, not what a command reaches.

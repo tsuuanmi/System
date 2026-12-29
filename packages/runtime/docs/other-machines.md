@@ -58,7 +58,7 @@ In **one** edit, take `machine` out of each Account that names the entry, and th
 
 ## When a machine never comes back
 
-Its Attempt waits without an end, also when the machine lost its `id`: `~/.system-workers` or `/etc/machine-id` changed. Put the checkout there right first. Once you know that nothing runs there any more, or never will be read:
+Its Attempt waits without an end, also when the machine keeps refusing `status` or `stop`, or lost its `id`: `~/.system-workers` or `/etc/machine-id` changed. Put the checkout there right first. Once you know that nothing runs there any more, or never will be read:
 
 1. Stop the Host.
 2. Delete `elsewhere/<Attempt ID>.json` in the Host home.

@@ -23,7 +23,7 @@ System is still being built. A full production gate would come before the first 
 
 **One outside effect without Approval**: the Host publishes a candidate that passed as a draft pull request to the destination the workspace names, and its own comments there. The Task holds nothing private by rule. A failed publishing changes no result.
 
-**A passing Check is no acceptance.** It is evidence for its exact candidate. A result without a Verdict is unverified.
+**A passing Check is no acceptance.** It is evidence for its exact candidate. A result without a Verdict is unverified, and accepting it by hand never records missing evidence as a pass. Integration writes stay one at a time.
 
 What is never enough by itself: the Host keeps its environment from Workers and the Check, and a Worker may not push. That is care, not a barrier: with the sandbox off a command can read the login files and the Host home.
 
@@ -42,7 +42,7 @@ A new member joins as soon as it is ready. Outside stay what can change its answ
 
 ### Tests of documents
 
-When every file that differs from the common ancestor with `origin/dev` is Markdown, `pnpm check` runs only the tests that [`scripts/tests.ts`](../../scripts/tests.ts) names for them. In every other case, also when the choice fails or is empty, it runs all. A line that begins with `tests:` says which it was ([`scripts/check-tests.ts`](../../scripts/check-tests.ts)). CI runs every test on every pull request.
+When every file that differs from the common ancestor with `origin/dev` is Markdown, `pnpm check` runs only the tests that [`scripts/tests.ts`](../../scripts/tests.ts) names for them. In every other case, also when no file differs or the choice fails, it runs all. A line that begins with `tests:` says which it was ([`scripts/check-tests.ts`](../../scripts/check-tests.ts)). CI runs every test on every pull request.
 
 ## The condition
 

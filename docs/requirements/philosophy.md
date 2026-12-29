@@ -45,7 +45,7 @@ Rules, checks and parts are added for what happened, not for what might:
 - An instruction that was written and broken again becomes a check by a program.
 - A new part is added when a named Work failed for want of it, or when it removes an [Operator act](../../GLOSSARY.md). The [conditions for a deferred part](../../packages/README.md#before-a-deferred-part-is-added) still apply.
 
-Two exceptions. Harm that cannot be undone is prevented before it happens: the Host refuses to publish a credential. And the Operator may decide one, written here: within its grant, the [findings loop](../architecture/findings-loop.md) may also start from a gap that research names, the code confirms and a number measures, or from a fault that running the code shows.
+Two exceptions. Harm that cannot be undone is prevented before it happens: the Host refuses to publish a credential its Workers sign in with. And the Operator may decide one, written here: within its grant, the [findings loop](../architecture/findings-loop.md) may also start from a gap that research names, the code confirms and a number measures, or from a fault that running the code shows.
 
 ## Get simpler as AI gets better
 

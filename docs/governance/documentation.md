@@ -52,7 +52,7 @@ related: ["[[packages/work/README]]"]
 - `related`: pages beside it, by their path from the root without `.md`.
 - A research record also has `id`, `status` and `date`.
 
-In the text a link is Markdown, `[work](../work/README.md)`.
+In the text a link is Markdown, `[work](../work/README.md)`. Fence code, never indent it.
 
 ## Write short
 
@@ -60,7 +60,7 @@ In the text a link is Markdown, `[work](../work/README.md)`.
 - A table for a choice, numbered steps for an order, a [Mermaid](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) diagram for a flow.
 - Describe System as it is: no history, no dates, no plan told as a feature.
 - Say a limit or a danger where the reader meets it, and what to do.
-- When a page is full, shorten it. Do not raise the limit.
+- When a page is full, shorten it.
 
 ## Write for any setup
 

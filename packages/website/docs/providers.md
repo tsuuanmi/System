@@ -34,7 +34,7 @@ The session call gives an access token, a second call the proof-of-work, and a t
 
 **The answer** is the last assistant message with a text, thinking left out. In a step that [asks for a report](failures.md#when-an-answer-is-no-report) it is the last message with a quotation line, else the last that is a report. An unfinished answer is `overloaded`.
 
-**A blocked account.** An error that says the account is blocked is `signed-out` and [pauses the provider](../../work/docs/accounts.md#when-a-provider-blocks-an-account). From a turn on [another machine](other-machine.md) the block is not carried back, so the provider is **not** paused.
+**A blocked account.** An error that says the account is blocked is `signed-out` and [pauses the provider](../../work/docs/accounts.md#when-a-provider-blocks-an-account). The provider is **not** paused when the block is the answer to a call before the turn, which is not read, or comes from a turn on [another machine](other-machine.md), which does not carry it back.
 
 The proof-of-work and the request flow come from [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) (MIT, [license](../LICENSE.chat2api)).
 

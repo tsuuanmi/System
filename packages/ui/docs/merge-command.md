@@ -12,7 +12,7 @@ node ~/.system/current/packages/ui/bin/approve.ts [--gate <file>] [--limit <seco
 
 The `origin` of the checkout names the repository. `--limit` holds for each step.
 
-**Whoever can run it can merge**, and its comment says "approved on the dashboard": it does not know who asks. It reads one line of JSON from standard input and writes one.
+**Whoever can run it can merge**, and its comment says "approved on the dashboard": it does not know who asks. It reads one line of JSON from standard input and writes one. It takes nothing of a request from its arguments or from `SSH_ORIGINAL_COMMAND`, so it can be the forced command of an SSH key.
 
 | Request | Answer, beside `ok` |
 | --- | --- |
@@ -36,7 +36,7 @@ It merges only when all of this holds:
 - The pull request is open, goes into `dev`, and its head is the head named, read again right before the merge.
 - The gate, run now, answers `merge` or `ask` about that head. A `not-yet` that misses only a `check` with the newest `dev` counts as the answer without that line.
 - Where it answers `ask`, so does the request, and its `reasons` hold each `ask:` line.
-- `dev` is not red: the newest run of `check` that ended there succeeded. A Coordinator [merges its repair](../../../.agents/skills/orchestration/SKILL.md#6-merge).
+- `dev` is not red: of the runs of `check` on its last 20 commits, the newest that ended, neither cancelled nor skipped, succeeded. A Coordinator [merges its repair](../../../.agents/skills/orchestration/SKILL.md#6-merge).
 - The comment that [records the approval](../../../docs/operations/work-and-clients.md#record-an-operators-answer) is seen to be written.
 - It is no draft, where the request says `ready: true`.
 

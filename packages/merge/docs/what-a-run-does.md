@@ -30,7 +30,7 @@ The Host opens pull requests as drafts, which the program only counts. Marking o
 | `wait` | Something is missing or failed, another goes first, or an earlier run tried this head |
 | `ask` | The gate answers `ask`, or it goes into another branch or comes from another repository, where its author can mark it ready |
 
-The exit status is 1 when something was not read or judged, a merge or join failed or its outcome is not known, the lock was not free, or the run was stopped. A join that GitHub refuses, as for a conflict, and a head that was tried leave it 0.
+The exit status is 1 when something was not read or judged, the list was cut at the newest 1000 open pull requests, a merge or join failed or its outcome is not known, the lock was not free, or the run was stopped. A join that GitHub refuses, as for a conflict, and a head that was tried leave it 0.
 
 ## A head that was tried
 
@@ -94,4 +94,5 @@ The last line of a run stopped during a merge or join names the pull request: lo
 - The merge order in `HANDOFF.md`, and a group that shares one CI run.
 - Whether a joined pull request will get its run of `check`. Without one it holds every other join: make it a draft or close it.
 - Which `dev` was tested, when the gate cannot tell: a Coordinator joins there.
+- Open pull requests before the newest 1000.
 - A merge made in another way or on another machine: the lock does not hold it.
