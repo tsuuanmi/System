@@ -6,7 +6,7 @@ covers: [packages/ui/src/changelog.ts, packages/ui/src/changelog-read.ts, packag
 
 Part of [ui](../README.md).
 
-With the setting `changelog` the Host on Home tells what each release changed, in the sentences that [pull requests hold for the operator](../../../docs/operations/work-and-clients.md#write-a-task). This command reads them:
+With the setting `changelog` the Host on Home tells what each release changed, in the sentences that [pull requests hold for the operator](../../../docs/operations/write-a-task.md). This command reads them:
 
 ```sh
 node packages/ui/bin/changelog.ts [--limit <seconds>] <owner/name>

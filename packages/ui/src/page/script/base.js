@@ -34,16 +34,28 @@ try {
   hide = localStorage.getItem('hide-emails') === '1'
 } catch {}
 
-// An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
-const MAIL = /(?<![^\s@<>()\[\]{}",;:\\\/])[^\s@<>()\[\]{}",;:\\\/]+@(?:(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]+|[\p{L}\p{N}.-]*…)/gu
+// An address by its form, also one that was cut off with "…", and with the backslashes before its signs that Markdown does not show. A
+// match begins where a word does, and not after such a backslash, so a long line is read once.
+const PUNCT = /[!-/:-@[-`{-~]/.source,
+  WORD = /[^\s@<>()\[\]{}",;:\\\/]/.source,
+  LETTER = /(?:(?:\\+(?=-))?[\p{L}\p{N}-])/u.source,
+  MAIL = RegExp(
+    `(?<!${WORD}|\\\\(?=${PUNCT}))(?:(?:\\\\+(?=${PUNCT}))?${WORD})+\\\\*@(?:(?:${LETTER}+\\\\*\\.)+\\p{L}${LETTER}+|(?:${LETTER}|\\\\*\\.)*\\\\*…)`,
+    'gu',
+  ),
+  // A known address, with such backslashes or without.
+  escaped = (m) => RegExp([...m].map((c) => (RegExp(PUNCT).test(c) ? '\\\\*\\' + c : c)).join(''), 'g')
 
 // A label is hidden whole, also for an address without a dot or one with a character that is not drawn.
 const holds = (s) => /\S@\S/.test(s.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, ''))
 const veil = (d) => {
   if (!hide || !d) return d
-  const known = (d.accounts || []).map((a) => a.email).filter((x) => x?.includes('@')),
+  const known = (d.accounts || [])
+      .map((a) => a.email)
+      .filter((x) => x?.includes('@'))
+      .map(escaped),
     text = (s) => {
-      for (const m of known) s = s.split(m).join('hidden')
+      for (const m of known) s = s.replace(m, 'hidden')
       return s.includes('@') ? s.replace(MAIL, 'hidden') : s
     },
     walk = (v) =>

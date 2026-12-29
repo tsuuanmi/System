@@ -1,77 +1,89 @@
 ---
-level: 1
-areas: [governance=governance, requirements=requirement, architecture=architecture, decisions=decision, research=research, operations=operations]
-id-prefixes: [decision=ADR, research=RES]
-source-roots: []
-forbidden-names: [archive, archives, deprecated, history, legacy, old, temp, temporary]
-ledger: governance/retired.md
-reachability-depth: 3
+summary: How a document of this repository is written, where it goes, and what the machine checks
 covers: [scripts/docs.py]
-related: [governance/documentation-architecture]
 ---
+# Write documents
 
-# Documentation Profile
+The documents are the high-level view of the code. A reader starts at the README of a package and then opens the right file. Say first what a thing does, then what must stay true, then where it is.
 
-System adopts the [documentation rules](documentation-architecture.md) with a Level 1
-target. The active areas and ADR/RES ID prefixes are listed above. Source roots
-stay empty during the Development phase: a package keeps one README at its root,
-which the checker does not require in each of its directories. `covers` binds
-changes to the checker to this profile.
+## Where it goes
 
-| If you are writing… | Put it here |
+| It is | Its home |
 | --- | --- |
-| An entry point or navigation | In the nearest README: scope and links, not repeated facts. |
-| Instructions for a task | In a how-to: prerequisites, steps, expected result and recovery. |
-| A lasting architectural choice | In an ADR: context, alternatives, decision and consequences. |
-| An investigation | In research: question, sources or method, findings and limits. |
-| An option awaiting a decision | In a decision record with the status `proposed`: problem, options, trade-offs and acceptance criteria. |
+| What a package does, promises and can be set to | `packages/<name>/README.md`, and `packages/<name>/docs/` when that is not enough |
+| What a person or Coordinator does on a machine, across packages | [`docs/operations/`](../operations/README.md) |
+| Purpose, scope and what counts as done | `docs/requirements/` |
+| How the packages fit together, and [a lasting choice with its reason](#a-lasting-choice) | `docs/architecture/` |
+| What was found out, with sources | [`docs/research/`](../research/README.md) |
+| The meaning of a term | [GLOSSARY.md](../../GLOSSARY.md) |
+| The steps an agent follows | A skill in `.agents/skills`, which links here and repeats nothing |
+| Something true of one machine or project | The [project's notes](../operations/coordinator-notes.md), never this repository |
 
-Register a new area and its ID prefix with its first real document. Use typed links
-to refer to the owning document rather than copying its content. When retiring a
-document, move surviving facts to their canonical home. One that had an ID gets a row
-with its old full text in the [retirement ledger](retired.md).
+One fact has one home; elsewhere there is a link. Where a document and the code differ, correct one of them. A page that is retired is deleted, once its facts that still hold have moved.
+
+## The README of a package
+
+At most 700 words, with these sections in this order.
+
+| Section | It tells | |
+| --- | --- | --- |
+| Name and 1 to 3 sentences | What the package does | always |
+| `How it works` | The way through it, in at most 7 steps or one diagram | always |
+| `Contract` | What must still be true after a change, in at most 7 lines | always |
+| `Find what you need` | A task, and the page for it | with a `docs` directory |
+| `Settings` | What can be set, and its default | when there are any |
+| `Code` | Which file holds what, and which test holds it | always |
+| `Connected` | Who calls it, and the choices behind it | always |
+
+A page in `packages/<name>/docs/` or under `docs/` answers one question, is named for the task (`run-a-check.md`) and has at most 900 words. Three names mean the same in every package: `settings.md`, `failures.md`, `after-a-restart.md`. Two have no limit: research, and [Work and clients](../operations/work-and-clients.md), whose headings the gate reads.
+
+## The fields of a page
+
+```yaml
+---
+summary: What happens during one Check, and why it stopped
+covers: [packages/verification/src/checks.ts]
+related: ["[[packages/work/README]]"]
+---
+```
+
+- `summary`: the question the page answers, in one line. `git grep '^summary:' -- '*.md'` is the map of all pages.
+- `covers`: the source files the page describes, by name. The README names those that no other page does.
+- `related`: pages beside it, by their path from the root without `.md`.
+- A research record also has `id`, `status` and `date`.
+
+In the text a link is Markdown, `[work](../work/README.md)`. Fence code, never indent it.
+
+## Write short
+
+- The answer first, then what it depends on. One idea a sentence, at most 120 words a paragraph.
+- A table for a choice, numbered steps for an order, a [Mermaid](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) diagram for a flow.
+- Describe System as it is: no history, no dates, no plan told as a feature.
+- Say a limit or a danger where the reader meets it, and what to do.
+- When a page is full, shorten it.
+
+## Write for any setup
+
+System works with any Provider, model, client, machine and project. So a general text says Worker, Account, Provider, Coordinator, client, Host and Project. It names a product, a model or an operating system only where the sentence is true of that one alone, and then on its page or in a table row. No page names a person, their machine or another project.
+
+## A lasting choice
+
+A choice that is hard to undo stands on the page of its subject in `docs/architecture/` or `docs/requirements/`: what holds, and why, in a sentence or two. A changed choice changes the text there; Git and the pull request keep what it was. The choices in these two folders are the Operator's, and change only on their answer.
 
 ## Check a change
 
-Run from the repository root with Python 3.8 or later and Git. Set `BASE_REF` to
-the pull request's base (for example, `BASE_REF=origin/dev`).
-
 ```sh
-python3 scripts/docs.py check
-python3 scripts/docs.py sync --check
-python3 scripts/docs.py trace docs/requirements/purpose.md   # a document you changed
-python3 scripts/docs.py impact "$BASE_REF"
+python3 scripts/docs.py trace packages/verification/src/checks.ts   # before: which pages describe this file
+python3 scripts/docs.py check                                       # after: the format, the links, the names
+python3 scripts/docs.py impact origin/dev                           # after the commit: which pages to read again
 ```
 
-`pnpm check` runs the first and the second too; `impact` it leaves to you and to CI, which runs it only on a pull request that touches documents or the checker.
-The link check covers inline paths in `docs/`, `README.md` and `AGENTS.md`: review
-heading anchors, and links in other Markdown files, separately.
+`check` refuses a missing entry page, a page without a `summary` or a link from its README, a broken link or heading, a source file that no page covers, a file or setting that the code no longer has, sections out of order, and a page over its length. `impact` runs in CI on every pull request. When a page it names is still true, say why in a commit, on one line:
 
-## Decisions by functional area
+```text
+Docs-Unchanged: packages/verification/docs/run-a-check.md — the change renames a private function
+```
 
-A decision record covers one functional area, not one change: the boundaries of
-the control plane, Work and evidence, the Host and its Coordinators, authority and
-isolation, integration and release, Worker runtimes, the MCP
-surface, the Development phase, the Task and its pull request. Building System teaches things that change
-a decision. When that happens, amend the record of its area in place:
+`impact` reads the body of the pull request too. So a Worker puts the line in the `reason` of its report. A repair does not rewrite the body: for it, the Coordinator adds the line there.
 
-1. Change the text so that it states the current decision.
-2. Set `date` to the day of the amendment.
-3. Add one line to its `## Changes` list: the date, what changed and why. An edit
-   that changes no decision gets no line.
-
-Open a new record only for an area no record covers. Git keeps the earlier text,
-so a record is never copied into a successor to change one paragraph.
-
-## Names and diagrams
-
-Use stable, descriptive kebab-case paths and short noun-phrase titles, such as
-`vision.md`, `purpose.md`, and `system-architecture.md`. Keep IDs in the file name
-and metadata for ADRs and research; keep H1 titles free of the ID so indexes do not
-repeat it. Rename links and typed relations together.
-
-Use [Mermaid in Markdown](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams)
-for versioned diagrams. Use [system context](https://c4model.com/diagrams/system-context)
-and [container-style](https://c4model.com/diagrams/container) views at separate levels,
-and a sequence diagram for interactions over time. A diagram is a view of the
-design, not a claim about its deployment.
+Whether each sentence is true of the code, the reason of a waiver is real and the fact is told once is for the reviewer.

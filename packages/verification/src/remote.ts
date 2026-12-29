@@ -5,7 +5,7 @@
  * Only a pass of the exact Check on the exact commit is taken from another machine. Anything else, a command that failed
  * and silence too, ends in a run on the Host's own machine: a failure may come from a difference between the machines. A
  * Check writes nothing outside its own checkout, and one result is taken for an Attempt, so a second run is harmless
- * (ADR-0004).
+ * (`docs/architecture/authority.md`).
  */
 import { git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'

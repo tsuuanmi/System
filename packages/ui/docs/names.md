@@ -18,7 +18,7 @@ Part of [ui](../README.md). The names file is JSON, by Account ref: the setting 
 
 With a mistake in it the file is left out whole, and System says why. A label must not be used twice or have the form of another ref.
 
-**It is for you alone:** mode 0600, outside any repository. [Whoever can reach the page](who-can-reach-it.md) can read its emails, so on a shared machine use `--names` with a port only on Linux and with `--allow`. A backup [does not hold](../../host/README.md#the-host-home) the file of the row.
+**It is for you alone:** mode 0600, outside any repository. [Whoever can reach the page](who-can-reach-it.md) can read its emails, so on a shared machine use `--names` with a port only on Linux and with `--allow`. A backup [does not hold](../../host/docs/host-home.md) the file of the row.
 
 ## Save a label on the page
 

@@ -77,7 +77,7 @@ const configSchema = z
     command: z.string().min(1).default('codex'),
     timeoutMinutes,
     root,
-    /** The CLI's own sandbox. Off in the Development phase (ADR-0009): `danger-full-access`; true: a permission profile, which needs `allowLocalSockets` but on macOS. */
+    /** The CLI's own sandbox. Off in the Development phase: `danger-full-access`; true: a permission profile, which needs `allowLocalSockets` but on macOS. */
     sandbox: z.boolean().default(false),
     /** Paths the Worker's commands may not read, besides the Host homes and the logins. Without the sandbox the field has no effect. */
     denyRead: z.array(absolute).default([]),

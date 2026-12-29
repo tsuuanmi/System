@@ -1,41 +1,36 @@
 # The test standard
 
-Read when writing or changing a test, a fake, a fixture or a test helper. It says how to apply what [the skill](SKILL.md) asks of a test.
+How to apply [the skill](SKILL.md).
 
 ## Name the break
 
-Is the production change that you named a bug or a decision?
+A production change that turns the test red must be a bug, not only a decision (a constant, the wording of a message, a private
+shape). Else test the behaviour that depends on it: for a script, config or document, run its consumer and assert the effect.
 
-- You cannot name one → test an observable behaviour instead.
-- Only a decision (a constant, the wording of a message, a private shape) → a change detector: test the behaviour that depends on the decision.
-- "The source text changed" → run the script, config or document's consumer and assert its effect, instead of grepping its text.
-
-A source for an expected value is a literal, a hand-worked example, the specification or a published reference value. An expectation computed by the code under test, its helpers or the same formula (`expect(add(a, b)).toBe(a + b)`) is **tautological**: it passes whatever the code does.
+An expected value is a literal, a hand-worked example, the specification or a published value, never one computed by the code
+under test or the same formula.
 
 ## Exercise the real thing
 
-Run real code through its public seam: real files in a temporary directory, a real git repository, a real child process, an in-memory database or a local server. A test reads like a specification of what the code does, not how: it survives a refactor that keeps the behaviour, and breaks only when the behaviour changes.
+Run real code through its public seam, with real files and processes, and observe the result where a caller would. Rewrite at
+the seam a test that breaks on a refactor.
 
-- **Through the interface.** Observe the result where a caller would: read back what `create` stored with `get`, not with a query into its table; call the public function, not a private helper.
-- **The system boundary**, where a fake may stand, is what is slow, external, paid or credentialed (a network API, a payment, email, the clock, randomness). Your own modules and internal collaborators stay real. Keep one shared copy of each fake.
-- **Design for substitution.** Pass a boundary dependency in (a client, a clock, a random source) instead of constructing it inside, and give it one function per external operation (`getUser`, `createOrder`) rather than one generic `fetch`, so each fake returns one known shape.
-- An assertion about the fake itself proves nothing: assert the code's output, record or side effect.
-- A fake mirrors the full real shape (every field of the response or record), so code that reads an omitted field fails in the test, not in production.
-- When arguments, call order or count are the contract (a payment, an external API), assert them; give success, error and malformed input their own fixture.
-- A method only tests call lives in test helpers, never in production code.
-- When mock setup outgrows the test, switch to an integration test with real components.
-- A test that breaks on a refactor without a behaviour change is coupled to the implementation (a private method, an internal call count, a side channel): rewrite it at the seam.
+- A fake stands only for what is slow, external, paid or credentialed: a network API, email, the clock, randomness. Pass it in,
+  keep one shared copy, mirror the full real shape, and assert nothing about the fake itself.
+- When arguments, call order or count are the contract (a payment, an external API), assert them; give success, error and
+  malformed input their own fixture.
+- A method that only tests call lives in the test helpers, never in production code.
+
 
 ## Reliable by construction
 
-- **Machine-readable output.** Assert exit codes, JSON, structured fields and files; a regex over a tool's human-readable text breaks on its next release.
-- **Isolated.** Each test owns its directory, ports, environment and state, so tests run in any order and in parallel, and never touch the real repository, home or service.
-- **No secrets.** A test reads no real credential.
-- **No clock bounds.** Wait for a condition, not for a duration: a sleep is either too short on a busy machine or wasted on an idle one.
-- **Fails loud.** A missing prerequisite fails the test; a skip happens only behind an explicit, named switch.
+- Assert exit codes, JSON, structured fields and files, not a tool's human-readable text.
+- Each test owns its directory, ports, environment and state, and never touches the real repository, home or service, nor a real
+  credential.
+- Wait for a condition, not for a duration; pin the clock and the random seed.
+- A missing prerequisite fails the test; a skip happens only behind an explicit, named switch.
 
 ## Automation and scripts
 
-- Run the script with controlled inputs in a temporary directory and assert its exit code, its output files and its side effects.
-- Test the dry run and the real run, the second run (idempotence: running it twice changes nothing more), and an interrupted run resumed.
-- A step whose side effect is unknown after a failure (a payment, a push, a message sent) is tested to stop and report, never to retry blindly.
+- Test the dry run, the real run, a second run that changes nothing more, and an interrupted run resumed.
+- A step whose side effect is unknown after a failure (a payment, a push) is tested to stop and report, never to retry blindly.

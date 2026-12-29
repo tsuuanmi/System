@@ -3,7 +3,7 @@
  * (`bin/worker-machine.ts`) through `@system/work/ssh`, and holds the only record of a Work.
  *
  * An Attempt may write what its Worker decides, so it never runs twice: from the first `start` on, only an answer of its
- * machine ends it (ADR-0004). A file in the Host home says which machine that is, so the next Host asks the same one. Until
+ * machine ends it (`docs/architecture/authority.md`). A file in the Host home says which machine that is, so the next Host asks the same one. Until
  * that `start`, whatever is wrong leads to the next machine that the Account names, and after the last one to a run on the
  * Host's own.
  */

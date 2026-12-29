@@ -1,6 +1,6 @@
 /**
  * What the answers of research taught, for the dashboard: the files `<home>/projects/<project>/learning/<topic>.yml`.
- * A pass outside the Host writes them; the page only reads. The words come from a Worker and from websites, so a file
+ * A pass outside the Host writes them, and `topic.add` one that only names a topic; the page only reads. The words come from a Worker and from websites, so a file
  * is taken whole or left out whole, and why it is left out never repeats a word of it.
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'

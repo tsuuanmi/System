@@ -20,7 +20,7 @@ import { json, websites } from './support/websites.ts'
 
 const checkout = resolve(import.meta.dirname, '..', '..', '..')
 const program = join(import.meta.dirname, '..', 'bin', 'website-machine.ts')
-/** What the README says a turn there may last once its connection has ended. */
+/** What `docs/other-machine.md` says a turn there may last once its connection has ended. */
 const ENDS_MS = 15_000
 /** What a loaded machine may add to the start and the end of a process. */
 const SPARE_MS = 10_000
@@ -423,7 +423,7 @@ test('the login and what the turn learned stay out of every command line, enviro
   }
 })
 
-/** What the Host stores of a log over 256 KiB (packages/work/README.md): its first 64 KiB, a line with the count left out, and its end. */
+/** What the Host stores of a log over 256 KiB (packages/work/docs/run-an-attempt.md): its first 64 KiB, a line with the count left out, and its end. */
 const [LOG_BYTES, LOG_HEAD_BYTES] = [256 * 1024, 64 * 1024]
 
 test(

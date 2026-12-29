@@ -34,12 +34,14 @@ const NAMED = 48,
 
 // A name of over 48 characters ends before the first mark with three words before it, and one or two words before a colon go.
 const trimmed = (t) => {
-  if (t.length <= NAMED) return t
+  let at = 0
   for (const m of t.matchAll(/: |; | \(| – |, /g)) {
-    if (t.slice(0, m.index).split(' ').length > 2) return t.slice(0, m.index)
-    if (m[0] === ': ') return trimmed(t.slice(m.index + 2))
+    if (t.length - at <= NAMED) break
+    const name = t.slice(at, m.index)
+    if (name.split(' ').length > 2) return name
+    if (m[0] === ': ') at = m.index + 2
   }
-  return t
+  return t.slice(at)
 }
 
 // The whole name, which heads a thing where it is opened, without marks and a full stop at its end.

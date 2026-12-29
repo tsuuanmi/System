@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The MCP server on stdio. It reaches the Host through the socket in `SYSTEM_HOME` (default `~/.system`). With
- * `--read-only` it serves only what changes nothing, and with `--submit <machine>` that, `work.submit` and the two
- * operations of the work list, each asked for under that machine's name. An argument it does not know ends it with exit
+ * `--read-only` it serves only what changes nothing, and with `--submit <machine>` that, `work.submit`, the two
+ * operations of the work list and those that add a Project or a topic, each asked for under that machine's name. An argument it does not know ends it with exit
  * status 2, so a mistyped flag never serves every tool.
  */
 import { parseArgs } from 'node:util'

@@ -1,6 +1,6 @@
 # The Profile: the rows a System Host mounts, and which are enabled. A row is here
-# because a System package uses it; README.md names the user of each.
-# docs/architecture/component-boundaries.md owns which rows the Development phase
+# because a System package uses it; docs/rows.md names the user of each.
+# docs/architecture/development-phase.md owns which rows the Development phase
 # enables. An operator's own settings go in `cordis.patch.yml` in the Host home.
 - id: storage
   name: '@deepseek-ai/dsh-storage'
@@ -21,7 +21,7 @@
 - id: subprocess
   name: '@deepseek-ai/dsh-subprocess-local'
 
-# Disabled, not removed: enabling it is this one setting (ADR-0009).
+# Disabled, not removed: enabling it is this one setting (docs/architecture/development-phase.md).
 - id: sandbox
   name: '@deepseek-ai/dsh-sandbox-local'
   disabled: true
@@ -64,7 +64,7 @@
   config:
     schedules: []
 
-# Off: a finding is carried through its check, change, review and repairs only once the operator sets `on: true` (ADR-0003).
+# Off: a finding is carried through its check, change, review and repairs only once the operator sets `on: true` (docs/architecture/findings-loop.md).
 - id: evolution
   name: '@system/evolution'
   config:

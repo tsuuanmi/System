@@ -1,0 +1,61 @@
+---
+summary: What a Worker and its commands can and cannot reach, with the sandbox off and on
+covers: [packages/runtime/src/index.ts, packages/runtime/src/claude-code.ts]
+related: ["[[packages/runtime/docs/hide-paths]]", "[[packages/runtime/docs/sockets-and-temporary-directories]]", "[[packages/runtime/docs/process-namespace]]", "[[docs/architecture/development-phase]]"]
+---
+# Confinement
+
+Part of [runtime](../README.md). The CLI's own sandbox for commands is **off by default** ([the Development phase](../../../docs/architecture/development-phase.md#what-is-on-and-off)). `sandbox: true` on the row turns it on.
+
+**With the sandbox off a command can read and write whatever the operator can**, the Host home and the login files included, and reach the network. Use only approved workspaces that hold nothing sensitive.
+
+This page is about `claude-code` and `codex` on Linux. See also [Antigravity](antigravity.md#what-a-run-can-reach) and [macOS](confinement-on-macos.md).
+
+## With the sandbox on or off
+
+- **Environment**: `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ`, System's commit identity and git settings, and nothing else of the Host's. `HOME` is the operator's, or `commandHome` with the sandbox on.
+- **Push** over SSH is refused. Claude Code is also denied `git push`, `git stash` and `gh`. A precaution against accident: a Worker can get past it.
+- **The token of a Claude Code Account** is unset before each command. With the real command line only a stand-in variable was tried.
+- **The operator's own setup**: no hooks, plugins, personal skills or MCP servers reach a Worker. The repository's skills and instruction files do.
+- **The Read and Edit tools of Claude Code** run outside the sandbox and are refused the Host homes, [`denyRead`](hide-paths.md), the CLI's login file and the login directory of the Account, also with the sandbox off. A command then is not.
+
+## With `sandbox: true`
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Reads | The Host homes, every login below and [`denyRead`](hide-paths.md) are hidden | The same, and `/tmp`, but for [the repository's own git directory](the-git-directory.md) |
+| Writes | Only the worktree, `allowWrite`, `commandHome` and the temporary directory of the Attempt | The same |
+| Network | None but `allowedDomains` | None |
+| [Unix sockets](sockets-and-temporary-directories.md) | Refused without `allowLocalSockets` | Needs `allowLocalSockets` |
+| Programs that the repository's settings name | [Taken back, or refused](settings-of-the-repository.md) | [See Codex](codex.md#what-the-repository-can-bring) |
+
+## The logins that are hidden
+
+With the sandbox on, and by `antigravity` always:
+
+- the login directory of every Account that a row lists;
+- the operator's `~/.claude/.credentials.json`, `~/.codex/auth.json` and `~/.gemini/antigravity-cli/antigravity-oauth-token`;
+- `~/.ssh` and `~/.config/gh`.
+
+**Any other login goes in [`denyRead`](hide-paths.md)**, also that of `gh` where `GH_CONFIG_DIR` or `XDG_CONFIG_HOME` puts it elsewhere. No row checks these rules:
+
+- **Keep every login out of the paths that commands may write** (`allowWrite`, `commandHome`). A command could rename a directory around it, and the next command would read it.
+- Keep `*?[]{}\` out of the path of a login: the CLI reads them as a pattern.
+- A login hidden as a single file is the file that was there when the command started. What a program puts in its place later is not covered.
+- A login directory that only a refused config names, outside the Host home, is not hidden.
+
+## Known limits
+
+With the sandbox on these stay open:
+
+- **Reading most of the disk**: other projects, worktrees of other Attempts, `~/.claude`. Put secrets in `denyRead`.
+- Writing `/var/tmp`, and [some sockets](sockets-and-temporary-directories.md#what-the-hiding-misses).
+- The CLI itself, which is not in its sandbox. The vendor of Claude Code calls that sandbox no hard security boundary.
+
+And always:
+
+- **Without an Account a Claude Code Worker uses the operator's own login.**
+- [Some processes](../../work/docs/after-a-restart.md) are not found by the mark of an Attempt.
+- With the sandbox off, an edit in place of a file in `node_modules` can change it in every checkout that shares the package store, also in one that a Check reads, until the package is installed anew.
+- The base commit of a Work is not pinned. When no branch holds it any more, git may remove it.
+- A Codex Worker has a web tool. A Claude Code Worker is offered only `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool: none that searches the web, asks the operator, schedules or publishes. This limits its tools, not what a command reaches.

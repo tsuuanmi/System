@@ -1,6 +1,6 @@
 name: check
 
-# The Check of the Development phase (ADR-0009), divided over jobs that run at once: the parts of `pnpm check`, the command
+# The Check of the Development phase (docs/architecture/development-phase.md), divided over jobs that run at once: the parts of `pnpm check`, the command
 # a contributor runs, and `pnpm host check`. The job `check` stands for all of them. packages/gate/tests/workflow.test.ts
 # holds this file to that. A clean runner also proves the setup guide's steps.
 on:
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # The gate reads from the log of this step which commit of `dev` the run tested (packages/gate/README.md).
+      # The gate reads from the log of this step which commit of `dev` the run tested (packages/gate/docs/conditions.md).
       - uses: actions/checkout@v7
       - run: test "$TESTS $REST" = 'success success'
         env:

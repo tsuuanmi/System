@@ -141,8 +141,8 @@ const alive = (file: string) =>
 /**
  * A command that writes its process ID into `file` and then does nothing for a minute, for a process that the Host must find by its
  * mark. On macOS it is Node, which starts slower, because macOS hides the environment of Apple's own programs, such as `sleep` and the
- * shell that starts it. Where it stands for git or a filter, which run in no launchd job, one of Apple's is not found there: a known limit (README, "In place of the
- * namespace on macOS"), which `unprovenOnMac` says in the run.
+ * shell that starts it. Where it stands for git or a filter, which run in no launchd job, one of Apple's is not found there: a known limit
+ * (docs/confinement-on-macos.md), which `unprovenOnMac` says in the run.
  */
 const idle = (file: string) =>
   process.platform !== 'darwin'

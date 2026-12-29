@@ -823,11 +823,11 @@ test('a Due filter that no task of the shown set has does not hide its tasks', a
   assert.match(text(at('#project-shop')), /Sell the stock/)
 })
 
-test('an answer stands under the topic whose file names it, else that of the Question that is asked, else what the Host says, else under none, and with no Project the last of all', async () => {
+test('an answer stands under the topic of its Project whose file names it, else that of the Question that is asked, else what the Host says, else under none, and with no Project the last of all', async () => {
   const { evidence: _evidence, ...answer } = researchList().results[0]!
   const one = (n: number, change: object = {}) => ({ ...answer, work: ref(n), title: `Answer ${n}`, topic: 'split', ...change })
   const results = [
-    // Named by a file, whatever its title and topic are, also by a file of another Project.
+    // Named by a file of its Project, whatever its title and topic are, and without a Project by any file.
     one(1, { title: 'Asked', topic: 'host' }),
     one(2, { project: undefined }),
     one(3, { title: 'Asked', topic: 'host' }),
@@ -840,6 +840,9 @@ test('an answer stands under the topic whose file names it, else that of the Que
     one(8, { topic: undefined }),
     one(9, { project: undefined, title: 'Asked' }),
     one(10, { project: undefined, topic: 'host' }),
+    // Named by a file of another Project too, or by that alone.
+    one(11),
+    one(12, { topic: 'host' }),
   ]
   const view = {
     ...made(undefined, { research: { result: { ...researchList(), results } as never } }),
@@ -862,8 +865,8 @@ test('an answer stands under the topic whose file names it, else that of the Que
     },
     learning: {
       topics: [
-        { project: 'shop', topic: 'named', title: 'Named', note: '', insights: [], answers: [ref(1)] },
-        { project: 'library', topic: 'far', title: 'Far', note: '', insights: [], answers: [ref(2)] },
+        { project: 'shop', topic: 'named', title: 'Named', note: '', insights: [], answers: [ref(1), ref(11)] },
+        { project: 'library', topic: 'far', title: 'Far', note: '', insights: [], answers: [ref(2), ref(11), ref(12)] },
       ],
       refused: [],
       more: [],
@@ -885,7 +888,7 @@ test('an answer stands under the topic whose file names it, else that of the Que
       under('shop', 'split'),
     ]
   }
-  const places = [[1], [2], [3], [4], [5], [7], [6, 8], [9], [10], []]
+  const places = [[1, 11], [2], [3], [4], [5, 12], [7], [6, 8], [9], [10], []]
   assert.deepEqual(placed(at), places)
   // What has no topic is the last of its Project, and what has no Project the last of all.
   assert.deepEqual(
@@ -899,7 +902,7 @@ test('an answer stands under the topic whose file names it, else that of the Que
   // One that is kept aside is not read: its answers stand under the topic whose file names them, else under what the Host says.
   const aside = [{ id: 'i', name: 'split', project: 'shop', workflow: 'research', at: 'daily', as: 'paused', since: AT }]
   const paused = await page({ ...view, settings: { entries: view.settings.entries.slice(1), aside, turns: view.settings.turns.slice(1) } })
-  assert.deepEqual(placed(paused), [[1], [2], [], [4], [3, 5], [7], [8], [], [10], [6]])
+  assert.deepEqual(placed(paused), [[1, 11], [2], [], [4], [3, 5, 12], [7], [8], [], [10], [6]])
 
   // The Host cuts the title of an answer at 200 characters. What two Questions of different topics share up to there is of neither.
   const long = (start: string, end = start) => start.padEnd(200, start.at(-1)!) + end.repeat(50)
@@ -1952,6 +1955,14 @@ test('a topic without a note says so and shows its questions, answers and insigh
   assert.match(text(paneOf((await troubled('')).shown())), /^Retries <i> No report yet\. Questions Edit the <b>calendar is late /)
 })
 
+test('a topic with a title of 40,000 characters of short parts with colons is drawn on Research', async () => {
+  const held = learning('Words.')
+  held.topics[0]!.title = `${'ab: '.repeat(10_000)}The end of it`
+  const at = await page({ ...scheduled(), learning: held })
+  // The parts before a colon go until at most 48 characters are left.
+  assert.match(text(at('#research')), /Ab: ab: ab: ab: ab: ab: ab: ab: The end of it/)
+})
+
 test('a backslash before a sign of punctuation is not shown in a note or an answer, and HTML and script addresses in them, also in a footnote, stay letters', async () => {
   const source = 'About \\$3, \\*not\\* **a\\*b**, 1\\. \\<b\\> C:\\dir `\\$` [a \\] b](https://example.com/a\\_b) https://example.com/c\\_d.'
   const link = (to: string, label = to) => `<a href="${to}">${label}</a>`
@@ -2157,24 +2168,24 @@ test('System says how many open pull requests are not shown, and Tasks how many 
   )
   // One that is not shown may have a failed CI too, whether its list was cut, left out or not read.
   for (const [hide, says] of [
-    [() => {}, '1'],
+    [() => {}, '1 of 1'],
     [
       (all: any) => {
         all.items[0].open.omitted = 3
       },
-      '4',
+      '1+ of 4',
     ],
     [
       (all: any) => {
         all.omitted = 2
       },
-      '1+',
+      '1+ of 1+',
     ],
     [
       (all: any) => {
         all.items.push({ repository: 'example/other', unknown: 'no' })
       },
-      '1+',
+      '1+ of 1+',
     ],
   ] as const) {
     const at = await page(
@@ -2183,7 +2194,7 @@ test('System says how many open pull requests are not shown, and Tasks how many 
         hide(answer.pullRequests)
       }),
     )
-    assert.deepEqual(opened(systemOf(at), 'pulls').rows, [`Pull requests ${says}`])
+    assert.deepEqual(opened(systemOf(at), 'pulls').rows, [`Pull requests ${says} failed`])
     assert.match(partOf(at, 'pulls'), /<span class="bad">CI failed</)
   }
 })
@@ -2808,6 +2819,55 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
   const review = await approving([is({ read: read('ask', { title: `By ${mail('title')}`, reasons: [`ask: ${mail('line')}`] }) })])
   review.at.press({ hide: '1' })
   assert.doesNotMatch(await review.open(), /@example\.com/)
+})
+
+test('with Hide emails on, an address that a report or an answer writes with escapes is nowhere in the page, and with it off it is read', async () => {
+  const source = [
+    '# Of head\\@example.com',
+    '',
+    'Ask word\\@example.com, dot@example\\.com, all\\_of\\-it\\@my\\-shop\\.example\\.com, twice\\\\@example.com and `code\\@example.com`.',
+    '',
+    '[To label\\@example.com](https://example.com/?to=address\\@example.com) https://example.com/?to=bare\\@example.com',
+    '',
+    'The Account night\\_desk\\@local, a cut cut\\@example\\.c… and \\*not\\* C:\\dir\\a@example.com.',
+    '',
+    '```',
+    'block\\@example.com',
+    '```',
+  ].join('\n')
+  const note = `${source}\n\nA source[^1] and more[^2].\n\n| cell\\@example.com |\n|---|\n\n[^1]: [title\\@example.com](https://example.com/?to=source\\@example.com), opened 2026-01-02\n[^2]: See foot\\@example.com`
+  const words = ['head', 'word', 'dot', 'it', 'label', 'address', 'bare']
+  for (const on of ['', '1']) {
+    const storage = new Map([['hide-emails', on]])
+    const view = { ...scheduled(), learning: learning(note), accounts: [{ ...made().accounts[0]!, email: 'night_desk@local' }] }
+    const report = await page(view, { storage, hash: topicAt('shop', 'retries') })
+    report.turn(false, 1440)
+    const reads = (at: Awaited<ReturnType<typeof page>>, id: string) => plain(at.byId(id).innerHTML)
+    const drawn = reads(report, 'view')
+    report.press({ foot: '1-1' })
+    const pop = reads(report, 'pop')
+    const at = await page(view, { storage, whole: async () => ({ body: { text: source } }) })
+    at('#research')
+    at.press({ answer: 'w-0000000000000005' })
+    await at.settle()
+    const answer = reads(at, 'whole')
+    if (on) {
+      for (const html of [drawn, pop, answer]) {
+        assert.doesNotMatch(html, /\w\\*@|@\w/)
+        assert.doesNotMatch(html, /word|all_of|night_desk|address|my-shop/)
+      }
+      // What is no address stays as it is written, and a link is still one.
+      assert.match(answer, /<a href="https:\/\/example\.com\/hidden">.* a cut hidden and \*not\* C:\\dir\\hidden\./s)
+      continue
+    }
+    for (const html of [drawn, answer]) {
+      for (const word of words) assert.match(html, new RegExp(`\\b${word}@(?:example|my-shop\\.example)\\.com`), word)
+      for (const as of ['night_desk@local', 'twice\\@example.com', 'code\\@example.com', 'block\\@example.com']) assert.ok(html.includes(as), as)
+      assert.match(html, /<a href="https:\/\/example\.com\/\?to=address@example\.com">/)
+    }
+    assert.match(drawn, /title@example\.com.*foot@example\.com/s)
+    assert.match(pop, /title@example\.com.*href="https:\/\/example\.com\/\?to=source@example\.com"/s)
+  }
 })
 
 const RUNS: Answers['shown'] = [
@@ -8228,6 +8288,61 @@ test('with todo.list failed, it is said that a published change may belong to a 
     assert.match(await fold(because, one), /^Other published changes 1 Change 4 (?!.*There may)/, because)
 })
 
+test('a published change is held by the task whose own pull request it is, and not by one that waits for it', async () => {
+  const until = 'nothing starts before the shop opens; #4 is open'
+  const says = 'the list says it waits for: '
+  const fold = async (shown: ReturnType<typeof made>) => {
+    const at = await page(shown)
+    const html = at('#tasks')
+    return { rows: text(/<details class="g" id="col-changes" data-note="group changes">([\s\S]*?)<\/details>/.exec(html)?.[1] ?? ''), html }
+  }
+  const four = (answer: any) => {
+    answer.ended.latest = { items: [change(4)], omitted: 0 }
+    answer.ended.schedules.succeeded = 0
+    answer.pullRequests.items[0].open.items = [pullOf(4)]
+  }
+  const none = { works: { result: { works: [] } }, research: { result: { results: [] } } } as Partial<Answers>
+  const own = { repository: 'example/shop', number: 9, state: 'open' }
+  const whole = (because: string, pulls: object[]) => fold(lists([item('a', { state: 'waiting', because, pulls })], none, four))
+  const alone = (because: string, state = 'waiting') =>
+    fold(
+      made(
+        (answer) => {
+          four(answer)
+          answer.todo.items = [{ project: 'shop', list: listed([item('a', { state, because })]) }]
+        },
+        { ...none, lists: [['shop', { failed: 'no' }]] },
+      ),
+    )
+  const shows = /^Other published changes 1 Change 4 /
+  assert.match((await whole('#4 is open', [own])).rows, shows)
+  assert.equal((await whole('#4 is open', [{ ...own, number: 4 }])).rows, '')
+  for (const because of [
+    '#4 is open',
+    until,
+    '#4 is open; #5 is open',
+    `${ref(4)} runs`,
+    `its last Work ${ref(3)} failed; example/shop#4 is stuck; #4 is open`,
+  ]) {
+    const { rows, html } = await alone(because)
+    // What such a task publishes itself it does not tell.
+    assert.match(rows, /^Other published changes 1 Change 4 .* There may be more\.$/, because)
+    // The reason of the task keeps its link.
+    if (because === '#4 is open') assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/4">#4<\/a>|PR 4/)
+  }
+  // Beside a Work that runs, what stands before the wait is its own, also where `status` cut that.
+  for (const wait of [`${says}#4 is open`, `${says}${until}`, `the list sa…; #4 is open`]) {
+    assert.match((await alone(`${ref(3)} runs; #9 is open; ${wait}`, 'in progress')).rows, shows, wait)
+    assert.equal((await alone(`${ref(3)} runs; #4 is open; ${wait}`, 'in progress')).rows, '', wait)
+  }
+  // Without `until` the words tell as before.
+  for (const [because, state] of [
+    ['#4 is open', 'in progress'],
+    ['Say when #4 is to be merged', 'waiting'],
+  ] as const)
+    assert.equal((await alone(because, state)).rows, '', because)
+})
+
 test('the most common reasons read as words, only those that came twice, and a long one is cut at a word', async () => {
   const group = (reason: string, count: number) => ({ class: 'check-failed', reason, count, works: { items: [], omitted: 0 } })
   const health = async (...groups: object[]) =>
@@ -8827,12 +8942,45 @@ test('Home with four things to look at, eight open pull requests and the Changel
     'Failed Works 3+ #failed',
     'Schedules in trouble 1 #schedules',
   ])
-  assert.match(text(html), / System Pull requests 8 Done in 24 hours \d+ Release 27( |$)/)
+  assert.match(text(html), / System Pull requests 1 of 8 failed Done in 24 hours \d+ Release 27( |$)/)
   assert.equal(partOf(at, 'pulls').match(/PR \d</g)!.length, 8)
   assert.match(text(partOf(at, 'pulls')), /PR 1 .* CI failed PR 2 .* CI passed, waits for its merge/)
   assert.match(text(partOf(at, 'stalled')), /^Stalled tasks Nobody works on them\. A change says .* 2 h ago A change/)
   assert.match(text(partOf(at, 'schedules')), /^Schedules in trouble library-search .+/)
   assert.match(text(partOf(at, 'failed')), /A change says .* Failed · began 06:00/)
+})
+
+test('Home says how many open pull requests have failing checks in the colour of a fault, and then not that all is quiet', async () => {
+  const home = async (checks: string[], change: (answer: any) => void = () => {}) =>
+    (
+      await page(
+        made((answer) => {
+          quiet(answer)
+          answer.pullRequests.items[0].open.items = checks.map((checks, n) => pullOf(n + 1, { checks }))
+          change(answer)
+        }, noAccounts),
+      )
+    )()
+  const row = (html: string) => /id="at-pulls"[^>]*>(.*?)<\/a>/.exec(html)![1]
+  const says = (value: string, bad = '') => `<span class="t">Pull requests</span> <span class="st${bad}">${value}</span>`
+  const one = await home(['failing'])
+  assert.equal(row(one), says('1 of 1 failed', ' bad'))
+  assert.equal(one.slice(one.indexOf('id="system"')).split('class="st bad"').length, 2, 'only that row of System has the colour')
+  assert.match(one, /^<h1>CI failed<\/h1>/)
+  assert.doesNotMatch(text(one), /All quiet/)
+  assert.equal(row(await home(['failing', 'passed', 'failing', 'pending'])), says('2 of 4 failed', ' bad'))
+  const cut = await home(['failing'], (answer) => {
+    answer.pullRequests.items[0].open.omitted = 2
+    answer.pullRequests.items[0].open.atLeast = true
+  })
+  assert.equal(row(cut), says('1+ of 3+ failed', ' bad'))
+  // Checks that go on or passed are no fault, and what waits or may wait for the operator is said first.
+  const well = await home(['pending', 'passed', 'none'])
+  assert.equal(row(well), says('3'))
+  assert.match(well, /^<h1>All quiet<\/h1>/)
+  const ask = (answer: any) => void (answer.operator.asked.items = [{ project: 'shop', text: '- Say when.', omitted: 0 }])
+  assert.match(await home(['failing'], ask), /^<h1>1 thing for you<\/h1>/)
+  assert.match(await home(['failing'], (answer) => void (answer.operator.asked.omitted = 1)), /^<h1>Not known what waits<\/h1>/)
 })
 
 /**
