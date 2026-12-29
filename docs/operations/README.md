@@ -15,7 +15,6 @@ Each page answers one task. They describe the intended way; what was not tried s
 - [Add a Project](add-a-project.md), [run its Check by hand](prove-a-check.md), [remove it](add-a-project.md#remove-a-project)
 - [Turn the sandbox on or off](turn-on-the-sandbox.md)
 - [Open the dashboard](open-the-dashboard.md)
-- [Carry findings through as runs](give-an-account-work.md#carry-findings-through)
 
 ## Accounts
 

@@ -1594,25 +1594,8 @@ exec '${realGit}' "$@"
         [['soil', 1]],
       )
       assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
-      // What it was sorted into is written by one client and read by another.
-      const finding = {
-        finding: 'The queue shows no age.',
-        state: 'waiting',
-        reason: 'No failure yet.',
-        passage: 'README.md:1',
-        change: 'Show it.',
-        done: 'It is shown.',
-        admits: 'A late Work.',
-        seen: [done.id],
-        changed: '2026-12-01',
-      }
-      assert.deepEqual(
-        (await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }], handled: [done.id] } }))
-          .structuredContent,
-        { findings: ['queue/F1'], insights: [] },
-      )
-      assert.deepEqual(JSON.parse((await system(home, 'research', 'findings', '--project', 'repo')).stdout), { findings: [{ ...finding, id: 'queue/F1' }] })
-      assert.deepEqual(JSON.parse((await system(home, 'research', 'insights', '--project', 'repo')).stdout), { insights: [] })
+      // Its mark is written by one client and read by another.
+      assert.deepEqual((await client.call('research_change', { works: [done.id], handled: 'findings' })).structuredContent, { changed: [done.id] })
       assert.equal(JSON.parse((await system(home, 'research', 'show', '--work', done.id)).stdout).handled.to, 'findings')
       // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
       assert.deepEqual(JSON.parse((await system(home, 'research', 'change', '--works', done.id, '--handled', 'repository')).stdout), { changed: [done.id] })
@@ -3596,6 +3579,15 @@ fs.chmodSync = (...args) => {
       pullRequests: object[]
       artifacts: Record<string, { kind: string; text: string }>
     }
+    // A release that kept findings has tables for them, and marks that it wrote with them.
+    const research = ended.find(({ workflow }) => workflow.id === 'research')!
+    const mark = { at: '2026-12-01T08:30:00.000Z', to: 'findings' }
+    inStore(home, (store) => {
+      for (const table of ['system_research_findings', 'system_research_insights', 'system_research_pending', 'system_evolution_runs'])
+        store.exec(`CREATE TABLE IF NOT EXISTS "u_${table}" (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`)
+      store.exec("INSERT OR IGNORE INTO units (name, version) VALUES ('system_evolution', 1)")
+      store.prepare('INSERT INTO u_system_research_handled (key, value) VALUES (?, ?)').run(research.id, JSON.stringify(mark))
+    })
     // The stand-in `gh` holds the pull requests the release left, so that a view reads their state from it.
     updateState(join(home, 'github.json'), (state) => void (state.prs = pullRequests))
     // A newer release wrote fields that no schema here names, on each record, event and object of an ended and of the unfinished Work.
@@ -3615,6 +3607,14 @@ fs.chmodSync = (...args) => {
       assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
     const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })
     assert.deepEqual([again.work, again.duplicate], [running.id, true], 'a request sent again finds its Work')
+    const result = await call(socketPath(home), 'research.show', { work: research.id })
+    assert.deepEqual([result.status, result.reason, result.task, result.handled], [research.status, research.reason, research.task, mark])
+    assert.deepEqual(
+      (await call(socketPath(home), 'research.list', { handled: 'yes' })).results.map(({ work, handled }) => [work, handled]),
+      [[research.id, mark]],
+    )
+    for (const name of ['evolution.list', 'research.findings', 'no.such'])
+      await assert.rejects(request(socketPath(home), name, {}), { code: 'unknown_operation', message: new RegExp(`^unknown operation ${name};`) })
 
     const view = await finished(home, running.id)
     assert.equal(view.status, 'succeeded', view.reason)

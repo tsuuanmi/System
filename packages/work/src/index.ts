@@ -95,12 +95,9 @@ import { sharedText } from './shared.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
-export { destinationRepository, fetchBranch, ghRun, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
+export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
 export { failureClass, scheduleKey } from './report.ts'
-export { isProgram, providerOf } from './record.ts'
-export { taskErrors } from './task.ts'
-export { reportsRefusal, workflows } from './workflows.ts'
 export { hasNotes } from './projects.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
@@ -174,8 +171,6 @@ export interface WorkService extends Registry {
   cancel(id: string): Promise<Result<'work.cancel'>>
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
-  /** What takes the lines of the Memory and the paths of the machine out of a text by a Worker of this Work, as in a review the Host posts. */
-  redaction(id: string): Promise<(text: string) => string>
   /** A page of the Works, newest first, each with the title of its Task. */
   list(params: Params<'work.list'>): Promise<Result<'work.list'>>
   /** The report over the Works of a period; the git host is asked once for each repository of the recorded pull requests. */
@@ -2903,7 +2898,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const service: WorkService = {
     inspect,
     publish,
-    redaction: (id) => redaction(id),
     registerWorker(worker) {
       if ((staged ?? workers).some((known) => known.ref === worker.ref)) throw new Error(`a Worker named ${worker.ref} is already registered`)
       if (staged) staged = [...staged, worker]

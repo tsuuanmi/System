@@ -13,7 +13,6 @@ someone else. What System writes itself is in the [package index](../../packages
 | `api` | [zod](https://zod.dev) for schemas, validation and JSON Schema; JSON-RPC 2.0 over a Unix socket of `node:net` |
 | `artifacts` | DSH attachments for the bytes, as files in the Host home, and the DSH storage domain for the records, on SQLite; SHA-256 of `node:crypto` |
 | `cli` | The operation table of `api`; zod's JSON Schema for flags and help; `yaml` for Task files. No command-line framework |
-| `evolution` | Cordis; the DSH storage domain; the Work service and its Workflows; the merge rule of `gate`; `git` and the `gh` command; zod |
 | `gate` | The operations of `api`; `git` and its `merge-tree`; the `gh` reader of `reports`; `yaml`; zod |
 | `git` | The `git` executable |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox |

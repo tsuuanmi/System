@@ -5,7 +5,6 @@ import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
 import { withoutEmails } from '@system/work/report'
-import type {} from '@system/evolution'
 import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
@@ -21,11 +20,6 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
   const research = () => {
     const service = ctx.get('research')
     if (!service) throw new ApiError('refused', 'the row research is not mounted; see host.status')
-    return service
-  }
-  const evolution = () => {
-    const service = ctx.get('evolution')
-    if (!service) throw new ApiError('refused', 'the row evolution is not mounted; see host.status')
     return service
   }
   /** The answer of a write of the work list: another device reads it, so no text of the item shows an email. The file keeps them. */
@@ -78,9 +72,6 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'research.list': (params) => research().list(params),
     'research.show': ({ work: id }) => research().show(id),
     'research.change': (params) => research().change(params),
-    'research.findings': (params) => research().findings(params),
-    'research.insights': (params) => research().insights(params),
-    'research.record': (params) => research().record(params),
     'research.cleanable': () => research().clean({ delete: false, limit: 0 }),
     'research.clean': async (params) => {
       if (!params.delete) return research().clean(params)
@@ -94,8 +85,6 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
         await lock.release()
       }
     },
-    'evolution.start': (params) => evolution().begin(params),
-    'evolution.list': (params) => evolution().list(params),
     'work.report': async (params) => {
       const [report, dueTimes] = await Promise.all([work.report(params), ctx.get('schedule')?.history(params)])
       return { ...report, ...(dueTimes === undefined ? {} : { dueTimes }) }
