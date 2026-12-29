@@ -280,6 +280,8 @@ export function statesOf(rows: readonly Row[], works: readonly Work[], repositor
   const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
   const stated = new Map<string, Stated>()
   let circle: ReadonlySet<string> = new Set()
+  /** The items that wait for something that can never come. */
+  const hopeless = new Set<string>()
 
   /** Why an entry has not come; `never` when it cannot any more. */
   const lacks = (id: string, one: ReturnType<typeof awaitedBy>[number]): { why: string; never?: true } | undefined => {
@@ -306,11 +308,13 @@ export function statesOf(rows: readonly Row[], works: readonly Work[], repositor
           : `the item ${one.item} can never be done: it waits in or for a circle of items that wait for each other`,
         never: true,
       }
+    if (hopeless.has(one.item)) return { why: `the item ${one.item} can never be done: it waits for what can never come`, never: true }
     const { state } = stated.get(one.item)!
     return state === 'done' ? undefined : { why: `the item ${one.item} is not done (${state})` }
   }
   const settle = ({ item, linked }: Row) => {
     const lacking = awaitedBy(item).flatMap((one) => lacks(item.id, one) ?? [])
+    if (lacking.some(({ never }) => never)) hopeless.add(item.id)
     // What needs somebody first: only three are named.
     const said = lacking.toSorted((a, b) => Number(b.never ?? false) - Number(a.never ?? false)).map(({ why }) => why)
     const missing = said.length === 0 ? undefined : `${said.slice(0, 3).join('; ')}${said.length > 3 ? ` and ${said.length - 3} more` : ''}`

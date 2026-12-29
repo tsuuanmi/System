@@ -2276,6 +2276,8 @@ ${claim}`,
     assert.deepEqual([unmet.item.until, unmet.item.state, unmet.item.because], [['three', '#1'], 'waiting', 'Which?; the item three is not done (to do)'])
     const come = await viaCommand('change', '--id', 'waits', '--until', '#1, two')
     assert.deepEqual([come.item.until, come.item.state, come.item.waiting], [['#1', 'two'], 'to do', 'Which?'])
+    // The pull request is of the item it waits for alone.
+    assert.equal((await viaMcp('todo_change', { id: 'waits', until: ['two'] })).item.state, 'to do')
     const removed = await viaCommand('change', '--id', 'waits', '--until', '')
     assert.deepEqual([removed.item.until, removed.item.state], [undefined, 'waiting'], 'without it the text holds')
     const day = await viaCommand('add', '--id', 'day', '--title', 'Day', '--when', 'later', '--until', '2999-01-08')

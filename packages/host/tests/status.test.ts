@@ -809,6 +809,13 @@ test('what can never come keeps an item waiting and is named first, and a long t
       `freeing, until: [freed], done: ${today}`,
       `long, waiting: "${long}", until: ["#7"]`,
       'unread, until: ["#99"]',
+      // It waits for an item that waits for what can never come, also through a third one.
+      'behind, until: ["#8", closed]',
+      'far-behind, until: ["#8", behind]',
+      // The form of a day or of a Work ID is never an item, also where one has it as its `id`; an entry given twice is one.
+      '2999-01-08, until: [2999-01-08, 2999-01-08]',
+      'w-eeeeeeeeeeeeeeee, pulls: [8]',
+      'by-form, until: [w-eeeeeeeeeeeeeeee]',
     ]),
   )
   const seen = await boardOf(sources)
@@ -829,6 +836,11 @@ test('what can never come keeps an item waiting and is named first, and a long t
     freed: 'to do: nothing is linked',
     freeing: `done: done on ${today}, says the list`,
     unread: 'waiting: #99 is unknown: test/project has no pull request #99',
+    behind: 'waiting: the item closed can never be done: it waits for what can never come; #8 is open',
+    'far-behind': 'waiting: the item behind can never be done: it waits for what can never come; #8 is open',
+    '2999-01-08': 'waiting: 2999-01-08 has not begun',
+    'w-eeeeeeeeeeeeeeee': 'in progress: #8 is open',
+    'by-form': 'waiting: the Host holds no Work w-eeeeeeeeeeeeeeee',
   })
   assert.match(cut!, /^waiting: Which\? .*…; #7 is closed without a merge$/)
 
@@ -894,6 +906,7 @@ test('an item whose last Work only answers is done when that Work ended, unless 
     { number: 8, state: 'MERGED', mergedAt: at(HOUR) },
   ])
   const [research, investigate, development] = [idOf(1), idOf(2), idOf(5)]
+  const today = at(60_000).slice(0, 10)
   todo(
     sources.home,
     'repo',
@@ -905,6 +918,9 @@ test('an item whose last Work only answers is done when that Work ended, unless 
       `doing, works: [${research}], doing: By hand`,
       `waits, works: [${research}], waiting: Which?`,
       `until, works: [${research}], until: ["#7"]`,
+      // What it waited for has come, so neither the text holds it nor is `done` what closes it.
+      `come, works: [${research}], waiting: Which?, until: ["#8"]`,
+      `said, works: [${research}], done: ${today}`,
       `open, works: [${research}], pulls: [7]`,
       `closed, works: [${research}], pulls: [6]`,
       `runs, works: [${research}, ${idOf(4)}]`,
@@ -912,7 +928,6 @@ test('an item whose last Work only answers is done when that Work ended, unless 
       `development, works: [${development}]`,
     ]),
   )
-  const today = at(60_000).slice(0, 10)
   const nothing = (id: string) => `in progress: ${id} succeeded without a pull request; nothing further is linked`
   assert.deepEqual(await boardOf(sources), {
     research: `done: ${research} succeeded on ${today} and changes no repository`,
@@ -922,6 +937,8 @@ test('an item whose last Work only answers is done when that Work ended, unless 
     doing: 'in progress: By hand',
     waits: 'waiting: Which?',
     until: 'waiting: #7 is open',
+    come: `done: ${research} succeeded on ${today} and changes no repository`,
+    said: `done: done on ${today}, says the list`,
     open: 'in progress: #7 is open',
     closed: nothing(research),
     runs: `in progress: ${idOf(4)} runs`,
@@ -934,8 +951,8 @@ test('an item whose last Work only answers is done when that Work ended, unless 
     [at(60_000), at(120_000), at(60_000)],
   )
   assert.deepEqual(
-    ['research', 'doing', 'waits', 'until'].map((id) => items.get(id)!.byHand),
-    [undefined, 'doing', 'waiting', undefined],
+    ['research', 'doing', 'waits', 'until', 'come', 'said'].map((id) => items.get(id)!.byHand),
+    [undefined, 'doing', 'waiting', undefined, undefined, undefined],
     'only `doing` keeps an answered item open, and a wait for facts rests on no words',
   )
 })

@@ -467,7 +467,7 @@ call `status` may call it.
 - `found` is the day on which System found the fault in itself, as the
   [list](../../docs/operations/coordinator-notes.md#the-list-of-the-work) has it; `status` does not give it.
 - `doneAt` is on a done item: the latest of its last merge, without `done` the end of a last Work that
-  succeeded and changes no repository, the day of `done` in the list and, with that day, when its last
+  succeeded, did not stay unpublished and changes no repository, the day of `done` in the list and, with that day, when its last
   Work failed, was cancelled or was not published. It is a time, or a day alone.
 - `works` are the Works that [belong to the item](../../docs/operations/coordinator-notes.md#the-list-of-the-work),
   newest first: `id`, `workflow`, `status`, and `repairs` (the first Work of the change)
