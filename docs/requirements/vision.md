@@ -17,7 +17,9 @@ flowchart LR
 
 The advantage is **reliable delegation over days**, measured by outcomes someone can accept. More agents do not make a result more trustworthy.
 
-Two kinds of work matter most. **Development** turns a request into a concrete result that keeps the architecture and has clear checks. **Research** starts from a direction, changes with what it finds and with the Operator's steering, and ends in a result that can be put to use or in a stated reason to stop.
+Three kinds of work matter most, and they are the stages a product goes through. **Research** starts from a direction, changes with what it finds and with the Operator's steering, and ends in a result that can be put to use or in a stated reason to stop. **Development** turns a request into a concrete result that keeps the architecture and has clear checks. **Operations** shows whether a product in use keeps its limits.
+
+Each stage hands on to the next: Research a finding, as an item with "done when"; Development a change that names the limit it must keep; Operations a broken limit, as an item whose repair starts when the Operator agrees. A stage can be entered again at any time ([the cycle](purpose.md#the-cycle-of-a-product)).
 
 Where useful, System shows a next step nobody asked for: a question the evidence supports, a check that could disprove it, and a limit on cost. Sometimes the answer is that there is nothing to pursue. A suggestion is no permission to start work; the one exception is [the findings loop](../architecture/findings-loop.md).
 
