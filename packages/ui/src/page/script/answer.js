@@ -257,36 +257,37 @@ const wordsOf = (t) =>
       .replace(/[\ue021-\ue07e]/g, (c) => String.fromCharCode(c.charCodeAt() - 0xe000))
       .replace(/\s+/g, ' ')
       .trim() || t,
-  // How bad it is, the worst first, and what a passage says of it. Of a page that was not opened its source says so.
-  RANK = { 'not found': 0, 'not opened': 1, unchecked: 1, found: 2 },
-  MISSED = { 'not found': 'Not found', unchecked: 'Not checked' },
-  worst = (x) => Math.min(...x.states.map(([, state]) => RANK[state]))
+  // What the check can say of a passage, the worst first.
+  RANK = { 'not found': 0, 'not opened': 1, 'not checked': 1, found: 2 },
+  worst = (x) => Math.min(...x.states.map((y) => RANK[y.state]))
 
 // The sources of an answer by their addresses, numbered in the order of the citations, each with its passages as they are
-// written and, by their words, what became of them.
+// written and, by their words, what became of them and what their lines `Source:` say beside the address.
 const sourcesOf = (citations) => {
   const all = new Map()
-  for (const { quote, source, state, reason } of citations.filter((x) => x.source)) {
-    if (!all.has(source)) all.set(source, { k: all.size + 1, source, written: new Set(), states: new Map(), beside: new Set() })
+  for (const { quote, source, state: given, reason } of citations.filter((x) => x.source)) {
+    if (!all.has(source)) all.set(source, { k: all.size + 1, source, written: new Set(), states: new Map() })
     const s = all.get(source),
+      state = given === 'unchecked' ? 'not checked' : given,
       words = wordsOf(quote)
     s.written.add(quote)
-    if (!(RANK[s.states.get(words)] <= RANK[state])) s.states.set(words, state)
+    if (!(RANK[s.states.get(words)?.state] <= RANK[state])) s.states.set(words, { words, state, beside: [] })
     s.reason ??= reason
   }
   return [...all.values()]
 }
 
 // The source that a line `Source:` names, where all these passages are cited from it. The address in the text can have more marks at
-// its end. What else the line says goes to the source.
+// its end. What else the line says goes to the passage above it.
 const sourceIn = (line, passages, sources) => {
   const to = /^Source:.*?(https?:\/\/[^\s<>[\]"]+)/.exec(line)?.[1],
     [s] = sources
       .filter((x) => to?.startsWith(x.source) && /^[.,;:!?)*_`']*$/.test(to.slice(x.source.length)))
       .sort((a, b) => b.source.length - a.source.length)
   if (!s || !passages.length || !passages.every((x) => s.written.has(x))) return
-  const more = wordsOf(line.slice(7).replace(s.source, '')).replace(/^[\s.,;:<>–—-]+|[\s,;:<>(]+$/g, '')
-  if (/[\p{L}\p{N}]/u.test(more)) s.beside.add(more)
+  const left = line.replace(s.source, '').replace(/\[([^\]]*)\]\(\)/, '$1'),
+    more = left.replace(/^Source:[\s.,;:<>–—-]*|[\s,;:<>(]+$/g, '')
+  if (/[\p{L}\p{N}]/u.test(more)) s.states.get(wordsOf(passages.at(-1))).beside.push(more)
   return s
 }
 
@@ -297,8 +298,7 @@ const unquoted = (text, sources) => {
   const all = text.split(/\r?\n/),
     out = outsideCode(all),
     kept = []
-  // The last line that can end in a mark; of a quotation its passages, where it begins and that line before it; and whether the
-  // next line goes on with a passage.
+  // The last line that can end in a mark; a quotation, with that line before it; whether the next line goes on with a passage.
   let end,
     open,
     goesOn = false
@@ -333,37 +333,38 @@ const unquoted = (text, sources) => {
 
 // The passages of an answer by source, those with a fault first; the line above them says how the check went.
 const quotedHtml = (sources) => {
-  const L = veiled(
-      sources.map(({ k, source, states, beside, reason }) => ({ k, to: freed(source), reason, states: [...states], beside: [...beside] })),
-    ).sort((a, b) => worst(a) - worst(b) || a.k - b.k),
-    states = L.flatMap((x) => x.states.map(([, state]) => state)),
-    faults = ['not found', 'not opened', 'unchecked']
-      .map((x) => [states.filter((y) => y === x).length, x === 'unchecked' ? 'not checked' : x])
-      .filter(([c]) => c)
+  const L = veiled(sources.map((x) => ({ k: x.k, to: freed(x.source), reason: x.reason, states: [...x.states.values()] }))).sort(
+      (a, b) => worst(a) - worst(b) || a.k - b.k,
+    ),
+    states = L.flatMap((x) => x.states.map((y) => y.state)),
+    faults = ['not found', 'not opened', 'not checked'].map((x) => [states.filter((y) => y === x).length, x]).filter(([c]) => c),
+    // An email that shows only once the marks of Markdown are gone is hidden too.
+    note = (x) => `<p class="d">${veiled(wordsOf(x)) === wordsOf(x) ? inline(anon(x)) : e(veiled(wordsOf(x)))}</p>`,
+    passage = ({ words, state, beside }) =>
+      `<blockquote>${state === 'found' ? '' : `<b class="bad">${cap1(state)}</b> `}${e(words)}</blockquote>${[...new Set(beside)].map(note).join('')}`
   return `<details id="quoted" class="src"${faults.length ? ' open' : ''}><summary>Sources <span class="d">${L.length}</span> ${
     faults.length
       ? `<span class="bad">of ${n(states.length, 'passage')}: ${faults.map((x) => x.join(' ')).join(', ')}</span>`
       : `<span class="d">${states.length === 1 ? 'the one quoted passage' : `all ${states.length} quoted passages`} found</span>`
   }</summary><p class="d">Found says that the words are on the page, not that the claim follows from them.</p><ol>${L.map(
-    ({ k, to, reason, states, beside }) =>
+    ({ k, to, reason, states }) =>
       `<li id="quoted-${k}" tabindex="-1"><span class="d">${k}</span><div>${
         /^https?:\/\//i.test(to) ? `<a href="${e(to)}"><b>${e(siteOf(to))}</b>${e(to.replace(/^https?:\/\/[^\\/?#]*/i, ''))}</a>` : e(to)
-      }${beside.map(dim).join('')}${bad(states.some(([, x]) => x === 'not opened') && 'Not opened' + (reason ? ': ' + reason : ''))}${states
-        .map(([words, x]) => `<blockquote>${MISSED[x] ? `<b class="bad">${MISSED[x]}</b> ` : ''}${e(words)}</blockquote>`)
-        .join(
-          '',
-        )}</div>${cites.has(k) ? `<button data-unquote="${k}" aria-label="Back to the text of source ${k}">To the text</button>` : ''}</li>`,
+      }${bad(reason && 'Not opened: ' + reason)}${states.map(passage).join('')}</div>${cites.has(k) ? `<button data-unquote="${k}" aria-label="Back to the text of source ${k}">To the text</button>` : ''}</li>`,
   ).join('')}</ol></details>`
 }
 
 // The text of an answer and its passages by source, without the block of the citation check at its end. A Host that gives no
-// passages has the text shown as it is.
+// passages has the text shown as it is. A passage without an address is not in the list, so a line says that it was not checked.
 const answerHtml = (text, citations, safe) => {
   if (!citations) return safe(text)
   const at = text.lastIndexOf('\n\n---\nCitation check ('),
     sources = sourcesOf(citations),
-    marks = new Map(sources.map(({ k }) => [MARK + k, [k]]))
-  return together(safe(unquoted(at < 0 ? text : text.slice(0, at), sources), marks)) + (sources.length ? quotedHtml(sources) : '')
+    marks = new Map(sources.map(({ k }) => [MARK + k, [k]])),
+    said = together(safe(unquoted(at < 0 ? text : text.slice(0, at), sources), marks)),
+    rest = citations.filter((x) => !x.source).length,
+    unread = dim(rest && `Not checked, without an address: ${n(rest, 'passage')} in the text.`)
+  return said + unread + (sources.length ? quotedHtml(sources) : '')
 }
 
 // The whole text is read when its dialog is open, and only then. Until it is in, the conclusion that the list gives stands there.

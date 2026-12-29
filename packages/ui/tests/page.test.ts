@@ -1539,6 +1539,12 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
     /display:grid;grid-template-columns:minmax\(0,5fr\) minmax\(0,13fr\);column-gap:clamp\(32px,4cqi,56px\);[^}]*border-top:1px/,
   )
   assert.match(declared('.whole.report>section>.s3', beside), /position:sticky/)
+  // A line across before a heading is not drawn there, since the section has its own.
+  assert.equal(declared('.whole.report .over', beside), 'display:none')
+  assert.match(
+    bodyOf((await reported('> [!a]\n> B\n\n---\n## C\nD\n\n---\nd\n\n---\n## E\nF\n\n---')).shown()),
+    /<\/div><hr class="over"><section><h3.*<p>D<\/p><hr><p>d<\/p><hr class="over"><\/div><\/section><section>.*<hr><\/div>/,
+  )
   assert.match(declared('.whole.report>section>.s2:only-child', beside), /grid-column:1 \/ -1/)
   // The text is 13 of 18 parts beside the widest gap, at most about 900 px, and the whole stays in the middle.
   const most = Number(/max-width:(\d+)px/.exec(declared('.whole.report', beside))![1])
@@ -1869,7 +1875,7 @@ test('an answer shows its text without the passages, their addresses and the lin
       'Goes on',
       '- An item',
       '  > \\*Two\\* [words](https://example.org/x) and snake_case.',
-      `  Source: ${a}, a page from 2025`,
+      `  Source: [The *page*](${a}), page 3, and [more](https://example.org/_x_)`,
       '- Next',
       '',
       '> Never twice.',
@@ -1879,7 +1885,7 @@ test('an answer shows its text without the passages, their addresses and the lin
       '',
       `Source: ${b}`,
       '> Other.',
-      `Source: ${a}`,
+      `Source: ${a}, page 5`,
       '',
       '---',
       '> After a line.',
@@ -1909,8 +1915,14 @@ test('an answer shows its text without the passages, their addresses and the lin
   assert.match(text(list!), /passages found Found says that the words are on the page, not that the claim follows from them\. 1 /)
   assert.deepEqual(listedIn(list), [
     [1, 'example.com /a/b_(c)', ['On the total, once.', 'Way · Time', 'Never twice.'], true],
-    [2, 'example.com /a', ['a page from 2025', '*Two* words and snake_case.', 'Other.', 'After a line.'], true],
+    [
+      2,
+      'example.com /a',
+      ['*Two* words and snake_case.', 'The *page*, page 3, and more ( https://example.org/_x_ )', 'Other.', 'page 5', 'After a line.'],
+      true,
+    ],
   ])
+  assert.ok(list!.includes('<a href="https://example.org/_x_">'))
   assert.ok(list!.includes(`<a href="${b}"><b>example.com</b>/a/b_(c)</a>`))
   noSkip(`<h1>Research</h1>${at.dialog().innerHTML}${said}`, 'answer')
   assert.equal(
@@ -1931,14 +1943,18 @@ test('an answer whose check met a fault counts each kind in its line, and its li
     // The same words once more, of which one was not found.
     { quote: '**There.**', source: site(4), state: 'not found' },
     { quote: '*Lost.*', source: site(4) },
+    // A page that was read in part.
+    { quote: 'Early.', source: site(5) },
+    { quote: 'Late.', source: site(5), state: 'not opened', reason: 'the limit' },
   ]
   const { list, line, html } = await answering(passages.map((x) => `Words\n> ${x.quote}\nSource: ${x.source}\n`).join('\n'), passages)
-  assert.equal(line, 'Sources 4 of 6 passages: 2 not found, 2 not opened, 1 not checked')
-  assert.match(list!, /^ class="src" open><summary>Sources <span class="d">4<\/span> <span class="bad">of 6/)
+  assert.equal(line, 'Sources 5 of 8 passages: 2 not found, 3 not opened, 1 not checked')
+  assert.match(list!, /^ class="src" open><summary>Sources <span class="d">5<\/span> <span class="bad">of 8/)
   assert.deepEqual(listedIn(list), [
     [4, 'example.com /4', ['Not found There.', 'Not found Lost.'], true],
-    [2, 'example.com /2', ['Not opened: HTTP <403>', 'Closed.', 'Shut.'], true],
+    [2, 'example.com /2', ['Not opened: HTTP <403>', 'Not opened Closed.', 'Not opened Shut.'], true],
     [3, 'example.com /3', ['Not checked Unread.'], true],
+    [5, 'example.com /5', ['Not opened: the limit', 'Early.', 'Not opened Late.'], true],
     [1, 'example.com /1', ['Fine.'], true],
   ])
   assert.doesNotMatch(html, /<403>|Citation check/)
@@ -1974,10 +1990,11 @@ test('what an answer quotes and its list cannot show stays in its text, and an a
   const cited = ['Taken out.', 'In code.', 'After code.'].map((quote) => ({ quote, source: a }))
   const { said, list } = await answering(source, [{ quote: 'No address.', state: 'unchecked' }, ...cited])
   const other = `<blockquote>Taken out.</blockquote><p>Source: ${link(longer)}</p><blockquote>Other words.</blockquote><p>Source: ${link(a)}</p>`
+  const bare = '<p class="d">Not checked, without an address: 1 passage in the text.</p>'
   const own = (place: number) => `<p>${kept(quoted(1, place))}</p>`
   assert.equal(
     said,
-    `<p>First</p><blockquote>No address.</blockquote><p>Second</p>${other}${own(1)}<pre>&#62; In code.\nSource: ${a}</pre>${own(2)}<p>Third [^1] [^1]</p>`,
+    `<p>First</p><blockquote>No address.</blockquote><p>Second</p>${other}${own(1)}<pre>&#62; In code.\nSource: ${a}</pre>${own(2)}<p>Third [^1] [^1]</p>${bare}`,
   )
   assert.deepEqual(listedIn(list), [[1, 'example.com /a', ['Taken out.', 'In code.', 'After code.'], true]])
   // Of two addresses that differ in a mark at the end the text names the longer one, and of two blocks of the check the last one goes.
@@ -1986,7 +2003,7 @@ test('what an answer quotes and its list cannot show stays in its text, and an a
   assert.equal(occurrences('Citation check (', (await answering(`Words${CHECKED}`, twice)).html), 1)
   // Without an address there is no source to list.
   const none = await answering('First\n> No address.', [{ quote: 'No address.', state: 'unchecked' }])
-  assert.equal(none.html, '<p>First</p><blockquote>No address.</blockquote>')
+  assert.equal(none.html, `<p>First</p><blockquote>No address.</blockquote>${bare}`)
   const old = await answering(`Words\n> Taken out.\nSource: ${a}`)
   assert.match(old.html, /^<p>Words<\/p><blockquote>Taken out\.<\/blockquote><p>Source: .*<hr><p>Citation check \(.*\[quotations:1\] Once<\/li><\/ul>$/)
 })
@@ -2024,7 +2041,7 @@ test('with Hide emails on, no email stands in the passages of an answer, their a
     { quote: 'Nine', source: 'javascript:alert(9)' },
     { quote: '<img src=x>', source: 'https://example.com/"onclick="a()' },
   ]
-  const source = cited.map((x) => `Words\n> ${x.quote}\nSource: ${x.source}, says ten@example.com\n`).join('\n')
+  const source = cited.map((x) => `Words\n> ${x.quote}\nSource: ${x.source}, says ten@example.com, el**@**example.com\n`).join('\n')
   const view = { ...made(), accounts: [{ ...made().accounts[0]!, email: 'night_desk@local' }] }
   for (const on of ['', '1']) {
     const { at, html, list } = await answering(source, cited, new Map([['hide-emails', on]]), view)
@@ -2033,7 +2050,7 @@ test('with Hide emails on, no email stands in the passages of an answer, their a
     assert.equal(occurrences('<a href="', list!), 4)
     assert.match(text(list!), / javascript:alert\(9\) Nine/)
     // What its line said beside the address is in the list too.
-    assert.equal(occurrences(on ? 'says hidden' : 'says ten@example.com', list!), 3)
+    assert.equal(occurrences(on ? 'says hidden, hidden' : 'says ten@example.com, el<b>@</b>example.com', list!), 3)
     if (on) assert.doesNotMatch(plain(html), /\w\\*@|@\w|night_desk/)
     else for (const word of ['one', 'two', 'three', 'four', 'five', 'six', 'seven']) assert.ok(plain(html).includes(`${word}@example.com`), word)
   }
@@ -2156,7 +2173,7 @@ test('questions, answers and what was learned stand behind the report with their
     view.results = []
     view.resultsMore = true
     view.settings.turns = [{ name: 'often', questions: [{ title: 'Else?', topic: 'else' }], refused: [], resting: 0 }]
-    view.learning.topics[0].insights = []
+    Object.assign(view.learning.topics[0], { insights: [], answers: [] })
     change(view)
   }
   const none = await reported(
@@ -2175,7 +2192,9 @@ test('questions, answers and what was learned stand behind the report with their
       (view: any) => (view.settings.turns[0].refused = [{ file: 'retries--x.md', topic: 'retries', why: 'no goal' }]),
       ['Questions 1', 'Answers not known', 'Learned 0'],
     ],
-    [(view: any) => (view.results = [{ ...made().results[0]!, status: 'running' }]), ['Questions 0', 'Answers not known', 'Learned 0']],
+    // An answer that its file names and that was not read.
+    [(view: any) => (view.learning.topics[0].answers = ['w-0000000000000009']), ['Questions 0', 'Answers not known', 'Learned 0']],
+    [(view: any) => (view.results = [{ ...made().results[0]!, topic: 'retries', status: 'running' }]), ['Questions 0', 'Answers not known', 'Learned 0']],
     [(view: any) => (view.learning.topics[0].insights = [LEARNED(1, '2026-01-02')]), ['Questions 0', 'Answers not known', 'Learned 1']],
     [(view: any) => (view.settings.turns = [{ name: 'often', ...failed }]), ['Questions not known', 'Answers not known', 'Learned 0']],
     [

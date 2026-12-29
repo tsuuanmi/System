@@ -124,7 +124,7 @@ const paperOf = (t) => {
     before,
     box: together(box),
     inBox,
-    rest: sections(together(rest)),
+    rest: sections(together(rest)).replace(/<hr>(?=(<\/div><\/section>)?<section>)/g, '<hr class="over">'),
     minutes: Math.max(1, Math.round(words / 220)),
     sources: texts.map(([k, text]) => ({ k, seen: cites.has(k), ...sourceOf(text) })),
   }
@@ -149,7 +149,7 @@ const reportHtml = (t, title, broad) =>
     .map((s) => bad(trouble(s) && (t.schedules.length > 1 ? `${s.name}: ` : '') + trouble(s)))
     .join(
       '',
-    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.sources.length ? sourcesHtml() : ''}${broad ? '' : behind(t)}</article>`
+    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.sources.length ? sourcesHtml() : ''}${broad || !isAsked(t) ? '' : behind(t)}</article>`
 
 // The heading that is being read is marked in the contents: the last one that reached the top of what scrolls, or the one that was
 // pressed until the place changes, since a heading near the end may not reach the top.

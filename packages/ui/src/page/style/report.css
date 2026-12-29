@@ -201,10 +201,7 @@
 .whole .src div > .d {
   display: block;
 }
-.whole .src > .d {
-  margin-bottom: 10px;
-}
-.whole .src blockquote {
+.whole .src :is(blockquote, p + ol) {
   margin-top: 8px;
 }
 .whole .src button {
@@ -243,6 +240,9 @@
   }
   .whole.report > section :is(.s2, .s3, div > :first-child) {
     margin-top: 0;
+  }
+  .whole.report .over {
+    display: none;
   }
   .whole.report > section > .s3 {
     position: sticky;
