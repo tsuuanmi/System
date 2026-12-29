@@ -20,6 +20,23 @@ One press is enough. No time ends it, and closing the page stops nothing. It is 
 
 A press counts only for what was read in the last 30 minutes.
 
+## What the rows say of a press
+
+The row of a question on Home, and the button in the list of open pull requests in place of "Review", say what became of a press until 30 minutes after its end. The reason stands in that list and where the question is open.
+
+| Words | When |
+| --- | --- |
+| "Merging…" | The press was made, or its merge runs |
+| "Waiting for dev", "Waiting for PR 7" | `dev` is red, or another merge runs |
+| "Waiting" | The gate answers `not-yet` |
+| "Trying again" | It waits for something else, such as evidence that could not be read |
+| "Merged", "Closed" | The command or a read said so |
+| "Not merged" | The command merged nothing |
+| "Not sent" | You took the approval back, or the dashboard refused the press |
+| "Not known" | The command does not know, or the press got no answer |
+
+A question that names several says first what goes on, then what went wrong, else how many are over: "1 of 2 merged". A press that was refused or got no answer is told only in the window where it was made, until the page is loaded anew.
+
 ## After a stop, and with two pages
 
 A stop of the page cuts off a merge that runs. Approvals without an end are in `ui/approvals.json` of the Host home, mode 0600, and go on at the next start, also one that was cut off. When the page says that this file could not be written, a new start may try again an approval that is over.

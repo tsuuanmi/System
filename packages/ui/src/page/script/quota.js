@@ -46,14 +46,16 @@ const halted = (a) =>
           : ''
 
 // One line: the name, a meter and the percent of the fullest window, in the colour of a fault where the Account cannot work. A
-// screen reader and a resting pointer get why. "~" stands before a number that is old.
+// screen reader and a resting pointer get why. A free reset that is about to expire stands below the name. "~" stands before a
+// number that is old.
 const quotaRow = (a) => {
   const [top] = a.windows.filter(live).sort((x, y) => y.used - x.used),
     old = dated(a),
+    ends = expiring(a),
     why = [halted(a) || (top ? '' : 'quota not known'), old && 'read ' + again(old)].filter(Boolean).join(', '),
     used = top && Math.round(top.used),
     hot = able(a) ? '' : ' bad'
-  return `<button class="q" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"${why ? ` title="${e(why)}"` : ''}><span class="nm">${e(title(a.ref))}</span>${top ? `<span class="meter${hot}"><i data-w="${used}"></i></span>` : '<span></span>'}<span class="st${hot}">${top ? `${old ? '~' : ''}${used}%` : '–'}</span>${why ? `<span class="rw">, ${e(why)}</span>` : ''}</button>`
+  return `<button class="q" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"${why ? ` title="${e(why)}"` : ''}><span class="nm">${e(title(a.ref))}${ends ? `<br><span class="d">reset expires ${e(again(ends))}</span>` : ''}</span>${top ? `<span class="meter${hot}"><i data-w="${used}"></i></span>` : '<span></span>'}<span class="st${hot}">${top ? `${old ? '~' : ''}${used}%` : '–'}</span>${why ? `<span class="rw">, ${e(why)}</span>` : ''}</button>`
 }
 
 const quota = () => {

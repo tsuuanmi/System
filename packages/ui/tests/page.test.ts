@@ -969,7 +969,10 @@ test('the answers of a topic are the newest first, 5 and a button for the rest, 
   const tax = topicAt('shop', 'tax')
   const rows = () =>
     [...at(tax).matchAll(/<button class="it an" id="answer-(w-\d+)" data-answer="\1" title="[^"]*">([\s\S]*?)<\/button>/g)].map(([, , row]) => text(row!))
-  assert.match(text(at(tax)), /^Research Tax shop No report yet\. Answers 2 still running Question 20 Question 21 Which format\? 4 h ago .* Show 1 more$/)
+  assert.match(
+    text(at(tax)),
+    /^Research Tax shop The report is not known\. Answers 2 still running Question 20 Question 21 Which format\? 4 h ago .* Show 1 more$/,
+  )
   const five = [
     'Which format? 4 h ago',
     'Question 23 4 h ago Failed',
@@ -1144,7 +1147,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   assert.deepEqual(groups(bare('#research')).at(-1), ['No project', 'Fine', 'Held In trouble'])
   assert.equal(
     text(bare(topicAt('', 'held'))),
-    'Research Held No project No report yet. Questions Edit <b>no calendar</b> Next time not known Its questions are not known.',
+    'Research Held No project The report is not known. Questions Edit <b>no calendar</b> Next time not known Its questions are not known.',
   )
   assert.doesNotMatch(bare(topicAt('', 'held')), /<b>/)
   const view = scheduled({ aside: [] })
@@ -1176,7 +1179,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   const at = await page(view)
   assert.equal(
     text(at(topicAt('shop', 'tax'))),
-    'Research Tax shop No report yet. Questions Edit often: late often: Asking now often: 5 more questions not read. ' +
+    'Research Tax shop The report is not known. Questions Edit often: late often: Asking now often: 5 more questions not read. ' +
       '<i>Gamma 11:00 tax--big.yml is over 1 MiB about Fri 13:00 Delta the Host <i>refuses it tax--c<i>.yml is not asked: is not a YAML map',
   )
   assert.doesNotMatch(at(topicAt('shop', 'tax')), /<i>/)
@@ -1186,12 +1189,12 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   assert.match(text(at(topicAt('shop', 'tax'))), / tax--big\.yml is over 1 MiB about Fri 13:00 <i>Gamma Delta /)
   assert.ok(groups(at('#research')).flat().includes('Tax In trouble'))
   at.passTo(AT)
-  assert.equal(text(at(topicAt('shop', 'five'))), 'Research Five shop No report yet. Questions Edit Was due at 08:55 Late')
+  assert.equal(text(at(topicAt('shop', 'five'))), 'Research Five shop The report is not known. Questions Edit Was due at 08:55 Late')
   // One the Host has not read yet gives no times, and one whose Questions could not be read has the topic of its name.
-  assert.equal(text(at(topicAt('library', 'tax'))), 'Research Tax library No report yet. Questions Edit Not read by the Host yet Only')
+  assert.equal(text(at(topicAt('library', 'tax'))), 'Research Tax library The report is not known. Questions Edit Not read by the Host yet Only')
   assert.equal(
     text(at(topicAt('library', 'odd'))),
-    'Research Odd library No report yet. Questions Edit Not read by the Host yet The questions are not shown: no <i>directory.',
+    'Research Odd library The report is not known. Questions Edit Not read by the Host yet The questions are not shown: no <i>directory.',
   )
   // With two Schedules in one topic each button and each line has the name of its own.
   view.settings.entries[2]!.project = 'shop'
@@ -1199,7 +1202,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   await at.settle()
   assert.match(
     text(at(topicAt('shop', 'tax'))),
-    /^Research Tax shop No report yet\. Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
+    /^Research Tax shop The report is not known\. Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
   )
   // "Edit" opens the dialog of the Schedule, which says how it repeats. The page does not, but of one kept aside, which has no dialog.
   assert.match(text(at.press({ sch: 'often' })), /^Beta often\. Every 15 minutes\. 2 questions resting\. Next at 11:00 .*Questions/)
@@ -1343,6 +1346,30 @@ test('What is new lists every insight as a sentence, the newest first, with its 
   assert.match(text(unread('#research?new')), /What is new What was learned is not known: this page does not read it\.$/)
   const none = await page({ ...made(), learning: { topics: [], refused: [], more: [] } })
   assert.match(text(none('#research?new')), /What is new Nothing was learned yet\.$/)
+  // Nor does one of which files were left out or not read: it says why, on a phone too, and what it knows beside that.
+  const bad = { project: 'shop', file: 'retries.yml', why: 'title is no <b>text' }
+  for (const phone of [false, true]) {
+    const says = async (given: object, project?: string) => {
+      const one = await page({ ...scheduled(), learning: { topics: [], refused: [], more: [], ...given } })
+      one.turn(phone)
+      one.go(phone ? '#research?new' : '#research')
+      if (project) one.press({ project })
+      const html = one.byId('view').innerHTML
+      return text(phone ? html : paneOf(html)).replace(/^Research /, '')
+    }
+    const unknown = 'What is new What was learned is not known.'
+    assert.equal(await says({}), 'What is new Nothing was learned yet.')
+    assert.equal(await says({ refused: [bad] }), `${unknown} shop/retries.yml is left out: title is no <b>text`)
+    assert.equal(await says({ more: [{ project: 'shop', count: 2 }] }), `${unknown} 2 files of shop/learning are not read.`)
+    const every = { project: '', file: 'projects', why: 'could not be read (EACCES)' }
+    assert.equal(await says({ refused: [every] }, 'shop'), `${unknown} projects is left out: could not be read (EACCES)`)
+    assert.match(
+      await says({ ...learning(), refused: [bad] }),
+      /^What is new Use <i> twice .* Lesson 3 .* What else was learned is not known\. shop\/retries\.yml is left out: title is no <b>text$/,
+    )
+    // Of a Project that is shown alone, the files of another say nothing.
+    assert.equal(await says({ refused: [bad], more: [{ project: 'shop', count: 2 }] }, 'library'), 'What is new Nothing was learned yet.')
+  }
 })
 
 test('Research has a heading for each Project by name and a row for each topic, those with a question to come first, then by the newest answer or insight, each with the day of that, and six before a button', async () => {
@@ -2006,7 +2033,7 @@ test('what could not be read is said to be not known, not to be none', async () 
   const untold = await page(view)
   assert.equal(
     text(untold(topicAt('shop', 'often'))),
-    'Research Often shop No report yet. Questions Edit Next time not known Alpha Beta The schedules are not known. System says why.',
+    'Research Often shop The report is not known. Questions Edit Next time not known Alpha Beta The schedules are not known. System says why.',
   )
   assert.doesNotMatch(text(untold('#research') + untold.press({ sch: 'often' })), /11:00/)
   const pulls = await page(
@@ -2255,7 +2282,7 @@ test('a label, email or reset name is shown as text, and a ref or a Project name
   }
 })
 
-test('a limit reset stands in the dialog of its Account until it expires, and in the list of the website Accounts only within 48 hours of that, with the year of a date in another one', async () => {
+test('a limit reset stands in the dialog of its Account until it expires, and in its row of Home or the list of the website Accounts only within 48 hours of that, with the year of a date in another one', async () => {
   const at = await page(
     made((answer) => quiet(answer), {
       // Nothing signed out, so that only a reset could make System wait.
@@ -2285,6 +2312,10 @@ test('a limit reset stands in the dialog of its Account until it expires, and in
   )
   assert.match(text(at.press({ acc: 'codex/1' })), /Limit resets Limit reset expires 09:00, 17 Jan 1 available/)
   const home = at()
+  // Below the name, so that a row without one stays one line.
+  assert.match(quotaRows(home).get('claude-code/1')!.html, /^<span class="nm">Night work<br><span class="d">reset expires Sat 09:00<\/span><\/span>/)
+  assert.equal(occurrences('reset expires', text(home)), 1)
+  assert.match(quotaRows(home).get('codex/1')!.html, /^<span class="nm">Codex 1<\/span>/)
   // That of a website Account stands in the list of those, which its row opens.
   const web = await page(
     made((answer) => quiet(answer), {

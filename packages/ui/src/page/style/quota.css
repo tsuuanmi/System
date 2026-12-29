@@ -10,6 +10,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.nm .d {
+  white-space: normal;
+}
 .q .meter {
   grid-area: auto;
   height: 4px;

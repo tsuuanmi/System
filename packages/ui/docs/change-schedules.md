@@ -18,6 +18,8 @@ Part of [ui](../README.md). It needs the setting `schedules`, or `--schedules` b
 
 Only the entry asked for is changed in `<Host home>/cordis.patch.yml`. Nothing is written, and the page says why, when the file changed since it was read or the Host would not take the change. **An edit by another program in the instant of the replacement is lost.**
 
+For a Question the page writes nothing outside `<Host home>/projects/<project>/schedules/` but the entry of a new Schedule. A directory on the way there that is a link is refused; that of one Schedule may be a link to a place below that `schedules/`.
+
 A paused or deleted entry is kept in `<Host home>/ui/schedules-aside.yml`, mode 0600.
 
 ## Ask a question

@@ -15,13 +15,13 @@ A press on a row shows the whole: beside the list, or on a phone in a dialog, as
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one a button reads.
 - An address that begins with `https://` is a link, but not one that was cut.
-- A question leaves by itself once its pull requests are all known to be merged or closed. One still in the notes 30 minutes later is shown again.
+- A question leaves by itself once its pull requests are all known to be merged or closed. It stays where its text may name something else: another number, also of no pull request, another address on GitHub, or words that were cut. One still in the notes 30 minutes later is shown again.
 
 **Running:** each running Work and for how long.
 
 **To check:** what needs a look, a number for each kind. "Faults in System" are the items of the work lists that have [`found`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) and are open or were done today. "Not read" counts what could not be read and may hide more. Without anything to check the group is left out.
 
-**Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and names a [ceiling](../../work/README.md#routing) under 100%.
+**Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. Below the name stands a free reset that expires within 48 hours. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and names a [ceiling](../../work/README.md#routing) under 100%.
 
 **System:** the open pull requests, the Works of the last 24 hours with the failures, and the Host with the [Changelog](changelog.md). Each of these has an address, such as `#home?part=pulls`.
 

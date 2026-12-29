@@ -123,16 +123,20 @@ const moreOf = (k, c, dotted) =>
 const insightRow = (x) =>
   `<button class="it an full" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span class="t">${e(bare(x.learned))}</span><span class="d">${dayOf(x.since)}</span></span></button>`
 
-// All insights as sentences; a press opens the Topic.
-const news = () =>
-  !D.learning
-    ? none('What was learned is not known: this page does not read it.')
-    : insights()
-        .map(
-          (x) =>
-            `<a class="it an full nw" id="insight-${e(x.key)}" href="${e(topicTo({ project: x.topic.project, id: x.topic.topic }))}"><span><span class="t">${e(bare(x.learned))}</span><span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span></span></a>`,
-        )
-        .join('') || none('Nothing was learned yet.')
+// All insights as sentences; a press opens the Topic. Then what is not known, and why.
+const news = () => {
+  if (!D.learning) return none('What was learned is not known: this page does not read it.')
+  const rows = insights()
+      .map(
+        (x) =>
+          `<a class="it an full nw" id="insight-${e(x.key)}" href="${e(topicTo({ project: x.topic.project, id: x.topic.topic }))}"><span><span class="t">${e(bare(x.learned))}</span><span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span></span></a>`,
+      )
+      .join(''),
+    unread = leftOut((x) => !x.project || mine(x))
+  return (
+    rows + (unread ? none(`What ${rows ? 'else ' : ''}was learned is not known.`) + unread : rows ? '' : none('Nothing was learned yet.'))
+  )
+}
 
 const insightHtml = (x) =>
   `<h2>${e(bare(x.learned))}</h2><p class="d">${e([x.topic.title, x.topic.project, dayOf(x.since)].join(' · '))}</p>${[
@@ -276,7 +280,7 @@ const topicHtml = (t, title, h, part, broad) => {
   const unread = unreadOf(t),
     empty = (name, says) => `<${h} class="hh">${name}</${h}>${none(says)}`
   if (!t.note.trim())
-    return `<div class="behind">${title}<p class="empty">${unread ? 'The report is not known.' : 'No report yet.'}</p>${unread}${BEHIND.map(([k, name, , open, html]) => html(t, h) || (k !== 'questions' && open(t) ? empty(name, 'Not known.') : '')).join('')}</div>`
+    return `<div class="behind">${title}<p class="empty">${unread || !D.learning ? 'The report is not known.' : 'No report yet.'}</p>${unread}${BEHIND.map(([k, name, , open, html]) => html(t, h) || (k !== 'questions' && open(t) ? empty(name, 'Not known.') : '')).join('')}</div>`
   if (!part) return reportHtml(t, title, broad)
   const [, name, , open, html, nothing] = part
   return `<div class="behind">${title}<p><a class="rep" href="${e(topicTo(t))}">${svg('back')}Report</a></p>${html(t, h) || empty(name, open(t) ? 'Not known.' : nothing)}</div>`
@@ -301,26 +305,26 @@ const projects = (T, now) => {
       shown = L.filter((t, i) => S.more[k] || i < 6 || t.schedules.some(trouble))
     return `<section class="proj"><h2>${whose(p, 'No project')}</h2><section id="col-${e(k)}">${shown
       .map((t) => topicRow(t, now, name))
-      .join('')}</section>${moreOf(k, L.length - shown.length)}${leftOut(p)}</section>`
+      .join('')}</section>${moreOf(k, L.length - shown.length)}${leftOut((x) => x.project === p)}</section>`
   }).join('')
 }
 
-// The files of learning of a Project that are left out, or those of `is`, with why, and how many more were not read.
-const leftOut = (p, is = (x) => x.project === p) =>
+// The files of learning that are left out, with why, and how many more of a Project were not read, as far as `is` holds for them.
+const leftOut = (is) =>
   (D.learning?.refused || [])
     .filter(is)
     .map((x) => bad(`${[x.project, x.file].filter(Boolean).join('/')} is left out: ${x.why}`))
     .join('') +
   (D.learning?.more || [])
-    .filter((x) => x.project === p)
-    .map((x) => bad(`${n(x.count, 'file')} of ${p}/learning ${x.count === 1 ? 'is' : 'are'} not read.`))
+    .filter(is)
+    .map((x) => bad(`${n(x.count, 'file')} of ${x.project}/learning ${x.count === 1 ? 'is' : 'are'} not read.`))
     .join('')
 
 // Why the file of a Topic was not read, or may be one that was not: nothing where it was, or where there is none.
 const unreadOf = (t) =>
   !t.project || !t.id || D.learning?.topics.some((x) => x.project === t.project && x.topic === t.id)
     ? ''
-    : leftOut(t.project, (x) => (x.project === t.project ? [t.id + '.yml', 'learning'].includes(x.file) : !x.project))
+    : leftOut((x) => (x.project === t.project ? !x.file || [t.id + '.yml', 'learning'].includes(x.file) : !x.project))
 
 // What is not known of the questions and of the answers, which may be of any Topic.
 const untold = () =>
@@ -347,7 +351,7 @@ const research = () => {
       'Topics',
       said() +
         fresh +
-        (T.some(([p]) => !p) ? '' : leftOut('')) +
+        (T.some(([p]) => !p) ? '' : leftOut((x) => !x.project)) +
         projects(T, t) +
         (T.length || untold() ? '' : none('No topic yet.')) +
         untold() +
