@@ -4,7 +4,7 @@ covers: [packages/ui/bin/ui.ts, packages/ui/src/listen.ts]
 ---
 # Run it by hand
 
-Part of [ui](../README.md). It runs from a checkout or an [install](../../../docs/operations/setup.md#install-the-host), and prints its address:
+Part of [ui](../README.md). It runs from a checkout or an [install](../../../docs/operations/install.md), and prints its address:
 
 ```sh
 node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [--changelog <owner/name>] [--schedules] [-- <command> ...]
@@ -21,9 +21,9 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--changelog` | The repository of the [Changelog](changelog.md) |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, not the Host of `SYSTEM_HOME` (default `~/.system`) |
 
-**From another device,** use a [key that only reads](../../../docs/operations/setup.md#read-from-another-device), under a name of your SSH configuration: `node packages/ui/bin/ui.ts -- ssh -T -o BatchMode=yes system-host`.
+**From another device,** use a [key that only reads](../../../docs/operations/connect-with-an-ssh-key.md), under a name of your SSH configuration: `node packages/ui/bin/ui.ts -- ssh -T -o BatchMode=yes system-host`.
 
-**With a proxy of your own to a port,** give `--allow`. One made with `--bg` stays when the page has ended, and another user can then take the port, get your requests and show their page at your address: [turn it off first](../../../docs/operations/setup.md#open-the-dashboard). **Never use `tailscale funnel`**, which serves the whole internet.
+**With a proxy of your own to a port,** give `--allow`. One made with `--bg` stays when the page has ended, and another user can then take the port, get your requests and show their page at your address: [turn it off first](../../../docs/operations/open-the-dashboard.md#with-a-proxy-of-your-own). **Never use `tailscale funnel`**, which serves the whole internet.
 
 ## Over a socket
 

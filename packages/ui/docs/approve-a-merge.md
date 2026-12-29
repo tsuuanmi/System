@@ -6,7 +6,7 @@ covers: [packages/ui/src/approve-button.ts, packages/ui/src/page/script/approve-
 
 Part of [ui](../README.md). With the setting `approve`, "Review" reads an open pull request of one repository. "Approve and merge" then merges exactly the head that was shown, through [the merge command](merge-command.md). The button is there only when nothing is missing but your approval, or a check with the newest `dev`.
 
-**Set it up** as the [setup guide](../../../docs/operations/setup.md#open-the-dashboard) says. The checkout decides which repository is merged in: name the same one in `repository`, else each read fails. A page on another device needs [an SSH key for this alone](run-by-hand.md#approve-from-another-device).
+**Set it up** as the [setup guide](../../../docs/operations/open-the-dashboard.md#turn-on-more) says. The checkout decides which repository is merged in: name the same one in `repository`, else each read fails. A page on another device needs [an SSH key for this alone](run-by-hand.md#approve-from-another-device).
 
 ## How long an approval holds
 
@@ -18,7 +18,7 @@ One press is enough. No time ends it, and closing the page stops nothing. It is 
 - you press "Take the approval back", there while it waits;
 - a step of the merge fails, or the command starts and gives no answer.
 
-A press counts only for what was read in the last 30 minutes.
+A press counts only for what was read in the last 30 minutes. The command is ended after 11 minutes for a read and 35 for a merge.
 
 ## What the rows say of a press
 
