@@ -9,7 +9,7 @@ That changes no settings, yet asks again and again, with its Project's Memory, a
 [`reports.yml`](../../../packages/reports/README.md) can post results on a pull request: ask the operator first. A
 Schedule whose `project` the
 [Host does not serve](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator) asks nothing: `host status`
-says why. Such a project asks by one-off `research` Works without `project`, again when needed, or in a served one the
+says why. Such a project asks by one-off `research` Works, again when needed, in a served one the
 operator chooses, whose Memory goes along; one with
 [sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say) must not be served and asks only in
 general terms that name nothing of it.

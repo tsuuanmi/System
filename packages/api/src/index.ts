@@ -331,6 +331,7 @@ export const projectName = z
 export const machineName = slug.max(40)
 
 const line = z.string().trim().min(1)
+const oneLine = line.regex(/^[^\r\n]+$/, 'not on one line')
 /** The fields of an item in the `TODO.yml` of a Project; `docs/operations/coordinator-notes.md` says what each holds. */
 export const todoFields = {
   id: slug,
@@ -697,6 +698,77 @@ export const operations = {
       })
       .strict(),
   }),
+  'project.list': operation({
+    summary:
+      'List the Projects of this Host by name, each with its description where it has one, whether it is a workspace (a repository the operator registered, which Works may read and change), and its research topics. Call it before you ask for research: use the Project and the topic that fit, and add one with project.add or topic.add only when none does. ' +
+      'A topic has a title where one is known, whether a report stands in its file under learning, how many research results succeeded and the day, in UTC, on which the last did; unknown says what could not be read. Research without a topic is not counted. ' +
+      'The topics with the latest results come first: 20 of each Project, or 200 with project, and omitted counts the rest. It gives 20 Projects unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
+    read: true,
+    params: z
+      .object({
+        project: id.optional().describe('Only this Project, with up to 200 of its topics.'),
+        after: id.optional().describe('The next of the answer before: list the Projects that follow it.'),
+        limit: z.number().int().min(1).max(100).default(20).describe('The most Projects to give.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        projects: z.array(
+          z
+            .object({
+              name: z.string(),
+              description: z.string().optional(),
+              workspace: z.boolean(),
+              /** `last` is absent without a result. `unknown`, of a topic as of a Project, says what of it could not be read. */
+              topics: cutList(
+                z
+                  .object({
+                    topic: z.string(),
+                    title: z.string().optional(),
+                    report: z.enum(['yes', 'no', 'unknown']),
+                    results: count,
+                    last: z.iso.date().optional(),
+                    unknown: z.string().optional(),
+                  })
+                  .strict(),
+              ),
+              unknown: z.string().optional(),
+            })
+            .strict(),
+        ),
+        /** Set when there are more Projects: what to pass as `after`. */
+        next: id.optional(),
+        /** What keeps the list from being whole, such as a directory that could not be read. */
+        unknown: z.string().optional(),
+      })
+      .strict(),
+  }),
+  'project.add': operation({
+    summary:
+      'Add a Project for research: a name and a description, with an empty work list, known at once without a restart of the Host. Call project.list first and add one only when none there fits. A Project that is there already, also in other letter case, is refused and stays as it is. ' +
+      'This registers no repository and no Check: a Project with a repository is registered by the operator, in the settings of the Host.',
+    read: false,
+    params: z
+      .object({
+        project: projectName.max(100).describe('The name of the new Project, which is also its directory in the Host home.'),
+        description: oneLine.max(500).describe('What the Project is for, on one line, so that another session can tell whether it fits.'),
+      })
+      .strict(),
+    result: z.object({ project: z.string(), description: z.string() }).strict(),
+  }),
+  'topic.add': operation({
+    summary:
+      'Add a research topic to a Project: a slug and a title, known at once and without a report. Call project.list first and add one only when no topic there fits. A topic that has a file already is refused, and the file stays as it is. This asks no question and submits no Work.',
+    read: false,
+    params: z
+      .object({
+        project,
+        topic: slug.max(100).describe('A lower-case slug, new in the Project. It never changes.'),
+        title: oneLine.max(200).describe('What the topic is about, on one line.'),
+      })
+      .strict(),
+    result: z.object({ project: z.string(), topic: z.string(), title: z.string() }).strict(),
+  }),
   'todo.list': operation({
     summary:
       'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
@@ -804,7 +876,8 @@ export const operations = {
   'work.submit': operation({
     summary:
       'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report written elsewhere against its sources; sort merges the research results in its Task and says which findings are new, reading no repository; engineering says whether a running system keeps the limits of a case in the repository. ' +
-      'The same key returns the Work already admitted instead of a second one; without a key, the same request does so only while the commit it pins has not moved.',
+      'The same key returns the Work already admitted instead of a second one; without a key, the same request does so only while the commit it pins has not moved. ' +
+      'Before a research call project.list: a new one is refused without a project.',
     read: false,
     params: z
       .object({
@@ -821,7 +894,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The approved workspace name of the Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.',
+            'The approved workspace name of the Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. A research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.',
           ),
         ref: z
           .string()
@@ -1420,7 +1493,7 @@ export const operationNames = Object.keys(operations) as OperationName[]
 /** What a session on another device may ask to read: what changes nothing, less `account.list`, which shows the emails of Accounts. */
 export const readOnlyOperations: readonly OperationName[] = operationNames.filter((name) => operations[name].read && name !== 'account.list')
 /** What a machine the settings name may ask: the Host refuses it anything else. */
-export const machineOperations: readonly OperationName[] = [...readOnlyOperations, 'work.submit', 'todo.add', 'todo.change']
+export const machineOperations: readonly OperationName[] = [...readOnlyOperations, 'work.submit', 'todo.add', 'todo.change', 'project.add', 'topic.add']
 
 /** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the client's side of a transport. */
 export type ErrorCode = 'invalid_params' | 'unknown_operation' | 'not_found' | 'refused' | 'internal' | 'not_connected' | 'not_answering'

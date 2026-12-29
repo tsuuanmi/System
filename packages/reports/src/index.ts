@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { ApiError, everyWork, type Input, type OperationName, type Result } from '@system/api'
-import { questionEntries, type QuestionEntry } from '@system/api/questions'
+import { pairOf, questionEntries, type QuestionEntry } from '@system/api/questions'
 import { call, hostHome, socketPath } from '@system/api/socket'
 import { Repository, type PullRequest } from './github.ts'
 import { dayIn, named, partOf, place, read, type Held } from './page.ts'
@@ -95,10 +95,10 @@ function samePlace(value: unknown, entry: Entry): boolean {
 
 /** The Topic and the Question a file name gives. One that is no `<topic>--<question>` is of the Topic named as the Schedule; the digest keeps two of them apart. */
 function namesOf(file: string, schedule: string): Pick<Question, 'topic' | 'question'> & { paired: boolean } {
-  const stem = file.slice(0, -'.yml'.length)
-  const [topic, question, ...more] = stem.split('--')
-  if (!more.length && slug.test(topic!) && slug.test(question ?? '')) return { topic: topic!, question: question!, paired: true }
-  const words = stem
+  const pair = pairOf(file)
+  if (pair) return { ...pair, paired: true }
+  const words = file
+    .slice(0, -'.yml'.length)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')

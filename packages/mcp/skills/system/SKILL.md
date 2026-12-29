@@ -59,6 +59,10 @@ wrong that you own or that is on the first page. Before the first such answer of
 | A report written elsewhere, such as a chat app's research export | An `attest` Work; a long report can pass the check's limits. |
 | The same question over time | A Schedule, or a Question in one that exists. Either asks again and again, so ask the operator first (`.agents/skills/research/schedules.md`). |
 
+Before you ask for research, call `project_list` and use a Project and a topic that fit. Add one with `project_add` or
+`topic_add` only when none does. These add a Project for research only: one with a repository is registered by the
+operator. A new `research` Work without a `project` is refused.
+
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
 What must stay on the machine is read on the machine, and the question is asked in general terms.
 

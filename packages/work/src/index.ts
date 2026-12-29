@@ -2510,6 +2510,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           duplicate: true,
         }
       }
+      // Only here, so that a Work admitted without one is still found by the same request.
+      if (workflow.id === 'research' && project === undefined && params.replay === undefined)
+        throw new ApiError(
+          'refused',
+          'project: a research needs the Project it is for: call project.list and give one that fits, or add one with project.add when none does, then send this request again',
+        )
       if (sender) {
         if (project === undefined)
           throw new ApiError(

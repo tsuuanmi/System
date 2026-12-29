@@ -85,7 +85,7 @@ changes it.
 A Work with a repository is about that workspace's Project. A prose Work without a
 repository may name an approved workspace with `project`: its Memory is pinned and given to
 every step, and its repository is neither read nor changed. An unknown name, or `project`
-together with `repository`, is refused. Without `project` such a Work has no Memory. A [`diff-review`](#diff-review) has the Project of the Work it reads
+together with `repository`, is refused. Without `project` such a Work has no Memory, and a new `research` is refused unless it is a replay. A [`diff-review`](#diff-review) has the Project of the Work it reads
 and never a Memory.
 `work.show` gives the Project's name as `project` when one is pinned.
 

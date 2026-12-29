@@ -491,6 +491,23 @@ function became(work: Work, store: Store, now: number): Pick<Shown, 'handled' | 
     : {}
 }
 
+/** Of each Project, the topics that its results name, each with how many of them succeeded and the day in UTC of the last that did. */
+export function topicResults(works: readonly Work[]): Map<string, Map<string, { results: number; last?: string }>> {
+  const projects = new Map<string, Map<string, { results: number; last?: string }>>()
+  for (const work of works) {
+    const { project, status, replay } = work.view
+    const topic = topicOf(work)
+    if (project === undefined || topic === undefined || replay !== undefined || !isResult(work)) continue
+    const topics = projects.get(project) ?? new Map<string, { results: number; last?: string }>()
+    projects.set(project, topics)
+    const { results, last = '' } = topics.get(topic) ?? { results: 0 }
+    const day = status === 'succeeded' ? recorded(work).endedAt?.slice(0, 10) : undefined
+    const latest = day !== undefined && day > last ? day : last
+    topics.set(topic, { results: results + (status === 'succeeded' ? 1 : 0), ...(latest === '' ? {} : { last: latest }) })
+  }
+  return projects
+}
+
 export async function listResearch(
   works: readonly Work[],
   artifacts: Texts,

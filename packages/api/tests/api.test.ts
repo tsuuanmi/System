@@ -35,6 +35,9 @@ function handlers(seen: unknown[] = []): Handlers {
       throw new ApiError('refused', 'not asked here')
     },
     'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+    'project.list': () => ({ projects: [] }),
+    'project.add': ({ project, description }) => ({ project, description }),
+    'topic.add': (params) => params,
     'todo.list': () => {
       throw new ApiError('refused', 'not asked here')
     },
@@ -598,6 +601,9 @@ test('every operation has a summary and object parameters, so a tool and a comma
   assert.deepEqual(operationNames, [
     'status',
     'host.status',
+    'project.list',
+    'project.add',
+    'topic.add',
     'todo.list',
     'todo.add',
     'todo.change',

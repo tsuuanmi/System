@@ -1514,8 +1514,8 @@ runs as root, and the `pkill` line.
 **Choose the [token](mcp-over-tailnet.md)**, whose guide sends you here for step 1 only. The SSH key of this
 section is for a Host's machine without Tailscale.
 
-A second kind of key lets a session on another device also submit Works and keep
-the work list, under a name you give that machine:
+A second kind of key lets a session on another device also submit Works, keep
+the work list and add Projects for research and topics, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
 The device cannot publish a Work again, cancel one, merge, release or change settings. With no question,
 though, a Work it submits publishes as any other does, a pull request with its Task in it or a
@@ -1585,7 +1585,7 @@ or in place of it. The steps there hold here, with these differences:
    Have each client ask before a tool that writes, as in
    [Connect a Coordinator](#connect-a-coordinator).
 
-7. **Try it.** The client lists `work_submit`, `todo_add` and `todo_change`, and neither
+7. **Try it.** The client lists `work_submit`, `todo_add`, `todo_change`, `project_add` and `topic_add`, and neither
    `work_publish` nor `account_list`. Ask it for `status`, then to submit a small Work for
    an item of the list. `system work show --work <id>` on the Host's machine has the name
    as `submittedFrom`.

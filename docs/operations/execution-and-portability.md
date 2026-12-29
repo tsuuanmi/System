@@ -83,7 +83,7 @@ whose results go to files ([reports](../../packages/reports/README.md)); the
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
 must not hold `round` themselves. Try one by hand with
-`system work submit --workflow research --project <project> --task <file>`, without `--project` if the Project is
+`system work submit --workflow research --project <project> --task <file>`, with another Project if this one is
 unserved or its Memory may not go to outside websites. Add the Schedule's own `--tier` and `--reports`, and a new `--key` to
 try an unchanged file again.
 For a hand trial that should post on a Round, submit a separate Task file with

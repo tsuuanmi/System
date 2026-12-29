@@ -195,7 +195,7 @@ git -C ~/system-skills checkout --detach <commit>
    ```
 
 3. In the client, ask for `status`. A read-only device lists no `work_submit`. A device that submits lists
-   `work_submit`, `todo_add` and `todo_change`. Neither lists `work_publish` or `account_list`.
+   `work_submit`, `todo_add`, `todo_change`, `project_add` and `topic_add`. Neither lists `work_publish` or `account_list`.
 
 A session that nobody watches stops when the client asks whether a tool may be used. Allow the tools it needs, and
 only those. These allow `work_list`:
@@ -249,8 +249,8 @@ A repository is a full path on the Host's machine, and the Worker sees no file o
 
 | With the tools | [`read-only`](../../packages/mcp/README.md#read-only-mode) | [`submit`](../../packages/mcp/README.md#submit-mode) |
 | --- | --- | --- |
-| Read `status`, the Works with their Tasks, logs and results, the research and the work lists | Yes | Yes |
-| Submit a Work; add and change items of a work list | No | Yes, but no Work of the Workflow `engineering` ([why](../../packages/host/README.md#other-machines)) |
+| Read `status`, the Works with their Tasks, logs and results, the research, the Projects with their topics and the work lists | Yes | Yes |
+| Submit a Work; add and change items of a work list; add a Project for research or a topic | No | Yes, but no Work of the Workflow `engineering` ([why](../../packages/host/README.md#other-machines)) |
 | Publish a Work again, cancel one, list the Accounts, change settings, merge, release | No | No |
 
 What a session reads goes to the provider of its client. A Work given with `submit` can itself

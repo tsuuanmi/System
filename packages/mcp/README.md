@@ -62,7 +62,7 @@ client only where the client cannot choose the command:
 ## Submit mode
 
 With `--submit <machine>` the server registers the operations of the read-only mode,
-`work.submit`, `todo.add` and `todo.change`, and sends the machine's name with every
+`work.submit`, `todo.add`, `todo.change`, `project.add` and `topic.add`, and sends the machine's name with every
 request. It is for the forced command of a key
 ([Submit from another device](../../docs/operations/setup.md#submit-from-another-device)).
 The list of operations is in the [client contract](../api/README.md#a-session-on-another-machine),
