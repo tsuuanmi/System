@@ -83,6 +83,18 @@
     width: 100%;
   }
 
+  /* The source of a mark comes from below, over the bar of pages. */
+  #pop {
+    inset: auto 0 0 !important;
+    width: auto;
+    padding: 18px max(16px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    border-width: 1px 0 0;
+    border-radius: 16px 16px 0 0;
+  }
+  #pop :is(.go, button) {
+    min-height: 44px;
+  }
+
   /* The field has a line of its own. */
   #find {
     flex: 1 0 100%;

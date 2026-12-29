@@ -3,6 +3,10 @@ const LIST = matchMedia('(max-width:820px),(max-height:500px) and (pointer:coars
 LIST.addEventListener('change', () => draw())
 const wide = () => !LIST.matches
 
+// Where the report of a Topic has its contents in a column beside it.
+const BROAD = matchMedia('(min-width:1320px)')
+BROAD.addEventListener('change', () => draw())
+
 // What was chosen, typed and unfolded on the pages.
 const S = {
   find: '',

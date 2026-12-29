@@ -27,7 +27,8 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 
 | You want to | Read |
 | --- | --- |
-| Read a page or the changelog, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Read a page, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Read what a release changed | [Changelog](docs/changelog.md) |
 | Know a short name, show one Project | [Rows and Projects](docs/rows-and-projects.md) |
 | Read answers of research | [Research](docs/research.md) |
 | Label an Account | [Names](docs/names.md) |
@@ -53,7 +54,7 @@ Of the row `ui`. First read [Open the dashboard](../../docs/operations/open-the-
 | `names` | `ui/names.json` | The [names file](docs/names.md), a path from the Host home |
 | `schedules` | `false` | `true` lets the page [edit Schedules](docs/change-schedules.md). Needs `serve` |
 | `approve` | none | `repository` (`owner/name`) and `checkout` (a full path): the [button that merges](docs/approve-a-merge.md). Needs `serve` and Linux |
-| `changelog` | none | `owner/name`: the repository of the [Changelog](docs/what-it-shows.md#changelog) |
+| `changelog` | none | `owner/name`: the repository of the [Changelog](docs/changelog.md) |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.
 

@@ -1,6 +1,6 @@
 ---
-summary: What the pages of the dashboard show and mean, and the command that reads the changelog
-covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/looks.js, packages/ui/src/page/script/system.js, packages/ui/src/page/script/failures.js, packages/ui/src/changelog.ts, packages/ui/src/changelog-read.ts, packages/ui/bin/changelog.ts, packages/ui/src/page/script/changelog.js]
+summary: What the pages of the dashboard show and mean
+covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/looks.js, packages/ui/src/page/script/system.js, packages/ui/src/page/script/failures.js]
 ---
 # What it shows
 
@@ -22,7 +22,7 @@ A press on a row shows the whole: beside the list, or on a phone in a dialog, as
 
 **Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and marks the ceiling where it is not the [default](../../work/README.md#settings).
 
-**System:** the open pull requests, the Works of the last 24 hours with the failures, and the Host with the [Changelog](#changelog). Each of these has an address, such as `#home?part=pulls`.
+**System:** the open pull requests, the Works of the last 24 hours with the failures, and the Host with the [Changelog](changelog.md). Each of these has an address, such as `#home?part=pulls`.
 
 A failed Work is settled when a later one with the same Project, Workflow and title succeeded, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
 
@@ -52,22 +52,3 @@ From 821 px on, but not on a phone on its side, the page is as high as the windo
 ## Hide emails
 
 The switch at the end of Home makes every email read "hidden", for a screenshot, in this browser. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part.
-
-## Changelog
-
-With the setting `changelog` the Host on Home tells what each release changed, in the sentences that [pull requests hold for the operator](../../../docs/operations/write-a-task.md). This command reads them:
-
-```sh
-node packages/ui/bin/changelog.ts [--limit <seconds>] <owner/name>
-```
-
-It needs `gh`, signed in to an account that may read the repository, and only reads. It ends within 120 seconds, or those of `--limit`. It prints one JSON line. With `ok` true that holds:
-
-| Key | Holds |
-| --- | --- |
-| `next` | What was merged into `dev` after the last release: `lines` and `inside` |
-| `releases` | The last five releases, newest first, each with its `number`, `commit`, `time`, `lines` and `inside` |
-| `older` | How many came before those |
-| `unread` | How many commits of `dev` told of have no pull request that was read |
-
-`lines` has the pull requests with a line `Changelog: <sentence>`, `inside` those without. A release is a move of `main`. At most the 1000 closed pull requests changed last are read. A failure gives `ok` false with a `reason`, and exit status 1.

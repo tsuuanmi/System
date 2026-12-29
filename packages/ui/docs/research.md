@@ -1,10 +1,22 @@
 ---
 summary: What the page Research shows, and the form of the files of learning
-covers: [packages/ui/src/learning.ts, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/answer.js, packages/ui/src/page/style/research.css, packages/ui/src/page/style/answer.css]
+covers: [packages/ui/src/learning.ts, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/report.js, packages/ui/src/page/style/research.css, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/report.css]
 ---
 # Research
 
-Part of [ui](../README.md). The page is divided by Project, and in each by topic. A topic shows what its answers taught, its Questions as they come next, and its answers; with none chosen stand the newest insights of all. A Worker wrote the answers, with words of websites: HTML is shown as letters, and the address of a link is always seen. Without the setting `schedules` there are no insights, cadences or Questions.
+Part of [ui](../README.md). The list has "What is new", which holds every insight, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. Without the setting `schedules` there are no insights, reports, cadences or Questions.
+
+A Worker wrote the answers and the notes, with words of websites. So HTML is shown as letters, and only an `http` or `https` address is a link. An answer shows the whole address of a link, a report its site.
+
+## A topic is its report
+
+The report is the note of the topic. Its line says the day of the last answer or insight, and one minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it.
+
+- **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
+- **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source. "Sources" at the end has them all, and each leads back to its first number in the text.
+- **Behind the report** stand Questions, Answers and Learned, each with its number: "3+" when more were not read, "not known" when none was. Each has an address of its own, as the topic has.
+
+## Questions
 
 A next time is "about" after the first, since a Question that fails is asked again. **A Question whose Task the Host refuses stops its Schedule**, since the Host asks that one again each time: the page says why. Correct it or rest it.
 
@@ -28,6 +40,17 @@ What has no Project stands under "No project". The page reads the last 100 answe
 | `updated` | When it was written, an ISO time |
 | `work` | The ID of the Work that wrote it |
 | `insights` | 0 to 3 of: `learned`, `why`, `do` (what to do, or `null`), `source` (an `https` address) and `since` (a day, `2026-01-14`) |
-| `note` | Markdown: headings, lists, quotations, bold, tables of at most 3 columns, and footnotes, `[^1]` with a line `[^1]: <text or link>` |
+| `note` | Markdown: headings, lists, quotations, bold, tables, links and footnotes: [the forms](#the-forms-of-a-note) |
 
 A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files are read. A file that only names a Topic has `topic` and `title`, and may have `answers`: the other four are then all left out.
+
+## The forms of a note
+
+| Part | Its form |
+| --- | --- |
+| The box at the top | A callout at the beginning, `> [!summary] Conclusion`, with its lines after `>`. Else what stands under the first heading, or before it |
+| A heading | `##` and `###` are in the contents, deeper ones are not. `#` counts as `##` |
+| A table | Any number of columns; a wide one scrolls in its frame |
+| A footnote | `[^1]` in the text, and a line `[^1]: [title](https address), opened 2026-12-29`. The words before the day may be in any language |
+
+A footnote of another form shows its text and its link as they stand. The numbers follow the order of the lines of the footnotes. A backslash before a sign of punctuation is not shown, except in code: `\$` reads "$", also in an answer.

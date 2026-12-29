@@ -41,7 +41,7 @@ acceptance:
 
 When the operator will see or can do something new, or a fault they met is repaired, the last line of `goal` is `Changelog: <sentence>`, such as `Changelog: You can hide email addresses on the dashboard.` It has at most 80 characters, and no file, package or concept that needs the [glossary](../../GLOSSARY.md). Any other change has no such line. In a Task file, write that `goal` as a block with `|`.
 
-It reaches the [changelog](../../packages/ui/docs/what-it-shows.md#changelog) by the text of the pull request, which a repair does not change: add there by hand a line that only the repair brings.
+It reaches the [changelog](../../packages/ui/docs/changelog.md) by the text of the pull request, which a repair does not change: add there by hand a line that only the repair brings.
 
 ## A repair
 

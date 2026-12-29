@@ -1,10 +1,20 @@
-/* The head of Research has its button beside the title. */
 .lane details {
   margin-top: 0;
 }
 
 .an .t:not(:last-child) {
   -webkit-line-clamp: 2;
+}
+
+/* A row of the list: its short name, and at the right its day or number. */
+.one > span:first-of-type {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.one .t + .d {
+  flex: none;
+  margin-left: auto;
 }
 
 /* An insight that is read whole. */
@@ -36,4 +46,71 @@
 }
 .qq > div:first-child {
   flex: 1;
+}
+
+/* What the middle shows beside a report, in a column of the same width. */
+.behind {
+  max-width: 690px;
+  margin: 0 auto;
+}
+.behind > h2:first-child {
+  font:
+    400 var(--title) / 1.3 Georgia,
+    serif;
+  color: var(--ink);
+  margin: 0 0 12px;
+}
+#mid {
+  max-width: none;
+  scroll-margin-top: 100px;
+}
+.rep {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  text-decoration: none;
+  color: var(--dim);
+}
+.rep:hover {
+  color: var(--ink);
+}
+
+/* What is new: a sentence, with its Topic and day below it. */
+.nw {
+  padding: 12px;
+  line-height: 1.55;
+}
+
+/* The contents of a report, and the parts behind it with their numbers. */
+.toc button,
+.beh a {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: start;
+  text-decoration: none;
+  font-size: var(--small);
+  line-height: 1.35;
+  color: var(--dim);
+}
+.toc .deep {
+  padding-left: 24px;
+}
+.toc button:hover,
+.toc [aria-current='true'],
+.beh a:hover,
+.beh a[aria-current='true'] {
+  background: var(--on);
+  color: var(--ink);
+}
+.beh {
+  margin-top: 26px;
+}
+.beh .d {
+  margin-left: auto;
 }

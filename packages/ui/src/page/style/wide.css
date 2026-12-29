@@ -45,6 +45,13 @@
     .cols.two {
       grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
     }
+    /* Research: its list, what was chosen and, where the window has the room, the contents of a report. */
+    .cols.res {
+      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+    }
+    .cols.broad {
+      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr) 260px;
+    }
     .lane {
       overflow: auto;
       padding: 20px 20px 32px;
@@ -67,6 +74,9 @@
     }
     .two > .pane > * {
       max-width: 760px;
+    }
+    .res > .pane {
+      padding: 42px 48px 110px;
     }
     .pane > :is(h2:first-child, .who + h2) {
       font:

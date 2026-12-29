@@ -16,7 +16,7 @@ const bars = () => {
 }
 
 const key = (x) => {
-  if (!x || x === document.body) return
+  if (!x || x === document.body || x.closest?.('#pop')) return
   if (x.tagName === 'H1') return 'h1'
   if (x.id) return '#' + CSS.escape(x.id)
   if (x.tagName === 'A') return `a[href="${CSS.escape(x.getAttribute('href'))}"]`
@@ -108,6 +108,8 @@ const draw = () => {
   if (want) bring()
   // The steps of the Work in the pane are read once.
   if (wide() && r === 'home' && P?.work && !P.asked && !P.busy && !P.failed && atNow()?.key === P.work) readWorks(P)
+  spot()
+  repop()
 }
 
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
