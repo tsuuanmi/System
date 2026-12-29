@@ -22,17 +22,11 @@
   margin: 22px 0 4px;
 }
 
-/* A pull request: its title, its checks below it, and the button at the right of both. */
+/* A pull request: its title and the state of its checks, at the right or, where there is no room, below. */
 #pulls-in .li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 16px;
   padding: 5px 0;
   line-height: 1.35;
-}
-#pulls-in .li > button {
-  grid-area: 1 / 2 / span 2;
-  margin: -3px 0;
 }
 
 /* The way back to the list of a page. */

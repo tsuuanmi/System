@@ -34,7 +34,6 @@ const unreadParts = () => [
   ...new Set([
     ...D.unknown.map((x) => cap1(line0(x.replace(/^(work\.show|todo\.list) [^:]*/, '$1')).split(': ')[0])),
     ...(D.namesFailed ? ['The names'] : []),
-    ...(D.approve?.trouble ? ['The approvals'] : []),
     ...Object.keys(OPS)
       .filter(lacks)
       .map((o) => cap1(OPS[o])),

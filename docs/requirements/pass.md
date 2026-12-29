@@ -12,7 +12,7 @@ The one definition, for System and each of its Workflows. **It changes no merge 
 2. **Three answers**: pass, fail and no verdict. Evidence that is missing, unreadable or not measured gives no verdict, never a pass.
 3. **Every condition is met.** None makes up for another, and there is no average.
 4. **Nobody judges their own result.** A program judges what it can. Another Account reads the rest and may answer that it cannot tell.
-5. **Evidence, not permission.** What the Operator is asked about is still asked, and a `merge` of the gate does not prove that nothing is. No program merges without that `merge`, or the gate's `ask` and the Operator's approval. After the Operator's press the command of the dashboard also passes over a run of `check` on an older `dev`, when all else that the gate names is only `ask`. The rule that judges a change is that of the installed release, not that of the change, which nothing enforces.
+5. **Evidence, not permission.** What the Operator is asked about is still asked, and a `merge` of the gate does not prove that nothing is. No program merges without that `merge`, or the gate's `ask` and the Operator's approval. After the Operator's approval the command of the dashboard also passes over a run of `check` on an older `dev`, when all else that the gate names is only `ask`. The rule that judges a change is that of the installed release, not that of the change, which nothing enforces.
 
 Where today falls short of them:
 

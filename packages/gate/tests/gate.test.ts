@@ -502,7 +502,6 @@ const FILES: Record<string, string[]> = {
     'packages/reports/src/github.ts',
     'packages/ui/bin/approve.ts',
     'packages/ui/bin/guard.ts',
-    'packages/ui/src/approve-button.ts',
     'packages/ui/src/approve.ts',
     'packages/ui/src/peer.ts',
     'packages/work/workflows/review.yml',
@@ -620,8 +619,6 @@ const PARTS: [string, string, string[]][] = [
     ],
   ],
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
-  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
-  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'approveConfig', 'rowConfig']],
   [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
   [RULE, 'packages/ui/package.json', ['exports']],
 ]
