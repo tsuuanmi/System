@@ -90,7 +90,11 @@ interface Asking {
   quiet?: boolean
 }
 /** Without the mark of the Attempt, which names its processes to the program there: on one machine a stop would end the call that asks for it. */
-const call = <Name extends Request['request']>(machine: SshMachine, request: Extract<Request, { request: Name }>, options: { timeoutMs: number; signal?: AbortSignal; quiet?: boolean }) => callMachine<typeof answers, Name>(machine, PROGRAM, request, options)
+const call = <Name extends Request['request']>(
+  machine: SshMachine,
+  request: Extract<Request, { request: Name }>,
+  options: { timeoutMs: number; signal?: AbortSignal; quiet?: boolean },
+) => callMachine<typeof answers, Name>(machine, PROGRAM, request, options)
 type About = Exclude<Request, { request: 'hello' }>
 type Question<Name extends About['request']> = Omit<Extract<About, { request: Name }>, 'id'> & { request: Name; attempt: string }
 /**
@@ -104,10 +108,11 @@ const about = <Name extends About['request']>(at: Kept, question: Question<Name>
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 /** Fails once `signal` is aborted: for what does not heed it. */
-const aborted = (signal: AbortSignal) => new Promise<never>((_, fail) => {
-  if (signal.aborted) fail(signal.reason)
-  signal.addEventListener('abort', () => fail(signal.reason), { once: true })
-})
+const aborted = (signal: AbortSignal) =>
+  new Promise<never>((_, fail) => {
+    if (signal.aborted) fail(signal.reason)
+    signal.addEventListener('abort', () => fail(signal.reason), { once: true })
+  })
 const silent = (error: unknown) => error instanceof Silence
 /** The program there still works on an earlier `start` whose answer was lost. */
 const underWay = (error: unknown) => error instanceof Refused && error.refused.endsWith('is still under way')
@@ -166,7 +171,16 @@ function full(machine: WorkerMachine): boolean {
 async function namesLfs(repository: string, commit: string, signal: AbortSignal): Promise<string | undefined> {
   const given = '^[[:space:]]*[^#[:space:]].*[[:space:]]filter=lfs([[:space:]]|$)'
   try {
-    return (await git(repository, ['grep', '--no-color', '--no-recurse-submodules', '-l', '-E', '-e', given, commit, '--', ':(top,glob)**/.gitattributes'], {}, { signal })).split('\n')[0]!.slice(commit.length + 1)
+    return (
+      await git(
+        repository,
+        ['grep', '--no-color', '--no-recurse-submodules', '-l', '-E', '-e', given, commit, '--', ':(top,glob)**/.gitattributes'],
+        {},
+        { signal },
+      )
+    )
+      .split('\n')[0]!
+      .slice(commit.length + 1)
   } catch (error) {
     if (error instanceof GitError && error.exitCode === 1) return undefined
     throw error
@@ -191,10 +205,12 @@ async function take(attempt: string, base: GitTree, { result: { change }, bundle
       // Git takes one, and says nothing of what the filter left out.
       if (bytes.subarray(0, bytes.indexOf('\n\n')).includes('\n@filter=')) throw new Unfit('its bundle has a filter, so content can be missing')
       writeFileSync(file, bytes)
-      if (!(await git(repository, ['bundle', 'list-heads', file], {}, { signal })).split('\n').some((line) => line.startsWith(`${commit} `))) throw new Unfit('its bundle holds another commit')
+      if (!(await git(repository, ['bundle', 'list-heads', file], {}, { signal })).split('\n').some((line) => line.startsWith(`${commit} `)))
+        throw new Unfit('its bundle holds another commit')
       // Without a ref of its own until it was looked at. Asked for by its hash: a name in the bundle can be a refspec or an option.
       await git(repository, ['fetch', '--quiet', '--no-tags', '--no-auto-gc', '--no-recurse-submodules', '--no-write-fetch-head', file, commit], {}, { signal })
-      if ((await git(repository, ['rev-list', '--parents', '--max-count=1', commit], {}, { signal })).trim() !== `${commit} ${base.commit}`) throw new Unfit(`it is not one commit on the base ${base.commit}`)
+      if ((await git(repository, ['rev-list', '--parents', '--max-count=1', commit], {}, { signal })).trim() !== `${commit} ${base.commit}`)
+        throw new Unfit(`it is not one commit on the base ${base.commit}`)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
@@ -223,7 +239,13 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     at: Kept,
     question: Question<Name>,
     signal: AbortSignal,
-    { again = () => true, quiet = false, sendMs = 0, before, use = (answer) => answer as Used }: Asking & { sendMs?: number; before?: () => Promise<unknown>; use?: (answer: z.infer<(typeof answers)[Name]>) => Used | Promise<Used> } = {},
+    {
+      again = () => true,
+      quiet = false,
+      sendMs = 0,
+      before,
+      use = (answer) => answer as Used,
+    }: Asking & { sendMs?: number; before?: () => Promise<unknown>; use?: (answer: z.infer<(typeof answers)[Name]>) => Used | Promise<Used> } = {},
   ): Promise<Used> {
     let first = true
     for (const pause of pauses(clocks.askMs, clocks.askMostMs)) {
@@ -247,11 +269,14 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
   async function stopped(at: Kept, attempt: string, signal: AbortSignal, how: Asking = {}): Promise<boolean> {
     await ask(at, { request: 'stop', attempt }, signal, how)
     // After a stop no runner begins any more.
-    return ask(at, { request: 'status', attempt }, signal, { ...how, again: (error) => !neverBegan(error) && (how.again?.(error) ?? true) }).then(({ state }) => state !== 'unknown', (error: unknown) => {
-      signal.throwIfAborted()
-      if (neverBegan(error)) return true
-      throw error
-    })
+    return ask(at, { request: 'status', attempt }, signal, { ...how, again: (error) => !neverBegan(error) && (how.again?.(error) ?? true) }).then(
+      ({ state }) => state !== 'unknown',
+      (error: unknown) => {
+        signal.throwIfAborted()
+        if (neverBegan(error)) return true
+        throw error
+      },
+    )
   }
 
   /**
@@ -259,7 +284,14 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
    * be taken stays there. A refusal can pass, as that of a bundle that could not be made, so the result is asked for
    * `fetches` times; `refused` counts them. With `once` everything is asked for once, and it throws while it can still come.
    */
-  async function bring(at: Kept, attempt: string, base: GitTree | undefined, signal: AbortSignal, refused = { times: 0 }, once?: Asking): Promise<WorkerResult> {
+  async function bring(
+    at: Kept,
+    attempt: string,
+    base: GitTree | undefined,
+    signal: AbortSignal,
+    refused = { times: 0 },
+    once?: Asking,
+  ): Promise<WorkerResult> {
     let outcome: Outcome | undefined
     let change: GitTree | undefined
     const over = (error: unknown) => !silent(error) && (error instanceof Unfit || refused.times >= clocks.fetches)
@@ -292,7 +324,8 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     // The path is one there.
     const from = change ? -1 : filesStayAt(said.reason ?? '', attempt)
     const stays = from >= 0
-    if (stays) said.reason = `${said.reason!.slice(0, from)}${FILES_STAY.replace(/in $/, `on the machine ${at.name} in `)}${said.reason!.slice(from + FILES_STAY.length)}`
+    if (stays)
+      said.reason = `${said.reason!.slice(0, from)}${FILES_STAY.replace(/in $/, `on the machine ${at.name} in `)}${said.reason!.slice(from + FILES_STAY.length)}`
     // A change that is too large for an answer, or that could not be captured, is only there. One removal that fails is told on stderr; a later `hello` there removes what is left.
     if (!stays && !tooLarge(said.reason)) await about(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
     forget(attempt)
@@ -322,7 +355,18 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     await setEarlierAside(attempt, path, {})
     const to = { ...at, id: hello.id }
     note(attempt, to)
-    return { to, start: { request: 'start', attempt, repository, config, token, worker: { ...worker, base: named }, ...(sending && { bundle: sending.toString('base64') }) } }
+    return {
+      to,
+      start: {
+        request: 'start',
+        attempt,
+        repository,
+        config,
+        token,
+        worker: { ...worker, base: named },
+        ...(sending && { bundle: sending.toString('base64') }),
+      },
+    }
   }
 
   /** The Attempt on `machine`, or why nothing was started there. */
@@ -342,16 +386,22 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       chosen.delete(attempt)
     }
     /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. What the Attempt itself says is not cut: it can name files that stay. */
-    const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: [clip(reason), left.reason].filter(Boolean).join(': ') })
+    const lost = (reason: string, left: WorkerResult): WorkerResult => ({
+      ...left,
+      status: 'failed',
+      unavailable: 'overloaded',
+      reason: [clip(reason), left.reason].filter(Boolean).join(': '),
+    })
     try {
       try {
         await ask(at, start, signal, {
           again: (error) => silent(error) || underWay(error),
           sendMs: (start.bundle?.length ?? 0) / BYTES_PER_MS,
           // It carries the token, so it is sent again only where the right machine has just answered.
-          before: () => about(at, { request: 'status', attempt }, { signal, timeoutMs: clocks.callMs }).catch((error: unknown) => {
-            if (!neverBegan(error)) throw error
-          }),
+          before: () =>
+            about(at, { request: 'status', attempt }, { signal, timeoutMs: clocks.callMs }).catch((error: unknown) => {
+              if (!neverBegan(error)) throw error
+            }),
         })
       } catch (error) {
         signal.throwIfAborted()
@@ -391,7 +441,10 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       forget(attempt)
       return { status: 'cancelled', reason: `cancelled before anything was started on the machine ${at.name}` }
     }
-    return Promise.race([ended(), aborted(late)]).catch(() => ({ status: 'cancelled', reason: `cancelled; the machine ${at.name} did not say in time that the Attempt ended there, so it is asked again` }))
+    return Promise.race([ended(), aborted(late)]).catch(() => ({
+      status: 'cancelled',
+      reason: `cancelled; the machine ${at.name} did not say in time that the Attempt ended there, so it is asked again`,
+    }))
   }
 
   /** The Attempts that a settlement could not end yet, with the time of the next question and the results refused. */
@@ -400,7 +453,8 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     ...here,
     async run(request) {
       const { base, signal } = request
-      const granted = !base || signal.aborted ? [] : machines.filter(({ repositories }) => repositories.some((path) => resolved(path) === resolved(base.repository)))
+      const granted =
+        !base || signal.aborted ? [] : machines.filter(({ repositories }) => repositories.some((path) => resolved(path) === resolved(base.repository)))
       if (granted.length === 0) return here.run(request)
       // Read anew for each Attempt. Without one, the run here says how to sign in.
       const [token] = await here.secrets!()
@@ -441,7 +495,10 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
               return await here.settle!(attempt, ended)
             }
             const { change, reason } = await bring(at, attempt, ended.base, signal, refused, once)
-            return { ...(change && change.commit !== ended.base?.commit && { change }), reason: `it ran on the machine ${at.name}${reason === undefined ? '' : `: ${reason}`}` }
+            return {
+              ...(change && change.commit !== ended.base?.commit && { change }),
+              reason: `it ran on the machine ${at.name}${reason === undefined ? '' : `: ${reason}`}`,
+            }
           } catch (error) {
             why.push(`${at.name}: ${message(error)}`)
             // It was the right machine.
@@ -452,7 +509,10 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
         why.push(`${fileOf(attempt)}: ${message(error)}`)
       }
       const next = wait?.pauses ?? pauses(clocks.askMs, clocks.askMostMs)
-      if (!wait) process.stderr.write(`claude-code: Attempt ${attempt} waits for its machine to say that it ended, and asks until it does: ${[...new Set(why)].join('; ')}\n`)
+      if (!wait)
+        process.stderr.write(
+          `claude-code: Attempt ${attempt} waits for its machine to say that it ended, and asks until it does: ${[...new Set(why)].join('; ')}\n`,
+        )
       waiting.set(attempt, { at: performance.now() + next.next().value, pauses: next, refused })
       return false
     },

@@ -10,7 +10,9 @@ export async function standIn(bin: string, state: string): Promise<() => Promise
   const calls = join(bin, 'calls')
   await promisify(execFile)('mkfifo', [calls])
   // Its own pipe is open before the call is handed over, so the status cannot be missed.
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/bin/sh
 call='${bin}'/$$
 mkdir "$call" && mkfifo "$call/status" && exec 3<>"$call/status" || exit 1
 printf '%s\\n' "$@" > "$call/args"
@@ -21,7 +23,9 @@ cat "$call/out"
 cat "$call/err" >&2
 rm -r "$call"
 exit "$status"
-`, { mode: 0o755 })
+`,
+    { mode: 0o755 },
+  )
   const child = fork(join(import.meta.dirname, '..', 'fixtures', 'gh.ts'), [state, calls])
   const ended = once(child, 'exit')
   return async () => {

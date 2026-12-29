@@ -20,7 +20,10 @@ const handlers = {
 /** A Host of a temporary home; `reached` takes the name of each operation that gets to it. */
 async function withHost(t: TestContext, reached: unknown[] = []): Promise<string> {
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
-  const served = await serve(socketPath(home), (name, params, _signal, machine) => (reached.push(machine === undefined ? name : [name, machine]), perform(handlers, name, params)))
+  const served = await serve(
+    socketPath(home),
+    (name, params, _signal, machine) => (reached.push(machine === undefined ? name : [name, machine]), perform(handlers, name, params)),
+  )
   t.after(async () => {
     await served.close()
     rmSync(home, { recursive: true, force: true })
@@ -31,9 +34,22 @@ async function withHost(t: TestContext, reached: unknown[] = []): Promise<string
 test('initialize tells the client when to use System, which Workflow takes which work and how to read a Work, and tools/list describes every operation from the table', async (t) => {
   const c = await connect(t, await withHost(t))
   assert.equal(c.initialized.serverInfo.name, 'system')
-  for (const phrase of ['work_wait', 'work_show', 'work_submit', 'artifact_read', 'unverified', 'says "not connected", ask again', 'system <operation>', 'asks how System is doing, call status first', 'no candidate and no Check', 'result names the Artifact']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  for (const phrase of [
+    'work_wait',
+    'work_show',
+    'work_submit',
+    'artifact_read',
+    'unverified',
+    'says "not connected", ask again',
+    'system <operation>',
+    'asks how System is doing, call status first',
+    'no candidate and no Check',
+    'result names the Artifact',
+  ])
+    assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.match(c.initialized.instructions, /^Use System /, 'a client may show only the start, so the choice comes first')
-  for (const workflow of operations['work.submit'].params.shape.workflow.unwrap().options) assert.match(c.initialized.instructions, new RegExp(`^- ${workflow}: \\S`, 'm'), `no line says which work goes to ${workflow}`)
+  for (const workflow of operations['work.submit'].params.shape.workflow.unwrap().options)
+    assert.match(c.initialized.instructions, new RegExp(`^- ${workflow}: \\S`, 'm'), `no line says which work goes to ${workflow}`)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
 
   const { tools } = (await c.rpc('tools/list')).result
@@ -55,30 +71,56 @@ test('an answer of a newer Host reaches the client with the fields and the texts
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
   const attempt = { id: 'a', status: 'succeeded', later: { a: 1 } }
   const newer = {
-    id: 'work:1', status: 'succeeded', workflow: { id: 'development', version: 1 }, repository: '/repo', base: { ...base, later: 1 }, task: 'sha256:task',
-    steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [attempt] }], integration: { state: 'pending' }, acceptance: 'unverified', events: 1,
-    admittedAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', later: 'new',
+    id: 'work:1',
+    status: 'succeeded',
+    workflow: { id: 'development', version: 1 },
+    repository: '/repo',
+    base: { ...base, later: 1 },
+    task: 'sha256:task',
+    steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [attempt] }],
+    integration: { state: 'pending' },
+    acceptance: 'unverified',
+    events: 1,
+    admittedAt: '2026-12-19T00:00:00.000Z',
+    updatedAt: '2026-12-19T00:00:00.000Z',
+    later: 'new',
   }
   const { task: _task, ...lacking } = newer
   const nested = (fields: object) => ({ ...newer, steps: [{ ...newer.steps[0], attempts: [{ ...attempt, ...fields }] }] })
   const { status: _status, ...unsaid } = attempt
   const answers: Record<string, unknown> = {
-    newer, lacking, wrong: nested({ status: 5 }), unsaid: { ...newer, steps: [{ ...newer.steps[0], attempts: [unsaid] }] },
+    newer,
+    lacking,
+    wrong: nested({ status: 5 }),
+    unsaid: { ...newer, steps: [{ ...newer.steps[0], attempts: [unsaid] }] },
     value: { ...nested({ report: { status: 'done', reason: '', criteria: [{ id: 'one', status: 'later', evidence: 'e' }] } }), acceptance: 'later' },
   }
   const workers = { workers: [{ ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'later' }] }
-  const served = await serve(socketPath(home), async (name, params) => name === 'worker.list' ? workers : name === 'todo.list' ? { none: 'later' } : answers[(params as { work: string }).work])
-  t.after(async () => { await served.close(); rmSync(home, { recursive: true, force: true }) })
+  const served = await serve(socketPath(home), async (name, params) =>
+    name === 'worker.list' ? workers : name === 'todo.list' ? { none: 'later' } : answers[(params as { work: string }).work],
+  )
+  t.after(async () => {
+    await served.close()
+    rmSync(home, { recursive: true, force: true })
+  })
   const c = await connect(t, home)
   const result = await c.call('work_publish', { work: 'newer' })
   assert.equal(result.isError, undefined, JSON.stringify(result.content))
   assert.deepEqual(result.structuredContent, newer)
   assert.deepEqual(JSON.parse(result.content[0].text), newer)
-  for (const [tool, args, answer] of [['worker_list', {}, workers], ['work_show', { work: 'value' }, answers.value]] as const) {
+  for (const [tool, args, answer] of [
+    ['worker_list', {}, workers],
+    ['work_show', { work: 'value' }, answers.value],
+  ] as const) {
     const later = await c.rpc('tools/call', { name: tool, arguments: args })
     assert.deepEqual(later.result?.structuredContent, answer, `${tool}: ${JSON.stringify(later)}`)
   }
-  for (const [tool, work, field] of [['work_publish', 'lacking', 'task'], ['work_publish', 'wrong', 'steps.0.attempts.0.status'], ['work_publish', 'unsaid', 'steps.0.attempts.0.status'], ['todo_list', 'a text where only `true` fits', 'none']]) {
+  for (const [tool, work, field] of [
+    ['work_publish', 'lacking', 'task'],
+    ['work_publish', 'wrong', 'steps.0.attempts.0.status'],
+    ['work_publish', 'unsaid', 'steps.0.attempts.0.status'],
+    ['todo_list', 'a text where only `true` fits', 'none'],
+  ]) {
     const reply = await c.rpc('tools/call', { name: tool, arguments: { work } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, work)
     assert.ok((reply.error?.message ?? reply.result.content[0].text).includes(`${field}: `), JSON.stringify(reply))
@@ -93,7 +135,12 @@ test('an answer of a newer Host reaches the client with the fields and the texts
     assert.ok(outputSchema.required?.length > 0 || name.startsWith('todo_'), `${name} still says which fields an answer has`)
   }
   // The issue of a union does not say that only a value is unknown: fixed texts are one `z.enum` or one `z.literal`, which may be nullable.
-  for (const name of operationNames) assert.doesNotMatch(JSON.stringify(operations[name].result['~standard'].jsonSchema.output({ target: 'draft-2020-12' })), /"(?:anyOf|oneOf)":\[(?!\{[^{}]*\},\{"type":"null"\}\])[^\]]*"(?:const|enum)":/, name)
+  for (const name of operationNames)
+    assert.doesNotMatch(
+      JSON.stringify(operations[name].result['~standard'].jsonSchema.output({ target: 'draft-2020-12' })),
+      /"(?:anyOf|oneOf)":\[(?!\{[^{}]*\},\{"type":"null"\}\])[^\]]*"(?:const|enum)":/,
+      name,
+    )
 })
 
 test('with no Host running, a call says not connected, to ask again before the operator is told and not to submit a new Work', async (t) => {
@@ -114,12 +161,25 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|work_cancel|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
-  for (const phrase of ['says "not connected", ask again', 'what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'and not as repaired, which status cannot know', 'follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  for (const phrase of [
+    'says "not connected", ask again',
+    'what waits for them first',
+    'unless they ask for more',
+    'lastAt is before host.servingSince',
+    'not as a present fault',
+    'and not as repaired, which status cannot know',
+    'follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words',
+    'a note that the live state can contradict',
+  ])
+    assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
     tools.map((tool: any) => tool.name).sort(),
-    operationNames.filter((name) => operations[name].read && name !== 'account.list').map((name) => name.replace('.', '_')).sort(),
+    operationNames
+      .filter((name) => operations[name].read && name !== 'account.list')
+      .map((name) => name.replace('.', '_'))
+      .sort(),
   )
 
   for (const name of ['work_submit', 'work_publish', 'work_cancel', 'account_list']) {
@@ -136,37 +196,90 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
-  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'evolution_list', 'host_status', 'research_cleanable', 'research_findings', 'research_insights', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'todo_list', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
+  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), [
+    'artifact_read',
+    'evolution_list',
+    'host_status',
+    'research_cleanable',
+    'research_findings',
+    'research_insights',
+    'research_list',
+    'research_show',
+    'status',
+    'todo_add',
+    'todo_change',
+    'todo_list',
+    'work_list',
+    'work_report',
+    'work_show',
+    'work_submit',
+    'work_wait',
+    'worker_list',
+  ])
   await c.call('work_submit', { task: {}, machine: 'another' })
   await c.call('work_list', {})
-  assert.deepEqual(reached, [['work.submit', 'laptop-1'], ['work.list', 'laptop-1']], 'the name is the one of the command, whatever the client sends')
+  assert.deepEqual(
+    reached,
+    [
+      ['work.submit', 'laptop-1'],
+      ['work.list', 'laptop-1'],
+    ],
+    'the name is the one of the command, whatever the client sends',
+  )
   const { instructions } = c.initialized
-  for (const phrase of ['Call status first', 'the key <item>/<n>', 'todo_add', 'You cannot', "Merging and releasing are done on the Host's machine", 'exactly the same request again', 'lastAt is before host.servingSince', 'and not as repaired, which status cannot know']) assert.ok(instructions.includes(phrase), phrase)
+  for (const phrase of [
+    'Call status first',
+    'the key <item>/<n>',
+    'todo_add',
+    'You cannot',
+    "Merging and releasing are done on the Host's machine",
+    'exactly the same request again',
+    'lastAt is before host.servingSince',
+    'and not as repaired, which status cannot know',
+  ])
+    assert.ok(instructions.includes(phrase), phrase)
   assert.doesNotMatch(instructions, /work_publish|account_list|laptop-1/)
   assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
 })
 
 test('the skill system says on submitting which tier a Work names, and what leaving it out gives', () => {
   const skill = readFileSync(new URL('../skills/system/SKILL.md', import.meta.url), 'utf8')
-  const section = skill.split('\n## ').find((part) => part.startsWith('Submit once'))!.replace(/\s+/g, ' ')
+  const section = skill
+    .split('\n## ')
+    .find((part) => part.startsWith('Submit once'))!
+    .replace(/\s+/g, ' ')
   for (const rule of [
     'For the rest, also in doubt, name none or `frontier`: without one the Host gives `frontier` where a Worker offers it',
     'For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests',
     'For a `repairs` Work name none: it gets the tier of the change it repairs',
     'Name none for another Workflow',
-  ]) assert.ok(section.includes(rule), rule)
+  ])
+    assert.ok(section.includes(rule), rule)
 })
 
 test('an argument the entry does not know ends it with a usage error instead of serving', async () => {
-  await Promise.all([['--readonly'], ['--read-only', 'extra'], ['--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only']].map(async (args) => {
-    const run = await new Promise<{ status: unknown; stdout: string; stderr: string }>((resolve) => {
-      const child = execFile(process.execPath, [ENTRY, ...args], { encoding: 'utf8', timeout: 60_000 }, (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }))
-      child.stdin!.end()
-    })
-    assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
-    assert.match(run.stderr, /usage: system mcp \[--read-only \| --submit <machine>\]/, args.join(' '))
-    assert.equal(run.stdout, '')
-  }))
+  await Promise.all(
+    [
+      ['--readonly'],
+      ['--read-only', 'extra'],
+      ['--'],
+      ['--submit'],
+      ['--submit='],
+      ['--submit', 'My Laptop'],
+      ['--submit', 'x'.repeat(41)],
+      ['--submit', 'laptop', '--read-only'],
+    ].map(async (args) => {
+      const run = await new Promise<{ status: unknown; stdout: string; stderr: string }>((resolve) => {
+        const child = execFile(process.execPath, [ENTRY, ...args], { encoding: 'utf8', timeout: 60_000 }, (error, stdout, stderr) =>
+          resolve({ status: error ? error.code : 0, stdout, stderr }),
+        )
+        child.stdin!.end()
+      })
+      assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
+      assert.match(run.stderr, /usage: system mcp \[--read-only \| --submit <machine>\]/, args.join(' '))
+      assert.equal(run.stdout, '')
+    }),
+  )
 })
 
 test('each place that a skill of a Coordinator names is there, and step 6 of `intent` also compares every Task with the repository', () => {
@@ -178,22 +291,41 @@ test('each place that a skill of a Coordinator names is there, and step 6 of `in
     const named = [...skill.matchAll(/`([^`\s]+\.md)`,\s+("[^"]+"(?:(?:,|\s+and)\s+"[^"]+")*)/g)]
     assert.ok(named.length > 0)
     for (const [, path, places] of named) {
-      for (const [, place] of places!.matchAll(/"([^"]+)"/g)) assert.ok(headings(read(path!)).includes(place!.replace(/\s+/g, ' ')), `${path} has no heading "${place}"`)
+      for (const [, place] of places!.matchAll(/"([^"]+)"/g))
+        assert.ok(headings(read(path!)).includes(place!.replace(/\s+/g, ' ')), `${path} has no heading "${place}"`)
     }
-    const anchors = headings(skill).map((heading) => heading.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-'))
+    const anchors = headings(skill).map((heading) =>
+      heading
+        .toLowerCase()
+        .replace(/[^\w\- ]/g, '')
+        .replaceAll(' ', '-'),
+    )
     for (const [, anchor] of skill.matchAll(/\]\(#([^)]+)\)/g)) assert.ok(anchors.includes(anchor!), `no heading for #${anchor}`)
   }
 
-  const section = (name: RegExp) => intent.split(/^## /m).find((part) => name.test(part))!.replace(/\s+/g, ' ')
+  const section = (name: RegExp) =>
+    intent
+      .split(/^## /m)
+      .find((part) => name.test(part))!
+      .replace(/\s+/g, ' ')
   const step = section(/^6\. /)
-  const third = /3\. \*\*From the Task to the repository\.\*\*.*?(?= Change the Task until )/.exec(step)?.[0] ?? assert.fail('step 6 has no way from the Task to the repository')
+  const third =
+    /3\. \*\*From the Task to the repository\.\*\*.*?(?= Change the Task until )/.exec(step)?.[0] ??
+    assert.fail('step 6 has no way from the Task to the repository')
   for (const rule of [
     /statement about what the program does as `docs\/operations\/work-and-clients\.md`, "Write a Task", says/,
-    /whose rights and which files each command in the Task uses/, /run it, or say there that it was not run/,
-    /No constraint keeps the Worker from a file that a criterion needs/, /the change makes a fact untrue/,
+    /whose rights and which files each command in the Task uses/,
+    /run it, or say there that it was not run/,
+    /No constraint keeps the Worker from a file that a criterion needs/,
+    /the change makes a fact untrue/,
     /cannot reach by itself, .* stands in the `context`/,
-  ]) assert.match(third, rule)
+  ])
+    assert.match(third, rule)
   assert.match(step, /go three ways; a Task that did not begin with the operator's words goes only the third/)
   assert.match(step, /until each way holds/)
-  assert.match(section(/^Before a Task is submitted/), /third way of \[step 6\]/, 'the other documents send a Task without the operator\'s words to this section')
+  assert.match(
+    section(/^Before a Task is submitted/),
+    /third way of \[step 6\]/,
+    "the other documents send a Task without the operator's words to this section",
+  )
 })

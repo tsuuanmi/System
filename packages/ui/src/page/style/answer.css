@@ -29,7 +29,7 @@
 }
 .whole :is(pre, code) {
   font:
-    0.875rem/1.5 ui-monospace,
+    0.875rem / 1.5 ui-monospace,
     monospace;
 }
 

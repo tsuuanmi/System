@@ -13,7 +13,23 @@ import { git } from '@system/git'
 import { destinationRepository, fetchBranch, ghRun, taskErrors, workflows, workIdOf } from '@system/work'
 import { z } from 'zod'
 import { asksOf } from './judge.ts'
-import { answeredIn, checkTask, cut, forbidden, KINDS, next, OPEN_RUNS, providerOfWork, runSchema, stepOf, waitsFor, type Move, type OpenPull, type Run, type StepName } from './run.ts'
+import {
+  answeredIn,
+  checkTask,
+  cut,
+  forbidden,
+  KINDS,
+  next,
+  OPEN_RUNS,
+  providerOfWork,
+  runSchema,
+  stepOf,
+  waitsFor,
+  type Move,
+  type OpenPull,
+  type Run,
+  type StepName,
+} from './run.ts'
 
 export const name = 'evolution'
 export const inject = ['storageDomain', 'artifacts', 'work']
@@ -33,7 +49,9 @@ export interface EvolutionService {
   list(params: Params<'evolution.list'>): Promise<Result<'evolution.list'>>
 }
 declare module '@deepseek-ai/cordis' {
-  interface Context { evolution: EvolutionService }
+  interface Context {
+    evolution: EvolutionService
+  }
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -51,7 +69,10 @@ function once(clean: (text: string) => string): (text: string) => string {
   }
 }
 /** What a turn found: the state of the steps it began with, and the move that follows from them unless a text could not be read. */
-interface Seen { mark: string; move?: Move }
+interface Seen {
+  mark: string
+  move?: Move
+}
 const workOf = (run: Run, step: StepName) => workIdOf(`evolution/${run.id}/${step}`)
 const pulls = z.array(z.object({ number: z.number().int(), changedFiles: z.number().int(), files: z.array(z.object({ path: z.string() })) }))
 
@@ -63,14 +84,26 @@ const unchanged = (path: string): Change => {
 
 /** The open pull requests into a branch, each with its files. It throws when not all are known. */
 async function openPulls(repository: string, base: string): Promise<OpenPull[]> {
-  const found = pulls.parse(JSON.parse(await ghRun(['pr', 'list', '--repo', repository, '--base', base, '--state', 'open', '--limit', String(PULLS + 1), '--json', 'number,changedFiles,files'])))
+  const found = pulls.parse(
+    JSON.parse(
+      await ghRun(['pr', 'list', '--repo', repository, '--base', base, '--state', 'open', '--limit', String(PULLS + 1), '--json', 'number,changedFiles,files']),
+    ),
+  )
   if (found.length > PULLS) throw new Error(`more than ${PULLS} pull requests are open, so which files they change is not known`)
   const open: OpenPull[] = []
   for (const { number, changedFiles, files } of found) {
     // The list names at most 100 files of each.
-    const paths = files.length === changedFiles ? files.map(({ path }) => path)
-      : (await ghRun(['api', '--paginate', '--jq', '.[].filename | @json', `repos/${repository}/pulls/${number}/files?per_page=100`])).split('\n').filter(Boolean).map((line) => z.string().parse(JSON.parse(line)))
-    if (paths.length < changedFiles) throw new Error(`the git host names ${paths.length} of the ${changedFiles} files of the open pull request ${number}, so which files it changes is not known`)
+    const paths =
+      files.length === changedFiles
+        ? files.map(({ path }) => path)
+        : (await ghRun(['api', '--paginate', '--jq', '.[].filename | @json', `repos/${repository}/pulls/${number}/files?per_page=100`]))
+            .split('\n')
+            .filter(Boolean)
+            .map((line) => z.string().parse(JSON.parse(line)))
+    if (paths.length < changedFiles)
+      throw new Error(
+        `the git host names ${paths.length} of the ${changedFiles} files of the open pull request ${number}, so which files it changes is not known`,
+      )
     open.push({ number, files: paths })
   }
   return open
@@ -92,24 +125,31 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   /** The final texts of the Works of open runs, and what makes a part of a check fit to publish. They never change. */
   const texts = new Map<string, { text: string; clean?: (text: string) => string }>()
 
-  const stepsOf = (run: Run): Steps => KINDS.flatMap((kind) => {
-    const found: Steps = []
-    for (let n = 1, view; (view = work.show(workOf(run, `${kind}-${n}`))); n++) found.push({ step: `${kind}-${n}`, view })
-    return found
-  }).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))
+  const stepsOf = (run: Run): Steps =>
+    KINDS.flatMap((kind) => {
+      const found: Steps = []
+      for (let n = 1, view; (view = work.show(workOf(run, `${kind}-${n}`))); n++) found.push({ step: `${kind}-${n}`, view })
+      return found
+    }).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))
 
   /** The next move from these steps, which are not read again: one that ends while a text is read here has its text only at the next turn. */
   async function moveOf(run: Run, steps: Steps): Promise<Move> {
     for (const { step, view } of steps) {
       const { id, status } = view
       const answer = answeredIn(view)
-      if (status === 'succeeded' && answer !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(answer))?.text ?? '', ...(step.startsWith('check') ? { clean: once(await work.redaction(id)) } : {}) })
+      if (status === 'succeeded' && answer !== undefined && !texts.has(id))
+        texts.set(id, { text: (await artifacts.readText(answer))?.text ?? '', ...(step.startsWith('check') ? { clean: once(await work.redaction(id)) } : {}) })
     }
     const proposal = run.proposedBy === undefined ? undefined : work.show(run.proposedBy)
-    return next(run, (step) => {
-      const view = steps.find((one) => one.step === step)?.view
-      return view && stepOf(view, texts.get(view.id)?.text)
-    }, (id, text) => texts.get(id)!.clean!(text), proposal && providerOfWork(proposal))
+    return next(
+      run,
+      (step) => {
+        const view = steps.find((one) => one.step === step)?.view
+        return view && stepOf(view, texts.get(view.id)?.text)
+      },
+      (id, text) => texts.get(id)!.clean!(text),
+      proposal && providerOfWork(proposal),
+    )
   }
 
   async function end(run: Run, state: 'merged' | 'closed' | 'stopped', reason: string): Promise<void> {
@@ -144,7 +184,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   }
 
   async function go(run: Run, steps: Steps, seen: Seen): Promise<void> {
-    const move = seen.move = await moveOf(run, steps)
+    const move = (seen.move = await moveOf(run, steps))
     // Only a change of a step ends this.
     if (move.kind === 'wait') return pause(run, seen, move.reason, Infinity)
     const change = changeOf(steps)
@@ -158,19 +198,26 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     const { path, pullRequest } = project
     const open = async () => openPulls(await destinationRepository(path, pullRequest), pullRequest.base)
     if (move.kind === 'judge') {
-      if (!await within(run, seen, await changesOf((...args) => git(path, args), change!.base!.commit, move.made), open, change!.publication?.number)) return
+      if (!(await within(run, seen, await changesOf((...args) => git(path, args), change!.base!.commit, move.made), open, change!.publication?.number))) return
       await table.put(run.id, { ...run, judged: move.made })
       return pause(run, { mark: seen.mark, move: { kind: 'ready' } })
     }
-    if (move.expected && !await within(run, seen, move.expected.map(unchanged), open)) return
-    await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, repository: path, ref: await fetchBranch(path, pullRequest.remote, pullRequest.base) })
+    if (move.expected && !(await within(run, seen, move.expected.map(unchanged), open))) return
+    await work.submit({
+      ...move.request,
+      key: `evolution/${run.id}/${move.step}`,
+      repository: path,
+      ref: await fetchBranch(path, pullRequest.remote, pullRequest.base),
+    })
   }
 
   function tick(): void {
     for (const [id, run] of table.entries()) {
       if (run.ended || turning.has(id)) continue
       turning.add(id)
-      void turn(run).catch((error: unknown) => void process.stderr.write(`evolution: the run ${id} could not be looked at: ${message(error)}\n`)).finally(() => turning.delete(id))
+      void turn(run)
+        .catch((error: unknown) => void process.stderr.write(`evolution: the run ${id} could not be looked at: ${message(error)}\n`))
+        .finally(() => turning.delete(id))
     }
   }
 
@@ -194,20 +241,29 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     const reason = ended || on || !known.move ? known.reason : OFF
     const url = changeOf(steps)?.publication?.url
     return {
-      run: id, finding, project, ...(proposedBy === undefined ? {} : { proposedBy }),
+      run: id,
+      finding,
+      project,
+      ...(proposedBy === undefined ? {} : { proposedBy }),
       state: ended?.state ?? (known.move?.kind === 'ready' ? 'ready' : reason === undefined ? 'running' : 'waiting'),
-      ...(reason === undefined ? {} : { reason: cut(reason) }), began, ...(ended ? { ended: ended.at } : {}), ...(url === undefined ? {} : { pullRequest: url }),
+      ...(reason === undefined ? {} : { reason: cut(reason) }),
+      began,
+      ...(ended ? { ended: ended.at } : {}),
+      ...(url === undefined ? {} : { pullRequest: url }),
       steps: steps.map(({ step, view }) => ({ step, work: view.id, status: view.status })),
     }
   }
 
   let beginning: Promise<unknown> = Promise.resolve()
   async function begin({ project, finding, task, proposedBy }: Params<'evolution.start'>): Promise<Result<'evolution.start'>> {
-    const refuse = (why: string): never => { throw new ApiError('refused', why) }
+    const refuse = (why: string): never => {
+      throw new ApiError('refused', why)
+    }
     if (!on) refuse(OFF)
     const id = `e-${hashDomain('system.evolution.run/v1', { project, finding, task }).slice('sha256:'.length, 'sha256:'.length + 16)}`
     if (table.get(id)) return { run: id, duplicate: true }
-    if (!work.facts().projects.find((one) => one.name === project)?.pullRequest) refuse(`project: ${project} is no workspace of this Host with a pull request destination`)
+    if (!work.facts().projects.find((one) => one.name === project)?.pullRequest)
+      refuse(`project: ${project} is no workspace of this Host with a pull request destination`)
     const { constraints = [] } = task
     // `checkTask` keeps only a list: any other value is judged as it was sent, or it would be lost in silence.
     const wrong = taskErrors(Array.isArray(constraints) ? checkTask(task) : task, workflows.investigate!.task)
@@ -243,9 +299,12 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       return { on, runs: await Promise.all(page.map(viewOfRun)), ...(from + limit < wanted.length ? { next: page.at(-1)!.id } : {}) }
     },
   }
-  ctx.effect(() => () => {
-    clearInterval(timer)
-    return close()
-  }, 'evolution')
+  ctx.effect(
+    () => () => {
+      clearInterval(timer)
+      return close()
+    },
+    'evolution',
+  )
   ctx.provide('evolution', service)
 }

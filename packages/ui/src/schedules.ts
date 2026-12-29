@@ -5,7 +5,21 @@
  * call and no copy is kept; a write reads and writes without giving way to another, so two calls never cross.
  */
 import { randomBytes, randomUUID } from 'node:crypto'
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isUtf8 } from 'node:buffer'
@@ -26,7 +40,11 @@ const MAX_REPORTS = 100
 /** How much of a text of a file the view holds. */
 const MOST_SHOWN = 300
 
-interface Read { path: string; bytes: Buffer; mode: number }
+interface Read {
+  path: string
+  bytes: Buffer
+  mode: number
+}
 /** An entry kept aside: its lines as they were, and where they stood. */
 interface Aside {
   id: string
@@ -45,7 +63,11 @@ interface Aside {
   block: string
 }
 /** `step` is called before a file is put in its place, with which one, and halfway through a move; for tests. */
-interface Io { calendar?: ReturnType<typeof machineCalendar>; now?: () => number; step?: (file: 'aside' | 'settings' | 'question' | 'moved') => void }
+interface Io {
+  calendar?: ReturnType<typeof machineCalendar>
+  now?: () => number
+  step?: (file: 'aside' | 'settings' | 'question' | 'moved') => void
+}
 
 /** What a file holds, or nothing when there is none. */
 export function read(path: string, what: string): Read | undefined {
@@ -91,7 +113,8 @@ function write(path: string, what: string, text: string, before: Read | undefine
     }
     step()
     const now = read(path, what)
-    if (now?.path !== before?.path || (before && !now!.bytes.equals(before.bytes))) throw refused(`${what} was changed by somebody else during this call: try once more`)
+    if (now?.path !== before?.path || (before && !now!.bytes.equals(before.bytes)))
+      throw refused(`${what} was changed by somebody else during this call: try once more`)
     renameSync(temporary, target)
     // So that the rename is on disk before the next write is.
     const directory = openSync(dirname(target), 'r')
@@ -111,7 +134,10 @@ function write(path: string, what: string, text: string, before: Read | undefine
 export function parsed(text: string, what: string, uniqueKeys = true) {
   const document = parseDocument(text, { keepSourceTokens: true, logLevel: 'error', uniqueKeys })
   const [fault] = document.errors
-  if (fault) throw refused(`${what} is not YAML that can be read: ${fault.code}${fault.linePos ? ` at line ${fault.linePos[0].line}, column ${fault.linePos[0].col}` : ''}`)
+  if (fault)
+    throw refused(
+      `${what} is not YAML that can be read: ${fault.code}${fault.linePos ? ` at line ${fault.linePos[0].line}, column ${fault.linePos[0].col}` : ''}`,
+    )
   try {
     return { document, value: document.toJS() as unknown }
   } catch {
@@ -157,7 +183,7 @@ const BOM = '\uFEFF'
 const unmarked = (text: string) => (text.startsWith(BOM) ? text.slice(1) : text)
 
 const lineStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) + 1
-const lineEnd = (text: string, at: number) => (text.indexOf('\n', at) + 1 || text.length)
+const lineEnd = (text: string, at: number) => text.indexOf('\n', at) + 1 || text.length
 const splice = (text: string, start: number, end: number, by: string) => text.slice(0, start) + by + text.slice(end)
 const eolOf = (text: string) => /\r?\n/.exec(text)?.[0] ?? '\n'
 const isBlank = (text: string) => /^([ \t]*\r?\n)*$/.test(text)
@@ -174,7 +200,11 @@ function endOf(text: string, node: unknown): number {
   return end
 }
 
-interface Block { start: number; end: number; indent: number }
+interface Block {
+  start: number
+  end: number
+  indent: number
+}
 
 /**
  * The lines of each entry: the comments directly above its mark `- ` and as far in, its fields, and the comments
@@ -204,14 +234,29 @@ function blocksOf(text: string, { pair }: Settings): Block[] {
 const indented = (block: string, from: number, to: number) => block.replace(new RegExp(`^ {${from}}`, 'gm'), ' '.repeat(to))
 
 /** The list without entry `n`, and what was taken, as it is kept. */
-function take(text: string, settings: Settings, n: number): { text: string; kept: Pick<Aside, 'after' | 'lead' | 'trail' | 'above' | 'below' | 'indent' | 'block'> } {
+function take(
+  text: string,
+  settings: Settings,
+  n: number,
+): { text: string; kept: Pick<Aside, 'after' | 'lead' | 'trail' | 'above' | 'below' | 'indent' | 'block'> } {
   const blocks = blocksOf(text, settings)
   const { start, end, indent } = blocks[n]!
-  const kept = { after: n === 0 ? null : String(settings.entries[n - 1]!.name), lead: '', trail: '', above: '', below: '', indent, block: text.slice(start, end) }
+  const kept = {
+    after: n === 0 ? null : String(settings.entries[n - 1]!.name),
+    lead: '',
+    trail: '',
+    above: '',
+    below: '',
+    indent,
+    block: text.slice(start, end),
+  }
   if (blocks.length === 1) {
     const colon = (settings.pair as { srcToken?: CST.CollectionItem }).srcToken!.sep!.find(({ type }) => type === 'map-value-ind')!.offset + 1
     // Directly under the key the brackets stand beside it, and else where the entry stood.
-    const without = start === lineEnd(text, colon) ? splice(splice(text, start, end, ''), colon, colon, ' []') : splice(text, start, end, `${' '.repeat(indent)}[]${eolOf(text)}`)
+    const without =
+      start === lineEnd(text, colon)
+        ? splice(splice(text, start, end, ''), colon, colon, ' []')
+        : splice(text, start, end, `${' '.repeat(indent)}[]${eolOf(text)}`)
     return { text: without, kept }
   }
   const between = n === 0 ? text.slice(end, blocks[1]!.start) : text.slice(blocks[n - 1]!.end, start)
@@ -278,7 +323,8 @@ function setField(text: string, settings: Settings, n: number, key: 'at' | 'repo
   if (pair) {
     const scalar = pair.value as Scalar
     // A tag may give the text another meaning, as `!!js` does for the Host.
-    if (!isScalar(scalar) || scalar.tag || scalar.type === 'BLOCK_FOLDED' || scalar.type === 'BLOCK_LITERAL') throw refused(`${key} of this entry is written in a way that is changed by hand only`)
+    if (!isScalar(scalar) || scalar.tag || scalar.type === 'BLOCK_FOLDED' || scalar.type === 'BLOCK_LITERAL')
+      throw refused(`${key} of this entry is written in a way that is changed by hand only`)
     const written = typeof value === 'number' ? String(value) : scalar.type === 'QUOTE_SINGLE' ? `'${value.replaceAll("'", "''")}'` : JSON.stringify(value)
     return splice(text, scalar.range![0], scalar.range![1], written)
   }
@@ -291,8 +337,15 @@ function setField(text: string, settings: Settings, n: number, key: 'at' | 'repo
   return splice(text, end, end, `${' '.repeat(column)}${key}: ${value}${eolOf(text)}`)
 }
 
-export const shown = (value: unknown) => (typeof value === 'string' && value.length > MOST_SHOWN ? `${value.slice(0, MOST_SHOWN)}…` : typeof value === 'string' ? value : undefined)
-const fieldsOf = (entry: Record<string, unknown>) => ({ name: shown(entry.name)!, project: shown(entry.project), workflow: shown(entry.workflow), at: shown(entry.at), reports: typeof entry.reports === 'number' && Number.isFinite(entry.reports) ? entry.reports : undefined })
+export const shown = (value: unknown) =>
+  typeof value === 'string' && value.length > MOST_SHOWN ? `${value.slice(0, MOST_SHOWN)}…` : typeof value === 'string' ? value : undefined
+const fieldsOf = (entry: Record<string, unknown>) => ({
+  name: shown(entry.name)!,
+  project: shown(entry.project),
+  workflow: shown(entry.workflow),
+  at: shown(entry.at),
+  reports: typeof entry.reports === 'number' && Number.isFinite(entry.reports) ? entry.reports : undefined,
+})
 const entryOf = (kept: Pick<Aside, 'block'>) => (parsed(kept.block, 'an entry kept aside').value as Record<string, unknown>[])[0]!
 
 /** The Projects that the row `work` of the settings names as workspaces: the Host admits no Work of another. */
@@ -311,7 +364,8 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
     if (!before) return { before, kept: [] }
     const value = parsed(before.bytes.toString(), what).value as { aside?: Aside[] } | null
     const texts = ['id', 'name', 'as', 'since', 'lead', 'trail', 'above', 'below', 'block'] as const
-    if (!Array.isArray(value?.aside) || !value.aside.every((one) => texts.every((key) => typeof one?.[key] === 'string') && Number.isInteger(one.indent))) throw refused(`${what} is not as the dashboard wrote it`)
+    if (!Array.isArray(value?.aside) || !value.aside.every((one) => texts.every((key) => typeof one?.[key] === 'string') && Number.isInteger(one.indent)))
+      throw refused(`${what} is not as the dashboard wrote it`)
     return { before, kept: value.aside }
   }
 
@@ -331,8 +385,21 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
   function resumedOf({ name, project, at }: Record<string, unknown>): { due?: string; pending?: true; retry?: true } {
     if (typeof name !== 'string' || !/^[a-z0-9-]+$/.test(name)) return {}
     try {
-      interface Request { request?: { project?: unknown }; firing?: unknown; retry?: unknown; retryAsked?: unknown; due?: unknown }
-      const state = JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? 'null') as { next?: unknown; at?: unknown; nextAt?: unknown; pending?: Request; last?: Request; settledFiring?: unknown } | null
+      interface Request {
+        request?: { project?: unknown }
+        firing?: unknown
+        retry?: unknown
+        retryAsked?: unknown
+        due?: unknown
+      }
+      const state = JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? 'null') as {
+        next?: unknown
+        at?: unknown
+        nextAt?: unknown
+        pending?: Request
+        last?: Request
+        settledFiring?: unknown
+      } | null
       if (!Number.isSafeInteger(state?.next) || (state!.next as number) < 0) return {}
       const { nextAt, pending, last, settledFiring } = state!
       // The Host drops the stored time with the answer to the request that was made for it.
@@ -373,8 +440,12 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
     } catch {
       // Said below.
     }
-    if (!isDeepStrictEqual(found, meant)) throw refused('the settings file is written in a way that this change would break, such as with an anchor that another entry uses: change it by hand')
-    return () => write(file, 'the settings file', mark + (added && text.endsWith(added) ? text.slice(0, -added.length) : text), before, before.mode, () => step('settings'))
+    if (!isDeepStrictEqual(found, meant))
+      throw refused('the settings file is written in a way that this change would break, such as with an anchor that another entry uses: change it by hand')
+    return () =>
+      write(file, 'the settings file', mark + (added && text.endsWith(added) ? text.slice(0, -added.length) : text), before, before.mode, () =>
+        step('settings'),
+      )
   }
 
   /** Whether a kept entry is one that the settings hold, as after a stop between the two writes. */
@@ -391,7 +462,8 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
 
   /** The next `count` times of `at`, as the Host would read it on this machine. */
   async function times(at: unknown, count: number): Promise<string[]> {
-    if (typeof at !== 'string' || !at.trim() || at.length > MOST_AT || at.startsWith('-') || /\p{Cc}/u.test(at)) throw refused(`that is not a calendar expression: one line of at most ${MOST_AT} characters`)
+    if (typeof at !== 'string' || !at.trim() || at.length > MOST_AT || at.startsWith('-') || /\p{Cc}/u.test(at))
+      throw refused(`that is not a calendar expression: one line of at most ${MOST_AT} characters`)
     let found: string[]
     try {
       found = parseTimes(await calendar(at, { after: new Date(now()).toISOString(), count }))
@@ -428,15 +500,31 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
         if (isDeepStrictEqual(there, entry)) return undefined
         throw refused('name: the settings have a Schedule of this name')
       }
-      if (readAside().kept.some((kept) => kept.name === entry.name)) throw refused('name: a paused or deleted Schedule has this name: put it back, or take another')
+      if (readAside().kept.some((kept) => kept.name === entry.name))
+        throw refused('name: a paused or deleted Schedule has this name: put it back, or take another')
       // One taken out of the settings by hand leaves its state, which the Host takes up: a stored time that has passed fires at once.
-      if (lstatSync(join(home, 'schedules', `${entry.name}.json`), { throwIfNoEntry: false })) throw refused('name: the Host home has a state file of this name: take another name')
+      if (lstatSync(join(home, 'schedules', `${entry.name}.json`), { throwIfNoEntry: false }))
+        throw refused('name: the Host home has a state file of this name: take another name')
       if (!workspacesOf(settings).includes(entry.project)) throw refused(`project: ${entry.project} is not a workspace of this Host`)
       const key = (settings.pair.key as Scalar).range![0]
       const indent = blocksOf(text, settings)[0]?.indent ?? key - lineStart(text, key) + 2
-      const block = stringify([entry], { lineWidth: 0 }).replace(/^(?=.)/gm, ' '.repeat(indent)).replaceAll('\n', eolOf(text))
+      const block = stringify([entry], { lineWidth: 0 })
+        .replace(/^(?=.)/gm, ' '.repeat(indent))
+        .replaceAll('\n', eolOf(text))
       // After no entry of a name, so at the end.
-      const added = put(text, settings, { id: '', name: entry.name, as: 'paused', since: '', after: '', lead: '', trail: '', above: '', below: '', indent, block })
+      const added = put(text, settings, {
+        id: '',
+        name: entry.name,
+        as: 'paused',
+        since: '',
+        after: '',
+        lead: '',
+        trail: '',
+        above: '',
+        below: '',
+        indent,
+        block,
+      })
       return saving(opened, added.text, [...settings.entries, entry])
     },
 
@@ -459,10 +547,18 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
         return isSeq(top) && top.items.some(isRow) ? { text, settings: settingsIn(text) } : undefined
       })
       const inSettings = held(opened?.settings.entries ?? [])
-      const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => {
-        const entry = entryOf(kept)
-        return [{ ...fieldsOf(entry), id: kept.id, as: kept.as, since: kept.since, ...resumedOf(entry) }]
-      }) ?? [])) ?? []
+      const aside =
+        tried(() =>
+          readAside()
+            .kept.filter((kept) => !inSettings(kept))
+            .flatMap(
+              (kept) =>
+                tried(() => {
+                  const entry = entryOf(kept)
+                  return [{ ...fieldsOf(entry), id: kept.id, as: kept.as, since: kept.since, ...resumedOf(entry) }]
+                }) ?? [],
+            ),
+        ) ?? []
       const entries = (opened?.settings.entries ?? []).filter((entry) => typeof entry?.name === 'string').map(fieldsOf)
       return { entries, aside, workspaces: opened ? workspacesOf(opened.settings) : [], ...(failed === undefined ? {} : { failed }) }
     },
@@ -474,21 +570,23 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       const opened = open()
       const n = place(opened.settings, name)
       const now = fieldsOf(opened.settings.entries[n]!)
-      if (was && (was.at !== now.at || was.reports !== now.reports)) throw refused('this Schedule was changed in the settings since the page read what this dialog shows: open it again')
+      if (was && (was.at !== now.at || was.reports !== now.reports))
+        throw refused('this Schedule was changed in the settings since the page read what this dialog shows: open it again')
       const entry: Record<string, unknown> = { ...opened.settings.entries[n]!, at }
       if (reports === null) {
         // The page shows such a value as an empty field, which asks for nothing to be taken out.
         if (entry.reports !== undefined && now.reports === undefined) throw refused('reports of this entry is written in a way that is changed by hand only')
         delete entry.reports
-      }
-      else if (reports !== undefined) {
+      } else if (reports !== undefined) {
         if (entry.workflow !== 'research') throw refused('reports: only a research Schedule asks for reports')
-        if (!Number.isInteger(reports) || (reports as number) < MIN_REPORTS || (reports as number) > MAX_REPORTS) throw refused(`reports: expected a whole number from ${MIN_REPORTS} to ${MAX_REPORTS}`)
+        if (!Number.isInteger(reports) || (reports as number) < MIN_REPORTS || (reports as number) > MAX_REPORTS)
+          throw refused(`reports: expected a whole number from ${MIN_REPORTS} to ${MAX_REPORTS}`)
         entry.reports = reports
       }
       let { text, settings } = opened
       if (opened.settings.entries[n]!.at !== at) text = setField(text, settings, n, 'at', at as string)
-      if (reports !== undefined && opened.settings.entries[n]!.reports !== reports) text = setField(text, settingsIn(text), n, 'reports', reports as number | null)
+      if (reports !== undefined && opened.settings.entries[n]!.reports !== reports)
+        text = setField(text, settingsIn(text), n, 'reports', reports as number | null)
       const save = text === opened.text ? undefined : saving(opened, text, opened.settings.entries.with(n, entry))
       // A copy of this entry that a stop left would, once the entry differs, read as paused beside it.
       const aside = readAside()
@@ -511,7 +609,8 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       } catch {
         // Said below.
       }
-      if (!isDeepStrictEqual(alone, opened.settings.entries[n])) throw refused('this entry does not stand alone, such as with an alias of another one: change it by hand')
+      if (!isDeepStrictEqual(alone, opened.settings.entries[n]))
+        throw refused('this entry does not stand alone, such as with an alias of another one: change it by hand')
       const inSettings = held(opened.settings.entries)
       const others = aside.kept.filter((kept) => kept.name !== name || !inSettings(kept))
       const save = saving(opened, taken.text, opened.settings.entries.toSpliced(n, 1))
@@ -526,10 +625,14 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       if (!kept) throw refused('this entry is no longer kept aside')
       const opened = open()
       const entry = entryOf(kept)
-      if (opened.settings.entries.some((one) => one?.name === entry.name)) throw refused('the name of this Schedule has an entry again, which is not overwritten')
+      if (opened.settings.entries.some((one) => one?.name === entry.name))
+        throw refused('the name of this Schedule has an entry again, which is not overwritten')
       const back = put(opened.text, opened.settings, kept)
       saving(opened, back.text, opened.settings.entries.toSpliced(back.n, 0, entry))()
-      writeAside(aside.kept.filter((one) => one.id !== id), aside.before)
+      writeAside(
+        aside.kept.filter((one) => one.id !== id),
+        aside.before,
+      )
     },
   }
 }

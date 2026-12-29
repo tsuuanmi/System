@@ -34,7 +34,9 @@ export const emptyKimiAnswer = (): KimiAnswer => ({ chatId: '', model: '', block
 export class KimiStream {
   private buffer = Buffer.alloc(0)
   readonly answer: KimiAnswer
-  constructor(answer: KimiAnswer) { this.answer = answer }
+  constructor(answer: KimiAnswer) {
+    this.answer = answer
+  }
 
   push(chunk: Uint8Array): void {
     this.buffer = Buffer.concat([this.buffer, chunk])
@@ -45,7 +47,11 @@ export class KimiStream {
       const body = this.buffer.subarray(5, 5 + length).toString('utf8')
       this.buffer = this.buffer.subarray(5 + length)
       let frame: any
-      try { frame = JSON.parse(body) } catch { continue }
+      try {
+        frame = JSON.parse(body)
+      } catch {
+        continue
+      }
       if (flags & END_STREAM) {
         if (frame?.error) this.answer.errors.push({ code: String(frame.error.code ?? ''), message: String(frame.error.message ?? '') })
       } else fold(frame, this.answer)
@@ -66,12 +72,14 @@ function fold(frame: any, answer: KimiAnswer): void {
   } else if (block && typeof block.id === 'string' && !block.text && !answer.blocks.has(block.id)) answer.blocks.set(block.id, undefined)
   if (block?.error) answer.errors.push({ code: String(block.error.code ?? block.error.reason ?? ''), message: String(block.error.message ?? '') })
   const message = frame.message
-  if (message && Array.isArray(message.references)) for (const reference of message.references) {
-    if (typeof reference?.matchedText !== 'string') continue
-    const urls = (Array.isArray(reference.items) ? reference.items : [])
-      .map((item: any) => item?.search?.base?.url).filter((url: unknown): url is string => typeof url === 'string' && /^https?:\/\//.test(url) && URL.canParse(url))
-    answer.references.set(reference.matchedText, urls)
-  }
+  if (message && Array.isArray(message.references))
+    for (const reference of message.references) {
+      if (typeof reference?.matchedText !== 'string') continue
+      const urls = (Array.isArray(reference.items) ? reference.items : [])
+        .map((item: any) => item?.search?.base?.url)
+        .filter((url: unknown): url is string => typeof url === 'string' && /^https?:\/\//.test(url) && URL.canParse(url))
+      answer.references.set(reference.matchedText, urls)
+    }
   // The system and user messages arrive whole and completed (mask `message`); only the reply's status frame ends the turn.
   if (message?.status === 'MESSAGE_STATUS_COMPLETED' && frame.mask === 'message.status') answer.completed = true
   if (typeof message?.status === 'string' && /FAILED|INTERRUPTED/.test(message.status)) answer.errors.push({ code: message.status, message: '' })
@@ -82,7 +90,7 @@ function fold(frame: any, answer: KimiAnswer): void {
  * reference names, in parentheses, as the ChatGPT Worker writes them, or nothing when it names none.
  */
 export function answerText(answer: KimiAnswer): string {
-  return joinTexts(answer.blocks.values()).replace(/\s*<REF>[\s\S]*?<\/REF>/g, marker => {
+  return joinTexts(answer.blocks.values()).replace(/\s*<REF>[\s\S]*?<\/REF>/g, (marker) => {
     const urls = [...new Set(answer.references.get(marker.trimStart()) ?? [])]
     return urls.length ? ` (${urls.join(', ')})` : ''
   })

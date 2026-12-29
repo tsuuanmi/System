@@ -48,7 +48,11 @@ const issuesOf = (schema: z.ZodType, value: unknown): Issues => schema.safeParse
  * names every unknown key, however many and long.
  */
 const describe = (issues: Issues): string =>
-  issues.slice(0, 5).map(({ path, message }) => `${path.map(String).join('.') || 'the result'}: ${message}`.slice(0, 150)).join('; ').replace(/\s+/g, ' ')
+  issues
+    .slice(0, 5)
+    .map(({ path, message }) => `${path.map(String).join('.') || 'the result'}: ${message}`.slice(0, 150))
+    .join('; ')
+    .replace(/\s+/g, ' ')
 
 /** The JSON form, which is what the store keeps. A value that has none becomes `null`, which `plain` marks. */
 function jsonForm(value: unknown): unknown {
@@ -66,12 +70,14 @@ function jsonForm(value: unknown): unknown {
  */
 function plain<T>(returned: T, names: readonly string[]): T {
   if (typeof returned !== 'object' || returned === null || Array.isArray(returned)) return returned
-  return Object.fromEntries(names.flatMap((name) => {
-    const own = (returned as Record<string, unknown>)[name]
-    const value = jsonForm(own)
-    // A `null` the port did not say is none a schema may take: NaN is refused by each.
-    return value === undefined ? [] : [[name, value === null && own !== null ? Number.NaN : value]]
-  })) as T
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const own = (returned as Record<string, unknown>)[name]
+      const value = jsonForm(own)
+      // A `null` the port did not say is none a schema may take: NaN is refused by each.
+      return value === undefined ? [] : [[name, value === null && own !== null ? Number.NaN : value]]
+    }),
+  ) as T
 }
 
 type Figures = { quota?: Quota; usage?: Usage }

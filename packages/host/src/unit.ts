@@ -5,7 +5,11 @@
 import { dirname, join } from 'node:path'
 
 /** One word of a unit line: quoted, with the characters systemd reads specially made literal. */
-const word = (text: string, exec = false) => `"${text.replace(/[\\"]/g, '\\$&').replace(/%/g, '%%').replace(/\$/g, exec ? '$$$$' : '$')}"`
+const word = (text: string, exec = false) =>
+  `"${text
+    .replace(/[\\"]/g, '\\$&')
+    .replace(/%/g, '%%')
+    .replace(/\$/g, exec ? '$$$$' : '$')}"`
 
 export interface UnitInput {
   /** The Node that runs the Host, as an absolute path. */

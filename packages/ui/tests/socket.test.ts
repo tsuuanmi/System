@@ -45,19 +45,31 @@ async function host(t: TestContext, workers = workerList()) {
   return { home, reads: () => reads }
 }
 
-interface Reply { status: number; type: string; body: string }
+interface Reply {
+  status: number
+  type: string
+  body: string
+}
 /** One request over the socket of a page. */
 const over = (path: string, url: string, headers: OutgoingHttpHeaders = {}, method = 'GET', body?: string) =>
   new Promise<Reply>((resolve, reject) => {
     httpRequest({ socketPath: path, path: url, method, headers, agent: false }, (answer) => {
       let text = ''
-      answer.setEncoding('utf8').on('data', (chunk) => (text += chunk)).on('end', () => resolve({ status: answer.statusCode!, type: answer.headers['content-type']!, body: text }))
-    }).on('error', reject).end(body)
+      answer
+        .setEncoding('utf8')
+        .on('data', (chunk) => (text += chunk))
+        .on('end', () => resolve({ status: answer.statusCode!, type: answer.headers['content-type']!, body: text }))
+    })
+      .on('error', reject)
+      .end(body)
   })
 
 /** The program, started with `args`; it runs when its line is printed. */
 async function command(t: TestContext, home: string, args: string[], env: Record<string, string> = {}) {
-  const child = spawn(process.execPath, [UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home, ...CACHE, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [UI, ...args], {
+    env: { PATH: process.env.PATH, SYSTEM_HOME: home, ...CACHE, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
   t.after(() => void child.kill())
   let errors = ''
@@ -66,7 +78,13 @@ async function command(t: TestContext, home: string, args: string[], env: Record
     createInterface({ input: child.stdout }).once('line', resolve)
     child.once('close', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
   })
-  return { line, kill: async () => { child.kill('SIGKILL'); await exited } }
+  return {
+    line,
+    kill: async () => {
+      child.kill('SIGKILL')
+      await exited
+    },
+  }
 }
 const LOGIN = 'a@example.com'
 const PAGE = 'machine.example.ts.net'
@@ -94,9 +112,18 @@ async function writer(path: string, names: string) {
   const token: string = (await view()).write
   const write = async (body: object, headers: OutgoingHttpHeaders = WRITER) => {
     const reply = await over(path, '/label', headers, 'POST', JSON.stringify(body))
-    return { status: reply.status, ...(reply.type.startsWith('application/json') ? JSON.parse(reply.body) : {}) as { label?: string; refused?: string } }
+    return { status: reply.status, ...((reply.type.startsWith('application/json') ? JSON.parse(reply.body) : {}) as { label?: string; refused?: string }) }
   }
-  return { path, names, dir: dirname(names), view, token, write, save: (ref: string, label: unknown) => write({ token, ref, label }), file: () => readFileSync(names, 'utf8') }
+  return {
+    path,
+    names,
+    dir: dirname(names),
+    view,
+    token,
+    write,
+    save: (ref: string, label: unknown) => write({ token, ref, label }),
+    file: () => readFileSync(names, 'utf8'),
+  }
 }
 
 /** A page in this process that may write, with its names file. */
@@ -108,10 +135,12 @@ async function writable(t: TestContext, { absent = false, workers = workerList()
   t.after(() => void server.close())
   const path = join(closed(t), 'ui.sock')
   await listenOn(server, path)
-  return { reads, ...await writer(path, names) }
+  return { reads, ...(await writer(path, names)) }
 }
 
-test('a page listens in a directory of the user that is closed to others, and nowhere else, and leaves any other file alone', { timeout: 300_000 }, async (t) => {
+test('a page listens in a directory of the user that is closed to others, and nowhere else, and leaves any other file alone', {
+  timeout: 300_000,
+}, async (t) => {
   const dir = closed(t)
   const open = [0o755, 0o710, 0o701].map((mode): [string, RegExp] => {
     const own = closed(t)
@@ -142,15 +171,21 @@ test('a page listens in a directory of the user that is closed to others, and no
 
 test('the program refuses --socket with --port, without a path and without --allow', { timeout: 300_000 }, async (t) => {
   const path = join(closed(t), 'ui.sock')
-  await Promise.all(([
-    [['--socket', path, '--allow', LOGIN, '--port', '0'], /ui ended with 2: ui: give --socket or --port, not both/],
-    [['--socket', '', '--allow', LOGIN], /ui ended with 2: ui: --socket needs a path/],
-    [['--socket', path], /ui ended with 2: ui: --socket needs --allow: .*no login/],
-  ] as const).map(([args, message]) => assert.rejects(command(t, closed(t), [...args]), message)))
+  await Promise.all(
+    (
+      [
+        [['--socket', path, '--allow', LOGIN, '--port', '0'], /ui ended with 2: ui: give --socket or --port, not both/],
+        [['--socket', '', '--allow', LOGIN], /ui ended with 2: ui: --socket needs a path/],
+        [['--socket', path], /ui ended with 2: ui: --socket needs --allow: .*no login/],
+      ] as const
+    ).map(([args, message]) => assert.rejects(command(t, closed(t), [...args]), message)),
+  )
   assert.equal(existsSync(path), false)
 })
 
-test('--socket answers the allowed login alone, leaves a live page alone and replaces the socket of one that ended, and writes only with --names', { timeout: 300_000 }, async (t) => {
+test('--socket answers the allowed login alone, leaves a live page alone and replaces the socket of one that ended, and writes only with --names', {
+  timeout: 300_000,
+}, async (t) => {
   const { home } = await host(t)
   const path = join(closed(t), 'ui.sock')
   const names = join(closed(t), 'names.json')
@@ -207,11 +242,18 @@ test('a label is written only with the allowed login, the Origin of the page and
   assert.notEqual(page.token, earlier)
 
   const body = { token: page.token, ref: 'codex/1', label: 'New' }
-  for (const [what, status, sent, headers] of [...refusals(page.token, 'https://localhost'), ['the token of another start', 403, { ...body, token: earlier }, WRITER]] as const) {
+  for (const [what, status, sent, headers] of [
+    ...refusals(page.token, 'https://localhost'),
+    ['the token of another start', 403, { ...body, token: earlier }, WRITER],
+  ] as const) {
     assert.equal((await page.write(sent, headers)).status, status, what)
     assert.equal(page.file(), before, what)
   }
-  for (const [broken, status] of [['null', 403], ['{', 400]] as const) assert.equal((await over(page.path, '/label', WRITER, 'POST', broken)).status, status, broken)
+  for (const [broken, status] of [
+    ['null', 403],
+    ['{', 400],
+  ] as const)
+    assert.equal((await over(page.path, '/label', WRITER, 'POST', broken)).status, status, broken)
   assert.equal((await over(page.path, '/label', WRITER, 'PUT', JSON.stringify(body))).status, 405)
   assert.equal(page.file(), before)
   // With every part it is written, and the view is another one to a page that holds it.
@@ -220,7 +262,10 @@ test('a label is written only with the allowed login, the Origin of the page and
   assert.notEqual((await page.view()).tag, tag)
 })
 
-test('on Linux a port with --allow saves a label by the rules of the socket', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 300_000 }, async (t) => {
+test('on Linux a port with --allow saves a label by the rules of the socket', {
+  skip: process.platform !== 'linux' && "the guard of a port is Linux's",
+  timeout: 300_000,
+}, async (t) => {
   const { home } = await host(t)
   const names = join(closed(t), 'names.json')
   writeFileSync(names, JSON.stringify(NAMES))
@@ -229,9 +274,10 @@ test('on Linux a port with --allow saves a label by the rules of the socket', { 
   const { line } = await command(t, home, ['--port', '0', '--names', names], { SYSTEM_UI_ALLOW: LOGIN })
   const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(line)![1]}`
   // `fetch` sends a Host of its own, `127.0.0.1`.
-  const { write: token } = await (await fetch(`${at}/view.json`, { headers: READER })).json() as { write: string }
+  const { write: token } = (await (await fetch(`${at}/view.json`, { headers: READER })).json()) as { write: string }
   assert.match(token, /^[0-9a-f]{64}$/)
-  const write = async (sent: object, headers: Record<string, string>) => (await fetch(`${at}/label`, { method: 'POST', headers, body: JSON.stringify(sent) })).status
+  const write = async (sent: object, headers: Record<string, string>) =>
+    (await fetch(`${at}/label`, { method: 'POST', headers, body: JSON.stringify(sent) })).status
   for (const [what, status, sent, headers] of refusals(token, at)) {
     assert.equal(await write(sent, headers), status, what)
     assert.equal(readFileSync(names, 'utf8'), before, what)
@@ -240,7 +286,9 @@ test('on Linux a port with --allow saves a label by the rules of the socket', { 
   assert.equal(JSON.parse(readFileSync(names, 'utf8'))['codex/1'].label, 'New')
 })
 
-test('without --allow, without a names file and on a port of another system than Linux no request writes, and the view gives no token', { timeout: 300_000 }, async (t) => {
+test('without --allow, without a names file and on a port of another system than Linux no request writes, and the view gives no token', {
+  timeout: 300_000,
+}, async (t) => {
   const { home } = await host(t)
   const names = join(closed(t), 'names.json')
   writeFileSync(names, JSON.stringify(NAMES))
@@ -251,8 +299,18 @@ test('without --allow, without a names file and on a port of another system than
     ['another system', await page(t, home, { allow: LOGIN, names, platform: 'darwin' }), WRITER],
   ] as [string, string, Record<string, string>][]) {
     const view = await fetch(`${at}/view.json`, { headers })
-    assert.deepEqual([view.status, (await view.json() as { write?: string }).write], [200, undefined], what)
-    assert.equal((await fetch(`${at}/label`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'codex/1', label: 'New' }) })).status, 405, what)
+    assert.deepEqual([view.status, ((await view.json()) as { write?: string }).write], [200, undefined], what)
+    assert.equal(
+      (
+        await fetch(`${at}/label`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ ref: 'codex/1', label: 'New' }),
+        })
+      ).status,
+      405,
+      what,
+    )
   }
   assert.equal(readFileSync(names, 'utf8'), JSON.stringify(NAMES))
 })
@@ -288,7 +346,9 @@ test('saving a label changes that one label, keeps all else and a later edit by 
   assert.deepEqual(readdirSync(page.dir).sort(), ['names.json'])
 })
 
-test('a names file that is not there or refused shows its names when it is written by hand, or is made by the first label, and one that is a link stays one', { timeout: 300_000 }, async (t) => {
+test('a names file that is not there or refused shows its names when it is written by hand, or is made by the first label, and one that is a link stays one', {
+  timeout: 300_000,
+}, async (t) => {
   const page = await writable(t, { absent: true })
   const save = (label: string) => page.save('codex/1', label)
   assert.equal((await page.view()).namesFailed, 'there is no such file')
@@ -297,10 +357,13 @@ test('a names file that is not there or refused shows its names when it is writt
   writeFileSync(page.names, JSON.stringify(NAMES))
   const repaired = await page.view()
   assert.deepEqual([repaired.labels, repaired.namesFailed], [{ 'claude-code/1': 'Night work', 'codex/1': 'Spare' }, undefined], 'a repaired file')
-  assert.deepEqual(repaired.accounts.slice(0, 2).map(({ ref, email, resets }: any) => [ref, email, resets]), [
-    ['claude-code/1', 'night@example.com', [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]],
-    ['codex/1', 'day@example.com', undefined],
-  ])
+  assert.deepEqual(
+    repaired.accounts.slice(0, 2).map(({ ref, email, resets }: any) => [ref, email, resets]),
+    [
+      ['claude-code/1', 'night@example.com', [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]],
+      ['codex/1', 'day@example.com', undefined],
+    ],
+  )
   rmSync(page.names)
 
   // An empty label of an Account without an entry makes nothing.

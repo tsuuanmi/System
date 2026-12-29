@@ -24,7 +24,9 @@ export class LockHeld extends Error {
   }
 }
 
-interface Lock { release(): Promise<void> }
+interface Lock {
+  release(): Promise<void>
+}
 /** Take the lock `name` of the canonical home; `undefined` when another holder has it. */
 type Take = (canonical: string, name: Name) => Promise<Lock | undefined>
 

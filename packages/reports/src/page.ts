@@ -82,7 +82,7 @@ export const named = (file = ''): Set<string> => new Set([...file.matchAll(marke
 
 /** One Question's part. A line of it that would read as a marker gets a backslash before its `<`, and a fence it leaves open is closed. */
 export function partOf(question: string, work: string, title: string, day: string, result: string): { work: string; text: string } {
-  const body = `## ${title}\n\n${day}, Work \`${work}\`\n\n${result}${result.endsWith('\n') ? '' : '\n'}`.replace(marker, line => line.replace('<', '\\<'))
+  const body = `## ${title}\n\n${day}, Work \`${work}\`\n\n${result}${result.endsWith('\n') ? '' : '\n'}`.replace(marker, (line) => line.replace('<', '\\<'))
   const close = fenced(body)
   return { work, text: `<!-- system:result ${question} ${work} -->\n${body}${close === undefined ? '' : `${close}\n`}<!-- /system:result ${work} -->` }
 }
@@ -93,10 +93,11 @@ export const dayIn = ({ work, text }: { work: string; text: string }): string | 
 
 /** The file with the command's part replaced, or added at the end where it has none. Every other character stays. */
 export function place(file: string | undefined, heading: string, parts: Held['parts'], works?: Set<string>): string {
-  const own = [
-    ...(works ? [`<!-- system:written ${[...works].sort().join(' ')} -->`] : []),
-    ...[...parts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, one]) => one.text),
-  ].join('\n\n') + '\n'
+  const own =
+    [
+      ...(works ? [`<!-- system:written ${[...works].sort().join(' ')} -->`] : []),
+      ...[...parts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, one]) => one.text),
+    ].join('\n\n') + '\n'
   const word = createHash('sha256').update(own).digest('hex').slice(0, 12)
   const marked = `<!-- system:results ${word} -->\n${own}<!-- /system:results ${word} -->`
   const before = file ?? `# ${heading}\n`

@@ -20,7 +20,10 @@ async function tests(): Promise<[args: string[], said: string]> {
     if (changed.length === 0) return every('nothing differs from the common ancestor with origin/dev')
     const chosen = testsOf(changed)
     if (chosen.length === 0) return every('no test file reaches the documents that differ')
-    return [['--test', ...chosen], `a choice, ${chosen.length} of ${testFiles().length} test files: only documents differ from the common ancestor with origin/dev`]
+    return [
+      ['--test', ...chosen],
+      `a choice, ${chosen.length} of ${testFiles().length} test files: only documents differ from the common ancestor with origin/dev`,
+    ]
   } catch (error) {
     return every(`the choice failed: ${(error instanceof Error ? error.message : String(error)).trim().replace(/\s+/g, ' ')}`)
   }

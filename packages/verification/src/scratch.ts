@@ -7,7 +7,20 @@ import { addWorktree, git, GitError, inTurn } from '@system/git'
 import { ATTEMPT_ENV, endProcesses, settleAttempt } from '@system/work/processes'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmdirSync, type Stats } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  type Stats,
+} from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -46,7 +59,14 @@ export const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REP
  * sparse. An abort and `limitMs` end git, and here also what it started, such as a filter; an abort rejects with the reason
  * of `signal`.
  */
-export async function checkOut(repository: string, worktree: string, commit: string, attempt: string, signal: AbortSignal, limitMs = CHECKOUT_MS): Promise<void> {
+export async function checkOut(
+  repository: string,
+  worktree: string,
+  commit: string,
+  attempt: string,
+  signal: AbortSignal,
+  limitMs = CHECKOUT_MS,
+): Promise<void> {
   try {
     await addWorktree(repository, worktree, commit, gitEnv(attempt), { signal, timeoutMs: limitMs, whole: true })
   } catch (error) {
@@ -56,7 +76,8 @@ export async function checkOut(repository: string, worktree: string, commit: str
   }
 }
 
-const report = (scratch: string, error: unknown) => void process.stderr.write(`verification: removing ${scratch}: ${error instanceof Error ? error.message : String(error)}\n`)
+const report = (scratch: string, error: unknown) =>
+  void process.stderr.write(`verification: removing ${scratch}: ${error instanceof Error ? error.message : String(error)}\n`)
 
 /** Remove the registration of the checkout of `scratch`, whose files are gone, in the caller's turn. What git cannot remove is reported. */
 async function unregister(repository: string, scratch: string, attempt: string, limitMs: number): Promise<void> {
@@ -92,27 +113,31 @@ function look(scratch: string): { found?: Stats; fd?: number } {
  * Give the user access to all of an open directory, `fd`, or of `directory` where none is held open, in a process beside
  * the Host's thread. It never fails: the removal reports what is left.
  */
-const openUp = (directory: string, fd: number | undefined, attempt: string, limitMs: number) => new Promise<void>((done) => {
-  let child: ChildProcess
-  try {
-    // The command gets the open directory as its own 3.
-    child = spawn('chmod', ['-R', 'u+rwX', fd === undefined ? directory : `${OPEN_DIRECTORIES}/3`], { stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'], env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
-  } catch {
-    // Some errors, such as ENOMEM, are thrown and not emitted.
-    return done()
-  }
-  const timer = setTimeout(() => {
-    // Not waited for: on storage that does not answer not even KILL ends it at once.
-    child.kill('SIGKILL')
-    child.unref()
-    done()
-  }, limitMs)
-  const end = () => {
-    clearTimeout(timer)
-    done()
-  }
-  child.on('error', end).on('exit', end)
-})
+const openUp = (directory: string, fd: number | undefined, attempt: string, limitMs: number) =>
+  new Promise<void>((done) => {
+    let child: ChildProcess
+    try {
+      // The command gets the open directory as its own 3.
+      child = spawn('chmod', ['-R', 'u+rwX', fd === undefined ? directory : `${OPEN_DIRECTORIES}/3`], {
+        stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'],
+        env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt },
+      })
+    } catch {
+      // Some errors, such as ENOMEM, are thrown and not emitted.
+      return done()
+    }
+    const timer = setTimeout(() => {
+      // Not waited for: on storage that does not answer not even KILL ends it at once.
+      child.kill('SIGKILL')
+      child.unref()
+      done()
+    }, limitMs)
+    const end = () => {
+      clearTimeout(timer)
+      done()
+    }
+    child.on('error', end).on('exit', end)
+  })
 
 const reportOther = (scratch: string) => report(scratch, 'it is not the directory the Host made and is left as it is')
 
@@ -148,7 +173,7 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
   const { found, fd } = look(scratch)
   const inside = fd === undefined ? scratch : `${OPEN_DIRECTORIES}/${fd}`
   /** Other removals in the repository are waited for before the last look at the name, not between that look and git. */
-  const turn = <T>(run: () => Promise<T>) => repository ? inTurn(repository, { [ATTEMPT_ENV]: attempt }, run) : run()
+  const turn = <T>(run: () => Promise<T>) => (repository ? inTurn(repository, { [ATTEMPT_ENV]: attempt }, run) : run())
   try {
     if (!found?.isDirectory() || found.uid !== process.getuid?.()) {
       // Looked at again in the turn: something may have taken the name meanwhile, and git deletes behind a link, or what had it may be gone.
@@ -187,7 +212,8 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
     if (failure) throw failure
     // The directory last: a Host killed before this leaves what a later one starts from.
     if (fd !== undefined || inPlace()) {
-      for (const entry of readdirSync(inside, { encoding: 'buffer' })) await rm(Buffer.concat([Buffer.from(`${inside}/`), entry]), { recursive: true, force: true })
+      for (const entry of readdirSync(inside, { encoding: 'buffer' }))
+        await rm(Buffer.concat([Buffer.from(`${inside}/`), entry]), { recursive: true, force: true })
     }
     // By name, which may have gone or been taken while git ran: the files are deleted, so that is no failure.
     try {
@@ -207,7 +233,7 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
 
 /** `removeScratch` for a caller that has its result: what cannot be removed is reported and changes nothing. */
 export const discardScratch = (kind: Kind, attempt: string, repository?: string, limitMs?: number): Promise<void> =>
-  removeScratch(kind, attempt, repository, limitMs).catch(error => report(scratchOf(kind, attempt), error))
+  removeScratch(kind, attempt, repository, limitMs).catch((error) => report(scratchOf(kind, attempt), error))
 
 /**
  * End what an earlier Host left of an Attempt of a Work on `repository`. What cannot be removed is reported and does not

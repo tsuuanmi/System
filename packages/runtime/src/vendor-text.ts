@@ -23,10 +23,18 @@ const SIGNED_OUT =
  * it stand only words of the CLI's own, as in "API Error: 403", and the JSON after them: any other can name another service.
  */
 const BLOCKED = (() => {
-  const [words, one, named] = ['(?:disabled|deactivated|suspended|banned)', '(?:account|organi[sz]ation)', '(?:(?:your|this|the) (?:(?:openai|chatgpt|codex|claude(?: code)?|anthropic) )?)?']
-  const before = '(?:(?:(?:api error|failed to authenticate|please run /login|invalid api key|too many requests|unexpected status|unauthorized|forbidden|\\d{3})(?: ?[:.·])? ){1,6}(?:\\{.{0,200}?"(?:message|code)": ?")?)?'
+  const [words, one, named] = [
+    '(?:disabled|deactivated|suspended|banned)',
+    '(?:account|organi[sz]ation)',
+    '(?:(?:your|this|the) (?:(?:openai|chatgpt|codex|claude(?: code)?|anthropic) )?)?',
+  ]
+  const before =
+    '(?:(?:(?:api error|failed to authenticate|please run /login|invalid api key|too many requests|unexpected status|unauthorized|forbidden|\\d{3})(?: ?[:.·])? ){1,6}(?:\\{.{0,200}?"(?:message|code)": ?")?)?'
   const said = `(?:has been|is|was) (?:(?:temporarily|permanently|currently) )?${words}\\b(?! (?:from|in|on|for(?! (?:violat|abus)))\\b)|${words}(?=$|[.:,·])`
-  return new RegExp(`^${before}(?:${named}${one}(?: org-[\\w-]{1,80}| [\\w.+-]{1,80}@[\\w.-]{1,80})? (?:${said})|we(?:['’]ve| have) (?:(?:temporarily|permanently) )?${words} (?:your|this|the) ${one}\\b|your (?:(?:anthropic|openai)_)?api[_ ]key belongs to a ${words} ${one}\\b|${one}_${words}\\b(?!"? ?[:=]))`, 'im')
+  return new RegExp(
+    `^${before}(?:${named}${one}(?: org-[\\w-]{1,80}| [\\w.+-]{1,80}@[\\w.-]{1,80})? (?:${said})|we(?:['’]ve| have) (?:(?:temporarily|permanently) )?${words} (?:your|this|the) ${one}\\b|your (?:(?:anthropic|openai)_)?api[_ ]key belongs to a ${words} ${one}\\b|${one}_${words}\\b(?!"? ?[:=]))`,
+    'im',
+  )
 })()
 /** Whether `read` says it. A tag of a page, a word of an MCP server or a line that ends in a colon, anywhere in all that was `printed`, makes it none. */
 export const saysBlocked = (printed: string, read = printed): boolean => BLOCKED.test(read) && !/<[!/a-z]|mcp|:\s*$/im.test(printed)

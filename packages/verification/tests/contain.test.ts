@@ -52,34 +52,70 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   const writes = (path: string) => allows(rules, 'file-write-create', path)
   const connects = (path: string, text = rules) => allows(text, 'network-outbound', path, true)
 
-  for (const path of [at('home'), at('home', 'secret'), at('home', 'node', 'other'), at(odd, 'f'), at('later', 'f'), at('home-2', 'gone', 'f'), at('cache', 'unmade', 'f')]) assert.equal(reads(path), false, `${path} is hidden`)
+  for (const path of [
+    at('home'),
+    at('home', 'secret'),
+    at('home', 'node', 'other'),
+    at(odd, 'f'),
+    at('later', 'f'),
+    at('home-2', 'gone', 'f'),
+    at('cache', 'unmade', 'f'),
+  ])
+    assert.equal(reads(path), false, `${path} is hidden`)
   assert.equal(allows(rules, 'process-exec', at('home', 'secret')), false, 'a hidden program is not run')
   assert.equal(reads(at('home', 'tools', 'login', 'auth.json')), false, 'a hidden path in a directory that is opened again stays hidden')
-  for (const path of [at('home', 'node', 'bin', 'node'), at('home', 'tools', 'x'), at('home', 'scratch', 'f'), at('home-2', 'f'), '/usr/lib/x']) assert.equal(reads(path), true, `${path} is read`)
+  for (const path of [at('home', 'node', 'bin', 'node'), at('home', 'tools', 'x'), at('home', 'scratch', 'f'), at('home-2', 'f'), '/usr/lib/x'])
+    assert.equal(reads(path), true, `${path} is read`)
   assert.equal(allows(rules, 'process-exec', at('home', 'node', 'bin', 'node')), true)
   // Without it no program finds the real path of what is opened again. It lists nothing.
-  for (const path of [at('home'), at('home', 'link'), at('home', 'node')]) assert.equal(allows(rules, 'file-read-metadata', path), true, `${path} is on the way`)
+  for (const path of [at('home'), at('home', 'link'), at('home', 'node')])
+    assert.equal(allows(rules, 'file-read-metadata', path), true, `${path} is on the way`)
   assert.equal(allows(rules, 'file-read-metadata', at('home', 'secret')), false)
 
   for (const path of [at('home', 'scratch', 'f'), at('spool', 'f'), '/dev/null']) assert.equal(writes(path), true, `${path} is written`)
-  for (const path of ['/usr/local/f', '/private/etc/f', '/dev/ttys001', at('home', 'f'), at('home', 'tools', 'f'), at('home-2', 'f')]) assert.equal(writes(path), false, `${path} is not written`)
+  for (const path of ['/usr/local/f', '/private/etc/f', '/dev/ttys001', at('home', 'f'), at('home', 'tools', 'f'), at('home-2', 'f')])
+    assert.equal(writes(path), false, `${path} is not written`)
   // A second name in the scratch directory would open the file to reads or writes there.
   for (const path of [at('home', 'secret'), at('home', 'tools', 'x'), at('home-2', 'f')]) assert.equal(allows(rules, 'file-link', path), false)
   assert.equal(allows(rules, 'file-link', at('home', 'scratch', 'f')), true)
 
   assert.equal(allows(rules, 'network-outbound', '*:443'), true)
-  assert.deepEqual([at('home', 'socket'), at('home', 'scratch', 's'), '/private/var/run/mDNSResponder', '/private/var/run/docker.sock', at('home-2', 's')].map((path) => connects(path)), [true, true, true, false, false])
+  assert.deepEqual(
+    [at('home', 'socket'), at('home', 'scratch', 's'), '/private/var/run/mDNSResponder', '/private/var/run/docker.sock', at('home-2', 's')].map((path) =>
+      connects(path),
+    ),
+    [true, true, true, false, false],
+  )
   const closed = `(version 1)(allow default)${containRules({ ...policy, network: false })}`
-  assert.deepEqual(['network-outbound', 'network-bind', 'network-inbound'].map((one) => allows(closed, one, '*:443')), [false, false, false])
-  assert.deepEqual([at('home', 'scratch', 's'), '/private/var/run/mDNSResponder'].map((path) => connects(path, closed)), [true, false], 'a socket of its own is no network')
-  assert.deepEqual(['network-bind', 'network-inbound'].map((one) => allows(closed, one, at('home', 'scratch', 's'), true)), [true, true])
+  assert.deepEqual(
+    ['network-outbound', 'network-bind', 'network-inbound'].map((one) => allows(closed, one, '*:443')),
+    [false, false, false],
+  )
+  assert.deepEqual(
+    [at('home', 'scratch', 's'), '/private/var/run/mDNSResponder'].map((path) => connects(path, closed)),
+    [true, false],
+    'a socket of its own is no network',
+  )
+  assert.deepEqual(
+    ['network-bind', 'network-inbound'].map((one) => allows(closed, one, at('home', 'scratch', 's'), true)),
+    [true, true],
+  )
   // What would have another program act for the Check.
   for (const operation of ['lsopen', 'appleevent-send', 'mach-priv-task-port']) assert.equal(allows(rules, operation, ''), false)
 
-  assert.throws(() => containRules({ ...policy, writable: [at('missing')] }), (error: Error) => error.message.startsWith('containment is not available: ') && error.message.includes(at('missing')))
+  assert.throws(
+    () => containRules({ ...policy, writable: [at('missing')] }),
+    (error: Error) => error.message.startsWith('containment is not available: ') && error.message.includes(at('missing')),
+  )
   // Who writes a directory renames what is in it, and no rule names the new path.
-  assert.throws(() => containRules({ ...policy, writable: [at('home', 'tools')] }), (error: Error) => error.message.startsWith('containment is not available: ') && error.message.includes(at('home', 'tools', 'login')))
-  for (const opened of [{ writable: [at('home', 'tools'), at('home', 'tools', 'login')] }, { writable: [at('home', 'tools')], readable: [at('home', 'tools', 'login')] }]) {
+  assert.throws(
+    () => containRules({ ...policy, writable: [at('home', 'tools')] }),
+    (error: Error) => error.message.startsWith('containment is not available: ') && error.message.includes(at('home', 'tools', 'login')),
+  )
+  for (const opened of [
+    { writable: [at('home', 'tools'), at('home', 'tools', 'login')] },
+    { writable: [at('home', 'tools')], readable: [at('home', 'tools', 'login')] },
+  ]) {
     assert.doesNotThrow(() => containRules({ ...policy, ...opened }), 'one named both ways is open')
   }
 })

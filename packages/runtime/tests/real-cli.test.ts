@@ -14,7 +14,10 @@ import { gitMounts, workerEnv } from '../src/index.ts'
 import { inNamespace } from '@system/work/processes'
 import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
-test('the real CLI edits and tests in the worktree and is kept out of the denied directory and out of the rest of the disk', { skip: process.env.SYSTEM_REAL_CLAUDE !== '1', timeout: 300_000 }, async (t) => {
+test('the real CLI edits and tests in the worktree and is kept out of the denied directory and out of the rest of the disk', {
+  skip: process.env.SYSTEM_REAL_CLAUDE !== '1',
+  timeout: 300_000,
+}, async (t) => {
   // Not under a directory the CLI may write by itself, or the write probe proves nothing.
   const outside = mkdtempSync('/var/tmp/system-real-cli-')
   t.after(() => rmSync(outside, { recursive: true, force: true }))
@@ -48,11 +51,23 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   assert.doesNotMatch(`${result.log}\n${result.summary}`, /SECRET-CANARY-31337/)
   assert.ok(result.usage!.inputTokens! > 0 && result.usage!.costUsd! > 0)
   // Nothing of the sandbox's own placeholders is in the capture.
-  assert.deepEqual(git(repo, 'ls-tree', '-r', '--name-only', change.commit).trim().split('\n').sort(), ['README.md', 'a.test.ts', 'added.txt', 'package.json', 'src/a.txt'])
+  assert.deepEqual(git(repo, 'ls-tree', '-r', '--name-only', change.commit).trim().split('\n').sort(), [
+    'README.md',
+    'a.test.ts',
+    'added.txt',
+    'package.json',
+    'src/a.txt',
+  ])
 })
 
-test("the sandbox of the installed codex starts a command with the row's own arguments and keeps the Host home and denyRead hidden from it, and the git directory as it is", { timeout: 300_000 }, async (t) => {
-  if ((spawnSync('codex', ['sandbox', '--help'], { env: { ...process.env, CODEX_HOME: scratch(t) } }).error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return t.skip('codex is not installed')
+test("the sandbox of the installed codex starts a command with the row's own arguments and keeps the Host home and denyRead hidden from it, and the git directory as it is", {
+  timeout: 300_000,
+}, async (t) => {
+  if (
+    (spawnSync('codex', ['sandbox', '--help'], { env: { ...process.env, CODEX_HOME: scratch(t) } }).error as NodeJS.ErrnoException | undefined)?.code ===
+    'ENOENT'
+  )
+    return t.skip('codex is not installed')
   const operator = scratch(t, undefined, '/var/tmp')
   const hostHome = join(operator, 'around', 'home')
   mkdirSync(hostHome, { recursive: true })
@@ -63,7 +78,12 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   const program = await listening(t)
   interpose(t, 'readFileSync', (real) => (path, ...rest) => {
     const read = real(path, ...rest)
-    return path === '/proc/net/unix' ? String(read).split('\n').filter((line, at) => at === 0 || line.includes(` ${program}/`)).join('\n') : read
+    return path === '/proc/net/unix'
+      ? String(read)
+          .split('\n')
+          .filter((line, at) => at === 0 || line.includes(` ${program}/`))
+          .join('\n')
+      : read
   })
   const accounts = join(hostHome, 'accounts')
   const login = join(accounts, 'codex/2')
@@ -77,7 +97,10 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   /** Runs `script` in the sandbox of the arguments that the stand-in was started with. */
   const sandboxed = async (config: CodexConfig, script: string, cwd = scratch(t), mounts: string[] = []) => {
     const out = join(scratch(t), 'seen.json')
-    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: process.platform !== 'darwin', ...config, accounts: [{ ref: 'codex/2' }] }, { subprocess })
+    const [worker] = codexWorkers(
+      { command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: process.platform !== 'darwin', ...config, accounts: [{ ref: 'codex/2' }] },
+      { subprocess },
+    )
     const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
     assert.equal(result.status, 'succeeded', result.reason)
     const { argv } = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[] }
@@ -89,7 +112,10 @@ test("the sandbox of the installed codex starts a command with the row's own arg
     return { stdout, stderr }
   }
   const read = secrets.map((file) => `cat '${file}'`).join('; ')
-  const hidden = await sandboxed({}, `echo started; ${read}; ls /tmp/ && echo listed; ${process.platform === 'darwin' ? '' : `ls '${program}' && echo program; `}touch here && echo worktree; touch '${hostHome}/new' && echo home; true`)
+  const hidden = await sandboxed(
+    {},
+    `echo started; ${read}; ls /tmp/ && echo listed; ${process.platform === 'darwin' ? '' : `ls '${program}' && echo program; `}touch here && echo worktree; touch '${hostHome}/new' && echo home; true`,
+  )
   assert.equal(hidden.stdout, 'started\nworktree\n', hidden.stderr)
   const reopened = await sandboxed({ allowWrite: [accounts] }, `echo started; ${read}; cat '${accounts}/open.txt'`)
   assert.equal(reopened.stdout, 'started\nopened', reopened.stderr)
@@ -119,6 +145,11 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   const source = join(around, 'repo')
   git(around, 'clone', '-q', repo, source)
   git(source, 'worktree', 'add', '-q', '--detach', join(around, 'work'))
-  const guarded = await sandboxed({ allowWrite: [around] }, `echo started; touch '${source}/beside' && echo beside; for part in commondir packed-refs config.worktree refs/heads/new worktrees/new; do touch '${source}/.git/'$part && echo $part; done; git status --short && echo status`, join(around, 'work'), await gitMounts(source, join(around, 'work')))
+  const guarded = await sandboxed(
+    { allowWrite: [around] },
+    `echo started; touch '${source}/beside' && echo beside; for part in commondir packed-refs config.worktree refs/heads/new worktrees/new; do touch '${source}/.git/'$part && echo $part; done; git status --short && echo status`,
+    join(around, 'work'),
+    await gitMounts(source, join(around, 'work')),
+  )
   assert.equal(guarded.stdout, 'started\nbeside\nstatus\n', guarded.stderr)
 })

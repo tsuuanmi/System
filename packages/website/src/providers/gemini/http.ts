@@ -6,14 +6,32 @@
 import { WebsiteError, noAnswer, outOfQuota, refuse, saysTooLong, signedOut, statusFault, tooLong } from '../../errors.ts'
 import type { Kept } from '../../row.ts'
 import { transport } from '../../transport.ts'
-import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isWrongRequest, isXsrf400, emptyAnswer } from './protocol.ts'
+import {
+  ORIGIN,
+  endpoints,
+  emailFromPage,
+  sessionFromPage,
+  payload,
+  extension,
+  GraphQLStream,
+  summarize,
+  errorCode,
+  unavailableForCode,
+  isWrongRequest,
+  isXsrf400,
+  emptyAnswer,
+} from './protocol.ts'
 
 /** Throws for a status that is no success. */
 async function guardStatus(response: Response): Promise<void> {
   if (!response.ok) await refuse(response, response.status === 413 ? tooLong() : statusFault(response.status))
 }
 
-interface Login { http: typeof fetch; cookie: string; signal: AbortSignal }
+interface Login {
+  http: typeof fetch
+  cookie: string
+  signal: AbortSignal
+}
 const PAGE = `${ORIGIN}/agent`
 async function read(o: Login, url: string, accept: string): Promise<string> {
   const response = await o.http(url, { ...transport, headers: { Cookie: o.cookie, Accept: accept }, signal: o.signal, redirect: 'manual' })
@@ -31,7 +49,11 @@ export async function signedInEmail(o: Login): Promise<string> {
 export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: Kept): Promise<void> {
   const page = await read(o, PAGE, 'text/html')
   let session
-  try { session = sessionFromPage(page) } catch { throw signedOut() }
+  try {
+    session = sessionFromPage(page)
+  } catch {
+    throw signedOut()
+  }
   const urls = endpoints(session.prefix)
   const xsrf = async () => {
     const token = (await read(o, urls.xsrf, 'text/plain')).trim()
@@ -43,10 +65,22 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
   const body = JSON.stringify(payload(o.text, o.mode, session))
   const ext = extension(session, o.mode)
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await o.http(urls.subscription, { ...transport, method: 'POST', headers: {
-      Cookie: o.cookie, Origin: ORIGIN, Referer: `${ORIGIN}/`, 'Content-Type': 'application/json', Accept: 'application/json',
-      'X-Framework-XSRF-Token': token, 'x-goog-ext-525001261-bin': ext,
-    }, body, signal: o.signal, redirect: 'manual' })
+    const response = await o.http(urls.subscription, {
+      ...transport,
+      method: 'POST',
+      headers: {
+        Cookie: o.cookie,
+        Origin: ORIGIN,
+        Referer: `${ORIGIN}/`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Framework-XSRF-Token': token,
+        'x-goog-ext-525001261-bin': ext,
+      },
+      body,
+      signal: o.signal,
+      redirect: 'manual',
+    })
     if (response.status === 400) {
       const rejected = await response.text()
       kept.raw += rejected
@@ -81,9 +115,9 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
       if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
     }
     if (answer.errors.length) {
-      if (answer.errors.some(error => saysTooLong(`${errorCode(error)} ${error?.message ?? ''}`))) throw tooLong()
+      if (answer.errors.some((error) => saysTooLong(`${errorCode(error)} ${error?.message ?? ''}`))) throw tooLong()
       const reason = 'the website reported a GraphQL error'
-      throw answer.errors.some(error => isWrongRequest(errorCode(error))) ? new WebsiteError(reason) : noAnswer(reason)
+      throw answer.errors.some((error) => isWrongRequest(errorCode(error))) ? new WebsiteError(reason) : noAnswer(reason)
     }
     if (answer.phase !== 'COMPLETED') throw noAnswer('the answer stream ended without a completed turn; the request was not repeated')
     return

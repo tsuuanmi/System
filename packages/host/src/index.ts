@@ -59,13 +59,17 @@ export function readiness(loader: LoaderView | undefined): Readiness {
 type Sandboxes = Result<'status'>['host']['sandbox']
 
 /** The rows with a `sandbox` setting, and the plugin that gives it its meaning: each refuses a value that is no boolean, and is off without one. */
-const SANDBOXED: Record<keyof Sandboxes, string> = { 'claude-code': '@system/runtime/claude-code', codex: '@system/runtime/codex', checks: '@system/verification/checks' }
+const SANDBOXED: Record<keyof Sandboxes, string> = {
+  'claude-code': '@system/runtime/claude-code',
+  codex: '@system/runtime/codex',
+  checks: '@system/verification/checks',
+}
 
 /** Whether each mounted row of these runs with its sandbox on, whatever the settings file says by now. */
 export function sandboxes(loader: LoaderView | undefined): Sandboxes {
   const told: Sandboxes = {}
   for (const [id, plugin] of Object.entries(SANDBOXED) as [keyof Sandboxes, string][]) {
-    const entry = [...loader?.entries() ?? []].find(({ options }) => options.id === id)
+    const entry = [...(loader?.entries() ?? [])].find(({ options }) => options.id === id)
     if (!entry || stateOf(entry) !== 'mounted') continue
     const config = entry.fiber!.effectiveConfig as { sandbox?: boolean } | null | undefined
     told[id] = entry.options.name !== plugin ? 'unknown' : config?.sandbox ? 'on' : 'off'

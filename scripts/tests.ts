@@ -27,11 +27,14 @@ import { dirname, join, normalize, relative, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 /** The paths a git command lists; it is given `-z`, or prints one line. */
-const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1e8 }).split(/[\0\n]/).filter(Boolean)
+const git = (...args: string[]) =>
+  execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1e8 })
+    .split(/[\0\n]/)
+    .filter(Boolean)
 const files = new Set(git('ls-files', '-z', '--cached', '--others', '--exclude-standard'))
 const under = (directory: string) => [...files].filter((file) => file.startsWith(`${directory}/`))
 /** Empty for a deleted file, which is still among `files`: what reaches it has to be chosen. */
-const read = (file: string) => existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : ''
+const read = (file: string) => (existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '')
 
 const HOST = 'packages/host/bin/host.ts'
 /** What no import and no path shows. A name that ends in `/` is every file of a directory, deleted ones among them. */
@@ -46,8 +49,12 @@ export const ALSO: Record<string, string[]> = {
   'packages/gate/tests/workflow.test.ts': ['.github/'],
   // It reads the documents that the skills of a Coordinator name with a heading.
   'packages/mcp/tests/mcp.test.ts': [
-    ...['coordinator-notes', 'execution-and-portability', 'mcp-over-tailnet', 'recovery-and-releases', 'setup', 'work-and-clients'].map((name) => `docs/operations/${name}.md`),
-    '.agents/skills/orchestration/SKILL.md', '.agents/skills/research/schedules.md', 'packages/api/README.md',
+    ...['coordinator-notes', 'execution-and-portability', 'mcp-over-tailnet', 'recovery-and-releases', 'setup', 'work-and-clients'].map(
+      (name) => `docs/operations/${name}.md`,
+    ),
+    '.agents/skills/orchestration/SKILL.md',
+    '.agents/skills/research/schedules.md',
+    'packages/api/README.md',
   ],
 }
 /** These read the whole repository. */
@@ -67,12 +74,15 @@ function exported(specifier: string): string[] {
   if (!existsSync(join(root, manifest))) return [manifest]
   const { exports = {} } = JSON.parse(read(manifest)) as { exports?: Record<string, string> }
   const subpath = `.${path}`
-  return [manifest, ...Object.entries(exports).flatMap(([key, target]) => {
-    const [before, after] = key.split('*') as [string, string?]
-    if (after === undefined) return key === subpath ? [join(dirname(manifest), target)] : []
-    if (!subpath.startsWith(before) || !subpath.endsWith(after)) return []
-    return [join(dirname(manifest), target.replace('*', subpath.slice(before.length, subpath.length - after.length)))]
-  })]
+  return [
+    manifest,
+    ...Object.entries(exports).flatMap(([key, target]) => {
+      const [before, after] = key.split('*') as [string, string?]
+      if (after === undefined) return key === subpath ? [join(dirname(manifest), target)] : []
+      if (!subpath.startsWith(before) || !subpath.endsWith(after)) return []
+      return [join(dirname(manifest), target.replace('*', subpath.slice(before.length, subpath.length - after.length)))]
+    }),
+  ]
 }
 
 const IMPORT = /(?:^|[\s;}])(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s*)?['"]([^'"\n]+)['"]|\bimport\(\s*['"]([^'"\n]+)['"]/gm
@@ -88,21 +98,23 @@ const literals = (text: string) => [...text.replace(SHORT, '').matchAll(/['"`]([
 
 /** The files that `file` names in one step, some of which may not be there. */
 function next(file: string): string[] {
-  const found = (ALSO[file] ?? []).flatMap((named) => named.endsWith('/') ? under(named.slice(0, -1)) : [named])
+  const found = (ALSO[file] ?? []).flatMap((named) => (named.endsWith('/') ? under(named.slice(0, -1)) : [named]))
   // The rows of a Host: each names a file beside the Profile or an export of a package.
   if (file.endsWith('/cordis.yml')) {
-    return [...read(file).matchAll(/\bname: '?([^\s']+)/g)].flatMap(([, name]) => name!.startsWith('.') ? [join(dirname(file), name!)] : exported(name!))
+    return [...read(file).matchAll(/\bname: '?([^\s']+)/g)].flatMap(([, name]) => (name!.startsWith('.') ? [join(dirname(file), name!)] : exported(name!)))
   }
   if (!/\.(?:ts|mjs|js)$/.test(file)) return found
 
-  const code = read(file).replace(/(?<!['"`:/*\w])\/\*[^]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+  const code = read(file)
+    .replace(/(?<!['"`:/*\w])\/\*[^]*?\*\//g, '')
+    .replace(/(^|\s)\/\/.*$/gm, '$1')
     .replace(/^(?:import|export) type\b[^'"]*['"][^'"\n]+['"]/gm, '')
   const [top, name] = file.split('/')
   const home = top === 'packages' ? `packages/${name}` : '.'
   if (home !== '.') found.push(`${home}/package.json`)
   for (const [, one, other] of code.matchAll(IMPORT)) {
     const specifier = (one ?? other)!
-    found.push(...specifier.startsWith('.') ? [join(dirname(file), specifier)] : exported(specifier))
+    found.push(...(specifier.startsWith('.') ? [join(dirname(file), specifier)] : exported(specifier)))
   }
 
   const ofTests = file.includes('/tests/')
@@ -129,7 +141,11 @@ export function reached(test: string): Set<string> {
   if (EVERYTHING.includes(test)) return files
   const seen = new Set([test])
   for (const file of seen) {
-    if (!steps.has(file)) steps.set(file, next(file).filter((to) => files.has(to) && !to.endsWith('.test.ts') && (!to.endsWith('.md') || file.includes('/tests/') || ALSO[file]?.includes(to))))
+    if (!steps.has(file))
+      steps.set(
+        file,
+        next(file).filter((to) => files.has(to) && !to.endsWith('.test.ts') && (!to.endsWith('.md') || file.includes('/tests/') || ALSO[file]?.includes(to))),
+      )
     for (const to of steps.get(file)!) seen.add(to)
   }
   return seen

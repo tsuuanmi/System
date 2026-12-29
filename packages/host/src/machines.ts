@@ -39,8 +39,10 @@ const refused = (why: string) => new ApiError('refused', why)
  * Whether a step of the Workflow is a program that gets a checkout: a step without instructions is no agent's, and what
  * a program does with a checkout is run commands of the repository, in no sandbox. The Check is a step of its own kind.
  */
-const runsUncontained = (workflow: string) => shapeOf(workflows[workflow]!).steps
-  .some((step) => step.kind === 'worker' && step.instructions === undefined && (step.produces !== 'text' || step.repository === 'read'))
+const runsUncontained = (workflow: string) =>
+  shapeOf(workflows[workflow]!).steps.some(
+    (step) => step.kind === 'worker' && step.instructions === undefined && (step.produces !== 'text' || step.repository === 'read'),
+  )
 
 export interface Answers {
   handlers: Handlers
@@ -73,17 +75,22 @@ export function handlersFor(machine: string, operation: string, { handlers, work
     throw refused('the settings of this Host cannot be read, so it answers no other machine until the operator has mended them')
   }
   if (works === undefined) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
-  if (!(machineOperations as readonly string[]).includes(operation)) throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
+  if (!(machineOperations as readonly string[]).includes(operation))
+    throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
   const requireItem = (project: string, item: string) => {
     const list = readList(home, project)
     if ('unknown' in list) throw refused(`key: the work list of the Project ${project} cannot be read: ${list.unknown}`)
     if ('none' in list) throw refused(`key: the Project ${project} has no TODO.yml, so no item ${item}; the operator makes it on the Host's machine`)
-    if (!list.items.some(({ id }) => id === item)) throw refused(`key: the TODO.yml of the Project ${project} has no item ${item}; add it with todo.add, then send this request again`)
+    if (!list.items.some(({ id }) => id === item))
+      throw refused(`key: the TODO.yml of the Project ${project} has no item ${item}; add it with todo.add, then send this request again`)
   }
   return {
     ...handlers,
     'work.submit': (params) => {
-      if (runsUncontained(params.workflow)) throw refused(`workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`)
+      if (runsUncontained(params.workflow))
+        throw refused(
+          `workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`,
+        )
       return work.submit(params, { machine, works, requireItem })
     },
   }

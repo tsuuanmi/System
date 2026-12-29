@@ -31,11 +31,19 @@ const view: Result<'work.show'> = {
 /** Handlers that record what they were given. */
 function handlers(seen: unknown[] = []): Handlers {
   return {
-    status: () => { throw new ApiError('refused', 'not asked here') },
+    status: () => {
+      throw new ApiError('refused', 'not asked here')
+    },
     'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
-    'todo.list': () => { throw new ApiError('refused', 'not asked here') },
-    'todo.add': () => { throw new ApiError('refused', 'not asked here') },
-    'todo.change': () => { throw new ApiError('refused', 'not asked here') },
+    'todo.list': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'todo.add': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'todo.change': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
     'work.submit': (params) => {
       seen.push(params)
       return { work: 'work:1', status: 'running', base, key: params.key ?? 'derived', duplicate: false }
@@ -46,21 +54,59 @@ function handlers(seen: unknown[] = []): Handlers {
     },
     'work.wait': ({ work }) => ({ id: work, status: 'running' }),
     'work.cancel': ({ work }) => ({ id: work, status: 'cancelled' }),
-    'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
+    'work.publish': () => {
+      throw new ApiError('refused', 'no passed candidate')
+    },
     'work.list': () => ({ works: [] }),
     'research.list': () => ({ results: [] }),
-    'research.show': () => { throw new ApiError('refused', 'not asked here') },
-    'research.change': () => { throw new ApiError('refused', 'not asked here') },
-    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
-    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
-    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
-    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
-    'research.record': () => { throw new ApiError('refused', 'not asked here') },
-    'evolution.start': () => { throw new ApiError('refused', 'not asked here') },
+    'research.show': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'research.change': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'research.cleanable': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'research.clean': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'research.findings': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'research.insights': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'research.record': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'evolution.start': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
     'evolution.list': () => ({ on: false, runs: [] }),
     'work.report': (params) => {
       seen.push(params)
-      return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }
+      return {
+        works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } },
+        pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] },
+        acceptedOutcomes: {
+          count: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          durationMs: 0,
+          attempts: 0,
+          attemptsWithoutUsage: 0,
+          attemptsWithoutCost: 0,
+        },
+        criteria: { declared: 0, met: 0, worksWithoutReport: 0 },
+        timeToMerge: { count: 0 },
+        failures: [],
+        workers: [],
+        schedules: [],
+        scheduleDuration: { count: 0 },
+        replays: [],
+      }
     },
     'worker.list': () => ({ workers: [] }),
     'account.list': () => ({ accounts: [] }),
@@ -119,11 +165,22 @@ test('a call reaches its handler with the defaults filled in, and the result com
   const asked: unknown[] = []
   const machines = join(mkdtempSync(join(tmpdir(), 'system-api-')), 'host.sock')
   const served = await serve(machines, async (name, params, _signal, machine) => void asked.push([name, params, machine]))
-  t.after(async () => { await served.close(); rmSync(dirname(machines), { recursive: true, force: true }) })
+  t.after(async () => {
+    await served.close()
+    rmSync(dirname(machines), { recursive: true, force: true })
+  })
   await request(machines, 'status', { hours: 1 }, undefined, 'laptop')
   await request(machines, 'status', { hours: 1 })
-  for (const machine of [null, 5, ['laptop']]) assert.deepEqual(await send(machines, JSON.stringify({ id: 1, method: 'status', machine })), { jsonrpc: '2.0', id: 1, error: { code: -32600, message: 'the machine of a request is a text' } })
-  assert.deepEqual(asked, [['status', { hours: 1 }, 'laptop'], ['status', { hours: 1 }, undefined]])
+  for (const machine of [null, 5, ['laptop']])
+    assert.deepEqual(await send(machines, JSON.stringify({ id: 1, method: 'status', machine })), {
+      jsonrpc: '2.0',
+      id: 1,
+      error: { code: -32600, message: 'the machine of a request is a text' },
+    })
+  assert.deepEqual(asked, [
+    ['status', { hours: 1 }, 'laptop'],
+    ['status', { hours: 1 }, undefined],
+  ])
 })
 
 test('prose submission and views carry text Artifacts without repository fields', async (t) => {
@@ -136,12 +193,17 @@ test('prose submission and views carry text Artifacts without repository fields'
   const { repository: omittedRepository, base: omittedBase, ...prose } = view
   table['work.show'] = () => ({
     ...prose,
-    id: 'prose', status: 'succeeded', workflow: { id: 'brainstorm', version: 1 }, project: 'named',
-    task: 'task', steps: [{ id: 'synthesis', kind: 'worker', state: 'succeeded', attempts: [{ id: 'a', status: 'succeeded', output: 'output' }] }],
-    result: 'output', integration: { state: 'none' },
+    id: 'prose',
+    status: 'succeeded',
+    workflow: { id: 'brainstorm', version: 1 },
+    project: 'named',
+    task: 'task',
+    steps: [{ id: 'synthesis', kind: 'worker', state: 'succeeded', attempts: [{ id: 'a', status: 'succeeded', output: 'output' }] }],
+    result: 'output',
+    integration: { state: 'none' },
   })
   const path = await host(t, table)
-  assert.equal('base' in await call(path, 'work.submit', { task: { title: 'Propose', goal: 'Propose.' }, workflow: 'brainstorm', project: 'named' }), false)
+  assert.equal('base' in (await call(path, 'work.submit', { task: { title: 'Propose', goal: 'Propose.' }, workflow: 'brainstorm', project: 'named' })), false)
   assert.deepEqual(seen, [{ task: { title: 'Propose', goal: 'Propose.' }, workflow: 'brainstorm', project: 'named' }])
   const result = await call(path, 'work.show', { work: 'prose' })
   assert.equal(result.result, 'output')
@@ -158,22 +220,50 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await assert.rejects(request(path, 'work.submit', { repository: '/repo' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'a text Task' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: {}, surprise: true }), code('invalid_params'))
-  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: {}, replay: 'Not a slug' }), (error: unknown) => code('invalid_params')(error) && /replay/.test((error as Error).message))
+  await assert.rejects(
+    request(path, 'work.submit', { repository: '/repo', task: {}, replay: 'Not a slug' }),
+    (error: unknown) => code('invalid_params')(error) && /replay/.test((error as Error).message),
+  )
   assert.deepEqual(seen, [])
   await assert.rejects(request(path, 'work.report', { since: 'yesterday' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.report', { until: '' }), code('invalid_params'))
   for (const bound of ['2026-12-01T00:00:00', '2026-12-01 00:00', '5', 'yesterday']) {
-    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message) && !/month/.test((error as Error).message))
+    for (const key of ['since', 'until'])
+      await assert.rejects(
+        request(path, 'work.report', { [key]: bound }),
+        (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message) && !/month/.test((error as Error).message),
+      )
   }
-  for (const bound of ['2026-13-01', '2026-12-32', '2026-12-01T25:00Z']) await assert.rejects(request(path, 'work.report', { since: bound }), (error: unknown) => code('invalid_params')(error) && /not a time/.test((error as Error).message), bound)
+  for (const bound of ['2026-13-01', '2026-12-32', '2026-12-01T25:00Z'])
+    await assert.rejects(
+      request(path, 'work.report', { since: bound }),
+      (error: unknown) => code('invalid_params')(error) && /not a time/.test((error as Error).message),
+      bound,
+    )
   for (const bound of ['2026-02-30', '2026-02-29T00:00Z', '2026-04-31T08:30:00+07:00', '2026-06-31T00:00:00.000Z']) {
-    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /its month does not have that day/.test((error as Error).message), bound)
+    for (const key of ['since', 'until'])
+      await assert.rejects(
+        request(path, 'work.report', { [key]: bound }),
+        (error: unknown) => code('invalid_params')(error) && /its month does not have that day/.test((error as Error).message),
+        bound,
+      )
   }
   for (const limit of [0, -1, 'long']) await assert.rejects(request(path, 'work.wait', { work: 'work:1', limit }), code('invalid_params'))
   assert.deepEqual(seen, [])
-  const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z', '2028-02-29', '2026-12-31T23:30-05:00', '2026-12-31T24:00:00Z']
+  const bounds = [
+    '2026-12-01',
+    '2026-12-01T00:00:00Z',
+    '2026-12-01T08:30:00+07:00',
+    '2026-12-01T00:00:00.000Z',
+    '2028-02-29',
+    '2026-12-31T23:30-05:00',
+    '2026-12-31T24:00:00Z',
+  ]
   for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
-  assert.deepEqual(seen, bounds.flatMap((bound) => [{ since: bound }, { until: bound }]))
+  assert.deepEqual(
+    seen,
+    bounds.flatMap((bound) => [{ since: bound }, { until: bound }]),
+  )
 
   // A line that is JSON but no request object is an invalid request, and the Host goes on serving.
   for (const line of ['null', '5', '"host.status"', '[]']) {
@@ -191,16 +281,33 @@ test('a request line over 1 MiB is refused as invalid_params however it is cut, 
   const over = (bytes: number) => 'x'.repeat(MiB + bytes - line('').length)
   // One byte over, the newline comes with the byte that is too many; 40,000 over, in a later chunk.
   for (const bytes of [1, 40_000]) {
-    await assert.rejects(request(path, 'work.submit', params(over(bytes))), (error: unknown) => code('invalid_params')(error) && /longer than 1 MiB/.test((error as Error).message), `${bytes} over`)
+    await assert.rejects(
+      request(path, 'work.submit', params(over(bytes))),
+      (error: unknown) => code('invalid_params')(error) && /longer than 1 MiB/.test((error as Error).message),
+      `${bytes} over`,
+    )
     for (const cut of [0, 1000, MiB + bytes]) {
       const sent = `${line(over(bytes))}\n${line('short')}\n`
       const replies = await new Promise<string>((resolve, reject) => {
         const socket = connect(path)
         let text = ''
-        socket.setEncoding('utf8').on('data', (chunk: string) => { text += chunk }).on('error', reject).on('close', () => resolve(text))
+        socket
+          .setEncoding('utf8')
+          .on('data', (chunk: string) => {
+            text += chunk
+          })
+          .on('error', reject)
+          .on('close', () => resolve(text))
         socket.write(sent.slice(0, cut), () => setImmediate(() => socket.write(sent.slice(cut))))
       })
-      assert.deepEqual(replies.trim().split('\n').map((reply) => JSON.parse(reply).error?.code), [-32602], `${bytes} over, cut at ${cut}`)
+      assert.deepEqual(
+        replies
+          .trim()
+          .split('\n')
+          .map((reply) => JSON.parse(reply).error?.code),
+        [-32602],
+        `${bytes} over, cut at ${cut}`,
+      )
     }
   }
   await call(path, 'host.status', {})
@@ -209,8 +316,14 @@ test('a request line over 1 MiB is refused as invalid_params however it is cut, 
   assert.equal(seen.length, 1, 'a line of 1 MiB runs')
 
   // Far over, so that the client has more than 1 MiB before the newline comes.
-  const large = await host(t, { ...handlers(), 'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 2 * MiB, offset: 0, text: 'x'.repeat(2 * MiB), more: false }) })
-  await assert.rejects(request(large, 'artifact.read', { artifact: 'a' }), (error: unknown) => code('internal')(error) && /reply line is longer than 1 MiB/.test((error as Error).message))
+  const large = await host(t, {
+    ...handlers(),
+    'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 2 * MiB, offset: 0, text: 'x'.repeat(2 * MiB), more: false }),
+  })
+  await assert.rejects(
+    request(large, 'artifact.read', { artifact: 'a' }),
+    (error: unknown) => code('internal')(error) && /reply line is longer than 1 MiB/.test((error as Error).message),
+  )
 })
 
 test('an unexpected error while a request is answered is written to stderr, closes only that connection and leaves the Host serving', async (t) => {
@@ -219,11 +332,20 @@ test('an unexpected error while a request is answered is written to stderr, clos
   const path = socketPath(home)
   let entered!: () => void
   let release!: () => void
-  const started = new Promise<void>((resolve) => { entered = resolve })
-  const held = new Promise<void>((resolve) => { release = resolve })
+  const started = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
   const served = await serve(path, async (name) => {
     // The message cannot be read, so building the error reply fails too.
-    if (name === 'work.list') throw { get message(): string { throw new Error('the reply cannot be built') } }
+    if (name === 'work.list')
+      throw {
+        get message(): string {
+          throw new Error('the reply cannot be built')
+        },
+      }
     if (name === 'work.wait') {
       entered()
       await held
@@ -234,7 +356,10 @@ test('an unexpected error while a request is answered is written to stderr, clos
   const other = request(path, 'work.wait', {})
   await started
   const written: string[] = []
-  const stderr = t.mock.method(process.stderr, 'write', (chunk: string) => { written.push(chunk); return true })
+  const stderr = t.mock.method(process.stderr, 'write', (chunk: string) => {
+    written.push(chunk)
+    return true
+  })
   await assert.rejects(request(path, 'work.list', { secret: 'not-for-the-log' }), code('not_connected'))
   stderr.mock.restore()
   assert.match(written.join(''), /the reply cannot be built/)
@@ -247,11 +372,26 @@ test('an unexpected error while a request is answered is written to stderr, clos
 test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {
   const path = await host(t)
   await assert.rejects(request(path, 'work.destroy', {}), code('unknown_operation'))
-  await assert.rejects(call(path, 'work.show', { work: 'work:2' }), (error: unknown) => code('not_found')(error) && /no Work work:2/.test((error as Error).message))
-  await assert.rejects(call(path, 'artifact.read', { artifact: 'sha256:x' }), (error: unknown) => code('internal')(error) && /on fire/.test((error as Error).message))
+  await assert.rejects(
+    call(path, 'work.show', { work: 'work:2' }),
+    (error: unknown) => code('not_found')(error) && /no Work work:2/.test((error as Error).message),
+  )
+  await assert.rejects(
+    call(path, 'artifact.read', { artifact: 'sha256:x' }),
+    (error: unknown) => code('internal')(error) && /on fire/.test((error as Error).message),
+  )
   for (const thrown of [null, undefined]) {
-    const nothing = await host(t, { ...handlers(), 'work.list': () => { throw thrown } })
-    await assert.rejects(call(nothing, 'work.list', {}), (error: unknown) => code('internal')(error) && (error as Error).message === `the request failed with ${thrown}`, String(thrown))
+    const nothing = await host(t, {
+      ...handlers(),
+      'work.list': () => {
+        throw thrown
+      },
+    })
+    await assert.rejects(
+      call(nothing, 'work.list', {}),
+      (error: unknown) => code('internal')(error) && (error as Error).message === `the request failed with ${thrown}`,
+      String(thrown),
+    )
   }
 })
 
@@ -264,12 +404,22 @@ test('a result that does not fit the contract is an internal error, not a reply'
 test('no Host on the socket is "not connected", which says that one may still be starting, and a Host that never answers is "not answering"', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => code('not_connected')(error) && /^not connected: no Host is listening on \S+host\.sock; a Host that just started can take a minute or longer.* ask again.*"When something fails"/.test((error as Error).message))
+  await assert.rejects(
+    call(socketPath(home), 'host.status', {}),
+    (error: unknown) =>
+      code('not_connected')(error) &&
+      /^not connected: no Host is listening on \S+host\.sock; a Host that just started can take a minute or longer.* ask again.*"When something fails"/.test(
+        (error as Error).message,
+      ),
+  )
 
   const mute = createServer(() => {})
   await new Promise<void>((resolve) => mute.listen(socketPath(home), resolve))
   t.after(() => mute.close())
-  await assert.rejects(call(socketPath(home), 'host.status', {}, { timeoutMs: 100 }), (error: unknown) => code('not_answering')(error) && /within 0\.1 s/.test((error as Error).message))
+  await assert.rejects(
+    call(socketPath(home), 'host.status', {}, { timeoutMs: 100 }),
+    (error: unknown) => code('not_answering')(error) && /within 0\.1 s/.test((error as Error).message),
+  )
 })
 
 test('a submission answered too late, or cut off by a Host that closes, says how to get its Work ID without starting a second Work', async (t) => {
@@ -280,32 +430,46 @@ test('a submission answered too late, or cut off by a Host that closes, says how
   table['work.list'] = () => held.promise
   const path = await host(t, table)
   // One Host closes after it read the request, the other before: the client sees the end of the connection, or a reset.
-  const closing = await Promise.all([false, true].map(async (pauseOnConnect) => {
-    const home = mkdtempSync(join(tmpdir(), 'system-api-'))
-    const server = createServer({ pauseOnConnect }, (socket) => void (pauseOnConnect ? setTimeout(() => socket.destroy(), 50) : socket.on('data', () => socket.destroy())))
-    await new Promise<void>((resolve) => server.listen(socketPath(home), resolve))
-    t.after(() => {
-      server.close()
-      rmSync(home, { recursive: true, force: true })
-    })
-    return socketPath(home)
-  }))
+  const closing = await Promise.all(
+    [false, true].map(async (pauseOnConnect) => {
+      const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+      const server = createServer(
+        { pauseOnConnect },
+        (socket) => void (pauseOnConnect ? setTimeout(() => socket.destroy(), 50) : socket.on('data', () => socket.destroy())),
+      )
+      await new Promise<void>((resolve) => server.listen(socketPath(home), resolve))
+      t.after(() => {
+        server.close()
+        rmSync(home, { recursive: true, force: true })
+      })
+      return socketPath(home)
+    }),
+  )
   /** The advice after a late answer; a closed connection has to give the same. */
   const late = async (name: string, params: unknown) => {
-    const [advice, ...others] = await Promise.all([path, ...closing].map(async (at) => {
-      const error = await request(at, name, params, at === path ? 50 : 5000).then(() => assert.fail('the Host answered'), (error: unknown) => error as ApiError)
-      const [, start, advice] = /^(.*?); (.*)$/.exec(error.message) ?? [, error.message]
-      assert.deepEqual([error.code, start], at === path
-        ? ['not_answering', `the Host did not answer ${name} within 0.05 s`]
-        : ['not_connected', `not connected: the Host closed ${at} before it answered ${name}`])
-      assert.doesNotMatch(error.message, /\bw-[0-9a-f]{16}\b/)
-      return advice!.replace(/since \d{4}-\d\d-\d\dT[\d:.]+Z/, 'since <time>')
-    }))
+    const [advice, ...others] = await Promise.all(
+      [path, ...closing].map(async (at) => {
+        const error = await request(at, name, params, at === path ? 50 : 5000).then(
+          () => assert.fail('the Host answered'),
+          (error: unknown) => error as ApiError,
+        )
+        const [, start, advice] = /^(.*?); (.*)$/.exec(error.message) ?? [, error.message]
+        assert.deepEqual(
+          [error.code, start],
+          at === path
+            ? ['not_answering', `the Host did not answer ${name} within 0.05 s`]
+            : ['not_connected', `not connected: the Host closed ${at} before it answered ${name}`],
+        )
+        assert.doesNotMatch(error.message, /\bw-[0-9a-f]{16}\b/)
+        return advice!.replace(/since \d{4}-\d\d-\d\dT[\d:.]+Z/, 'since <time>')
+      }),
+    )
     for (const other of others) assert.equal(other, advice)
     return advice!
   }
   const task = { title: 'Do it', goal: 'do it' }
-  const again = /Send exactly the same request again.*Work ID.*one Work.*refused or late.*work\.list.*admitted since <time> \(or earlier.*work\.show.*artifact\.read/
+  const again =
+    /Send exactly the same request again.*Work ID.*one Work.*refused or late.*work\.list.*admitted since <time> \(or earlier.*work\.show.*artifact\.read/
   const look = /Do not send it again.*work\.list.*admitted since <time>.*work\.show.*artifact\.read/
 
   // The same request is the same Work: it has a key, or nothing it names can move.
@@ -314,14 +478,16 @@ test('a submission answered too late, or cut off by a Host that closes, says how
     { repository: '/repo', task: { ...task, repairs: 'w-x' }, key: 'mine' },
     { task, workflow: 'research' },
     { repository: '/repo', ref: SHA, task },
-  ]) assert.match(await late('work.submit', params), again, JSON.stringify(params))
+  ])
+    assert.match(await late('work.submit', params), again, JSON.stringify(params))
   // Without a key, a ref, a reviewed pull request or a repaired branch may have moved since.
   for (const params of [
     { repository: '/repo', task },
     { repository: '/repo', ref: 'main', task },
     { repository: '/repo', task: { ...task, repairs: 'w-x' } },
     { task: { ...task, reviews: 'w-x' }, workflow: 'review' },
-  ]) assert.match(await late('work.submit', params), look, JSON.stringify(params))
+  ])
+    assert.match(await late('work.submit', params), look, JSON.stringify(params))
   assert.equal(await late('work.list', {}), 'it may still have carried it out')
   held.reject(new Error('the test is over'))
 })
@@ -354,7 +520,16 @@ test('serve replaces the socket file of a dead Host, answers several requests on
     socket.write('{"jsonrpc":"2.0","id":"a","method":"host.status"}\nnot json\n{"jsonrpc":"2.0","id":7,"method":"work.list","params":{}}\n')
   })
   const byId = new Map(replies.map((line) => [(JSON.parse(line) as { id: unknown }).id, JSON.parse(line) as { result?: unknown; error?: { code: number } }]))
-  assert.deepEqual(byId.get('a')?.result, { ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } })
+  assert.deepEqual(byId.get('a')?.result, {
+    ready: true,
+    root: '/r',
+    pid: 1,
+    rows: [],
+    slots: 1,
+    unconfirmed: [],
+    schedules: [],
+    works: { total: 0, running: 0 },
+  })
   assert.deepEqual(byId.get(7)?.result, { works: [] })
   assert.equal(byId.get(null)?.error?.code, -32700)
 
@@ -366,7 +541,10 @@ test('only the user of the Host can open its socket from the moment it exists, w
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   chmodSync(home, 0o775)
   const before = process.umask(0o002)
-  t.after(() => { process.umask(before); rmSync(home, { recursive: true, force: true }) })
+  t.after(() => {
+    process.umask(before)
+    rmSync(home, { recursive: true, force: true })
+  })
   const path = socketPath(home)
   const starting = serve(path, (name, params) => perform(handlers(), name, params))
   // `serve` has bound the socket and waits for `listening`: a mode set only after that would come too late.
@@ -384,31 +562,75 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   writeFileSync(socketPath(home), 'not a socket')
-  await assert.rejects(serve(socketPath(home), async () => null), /EADDRINUSE/)
+  await assert.rejects(
+    serve(socketPath(home), async () => null),
+    /EADDRINUSE/,
+  )
 })
 
 test('the counts of a Host that cannot cancel a Work fit the contract without the cancelled ones', () => {
   const { ended } = operations.status.result.shape
   const { works, schedules, replays } = operations['work.report'].result.shape
-  const duration = { count: 0 }, byStatus = { succeeded: 1, failed: 0, running: 0 }
+  const duration = { count: 0 },
+    byStatus = { succeeded: 1, failed: 0, running: 0 }
   z.object({ ended: ended.pick({ submitted: true }), works, schedules, replays }).parse({
     ended: { submitted: { succeeded: 1, failed: 0, notPublished: 0 } },
     works: { total: 1, byWorkflow: { research: 1 }, byStatus },
-    schedules: [{ name: 'daily', questionsEnded: 1, firstFailures: 0, unanswered: 0, pendingQuestions: 0, failedPendingQuestions: 0, retries: 0, running: 0, duration }],
-    replays: [{ label: 'before', works: 1, byStatus, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, checksPassed: 0, cost: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 } }],
+    schedules: [
+      { name: 'daily', questionsEnded: 1, firstFailures: 0, unanswered: 0, pendingQuestions: 0, failedPendingQuestions: 0, retries: 0, running: 0, duration },
+    ],
+    replays: [
+      {
+        label: 'before',
+        works: 1,
+        byStatus,
+        failed: [],
+        criteria: { declared: 0, met: 0, worksWithoutReport: 0 },
+        checksPassed: 0,
+        cost: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 },
+      },
+    ],
   })
 })
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.list', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.cancel', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'evolution.start', 'evolution.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, [
+    'status',
+    'host.status',
+    'todo.list',
+    'todo.add',
+    'todo.change',
+    'work.submit',
+    'work.show',
+    'work.wait',
+    'work.cancel',
+    'work.publish',
+    'work.list',
+    'research.list',
+    'research.show',
+    'research.change',
+    'research.findings',
+    'research.insights',
+    'research.record',
+    'research.cleanable',
+    'research.clean',
+    'evolution.start',
+    'evolution.list',
+    'work.report',
+    'worker.list',
+    'account.list',
+    'artifact.read',
+  ])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
   }
 })
 
-test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace; a caller lost in the middle of its answer ends nothing', { timeout: 300_000 }, async t => {
+test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace; a caller lost in the middle of its answer ends nothing', {
+  timeout: 300_000,
+}, async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   let released!: () => void
@@ -418,14 +640,27 @@ test('a disconnected caller and a stop each release the handler in flight, and t
     if (name === 'large') return 'x'.repeat(8 * 1024 * 1024)
     if (name === 'small') return 'answered'
     entered()
-    await new Promise<void>(resolve => signal.addEventListener('abort', () => { released(); resolve() }, { once: true }))
+    await new Promise<void>((resolve) =>
+      signal.addEventListener(
+        'abort',
+        () => {
+          released()
+          resolve()
+        },
+        { once: true },
+      ),
+    )
     return null
   })
   t.after(() => served.close())
   /** A caller whose handler runs, and the moment that handler is released. */
   const waiting = async () => {
-    const gone = new Promise<void>(resolve => { released = resolve })
-    const started = new Promise<void>(resolve => { entered = resolve })
+    const gone = new Promise<void>((resolve) => {
+      released = resolve
+    })
+    const started = new Promise<void>((resolve) => {
+      entered = resolve
+    })
     const socket = connect(socketPath(home))
     t.after(() => socket.destroy())
     socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: 'w-1' } }) + '\n')
@@ -449,7 +684,11 @@ test('a disconnected caller and a stop each release the handler in flight, and t
   // The handler answers in the turn that aborts it, so no timer of the stop can come first, however slow the machine is.
   const fired: unknown[] = []
   const set = globalThis.setTimeout
-  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number) => set(() => { fired.push(ms); act() }, ms)) as typeof setTimeout)
+  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number) =>
+    set(() => {
+      fired.push(ms)
+      act()
+    }, ms)) as typeof setTimeout)
   await served.close()
   await held.gone
   assert.deepEqual(fired, [], 'the stop ended with its last request, not with a timer')

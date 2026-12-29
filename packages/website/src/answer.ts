@@ -12,8 +12,7 @@ const hasDecision = (text: string): boolean =>
   /^Decision: (?:change needed|no change needed|cannot tell)\.?\s*$/m.test(text) && /^Evidence: \d+ of \d+ found\b/m.test(text)
 
 /** Whether a text has the form of no report: short, without a quotation line, an address or the lines of a synthesis. */
-export const isNoReport = (text: string): boolean =>
-  !isLong(text) && !hasQuotation(text) && !/https?:\/\//i.test(text) && !hasDecision(text)
+export const isNoReport = (text: string): boolean => !isLong(text) && !hasQuotation(text) && !/https?:\/\//i.test(text) && !hasDecision(text)
 
 /** Whether a text has a quotation line: where a report is asked for, a later text without one does not replace it. */
 export const hasQuotation = (text: string): boolean => /^\s*>/m.test(text)

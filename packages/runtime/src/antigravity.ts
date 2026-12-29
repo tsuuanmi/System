@@ -11,14 +11,37 @@ import { git, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV } from '@system/work/processes'
 import { z } from 'zod'
-import { absolute, ANTIGRAVITY_LOGIN, clip, finalResult, finalResultSchema, hostHomes, isCount, jsonLines, loginNames, loginValues, prompt, resolved, rowFields, runAttempt, settleIn, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import {
+  absolute,
+  ANTIGRAVITY_LOGIN,
+  clip,
+  finalResult,
+  finalResultSchema,
+  hostHomes,
+  isCount,
+  jsonLines,
+  loginNames,
+  loginValues,
+  prompt,
+  resolved,
+  rowFields,
+  runAttempt,
+  settleIn,
+  spawn,
+  within,
+  workerEnv,
+  type Machine,
+  type TurnContext,
+  type TurnOutcome,
+} from './index.ts'
 
 export const name = 'antigravity'
 export const inject = ['work', 'subprocess']
 
 const CAPABILITY = 'review.finding'
 
-const FITTING_ROOT = 'set root to a directory that only you can write, outside the home, /tmp, /srv, any git repository and every path that another row lists in allowWrite'
+const FITTING_ROOT =
+  'set root to a directory that only you can write, outside the home, /tmp, /srv, any git repository and every path that another row lists in allowWrite'
 
 const configSchema = z
   .object({
@@ -74,11 +97,31 @@ const PROMPT_BYTES = 190_000
 const loginFile = () => join(homedir(), ANTIGRAVITY_LOGIN)
 
 /** The entries of `/` that commands may read: the system's own. Without `/etc` the CLI has no TLS roots. */
-const SYSTEM_ENTRIES = ['bin', 'boot', 'dev', 'etc', 'lib', 'lib32', 'lib64', 'libx32', 'proc', 'run', 'sbin', 'sys', 'usr', 'var', 'lost+found', 'swap.img', 'cdrom']
+const SYSTEM_ENTRIES = [
+  'bin',
+  'boot',
+  'dev',
+  'etc',
+  'lib',
+  'lib32',
+  'lib64',
+  'libx32',
+  'proc',
+  'run',
+  'sbin',
+  'sys',
+  'usr',
+  'var',
+  'lost+found',
+  'swap.img',
+  'cdrom',
+]
 
 /** The paths hidden from the CLI's tools and commands, each by its name and by the place it leads to. */
 function hiddenPaths(): string[] {
-  const top = readdirSync('/').filter((entry) => !SYSTEM_ENTRIES.includes(entry)).map((entry) => `/${entry}`)
+  const top = readdirSync('/')
+    .filter((entry) => !SYSTEM_ENTRIES.includes(entry))
+    .map((entry) => `/${entry}`)
   return [...new Set([...top, homedir(), ...hostHomes(), ...loginNames()].flatMap((path) => [path, resolved(path)]))]
 }
 
@@ -98,14 +141,15 @@ const settingsOf = (checkout: string, temporary: string) => ({
 })
 
 /** What the model is told of where it starts, and of `settingsOf`: a refused action costs the whole review, and the prompt that all Workers share invites some. */
-const limitsOf = (checkout: string, temporary: string) => [
-  `You were started in an empty directory and not in the working directory named above. Read and run commands in ${checkout}, and begin each command with \`cd ${checkout}\`. Its rule files were not loaded: first read \`AGENTS.md\` in its root, where there is one.`,
-  '',
-  'The settings of this run are narrower than what is said above. An action that they refuse ends your turn at once, and the text is lost, so do not try one:',
-  `- Write only in ${temporary} (\`TMPDIR\`), and change nothing in the checkout. To try a change, copy what it needs there.`,
-  '- Open no URL and call no MCP server, also where the Task names an address. Commands have no network, and the checkout has no remote: what you need of the repository is in the checkout and its history.',
-  '- Read nothing in the home, in /tmp or in another directory of the operator.',
-].join('\n')
+const limitsOf = (checkout: string, temporary: string) =>
+  [
+    `You were started in an empty directory and not in the working directory named above. Read and run commands in ${checkout}, and begin each command with \`cd ${checkout}\`. Its rule files were not loaded: first read \`AGENTS.md\` in its root, where there is one.`,
+    '',
+    'The settings of this run are narrower than what is said above. An action that they refuse ends your turn at once, and the text is lost, so do not try one:',
+    `- Write only in ${temporary} (\`TMPDIR\`), and change nothing in the checkout. To try a change, copy what it needs there.`,
+    '- Open no URL and call no MCP server, also where the Task names an address. Commands have no network, and the checkout has no remote: what you need of the repository is in the checkout and its history.',
+    '- Read nothing in the home, in /tmp or in another directory of the operator.',
+  ].join('\n')
 
 const cliEnv = () => ({ ...workerEnv(), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' })
 
@@ -118,23 +162,30 @@ export function antigravityWorkers(input: unknown, deps: Deps): Worker[] {
   // The schema refuses an Account without it.
   const config: Settled = { ...parsed.data, root: parsed.data.root! }
   if ((deps.platform ?? process.platform) !== 'linux') throw new Error('the antigravity row needs Linux: that its sandbox holds is known only there')
-  return [{
-    ref: account.ref,
-    runtime: 'antigravity',
-    capabilities: account.standby ? [] : [CAPABILITY],
-    ...(account.standby ? { standby: [CAPABILITY] } : {}),
-    ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
-    // Without the base, as in `run`: the checkout is no worktree of the repository.
-    settle: (attempt, { base: _, ...ended }) => settleIn(config.root, attempt, ended),
-    secrets: async () => loginValues(loginFile(), ['expiry', 'writer_id']),
-    async run(request) {
-      const refusal = request.signal.aborted ? undefined : refused(config, request, deps.modeOf ?? modeOnDisk)
-      if (refusal !== undefined) return { status: 'failed', reason: refusal }
-      const { base: _, ...alone } = request
-      return runAttempt({ request: alone, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, { ...turn, request }, account) })
+  return [
+    {
+      ref: account.ref,
+      runtime: 'antigravity',
+      capabilities: account.standby ? [] : [CAPABILITY],
+      ...(account.standby ? { standby: [CAPABILITY] } : {}),
+      ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
+      // Without the base, as in `run`: the checkout is no worktree of the repository.
+      settle: (attempt, { base: _, ...ended }) => settleIn(config.root, attempt, ended),
+      secrets: async () => loginValues(loginFile(), ['expiry', 'writer_id']),
+      async run(request) {
+        const refusal = request.signal.aborted ? undefined : refused(config, request, deps.modeOf ?? modeOnDisk)
+        if (refusal !== undefined) return { status: 'failed', reason: refusal }
+        const { base: _, ...alone } = request
+        return runAttempt({
+          request: alone,
+          root: config.root,
+          timeoutMs: config.timeoutMinutes * 60_000,
+          turn: (turn) => turnOf(config, deps, { ...turn, request }, account),
+        })
+      },
+      quota: (signal) => quotaOf(config, deps, account, cliEnv(), signal),
     },
-    quota: (signal) => quotaOf(config, deps, account, cliEnv(), signal),
-  }]
+  ]
 }
 
 /** Why no Attempt is started, before anything is made. */
@@ -142,7 +193,8 @@ function refused({ root }: Settled, { produces }: WorkerRequest, modeOf: NonNull
   if (produces !== 'text') return 'the antigravity Worker takes text steps only and makes no change'
   const real = resolved(root)
   const hidden = hiddenPaths().find((path) => within(real, path))
-  if (hidden !== undefined) return `the root of the antigravity row, ${real}, lies in ${hidden}, which its sandbox hides, so the CLI could not read its checkout: ${FITTING_ROOT}`
+  if (hidden !== undefined)
+    return `the root of the antigravity row, ${real}, lies in ${hidden}, which its sandbox hides, so the CLI could not read its checkout: ${FITTING_ROOT}`
   // What every user can write, a command of another Worker can write too.
   for (let at = real; ; at = dirname(at)) {
     if ((modeOf(at) ?? 0) & 0o002) return `the root of the antigravity row, ${real}, is or lies below ${at}, which every user can write: ${FITTING_ROOT}`
@@ -150,7 +202,9 @@ function refused({ root }: Settled, { produces }: WorkerRequest, modeOf: NonNull
   }
   let top = real
   while (top !== '/' && !existsSync(join(top, '.git'))) top = dirname(top)
-  return existsSync(join(top, '.git')) ? `the root of the antigravity row, ${real}, lies in the git repository ${top}, whose hooks and MCP servers the CLI could run: ${FITTING_ROOT}` : undefined
+  return existsSync(join(top, '.git'))
+    ? `the root of the antigravity row, ${real}, lies in the git repository ${top}, whose hooks and MCP servers the CLI could run: ${FITTING_ROOT}`
+    : undefined
 }
 
 /**
@@ -183,10 +237,22 @@ function readWindows(answer: any, model: string): Quota['windows'] {
 }
 
 /** Asks how much quota is used, which spends no turn. It ends the process on abort and after `QUOTA_TIMEOUT_MS`, and never throws; what it cannot read is `{}`. */
-async function quotaOf(config: Settled, deps: Deps, { model }: Account, env: Record<string, string>, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: 'signed-out' }> {
+async function quotaOf(
+  config: Settled,
+  deps: Deps,
+  { model }: Account,
+  env: Record<string, string>,
+  signal: AbortSignal,
+): Promise<{ quota?: Quota; unavailable?: 'signed-out' }> {
   if (!existsSync(loginFile())) return { unavailable: 'signed-out' }
   try {
-    const handle = spawn(deps.subprocess, { argv: [config.command, 'usage', '--json'], cwd: homedir(), env, stdin: '', signal: AbortSignal.any([signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)]) })
+    const handle = spawn(deps.subprocess, {
+      argv: [config.command, 'usage', '--json'],
+      cwd: homedir(),
+      env,
+      stdin: '',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)]),
+    })
     await handle.done
     const windows = readWindows(JSON.parse(handle.stdout()), model)
     return Object.keys(windows).length === 0 ? {} : { quota: { observedAt: new Date().toISOString(), windows } }
@@ -200,8 +266,14 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const temporary = join(dir, 'tmp')
   const text = `${prompt(request, worktree, limit)}\n\n${limitsOf(worktree, temporary)}`
   const bytes = Buffer.byteLength(text)
-  if (bytes > PROMPT_BYTES) return { failure: `the prompt is too long for Antigravity: it has ${bytes} bytes, and at most ${PROMPT_BYTES} are sent, because the CLI cuts a longer one`, unavailable: 'too-long', prompt: text }
-  if (!existsSync(loginFile())) return { failure: `the Account ${account.ref} is signed out: run agy login --no-browser`, unavailable: 'signed-out', prompt: text }
+  if (bytes > PROMPT_BYTES)
+    return {
+      failure: `the prompt is too long for Antigravity: it has ${bytes} bytes, and at most ${PROMPT_BYTES} are sent, because the CLI cuts a longer one`,
+      unavailable: 'too-long',
+      prompt: text,
+    }
+  if (!existsSync(loginFile()))
+    return { failure: `the Account ${account.ref} is signed out: run agy login --no-browser`, unavailable: 'signed-out', prompt: text }
   const mark = { [ATTEMPT_ENV]: request.attempt }
   if (request.base) await cloneInto(worktree, request.base, mark, signal)
   mkdirSync(temporary, { mode: 0o700 })
@@ -216,7 +288,22 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   // Not the time of day, which can be set back.
   const started = performance.now()
   const handle = spawn(deps.subprocess, {
-    argv: [config.command, '--model', account.model, '--settings', settingsFile, '--sandbox', '--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', schemaFile, '--disable-slash-commands', '--no-server'],
+    argv: [
+      config.command,
+      '--model',
+      account.model,
+      '--settings',
+      settingsFile,
+      '--sandbox',
+      '--input-format',
+      'stream-json',
+      '--output-format',
+      'stream-json',
+      '--json-schema',
+      schemaFile,
+      '--disable-slash-commands',
+      '--no-server',
+    ],
     cwd: away,
     env: { ...env, TMPDIR: temporary },
     stdin: `${JSON.stringify({ event: 'user', message: { content: text } })}\n`,
@@ -246,13 +333,21 @@ function read(log: string, status: string, stderr: string, normally: boolean): T
   const kept: TurnOutcome = {
     ...(model === undefined ? {} : { model }),
     // The cached tokens are a part of the input, and those of thinking a part of the output.
-    usage: { ...(isCount(inputTokens) ? { inputTokens } : {}), ...(isCount(cacheReadTokens) ? { cacheReadTokens } : {}), ...(isCount(outputTokens) ? { outputTokens } : {}) },
+    usage: {
+      ...(isCount(inputTokens) ? { inputTokens } : {}),
+      ...(isCount(cacheReadTokens) ? { cacheReadTokens } : {}),
+      ...(isCount(outputTokens) ? { outputTokens } : {}),
+    },
   }
   const failed = (why: string): TurnOutcome => ({ ...kept, failure: clip(why) })
   if (!result) return failed(`${status} without a result${stderr ? `: ${stderr.slice(-300)}` : ''}`)
-  if (result.status !== 'SUCCESS') return failed(typeof result.error === 'string' && result.error ? result.error : `the CLI ended its turn with the status ${result.status}`)
+  if (result.status !== 'SUCCESS')
+    return failed(typeof result.error === 'string' && result.error ? result.error : `the CLI ended its turn with the status ${result.status}`)
   // It ends the turn, with the status SUCCESS and no answer.
-  if (result.denied_actions?.length) return failed(`the settings of the run refused what the model tried, which ended the turn: ${result.denied_actions.map((each: any) => `${each?.action} (${each?.display_name})`).join(', ')}`)
+  if (result.denied_actions?.length)
+    return failed(
+      `the settings of the run refused what the model tried, which ended the turn: ${result.denied_actions.map((each: any) => `${each?.action} (${each?.display_name})`).join(', ')}`,
+    )
   const final = finalResult(result.structured_output, 'text')
   if (typeof final === 'string') return failed(final)
   if (final.status === 'blocked') return failed(`the Worker is blocked: ${final.reason || 'no reason given'}`)

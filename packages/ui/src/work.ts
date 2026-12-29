@@ -51,28 +51,55 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
   const comment = publication?.comment
   // The Host gives the Verdict of the newest Check alone, which tells how long that one ran where the Host does not give the
   // times.
-  const judged = work.steps.flatMap((step) => (step.kind === 'check' ? step.attempts : [])).findLast((one) => one.status === (check?.verdict === 'pass' ? 'succeeded' : 'failed'))
+  const judged = work.steps
+    .flatMap((step) => (step.kind === 'check' ? step.attempts : []))
+    .findLast((one) => one.status === (check?.verdict === 'pass' ? 'succeeded' : 'failed'))
   const timeOf = (one: Attempt) => ranFor(one) ?? (one === judged ? check?.durationMs : undefined)
   const steps = work.steps.map((step) => ({ step, sums: sumsOf(step, timeOf) }))
   return {
-    id, status, workflow: workflow.id, title: short(title, 300), repairs: work.repairs, reviews: work.reviews?.work,
+    id,
+    status,
+    workflow: workflow.id,
+    title: short(title, 300),
+    repairs: work.repairs,
+    reviews: work.reviews?.work,
     admittedAt: work.admittedAt,
     // What a Work publishes for its steps comes before its end, unless it is the last event of the record. Without a step
     // it comes after the end, and only the first try comes right after it.
-    took: status === 'running' || (last?.step === undefined ? tried.length > 1 : last.at === work.updatedAt) ? undefined : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
-    reason: short(work.reason), waiting: status === 'running' ? short(work.waiting) : undefined,
+    took:
+      status === 'running' || (last?.step === undefined ? tried.length > 1 : last.at === work.updatedAt)
+        ? undefined
+        : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
+    reason: short(work.reason),
+    waiting: status === 'running' ? short(work.waiting) : undefined,
     total: { ms: sum(steps.map(({ sums }) => sums.ms)), costUsd: sum(steps.map(({ sums }) => sums.costUsd)) },
     pr: publication?.number ?? work.reviews?.number,
     published: url || comment ? { number: publication!.number, url, comment } : undefined,
     notPublished: last?.outcome === 'failed' ? short(last.reason ?? 'no reason was given') : undefined,
     steps: steps.map(({ step, sums }) => ({
-      id: step.id, kind: step.kind, state: step.state, reason: short(step.reason), tries: step.attempts.length, ...sums,
+      id: step.id,
+      kind: step.kind,
+      state: step.state,
+      reason: short(step.reason),
+      tries: step.attempts.length,
+      ...sums,
       earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
       attempts: step.attempts.slice(-ATTEMPTS).map((attempt) => {
         const { id, status, worker, model, reason, unavailable, usage, report, startedAt, endedAt } = attempt
         return {
-          status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status, worker, program: isProgram(attempt) || undefined, model, unavailable, reason: short(reason),
-          startedAt, endedAt, ms: timeOf(attempt), costUsd: usage?.costUsd, inputTokens: usage?.inputTokens, cacheReadTokens: usage?.cacheReadTokens, outputTokens: usage?.outputTokens,
+          status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status,
+          worker,
+          program: isProgram(attempt) || undefined,
+          model,
+          unavailable,
+          reason: short(reason),
+          startedAt,
+          endedAt,
+          ms: timeOf(attempt),
+          costUsd: usage?.costUsd,
+          inputTokens: usage?.inputTokens,
+          cacheReadTokens: usage?.cacheReadTokens,
+          outputTokens: usage?.outputTokens,
           criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 1500) })),
           criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,
         }

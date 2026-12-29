@@ -15,34 +15,78 @@ const ENDED = '2026-12-01T00:00:00.000Z'
 const limits = { websiteLogs: 7, logs: 30, reports: 40 }
 const after = (days: number) => Date.parse(ENDED) + days * 86_400_000
 
-function work(id: string, { workflow = 'research', ended = true, publishing = false }: { workflow?: string; ended?: boolean; publishing?: boolean } = {}): Work {
+function work(
+  id: string,
+  { workflow = 'research', ended = true, publishing = false }: { workflow?: string; ended?: boolean; publishing?: boolean } = {},
+): Work {
   const synthesis = [{ id: 'synthesis', status: 'succeeded', worker: 'chatgpt-website/1' }]
-  const steps = [{ id: 'report', kind: 'worker', capability: workflow === 'brainstorm' ? 'brainstorm.idea' : 'research.investigate' }, { id: 'last', kind: 'worker', capability: 'research.synthesis' }]
+  const steps = [
+    { id: 'report', kind: 'worker', capability: workflow === 'brainstorm' ? 'brainstorm.idea' : 'research.investigate' },
+    { id: 'last', kind: 'worker', capability: 'research.synthesis' },
+  ]
   const attempts = [
-    { id: 'good', status: 'succeeded', worker: 'gemini-website/1' }, { id: 'bad', status: 'failed', worker: 'gemini-website/1' },
+    { id: 'good', status: 'succeeded', worker: 'gemini-website/1' },
+    { id: 'bad', status: 'failed', worker: 'gemini-website/1' },
     { id: 'cli', status: 'succeeded', worker: 'codex/1' },
   ]
-  return { title: async () => id, view: { id, status: ended ? 'succeeded' : 'running', workflow: { id: workflow }, result: 'final', steps: [{ id: 'report', attempts }, { id: 'last', attempts: synthesis }] }, events: [{ type: 'admitted', key: id, workflow: { steps } }, ...(ended ? [{ type: 'terminal', at: ENDED }] : [])], publishing } as unknown as Work
+  return {
+    title: async () => id,
+    view: {
+      id,
+      status: ended ? 'succeeded' : 'running',
+      workflow: { id: workflow },
+      result: 'final',
+      steps: [
+        { id: 'report', attempts },
+        { id: 'last', attempts: synthesis },
+      ],
+    },
+    events: [{ type: 'admitted', key: id, workflow: { steps } }, ...(ended ? [{ type: 'terminal', at: ENDED }] : [])],
+    publishing,
+  } as unknown as Work
 }
-const artifact = (id: string, kind: string, ...made: [work: string, attempt?: string][]): ArtifactRecord =>
-  ({ id, kind, content: id, bytes: 1, createdAt: ENDED, occurrences: made.map(([work, attempt]) => ({ work, ...(attempt ? { attempt } : {}), at: ENDED })) })
+const artifact = (id: string, kind: string, ...made: [work: string, attempt?: string][]): ArtifactRecord => ({
+  id,
+  kind,
+  content: id,
+  bytes: 1,
+  createdAt: ENDED,
+  occurrences: made.map(([work, attempt]) => ({ work, ...(attempt ? { attempt } : {}), at: ENDED })),
+})
 
-const works = [work('w-1'), work('w-2'), work('code', { workflow: 'development' }), work('ideas', { workflow: 'brainstorm' }), work('runs', { ended: false }), work('posts', { publishing: true })]
-const chosen = (records: ArtifactRecord[], days: number) => choose(works, records, (id) => (id === 'w-2' ? undefined : ENDED), limits, after(days)).map(({ artifact }) => artifact.id)
+const works = [
+  work('w-1'),
+  work('w-2'),
+  work('code', { workflow: 'development' }),
+  work('ideas', { workflow: 'brainstorm' }),
+  work('runs', { ended: false }),
+  work('posts', { publishing: true }),
+]
+const chosen = (records: ArtifactRecord[], days: number) =>
+  choose(works, records, (id) => (id === 'w-2' ? undefined : ENDED), limits, after(days)).map(({ artifact }) => artifact.id)
 
 test('raw text goes once the days of its rule have passed, and nothing else ever goes', () => {
   const records = [
-    artifact('web-log', 'worker-log', ['w-1', 'good']), artifact('web-prompt', 'worker-prompt', ['w-1', 'good']),
-    artifact('failed-log', 'worker-log', ['w-1', 'bad']), artifact('code-log', 'worker-log', ['code', 'cli']),
+    artifact('web-log', 'worker-log', ['w-1', 'good']),
+    artifact('web-prompt', 'worker-prompt', ['w-1', 'good']),
+    artifact('failed-log', 'worker-log', ['w-1', 'bad']),
+    artifact('code-log', 'worker-log', ['code', 'cli']),
     artifact('report', 'worker-output', ['w-1', 'good']),
     // Kept for good.
-    artifact('final', 'worker-output', ['w-1', 'good']), artifact('not-handled', 'worker-output', ['w-2', 'good']),
+    artifact('final', 'worker-output', ['w-1', 'good']),
+    artifact('not-handled', 'worker-output', ['w-2', 'good']),
     artifact('synthesis', 'worker-output', ['w-1', 'synthesis']),
-    artifact('idea', 'worker-output', ['ideas', 'good']), artifact('cli-report', 'worker-output', ['w-1', 'cli']),
-    artifact('code-prompt', 'worker-prompt', ['code', 'cli']), artifact('failed-prompt', 'worker-prompt', ['w-1', 'bad']),
-    artifact('task', 'task', ['w-1']), artifact('check', 'check-stdout', ['code', 'cli']), artifact('evidence', 'review-evidence', ['code']),
-    artifact('running', 'worker-log', ['runs', 'good']), artifact('publishing', 'worker-log', ['posts', 'good']),
-    artifact('stranger', 'worker-log', ['gone', 'good']), artifact('no-attempt', 'worker-log', ['w-1', 'other']),
+    artifact('idea', 'worker-output', ['ideas', 'good']),
+    artifact('cli-report', 'worker-output', ['w-1', 'cli']),
+    artifact('code-prompt', 'worker-prompt', ['code', 'cli']),
+    artifact('failed-prompt', 'worker-prompt', ['w-1', 'bad']),
+    artifact('task', 'task', ['w-1']),
+    artifact('check', 'check-stdout', ['code', 'cli']),
+    artifact('evidence', 'review-evidence', ['code']),
+    artifact('running', 'worker-log', ['runs', 'good']),
+    artifact('publishing', 'worker-log', ['posts', 'good']),
+    artifact('stranger', 'worker-log', ['gone', 'good']),
+    artifact('no-attempt', 'worker-log', ['w-1', 'other']),
     // Made by an Attempt of a later step than the first.
     artifact('synthesis-log', 'worker-log', ['w-1', 'synthesis']),
   ]
@@ -53,7 +97,8 @@ test('raw text goes once the days of its rule have passed, and nothing else ever
 })
 
 test('the days of a website report count from its mark, not from the end of the Work', () => {
-  const marked = (days: number) => choose(works, [artifact('report', 'worker-output', ['w-1', 'good'])], () => new Date(after(50)).toISOString(), limits, after(days)).length
+  const marked = (days: number) =>
+    choose(works, [artifact('report', 'worker-output', ['w-1', 'good'])], () => new Date(after(50)).toISOString(), limits, after(days)).length
   assert.deepEqual([marked(89.99), marked(90)], [0, 1])
 })
 
@@ -67,26 +112,57 @@ test('an Artifact of several Works goes only when each of them lets it go', () =
 /** The row on tables in memory and a Host home of its own, with the workspace `garden` and a stand-in `gh` that gives pull request 1 as open, 2 as merged and 5 as closed, and names no other: as the real one, it then exits 1. */
 async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object, before?: object, during = async () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-research-'))
-  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '{"data":{"repository":{"p1":{"state":"OPEN","mergedAt":null,"mergeCommit":null},"p2":{"state":"MERGED","mergedAt":"${ENDED}","mergeCommit":null},"p3":null,"p5":{"state":"CLOSED","mergedAt":null,"mergeCommit":null}}}}'\nexit 1\n`, { mode: 0o755 })
+  writeFileSync(
+    join(dir, 'gh'),
+    `#!/bin/sh\necho '{"data":{"repository":{"p1":{"state":"OPEN","mergedAt":null,"mergeCommit":null},"p2":{"state":"MERGED","mergedAt":"${ENDED}","mergeCommit":null},"p3":null,"p5":{"state":"CLOSED","mergedAt":null,"mergeCommit":null}}}}'\nexit 1\n`,
+    { mode: 0o755 },
+  )
   const { PATH: path, SYSTEM_HOME: home } = process.env
   Object.assign(process.env, { PATH: `${dir}:${path}`, SYSTEM_HOME: dir })
-  t.after(() => { process.env.PATH = path; if (home === undefined) delete process.env.SYSTEM_HOME; else process.env.SYSTEM_HOME = home; rmSync(dir, { recursive: true }) })
-  const table = () => { const map = new Map<string, unknown>(); return { get: (id: string) => map.get(id), entries: () => map.entries(), put: async (id: string, value: unknown) => void map.set(id, value), delete: async (id: string) => map.delete(id) } }
+  t.after(() => {
+    process.env.PATH = path
+    if (home === undefined) delete process.env.SYSTEM_HOME
+    else process.env.SYSTEM_HOME = home
+    rmSync(dir, { recursive: true })
+  })
+  const table = () => {
+    const map = new Map<string, unknown>()
+    return {
+      get: (id: string) => map.get(id),
+      entries: () => map.entries(),
+      put: async (id: string, value: unknown) => void map.set(id, value),
+      delete: async (id: string) => map.delete(id),
+    }
+  }
   const tables = { results: table(), handled: table(), findings: table(), insights: table(), pending: table() }
   if (before) Object.assign(tables, before)
   const removed: [string[], string][] = []
   let research!: ResearchService
-  await apply({
-    storageDomain: { open: async () => ({ table: (name: 'results' | 'handled' | 'findings' | 'insights' | 'pending') => tables[name], close: async () => {} }) },
-    artifacts: { list: () => records.filter(({ id }) => !removed.some(([ids]) => ids.includes(id))), readText: async () => ({ text: 'Yes.' }), remove: async (chosen: { artifact: ArtifactRecord; rule: string }[]) => {
-      await during()
-      const failed = new Map(chosen.flatMap(({ artifact: { id } }) => (id.startsWith('stuck') ? [[id, new Error('no permission')] as const] : [])))
-      const gone = chosen.filter(({ artifact }) => !failed.has(artifact.id))
-      removed.push([gone.map(({ artifact }) => artifact.id), [...new Set(gone.map(({ rule }) => rule))].join('; ')])
-      return { removed: gone.map(({ artifact }) => artifact.id), failed }
-    } },
-    work: { facts: () => ({ works: all, projects: [{ name: 'garden', path: dir }] }) }, fiber: { uid: 1 }, effect: () => {}, provide: (_: string, service: ResearchService) => { research = service },
-  } as unknown as Context, config)
+  await apply(
+    {
+      storageDomain: {
+        open: async () => ({ table: (name: 'results' | 'handled' | 'findings' | 'insights' | 'pending') => tables[name], close: async () => {} }),
+      },
+      artifacts: {
+        list: () => records.filter(({ id }) => !removed.some(([ids]) => ids.includes(id))),
+        readText: async () => ({ text: 'Yes.' }),
+        remove: async (chosen: { artifact: ArtifactRecord; rule: string }[]) => {
+          await during()
+          const failed = new Map(chosen.flatMap(({ artifact: { id } }) => (id.startsWith('stuck') ? [[id, new Error('no permission')] as const] : [])))
+          const gone = chosen.filter(({ artifact }) => !failed.has(artifact.id))
+          removed.push([gone.map(({ artifact }) => artifact.id), [...new Set(gone.map(({ rule }) => rule))].join('; ')])
+          return { removed: gone.map(({ artifact }) => artifact.id), failed }
+        },
+      },
+      work: { facts: () => ({ works: all, projects: [{ name: 'garden', path: dir }] }) },
+      fiber: { uid: 1 },
+      effect: () => {},
+      provide: (_: string, service: ResearchService) => {
+        research = service
+      },
+    } as unknown as Context,
+    config,
+  )
   return { research, removed, tables, home: dir }
 }
 
@@ -104,14 +180,21 @@ test('nothing is removed unless it is asked for and the settings allow it, and a
   repair.view.publication = { attempts: [], destination: 'origin', owner: 'open' } as unknown as Work['view']['publication']
   const all = [published('open', 1), published('merged', 2), published('unlisted', 3), nowhere, first, repair, published('closed', 5)]
   const records = [
-    ...all.map(({ view }) => artifact(`${view.id}-log`, 'worker-log', [view.id, 'cli'])), artifact('web', 'worker-log', ['w-1', 'good']),
+    ...all.map(({ view }) => artifact(`${view.id}-log`, 'worker-log', [view.id, 'cli'])),
+    artifact('web', 'worker-log', ['w-1', 'good']),
     // One text of two Works, of which one has an open pull request: it stays.
     artifact('shared', 'worker-log', ['open', 'cli'], ['merged', 'cli']),
   ]
   const off = await row(t, all, records, { keepDays: { logs: 0.5 } })
   const said = await off.research.clean({ delete: false, limit: 1 })
   assert.deepEqual([said.allowed, said.removed, said.waiting, said.left], [false, false, 4, undefined])
-  assert.deepEqual(said.rules.map(({ days, artifacts, works, oldest }) => [days, artifacts, works, oldest]), [[0.5, 3, 3, 'w-1'], [7, 1, 1, 'w-1']])
+  assert.deepEqual(
+    said.rules.map(({ days, artifacts, works, oldest }) => [days, artifacts, works, oldest]),
+    [
+      [0.5, 3, 3, 'w-1'],
+      [7, 1, 1, 'w-1'],
+    ],
+  )
   await assert.rejects(off.research.clean({ delete: true, limit: 1 }), /may not remove anything/)
   const on = await row(t, all, records, { delete: true, keepDays: { logs: 0.5 } })
   await on.research.clean({ delete: false, limit: 5 })
@@ -124,7 +207,11 @@ test('nothing is removed unless it is asked for and the settings allow it, and a
   // While the git host is asked.
   all[1]!.publishing = true
   await late
-  assert.deepEqual(again.removed.flatMap(([ids]) => ids), ['w-1-log', 'closed-log', 'web'], 'what is no longer free stays')
+  assert.deepEqual(
+    again.removed.flatMap(([ids]) => ids),
+    ['w-1-log', 'closed-log', 'web'],
+    'what is no longer free stays',
+  )
 })
 
 test('a result without a mark is overdue only after more than the days the row gives it', async (t) => {
@@ -140,11 +227,16 @@ test('a long removal goes in parts, so that others are answered meanwhile, and e
   const records = Array.from({ length: 401 }, (_, i) => artifact(`log-${i}`, 'worker-log', ['w-1', 'cli']))
   t.mock.timers.enable({ apis: ['Date'], now: after(365) })
   const { promise: said, resolve: goOn } = Promise.withResolvers<void>()
-  const { research, removed } = await row(t, works, records, { delete: true }, undefined, async () => { t.mock.timers.tick(10_000); await said })
+  const { research, removed } = await row(t, works, records, { delete: true }, undefined, async () => {
+    t.mock.timers.tick(10_000)
+    await said
+  })
   const cleaning = research.clean({ delete: true, limit: 1000 })
   assert.equal((await research.clean({ delete: false, limit: 1000 })).rules[0]!.artifacts, 401)
   let marked = false
-  const marking = research.change({ works: ['w-1'], handled: 'dropped' }).then(() => { marked = true })
+  const marking = research.change({ works: ['w-1'], handled: 'dropped' }).then(() => {
+    marked = true
+  })
   await new Promise(setImmediate)
   assert.equal(marked, false, 'no mark changes while it decides a removal')
   goOn()
@@ -154,11 +246,17 @@ test('a long removal goes in parts, so that others are answered meanwhile, and e
 })
 
 test('a text that cannot be removed holds up none of another rule or part and is reported, and one that broke off is taken up also when nothing is chosen', async (t) => {
-  const records = [...Array.from({ length: 200 }, (_, i) => artifact(`stuck-${i}`, 'worker-log', ['w-1', 'good'])), artifact('log', 'worker-log', ['w-1', 'cli'])]
+  const records = [
+    ...Array.from({ length: 200 }, (_, i) => artifact(`stuck-${i}`, 'worker-log', ['w-1', 'good'])),
+    artifact('log', 'worker-log', ['w-1', 'cli']),
+  ]
   const { research, removed } = await row(t, works, records, { delete: true, keepDays: { logs: 0 } })
   const { rules, left, failed } = await research.clean({ delete: true, limit: 1000 })
   assert.deepEqual([rules.map(({ artifacts }) => artifacts), left, failed], [[1], undefined, { artifacts: 200, error: 'no permission' }])
-  assert.deepEqual(removed.flatMap(([ids]) => ids), ['log'])
+  assert.deepEqual(
+    removed.flatMap(([ids]) => ids),
+    ['log'],
+  )
   const empty = await row(t, works, [], { delete: true })
   await empty.research.clean({ delete: true, limit: 1000 })
   assert.deepEqual(empty.removed, [[[], '']])
@@ -207,11 +305,18 @@ test('findings written at the same time each get their own number, two under one
   const { research, tables } = await row(t, [work(one), work(two)], [], {})
   const write = (...findings: Record<string, unknown>[]) => research.record({ project: 'garden', entries: { findings } })
   const [first, refused, second] = await Promise.allSettled([write(finding, finding), write({ ...finding, state: 'gone' }), write(finding, finding)])
-  assert.deepEqual([first, refused.status, second].map((one) => (typeof one === 'string' ? one : one.status === 'fulfilled' && one.value.findings)), [['soil/F1', 'soil/F2'], 'rejected', ['soil/F3', 'soil/F4']])
+  assert.deepEqual(
+    [first, refused.status, second].map((one) => (typeof one === 'string' ? one : one.status === 'fulfilled' && one.value.findings)),
+    [['soil/F1', 'soil/F2'], 'rejected', ['soil/F3', 'soil/F4']],
+  )
   const { topic: _topic, ...whole } = { ...finding, id: 'soil/F5' }
-  const send = (said: string, from: string) => research.record({ project: 'garden', entries: { findings: [{ ...whole, finding: said, seen: [from] }], handled: [from] } })
+  const send = (said: string, from: string) =>
+    research.record({ project: 'garden', entries: { findings: [{ ...whole, finding: said, seen: [from] }], handled: [from] } })
   const both = await Promise.allSettled([send('No age.', one), send('No owner.', two)])
-  assert.deepEqual(both.map(({ status }) => status), ['fulfilled', 'rejected'])
+  assert.deepEqual(
+    both.map(({ status }) => status),
+    ['fulfilled', 'rejected'],
+  )
   assert.match(String((both[1] as PromiseRejectedResult).reason), /soil\/F5 leaves out w-0000000000000001,/)
   assert.deepEqual(research.findings({ project: 'garden', limit: 50 }).findings.slice(4), [{ ...whole, seen: [one] }])
   assert.deepEqual([(tables.handled.get(one) as { to: string }).to, tables.handled.get(two)], ['findings', undefined])
@@ -223,19 +328,32 @@ test('findings and the marks of the results they came from are written together:
     const entries = { findings: [finding], handled: ['w-1', 'w-2'] }
     await assert.rejects(research.record({ project: 'garden', entries: { ...entries, handled: ['w-1', 'runs'] } }), /still running/)
     const { put } = tables.handled
-    tables.handled.put = async () => { throw new Error('disk full') }
+    tables.handled.put = async () => {
+      throw new Error('disk full')
+    }
     await assert.rejects(research.record({ project: 'garden', entries }), /was accepted \(soil\/F1\).*do not send it again: disk full/)
     const refused = { code: 'refused', message: /^this request was not accepted and changed nothing: an earlier write is unfinished .*: disk full$/ }
     await assert.rejects(research.record({ project: 'garden', entries: { findings: [finding] } }), refused)
     await assert.rejects(research.change({ works: ['w-1'], handled: 'dropped' }), refused)
     // A start that cannot finish it either still mounts the row, and what is stored can be read.
-    if (then === 'start') assert.deepEqual((await row(t, works, [], {}, tables)).research.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id), ['soil/F1'])
+    if (then === 'start')
+      assert.deepEqual(
+        (await row(t, works, [], {}, tables)).research.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id),
+        ['soil/F1'],
+      )
     tables.handled.put = put
     const { research: next } = then === 'start' ? await row(t, works, [], {}, tables) : { research }
     if (then === 'mark') await next.change({ works: ['w-1'], handled: 'dropped' })
     if (then === 'write') await next.record({ project: 'garden', entries: { findings: [finding] } })
-    assert.deepEqual(['w-1', 'w-2'].map((id) => (tables.handled.get(id) as { to: string } | undefined)?.to), [then === 'mark' ? 'dropped' : 'findings', 'findings'])
-    assert.deepEqual(next.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id), then === 'write' ? ['soil/F1', 'soil/F2'] : ['soil/F1'], 'and nothing twice')
+    assert.deepEqual(
+      ['w-1', 'w-2'].map((id) => (tables.handled.get(id) as { to: string } | undefined)?.to),
+      [then === 'mark' ? 'dropped' : 'findings', 'findings'],
+    )
+    assert.deepEqual(
+      next.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id),
+      then === 'write' ? ['soil/F1', 'soil/F2'] : ['soil/F1'],
+      'and nothing twice',
+    )
     assert.equal(tables.pending.get('record'), undefined)
   }
 })
@@ -247,9 +365,20 @@ test('a new finding without an ID is refused from a result that is marked, so th
   const named = { ...finding, seen: [one] }
   const [first, second] = await Promise.allSettled([record({ findings: [named], handled: [one] }), record({ findings: [named], handled: [one] })])
   assert.deepEqual([first.status, second.status], ['fulfilled', 'rejected'])
-  const refused = { code: 'refused', message: /^a new finding of soil comes from w-0000000000000001, .*already marked as handled.*research\.findings: .* there, send its id with .*seen.* not, .*with an id of its own/ }
+  const refused = {
+    code: 'refused',
+    message:
+      /^a new finding of soil comes from w-0000000000000001, .*already marked as handled.*research\.findings: .* there, send its id with .*seen.* not, .*with an id of its own/,
+  }
   // Whether the result stands in the finding, in the call or in both, and beside one that is not marked, in the call or in the finding; nothing of the call is written.
-  for (const entries of [{ findings: [named], handled: [one] }, { findings: [named] }, { findings: [finding], handled: [one, two] }, { findings: [{ ...finding, seen: [two, one] }], handled: [two] }, { findings: [{ ...finding, seen: [other] }], handled: [one] }]) await assert.rejects(record(entries), refused)
+  for (const entries of [
+    { findings: [named], handled: [one] },
+    { findings: [named] },
+    { findings: [finding], handled: [one, two] },
+    { findings: [{ ...finding, seen: [two, one] }], handled: [two] },
+    { findings: [{ ...finding, seen: [other] }], handled: [one] },
+  ])
+    await assert.rejects(record(entries), refused)
   const ids = () => research.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id)
   assert.deepEqual([ids(), tables.handled.get(two)], [['soil/F1'], undefined])
   // A finding of the result that is not marked, a repeat without a new finding, and an ID that the call gives itself, are written.
@@ -268,8 +397,10 @@ test('a Project that nothing tells of is not found, and one that is a workspace,
   await tables.findings.put('kept/soil/F1', { project: 'kept', entry: { ...finding, id: 'soil/F1' } })
   await tables.insights.put('told/I1', { project: 'told', entry: { id: 'I1' } })
   const calls = (project: string) => [
-    async () => research.list({ project, limit: 20 }), async () => research.findings({ project, limit: 50 }),
-    async () => research.insights({ project, state: 'open' }), async () => research.record({ project, entries: { findings: [finding] } }),
+    async () => research.list({ project, limit: 20 }),
+    async () => research.findings({ project, limit: 50 }),
+    async () => research.insights({ project, state: 'open' }),
+    async () => research.record({ project, entries: { findings: [finding] } }),
   ]
   for (const call of calls('gardn')) await assert.rejects(call, { code: 'not_found', message: 'project: this Host knows no Project gardn' })
   assert.equal([...tables.findings.entries()].length, 1)

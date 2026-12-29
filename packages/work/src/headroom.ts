@@ -37,7 +37,10 @@ export function rankByHeadroom(candidates: readonly Candidate[], sharedCeiling: 
   const blind: { ref: string; used: number; index: number }[] = []
   candidates.forEach((candidate, index) => {
     if (candidate.rest !== undefined && candidate.rest.until > now) {
-      states[candidate.ref] = { state: candidate.rest.state, ...(candidate.rest.until === Infinity ? {} : { until: new Date(candidate.rest.until).toISOString() }) }
+      states[candidate.ref] = {
+        state: candidate.rest.state,
+        ...(candidate.rest.until === Infinity ? {} : { until: new Date(candidate.rest.until).toISOString() }),
+      }
       return
     }
     const windows = countingWindows(candidate.reading, now)

@@ -8,8 +8,25 @@
  */
 import { createHash } from 'node:crypto'
 import {
-  closeSync, copyFileSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-  readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync, type BigIntStats,
+  closeSync,
+  copyFileSync,
+  existsSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+  chmodSync,
+  type BigIntStats,
 } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
@@ -178,15 +195,18 @@ function isLogin({ paths, files, births }: Logins, real: string, stat: BigIntSta
 
 /** Whether `real`, which is `path` of the home, is in a copy. */
 const taken = (state: Copy, path: string, real: string, stat: BigIntStats) =>
-  !within(STAGING, path) && !state.excluded.some((excluded) => within(excluded, real)) &&
+  !within(STAGING, path) &&
+  !state.excluded.some((excluded) => within(excluded, real)) &&
   (stat.isDirectory() || (stat.isFile() && !isLogin(state.logins, real, stat)))
 
 /** Make the link at `path` again, relative and to the same file of the copy, or leave it out. */
 function relink(state: Copy, path: string): void {
   const real = reach(() => realpathSync(join(state.home, path)))
   const stat = real === undefined ? undefined : reach(() => statSync(real, { bigint: true }))
-  const root = real === undefined ? undefined : state.roots.find((root) =>
-    within(root.real, real) && stat !== undefined && taken(state, join(root.entry, relative(root.real, real)), real, stat))
+  const root =
+    real === undefined
+      ? undefined
+      : state.roots.find((root) => within(root.real, real) && stat !== undefined && taken(state, join(root.entry, relative(root.real, real)), real, stat))
   if (real !== undefined && stat !== undefined && root !== undefined) {
     const named = join(root.entry, relative(root.real, real))
     return symlinkSync(relative(dirname(path), named) || '.', join(state.into, path))
@@ -242,14 +262,20 @@ function copy(state: Copy, path: string, real: string): void {
 function check(directory: string): { works: number; artifacts: number } {
   const store = new DatabaseSync(join(directory, STORE))
   try {
-    const found = store.prepare('PRAGMA integrity_check').all().map((row) => String(row.integrity_check))
+    const found = store
+      .prepare('PRAGMA integrity_check')
+      .all()
+      .map((row) => String(row.integrity_check))
     if (found.join() !== 'ok') throw new BackupFailed(`the copy of the store fails SQLite's integrity check: ${found.join('; ')}`)
     // One file, with no write-ahead log beside it.
     store.exec('PRAGMA journal_mode = DELETE')
     // The records of a domain are in the table `u_<domain>_<table>`; a store that never opened the domain has none.
     const records = (table: string) =>
       store.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
-        ? store.prepare(`SELECT value FROM "${table}"`).all().map((row) => JSON.parse(String(row.value)) as unknown)
+        ? store
+            .prepare(`SELECT value FROM "${table}"`)
+            .all()
+            .map((row) => JSON.parse(String(row.value)) as unknown)
         : []
     const artifacts = records('u_system_artifacts_artifacts') as { id: string; content: string; bytes: number }[]
     // Cleaning took the bytes of these away; another record may still hold the same ones.
@@ -270,13 +296,18 @@ function check(directory: string): { works: number; artifacts: number } {
 
 /** How a disk answers what it cannot do. */
 const REFUSED = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'])
-const unfit = (path: string) => `the disk of ${path} does not keep the modes and links of a backup: name a directory on another disk with --to, such as one with ext4 or APFS`
+const unfit = (path: string) =>
+  `the disk of ${path} does not keep the modes and links of a backup: name a directory on another disk with --to, such as one with ext4 or APFS`
 
 /** Refuses the destination `path` when another user may write in it: they could put a directory there that passes for a backup. */
 function closedToOthers(path: string): void {
   const { uid, mode } = statSync(path)
-  if (uid !== process.geteuid!()) throw new BackupFailed(`${path} belongs to another user: make a directory of your own with mkdir -m 700 and name it with --to`)
-  if (mode & 0o022) throw new BackupFailed(`${path} may be written by other users: close it with chmod go-w ${quote(path)}; where that changes nothing, its disk keeps no modes: name a directory on another disk with --to`)
+  if (uid !== process.geteuid!())
+    throw new BackupFailed(`${path} belongs to another user: make a directory of your own with mkdir -m 700 and name it with --to`)
+  if (mode & 0o022)
+    throw new BackupFailed(
+      `${path} may be written by other users: close it with chmod go-w ${quote(path)}; where that changes nothing, its disk keeps no modes: name a directory on another disk with --to`,
+    )
 }
 
 /** The complete backups this command made of `home` in `to`, oldest first: directories of this user that hold a store and the whole manifest. */
@@ -288,8 +319,13 @@ function complete(to: string, home: string): string[] {
       try {
         if (lstatSync(path).uid !== process.geteuid!()) return false
         const manifest = JSON.parse(readFileSync(join(path, MANIFEST), 'utf8')) as Record<string, unknown>
-        return manifest.made === MADE_BY && manifest.home === home && typeof manifest.at === 'string' &&
-          ['works', 'artifacts', 'bytes'].every((count) => typeof manifest[count] === 'number') && lstatSync(join(path, STORE)).isFile()
+        return (
+          manifest.made === MADE_BY &&
+          manifest.home === home &&
+          typeof manifest.at === 'string' &&
+          ['works', 'artifacts', 'bytes'].every((count) => typeof manifest[count] === 'number') &&
+          lstatSync(join(path, STORE)).isFile()
+        )
       } catch {
         return false
       }
@@ -315,7 +351,19 @@ function orSay(path: string, removal: () => void, say: (line: string) => void): 
  * `say` gets a line for each older backup and leftover that cannot be removed.
  * Rejects with LockHeld when a backup of this home, or into this destination, is running, or a cleaning of this home.
  */
-export async function backupHome({ home, root, to = `${home}-backups`, keep, say }: { home: string; root: string; to?: string; keep: number; say: (line: string) => void }): Promise<Report> {
+export async function backupHome({
+  home,
+  root,
+  to = `${home}-backups`,
+  keep,
+  say,
+}: {
+  home: string
+  root: string
+  to?: string
+  keep: number
+  say: (line: string) => void
+}): Promise<Report> {
   if (!existsSync(join(home, STORE))) throw new BackupFailed(`there is no ${STORE} in ${home}: no Host has served this home`)
   const source = realpathSync(home)
   const destination = resolve(to)
@@ -354,14 +402,23 @@ export async function backupHome({ home, root, to = `${home}-backups`, keep, say
       // Before anything is copied, for a login that is moved or replaced meanwhile, and again after each part, for one saved meanwhile.
       look()
       const state: Copy = {
-        home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
-        excluded, logins, roots: [], copied: new Map(), leftOut: [], bytes: 0,
+        home: source,
+        into: partial,
+        previous: previous === undefined ? undefined : join(destination, previous),
+        excluded,
+        logins,
+        roots: [],
+        copied: new Map(),
+        leftOut: [],
+        bytes: 0,
       }
       // The entries themselves may be links, and are followed.
       const copyEntries = (chosen: (entry: string) => boolean) => {
-        const there = ENTRIES.filter((entry) => reach(() => lstatSync(join(source, entry))) !== undefined)
-          .map((entry) => ({ entry, real: reach(() => realpathSync(join(source, entry))) }))
-        state.roots = there.flatMap(({ entry, real }) => real === undefined ? [] : [{ entry, real }])
+        const there = ENTRIES.filter((entry) => reach(() => lstatSync(join(source, entry))) !== undefined).map((entry) => ({
+          entry,
+          real: reach(() => realpathSync(join(source, entry))),
+        }))
+        state.roots = there.flatMap(({ entry, real }) => (real === undefined ? [] : [{ entry, real }]))
         for (const { entry, real } of there.filter(({ entry }) => chosen(entry))) {
           if (real !== undefined) copy(state, entry, real)
           else state.leftOut.push(entry)
@@ -384,7 +441,9 @@ export async function backupHome({ home, root, to = `${home}-backups`, keep, say
       report = { path, ...counted, bytes: state.bytes + statSync(join(partial, STORE)).size, notIncluded: NOT_INCLUDED, leftOut: state.leftOut.sort() }
       // Left out where git does not tell it.
       const release = await commitOf(root, 'HEAD').catch(() => undefined)
-      writeFileSync(join(partial, MANIFEST), `${JSON.stringify({ made: MADE_BY, release, home: source, at, ...counted, bytes: report.bytes }, null, 2)}\n`, { mode: 0o600 })
+      writeFileSync(join(partial, MANIFEST), `${JSON.stringify({ made: MADE_BY, release, home: source, at, ...counted, bytes: report.bytes }, null, 2)}\n`, {
+        mode: 0o600,
+      })
       flush(join(partial, MANIFEST))
       flush(partial)
       renameSync(partial, path)

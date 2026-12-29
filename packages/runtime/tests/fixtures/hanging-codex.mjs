@@ -8,7 +8,12 @@ import { writeFileSync } from 'node:fs'
 
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
-const { pids } = JSON.parse(prompt.split('\n').find((l) => l.startsWith('FAKE ')).slice(5))
+const { pids } = JSON.parse(
+  prompt
+    .split('\n')
+    .find((l) => l.startsWith('FAKE '))
+    .slice(5),
+)
 const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300_000)'], { stdio: 'ignore' })
 await new Promise((started) => child.once('spawn', started))
 writeFileSync(pids, '')

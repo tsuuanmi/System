@@ -11,20 +11,50 @@ import { plainText } from './citations.ts'
 import { resolveBwrap } from './contain.ts'
 
 /** Of a PDF without a text, such as a scan, or one that needs a password, more time or more room, the reason says only that it is unreadable. */
-export async function pdfText(pdf: Buffer, limits: { signal: AbortSignal; seconds: number; characters: number; attempt?: string }): Promise<{ text: string } | { reason: string }> {
+export async function pdfText(
+  pdf: Buffer,
+  limits: { signal: AbortSignal; seconds: number; characters: number; attempt?: string },
+): Promise<{ text: string } | { reason: string }> {
   let bwrap: string
   let program: string
   try {
     bwrap = resolveBwrap('bwrap')
     program = realpathSync(resolveBwrap('pdftotext'))
-  } catch { return { reason: 'no PDF reader' } }
-  const output = await new Promise<string | undefined>(resolve => {
-    const child = execFile(bwrap, ['--ro-bind', '/usr', '/usr', ...['/bin', '/lib', '/lib64'].flatMap(path => ['--ro-bind-try', path, path]),
-      '--proc', '/proc', '--ro-bind', program, '/pdftotext', '--remount-ro', '/', '--unshare-all', '--die-with-parent', '--new-session',
-      // The time is counted inside: bubblewrap can outlive a stop that comes while it starts.
-      '/bin/sh', '-c', `ulimit -v 1048576 && exec timeout -s KILL ${limits.seconds} /pdftotext -enc UTF-8 - -`], { env: limits.attempt === undefined ? {} : { [ATTEMPT_ENV]: limits.attempt }, signal: limits.signal, killSignal: 'SIGKILL', maxBuffer: limits.characters },
-    // 126: the program cannot be executed. 127: it, or a library of it, is not there.
-    (error, stdout, stderr) => resolve(!error ? stdout : error.code === 126 || error.code === 127 || stderr.startsWith('bwrap: ') ? undefined : ''))
+  } catch {
+    return { reason: 'no PDF reader' }
+  }
+  const output = await new Promise<string | undefined>((resolve) => {
+    const child = execFile(
+      bwrap,
+      [
+        '--ro-bind',
+        '/usr',
+        '/usr',
+        ...['/bin', '/lib', '/lib64'].flatMap((path) => ['--ro-bind-try', path, path]),
+        '--proc',
+        '/proc',
+        '--ro-bind',
+        program,
+        '/pdftotext',
+        '--remount-ro',
+        '/',
+        '--unshare-all',
+        '--die-with-parent',
+        '--new-session',
+        // The time is counted inside: bubblewrap can outlive a stop that comes while it starts.
+        '/bin/sh',
+        '-c',
+        `ulimit -v 1048576 && exec timeout -s KILL ${limits.seconds} /pdftotext -enc UTF-8 - -`,
+      ],
+      {
+        env: limits.attempt === undefined ? {} : { [ATTEMPT_ENV]: limits.attempt },
+        signal: limits.signal,
+        killSignal: 'SIGKILL',
+        maxBuffer: limits.characters,
+      },
+      // 126: the program cannot be executed. 127: it, or a library of it, is not there.
+      (error, stdout, stderr) => resolve(!error ? stdout : error.code === 126 || error.code === 127 || stderr.startsWith('bwrap: ') ? undefined : ''),
+    )
     // A program that ends before it has read everything closes the pipe.
     child.stdin!.on('error', () => {}).end(pdf)
   })

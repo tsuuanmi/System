@@ -54,18 +54,24 @@ class Returned extends Error {
 /** The first `parts` numbers of a version. */
 const release = (version: string, parts: number) => /\d+(\.\d+)*/.exec(version)?.[0].split('.').slice(0, parts).join('.')
 /** The version of the Node that a Check here finds on its `PATH`, which need not be the one that runs the Host. Empty without one. */
-const nodeOnPath = (signal: AbortSignal) => new Promise<string>((done) => {
-  execFile('node', ['--version'], { cwd: '/', timeout: 30_000, killSignal: 'SIGKILL', signal }, (error, stdout) => done(error ? '' : stdout))
-})
+const nodeOnPath = (signal: AbortSignal) =>
+  new Promise<string>((done) => {
+    execFile('node', ['--version'], { cwd: '/', timeout: 30_000, killSignal: 'SIGKILL', signal }, (error, stdout) => done(error ? '' : stdout))
+  })
 /** The program there, and what it and the Host say to each other. */
 const PROGRAM = { label: 'checks', program: 'packages/verification/bin/check-machine.ts', version: PROTOCOL, answers, answerBytes: 1024 * 1024 }
-const call = <Name extends Request['request']>(machine: Machine, request: Extract<Request, { request: Name }>, options: Parameters<typeof callMachine>[3]) => callMachine<typeof answers, Name>(machine, PROGRAM, request, options)
+const call = <Name extends Request['request']>(machine: Machine, request: Extract<Request, { request: Name }>, options: Parameters<typeof callMachine>[3]) =>
+  callMachine<typeof answers, Name>(machine, PROGRAM, request, options)
 
 /**
  * The runner `local` with the `machines` of the row before it: a Check goes to the first machine with a free place, else it
  * runs here. The other settings taken hold on every machine; the paths of the row are of the Host's machine and are not among them.
  */
-export function withMachines(local: Checker, { machines = [], env = {}, sandbox: contained, network = true }: ChecksConfig, given: Partial<typeof CLOCKS> = {}): Checker {
+export function withMachines(
+  local: Checker,
+  { machines = [], env = {}, sandbox: contained, network = true }: ChecksConfig,
+  given: Partial<typeof CLOCKS> = {},
+): Checker {
   const clocks = { ...CLOCKS, ...given }
   const used = new Map(machines.map((machine) => [machine, 0]))
   const waits = () => pauses(clocks.askMs, clocks.askMostMs)
@@ -111,18 +117,27 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
     const free = () => used.set(machine, used.get(machine)! - 1)
     try {
       const repository = repositoryName(subject.repository)
-      const hello = await call(machine, { request: 'hello', protocol: PROTOCOL, repository, ...sandbox }, { ...options, timeoutMs: clocks.callMs }).catch((error: unknown) => {
-        // Nothing was started, so there is nothing to wait for.
-        throw error instanceof Silence ? new Returned('it could not be reached') : error
-      })
+      const hello = await call(machine, { request: 'hello', protocol: PROTOCOL, repository, ...sandbox }, { ...options, timeoutMs: clocks.callMs }).catch(
+        (error: unknown) => {
+          // Nothing was started, so there is nothing to wait for.
+          throw error instanceof Silence ? new Returned('it could not be reached') : error
+        },
+      )
       if (hello.unable !== undefined) throw new Returned(`it cannot run a Check: ${hello.unable.slice(0, 500)}`)
       const platform = `${process.platform}-${process.arch}`
       if (hello.platform !== platform) throw new Returned(`it is ${hello.platform.slice(0, 50)}, and this Host ${platform}`)
       // A test that skips itself for want of a feature would pass there and mean nothing here.
       const own = { git: await git('/', ['--version']), node: await nodeOnPath(signal) }
       signal.throwIfAborted()
-      for (const [what, there, here, parts] of [['git', hello.git, own.git, 2], ['Node', hello.node, own.node, 1]] as const) {
-        const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50) || 'none'
+      for (const [what, there, here, parts] of [
+        ['git', hello.git, own.git, 2],
+        ['Node', hello.node, own.node, 1],
+      ] as const) {
+        const named = (version: string) =>
+          version
+            .trim()
+            .replace(/^git version /, '')
+            .slice(0, 50) || 'none'
         if (release(there, parts) !== release(here, parts)) throw new Returned(`it has ${what} ${named(there)}, and this Host ${named(here)}`)
       }
       const sending = await bundle(subject.repository, subject.commit, hello.has, BUNDLE_REF, { attempt, signal, limitMs: clocks.bundleMs })
@@ -130,7 +145,10 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
       /** The last answer. Nothing was asked while the bundle was made. */
       let heard = performance.now()
       /** Asks until there is an answer, or none has come for too long. Every request may be sent twice. A call has `sendMs` on top of its limit. */
-      const ask = async <Name extends Request['request']>(question: Extract<Request, { request: Name }>, sendMs = 0): Promise<z.infer<(typeof answers)[Name]>> => {
+      const ask = async <Name extends Request['request']>(
+        question: Extract<Request, { request: Name }>,
+        sendMs = 0,
+      ): Promise<z.infer<(typeof answers)[Name]>> => {
         for (const pause of waits()) {
           const left = heard + clocks.silenceMs - performance.now()
           if (left <= 0) break
@@ -148,7 +166,19 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
 
       started = true
       sent()
-      await ask({ request: 'start', attempt, repository, commit: subject.commit, check: { name: check.name, run: check.run, timeoutSeconds: check.timeoutSeconds }, env, ...sandbox, ...(sending === undefined ? {} : { bundle: sending.toString('base64') }) }, (sending?.length ?? 0) / BYTES_PER_MS)
+      await ask(
+        {
+          request: 'start',
+          attempt,
+          repository,
+          commit: subject.commit,
+          check: { name: check.name, run: check.run, timeoutSeconds: check.timeoutSeconds },
+          env,
+          ...sandbox,
+          ...(sending === undefined ? {} : { bundle: sending.toString('base64') }),
+        },
+        (sending?.length ?? 0) / BYTES_PER_MS,
+      )
       const endsAt = performance.now() + check.timeoutSeconds * 1000 + clocks.overheadMs
       for (const pause of waits()) {
         const { state } = await ask({ request: 'status', attempt })
@@ -163,7 +193,10 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
       if (!result.timedOut && (result.exitCode === null || result.signal !== null)) throw new Returned('the Check was ended there from outside', result)
       if (result.timedOut || result.exitCode !== 0) {
         const status = result.exitCode === null ? undefined : exitStatus(result.exitCode)
-        throw new Returned(`the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`, result)
+        throw new Returned(
+          `the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`,
+          result,
+        )
       }
       parting = true
       return result

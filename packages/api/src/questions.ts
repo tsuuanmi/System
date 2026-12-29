@@ -12,7 +12,7 @@ const isMap = (value: unknown): value is Record<string, unknown> => typeof value
  * that holds a map with a title. `parse` reads YAML and words its own fault. Each file is awaited, so many of them do not hold the thread.
  */
 export async function* questionEntries(directory: string, parse: (text: string) => unknown): AsyncGenerator<QuestionEntry> {
-  for (const file of (await readdir(directory)).filter(file => file.endsWith('.yml')).sort()) {
+  for (const file of (await readdir(directory)).filter((file) => file.endsWith('.yml')).sort()) {
     const path = join(directory, file)
     let entry: QuestionEntry
     try {

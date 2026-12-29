@@ -33,7 +33,12 @@ function asFetch(request: IncomingMessage, response: ServerResponse): Request {
   const gone = new AbortController()
   response.once('close', () => gone.abort())
   const bodied = request.method !== 'GET' && request.method !== 'HEAD'
-  return new Request('http://127.0.0.1/', { method: request.method!, headers, signal: gone.signal, ...(bodied ? { body: Readable.toWeb(request) as ReadableStream, duplex: 'half' } : {}) })
+  return new Request('http://127.0.0.1/', {
+    method: request.method!,
+    headers,
+    signal: gone.signal,
+    ...(bodied ? { body: Readable.toWeb(request) as ReadableStream, duplex: 'half' } : {}),
+  })
 }
 
 /** The HTTP server of `devices`, which answers only under `/<path>`, or everywhere without one. `serverOf` makes the MCP server that answers a device. */

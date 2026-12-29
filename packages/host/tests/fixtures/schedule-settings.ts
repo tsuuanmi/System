@@ -17,7 +17,7 @@ export function followSettings(...[ctx, profile, path, patches, written]: Parame
     return stop()
   }
   const submit = ctx.work.submit.bind(ctx.work)
-  ctx.work.submit = async params => {
+  ctx.work.submit = async (params) => {
     const receipt = await submit(params)
     record({ event: 'submit', key: params.key, work: receipt.work })
     const deadline = performance.now() + 120_000

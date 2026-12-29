@@ -10,7 +10,11 @@ export type Calendar = (at: string, list?: { after: string; count: number }) => 
 export const systemdCalendar: Calendar = async (at, list) => {
   const range = list ? [`--base-time=${list.after.slice(0, 19).replace('T', ' ')} UTC`, `--iterations=${list.count}`] : []
   try {
-    const { stdout } = await promisify(execFile)('systemd-analyze', ['calendar', ...range, at], { env: { ...process.env, LC_ALL: 'C', SYSTEMD_LOG_COLOR: '0' }, timeout: 10_000, maxBuffer: 1024 * 1024 })
+    const { stdout } = await promisify(execFile)('systemd-analyze', ['calendar', ...range, at], {
+      env: { ...process.env, LC_ALL: 'C', SYSTEMD_LOG_COLOR: '0' },
+      timeout: 10_000,
+      maxBuffer: 1024 * 1024,
+    })
     return stdout
   } catch (error) {
     const failure = error as Error & { stderr?: string }
@@ -65,7 +69,11 @@ function readZoneAgain(): void {
 export function machineZone(): string {
   const named = process.env.TZ?.replace(/^:/, '') ?? '/etc/localtime'
   if (!named.startsWith('/')) return named
-  try { return createHash('sha256').update(readFileSync(named)).digest('hex') } catch { return 'UTC' }
+  try {
+    return createHash('sha256').update(readFileSync(named)).digest('hex')
+  } catch {
+    return 'UTC'
+  }
 }
 
 /** systemd is Linux's. macOS has none, so the row computes there. */
@@ -74,25 +82,44 @@ export function machineCalendar(platform: NodeJS.Platform, now: () => number): C
 }
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
-const FIELDS = [['year', 1970, 2199], ['month', 1, 12], ['day', 1, 31], ['hour', 0, 23], ['minute', 0, 59], ['second', 0, 59]] as const
+const FIELDS = [
+  ['year', 1970, 2199],
+  ['month', 1, 12],
+  ['day', 1, 31],
+  ['hour', 0, 23],
+  ['minute', 0, 59],
+  ['second', 0, 59],
+] as const
 /** A number, a range `start..stop`, or a step `start/repeat`, which stops at the end of its field. */
-interface Item { start: number; stop?: number; repeat: number }
+interface Item {
+  start: number
+  stop?: number
+  repeat: number
+}
 /** The items of each field, and the allowed weekdays from Monday as 0 when some are named. */
-interface Expression { fields: Item[][]; weekdays?: Set<number> }
+interface Expression {
+  fields: Item[][]
+  weekdays?: Set<number>
+}
 
 function read(at: string): Expression {
-  const unsupported = (what: string): never => { throw new Error(`calendar expression '${at}' is not supported: ${what}`) }
-  const invalid = (what: string): never => { throw new Error(`calendar expression '${at}' is invalid: ${what}`) }
+  const unsupported = (what: string): never => {
+    throw new Error(`calendar expression '${at}' is not supported: ${what}`)
+  }
+  const invalid = (what: string): never => {
+    throw new Error(`calendar expression '${at}' is invalid: ${what}`)
+  }
   if (/^ | $/.test(at)) invalid('it begins or ends with a space')
   const parts = at.split(/ +/)
   const dates = parts.at(-2)?.split('-')
   const times = parts.at(-1)!.split(':')
-  if (parts.length > 3 || dates?.length !== 3 || times.length !== 3) unsupported('the form is [weekdays] year-month-day hour:minute:second, without a shorthand or a time zone')
+  if (parts.length > 3 || dates?.length !== 3 || times.length !== 3)
+    unsupported('the form is [weekdays] year-month-day hour:minute:second, without a shorthand or a time zone')
 
   const fields = [...dates!, ...times].map((text, index): Item[] => {
     const [field, min, max] = FIELDS[index]!
     if (text === '*') return [{ start: min, stop: max, repeat: 1 }]
-    return text.split(',').map(item => {
+    return text.split(',').map((item) => {
       const match = /^(\d+)(?:(\.\.|\/)(\d+))?$/.exec(item)
       if (!match) unsupported(`the ${field} '${item}' is not *, a number, a range a..b or a step a/n`)
       const [, first, operator, second] = match!
@@ -120,7 +147,7 @@ function read(at: string): Expression {
   if (parts.length === 2) return { fields }
   const weekdays = new Set<number>()
   const weekday = (name: string) => {
-    const index = WEEKDAYS.findIndex(day => name.toLowerCase() === day || name.toLowerCase() === day.slice(0, 3))
+    const index = WEEKDAYS.findIndex((day) => name.toLowerCase() === day || name.toLowerCase() === day.slice(0, 3))
     return index < 0 ? invalid(`'${name}' is no weekday`) : index
   }
   for (const item of parts[0]!.replace(/,$/, '').split(',')) {
@@ -163,7 +190,7 @@ const offsetAt = (time: number) => asUtc(wallOf(time)) - time
  */
 function localTimes(start: number): (wall: Wall) => number {
   let offset = offsetAt(start)
-  return wall => {
+  return (wall) => {
     const wanted = asUtc(wall)
     let time = wanted - offset
     const missed = wanted - asUtc(wallOf(time))

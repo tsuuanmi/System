@@ -11,7 +11,11 @@ import { ApiError, type Params } from '@system/api'
 import { isMap, isScalar, isSeq, parseDocument, stringify, type CST, type Pair, type YAMLMap, type YAMLSeq } from 'yaml'
 import { parseList, type Item } from './todo.ts'
 
-export interface Edited { path: string; item: Item; removed?: true }
+export interface Edited {
+  path: string
+  item: Item
+  removed?: true
+}
 type Place = { before?: string | undefined; after?: string | undefined }
 
 const refused = (why: string) => new ApiError('refused', why)
@@ -33,7 +37,9 @@ function pathOf(home: string, project: string): string {
   for (const [one, expected, absent] of [
     [directory, join(root, 'projects', project), `the Host home has no notes of a Project ${project}: there is no ${directory}`],
     [path, join(root, 'projects', project, 'TODO.yml'), `${path} does not exist; a list without items is the line "items: []"`],
-  ] as const) if (real(one, absent) !== expected) throw refused(`project: ${one} leads elsewhere through a symbolic link, and only a file in the notes of the Project itself is changed`)
+  ] as const)
+    if (real(one, absent) !== expected)
+      throw refused(`project: ${one} leads elsewhere through a symbolic link, and only a file in the notes of the Project itself is changed`)
   return path
 }
 
@@ -69,13 +75,15 @@ function write(path: string, text: string, { bytes, mode }: ReturnType<typeof re
     if (!read(path).bytes.equals(bytes)) throw refused(`${path} was changed by somebody else during this call; send the same request again`)
     renameSync(temporary, path)
   } catch (error) {
-    try { rmSync(temporary, { force: true }) } catch {}
+    try {
+      rmSync(temporary, { force: true })
+    } catch {}
     throw error instanceof ApiError ? error : refused(`${path} could not be written (${codeOf(error)})`)
   }
 }
 
 const lineStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) + 1
-const lineEnd = (text: string, at: number) => (text.indexOf('\n', at) + 1 || text.length)
+const lineEnd = (text: string, at: number) => text.indexOf('\n', at) + 1 || text.length
 const splice = (text: string, start: number, end: number, by: string) => text.slice(0, start) + by + text.slice(end)
 const eolOf = (text: string) => /\r?\n/.exec(text)?.[0] ?? '\n'
 const blankAt = (text: string, at: number) => /^[ \t]*\r?\n/.test(text.slice(at, lineEnd(text, at)))
@@ -108,7 +116,8 @@ function layoutOf(text: string): Layout {
   const top = parseDocument(text, { keepSourceTokens: true }).contents as YAMLMap
   const entry = top.items[0] as Layout['entry']
   const seq = entry.value
-  if (top.flow || !isSeq(seq) || (seq.flow && !/^\[\s*\]$/.test(text.slice(seq.range![0], seq.range![1])))) throw refused('items is written in brackets; write each item on lines of its own that begin with "- ", then call again')
+  if (top.flow || !isSeq(seq) || (seq.flow && !/^\[\s*\]$/.test(text.slice(seq.range![0], seq.range![1]))))
+    throw refused('items is written in brackets; write each item on lines of its own that begin with "- ", then call again')
   if (seq.flow) return { entry, blocks: [], indent: 2 }
   let indent = 0
   let free = 0
@@ -118,7 +127,8 @@ function layoutOf(text: string): Layout {
     if (mark === undefined || !isMap(map)) return []
     let start = lineStart(text, mark.offset)
     indent = mark.offset - start
-    for (let above = lineStart(text, start - 1); above >= free && (commentAt(text, above) ?? Infinity) <= indent; above = lineStart(text, start - 1)) start = above
+    for (let above = lineStart(text, start - 1); above >= free && (commentAt(text, above) ?? Infinity) <= indent; above = lineStart(text, start - 1))
+      start = above
     let end = lineEnd(text, endOf(text, map))
     while ((commentAt(text, end) ?? 0) > indent) end = lineEnd(text, end)
     free = end
@@ -132,8 +142,20 @@ const idOf = (map: YAMLMap) => map.get('id')
 
 /** One field on lines of its own, the first without the spaces before it. `short` keeps a text of several lines on one. */
 function field(key: string, value: unknown, indent: number, eol: string, short = false): string {
-  const text = Array.isArray(value) ? `${key}: [${value.join(', ')}]` : stringify({ [key]: value }, { lineWidth: 0, blockQuote: short || (typeof value === 'string' && /(?:^|\n)[ \t]*\n$/.test(value)) ? false : 'literal', doubleQuotedMinMultiLineLength: Infinity }).replace(/\n$/, '')
-  return text.split('\n').map((one, n) => (n === 0 || one === '' ? one : ' '.repeat(indent) + one)).join(eol)
+  const text = Array.isArray(value)
+    ? `${key}: [${value.join(', ')}]`
+    : stringify(
+        { [key]: value },
+        {
+          lineWidth: 0,
+          blockQuote: short || (typeof value === 'string' && /(?:^|\n)[ \t]*\n$/.test(value)) ? false : 'literal',
+          doubleQuotedMinMultiLineLength: Infinity,
+        },
+      ).replace(/\n$/, '')
+  return text
+    .split('\n')
+    .map((one, n) => (n === 0 || one === '' ? one : ' '.repeat(indent) + one))
+    .join(eol)
 }
 
 /** Set a field of an item where it stands, or after its other fields; without a value, take it out. */
@@ -142,7 +164,12 @@ function setField(text: string, id: string, key: string, value: unknown): string
   const eol = eolOf(text)
   if (map.flow) {
     const fields = Object.entries({ ...map.toJSON(), [key]: value }).filter(([, one]) => one !== undefined)
-    return splice(text, map.range![0], map.range![1], `{ ${fields.map(([name, one]) => `${name}: ${name === 'id' || name === 'when' ? field(name, one, 0, eol).slice(name.length + 2) : JSON.stringify(one)}`).join(', ')} }`)
+    return splice(
+      text,
+      map.range![0],
+      map.range![1],
+      `{ ${fields.map(([name, one]) => `${name}: ${name === 'id' || name === 'when' ? field(name, one, 0, eol).slice(name.length + 2) : JSON.stringify(one)}`).join(', ')} }`,
+    )
   }
   const startOf = (pair: Pair) => (isScalar(pair.key) ? pair.key.range![0] : 0)
   const n = map.items.findIndex((pair) => isScalar(pair.key) && pair.key.value === key)
@@ -208,7 +235,10 @@ function placeOf(path: string, items: Item[], { before, after }: Place): number 
 }
 
 /** A field with an empty value is one the item does not have. */
-const given = (fields: object) => Object.entries(fields).map(([key, value]) => [key, value === '' || value === false || (Array.isArray(value) && value.length === 0) ? undefined : value] as const)
+const given = (fields: object) =>
+  Object.entries(fields).map(
+    ([key, value]) => [key, value === '' || value === false || (Array.isArray(value) && value.length === 0) ? undefined : value] as const,
+  )
 const itemOf = (fields: ReturnType<typeof given>) => Object.fromEntries(fields.filter(([, value]) => value !== undefined)) as Item
 
 /** Read the list, make the text and the items of the new one, and write it when the text says exactly those items. */
@@ -228,7 +258,8 @@ function edit(home: string, project: string, change: (text: string, items: Item[
   }
   if (isDeepStrictEqual(after.items, list.items)) return path
   const written = parseList(after.text)
-  if (!('items' in written) || !isDeepStrictEqual(written.items, after.items)) throw refused(`${path} is written in a way that this change would break, such as with an anchor that another item uses; change it by hand`)
+  if (!('items' in written) || !isDeepStrictEqual(written.items, after.items))
+    throw refused(`${path} is written in a way that this change would break, such as with an anchor that another item uses; change it by hand`)
   write(path, after.text, before)
   return path
 }

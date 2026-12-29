@@ -14,7 +14,13 @@ import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const here = dirname(process.argv[1])
-const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line)) : [])
+const calls = () =>
+  existsSync(log)
+    ? readFileSync(log, 'utf8')
+        .split('\n')
+        .slice(0, -1)
+        .map((line) => JSON.parse(line))
+    : []
 const fail = (why) => {
   process.stderr.write(`${why}\n`)
   process.exit(255)
@@ -30,7 +36,8 @@ while (args[0] !== '--') {
   options[key] = value
 }
 const [, destination, command, ...rest] = args
-if (options.BatchMode !== 'yes' || options.StrictHostKeyChecking !== 'yes' || options.ForwardAgent !== 'no' || options.GSSAPIDelegateCredentials !== 'no') fail('the options leave the peer unverified, may ask, or forward the agent or a ticket')
+if (options.BatchMode !== 'yes' || options.StrictHostKeyChecking !== 'yes' || options.ForwardAgent !== 'no' || options.GSSAPIDelegateCredentials !== 'no')
+  fail('the options leave the peer unverified, may ask, or forward the agent or a ticket')
 if (!(options.ConnectTimeout > 0) || !(options.ServerAliveInterval > 0) || !(options.ServerAliveCountMax > 0)) fail('no limit on connecting or on silence')
 const host = /^checks@([a-z0-9-]+)$/.exec(destination)?.[1]
 if (!existsSync(join(here, `${host}.json`)) || !command || rest.length) fail(`could not resolve ${destination}`)
@@ -41,7 +48,10 @@ let input = ''
 for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk
 const { request, attempt, bundle, config } = JSON.parse(input)
 const turn = calls().filter((call) => call.request === request).length
-appendFileSync(log, `${JSON.stringify({ request, attempt, options: process.argv.slice(2, -2), command, sent: Object.keys(process.env), env: process.env, config, ...(bundle && { bundle: Buffer.from(bundle, 'base64').toString('latin1').split('\n\n')[0] }) })}\n`)
+appendFileSync(
+  log,
+  `${JSON.stringify({ request, attempt, options: process.argv.slice(2, -2), command, sent: Object.keys(process.env), env: process.env, config, ...(bundle && { bundle: Buffer.from(bundle, 'base64').toString('latin1').split('\n\n')[0] }) })}\n`,
+)
 const planned = plan.faults?.[request]
 const fault = Array.isArray(planned) ? planned[turn] : planned
 
@@ -61,7 +71,9 @@ if (fault?.long) {
   process.stdout.write('x'.repeat(fault.long), () => process.exit(0))
   await delay(600_000)
 }
-const path = process.env.PATH.split(':').filter((entry) => entry !== here).join(':')
+const path = process.env.PATH.split(':')
+  .filter((entry) => entry !== here)
+  .join(':')
 const [file, ...words] = [...(plan.within ?? []), '/bin/sh', '-c', command]
 const child = spawn(file, words, { env: { PATH: path, HOME: plan.home, ...plan.env }, stdio: 'pipe', detached: true })
 // Passed on, not shared: when this process is killed, what the command still holds is no output of ssh.

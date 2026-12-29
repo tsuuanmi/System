@@ -6,8 +6,11 @@ const SHORTEST_SECRET = 20
 
 /** A website Account's secrets: the whole Cookie header, each cookie value of 20 characters or more, one in double quotes also without them, and any other value given, longest first. */
 export function cookieSecrets(cookie: string, ...others: string[]): string[] {
-  const values = cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim())
-    .flatMap(value => [value, value.replace(/^"(.*)"$/, '$1')]).filter(value => value.length >= SHORTEST_SECRET)
+  const values = cookie
+    .split(';')
+    .map((pair) => pair.slice(pair.indexOf('=') + 1).trim())
+    .flatMap((value) => [value, value.replace(/^"(.*)"$/, '$1')])
+    .filter((value) => value.length >= SHORTEST_SECRET)
   const all = [cookie, ...values, ...others.filter(Boolean)]
   return [...new Set(all)].sort((a, b) => b.length - a.length)
 }
@@ -19,8 +22,10 @@ const STREAM_TOKEN = new RegExp(`\\\\?"(?:token|\\w*(?:_token|Token))\\\\?"\\s*:
 
 /** `value` with each secret, and each stream token it carries, written as `[redacted]`. */
 export function redact(value: string, secrets: string[]): string {
-  const tokens = [...value.matchAll(STREAM_TOKEN)].map(match => match[1]!)
-  return [...new Set([...secrets, ...tokens])].filter(Boolean).sort((a, b) => b.length - a.length)
+  const tokens = [...value.matchAll(STREAM_TOKEN)].map((match) => match[1]!)
+  return [...new Set([...secrets, ...tokens])]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
     .reduce((clean, secret) => clean.split(secret).join('[redacted]'), value)
 }
 

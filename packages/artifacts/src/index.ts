@@ -42,11 +42,15 @@ export type ArtifactRecord = z.infer<typeof record>
 
 const domainSpec = defineDomain({ name: 'system_artifacts', version: 1, tables: { artifacts: domainTable<string, ArtifactRecord>(record) } })
 
-const removal = z.object({
-  id: contentId, at: z.string(), rule: z.string().min(1),
-  /** Set from before the files are deleted until they are gone. */
-  unfinished: z.literal(true).optional(),
-}).strict()
+const removal = z
+  .object({
+    id: contentId,
+    at: z.string(),
+    rule: z.string().min(1),
+    /** Set from before the files are deleted until they are gone. */
+    unfinished: z.literal(true).optional(),
+  })
+  .strict()
 export type Removal = z.infer<typeof removal>
 const removedSpec = defineDomain({ name: 'system_artifacts_removed', version: 1, tables: { removed: domainTable<string, Removal>(removal) } })
 
@@ -150,7 +154,9 @@ export async function apply(ctx: Context): Promise<void> {
   const inTurn = <T>(id: string, run: () => Promise<T>): Promise<T> => {
     const turn = (turns.get(id) ?? Promise.resolve()).then(run, run)
     turns.set(id, turn)
-    return turn.finally(() => { if (turns.get(id) === turn) turns.delete(id) })
+    return turn.finally(() => {
+      if (turns.get(id) === turn) turns.delete(id)
+    })
   }
 
   const store = async ({ kind, text, work, attempt }: PutText): Promise<ArtifactRecord> => {
@@ -166,7 +172,9 @@ export async function apply(ctx: Context): Promise<void> {
         return table.get(id)!
       }
       return table.update(id, (current) =>
-        current.occurrences.some((known) => known.work === work && known.attempt === attempt) ? current : { ...current, occurrences: [...current.occurrences, seen] },
+        current.occurrences.some((known) => known.work === work && known.attempt === attempt)
+          ? current
+          : { ...current, occurrences: [...current.occurrences, seen] },
       )
     })
   }
@@ -175,14 +183,20 @@ export async function apply(ctx: Context): Promise<void> {
     await Promise.allSettled(puts)
     const at = new Date().toISOString()
     const begun = [...removed.entries()].flatMap(([id, { unfinished }]) => (unfinished ? [[id, table.get(id)!] as const] : []))
-    const taken = new Map([...begun, ...chosen.flatMap(({ artifact: { id, occurrences } }) => {
-      const now = table.get(id)
-      const mark = removed.get(id)
-      return !now || (mark && !mark.unfinished) || now.occurrences.length !== occurrences.length ? [] : [[id, now] as const]
-    })])
+    const taken = new Map([
+      ...begun,
+      ...chosen.flatMap(({ artifact: { id, occurrences } }) => {
+        const now = table.get(id)
+        const mark = removed.get(id)
+        return !now || (mark && !mark.unfinished) || now.occurrences.length !== occurrences.length ? [] : [[id, now] as const]
+      }),
+    ])
     const kept = new Set([...table.entries()].flatMap(([id, { content }]) => (taken.has(id) || removed.get(id) ? [] : content)))
     const rules = new Map(chosen.map(({ artifact, rule }) => [artifact.id, rule]))
-    const mark = (id: string): Removal => { const { unfinished: _unfinished, ...known } = removed.get(id) ?? { id, at, rule: rules.get(id)! }; return known }
+    const mark = (id: string): Removal => {
+      const { unfinished: _unfinished, ...known } = removed.get(id) ?? { id, at, rule: rules.get(id)! }
+      return known
+    }
     const failed = new Map<string, unknown>()
     const removeText = async (content: string, all: readonly ArtifactRecord[]) => {
       if (!kept.has(content)) {
@@ -197,7 +211,10 @@ export async function apply(ctx: Context): Promise<void> {
       }
       for (const { id } of all) await removed.put(id, mark(id))
     }
-    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content)) await removeText(content, all).catch((error: unknown) => { for (const { id } of all) failed.set(id, error) })
+    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content))
+      await removeText(content, all).catch((error: unknown) => {
+        for (const { id } of all) failed.set(id, error)
+      })
     return { removed: [...taken.keys()].filter((id) => !failed.has(id)), failed }
   }
 
@@ -242,7 +259,8 @@ export async function apply(ctx: Context): Promise<void> {
           position += chunk.length
         }
       } catch (error) {
-        if (isAttachmentError(error) && error.code === 'ATTACHMENT_NOT_FOUND') throw new Error(`the bytes of Artifact ${id} are missing from the attachment store`)
+        if (isAttachmentError(error) && error.code === 'ATTACHMENT_NOT_FOUND')
+          throw new Error(`the bytes of Artifact ${id} are missing from the attachment store`)
         throw error
       }
       const read = Buffer.concat(chunks)

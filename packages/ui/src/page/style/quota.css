@@ -17,7 +17,7 @@
 .qh h2 {
   margin: 0;
   font:
-    500 0.9375rem/1.3 system-ui,
+    500 0.9375rem / 1.3 system-ui,
     sans-serif;
 }
 
@@ -68,7 +68,7 @@
 }
 
 .end {
-  grid-column: 2/-1;
+  grid-column: 2 / -1;
   display: flex;
   justify-content: flex-end;
   font-size: 0.875rem;

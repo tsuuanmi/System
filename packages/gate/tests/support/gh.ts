@@ -6,7 +6,11 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { tipOf } from '../../../reports/tests/support/remote.ts'
 
-interface Answer { out?: string; err?: string; status: number }
+interface Answer {
+  out?: string
+  err?: string
+  status: number
+}
 
 /** What `gh` says to one call and ends with. It throws at a call that no reader makes. */
 export function gh(args: string[], input: () => string, state: any): Answer {
@@ -22,7 +26,11 @@ export function gh(args: string[], input: () => string, state: any): Answer {
     if (!/^\s*query\b/.test(query)) throw new Error('not a query')
     const from = Number(variables.after ?? 0)
     const nodes = state.threads.slice(from, from + 100)
-    return answer({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: from + 100 < state.threads.length, endCursor: String(from + 100) }, nodes } } } } })
+    return answer({
+      data: {
+        repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: from + 100 < state.threads.length, endCursor: String(from + 100) }, nodes } } },
+      },
+    })
   }
   if (method !== 'GET') return fail(`gh: the stand-in writes nothing: ${method} ${address}\n`)
   const [path, query = ''] = address.split('?')
@@ -41,13 +49,17 @@ export function gh(args: string[], input: () => string, state: any): Answer {
   // The log of a job is plain text, and the ID of a job is that of its check run.
   const job = /^actions\/jobs\/(\d+)\/logs$/.exec(rest)?.[1]
   if (!job || !(job in state.logs)) return missing()
-  if (state.logs[job].includes('\u001b') && !allowed) return fail('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n')
+  if (state.logs[job].includes('\u001b') && !allowed)
+    return fail('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n')
   return { out: state.logs[job], status: 0 }
 }
 
 /** What a `PATH` of `bin` alone has beside `gh`: what the command and that `gh` start. Looked for once, and not by the program. */
 let programs: (readonly [string, string])[] | undefined
-const found = () => programs ??= ['git', 'mkfifo', 'cat', 'rm'].map(name => [name, execFileSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim()] as const)
+const found = () =>
+  (programs ??= ['git', 'mkfifo', 'cat', 'rm'].map(
+    (name) => [name, execFileSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim()] as const,
+  ))
 
 /**
  * Makes `bin` a whole `PATH`, so that no run reaches the real `gh`, also one that goes on after `bin` is gone. Its `gh` hands
@@ -60,7 +72,9 @@ export function standIn(bin: string, state: object) {
   mkdirSync(calls)
   execFileSync('mkfifo', [join(calls, 'new')])
   // The files of a call are named by its process, whose ID an earlier call may have had. Its pipe comes first, held open for both ends, so that no answer comes before its reader.
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/bin/sh
 call='${calls}'/$$
 rm -f "$call" && mkfifo "$call" && exec 3<>"$call" || exit 1
 printf '%s\\0' "$@" > "$call.args"
@@ -70,11 +84,13 @@ read -r status <&3
 cat "$call.out"
 cat "$call.err" >&2
 exit "$status"
-`, { mode: 0o755 })
+`,
+    { mode: 0o755 },
+  )
   const made: string[] = []
   // Open for both ends, so that it does not end between two calls.
   const heard = new Socket({ fd: openSync(join(calls, 'new'), constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false })
-  createInterface({ input: heard }).on('line', pid => {
+  createInterface({ input: heard }).on('line', (pid) => {
     const call = join(calls, pid)
     let answer: Answer
     try {

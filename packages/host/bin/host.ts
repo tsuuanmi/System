@@ -59,17 +59,30 @@ const trial = (() => {
     const accounts = values.accounts?.split(',') ?? []
     if (accounts.length === 0 || accounts.includes('') || (values.works !== undefined && !/^[1-9]\d*$/.test(values.works))) return undefined
     return { accounts, works: values.works === undefined ? Infinity : Number(values.works) }
-  } catch { return undefined }
+  } catch {
+    return undefined
+  }
 })()
 /** What `backup` was asked for; undefined when it was asked wrongly. */
 const copying = (() => {
   if (command !== 'backup') return undefined
   try {
     const { values } = parseArgs({ args: args.slice(1), options: { to: { type: 'string' }, keep: { type: 'string', default: '7' } } })
-    return values.to === '' || !/^[1-9]\d*$/.test(values.keep) ? undefined : { ...(values.to === undefined ? {} : { to: values.to }), keep: Number(values.keep) }
-  } catch { return undefined }
+    return values.to === '' || !/^[1-9]\d*$/.test(values.keep)
+      ? undefined
+      : { ...(values.to === undefined ? {} : { to: values.to }), keep: Number(values.keep) }
+  } catch {
+    return undefined
+  }
 })()
-const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && Boolean(to)) : args.length === 1
+const shaped =
+  command === 'backup'
+    ? copying !== undefined
+    : command === 'scratch'
+      ? trial !== undefined
+      : command === 'update'
+        ? args.length === 1 || (args.length === 3 && Boolean(to))
+        : args.length === 1
 if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update' && command !== 'scratch' && command !== 'backup')) {
   process.stderr.write(USAGE)
   process.exit(2)
@@ -77,12 +90,20 @@ if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit'
 if (command === 'unit') {
   // Under `sudo`, say: the list would name root, and the Host and its Workers would run as root.
   if (process.platform === 'darwin' && process.geteuid?.() === 0) {
-    process.stderr.write('host unit: run as root, this would print a property list that runs the Host and its Workers as root; run it as the user the Host is for, without sudo\n')
+    process.stderr.write(
+      'host unit: run as root, this would print a property list that runs the Host and its Workers as root; run it as the user the Host is for, without sudo\n',
+    )
     process.exit(2)
   }
   const canonical = hostHome()
   // A home that does not exist yet holds no release.
-  const real = (() => { try { return realpathSync(canonical) } catch { return canonical } })()
+  const real = (() => {
+    try {
+      return realpathSync(canonical)
+    } catch {
+      return canonical
+    }
+  })()
   const launcher = unitLauncher(real, ROOT, import.meta.filename)
   // The default Host home needs no line.
   const input = { node: process.execPath, launcher, path: process.env.PATH ?? '', ...(process.env.SYSTEM_HOME ? { home: canonical } : {}) }
@@ -109,7 +130,7 @@ function closedHome(): string {
 /** End a command that failed: an expected failure by its message alone, any other error with its stack. Exit 3 says that a lock is held. */
 function fail(error: unknown): never {
   const known = [LockHeld, UpdateFailed, BackupFailed, ScratchRefused].some((kind) => error instanceof kind)
-  process.stderr.write(`host ${command}: ${known ? (error as Error).message : (error as Error).stack ?? String(error)}\n`)
+  process.stderr.write(`host ${command}: ${known ? (error as Error).message : ((error as Error).stack ?? String(error))}\n`)
   process.exit(error instanceof LockHeld ? 3 : 1)
 }
 
@@ -125,7 +146,9 @@ if (command === 'update') {
 
 if (copying) {
   try {
-    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), root: ROOT, ...copying, say: (line) => process.stderr.write(`host backup: ${line}\n`) }))}\n`)
+    process.stdout.write(
+      `${JSON.stringify(await backupHome({ home: hostHome(), root: ROOT, ...copying, say: (line) => process.stderr.write(`host backup: ${line}\n`) }))}\n`,
+    )
     process.exit(0)
   } catch (error) {
     fail(error)
@@ -170,7 +193,9 @@ const taken = command === 'check' ? acquireLock(home, 'Host check').then(() => a
 const lock = await taken.catch((error: unknown) => {
   if (!(error instanceof LockHeld)) throw error
   const checked = error.lock === 'Host check'
-  process.stderr.write(`host: ${error.message}; ${checked ? 'it holds the home until its boot has ended, so try again then' : 'ask it with: system host.status'}\n`)
+  process.stderr.write(
+    `host: ${error.message}; ${checked ? 'it holds the home until its boot has ended, so try again then' : 'ask it with: system host.status'}\n`,
+  )
   // The unit does not start a Host again after 3. A check soon ends, and then a Host can serve.
   process.exit(checked && command !== 'check' ? 1 : 3)
 })
@@ -204,8 +229,15 @@ const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart
 const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
 // A scratch Host has no settings file, so it lists no machine.
-const machines = { handlers: operations, work: ctx.work, home, config: () => scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp') }
-const served = await serve(path, async (name, params, signal, machine) => perform(machine === undefined ? operations : handlersFor(machine, name, machines), name, params, signal))
+const machines = {
+  handlers: operations,
+  work: ctx.work,
+  home,
+  config: () => (scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp')),
+}
+const served = await serve(path, async (name, params, signal, machine) =>
+  perform(machine === undefined ? operations : handlersFor(machine, name, machines), name, params, signal),
+)
 if (command === 'serve') keepAwake()
 let stopping = false
 async function stop(): Promise<void> {
@@ -229,4 +261,6 @@ for (const signal of STOPS) {
   process.off(signal, interrupted)
 }
 // Only now, with the handlers in place: a program that waits for this line may end the Host at once.
-process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository, attempts: scratch.attempts } : {}) })}\n`)
+process.stdout.write(
+  `${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository, attempts: scratch.attempts } : {}) })}\n`,
+)

@@ -76,7 +76,10 @@ const toolName = (name: string): string => name.replaceAll('.', '_')
 /** The command line's line for the same failure, and its code at `_meta['system/errorCode']`. */
 function failure(error: unknown) {
   const { code, line } = errorLine(error)
-  const text = code === 'not_connected' ? `${line}\nAsk again first, with status, which changes nothing. Submit no new Work to recover an old one; if it still does not answer, tell the operator the Host is not connected.` : line
+  const text =
+    code === 'not_connected'
+      ? `${line}\nAsk again first, with status, which changes nothing. Submit no new Work to recover an old one; if it still does not answer, tell the operator the Host is not connected.`
+      : line
   return { isError: true as const, content: [{ type: 'text' as const, text }], _meta: { 'system/errorCode': code } }
 }
 
@@ -103,7 +106,8 @@ function answered(result: z.ZodObject) {
   }
   /** Whether a newer Host may have added what the issue is about. `true` as the only value of a field stays the only one. */
   const added = (issue: z.core.$ZodIssue) =>
-    issue.code === 'unrecognized_keys' || (issue.code === 'invalid_value' && typeof issue.input === 'string' && issue.values.some((known) => typeof known === 'string'))
+    issue.code === 'unrecognized_keys' ||
+    (issue.code === 'invalid_value' && typeof issue.input === 'string' && issue.values.some((known) => typeof known === 'string'))
   return {
     '~standard': {
       ...standard,
@@ -112,7 +116,10 @@ function answered(result: z.ZodObject) {
         const issues = result.safeParse(value, { reportInput: true }).error?.issues.filter((issue) => !added(issue)) ?? []
         return issues.length > 0 ? { issues } : { value }
       },
-      jsonSchema: { ...standard.jsonSchema, output: (options: Parameters<typeof standard.jsonSchema.output>[0]) => standard.jsonSchema.output({ ...options, libraryOptions: { override: open } }) },
+      jsonSchema: {
+        ...standard.jsonSchema,
+        output: (options: Parameters<typeof standard.jsonSchema.output>[0]) => standard.jsonSchema.output({ ...options, libraryOptions: { override: open } }),
+      },
     },
   }
 }

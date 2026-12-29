@@ -14,16 +14,22 @@ let sent = ''
 function watched(response) {
   const reader = response.body.getReader()
   let given = ''
-  return new Response(new ReadableStream({
-    async pull(controller) {
-      if (given.includes('"chat-1"')) writeFileSync(`${process.env.SEEN}.read`, '')
-      const { done, value } = await reader.read()
-      if (done) return controller.close()
-      given += Buffer.from(value).toString('latin1')
-      controller.enqueue(value)
-    },
-    cancel: reason => reader.cancel(reason),
-  }, { highWaterMark: 0 }), response)
+  return new Response(
+    new ReadableStream(
+      {
+        async pull(controller) {
+          if (given.includes('"chat-1"')) writeFileSync(`${process.env.SEEN}.read`, '')
+          const { done, value } = await reader.read()
+          if (done) return controller.close()
+          given += Buffer.from(value).toString('latin1')
+          controller.enqueue(value)
+        },
+        cancel: (reason) => reader.cancel(reason),
+      },
+      { highWaterMark: 0 },
+    ),
+    response,
+  )
 }
 
 globalThis.fetch = async (input, init) => {
@@ -36,7 +42,10 @@ globalThis.fetch = async (input, init) => {
   if (!pathname.endsWith('/Chat')) return response
   if (!process.env.CRASH) return watched(response)
   const error = Object.assign(new Error('a stand-in crash'), { sent })
-  if (process.env.CRASH === 'timer') setTimeout(() => { throw error })
+  if (process.env.CRASH === 'timer')
+    setTimeout(() => {
+      throw error
+    })
   else Promise.reject(error)
   return new Promise(() => {})
 }

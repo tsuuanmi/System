@@ -71,7 +71,10 @@ export function quietHostHomes(t: TestContext): string[] {
 }
 
 /** Where the operator's own CLIs, SSH and the GitHub command line keep their logins. */
-export const operatorLogins = () => ['.claude/.credentials.json', '.codex/auth.json', '.gemini/antigravity-cli/antigravity-oauth-token', '.config/gh', '.ssh'].map((path) => join(process.env.HOME!, path))
+export const operatorLogins = () =>
+  ['.claude/.credentials.json', '.codex/auth.json', '.gemini/antigravity-cli/antigravity-oauth-token', '.config/gh', '.ssh'].map((path) =>
+    join(process.env.HOME!, path),
+  )
 
 /** The directory, outside `/tmp`, of a socket that listens until the test ends: one the operator's programs could hold. */
 export async function listening(t: TestContext): Promise<string> {
@@ -88,7 +91,15 @@ export async function listening(t: TestContext): Promise<string> {
 /** The same of a datagram socket, which never listens. python3 holds it, because Node has none; it ends with its standard input. */
 export async function datagram(t: TestContext): Promise<string> {
   const dir = realpathSync(mkdtempSync('/var/tmp/system-runtime-socket-'))
-  const holder = spawn('python3', ['-c', 'import socket, sys\ns = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)\ns.bind(sys.argv[1])\nprint("bound", flush=True)\nsys.stdin.read()', join(dir, 'datagram.sock')], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const holder = spawn(
+    'python3',
+    [
+      '-c',
+      'import socket, sys\ns = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)\ns.bind(sys.argv[1])\nprint("bound", flush=True)\nsys.stdin.read()',
+      join(dir, 'datagram.sock'),
+    ],
+    { stdio: ['pipe', 'pipe', 'inherit'] },
+  )
   t.after(async () => {
     holder.stdin.end()
     if (holder.exitCode === null) await once(holder, 'exit')
@@ -99,7 +110,11 @@ export async function datagram(t: TestContext): Promise<string> {
 }
 
 /** Puts `make(real)` in the place of a function of `node:fs`, for every module, until the test ends. */
-export function interpose(t: TestContext, name: 'readFileSync' | 'realpathSync', make: (real: (path: string, ...rest: unknown[]) => unknown) => (path: string, ...rest: unknown[]) => unknown): void {
+export function interpose(
+  t: TestContext,
+  name: 'readFileSync' | 'realpathSync',
+  make: (real: (path: string, ...rest: unknown[]) => unknown) => (path: string, ...rest: unknown[]) => unknown,
+): void {
   const real = fs[name]
   const put = (value: unknown) => {
     Object.assign(fs, { [name]: value })
@@ -115,7 +130,9 @@ export function onPath(t: TestContext, program: string, script: (real: string) =
   const path = process.env.PATH
   const real = execFileSync('sh', ['-c', `command -v ${program}`], { encoding: 'utf8' }).trim()
   writeFileSync(join(bin, program), `#!/bin/sh\n${script(real)}\n`, { mode: 0o755 })
-  t.after(() => { process.env.PATH = path })
+  t.after(() => {
+    process.env.PATH = path
+  })
   process.env.PATH = `${bin}:${path}`
 }
 
@@ -127,7 +144,10 @@ export function mac(t: TestContext): { machine: Machine; confined(): number } {
   const sandboxExec = join(root, 'sandbox-exec')
   writeFileSync(sandboxExec, `#!/bin/sh\necho >> '${calls}'\nexec '${tools.sandboxExec}' "$@"\n`, { mode: 0o755 })
   const platform = macos({ tools: { ...tools, sandboxExec }, records })
-  return { machine: { platform: 'darwin', namespace: (argv, ...options) => platform.argv(argv, options) }, confined: () => fs.readFileSync(calls, 'utf8').length }
+  return {
+    machine: { platform: 'darwin', namespace: (argv, ...options) => platform.argv(argv, options) },
+    confined: () => fs.readFileSync(calls, 'utf8').length,
+  }
 }
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
@@ -162,18 +182,28 @@ const answer = (last: Record<string, unknown>) => ({
   required: ['status', 'reason', ...Object.keys(last)],
   additionalProperties: false,
 })
-export const changeSchema = (id: Record<string, unknown> = {}, list: Record<string, unknown> = {}) => answer({
-  criteria: {
-    type: 'array',
-    items: { type: 'object', properties: { id: { type: 'string', ...id }, status: { type: 'string', enum: ['met', 'unmet', 'blocked', 'check'] }, evidence }, required: ['id', 'status', 'evidence'], additionalProperties: false },
-    ...list,
-  },
-})
+export const changeSchema = (id: Record<string, unknown> = {}, list: Record<string, unknown> = {}) =>
+  answer({
+    criteria: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: { type: 'string', ...id }, status: { type: 'string', enum: ['met', 'unmet', 'blocked', 'check'] }, evidence },
+        required: ['id', 'status', 'evidence'],
+        additionalProperties: false,
+      },
+      ...list,
+    },
+  })
 /** What either Worker is told of the status `check`. */
-export const LEFT_TO_CHECK = /A test that fails without your change too, .* how you know\. Report check, with status "done", for a criterion that asks that the Check passes or names such a test, .*only what the Check runs is left: .*It is not for a test that you could have run[^]*status \(met, unmet, blocked or check\)/
+export const LEFT_TO_CHECK =
+  /A test that fails without your change too, .* how you know\. Report check, with status "done", for a criterion that asks that the Check passes or names such a test, .*only what the Check runs is left: .*It is not for a test that you could have run[^]*status \(met, unmet, blocked or check\)/
 export const TEXT_SCHEMA = answer({ text: { type: 'string' } })
 
-export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest, 'base' | 'check'>> = {}): Promise<WorkerRequest & Required<Pick<WorkerRequest, 'base' | 'check'>>> {
+export async function makeRequest(
+  repo: string,
+  over: Partial<Omit<WorkerRequest, 'base' | 'check'>> = {},
+): Promise<WorkerRequest & Required<Pick<WorkerRequest, 'base' | 'check'>>> {
   return {
     work: 'w-1',
     attempt: `${WORK}/a-1`,
@@ -190,7 +220,11 @@ export const git = sh
 
 /** The command lines of the git processes in a trace2 event file (`GIT_TRACE2_EVENT`) that flushed anything to the disk. */
 export function flushing(trace: string): string[][] {
-  const events = fs.readFileSync(trace, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { event: string; sid: string; category?: string; argv?: string[] })
+  const events = fs
+    .readFileSync(trace, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { event: string; sid: string; category?: string; argv?: string[] })
   const flushed = new Set(events.filter(({ category }) => category === 'fsync').map(({ sid }) => sid))
   return events.flatMap(({ event, sid, argv }) => (event === 'start' && flushed.has(sid) ? [argv!] : []))
 }
@@ -198,11 +232,15 @@ export function flushing(trace: string): string[][] {
 /** What a killed Host leaves of an Attempt: its directory with `files` written, no process, and nobody to clean up. */
 export async function abandoned(root: string, request: WorkerRequest, files: Record<string, string> = {}): Promise<{ dir: string; worktree: string }> {
   return new Promise((left, fail) => {
-    void runAttempt({ request, root, turn: ({ dir, worktree }) => {
-      for (const [path, text] of Object.entries(files)) writeFileSync(join(worktree, path), text)
-      left({ dir, worktree })
-      return new Promise(() => {})
-    } }).then(({ reason }) => fail(new Error(reason)))
+    void runAttempt({
+      request,
+      root,
+      turn: ({ dir, worktree }) => {
+        for (const [path, text] of Object.entries(files)) writeFileSync(join(worktree, path), text)
+        left({ dir, worktree })
+        return new Promise(() => {})
+      },
+    }).then(({ reason }) => fail(new Error(reason)))
   })
 }
 
@@ -219,7 +257,10 @@ export async function bootTree(t: TestContext, file: string, home = scratch(t, '
   return { subprocess: ctx.get('subprocess') as SubprocessRuntime }
 }
 
-const { appServerAnswers, exec } = await import(fakeCodex) as { appServerAnswers(plan: object): (message: unknown) => object[]; exec(call: { argv: string[]; env: NodeJS.ProcessEnv; cwd: string; prompt: string; stdout(text: string): void; stderr(text: string): void }): number }
+const { appServerAnswers, exec } = (await import(fakeCodex)) as {
+  appServerAnswers(plan: object): (message: unknown) => object[]
+  exec(call: { argv: string[]; env: NodeJS.ProcessEnv; cwd: string; prompt: string; stdout(text: string): void; stderr(text: string): void }): number
+}
 /**
  * `real` for each command but those of `codex`, which the stand-in answers in the test's own process, without the namespace: with
  * the arguments, the environment and the directory that its process would have. For a test of what the Worker asks and makes of the
@@ -246,9 +287,21 @@ export function inTest(t: TestContext, real: SubprocessRuntime): SubprocessRunti
     const prompt = (spec.stdio!.stdin as { data: string }).data
     assert.doesNotMatch(prompt, /^FAKE .*"(?:stays"|flood":[1-9])/m, 'a CLI that stays or fills its pipe needs the real process')
     const said = { stdout: '', stderr: '' }
-    const exitCode = exec({ argv: spec.argv.slice(at), env, cwd: spec.cwd!, prompt, stdout: (text) => void (said.stdout += text), stderr: (text) => void (said.stderr += text) })
+    const exitCode = exec({
+      argv: spec.argv.slice(at),
+      env,
+      cwd: spec.cwd!,
+      prompt,
+      stdout: (text) => void (said.stdout += text),
+      stderr: (text) => void (said.stderr += text),
+    })
     const collected = (text: string) => ({ readFrom: () => ({ text, lossy: false }) })
-    return { done: Promise.resolve({ exitCode, signal: null }), waitForExit: async () => true, terminate() {}, collected: { stdout: collected(said.stdout), stderr: collected(said.stderr) } }
+    return {
+      done: Promise.resolve({ exitCode, signal: null }),
+      waitForExit: async () => true,
+      terminate() {},
+      collected: { stdout: collected(said.stdout), stderr: collected(said.stderr) },
+    }
   }
   const spawn: typeof answer = (spec) => {
     try {
@@ -269,13 +322,23 @@ export async function until(done: () => boolean, what: string): Promise<void> {
   for (const end = Date.now() + 120_000; !done(); await delay(50)) if (Date.now() > end) throw new Error(`${what} did not happen`)
 }
 /** The processes of this user whose file `name` in /proc holds `text`. */
-export const holding = (name: 'environ' | 'cmdline', text: string) => fs.readdirSync('/proc').filter((pid) => {
-  try {
-    return /^\d+$/.test(pid) && fs.readFileSync(`/proc/${pid}/${name}`, 'utf8').split('\0').some((entry) => (name === 'environ' ? entry === text : entry.includes(text)))
-  } catch {
-    return false
-  }
-}).map(Number)
+export const holding = (name: 'environ' | 'cmdline', text: string) =>
+  fs
+    .readdirSync('/proc')
+    .filter((pid) => {
+      try {
+        return (
+          /^\d+$/.test(pid) &&
+          fs
+            .readFileSync(`/proc/${pid}/${name}`, 'utf8')
+            .split('\0')
+            .some((entry) => (name === 'environ' ? entry === text : entry.includes(text)))
+        )
+      } catch {
+        return false
+      }
+    })
+    .map(Number)
 /** The processes that carry the mark of an Attempt. */
 export const marked = (attempt: string) => holding('environ', `SYSTEM_ATTEMPT=${attempt}`)
 
@@ -285,11 +348,23 @@ export const agyUsage = ({ gemini = [1, 1], others = [1, 1] }: { gemini?: number
     { id: `${id}-weekly`, window: 'weekly', remaining_fraction: week, reset_time: '2026-12-29T02:27:19Z' },
     { id: `${id}-5h`, window: '5h', remaining_fraction: short, reset_time: '2026-12-27T06:56:32Z' },
   ]
-  return { status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: buckets('gemini', gemini) }, { name: 'Claude and GPT models', buckets: buckets('3p', others) }] } } }
+  return {
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          { name: 'Gemini Models', buckets: buckets('gemini', gemini) },
+          { name: 'Claude and GPT models', buckets: buckets('3p', others) },
+        ],
+      },
+    },
+  }
 }
 
 /** The mode that the antigravity row is told of a directory: the real one, but `/var/tmp`, under which the tests have their roots, and `/var` above it, as if others could not write them. */
-export const agyModeOf = (directory: string) => (directory === '/var/tmp' || directory === '/var' ? 0o40755 : statSync(directory, { throwIfNoEntry: false })?.mode)
+export const agyModeOf = (directory: string) =>
+  directory === '/var/tmp' || directory === '/var' ? 0o40755 : statSync(directory, { throwIfNoEntry: false })?.mode
 
 /** A `HOME` of the test's own until it ends, outside `/tmp` and signed in for `fake-agy.mjs`: its login file, and the file of what that says of the quota. */
 export function agyHome(t: TestContext, left: Parameters<typeof agyUsage>[0] = {}): { login: string; usage: string } {

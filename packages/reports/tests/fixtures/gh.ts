@@ -14,14 +14,21 @@ const [file, calls] = process.argv.slice(2) as [string, string]
 class Reply {
   readonly body: unknown
   readonly error: string | undefined
-  constructor(body: unknown, error?: string) { this.body = body; this.error = error }
+  constructor(body: unknown, error?: string) {
+    this.body = body
+    this.error = error
+  }
 }
-const answer = (body: unknown): never => { throw new Reply(body) }
-const refuse = (status: number, message: string): never => { throw new Reply({ message, status: String(status) }, `gh: ${message} (HTTP ${status})\n`) }
+const answer = (body: unknown): never => {
+  throw new Reply(body)
+}
+const refuse = (status: number, message: string): never => {
+  throw new Reply({ message, status: String(status) }, `gh: ${message} (HTTP ${status})\n`)
+}
 
 /** What a repository has under these names, by one git: a name it does not have is `undefined`. */
 function look(remote: string, ...names: string[]): ({ sha: string; type: string; content: Buffer } | undefined)[] {
-  let out = execFileSync('git', ['--git-dir', remote, 'cat-file', '--batch'], { input: names.map(name => `${name}\n`).join(''), maxBuffer: 64 * 1024 * 1024 })
+  let out = execFileSync('git', ['--git-dir', remote, 'cat-file', '--batch'], { input: names.map((name) => `${name}\n`).join(''), maxBuffer: 64 * 1024 * 1024 })
   return names.map(() => {
     const head = out.subarray(0, out.indexOf(10)).toString()
     out = out.subarray(out.indexOf(10) + 1)
@@ -52,16 +59,35 @@ function carryOut(state: any, args: string[], body: string | undefined): never {
     if (push) git(remote, ['update-ref', `refs/heads/${push.branch}`, push.commit])
     if (fail) refuse(502, 'Bad Gateway')
   }
-  const pull = (pr: any) => ({ number: pr.number, state: pr.state, merged_at: pr.merged_at, html_url: `https://github.com/${owner}/${name}/pull/${pr.number}`, title: pr.title, body: pr.body, head: { ref: pr.head, sha: pr.state === 'open' ? tipOf(remote, pr.head) : pr.sha, repo: { full_name: pr.fork ?? `${owner}/${name}` } }, base: { ref: pr.base, repo: { full_name: `${owner}/${name}` } } })
+  const pull = (pr: any) => ({
+    number: pr.number,
+    state: pr.state,
+    merged_at: pr.merged_at,
+    html_url: `https://github.com/${owner}/${name}/pull/${pr.number}`,
+    title: pr.title,
+    body: pr.body,
+    head: { ref: pr.head, sha: pr.state === 'open' ? tipOf(remote, pr.head) : pr.sha, repo: { full_name: pr.fork ?? `${owner}/${name}` } },
+    base: { ref: pr.base, repo: { full_name: `${owner}/${name}` } },
+  })
   const type = (object: string): string | undefined => look(remote, object)[0]?.type
-  const blob = ({ sha, content }: { sha: string; content: Buffer }) => ({ sha, encoding: 'base64', content: content.toString('base64').replace(/.{60}/g, '$&\n') })
+  const blob = ({ sha, content }: { sha: string; content: Buffer }) => ({
+    sha,
+    encoding: 'base64',
+    content: content.toString('base64').replace(/.{60}/g, '$&\n'),
+  })
 
   if (method === 'GET') {
     if (!rest) answer({ full_name: `${owner}/${name}`, ...repository.answer })
     if (rest === 'pulls') {
       const size = Number(address.searchParams.get('per_page') ?? 30)
       const page = Number(address.searchParams.get('page') ?? 1)
-      answer(repository.pulls.filter((pr: any) => address.searchParams.get('state') === 'all' || pr.state === 'open').map(pull).reverse().slice((page - 1) * size, page * size))
+      answer(
+        repository.pulls
+          .filter((pr: any) => address.searchParams.get('state') === 'all' || pr.state === 'open')
+          .map(pull)
+          .reverse()
+          .slice((page - 1) * size, page * size),
+      )
     }
     const one = /^pulls\/(\d+)$/.exec(rest)
     if (one) answer(pull(repository.pulls[Number(one[1]) - 1]))
@@ -93,7 +119,14 @@ function carryOut(state: any, args: string[], body: string | undefined): never {
   }
   if (call === 'POST git/trees') {
     if (type(input.base_tree) !== 'tree') refuse(422, 'base_tree is not a tree')
-    for (const entry of input.tree) if (entry.mode !== '100644' || entry.type !== 'blob' || typeof entry.content !== 'string' || entry.path.split('/').some((one: string) => ['', '.', '..', '.git'].includes(one))) refuse(422, 'tree.path contains a malformed path component')
+    for (const entry of input.tree)
+      if (
+        entry.mode !== '100644' ||
+        entry.type !== 'blob' ||
+        typeof entry.content !== 'string' ||
+        entry.path.split('/').some((one: string) => ['', '.', '..', '.git'].includes(one))
+      )
+        refuse(422, 'tree.path contains a malformed path component')
     answer({ sha: treeOn(remote, input.base_tree, Object.fromEntries(input.tree.map((entry: any) => [entry.path, entry.content]))) })
   }
   if (call === 'POST git/commits') {
@@ -110,13 +143,20 @@ function carryOut(state: any, args: string[], body: string | undefined): never {
     const branch = rest.replace('git/refs/heads/', '')
     const tip = tipOf(remote, branch)
     if (!tip) refuse(422, 'Reference does not exist')
-    if (!input.force) try { git(remote, ['merge-base', '--is-ancestor', tip!, input.sha]) } catch { refuse(422, 'Update is not a fast forward') }
+    if (!input.force)
+      try {
+        git(remote, ['merge-base', '--is-ancestor', tip!, input.sha])
+      } catch {
+        refuse(422, 'Update is not a fast forward')
+      }
     git(remote, ['update-ref', `refs/heads/${branch}`, input.sha])
     answer({ ref: `refs/heads/${branch}`, object: { sha: input.sha } })
   }
   if (call === 'POST pulls') {
-    if (repository.pulls.some((pr: any) => pr.state === 'open' && pr.head === input.head && pr.base === input.base)) refuse(422, `Validation Failed: a pull request already exists for ${owner}:${input.head}`)
-    if (!tipOf(remote, input.head) || git(remote, ['rev-list', '--count', `${input.base}..${input.head}`]).trim() === '0') refuse(422, 'Validation Failed: no commits between base and head')
+    if (repository.pulls.some((pr: any) => pr.state === 'open' && pr.head === input.head && pr.base === input.base))
+      refuse(422, `Validation Failed: a pull request already exists for ${owner}:${input.head}`)
+    if (!tipOf(remote, input.head) || git(remote, ['rev-list', '--count', `${input.base}..${input.head}`]).trim() === '0')
+      refuse(422, 'Validation Failed: no commits between base and head')
     const pr = { number: repository.pulls.length + 1, state: 'open', merged_at: null, title: input.title, body: input.body, head: input.head, base: input.base }
     repository.pulls.push(pr)
     answer(pull(pr))

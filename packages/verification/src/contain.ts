@@ -20,14 +20,22 @@ const SYSTEM_MACOS = ['/Applications', '/Library', '/System', '/bin', '/dev', '/
 /** Mounted fresh by `containArgs`. */
 const FRESH = ['/dev', '/proc', '/tmp']
 
-const rootDirectories = (): string[] => readdirSync('/', { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => `/${entry.name}`)
+const rootDirectories = (): string[] =>
+  readdirSync('/', { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `/${entry.name}`)
 
 /**
  * The same for macOS, with the temporary directories in `/private`, which all programs share. The last is the volume of
  * all data under its second name: the kernel names a file by the first, `/Users/...`, and this holds should it not.
  */
-export const dataRootsMacos = (): string[] =>
-  [...rootDirectories().filter((path) => !SYSTEM_MACOS.includes(path)), '/private/tmp', '/private/var/tmp', '/private/var/folders', '/System/Volumes/Data']
+export const dataRootsMacos = (): string[] => [
+  ...rootDirectories().filter((path) => !SYSTEM_MACOS.includes(path)),
+  '/private/tmp',
+  '/private/var/tmp',
+  '/private/var/folders',
+  '/System/Volumes/Data',
+]
 
 /** Every other directory of the root, to be hidden: services keep their sockets in them, and the machine's users their data. */
 export const dataRoots = (): string[] => rootDirectories().filter((path) => !SYSTEM.includes(path) && !FRESH.includes(path))
@@ -82,7 +90,10 @@ const isSocket = (path: string): boolean => {
 function listening(): string[] {
   const table = readFileSync('/proc/net/unix', 'latin1')
   const addresses = new Set<string>()
-  for (const { 0: { length }, index } of table.matchAll(/^\S+: (?:\S+ +){6}(?=\/)/gm)) {
+  for (const {
+    0: { length },
+    index,
+  } of table.matchAll(/^\S+: (?:\S+ +){6}(?=\/)/gm)) {
     const address = table.slice(index + length, index + length + 109)
     for (let end = address.indexOf('\n'); end !== -1; end = address.indexOf('\n', end + 1)) addresses.add(address.slice(0, end))
   }
@@ -107,25 +118,35 @@ const NEIGHBOURS = 200
 function withoutSockets(roots: readonly string[], hidden: readonly string[] = []): string[] {
   const sockets = listening().filter((path) => !hidden.some((root) => within(path, fromText(root))))
   // By the name the root is bound under, which may be a symlink on the machine.
-  const directories = new Set(roots.flatMap((root) => {
-    const target = fromText(real(root))
-    return sockets.filter((path) => path !== target && within(path, target)).map((path) => join(fromText(root), relative(target, dirname(path))))
-  }))
+  const directories = new Set(
+    roots.flatMap((root) => {
+      const target = fromText(real(root))
+      return sockets.filter((path) => path !== target && within(path, target)).map((path) => join(fromText(root), relative(target, dirname(path))))
+    }),
+  )
   let left = NEIGHBOURS
   // A parent before its child, which it binds back.
   return [...directories].sort().flatMap((directory) => {
     try {
       const entries = readdirSync(bytes(directory), { withFileTypes: true, encoding: 'buffer' })
       if ((left -= entries.length) < 0) throw new Error(`it has ${entries.length} entries, and at most ${NEIGHBOURS} are bound back in all`)
-      return ['--tmpfs', text(directory), ...entries.filter((entry) => !entry.isSocket()).flatMap((entry) => {
-        const path = join(directory, entry.name.toString('latin1'))
-        return entry.isSymbolicLink()
-          ? ['--symlink', text(readlinkSync(bytes(path), 'buffer').toString('latin1')), text(path)]
-          : ['--ro-bind-try', text(path), text(path)]
-      })]
+      return [
+        '--tmpfs',
+        text(directory),
+        ...entries
+          .filter((entry) => !entry.isSocket())
+          .flatMap((entry) => {
+            const path = join(directory, entry.name.toString('latin1'))
+            return entry.isSymbolicLink()
+              ? ['--symlink', text(readlinkSync(bytes(path), 'buffer').toString('latin1')), text(path)]
+              : ['--ro-bind-try', text(path), text(path)]
+          }),
+      ]
     } catch (error) {
-      throw new Error(`containment is not available: a Unix socket listens in ${bytes(directory)}, and the directory cannot be shown without it (${(error as Error).message}); the Check was not run. `
-        + 'Stop what listens there, or keep the directory out of view: a system directory by naming it in `hide`, another by taking it off `readable` or PATH and naming in `readable` only what the Check needs of it')
+      throw new Error(
+        `containment is not available: a Unix socket listens in ${bytes(directory)}, and the directory cannot be shown without it (${(error as Error).message}); the Check was not run. ` +
+          'Stop what listens there, or keep the directory out of view: a system directory by naming it in `hide`, another by taking it off `readable` or PATH and naming in `readable` only what the Check needs of it',
+      )
     }
   })
 }
@@ -136,14 +157,23 @@ export function containArgs(policy: Policy): string[] {
   const readable = policy.readable.filter((path) => !named.includes(path))
   const bind = (path: string) => ['--ro-bind', path, path]
   return [
-    '--ro-bind', '/', '/',
-    '--dev', '/dev',
-    '--proc', '/proc',
-    '--tmpfs', '/tmp',
+    '--ro-bind',
+    '/',
+    '/',
+    '--dev',
+    '/dev',
+    '--proc',
+    '/proc',
+    '--tmpfs',
+    '/tmp',
     // Before the hiding, so that nothing hidden is bound back.
-    ...withoutSockets(rootDirectories().filter((path) => SYSTEM.includes(path)), policy.hidden),
+    ...withoutSockets(
+      rootDirectories().filter((path) => SYSTEM.includes(path)),
+      policy.hidden,
+    ),
     ...policy.hidden.flatMap((path) => ['--tmpfs', path]),
-    '--dir', '/var/tmp',
+    '--dir',
+    '/var/tmp',
     ...readable.flatMap(bind),
     ...withoutSockets(readable),
     ...named.flatMap(bind),
@@ -151,7 +181,8 @@ export function containArgs(policy: Policy): string[] {
     '--unshare-pid',
     ...(policy.network ? [] : ['--unshare-net']),
     '--die-with-parent',
-    '--chdir', policy.cwd,
+    '--chdir',
+    policy.cwd,
     '--',
   ]
 }
@@ -200,22 +231,24 @@ export function containRules(policy: Policy): string {
   const readable = policy.readable.map(opened)
   const writable = policy.writable.map(opened)
   // Who writes a directory can rename what is in it, and no rule names a hidden path under its new name.
-  for (const path of hidden) for (const root of writable) {
-    if (![...readable, ...writable].includes(path) && within(path, root)) throw new Error(`containment is not available: ${path} cannot be hidden in ${root}, which the Check can write; the Check was not run`)
-  }
+  for (const path of hidden)
+    for (const root of writable) {
+      if (![...readable, ...writable].includes(path) && within(path, root))
+        throw new Error(`containment is not available: ${path} cannot be hidden in ${root}, which the Check can write; the Check was not run`)
+    }
   const sockets = [...readable.filter(isSocket), ...(policy.network ? ['/private/var/run/mDNSResponder'] : [])]
   // What leads to an opened path, through every link on the way: a program that resolves a path looks at each part of it.
   const leading = new Set(['/'])
   for (const path of [...policy.readable, ...policy.writable]) {
     const parts = path.split(sep)
-    for (let at = '/'; parts.length;) {
+    for (let at = '/'; parts.length; ) {
       const next = join(at, parts.shift()!)
       leading.add(next)
       if (lstatSync(next).isSymbolicLink()) {
         const target = readlinkSync(next)
         if (isAbsolute(target)) at = '/'
         parts.unshift(...target.split(sep))
-      } else leading.add(at = realpathSync.native(next)) // In the case the disk has.
+      } else leading.add((at = realpathSync.native(next))) // In the case the disk has.
     }
   }
   const paths = [
@@ -268,7 +301,12 @@ export function toolchainRoots(path: string | undefined, hidden: readonly string
 
 /** The executable `bwrap` names: as given when it has a directory, else the first match on the PATH of this process. */
 export function resolveBwrap(bwrap: string): string {
-  const candidates = bwrap.includes('/') ? [bwrap] : (process.env.PATH ?? '').split(delimiter).filter(Boolean).map((dir) => join(dir, bwrap))
+  const candidates = bwrap.includes('/')
+    ? [bwrap]
+    : (process.env.PATH ?? '')
+        .split(delimiter)
+        .filter(Boolean)
+        .map((dir) => join(dir, bwrap))
   for (const candidate of candidates) {
     try {
       accessSync(candidate, constants.X_OK)

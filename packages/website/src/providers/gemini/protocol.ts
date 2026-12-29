@@ -12,7 +12,13 @@ const DEFAULT_BL = 'boq_gemini-web-uiserver_20261120.16_p0'
 const DEFAULT_SIGNATURE = '2//jkyLeqbh5nmFyM/1TSaWdaQv9jYNtCq858xN60Xi+M='
 const DEFAULT_PREFIX = '/_/BardChatUi'
 const MODES = { auto: ['MODE_CATEGORY_AUTO', 4] } as const
-export interface Session { bl: string; signature: string; prefix: string; locale: string; agent: boolean }
+export interface Session {
+  bl: string
+  signature: string
+  prefix: string
+  locale: string
+  agent: boolean
+}
 
 export function endpoints(prefix: string) {
   // AGX normalizes a path prefix, never a second origin.
@@ -38,8 +44,7 @@ export class GraphQLStream {
     let data = chunk
     if (!this.started) {
       this.prefix += data
-      const stripped = this.prefix.trimStart().startsWith(")]}'")
-        ? this.prefix.slice(this.prefix.indexOf('\n') + 1) : this.prefix
+      const stripped = this.prefix.trimStart().startsWith(")]}'") ? this.prefix.slice(this.prefix.indexOf('\n') + 1) : this.prefix
       const arr = stripped.indexOf('[')
       const obj = stripped.indexOf('{')
       if (arr < 0 && obj < 0) return []
@@ -66,7 +71,9 @@ export class GraphQLStream {
             try {
               const item = JSON.parse(this.item)
               if (item && typeof item === 'object' && !Array.isArray(item)) emitted.push(item)
-            } catch { /* AGX ignores malformed items. Completion still needs a terminal frame. */ }
+            } catch {
+              /* AGX ignores malformed items. Completion still needs a terminal frame. */
+            }
             this.item = ''
           }
         }
@@ -96,9 +103,16 @@ export function sessionFromPage(html: string): Session {
   if (!wiz) throw new Error('the website requires a person to sign in again')
   const signature = /graphqlSubscriptionChatTransportSubscription["']\s*[,:]\s*["']([A-Za-z0-9+/=_-]{24,80})["']/.exec(html)?.[1]
   let flags: any = wiz.TSDtV
-  if (typeof flags === 'string') { try { flags = JSON.parse(flags) } catch { flags = undefined } }
+  if (typeof flags === 'string') {
+    try {
+      flags = JSON.parse(flags)
+    } catch {
+      flags = undefined
+    }
+  }
   return {
-    bl: wiz.cfb2h || DEFAULT_BL, signature: signature || DEFAULT_SIGNATURE,
+    bl: wiz.cfb2h || DEFAULT_BL,
+    signature: signature || DEFAULT_SIGNATURE,
     prefix: wiz.eptZe || wiz.Im6cmf || DEFAULT_PREFIX,
     locale: wiz.TuX5cc || /<html[^>]*\blang=["']([A-Za-z0-9_-]{2,16})["']/i.exec(html)?.[1] || 'en-US',
     agent: !['false', '0'].includes(String(flags?.flags?.['45829880']).toLowerCase()),
@@ -110,14 +124,26 @@ export function payload(text: string, mode: 'auto', session: Session, turnId: st
   return {
     querySignature: session.signature,
     variables: {
-      input: { request: {
-        query: { text, isZeroStatePrompt: false }, enableTokenStreaming: true, disableQuiz: false,
-        clientCapabilities: ['AST', 'MULTI_MODE_PICKER'], isAgentChat: agent, clientTurnId: turnId,
-        // A temporary chat, as the website's own client sets it: kept out of the Account's recent chats.
-        identifiers: {}, isTemporaryChat: true, ...(agent ? { userSelectedFeatureMode: 'FEATURE_MODE_REMY' } : {}),
-        requestedModeCategory: MODES[mode][0], requestedThinkingLevel: 'THINKING_LEVEL_EXTENDED',
-      }, clientTurnId: turnId },
-      turnConnections: [], sidebarConnections: [], isAgentDirectMessage: false,
+      input: {
+        request: {
+          query: { text, isZeroStatePrompt: false },
+          enableTokenStreaming: true,
+          disableQuiz: false,
+          clientCapabilities: ['AST', 'MULTI_MODE_PICKER'],
+          isAgentChat: agent,
+          clientTurnId: turnId,
+          // A temporary chat, as the website's own client sets it: kept out of the Account's recent chats.
+          identifiers: {},
+          isTemporaryChat: true,
+          ...(agent ? { userSelectedFeatureMode: 'FEATURE_MODE_REMY' } : {}),
+          requestedModeCategory: MODES[mode][0],
+          requestedThinkingLevel: 'THINKING_LEVEL_EXTENDED',
+        },
+        clientTurnId: turnId,
+      },
+      turnConnections: [],
+      sidebarConnections: [],
+      isAgentDirectMessage: false,
     },
   }
 }
@@ -125,7 +151,11 @@ export function payload(text: string, mode: 'auto', session: Session, turnId: st
 function varint(value: number): Buffer {
   const bytes: number[] = []
   let v = value
-  do { const byte = v & 0x7f; v = Math.floor(v / 128); bytes.push(byte | (v ? 0x80 : 0)) } while (v)
+  do {
+    const byte = v & 0x7f
+    v = Math.floor(v / 128)
+    bytes.push(byte | (v ? 0x80 : 0))
+  } while (v)
   return Buffer.from(bytes)
 }
 const pv = (field: number, value: number) => Buffer.concat([varint(field * 8), varint(value)])
@@ -134,15 +164,37 @@ const ps = (field: number, text: string) => pb(field, Buffer.from(text, 'utf8'))
 
 export function extension(session: Session, mode: 'auto', timezone = Intl.DateTimeFormat().resolvedOptions().timeZone, id: string = randomUUID()): string {
   return Buffer.concat([
-    pv(1, 1), ps(7, session.locale), pb(9, Buffer.from([4, 33, 22, 6, 16, 19, 20, 38])),
-    pv(15, MODES[mode][1]), pv(16, 2), ps(17, id), pb(18, ps(1, session.bl)), ps(28, timezone),
+    pv(1, 1),
+    ps(7, session.locale),
+    pb(9, Buffer.from([4, 33, 22, 6, 16, 19, 20, 38])),
+    pv(15, MODES[mode][1]),
+    pv(16, 2),
+    ps(17, id),
+    pb(18, ps(1, session.bl)),
+    ps(28, timezone),
   ]).toString('base64')
 }
 
 const TERMINAL = new Set(['COMPLETED', 'FAILED', 'STOPPED', 'HANDED_OFF', 'REQUIRES_CLIENT_ACTION'])
 /** Gemini's own error sentences, at the start of a text. */
-const CANNED = /^\s*(?:I['’]m having a hard time fulfilling your request\.\s*Can I help you with something else instead\?|I seem to be encountering an error\.\s*Can I try something else for you\?|I encountered an error doing what you asked\.\s*Could you try again\?(?:\s*I['’]ll need your permission to turn on the Workspace app\.)?|I['’]ll need your permission to turn on the Workspace app\.)\s*/i
-const skipKeys = new Set(['__typename', 'id', 'sourceItemId', 'conversationId', 'requestId', 'responseId', 'clientTurnId', 'draftId', 'resumeToken', 'language', 'mimeType', 'url', 'uri', 'href'])
+const CANNED =
+  /^\s*(?:I['’]m having a hard time fulfilling your request\.\s*Can I help you with something else instead\?|I seem to be encountering an error\.\s*Can I try something else for you\?|I encountered an error doing what you asked\.\s*Could you try again\?(?:\s*I['’]ll need your permission to turn on the Workspace app\.)?|I['’]ll need your permission to turn on the Workspace app\.)\s*/i
+const skipKeys = new Set([
+  '__typename',
+  'id',
+  'sourceItemId',
+  'conversationId',
+  'requestId',
+  'responseId',
+  'clientTurnId',
+  'draftId',
+  'resumeToken',
+  'language',
+  'mimeType',
+  'url',
+  'uri',
+  'href',
+])
 function astText(node: any, parts: string[], topLevel = false): void {
   if (Array.isArray(node)) {
     for (const item of node) {
@@ -152,14 +204,26 @@ function astText(node: any, parts: string[], topLevel = false): void {
     }
   } else if (node && typeof node === 'object') {
     for (const key of ['markdownResponse', 'markdown', 'displayText', 'code', 'text']) {
-      if (typeof node[key] === 'string' && node[key]) { parts.push(node[key]); return }
+      if (typeof node[key] === 'string' && node[key]) {
+        parts.push(node[key])
+        return
+      }
     }
-    if (node.text && typeof node.text === 'object') { astText(node.text, parts); return }
+    if (node.text && typeof node.text === 'object') {
+      astText(node.text, parts)
+      return
+    }
     for (const [key, value] of Object.entries(node)) if (!skipKeys.has(key) && value && typeof value === 'object') astText(value, parts)
   }
 }
 
-export interface Answer { phase: string; conversationId: string; model: string; text: string; errors: Record<string, any>[] }
+export interface Answer {
+  phase: string
+  conversationId: string
+  model: string
+  text: string
+  errors: Record<string, any>[]
+}
 export const emptyAnswer = (): Answer => ({ phase: '', conversationId: '', model: '', text: '', errors: [] })
 
 /** AGX selects a response by ID. A later snapshot replaces the text held, unless it is only the beginning of it in a frame that does not end the turn. */
@@ -172,7 +236,8 @@ export function summarize(items: Record<string, any>[], answer: Answer): void {
     if (gen.error) answer.errors.push(gen.error)
     if (gen.phase) answer.phase = gen.phase
     const turn = gen.turn
-    const cid = turn?.currentTurnIdentifiers?.conversationId || gen.conversationId || gen.conversation?.conversationId || gen.conversation?.id || turn?.conversationId
+    const cid =
+      turn?.currentTurnIdentifiers?.conversationId || gen.conversationId || gen.conversation?.conversationId || gen.conversation?.id || turn?.conversationId
     if (cid) answer.conversationId = cid
     if (!turn) continue
     const resp = turn.response && typeof turn.response === 'object' ? turn.response : turn
@@ -213,7 +278,9 @@ export function errorCode(err: any): string {
     return undefined
   }
   const status = err.extensions?.status
-  return String(err.code ?? detailsCode(err.details) ?? detailsCode(status?.details) ?? status?.code ?? status?.status ?? err.extensions?.code ?? err.status ?? 'UNKNOWN')
+  return String(
+    err.code ?? detailsCode(err.details) ?? detailsCode(status?.details) ?? status?.code ?? status?.status ?? err.extensions?.code ?? err.status ?? 'UNKNOWN',
+  )
 }
 
 export function unavailableForCode(code: string): 'signed-out' | 'quota' | undefined {
@@ -231,7 +298,10 @@ export function isXsrf400(body: string): boolean {
   const cleaned = body.trimStart().startsWith(")]}'") ? body.slice(body.indexOf('\n') + 1) : body
   try {
     const parsed = JSON.parse(cleaned)
-    return (Array.isArray(parsed) ? parsed : [parsed]).some(entry =>
-      Array.isArray(entry?.error?.details) && entry.error.details.some((d: any) => d?.['@type'] === 'type.googleapis.com/fava.request.XsrfData'))
-  } catch { return false }
+    return (Array.isArray(parsed) ? parsed : [parsed]).some(
+      (entry) => Array.isArray(entry?.error?.details) && entry.error.details.some((d: any) => d?.['@type'] === 'type.googleapis.com/fava.request.XsrfData'),
+    )
+  } catch {
+    return false
+  }
 }

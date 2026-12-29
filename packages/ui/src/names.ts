@@ -4,7 +4,20 @@
  * shows it.
  */
 import { randomBytes } from 'node:crypto'
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 
 export interface Named {
   label?: string
@@ -94,9 +107,14 @@ export function writeLabel(path: string, ref: string, label: string): void {
     throw new Error((error as Error).message.replace(/^entry \d+: /, ''))
   }
   must(Buffer.byteLength(next) <= MOST_BYTES, 'the file would be over 1 MiB')
-  fsOf(() => replace(target, next, () => {
-    must(there ? holds(target, text) : lstatSync(path, { throwIfNoEntry: false }) === undefined, 'the names file was changed by somebody else during this save: save once more')
-  }))
+  fsOf(() =>
+    replace(target, next, () => {
+      must(
+        there ? holds(target, text) : lstatSync(path, { throwIfNoEntry: false }) === undefined,
+        'the names file was changed by somebody else during this save: save once more',
+      )
+    }),
+  )
 }
 
 /** Whether the file can be read and has this text. */
@@ -157,17 +175,19 @@ function namesIn(text: string): Map<string, Named> {
   must(literalsIn(text) === stringsIn(file), 'a key stands twice in it')
   must(isObject(file), 'it is not an object')
   const labels = new Set<string>()
-  return new Map(Object.entries(file).map(([ref, entry], n) => {
-    const at = `entry ${n + 1}`
-    const named = namedIn(entry, at)
-    if (named.label !== undefined) {
-      const seen = seenAs(named.label)
-      must(!REF.test(seen) || seen === ref, `${at}: label has the form of the ref of another Account`)
-      must(!labels.has(seen), `${at}: label is also that of another entry`)
-      labels.add(seen)
-    }
-    return [ref, named]
-  }))
+  return new Map(
+    Object.entries(file).map(([ref, entry], n) => {
+      const at = `entry ${n + 1}`
+      const named = namedIn(entry, at)
+      if (named.label !== undefined) {
+        const seen = seenAs(named.label)
+        must(!REF.test(seen) || seen === ref, `${at}: label has the form of the ref of another Account`)
+        must(!labels.has(seen), `${at}: label is also that of another entry`)
+        labels.add(seen)
+      }
+      return [ref, named]
+    }),
+  )
 }
 
 /** How many string literals a JSON text holds. */

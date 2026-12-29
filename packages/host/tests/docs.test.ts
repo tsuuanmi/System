@@ -21,25 +21,39 @@ function site(t: TestContext) {
   write('AGENTS.md', '# Agents\n')
   write('src/README.md', '# Source\n')
   write('src/a.ts', 'export {}\n')
-  write('docs/README.md', '# Documents\n\n[Governance](governance/README.md) [Profile](governance/documentation.md) [Guide](guide/README.md) [Decisions](decisions/README.md)\n')
+  write(
+    'docs/README.md',
+    '# Documents\n\n[Governance](governance/README.md) [Profile](governance/documentation.md) [Guide](guide/README.md) [Decisions](decisions/README.md)\n',
+  )
   write('docs/governance/README.md', '# Governance\n')
-  write('docs/governance/documentation.md', '---\nlevel: 1\nareas: [decisions=decision, guide=guide, governance=governance]\nid-prefixes: [decision=ADR]\nsource-roots: [src]\nforbidden-names: [misc]\nledger: governance/retired.md\nrelated: [guide/use]\n---\n# Profile\n\n[Retired](retired.md)\n')
+  write(
+    'docs/governance/documentation.md',
+    '---\nlevel: 1\nareas: [decisions=decision, guide=guide, governance=governance]\nid-prefixes: [decision=ADR]\nsource-roots: [src]\nforbidden-names: [misc]\nledger: governance/retired.md\nrelated: [guide/use]\n---\n# Profile\n\n[Retired](retired.md)\n',
+  )
   write('docs/governance/retired.md', '# Retired\n\n| id | was |\n| --- | --- |\n| ADR-0009 | gone |\n')
   write('docs/guide/README.md', '# Guide\n\n[Use](use.md)\n')
   write('docs/guide/use.md', '---\ncovers: [src/a.ts]\n---\n# Use\n')
   write('docs/decisions/README.md', '# Decisions\n\n<!-- docs:begin index:decision -->\n<!-- docs:end index:decision -->\n')
-  const git = (...args: string[]) => void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgSign=false', ...args], { cwd: root, timeout: 120_000 })
+  const git = (...args: string[]) =>
+    void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgSign=false', ...args], { cwd: root, timeout: 120_000 })
   git('init', '--quiet')
   git('add', '.')
   git('commit', '--quiet', '-m', 'site')
   const run = (...args: string[]) => {
-    const { status, stdout, stderr } = spawnSync('python3', [join(root, 'scripts', 'docs.py'), ...args], { cwd: root, encoding: 'utf8', timeout: 120_000, env: { ...process.env, PR_BODY: '' } })
+    const { status, stdout, stderr } = spawnSync('python3', [join(root, 'scripts', 'docs.py'), ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 120_000,
+      env: { ...process.env, PR_BODY: '' },
+    })
     return { status, stdout, stderr }
   }
   return { root, write, run }
 }
 
-test('`check` succeeds on a sound tree, and on a faulty one fails naming, for one condition of each of its rule IDs, the rule and the path', { timeout: 300_000 }, t => {
+test('`check` succeeds on a sound tree, and on a faulty one fails naming, for one condition of each of its rule IDs, the rule and the path', {
+  timeout: 300_000,
+}, (t) => {
   const { write, run } = site(t)
   const sound = run('check')
   assert.equal(sound.status, 0, sound.stderr)
@@ -70,10 +84,13 @@ test('`check` succeeds on a sound tree, and on a faulty one fails naming, for on
     'DOC-GRF-001 docs/guide/bare.md: no typed edge',
     'DOC-GRF-002 docs/guide/lone.md: unreachable',
     'DOC-RET-002 docs/governance/retired.md: ADR-0009 is also a live document',
-  ]) assert.ok(faulty.stderr.includes(fault), `${fault}\n${faulty.stderr}`)
+  ])
+    assert.ok(faulty.stderr.includes(fault), `${fault}\n${faulty.stderr}`)
 })
 
-test('`sync --check` fails on a stale block and leaves it, `impact` on a covering document that was not updated, and `trace` on an unknown name', { timeout: 300_000 }, t => {
+test('`sync --check` fails on a stale block and leaves it, `impact` on a covering document that was not updated, and `trace` on an unknown name', {
+  timeout: 300_000,
+}, (t) => {
   const { root, write, run } = site(t)
   assert.deepEqual([run('sync', '--check').status, run('impact', 'HEAD').status, run('trace', 'guide/use').status], [0, 0, 0])
 

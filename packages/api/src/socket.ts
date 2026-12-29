@@ -47,7 +47,10 @@ export interface Served {
  * Listen on `path` and answer each request line with `handle`. A socket file already there is removed first: the caller
  * holds the Host lock, so the file is a dead Host's. Only the user of this process can open the new one.
  */
-export async function serve(path: string, handle: (operation: string, params: unknown, signal: AbortSignal, machine?: string) => Promise<unknown>): Promise<Served> {
+export async function serve(
+  path: string,
+  handle: (operation: string, params: unknown, signal: AbortSignal, machine?: string) => Promise<unknown>,
+): Promise<Served> {
   if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) rmSync(path)
   const sockets = new Set<Socket>()
   const inflight = new Set<Promise<void>>()
@@ -112,7 +115,10 @@ export async function serve(path: string, handle: (operation: string, params: un
       if (buffered.length > MAX_FRAME) refuse()
     })
     socket.on('error', () => {})
-    socket.on('close', () => { sockets.delete(socket); disconnected.abort() })
+    socket.on('close', () => {
+      sockets.delete(socket)
+      disconnected.abort()
+    })
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
@@ -212,7 +218,16 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
       // A Host that closes with the request unread, or before it is written, shows as an error and not as the end.
       if (connected && (error.code === 'ECONNRESET' || error.code === 'EPIPE')) return settle(() => reject(closed()))
       const absent = error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET'
-      settle(() => reject(new ApiError(absent ? 'not_connected' : 'internal', absent ? `not connected: no Host is listening on ${path}; a Host that just started can take a minute or longer to listen, so ask again, and otherwise see "When something fails" in docs/operations/setup.md` : error.message)))
+      settle(() =>
+        reject(
+          new ApiError(
+            absent ? 'not_connected' : 'internal',
+            absent
+              ? `not connected: no Host is listening on ${path}; a Host that just started can take a minute or longer to listen, so ask again, and otherwise see "When something fails" in docs/operations/setup.md`
+              : error.message,
+          ),
+        ),
+      )
     })
     socket.on('close', () => settle(() => reject(closed())))
   })
