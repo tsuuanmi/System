@@ -1584,7 +1584,6 @@ test('the time limits are those the README says', () => {
 
 describe('closed to anything else', { concurrency: true }, () => {
   const merge = (more: object) => JSON.stringify({ ...MERGE, ...more })
-  /** A request that depends on the time is made when it is sent: the rows can run long after this file was loaded. */
   const cases: [string, string | (() => string), RegExp][] = [
     ['an unknown field', merge({ admin: true }), /a field it does not know/],
     ['a field of `merge` with `read`', JSON.stringify({ ...READ, head: HEAD }), /a field it does not know/],
@@ -1614,6 +1613,7 @@ describe('closed to anything else', { concurrency: true }, () => {
       merge({ pressed }),
       /`pressed` is/,
     ]),
+    // The time is taken when the case is tried, however long after the list was made that is.
     ['a press in the future', () => merge({ pressed: new Date(Date.now() + 2 * 60_000).toISOString() }), /`pressed` lies in the future/],
     ...[false, null, 1].map((ready): [string, string, RegExp] => [`that it was ready as ${JSON.stringify(ready)}`, merge({ ready }), /`ready` is/]),
     ['the time of a press with `read`', JSON.stringify({ ...READ, pressed: new Date().toISOString() }), /a field it does not know/],
