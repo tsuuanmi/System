@@ -58,11 +58,11 @@ While a `development` Work runs, submit no review and no repair of it: it has it
 
 ## When to ask the operator
 
-**Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless `.agents/skills/orchestration/SKILL.md`, "6. Merge", lets you merge without asking), a release, an update or restart of the Host, and anything that cannot be undone. The Host never merges.
+**Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless `.agents/skills/orchestration/SKILL.md`, "6. Merge", lets you merge without asking), a release, an update or restart of the Host, the start of a repair of a broken limit of a product in use, and anything that cannot be undone. The Host never merges.
 
 Record the answer when it is given. It stands for exactly its subject: when a head moves or a release would take a commit it does not cover, ask again unless a standing rule covers it. A pull request the operator refused is asked again before any merge, whatever a standing rule allows.
 
-**Do not ask** whether to submit a Work in an approved repository, which Workflow to use, or whether to read, review, repair or publish again: decide, and say so.
+**Do not ask** whether to submit any other Work in an approved repository, which Workflow to use, or whether to read, review, repair or publish again: decide, and say so.
 
 ## To do this, read that
 
