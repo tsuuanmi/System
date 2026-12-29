@@ -1,0 +1,97 @@
+/**
+ * The limits of the products in use, for the dashboard: the files `<home>/projects/<project>/operations/<product>.yml`.
+ * A program outside the Host measures and writes them; the page only reads. As with the files of learning, a file is
+ * taken whole or left out whole, and why it is left out never repeats a word of it.
+ */
+import { eachFile, isDay, isText, isTime, straight, type Unread } from './learning.ts'
+import { isMap } from './questions.ts'
+import { refused } from './schedules.ts'
+
+const MOST_MEASURES = 50
+const MOST_STOPS = 20
+const MOST_DAYS = 400
+const STAGES = ['research', 'development', 'operations']
+
+/** It has either `min` or `max`. A value of null is not known. */
+export interface Measure {
+  id: string
+  title: string
+  unit: string
+  min?: number
+  max?: number
+  value: number | null
+  how?: string
+  why?: string
+  history: [day: string, value: number | null][]
+}
+export interface Product {
+  project: string
+  product: string
+  title: string
+  stage: string
+  updated: string
+  measures: Measure[]
+  stops: { title: string; count: number }[]
+}
+export interface Operations extends Unread {
+  products: Product[]
+}
+
+const isNumber = (value: unknown): value is number => Number.isFinite(value)
+const isValue = (value: unknown): value is number | null => value === null || isNumber(value)
+const isDays = (value: unknown): value is Measure['history'] =>
+  Array.isArray(value) && value.length <= MOST_DAYS && value.every((one) => Array.isArray(one) && one.length === 2 && isDay(one[0]) && isValue(one[1]))
+const isStops = (value: unknown): value is Product['stops'] =>
+  Array.isArray(value) && value.length <= MOST_STOPS && value.every((one) => isMap(one) && isText(one.title) && isNumber(one.count))
+
+function measureOf(value: unknown, nth: string): Measure {
+  if (!isMap(value)) throw refused(`${nth} is no map`)
+  const { id, title, unit, min, max, value: now, how, why, history = [] } = value
+  if (typeof id !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw refused(`id of ${nth} is not lower-case letters, digits and single hyphens`)
+  if (!isText(title)) throw refused(`title of ${nth} is no text`)
+  if (typeof unit !== 'string') throw refused(`unit of ${nth} is no text`)
+  if ((min === undefined) === (max === undefined)) throw refused(`${nth} has not exactly one of min and max`)
+  const limit = min === undefined ? max : min
+  if (!isNumber(limit)) throw refused(`the limit of ${nth} is no number`)
+  if (!isValue(now)) throw refused(`value of ${nth} is neither a number nor null`)
+  if (how !== undefined && !isText(how)) throw refused(`how of ${nth} is no text`)
+  if (why !== undefined && !isText(why)) throw refused(`why of ${nth} is no text`)
+  if (!isDays(history)) throw refused(`history of ${nth} is no list of at most ${MOST_DAYS} days with a number or null`)
+  return {
+    id,
+    title: straight(title),
+    unit: straight(unit),
+    ...(min === undefined ? { max: limit } : { min: limit }),
+    value: now,
+    ...(how && { how: straight(how) }),
+    ...(why && { why: straight(why) }),
+    history,
+  }
+}
+
+function productOf(value: Record<string, unknown>, file: string): Omit<Product, 'project'> {
+  const { product, title, stage, updated, measures, stops = [] } = value
+  if (typeof product !== 'string' || `${product}.yml` !== file) throw refused('product is not the name of the file')
+  if (!isText(title)) throw refused('title is no text')
+  if (typeof stage !== 'string' || !STAGES.includes(stage)) throw refused('stage is not research, development or operations')
+  if (!isTime(updated)) throw refused('updated is no time')
+  if (!Array.isArray(measures) || measures.length > MOST_MEASURES) throw refused(`measures is no list of at most ${MOST_MEASURES}`)
+  const limits = measures.map((one, n) => measureOf(one, `measure ${n + 1}`))
+  // The page tells the limits of a product apart by their IDs, and finds their tasks by them.
+  if (new Set(limits.map(({ id }) => id)).size < limits.length) throw refused('an id of measures is there twice')
+  if (!isStops(stops)) throw refused(`stops is no list of at most ${MOST_STOPS} titles with a number`)
+  return {
+    product,
+    title: straight(title),
+    stage,
+    updated: updated as string,
+    measures: limits,
+    stops: stops.map(({ title, count }) => ({ title: straight(title), count })),
+  }
+}
+
+/** The products of every Project of the Host home, and the files that cannot be used. */
+export function readOperations(home: string): Operations {
+  const products: Product[] = []
+  return { products, ...eachFile(home, 'operations', (project, value, file) => products.push({ project, ...productOf(value, file) })) }
+}
