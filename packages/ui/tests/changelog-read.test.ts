@@ -74,17 +74,36 @@ test(
   'a stopped dashboard ends a command that does not end on SIGTERM two seconds later, with what it started, and keeps what it answered before',
   LIMIT,
   async (t) => {
-    const stand = given(t, { out: NOTHING, hang: true, deaf: true })
-    const changelog = changelogs({ repository: REPOSITORY, command: stand.command })
-    changelog.ask(true)
-    await until('the command runs', () => stand.pids().length === 2)
-    const began = performance.now()
-    await changelog.stop()
-    const took = performance.now() - began
-    assert.ok(took >= 1_900, `it was given ${took} ms`)
-    const { failed, releases } = changelog.ask(false)
-    assert.deepEqual([failed, releases], [undefined, []], 'the answer of a command that was ended')
-    await gone('the command and its process', stand.pids())
+    const stopped = 'the dashboard was stopped'
+    const newer = JSON.stringify({ ...JSON.parse(NOTHING), older: 1 })
+    const refusal = JSON.stringify({ ok: false, reason: 'made-up reason' })
+    // What the command printed before it is ended, and then what is told: why the read failed, and the last good answer.
+    await Promise.all(
+      (
+        [
+          ['nothing', undefined, stopped, 0],
+          ['half an answer', newer.slice(0, 20), stopped, 0],
+          ['an answer', newer, undefined, 1],
+          ['a refusal', refusal, 'made-up reason', 0],
+        ] as const
+      ).map(async ([what, out, failed, older]) => {
+        const stand = given(t, { out: NOTHING })
+        const changelog = changelogs({ repository: REPOSITORY, command: stand.command })
+        t.after(() => changelog.stop())
+        changelog.ask(true)
+        await until('the first read ends', () => !changelog.ask(false).reading)
+        writeFileSync(stand.file, JSON.stringify({ out, hang: true, deaf: true } satisfies How))
+        changelog.ask(true)
+        await until('the command runs', () => stand.pids().length === 2)
+        const began = performance.now()
+        await changelog.stop()
+        const took = performance.now() - began
+        assert.ok(took >= 1_900, `${what}: it was given ${took} ms`)
+        const told = changelog.ask(false)
+        assert.deepEqual([told.failed, told.older], [failed, older], what)
+        await gone(`the command and its process: ${what}`, stand.pids())
+      }),
+    )
   },
 )
 
