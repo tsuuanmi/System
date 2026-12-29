@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
 export interface How {
-  /** What is printed. */
+  /** What is printed; with `hang`, before the IDs are written. */
   out?: string
   /** Start a process of the group, write both IDs to `<file>.pids`, and do not end. */
   hang?: boolean
@@ -38,6 +38,7 @@ if (import.meta.main) {
       process.exit()
     })
   if (how.hang) {
+    process.stdout.write(how.out ?? '')
     const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('.'); setTimeout(() => {}, 600000)"], {
       stdio: ['ignore', 'pipe', 'ignore'],
     })

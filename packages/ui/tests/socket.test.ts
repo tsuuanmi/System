@@ -313,6 +313,16 @@ test('without --allow, without a names file and on a port of another system than
       what,
     )
   }
+  // A socket has no guard of a port: the missing login to allow alone keeps this server from a write. The program refuses
+  // that pair, so the server is made here.
+  const server = createUi({ open: () => hostSession(home), names })
+  t.after(() => void server.close())
+  const path = join(closed(t), 'ui.sock')
+  await listenOn(server, path)
+  const view = await over(path, '/view.json', { Host: 'localhost' })
+  assert.deepEqual([view.status, (JSON.parse(view.body) as { write?: string }).write], [200, undefined], 'a socket without a login')
+  const saved = await over(path, '/label', { Host: 'localhost', 'content-type': 'application/json' }, 'POST', JSON.stringify({ ref: 'codex/1', label: 'New' }))
+  assert.equal(saved.status, 405, 'a socket without a login')
   assert.equal(readFileSync(names, 'utf8'), JSON.stringify(NAMES))
 })
 

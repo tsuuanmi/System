@@ -70,17 +70,23 @@ test(
   },
 )
 
-test('a stopped dashboard ends a command that does not end on SIGTERM two seconds later, with what it started', LIMIT, async (t) => {
-  const stand = given(t, { hang: true, deaf: true })
-  const changelog = changelogs({ repository: REPOSITORY, command: stand.command })
-  changelog.ask(true)
-  await until('the command runs', () => stand.pids().length === 2)
-  const began = performance.now()
-  await changelog.stop()
-  const took = performance.now() - began
-  assert.ok(took >= 1_900, `it was given ${took} ms`)
-  await gone('the command and its process', stand.pids())
-})
+test(
+  'a stopped dashboard ends a command that does not end on SIGTERM two seconds later, with what it started, and keeps what it answered before',
+  LIMIT,
+  async (t) => {
+    const stand = given(t, { out: NOTHING, hang: true, deaf: true })
+    const changelog = changelogs({ repository: REPOSITORY, command: stand.command })
+    changelog.ask(true)
+    await until('the command runs', () => stand.pids().length === 2)
+    const began = performance.now()
+    await changelog.stop()
+    const took = performance.now() - began
+    assert.ok(took >= 1_900, `it was given ${took} ms`)
+    const { failed, releases } = changelog.ask(false)
+    assert.deepEqual([failed, releases], [undefined, []], 'the answer of a command that was ended')
+    await gone('the command and its process', stand.pids())
+  },
+)
 
 test('a command that cannot be started for want of file descriptors is told as one that did not start', LIMIT, async (t) => {
   const { command } = given(t, { out: NOTHING })
