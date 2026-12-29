@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
+import { request as httpRequest, ServerResponse, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -238,7 +238,7 @@ test('with a command after --, the view is the one over the socket, read over MC
   const overCommand = JSON.parse((await ask(port, '/view.json', { 'Tailscale-User-Login': 'a@example.com' })).body)
   assert.equal(overCommand.error, undefined)
   // Two reads, which began at their own times.
-  const read = ({ began, tag, ...view }: any) => [typeof began, typeof tag, view]
+  const read = ({ tag, ...view }: any) => [typeof tag, view]
   assert.deepEqual(read(overCommand), read(overSocket), 'the view over the command')
   assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), [
     'host.status',
@@ -427,8 +427,7 @@ test('an ask that names the view it holds is answered without it while nothing i
   let clock = Date.parse('2026-01-15T10:00:00.000Z')
   const port = await server(t, stand.home, { now: () => clock })
   const first = await viewOf(port)
-  // The time is that of the beginning, not of the end: a press that ended meanwhile may be missing in it.
-  assert.deepEqual([first.running[0].title, first.began], ['read 1', '2026-01-15T10:00:00.000Z'])
+  assert.equal(first.running[0].title, 'read 1')
   assert.deepEqual(await viewOf(port, `?have=${first.tag}`), { tag: first.tag }, 'the view that is held')
   for (const query of ['', '?have=other']) assert.deepEqual(await viewOf(port, query), first)
   clock += 15_000
@@ -436,7 +435,7 @@ test('an ask that names the view it holds is answered without it while nothing i
   assert.deepEqual(await viewOf(port, `?open&have=${first.tag}`), { tag: first.tag, reading: true })
   await readOf(port)
   const next = await viewOf(port, `?have=${first.tag}`)
-  assert.deepEqual([next.running[0].title, next.began, next.tag === first.tag], ['read 2', '2026-01-15T10:00:16.000Z', false])
+  assert.deepEqual([next.running[0].title, next.tag === first.tag], ['read 2', false])
   await stand.close()
   clock += 15_000
   await viewOf(port, '?refresh')
@@ -480,6 +479,33 @@ test('a Host that fails slowly is not read back to back by a page that asks agai
   clock += 60_000
   await readOf(port)
   assert.equal(reads, 4)
+})
+
+test('an exception in a request is answered with 500 and logged by its name and route alone, and the page goes on', async (t) => {
+  // An answer fails once, before it begins or after, where the query says so.
+  const failed = new Set<unknown>()
+  for (const name of ['writeHead', 'end'] as const) {
+    const real = ServerResponse.prototype[name] as (...args: unknown[]) => unknown
+    t.mock.method(ServerResponse.prototype, name, function (this: ServerResponse, ...args: unknown[]) {
+      if (this.req.url!.endsWith(`fail=${name}`) && !failed.has(this)) {
+        failed.add(this)
+        throw new RangeError('made-up secret')
+      }
+      return real.apply(this, args)
+    })
+  }
+  let log = ''
+  const port = await server(t, (await host(t)).home, {})
+  t.mock.method(process.stderr, 'write', (text: string) => ((log += text), true))
+  for (const path of ['/view.json', '/a-secret', '/answer.json']) {
+    const { status, body } = await ask(port, `${path}?fail=writeHead`)
+    assert.deepEqual([status, body], [500, 'The page could not answer.\n'], path)
+  }
+  // One that has begun is ended as it is.
+  const { status, body } = await ask(port, '/?fail=end')
+  assert.deepEqual([status, body], [200, ''])
+  assert.equal(log, 'ui: RangeError in /view.json\nui: RangeError in another route\nui: RangeError in /answer.json\nui: RangeError in /\n')
+  assert.equal((await ask(port, '/')).status, 200)
 })
 
 test('the manifest and the icons of the home screen are served to the allowed login alone, with their types', async (t) => {
@@ -1178,9 +1204,10 @@ test('the route of an answer reads its whole text in parts, only for a listed on
       return { ...fields, question: {}, findings: [], citations: [], task: 'task', result: 'text', ...change }
     }) as never
   const parts = ['# One\n', 'two é']
+  const citations = [{ quote: 'two', source: 'https://example.com/a', state: 'not opened', reason: 'HTTP 404' }]
   let refuse = false
   const stand = await host(t, {
-    'research.show': show({}),
+    'research.show': show({ citations }),
     'artifact.read': (({ artifact, offset }: { artifact: string; offset: number }) => {
       if (refuse) throw new ApiError('not_found', 'the text was removed')
       return { id: artifact, kind: 'text', bytes: 12, offset, text: parts[offset ? 1 : 0], more: !offset, ...(offset ? {} : { next: 6 }) }
@@ -1199,7 +1226,7 @@ test('the route of an answer reads its whole text in parts, only for a listed on
   assert.equal((await answer(`work=${listed.work}`, {})).status, 403)
   for (const query of [`work=${ID(9)}`, '', `work=${listed.work}&from=1`]) assert.equal((await answer(query)).status, 404, query)
   assert.deepEqual(stand.asked, [])
-  assert.equal((await answer(`work=${listed.work}`)).body, JSON.stringify({ text: '# One\ntwo é' }))
+  assert.equal((await answer(`work=${listed.work}`)).body, JSON.stringify({ text: '# One\ntwo é', citations }))
   assert.deepEqual(
     (stand.asked as [string, unknown][]).map(([name, params]) => [name, (params as { offset?: number }).offset]),
     [

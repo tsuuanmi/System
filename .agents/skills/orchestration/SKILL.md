@@ -15,8 +15,8 @@ Read the [notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects
 
 ## 2. Choose who does it
 
-A change to an approved repository is a `development` Work, a case of a running system `engineering`, results to sort `sort`,
-the pull request of a Work `review`; [the rest](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
+A change to an approved repository is a `development` Work, a case of a running system `engineering`, the pull request of a
+Work `review`; [the rest](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
 
 All work with a fitting Workflow goes to System, a repair too, but for work with sensitive data
 ([the limit](../../../docs/architecture/development-phase.md#what-is-on-and-off)). By hand you do only:
@@ -114,9 +114,7 @@ The conditions are:
   adds a merge commit, on which CI runs and for which earlier reviews count as below.
   Wait while its `development` Work or a repair Work of it runs or has still to push: that push
   would be refused.
-  Join before asking the operator to approve a head, unless they press the button of the
-  dashboard, which [passes over an older `dev`](../../../packages/ui/docs/merge-command.md#what-a-merge-needs):
-  a join would end an approval that waits there. A conflict is
+  Join before asking the operator to approve a head. A conflict is
   [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
   and makes a new head to review. Never close and reopen, rebase or force-push for a run, nor
   push to `dev` or `main`. Running a finished run again does not help: it
@@ -138,10 +136,11 @@ The conditions are:
     permissions neither line may name `permissions`.
   - A test file with fewer tests or assertions, as when they moved to another file, needs
     one clean review of the exact head that names no test deleted, skipped, loosened or
-    isolated, whatever the size. So does a new line that names a skip, todo, only or guard and
-    does not begin with a call that skips or isolates, such as `test.skip(`: the review
-    counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
-    before version 8, which does not say it, does not count for such a line.
+    isolated, whatever the size; for this lower count alone, it may name a deleted test that the
+    exception under "Always asked" below excepts. So does a new line that names a skip, todo,
+    only or guard and does not begin with a call that skips or isolates, such as `test.skip(`:
+    the review counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and
+    one before version 8, which does not say it, does not count for such a line.
   - What judges Research or Engineering, or a skill, as the
     [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
@@ -219,8 +218,7 @@ Always asked, whatever the size:
   does not list;
 - permissions, the sandbox of a Worker included, when a review names them or they are in a
   file or part the gate does not list;
-- this rule wherever it is written, what keeps a reviewer independent, and who may press
-  the merge button of the dashboard;
+- this rule wherever it is written, and what keeps a reviewer independent;
 - CI, every file of `scripts/` but those the gate lists as run by neither CI nor
   `pnpm check`, and what says which commands `pnpm check` runs;
 - a new dependency, a raised version, an install script allowed to run, or a change of `.npmrc` or
@@ -228,7 +226,16 @@ Always asked, whatever the size:
 - a test deleted, skipped, loosened, a changed time limit included, or isolated so that
   it hides the machine, also in a small change of tests only. A new line that begins with a
   call such as `test.skip(` is always one of these; a lower count, or another line that names
-  a skip, is none once a review says so, as above;
+  a skip, is none once a review says so, as above. Every other deleted, skipped, loosened or
+  isolated test is asked, also in the same pull request as an excepted one. Excepted, though
+  [the gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md#the-operator-and-the-order-of-work),
+  is a deleted test for which all of these hold:
+  - the operator's answer that approves deleting its feature is recorded, in the project's
+    notes or on the pull request, and named there;
+  - the test is about that feature alone;
+  - a review that counts for the head names each such test and says that it is about that
+    feature alone;
+  - the test goes in the same pull request as the feature;
 - every release and every step on the installed Host;
 - a pull request of the
   [findings loop](../../../docs/architecture/findings-loop.md)

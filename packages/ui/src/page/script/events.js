@@ -61,10 +61,6 @@ addEventListener('keydown', (v) => {
     return popOff(true)
   }
   if (v.key === 'Enter' && v.target.id === 'label' && !v.isComposing) return save(v.target.dataset.ref)
-  if (v.key === 'Enter' && v.target.id === 'num' && !v.isComposing) {
-    v.preventDefault?.()
-    return act.bynum()
-  }
 })
 
 addEventListener(
@@ -200,10 +196,6 @@ const seek = (v) => {
 addEventListener('input', (v) => {
   if (v.target.id === 'find') seek(v.target.value)
   if (v.target.id === 'label') v.target.dataset.typed = ++edits
-  if (v.target.id === 'num') {
-    S.num = v.target.value
-    S.numWhy = $('numwhy').textContent = ''
-  }
   form(v)
 })
 
@@ -236,6 +228,8 @@ addEventListener('change', (v) => {
     draw()
   }
 })
+
+const old = () => !D?.at || clock() - new Date(D.at) >= 3e5
 
 draw()
 load(false, false, true)

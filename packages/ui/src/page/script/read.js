@@ -42,9 +42,8 @@ const LIMIT = 3e4,
     ]).finally(() => clearTimeout(t))
   }
 
-// Only the answer to the latest request is drawn. A window that is seen asks again: soon while the server reads or a press goes
-// on, and within ten seconds where one of another browser may come. Such an answer with nothing new draws nothing, so that an
-// open list of a filter stays open.
+// Only the answer to the latest request is drawn. A window that is seen asks again soon while the server reads. Such an answer
+// with nothing new draws nothing, so that an open list of a filter stays open.
 const load = async (refresh, again, opened) => {
   clearTimeout(timer)
   timer = undefined
@@ -63,20 +62,13 @@ const load = async (refresh, again, opened) => {
       if (!a.ok) throw Error('the dashboard answered ' + a.status)
       return a.json()
     })
-    next = { ...(got.tag && got.tag === R?.tag && R), error: undefined, reading: undefined, approve: undefined, ...got }
+    next = { ...(got.tag && got.tag === R?.tag && R), error: undefined, reading: undefined, ...got }
   } catch (x) {
     lost = true
     next = { ...R, reading: undefined, error: x instanceof TypeError ? 'the dashboard did not answer' : x.message }
   }
   if (mine !== asking) return
-  let moved = false
-  if (!lost)
-    for (const [n, x] of sent)
-      if (x.taken || newest(n, next) > x.known) {
-        sent.delete(n)
-        moved = true
-      }
-  const same = again && !moved && JSON.stringify(next) === JSON.stringify(R)
+  const same = again && JSON.stringify(next) === JSON.stringify(R)
   R = next
   D = veil(R)
   inflight = reading = false
@@ -91,15 +83,14 @@ const load = async (refresh, again, opened) => {
     taken()
     draw()
   }
-  const soon = R.reading || fresh || goes()
-  awaited = !!soon || watches() || (lost && awaited)
+  awaited = !!(R.reading || fresh) || (lost && awaited)
   if (awaited)
     timer = setTimeout(
       () => {
         timer = undefined
         if (document.visibilityState === 'visible') load(!!fresh && !R.reading, true)
       },
-      lost && !goes() ? 15000 : soon ? 3000 : 8000,
+      lost ? 15000 : 3000,
     )
   if (twice && !R.reading && !fresh) {
     twice = false

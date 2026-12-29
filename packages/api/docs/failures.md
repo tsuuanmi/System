@@ -25,10 +25,9 @@ After a "No" the same request is safe. After a "Perhaps":
 
 | Operation | The same request again |
 | --- | --- |
-| Every read, `work.publish`, `research.change`, `research.clean`, `evolution.start` | Safe |
+| Every read, `work.publish`, `research.change`, `research.clean` | Safe |
 | `todo.add`, `todo.change`, `work.cancel` | Safe. If the first was carried out, an addition is `refused`, a removal `not_found`, and a cancel `refused` once the Work has ended |
 | `project.add`, `topic.add` | Safe. If the first was carried out, it is `refused` as there already |
-| `research.record` | **An entry without an `id` gets a new number each time**: look first with `research.findings` or `research.insights`. After `internal`, follow the message |
 | `work.submit` | **Can start a second Work**: follow the message and [After a late answer](../../../docs/operations/submit-and-follow.md#after-a-late-answer). Submit no new Work to recover an old one |
 
 ## Exit statuses

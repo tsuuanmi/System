@@ -21,7 +21,6 @@ let D,
   presses = 0,
   followed,
   turn = 0,
-  shownPull,
   shownAsk,
   opener,
   pressed,
@@ -48,9 +47,9 @@ const PUNCT = /[!-/:-@[-`{-~]/.source,
 
 // A label is hidden whole, also for an address without a dot or one with a character that is not drawn.
 const holds = (s) => /\S@\S/.test(s.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, ''))
-const veil = (d) => {
+const veil = (d, accounts = d?.accounts) => {
   if (!hide || !d) return d
-  const known = (d.accounts || [])
+  const known = (accounts || [])
       .map((a) => a.email)
       .filter((x) => x?.includes('@'))
       .map(escaped),
@@ -73,7 +72,7 @@ const veil = (d) => {
 }
 
 // What the page keeps of an earlier read is kept as it was read, and is shown through this.
-const veiled = (x) => veil({ x, accounts: R.accounts }).x
+const veiled = (x) => veil({ x }, R.accounts).x
 
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),

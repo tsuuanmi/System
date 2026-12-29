@@ -500,7 +500,6 @@ const FILES: Record<string, string[]> = {
     'packages/reports/src/github.ts',
     'packages/ui/bin/approve.ts',
     'packages/ui/bin/guard.ts',
-    'packages/ui/src/approve-button.ts',
     'packages/ui/src/approve.ts',
     'packages/ui/src/peer.ts',
     'packages/work/workflows/review.yml',
@@ -529,7 +528,7 @@ const FILES: Record<string, string[]> = {
     ...['checks', 'citations', 'contain', 'engineering', 'index', 'page-text', 'pdf-text', 'protocol', 'remote', 'scratch'].map(
       (name) => `packages/verification/src/${name}.ts`,
     ),
-    ...['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'].map((name) => `packages/work/workflows/${name}.yml`),
+    ...['brainstorm', 'development', 'engineering', 'investigate', 'research', 'review'].map((name) => `packages/work/workflows/${name}.yml`),
   ],
 }
 /** Files the repository may hold and does not. */
@@ -618,8 +617,6 @@ const PARTS: [string, string, string[]][] = [
     ],
   ],
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
-  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
-  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'approveConfig', 'rowConfig']],
   [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
   [RULE, 'packages/ui/package.json', ['exports']],
 ]
@@ -1267,13 +1264,19 @@ describe('the command', () => {
   test('a small change of what judges Research or Engineering, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', {
     timeout: LIMIT,
   }, async (t) => {
-    const [measure, sort, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/sort.yml', '.agents/skills/test/lean.md']
+    const [measure, brainstorm, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/brainstorm.yml', '.agents/skills/test/lean.md']
     const here = await site(t, {
-      base: { [measure]: 'old\n', [sort]: 'id: sort\n' },
-      change: { [measure]: undefined, [sort]: undefined, 'docs/sort.yml': 'id: sort\n', [skill]: lines(400), 'packages/api/cases/new.yml': 'id: new\n' },
+      base: { [measure]: 'old\n', [brainstorm]: 'id: brainstorm\n' },
+      change: {
+        [measure]: undefined,
+        [brainstorm]: undefined,
+        'docs/brainstorm.yml': 'id: brainstorm\n',
+        [skill]: lines(400),
+        'packages/api/cases/new.yml': 'id: new\n',
+      },
       reviews: [{ head: 'a'.repeat(40) }],
     })
-    const what = `the change touches what judges Research or Engineering, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, sort].join('; ')}$`
+    const what = `the change touches what judges Research or Engineering, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, brainstorm].join('; ')}$`
     await answers(
       here,
       'not-yet',

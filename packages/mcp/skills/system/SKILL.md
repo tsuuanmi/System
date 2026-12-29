@@ -24,7 +24,7 @@ Read `docs/operations/answer-how-system-is-doing.md`, call `status`, then read t
 - A fact that an official page states: open the page. Else search yourself, and submit a `research` Work when sources disagree or none settles it.
 - A comparison, a choice that needs outside facts, a claim that needs several sources: a `research` Work.
 - The project's own code or data: read it here; an `investigate` Work only for an approved repository.
-- Ideas, or a choice from what is known: a `brainstorm` Work. A report written elsewhere: an `attest` Work; a long one can pass the limits of the check.
+- Ideas, or a choice from what is known: a `brainstorm` Work.
 - The same question over time: a Schedule, or a Question in one. Ask the operator first (`.agents/skills/research/schedules.md`).
 
 Give each `research` the `project` its answer is for, without which it is refused, and a `topic`, a lower-case slug such as `retry-methods`. Call `project_list` first and use those that fit. Add one with `project_add` or `topic_add` only when none does: this needs no restart. It adds a Project for research only: one with a repository is registered by the operator.
@@ -33,7 +33,7 @@ A question goes to outside websites: put in it no code, data, sample or customer
 
 ## What may a Task say?
 
-- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites: the same limits hold. With `project`, its Memory goes along.
+- A `research` or `brainstorm` Task can go to outside websites: the same limits hold. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 - No Work reads or changes a repository with sensitive data: do that work without System and ask for no approval of it. A question in general terms that names nothing of it is allowed.

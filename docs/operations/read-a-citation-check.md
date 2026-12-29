@@ -6,8 +6,7 @@ related: ["[[docs/operations/ask-for-research]]", "[[packages/verification/docs/
 
 A check says for each quotation whether its words are on the page it names, not whether the claim follows.
 
-- **`research`** succeeds whatever its last check finds: read the block at the end of the result. Quotations of its reports that were not opened are in the blocks of the steps `reports-<n>.citations`.
-- **`attest`** fails when a quotation is not found. `reason` names only the first one: when it counts more as `not found` or `not opened`, every other quotation is unconfirmed until you open it.
+A `research` succeeds whatever its last check finds: read the block at the end of the result. Quotations of its reports that were not opened are in the blocks of the steps `reports-<n>.citations`.
 
 | State | Do |
 | --- | --- |

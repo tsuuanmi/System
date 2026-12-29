@@ -101,7 +101,6 @@ test('the patches of the setup guides and a `disabled` expression give no reason
     '../../../docs/operations/add-a-project.md',
     '../../../docs/operations/add-an-account.md',
     '../../../docs/operations/connect-with-an-ssh-key.md',
-    '../../../docs/operations/give-an-account-work.md',
     '../../../docs/operations/open-the-dashboard.md',
     '../../../docs/operations/turn-on-the-sandbox.md',
   ].flatMap((page) => {

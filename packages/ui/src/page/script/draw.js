@@ -1,9 +1,11 @@
-// The part of the page that a link or an address names comes into view, with the focus.
+// The part of the page that a link or an address names comes into view, with the focus. Of a heading beside its text,
+// or a mark in it, its section does: the heading stays in view while the section scrolls.
 const bring = () => {
   const s = $(want)
   if (!s) return
   want = undefined
-  s.scrollIntoView?.()
+  const beside = s.closest?.('.report > section > :is(.s2, .s3)')
+  ;(beside?.parentElement ?? s).scrollIntoView?.()
   s.focus?.({ preventScroll: true })
 }
 
@@ -56,7 +58,7 @@ const draw = () => {
   held = false
   const x = document.activeElement,
     f = key(x),
-    caret = ['num', 'find'].includes(x?.id) ? [x.selectionStart, x.selectionEnd] : undefined,
+    caret = x?.id === 'find' ? [x.selectionStart, x.selectionEnd] : undefined,
     side = document.activeElement?.closest?.('aside'),
     bar = document.activeElement?.closest?.('#tabs'),
     head = document.activeElement?.closest?.('#pj')
@@ -77,7 +79,7 @@ const draw = () => {
   if (!named0()) S.under = partNamed()
   // What stands beside the list of Home has no dialog over it there.
   const now = wide() && r === 'home' && $('dlg').open && atNow()
-  if (now && now.key === { part: shownPiece, wait: shownAsk?.[0], run: T?.work }[now.kind]) $('dlg').close()
+  if (now && now.key === { part: shownPiece, wait: shownAsk, run: T?.work }[now.kind]) $('dlg').close()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
   // A Topic or a product that is a page of its own on a phone names its Project itself.
   $('pj').innerHTML = !wide() && (r === 'research' ? topicOf(tree()) : r === 'operations' && productAt()) ? '' : projectBar()
@@ -96,7 +98,6 @@ const draw = () => {
   bars()
   dims()
   air()
-  refate()
   const back =
     (f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)) ||
     (/^#look-/.test(f) && $('view').querySelector('h1'))
@@ -112,15 +113,6 @@ const draw = () => {
   if (wide() && r === 'home' && W && !W.asked && !W.busy && !W.failed && atNow()?.key === W.work) readWorks(W)
   spot()
   repop()
-}
-
-// The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.
-const refate = () => {
-  if (!shownAsk || !$('dlg').open) return
-  const a = (shownAsk[1] = D.asked.find((x) => askId(x) === shownAsk[0]) || shownAsk[1]),
-    had = $('dlg').contains(document.activeElement)
-  $('fates').innerHTML = reviews(a)
-  if (had && !$('dlg').contains(document.activeElement)) $('dh').focus({ preventScroll: true })
 }
 
 // The time of the view is said while System is read: by this request, or by the server while it gives the last view. Its age is

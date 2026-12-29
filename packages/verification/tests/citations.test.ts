@@ -1644,8 +1644,9 @@ test('a citation step that a kill or a stop of the Host cut off runs again on it
     work.registerWorker({
       ref: 'reader/1',
       runtime: 'fake',
-      capabilities: ['research.investigate'],
-      run: async () => {
+      capabilities: ['research.investigate', 'research.synthesis'],
+      run: async (request) => {
+        if (request.step === 'synthesis') return { status: 'succeeded', text: 'Prices fell.\n> [reader/1.report:1]' }
         reports++
         return { status: 'succeeded', text }
       },
@@ -1658,7 +1659,12 @@ test('a citation step that a kill or a stop of the Host cut off runs again on it
     for (let waited = 0; !ready() && waited < 20_000; waited += 20) await sleep(20)
     assert.ok(ready())
   }
-  const { work: id } = await (await start('first')).submit({ workflow: 'attest', task: { title: 'Prices', report: 'Prices fell.' } })
+  const { work: id } = await (await start('first')).submit({
+    workflow: 'research',
+    reports: 1,
+    replay: 'cut-off',
+    task: { title: 'Prices', goal: 'Prices', decides: 'A course', evidence: 'Pages' },
+  })
   await until(() => asked === 1)
   // What a kill leaves: the home as it is while the step runs.
   cpSync(join(directory, 'first'), join(directory, 'killed'), { recursive: true })
@@ -1683,8 +1689,8 @@ test('a citation step that a kill or a stop of the Host cut off runs again on it
         status: 'succeeded',
         reason: undefined,
         attempts: [
-          ['citations/gate', first],
-          ['citations/gate', 'succeeded'],
+          ['citations/note', first],
+          ['citations/note', 'succeeded'],
         ],
       },
       home,
@@ -1698,10 +1704,10 @@ test('a citation step that a kill or a stop of the Host cut off runs again on it
   await host!.fiber.dispose()
   assert.deepEqual(await ended('twice'), {
     status: 'failed',
-    reason: 'step citations failed: citation check cancelled; the Host was stopping',
+    reason: 'step reports-1.citations failed: citation check cancelled; the Host was stopping; the pool reports needs 1 report and has 0',
     attempts: [
-      ['citations/gate', 'cancelled'],
-      ['citations/gate', 'cancelled'],
+      ['citations/note', 'cancelled'],
+      ['citations/note', 'cancelled'],
     ],
   })
   assert.equal(reports, 1, 'the report made before the stop is not made again')

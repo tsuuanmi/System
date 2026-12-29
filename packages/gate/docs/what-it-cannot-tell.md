@@ -11,6 +11,7 @@ Part of [gate](../README.md). What to do about each is in [step 6 of the `orches
 
 - Whether the operator gave a standing yes, refused this pull request, or has a correction noted in `HANDOFF.md`. Without a recorded yes every merge is asked.
 - Whether a release or a step on the installed Host goes with the merge. Those are asked.
+- Whether the operator approved deleting a feature whose tests the pull request deletes. The gate still answers `ask` for such a test, also when [step 6](../../../.agents/skills/orchestration/SKILL.md#6-merge) excepts it, and the merge is made by hand.
 - Whether it is a pull request of the [findings loop](../../../docs/architecture/findings-loop.md), and whether the trial of small changes without a review has ended.
 
 ## GitHub and `dev`

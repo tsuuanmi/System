@@ -20,7 +20,6 @@ Make one token or key for each purpose, on the device that uses it, and never co
 | Read the Host, or submit Works | [A token](mcp-over-tailnet.md) | [Its entry](device-access.md#take-one-back) |
 | The same without Tailscale | [An SSH key](connect-with-an-ssh-key.md) | [The key](connect-with-an-ssh-key.md#take-back-a-key-that-submits) |
 | See the dashboard | [Its HTTPS address](open-the-dashboard.md), or [a page on the device](../../packages/ui/docs/run-by-hand.md) with a reading SSH key | [The key](connect-with-an-ssh-key.md#revoke-a-key) |
-| Approve merges | [An SSH key for this alone](../../packages/ui/docs/run-by-hand.md#approve-from-another-device) | [The key](connect-with-an-ssh-key.md#revoke-a-key) |
 | A terminal | An ordinary SSH login | [The key](connect-with-an-ssh-key.md#revoke-a-key) |
 
 **A key without a fixed command gives a shell as your user**, and so everything System can do.

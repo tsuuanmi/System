@@ -26,7 +26,7 @@ Source: https://example.org/page
 Which step runs them is in [work](../../work/docs/research.md).
 
 - `citations.note` returns the text with the result behind it, and succeeds also with `fail`.
-- `citations.gate` does the same, but a `fail` fails the step.
+- `citations.gate` does the same, but a `fail` fails the step. No Workflow file names it: it serves stored Works that pinned it.
 - `citations.quote` puts the found passages of the checked texts in place of their labels.
 
 ## Read the result

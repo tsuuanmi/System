@@ -220,7 +220,6 @@ if (!report.ready) {
 // Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
-ctx.get('evolution')?.start()
 // What runs beside the Host too: `check` above, the trial of an update among them, starts no page and no MCP server.
 for (const service of ['dashboard', 'mcpAccess']) (ctx.get(service) as Beside | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.

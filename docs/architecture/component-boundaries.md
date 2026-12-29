@@ -30,9 +30,8 @@ What a package owns in full is in the [package index](../../packages/README.md).
 | The Check, quotations, the limits of a case | `verification` | Grant an Approval or publish |
 | Refs, worktrees and exact capture | `git` | Load extensions or need publication credentials |
 | Declared Schedules | `schedule` | Plan, queue or keep a ledger |
-| Results, findings and insights of research | `research` | Stand for the evidence, which the Works stay |
-| A finding carried to a draft pull request | `evolution` | Choose a finding or merge |
-| The dashboard, and the button that merges | `ui` | Ask System for a change; it writes only Schedules, their Questions and labels of Accounts |
+| Results of research, and what became of each | `research` | Stand for the evidence, which the Works stay |
+| The dashboard, and a command that merges | `ui` | Ask System for a change; the page writes only Schedules, their Questions and labels of Accounts |
 | Whether a pull request meets the merge rule | `gate` | Write or merge |
 | Merging what the gate allows | `merge` | Decide |
 | Research results in private repositories | `reports` | Write to a public repository, or merge |
@@ -49,10 +48,10 @@ Only the Operator. A Coordinator, a Worker, a Schedule and a client can at most 
 | What is approved | How the Operator approves | Who acts on it |
 | --- | --- | --- |
 | A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator or, under a standing rule, the [merge program](../../packages/merge/README.md) |
-| A merge of exactly the head shown | The [button on the dashboard](../../packages/ui/docs/approve-a-merge.md) | The [command](../../packages/ui/docs/merge-command.md) it calls |
+| A merge of exactly one head | A request to the [merge command](../../packages/ui/docs/merge-command.md) | That command |
 | A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
 
-In the [Development phase](development-phase.md) these are rules, not barriers: a process with the Operator's access on the Host's machine could run the command itself ([who can reach the dashboard](../../packages/ui/docs/who-can-reach-it.md)).
+In the [Development phase](development-phase.md) these are rules, not barriers: a process with the Operator's access on the Host's machine could run the command itself.
 
 ## Composition
 

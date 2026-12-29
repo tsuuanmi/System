@@ -1,6 +1,7 @@
 // What the dialog shows, what stands beside the list of Tasks, and the Work chosen on Home: a task by its Project and ID, or a Work;
 // how many of its Works are shown, how many were asked for, and those that were read. Another page leaves the last two as they are.
 let T, P, W
+// `attest` is no Workflow of this release: its labels are for the Works of it that a Host has stored.
 const KIND = {
     development: 'Change',
     review: 'Review',
@@ -9,7 +10,6 @@ const KIND = {
     brainstorm: 'Proposals',
     investigate: 'Investigation',
     attest: 'Check of a report',
-    sort: 'Sorting of results',
     engineering: 'Measurement',
   },
   NAME = {
@@ -20,7 +20,6 @@ const KIND = {
     citations: 'Check of the citations',
     synthesis: 'Synthesis',
     quotations: 'Quotations',
-    sort: 'Sorting',
     attest: 'Checking the claims',
     measure: 'Measuring',
     faults: 'Trying faults',
@@ -58,81 +57,73 @@ const usd = (v) =>
   tries = (c) => (c === 1 ? '1 try' : c + ' tries'),
   dots = (L) => L.filter(Boolean).join(' · ')
 
-const attempt = (a, k, nth, check) => {
-  const ended = !['running', 'not confirmed stopped'].includes(a.status),
-    by = !check && !a.program,
-    how = check && a.status === 'succeeded' ? 'passed' : a.status
-  const lines = [
-    cap1(
-      [
-        nth,
-        a.startedAt && 'began ' + till(a.startedAt),
-        a.status !== 'lost' && dur(a.ms),
-        a.status === 'lost' && a.endedAt ? 'lost, found at ' + till(a.endedAt) : how,
+// A line of an opened Work: a name, what came of it and the facts at its right.
+const oneLine = (name, [kind, says], ...facts) =>
+  `<b>${e(name)}</b><span class="st${kind && ' ' + kind}">${e(says)}</span>${facts.map((f) => (f ? `<span class="f">${e(f)}</span>` : '')).join('')}`
+
+// What came of a step or of one of its tries, `a`: its criteria, else its state in words. While it runs only that is said.
+const unmet = (c) => c.status !== 'met' && c.status !== 'check',
+  word = (state, check) => (state !== 'succeeded' ? state : check ? 'passed' : 'done'),
+  cameOf = (state, says, a) => {
+    const C = (state !== 'running' && a?.criteria) || [],
+      many0 = (is) => C.filter((c) => c.status === is).length,
+      no = C.some(unmet),
+      parts = C.length && [
+        // Where some were left out, those that are shown are not told as all.
+        `${many0('met')}${a.criteriaLeft ? '' : ' of ' + C.length} met`,
+        a.criteriaLeft && no && `${C.filter(unmet).length} not met`,
+        many0('check') && `${many0('check')} left to the Check`,
+        a.criteriaLeft && `${a.criteriaLeft} not shown`,
+        state !== 'succeeded' && !(state === 'failed' && no) && says,
       ]
-        .filter(Boolean)
-        .join(', '),
-    ),
-    [a.program && 'Host', a.worker && called(a.worker), a.model || (by && 'model not recorded' + (ended ? '' : ' yet'))]
-      .filter(Boolean)
-      .join(', '),
-    [
-      a.inputTokens !== undefined && count(a.inputTokens) + ' tokens in',
-      a.cacheReadTokens !== undefined &&
-        count(a.cacheReadTokens) + (a.inputTokens === undefined ? ' tokens' : ' of them') + ' from the cache',
-      a.outputTokens !== undefined && count(a.outputTokens) + ' tokens out',
-      a.costUsd !== undefined ? usd(a.costUsd) : by && ended && 'cost not recorded',
-    ]
-      .filter(Boolean)
-      .join(', '),
-  ]
-  return `<li>${lines.filter(Boolean).map(e).join('<br>')}${dim(a.unavailable && 'The Worker could not take it: ' + times(a.unavailable))}${dim(a.reason && because(a.reason))}${a.criteria?.length ? `<ul>${a.criteria.map((c) => `<li><b class="${c.status === 'met' || c.status === 'check' ? '' : 'bad'}">${c.status === 'check' ? 'Left to the Check' : e(cap(c.status))}</b> ${e(c.id)}${fold(`${k} ${c.id}`, 'Evidence', `<div class="note">${e(anon(c.evidence))}</div>`)}</li>`).join('')}</ul>` : ''}${dim(a.criteriaLeft && `${a.criteriaLeft} more ${a.criteriaLeft === 1 ? 'criterion' : 'criteria'}`)}</li>`
+    return [state === 'failed' || no ? 'failed' : state === 'running' ? 'runs' : '', parts ? parts.filter(Boolean).join(', ') : cap1(says)]
+  }
+
+// The last try of a step that has criteria, and what came of the step.
+const judged = (s) => s.attempts.filter((a) => a.criteria?.length).at(-1)
+const stepCame = (s) => {
+  const last = s.attempts.at(-1),
+    state = s.state === 'running' && last?.status === 'not confirmed stopped' ? last.status : s.state,
+    since = state === 'running' && last?.startedAt ? ' since ' + till(last.startedAt) : '',
+    says = state === 'pending' ? (last ? 'not finished' : 'not begun') : word(state, s.kind === 'check') + since,
+    [kind, came0] = cameOf(state, says, judged(s))
+  return [kind, dots([s.tries > 1 && tries(s.tries), came0])]
 }
 
-// What stands of a step while it is closed. A figure that only some of its tries have says how many lack it.
-const some = (v, c, says, what) => v !== undefined && says(v) + (c ? `, ${tries(c)} without a ${what}` : '')
-const stepLine = (s) => {
+// The criteria of a try, one line each: those that are not met first, open, and each opens to its evidence.
+const criteria = (a, k) =>
+  [...(a.criteria || [])]
+    .sort((x, y) => unmet(y) - unmet(x))
+    .map((c) => {
+      const says = own({ met: '', check: '<b class="d">Left to the Check</b> ' }, c.status) ?? `<b class="bad">${e(cap(c.status))}</b> `
+      return fold(`${k} ${c.id}`, says + e(c.id), `<div class="note">${e(anon(c.evidence))}</div>`, unmet(c))
+    })
+    .join('') + dim(a.criteriaLeft && `${a.criteriaLeft} more ${a.criteriaLeft === 1 ? 'criterion' : 'criteria'}`)
+
+const wasOff = (a) => a.unavailable && cap1(because('the Worker could not take it: ' + a.unavailable))
+// A step in its line. It opens to what that does not say, below a line for each try where one is not enough to tell it.
+const stepRow = (w, s) => {
   const L = s.attempts,
     last = L.at(-1),
-    check = s.kind === 'check',
-    each = (f) => [...new Set(L.map(f).filter(Boolean))].join(', '),
-    state =
-      s.state === 'succeeded'
-        ? check && 'passed'
-        : s.state === 'pending'
-          ? L.length
-            ? 'not finished'
-            : 'not begun'
-          : s.state !== 'running'
-            ? s.state
-            : last?.status === 'not confirmed stopped'
-              ? last.status
-              : 'running' + (last?.startedAt ? ' since ' + till(last.startedAt) : '')
-  return (
-    dots([
-      ...(check ? [] : L.some((a) => a.program) ? ['Host'] : [each((a) => model(a.model)), each((a) => a.worker && title(a.worker))]),
-      s.tries > 1 && tries(s.tries),
-      state,
-      some(s.ms, s.untimed, dur, 'time'),
-      some(s.costUsd, s.uncosted, usd, 'cost'),
-    ]) || s.state
-  )
+    broke = s.state === 'failed' || (s.state === 'pending' && last),
+    why = (broke && (cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
+    took = dur(s.ms) + (s.ms !== undefined && s.untimed ? `, ${tries(s.untimed)} without a time` : ''),
+    head = `${oneLine(stepName(s.id), stepCame(s), took)}${why ? `<span class="bad">${e(short(why))}</span>` : ''}`,
+    one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
+    said = (t) => dim(t && !(one && t === short(why)) && t),
+    inside =
+      (s.reason !== last?.reason ? said(s.reason && cap1(because(s.reason))) : '') +
+      dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
+      L.map((a, i) => {
+        const nth = (s.earlier || 0) + i,
+          lost = a.status === 'lost',
+          came = cameOf(a.status, lost && a.endedAt ? 'lost, found at ' + till(a.endedAt) : word(a.status, s.kind === 'check'), a),
+          its = oneLine(`Try ${nth + 1}`, came, a.startedAt && 'began ' + till(a.startedAt), !lost && dur(a.ms))
+        const reasons = said(wasOff(a)) + said(a.reason && cap1(because(a.reason)))
+        return (one ? '' : `<div class="line">${its}</div>`) + reasons + criteria(a, `crit ${w.id} ${s.id} ${nth}`)
+      }).join('')
+  return `<li>${inside ? fold(`step ${w.id} ${s.id}`, head, inside, judged(s)?.criteria.some(unmet)) : `<div class="line">${head}</div>`}</li>`
 }
-
-const stepWhy = (s) => {
-  const last = s.attempts.at(-1)
-  return s.state === 'failed' || (s.state === 'pending' && last)
-    ? s.reason || last?.reason || (last?.unavailable && 'the Worker could not take it: ' + last.unavailable)
-    : ''
-}
-
-const steps = (w) =>
-  `<ol class="steps">${w.steps
-    .map((s) => {
-      const why = stepWhy(s)
-      return `<li>${fold(`step ${w.id} ${s.id}`, `<b>${e(stepName(s.id))}</b><span class="d">${e(stepLine(s))}</span>${why ? `<span class="bad">${e(short(because(why)))}</span>` : ''}`, `${dim(s.reason && because(s.reason))}${dim(s.earlier && s.earlier + ' earlier Attempts not shown.')}${s.attempts.length ? `<ul>${s.attempts.map((a, i) => attempt(a, `crit ${w.id} ${s.id} ${i}`, s.tries > 1 && `try ${(s.earlier || 0) + i + 1}`, s.kind === 'check')).join('')}</ul>` : '<p class="d">No Attempt.</p>'}`)}</li>`
-    })
-    .join('')}</ol>`
 
 // The time and cost of all steps, once one has ended, and what they lack: whole steps, and tries of a step that has the figure.
 const totalOf = (w) => {
@@ -149,13 +140,40 @@ const totalOf = (w) => {
     : ''
 }
 
+// The pull request of a Work and its comment there, as the last line of its steps.
 const published = (w) => {
-  const p = w.published
+  const { url, comment } = w.published || {},
+    links = [(url || w.pr) && out0(url, w.pr ? `PR ${e(w.pr)}` : 'pull request'), comment && out0(comment, 'comment')].filter(Boolean)
   return (
-    (p
-      ? `<p>Published: ${[p.url && out0(p.url, p.number ? `PR ${e(p.number)}` : 'pull request'), p.comment && out0(p.comment, 'comment')].filter(Boolean).join(', ')}</p>`
-      : '') + bad(w.notPublished && 'Not published: ' + times(w.notPublished))
+    (links.length ? `<li><div class="line"><b>Pull request</b><span>${links.join(', ')}</span></div></li>` : '') +
+    (w.notPublished ? `<li>${bad('Not published: ' + times(w.notPublished))}</li>` : '')
   )
+}
+
+// What a Work took, with a row for each try. A figure of a Worker that ended and was not recorded says so.
+const figures = (w, x) => {
+  const NONE = 'not recorded',
+    heads = ['Step', 'Model', 'Account', 'Time', 'Tokens in', 'Cached', 'Tokens out', 'Cost'].map((h) => `<th>${h}</th>`).join(''),
+    rows = w.steps.flatMap((s) =>
+      s.attempts.map((a, i) => {
+        const host = s.kind === 'check' || a.program,
+          ended = !['running', 'not confirmed stopped'].includes(a.status),
+          figure = (v, says) => (v !== undefined ? says(v) : host || !ended ? '' : NONE)
+        return [
+          stepName(s.id) + (s.tries > 1 ? `, try ${(s.earlier || 0) + i + 1}` : ''),
+          model(a.model) || (host ? '' : NONE + (ended ? '' : ' yet')),
+          !host ? a.worker && title(a.worker) : 'Host' + (a.program ? ', ' + called(a.worker) : ''),
+          [a.ms !== undefined ? dur(a.ms) : ended && NONE, a.startedAt && 'from ' + till(a.startedAt)].filter(Boolean).join(' '),
+          ...[a.inputTokens, a.cacheReadTokens, a.outputTokens].map((v) => figure(v, count)),
+          figure(a.costUsd, usd),
+        ]
+      }),
+    )
+  const table = `<div class="frame" id="frame-${e(w.id)}" role="region" aria-label="Tries" tabindex="0"><table><thead><tr>${heads}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+    prices = w.total?.costUsd !== undefined && 'Costs are at API prices, not what is paid.',
+    head = dim([x.says, x.adds].filter(Boolean).join(', ')) + dim(w.id) + totalOf(w)
+  lanes.push('frame-' + w.id)
+  return fold(`figures ${w.id}`, 'Models, time and cost', head + (rows.length ? table : '') + dim(prices))
 }
 
 // A Work as it is known: what the list says of it, and what was read of it once that is there. The list is read again and a Work
@@ -179,42 +197,22 @@ const workBody = (X, info, w, x) => {
   const again = X === P || X === W ? '' : `open ${X.work ? 'it' : 'the task'} again`,
     button = again ? '' : ' <button data-older="again">Read again</button>',
     ran = `Its steps were read while it ran${info.status === GONE || !again ? '' : `: ${again} to read its end`}.`
+  // Without its steps there is no fold for the rest.
+  const bare0 = dim([x.says, x.adds, info.id].filter(Boolean).join(', '))
   if (!w) {
     if (X.busy) return '<p class="d">Reading its steps…</p>'
-    return X.failed ? '' : `<p class="d">Its steps were not read${again && ': ' + again}.${button}</p>`
+    return bare0 + (X.failed ? '' : `<p class="d">Its steps were not read${again && ': ' + again}.${button}</p>`)
   }
   if (w.missing)
-    return `<p class="d">${e(cap1(OPS['work.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
-  if (w.failed) return bad(`Its steps could not be read: ${w.failed}.`)
-  return `${dim(w.id)}${w.reason ? `<p class="${x.status === 'failed' ? 'bad' : 'd'}">${e(because(w.reason))}</p>` : ''}${x.stale ? `<p class="d">${ran}${button}</p>` : dim(w.waiting && 'Waiting for ' + because(w.waiting))}${X.work || w.total?.costUsd === undefined ? '' : PRICES}${totalOf(w)}${steps(w)}${published(w)}`
-}
-const PRICES = '<p class="d">Costs are at API prices, not what is paid.</p>'
-
-const workFold = (info, kind, head, body) => {
-  const k = `work ${info.id}`
-  return `<details class="work${kind}" data-note="${e(k)}"${S.open[k] ? ' open' : ''}><summary>${head}</summary>${body}</details>`
+    return `${bare0}<p class="d">${e(cap1(OPS['work.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
+  if (w.failed) return bare0 + bad(`Its steps could not be read: ${w.failed}.`)
+  return `${w.reason ? `<p class="${x.status === 'failed' ? 'bad' : 'd'}">${e(because(w.reason))}</p>` : ''}${x.stale ? `<p class="d">${ran}${button}</p>` : dim(w.waiting && 'Waiting for ' + because(w.waiting))}<ol class="steps">${w.steps.map((s) => stepRow(w, s)).join('')}${published(w)}</ol>${figures(w, x)}`
 }
 
-// A row of a Work in the dialog of one, with its title where the heading `said` another.
-const workRow = (X, info, w, said) => {
-  const x = known(info, w)
-  return workFold(
-    info,
-    '',
-    `<b>${e(x.kind)}</b>${x.adds ? ` <span class="d">${e(x.adds)}</span>` : ''}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''}${x.title === said ? '' : ' ' + e(bare(x.title))}<br><span class="d">${e(x.says)}</span>`,
-    workBody(X, info, w, x),
-  )
-}
-
-// A Work as a step of its task: a ring, its kind, how long it took and how long ago it began. Only one that runs or failed has a
-// colour, and its word.
-const workStep = (X, info, w) => {
+// A Work: a ring, its kind, how long it took and how long ago it began. Only one that runs or failed has a colour.
+const workRow = (X, info, w, said, only) => {
   const x = known(info, w),
-    state = { running: 'runs', failed: 'failed' }[x.status]
-  return workFold(
-    info,
-    ' step' + (state ? ' ' + state : ''),
-    `<i class="k"></i><span class="n">${e(x.kind)}</span>${state ? mark([state, state]) : ''}${x.took === undefined ? '' : `<span class="f">${dur(x.took)}</span>`}<span class="f">${x.admittedAt ? ago(x.admittedAt) + ' ago' : ''}</span>`,
-    `<div class="held">${x.title ? `<p>${e(bare(x.title))}</p>` : ''}${dim([x.says, x.adds, x.pr && 'PR ' + x.pr].filter(Boolean).join(', '))}${workBody(X, info, w, x)}</div>`,
-  )
+    state = { running: 'runs', failed: 'failed' }[x.status],
+    word = state || (x.status !== 'succeeded' && (own(ENDED, x.status) || x.status || '').toLowerCase())
+  return `<details class="work step${state ? ' ' + state : ''}" data-note="work ${e(info.id)}"${(S.open['work ' + info.id] ??= only || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(x.kind)}</span>${word ? mark([state || '', word]) : ''}${x.took === undefined ? '' : `<span class="f">${dur(x.took)}</span>`}<span class="f">${x.admittedAt ? ago(x.admittedAt) + ' ago' : ''}</span></summary><div class="held">${x.title && wholeName(x.title) !== wholeName(said) ? dim(bare(x.title)) : ''}${workBody(X, info, w, x)}</div></details>`
 }

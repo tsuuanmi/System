@@ -985,17 +985,20 @@ test('a Question rests only beside one that the Host would admit for the Workflo
   sorting.put('a.yml')
   sorting.put('b.yml')
   assert.equal((await sorting.press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 200)
-  // A Task of `sort` has other fields than one of `research`, and no round.
-  const brief = 'title: t\ngoal: g\nknown: k\nresults: r\n'
+  // A Task of `brainstorm` has other fields than one of `research`, and no round.
+  const brief = 'title: t\ngoal: g\n'
   for (const [round, taken] of [
     ['', 200],
     ['\n        round: 7', 422],
   ] as const) {
-    const other = await site(t, SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', `workflow: sort\n        at: weekly${round}\n`))
+    const other = await site(
+      t,
+      SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', `workflow: brainstorm\n        at: weekly${round}\n`),
+    )
     other.put('a.yml')
     other.put('b.yml')
     const move = () => other.press({ do: 'rest', name: 'weekly', file: 'a.yml' })
-    assert.equal((await move()).status, 422, 'a brief of research is none of sort')
+    assert.equal((await move()).status, 422, 'a brief of research is none of brainstorm')
     other.put('c.yml', brief)
     assert.equal((await move()).status, taken, round)
   }

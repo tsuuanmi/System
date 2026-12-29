@@ -202,9 +202,8 @@ test('nothing that CI or `pnpm check` runs names a script that two reviews settl
     ...under('packages').filter((path) => !path.startsWith('packages/gate/') && /\.(?:[cm]?[jt]s|json|ya?ml|sh|py)$/.test(path)),
   ]
   const files = Object.fromEntries(paths.map((path) => [path, readFileSync(join(ROOT, path), 'utf8')]))
-  // The run test of the findings loop asks the rule about the path of one and runs none.
   const tests = {
-    'scripts/analysis-check.py': ['packages/evolution/tests/run.test.ts', 'packages/verification/tests/analysis-check.test.ts'],
+    'scripts/analysis-check.py': ['packages/verification/tests/analysis-check.test.ts'],
     'scripts/reopen-remote-control.sh': ['packages/host/tests/remote-control.test.ts'],
   }
   assert.deepEqual(Object.fromEntries(Object.entries(naming(files)).map(([script, found]) => [script, found.sort()])), tests)

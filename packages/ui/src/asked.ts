@@ -239,12 +239,9 @@ function noteOf(text: string, head: number): { note: string; rest?: string } {
   return { note, rest: text.slice(end).trim() || undefined }
 }
 
-type Pulls = { repository: string; number: number; alone?: true }[]
-/** With the pull requests that its texts name: `linked` may be open, and `gone` are not; `unsure` where it may name another. */
-export function linked(
-  asked: Asked,
-  linkedIn: (text: string) => { found: Pulls; gone: Pulls; unsure: boolean },
-): Asked & { linked?: Pulls; gone?: Pulls; unsure?: true } {
-  const { found, gone, unsure } = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
-  return { ...asked, ...(found.length ? { linked: found } : {}), ...(gone.length ? { gone } : {}), ...(unsure || asked.cut ? { unsure: true } : {}) }
+type Pulls = { repository: string; number: number }[]
+/** With the pull requests that its texts name and that may be open. */
+export function linked(asked: Asked, linkedIn: (text: string) => Pulls): Asked & { linked?: Pulls } {
+  const found = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
+  return { ...asked, ...(found.length ? { linked: found } : {}) }
 }

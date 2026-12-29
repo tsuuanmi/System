@@ -60,12 +60,6 @@
   config:
     schedules: []
 
-# Off: a finding is carried through its check, change, review and repairs only once the operator sets `on: true` (docs/architecture/findings-loop.md).
-- id: evolution
-  name: '@system/evolution'
-  config:
-    on: false
-
 # A session on another device submits Works only under a name of this list, or of an entry of the `mcp` row in `submit` mode.
 - id: machines
   name: '@system/host/machines'

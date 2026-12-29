@@ -28,8 +28,6 @@ const S = {
   // What is said of a press on a Schedule, and the page where it was made.
   said: '',
   saidOn: '',
-  num: '',
-  numWhy: '',
 }
 
 // The address is the view and, after "?task=", the Project and ID of the task whose dialog is open. The one of a Topic of Research is in research.js.

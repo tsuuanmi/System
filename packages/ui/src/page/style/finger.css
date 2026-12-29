@@ -41,7 +41,7 @@
     display: inline;
     padding-block: 13px;
   }
-  .whole.report .c::after {
+  .whole .c::after {
     inset: -15px -14px;
   }
   .rep,

@@ -75,7 +75,7 @@ const limitRow = (p, m) => {
       dim(isOpen(m) && m.why && `Not known: ${m.why}`) +
       lately(m) +
       (task
-        ? `<p><a href="#tasks?task=${e(encodeURIComponent(task.project))}/${e(encodeURIComponent(task.id))}">${e(taskName(task))}</a></p>`
+        ? `<p><a href="#tasks?task=${e(encodeURIComponent(task.project))}/${e(encodeURIComponent(task.id))}">${e(wholeName(task.title))}</a></p>`
         : '') || none('Nothing more is known.'),
   )
 }
