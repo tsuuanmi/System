@@ -81,8 +81,8 @@ const draw = () => {
   const now = wide() && r === 'home' && $('dlg').open && atNow()
   if (now && now.key === { part: shownPiece, wait: shownAsk?.[0], run: T?.work }[now.kind]) $('dlg').close()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
-  // A Topic that is a page of its own on a phone names its Project itself.
-  $('pj').innerHTML = !wide() && r === 'research' && topicOf(tree()) ? '' : projectBar()
+  // A Topic or a product that is a page of its own on a phone names its Project itself.
+  $('pj').innerHTML = !wide() && (r === 'research' ? topicOf(tree()) : r === 'operations' && productAt()) ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
   lanes = []

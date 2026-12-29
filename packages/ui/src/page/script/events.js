@@ -113,7 +113,11 @@ const again0 = (page) => {
   const to = S.left[page]
   if (!to || location.hash !== '#' + page || !wide() || !D?.at) return
   const [project, id] = named0(to) || []
-  if (page === 'tasks' ? !tabled() && D.tasks.some((t) => mine(t) && t.project === project && t.id === id) : topicOf(tree(), to))
+  if (
+    page === 'tasks'
+      ? !tabled() && D.tasks.some((t) => mine(t) && t.project === project && t.id === id)
+      : productAt(to) || topicOf(tree(), to)
+  )
     history.replaceState(history.state, '', to)
 }
 
@@ -141,14 +145,17 @@ addEventListener('hashchange', () => {
   opener = undefined
   if ($('dlg').open) $('dlg').close()
   popOff()
-  // Another Topic changes the pane alone: the focus stays in the list, or goes to what the pane shows. On a phone the way back
+  // Another Topic or product changes the pane alone: the focus stays in the list, or goes to what the pane shows. On a phone the way back
   // is to the row that was pressed.
-  const topics = D?.at && at(from) === 'research' && at(last) === 'research'
-  if (topics && wide()) {
-    if (!/^(topic-|new$)/.test(document.activeElement?.id)) want ??= 'mid'
+  const pane = D?.at && at(from) === at(last) && ['research', 'operations'].includes(at(last))
+  if (pane && wide()) {
+    if (!/^(topic-|product-|new$)/.test(document.activeElement?.id)) want ??= 'mid'
     return draw()
   }
-  if (topics) {
+  if (pane && at(last) === 'operations') {
+    const left = productAt(from)
+    if (left && !productAt()) want = 'product-' + left.key
+  } else if (pane) {
     const T = tree(),
       left = topicOf(T, from)
     if (!topicOf(T)) {
