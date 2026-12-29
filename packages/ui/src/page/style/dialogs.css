@@ -45,9 +45,6 @@ dialog :is(.main, [data-merge]),
   margin: 4px 0;
   padding-left: 18px;
 }
-.shut details {
-  margin-top: 0;
-}
 dialog {
   overflow-wrap: anywhere;
 }
