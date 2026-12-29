@@ -121,6 +121,18 @@ export interface Deps extends Machine {
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
 const rules = (tool: 'Read' | 'Edit', path: string) => [`${tool}(/${path})`, `${tool}(/${path}/**)`]
 
+/**
+ * The Edit rules of a path that the tools are refused. The CLI's sandbox makes the path of an Edit rule read-only for commands,
+ * a `commandHome` in it too, but on Linux skips a rule that is a glob, which the tools apply. So a path that holds the
+ * `commandHome` is refused as all that is in it, whatever is made there later. On macOS, where the sandbox takes globs, the
+ * rules are the usual ones (README, "A `commandHome` in the Host home").
+ */
+function editRules(path: string, { sandbox, commandHome }: Pick<Settled, 'sandbox' | 'commandHome'>, onMac: boolean): string[] {
+  const place = resolved(path)
+  const holds = sandbox && !onMac && commandHome !== undefined && commandHome !== place && within(commandHome, place)
+  return rules('Edit', holds ? join(path, '*') : path)
+}
+
 /** What a pattern of the CLI may read otherwise. */
 const PATTERN_CHARACTERS = /[\\*?[\]{}()!+@|"]/g
 
@@ -307,7 +319,7 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
 /**
  * The CLI's per-run settings. Always: the Read and Edit tools are refused the Host home and any `denyRead`, and there is no
  * push, stash or GitHub CLI. With `sandbox` on, the CLI's own sandbox is on and required for every command: the same reads
- * refused, writes in the worktree and `allowWrite` only, no network but `allowedDomains`, and `denyWrite` takes back the
+ * refused, writes in the worktree, `allowWrite` and the `commandHome` only, no network but `allowedDomains`, and `denyWrite` takes back the
  * directory that all sessions share, where a command could reach it (see `sharedGuard`). The CLI opens the repository's git
  * directory by itself, so that a worktree can commit; `gitMounts` guards that around the CLI. On Linux the CLI refuses every Unix socket or none, so
  * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
@@ -334,7 +346,7 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
         }
       : { enabled: false },
     permissions: {
-      deny: [...refused.flatMap((p) => [...rules('Read', p), ...rules('Edit', p)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
+      deny: [...refused.flatMap((p) => [...rules('Read', p), ...editRules(p, config, onMac)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
     },
     autoMemoryEnabled: false,
     ...(sessionDays === undefined ? {} : { cleanupPeriodDays: sessionDays }),
