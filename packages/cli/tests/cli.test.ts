@@ -99,7 +99,7 @@ test('flags reach the Host with the types its parameters have, a value of - come
   ])
 })
 
-test('help lists every operation with its summary, and the help of an operation lists its parameters', async (t) => {
+test('help lists every operation with its summary, the help of an operation lists its parameters, and none names an operation there is not', async (t) => {
   const home = await withHost(t)
   for (const args of [['help'], []]) {
     const all = await system(home, args)
@@ -118,6 +118,13 @@ test('help lists every operation with its summary, and the help of an operation 
   }
   assert.match((await system(home, ['help', 'work.wait'])).stdout, /--limit <number> {2}\(default 3600\)/)
   assert.match((await system(home, ['help', 'artifact.read'])).stdout, /--maxBytes <integer> {2}\(default 65536\)/)
+
+  const unused = () => assert.fail('help reads no input and asks no Host')
+  for (const args of [['help'], ...operationNames.map((name) => ['help', name])]) {
+    let text = ''
+    assert.equal(await run(args, { call: unused, readStdin: unused, stdout: (one) => (text += one), stderr: unused }), 0)
+    assert.doesNotMatch(text, /evolution|research[._ ](?:findings|insights|record)\b/, `${args.join(' ')} names an operation there is not`)
+  }
 })
 
 test('what the command line cannot send exits 2, names what is valid, and never reaches the Host', async (t) => {

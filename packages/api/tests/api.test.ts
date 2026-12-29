@@ -615,7 +615,7 @@ test('every operation has a summary and object parameters, so a tool and a comma
     assert.equal(operations[name].params.def.type, 'object', name)
     // `todo` is left out: `todo.unlisted` is a field of `status`.
     const said = `${operations[name].summary} ${JSON.stringify(z.toJSONSchema(operations[name].params, { io: 'input' }))}`
-    const named = said.match(/\b(?:host|project|topic|work|research|worker|account|artifact)\.[a-z]+\b/g) ?? []
+    const named = said.match(/\b(?:host|project|topic|work|research|evolution|worker|account|artifact)\.[a-z]+\b/g) ?? []
     assert.deepEqual(
       named.filter((one) => !(operationNames as string[]).includes(one)),
       [],
