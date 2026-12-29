@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
 import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { loginNames, loginPaths } from '../src/index.ts'
+import { loginNames } from '../src/index.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { abandoned, bootTree, changeSchema, LEFT_TO_CHECK, fakeCodex, git, inTest, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 

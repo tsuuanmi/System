@@ -336,7 +336,7 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
   let lock: DatabaseSync | undefined
   let without: string | undefined
   /** What the file holds for a page of another repository: written back as it is. */
-  let foreign: Press[] = []
+  const foreign: Press[] = []
   /** Get the lock and take up what the file holds, or try again later. Until then this page has no press. */
   const take = (path: string): void => {
     try {

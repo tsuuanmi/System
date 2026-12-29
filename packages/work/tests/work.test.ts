@@ -1149,7 +1149,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
 
     // An Attempt that ends signed out after its Account got another login says nothing of the new one.
     let end!: () => void
-    const begun = new Promise<void>(entered => { behave.worker = request => { entered(); return new Promise(done => { end = () => done({ status: 'failed', reason: 'signed out', unavailable: 'signed-out' }) }) } })
+    const begun = new Promise<void>(entered => { behave.worker = () => { entered(); return new Promise(done => { end = () => done({ status: 'failed', reason: 'signed out', unavailable: 'signed-out' }) }) } })
     await work.replaceWorkers(async () => { remove = [port('able/1', 'able')] })
     await begun
     await work.replaceWorkers(async () => { remove[0]!(); remove = [port('able/1', 'another')] })
@@ -3839,7 +3839,7 @@ test('a research round is asked for with a Project that names a destination, and
   t.after(() => pages())
 
   const text = `Result: GET /v1/messages works.\nRead ${homedir()}/notes/x.txt and /v1/models.\nNever quote the private line of the Memory.\n`
-  behave.worker = async request => ({ status: 'succeeded', text, model: 'model-x' })
+  behave.worker = async () => ({ status: 'succeeded', text, model: 'model-x' })
   const receipt = await ask('Which endpoints exist?')
   assert.equal('base' in receipt, false)
   const done = await finished(receipt.work)

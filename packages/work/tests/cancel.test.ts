@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { GitTree, WorkView } from '@system/api'
-import { fold, type WorkRecord } from '../src/record.ts'
+import type { WorkRecord } from '../src/record.ts'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '../src/index.ts'
 import { behave, branch, change, ctx, eventsOf, failWrites, finished, gitHost, github, listPage, passing, read, refused, registerCheck, registerWorker, report, seen, setGithub, soon, start, stranger, submit, taskObject, unregister, until, work } from './support/work-host.ts'
 

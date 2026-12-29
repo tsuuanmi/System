@@ -140,7 +140,6 @@ export const checkVerdict = z
     returnedStderr: id.optional(),
   })
   .strict()
-export type CheckVerdict = z.infer<typeof checkVerdict>
 
 /** Pinned workspace destination; both fields are required together. */
 export const pullRequestDestination = z.object({ remote: z.string().min(1).regex(/^[^\s-][^\s]*$/), base: z.string().min(1).regex(/^[^\s-][^\s]*$/) }).strict()

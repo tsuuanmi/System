@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { git } from '@system/git'
-import { type WorkRecord } from '../src/record.ts'
+import type { WorkRecord } from '../src/record.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
 import { answerHere } from './support/gh-here.ts'
 import { home, repo, ctx, work, seen, change, start, wakeLane, taskObject, report, nextSerial, submit, finished, refused, until, setGithub, publication, gitHost } from './support/work-host.ts'

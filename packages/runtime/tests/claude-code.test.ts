@@ -526,7 +526,7 @@ const patternsOf = (tool: 'Read' | 'Edit', settings: any) => (settings.permissio
 const readOnly = (settings: any) => patternsOf('Edit', settings).map((pattern) => pattern.replace(/\/\*\*$/, '')).filter((path) => !/[*?[\]]/.test(path))
 
 test("with the sandbox on, a commandHome in a hidden path is no read-only path of the CLI's sandbox, and the tools stay refused all that is beside it, also what is made later", SANDBOXED, async (t) => {
-  const { repo, root, answered, instructions, seen } = await setup(t)
+  const { repo, answered, instructions, seen } = await setup(t)
   const homes = quietHostHomes(t)
   // A Host home that is a link, as one kept on another disk is; an entry of `denyRead` names the place it leads to.
   const real = homes[1]!
