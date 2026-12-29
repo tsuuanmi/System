@@ -19,8 +19,8 @@ On a new machine, first [install the Host](install.md), with the repositories at
     for job in system-backup system-host; do
       sudo launchctl bootout "system/$job"
       n=0
-      # Only these words, without a process, say that there is no such job.
-      until told=$(sudo launchctl print "system/$job" 2>&1); case $told in *pid*) false ;; *'Could not find service'*) ;; *) false ;; esac; do
+      # Only a refusal with these words, without a process, says that there is no such job.
+      until told=$(sudo launchctl print "system/$job" 2>&1); case "$? $told" in *pid*) false ;; 113\ *"Could not find service \"$job\""*) ;; *) false ;; esac; do
         n=$((n + 1))
         [ "$n" -le 60 ] || { echo "$job is not known to be gone: do not begin step 2. $told" >&2; exit 1; }
         sleep 1

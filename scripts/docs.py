@@ -25,9 +25,9 @@ README_WORDS, PAGE_WORDS = 700, 900
 ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
-# A bare target holds what is escaped, and parentheses in pairs, here to a depth of five.
+# A bare target holds what is escaped, and parentheses in pairs, here to a depth of 32, as GitHub's own reader does.
 BARE = r"(?:\\.|[^()\s\\])"
-for _ in range(5):
+for _ in range(32):
     BARE = rf"(?:\\.|[^()\s\\]|\({BARE}*\))"
 LINK = re.compile(rf"\]\(\s*(<[^>\n]*>|{BARE}+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
 RECORD = re.compile(r"docs/research/([A-Z]+-\d+)-")
@@ -89,7 +89,9 @@ def anchors(path):
         slug = re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-")
         found.add(f"{slug}-{seen[slug]}" if slug in seen else slug)
         seen[slug] = seen.get(slug, 0) + 1
-    return found | set(re.findall(r'<a (?:id|name)="([^"]+)"', words(read(path))))
+    # Whichever begins first holds the other: a tag in a code span is text, and so is a backtick in a tag.
+    tags = re.finditer(r'(`+)(?!`)[^\n]*?(?<!`)\1(?!`)|<a (?:id|name)="([^"]+)"', shown(read(path)))
+    return found | {tag[2] for tag in tags if tag[2]}
 
 
 def section(text, name):

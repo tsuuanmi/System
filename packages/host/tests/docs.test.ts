@@ -87,8 +87,8 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     ['a heading that is only in a comment', 'AGENTS.md', '<!--\n# No\n-->\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
     ['an anchor that is only in a comment', 'AGENTS.md', '<!-- <a id="no"></a> -->\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
     ['a heading that only the end of a comment makes', 'AGENTS.md', '<!-- a --># No\n\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
-    ['an anchor that is only in a code span', 'AGENTS.md', '`<a id="no"></a>`\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
-    ['a broken link with nested parentheses', 'AGENTS.md', '[gone](gone(a(b)).md)\n', 'AGENTS.md: broken link gone(a(b)).md'],
+    ['an anchor that is only in a code span', 'AGENTS.md', '``<a id="no"></a>``\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
+    ['a broken link with nested parentheses', 'AGENTS.md', '[gone](gone(a(b(c(d(e(f)))))).md)\n', 'AGENTS.md: broken link gone(a(b(c(d(e(f)))))).md'],
     ['a broken link with a space', 'AGENTS.md', '[gone](<my gone.md>)\n', 'AGENTS.md: broken link my gone.md'],
     ['a broken link between spaces', 'AGENTS.md', '[gone]( gone.md )\n', 'AGENTS.md: broken link gone.md'],
     ['a broken link with a title', 'AGENTS.md', "[gone](gone.md 'Gone')\n", 'AGENTS.md: broken link gone.md'],
@@ -163,6 +163,8 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   write('AGENTS.md', '# Agents\n\n[Count](packages/count/count(1).txt) [again](packages/count/count\\(1\\).txt)\n')
   write('packages/count/count(1).txt', '1\n')
   assert.equal(run(['check']).status, 0, 'a link holds the parentheses of its file')
+  write('AGENTS.md', '# Agents\n\n<a id="a`b`c"></a>\n[there](#a%60b%60c)\n')
+  assert.equal(run(['check']).status, 0, 'a tag that begins before a backtick is no code')
   write('AGENTS.md', '# Agents\n\nCall f[0](a, b).\n')
   assert.equal(run(['check', '.']).status, 0, 'a call is no link, and `.` is the whole tree')
   assert.equal(run(['check', './docs/use.md']).status, 0)
