@@ -122,7 +122,7 @@ export const workerList = (): Result<'worker.list'> =>
       { ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'over', until: '2026-01-16T02:00:00.000Z' },
       { ref: 'gemini-website/2', runtime: 'gemini-website', capabilities: [], state: 'signed-out' },
       { ref: 'citations/note', runtime: 'citations', capabilities: [], state: 'headroom' },
-      { ref: 'engineering/measure', runtime: 'engineering', capabilities: [], state: 'headroom' },
+      { ref: 'operations/measure', runtime: 'operations', capabilities: [], state: 'headroom' },
     ],
   })
 

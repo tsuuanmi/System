@@ -80,6 +80,7 @@ A test in `tests/` has the name of its file, or is given here.
 - `src/record.ts`: the events, and what follows from them
 - `src/ports.ts`, `src/fit.ts`: what a Worker and the Check runner may return
 - `src/task.ts`, `src/workflows.ts`, `src/shared.ts`, `src/step-text.ts`, `src/log.ts`, `src/places.ts`, `src/projects.ts`: `tests/work.test.ts`
+- `src/names.ts`: what the ref of a Worker says, and the former name of a Workflow. `tests/work.test.ts`
 - `src/headroom.ts`, `src/readings.ts`, `src/accounts.ts`: Accounts
 - `src/publish.ts`, `src/diff-text.ts`: every published text. `tests/publishing.test.ts`, `tests/diff-review.test.ts`
 - `src/report.ts`, `src/pull-requests.ts`: [`work.report`](../../docs/operations/answer-how-system-is-doing.md#read-the-work-report)

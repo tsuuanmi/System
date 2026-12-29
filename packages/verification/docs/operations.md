@@ -1,11 +1,11 @@
 ---
-summary: How to write an engineering case, and how it is judged
-covers: [packages/verification/src/engineering.ts, packages/verification/src/index.ts]
+summary: How to write an operations case, and how it is judged
+covers: [packages/verification/src/operations.ts, packages/verification/src/index.ts]
 related: ["[[packages/work/README]]", "[[packages/runtime/README]]"]
 ---
-# Engineering cases
+# Operations cases
 
-Part of [verification](../README.md). A case says which limits a running system must keep, and how they are measured. The Workflow [`engineering`](../../work/docs/workflows.md#engineering) runs it.
+Part of [verification](../README.md). A case says which limits a running system must keep, and how they are measured. The Workflow [`operations`](../../work/docs/workflows.md#operations) runs it.
 
 ## The case
 

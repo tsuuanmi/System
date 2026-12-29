@@ -1,13 +1,13 @@
 ---
 summary: The format of a Workflow file, which Workflows there are, and how a pool runs its lanes
-covers: [packages/work/src/workflows.ts, packages/work/workflows/brainstorm.yml, packages/work/workflows/engineering.yml]
+covers: [packages/work/src/workflows.ts, packages/work/workflows/brainstorm.yml, packages/work/workflows/operations.yml]
 related: ["[[packages/work/docs/research]]"]
 ---
 # Workflows
 
 Code: `src/workflows.ts`. A Workflow is a file `workflows/<id>.yml`.
 
-[`development`](development.md) is the default. [`review`](review.md), [`diff-review`](review.md#read-a-diff-without-a-checkout), [the four of research](research.md) and [`engineering`](#engineering) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
+[`development`](development.md) is the default. [`review`](review.md), [`diff-review`](review.md#read-a-diff-without-a-checkout), [the four of research](research.md) and [`operations`](#operations) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
 
 ## The file
 
@@ -56,6 +56,6 @@ An Account whose Attempt for another lane runs, succeeded or failed on the quest
 
 When one of its steps fails, or no Account is left for it. The pool goes on while `min` reports can still come; otherwise the Work fails.
 
-## `engineering`
+## `operations`
 
-A case is a file of the repository that says [how to judge a running system](../../../docs/operations/judge-a-running-system.md) ([its fields](../../verification/docs/engineering.md)). Programs `measure`, inject the `faults` and give the `verdict`, which the agent of `report` cannot change.
+A case is a file of the repository that says [how to judge a running system](../../../docs/operations/judge-a-running-system.md) ([its fields](../../verification/docs/operations.md)). Programs `measure`, inject the `faults` and give the `verdict`, which the agent of `report` cannot change.

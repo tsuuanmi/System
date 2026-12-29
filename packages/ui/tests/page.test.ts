@@ -4538,6 +4538,12 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
     shownWork(6, [], (work) => {
       work.workflow = { id: 'research', version: 1 }
     }),
+    // One stored under the former name of its Workflow, and one of now.
+    ...['engineering', 'operations'].map((name, n) =>
+      shownWork(7 + 2 * n, [['measure', 'succeeded', [['succeeded', `${name}/measure`]]]], (work) => {
+        work.workflow = { id: name, version: 1 }
+      }),
+    ),
   ]
   const rows = [
     { id: ref(2), workflow: 'review', reviews: ref(1) },
@@ -4546,6 +4552,8 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
     { id: ref(4), workflow: 'review', reviews: ref(8) },
     { id: ref(5), workflow: 'development', repairs: ref(8) },
     { id: ref(6), workflow: 'research' },
+    { id: ref(7), workflow: 'engineering' },
+    { id: ref(9), workflow: 'operations' },
   ].map((one) => ({ status: 'succeeded', ...one }))
   const at = await page(lists([item('a', { works: rows })]), { item: async () => ({ status: 200, body: { works } }) })
   at.go(linkOf(at('#tasks'), 'a'))
@@ -4558,8 +4566,21 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
     shown.map((row) =>
       text(/<summary>([\s\S]*?)<\/p>\s*<p class="d">w-/.exec(row)![1]!).replace(/ 5 min 1 min ago Title \d.*?, began \d\d:\d\d, took \d+ min/, ''),
     ),
-    ['Research', 'Repair, development, PR 278', 'Review, PR 278', 'Change, development, PR 290', 'Repair, development, PR 290', 'Review, PR 290'],
+    [
+      'Measurement, operations',
+      'Measurement, operations',
+      'Research',
+      'Repair, development, PR 278',
+      'Review, PR 278',
+      'Change, development, PR 290',
+      'Repair, development, PR 290',
+      'Review, PR 290',
+    ],
   )
+  const measured = shown.slice(0, 2).map((row) => text(row).replaceAll(/w-0+\d|Title \d/g, ''))
+  assert.match(measured[0]!, /Measuring Host .* operations\/measure/)
+  assert.equal(measured[0], measured[1])
+  assert.doesNotMatch(at.dialog().innerHTML, /engineering/)
   // An address that is not https is named and not linked, of a pull request of the task and of what a Work published.
   const url = 'javascript:alert(1)'
   const bad = shownWork(1, [], (work) => {
@@ -5076,7 +5097,7 @@ const MISSING: [string, string][] = [
   [PUSH_FAILED, 'A repair is done, and its push failed'],
   ['missing: a review of this head that names no weakened test is needed: fewer tests are in packages/a/tests/one.test.ts', 'It needs a review of its tests'],
   [
-    'missing: a review of this head is needed, whatever the size: the change touches what judges Research or Engineering, or a skill: packages/verification/src/citations.ts',
+    'missing: a review of this head is needed, whatever the size: the change touches what judges Research or Operations, or a skill: packages/verification/src/citations.ts',
     'It needs a review, however small it is',
   ],
   [

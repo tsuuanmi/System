@@ -10,11 +10,11 @@ System lets one Operator delegate bounded work that stays reviewable across sess
 
 | Kind of work | What an accepted result must show |
 | --- | --- |
-| Engineering | A running system meets its operational, reliability and data limits |
+| Operations | A running system meets its operational, reliability and data limits |
 | Development | A request became a concrete change that behaves as asked, on the exact version delivered, inside the architecture of its repository, with the checks that show it named |
 | Research | A line of research names the direction it serves, changes with its findings and the Operator's steering, and ends in a result that can be put to use or in a stated reason to stop. A single result has traceable sources or reproducible methods, with counterevidence, uncertainty and limits stated |
 
-Three Workflows serve them: `engineering`, `development` and `research`. They share one ledger, one Artifact store and one set of contracts. A `research` Work answers one Task; a Coordinator takes the line from one Work to the next.
+Three Workflows serve them: `operations`, `development` and `research`. They share one ledger, one Artifact store and one set of contracts. A `research` Work answers one Task; a Coordinator takes the line from one Work to the next.
 
 ## Requirements
 

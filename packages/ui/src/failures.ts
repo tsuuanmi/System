@@ -3,6 +3,7 @@
  * of an item of the work list is read.
  */
 import type { Result } from '@system/api'
+import { currentName } from '@system/work/names'
 import { short } from './text.ts'
 
 export type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
@@ -50,7 +51,7 @@ export function failuresOf(status: Result<'status'>, listed: Map<string, Listed>
       status: item.status,
       title: one.title ?? item.title,
       project: item.project ?? one.project,
-      workflow: item.workflow,
+      workflow: currentName(item.workflow),
       reason: item.reason ?? one.reason,
       endedAt: item.endedAt,
     })

@@ -33,7 +33,8 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - `sandbox: true` together with `machines` on `checks`, for a release without commit `e2edf62`: take out one of the two.
 - A list in `accounts[].machine` of `claude-code`, for a release whose `packages/runtime/src/remote.ts` does not name `attempts`: write one name, and take `attempts` out of each entry of `machines`.
 - `reports: 1` on a Schedule, for a release whose `packages/work/workflows/research.yml` has a `version` below 13. One below 8 refuses any number.
-- `faultsRepeatable` in an [engineering case](../../packages/verification/docs/engineering.md), for a release without commit `60ef75d`: it measures nothing. Submit at a commit whose case lacks the field.
+- `operations.report` of an Account, for a release without `packages/work/workflows/operations.yml`: it starts, but no Account takes the reports of its Workflow `engineering`. Write `engineering.report` before going back; a release with that file reads both.
+- `faultsRepeatable` in an [operations case](../../packages/verification/docs/operations.md), for a release without commit `60ef75d`: it measures nothing. Submit at a commit whose case lacks the field.
 
 ## Other things to settle first
 
@@ -41,6 +42,7 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - **A [key](connect-with-an-ssh-key.md#revoke-a-key) of another device**, for a release without its read-only or submit mode: revoke it.
 - **A dashboard behind [your own proxy](open-the-dashboard.md#with-a-proxy-of-your-own)**, for a release without the `ui` row: turn the address off. Nothing of yours holds its port then.
 - **[`diff-review`](../../packages/work/docs/review.md#read-a-diff-without-a-checkout) Works**, for a release without it: let them end, or they run without the diff.
+- **`operations` Works**, for a release without `packages/work/workflows/operations.yml`: let them end. It starts with them all, and only counts the programs of an ended one as a provider. One that runs waits there, and an Attempt that was cut off keeps its Slot, until a release with the file serves.
 - **`found` or `until` in a [`TODO.yml`](list-of-the-work.md)**, for a release that does not know the field: stop the program that writes `found` and take the lines out, or it refuses the list. An item with `until` alone then no longer waits, and `waiting` holds until somebody removes it.
 
 ## While the older release serves

@@ -4,11 +4,12 @@
  * line to `unknown`, because an older Host lacks some operations.
  */
 import type { OperationName, Result } from '@system/api'
+import { currentName, isProgram } from '@system/work/names'
 import { askedIn, linked } from './asked.ts'
 import { failuresOf, inWords, isMergedList, type ListItem } from './failures.ts'
 import type { Named, Names } from './names.ts'
 import { atWord, short } from './text.ts'
-import { PROGRAMS, UNSTOPPED } from './work.ts'
+import { UNSTOPPED } from './work.ts'
 
 /** The answer to one operation, or why there is none. */
 export type Answer<N extends OperationName> = { result: Result<N> } | { failed: string; missing?: true }
@@ -61,6 +62,10 @@ const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
 const NAMED_AFTER = /^\s+(?:of|in|on|from|at)\s+(?:the\s+)?(?:repository\s+)?[`*]*([\w.-]+\/[\w.-]+)/i
 
+/** A Work that an answer lists, with the name of now of its Workflow. */
+const ofNow = <T extends { workflow?: string | undefined }>(work: T): T =>
+  work.workflow === undefined ? work : { ...work, workflow: currentName(work.workflow) }
+
 export function view(answers: Answers) {
   if ('failed' in answers.status) throw new Error(answers.status.failed)
   const status = answers.status.result
@@ -75,7 +80,7 @@ export function view(answers: Answers) {
   const host = got('host.status', answers.host)
   const workers = got('worker.list', answers.workers)?.workers ?? []
   const research = got('research.list', answers.research)?.results ?? []
-  const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, work]))
+  const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, ofNow(work)]))
   if (answers.worksShort !== undefined) unknown.push(`work.list, further pages: ${answers.worksShort}`)
   /** The Attempts that are not confirmed stopped, as far as `status` lists them. */
   const unconfirmed = new Set(status.host.unconfirmed.items)
@@ -254,7 +259,7 @@ export function view(answers: Answers) {
       id,
       title,
       project,
-      workflow,
+      workflow: currentName(workflow),
       since: admittedAt,
       step: atCheck ? 'check' : (read?.step ?? step),
       workers,
@@ -364,7 +369,7 @@ export function view(answers: Answers) {
         prs: own?.map(prOf),
         /** With `status` alone: the Works and pull requests that its reason names as its own, as they stand there. */
         holds: made ? undefined : [...named, ...pullsIn(words).map(({ ref }) => ref)],
-        works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
+        works: made?.map((work) => ({ ...ofNow(work), title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
       }
     })
   })
@@ -376,7 +381,7 @@ export function view(answers: Answers) {
   const { submitted, schedules: scheduled } = status.ended
   const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
-  const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
+  const accounts = workers.filter(({ ref }) => !isProgram(ref))
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
   const refs = new Set([
     ...accounts.map(({ ref }) => ref),
@@ -445,7 +450,7 @@ export function view(answers: Answers) {
       }),
       /** The Works a Coordinator submitted that succeeded, with the pull request each published to or read. */
       done: status.ended.latest.items.flatMap(({ id, title, project, workflow, status: how, endedAt, pullRequest }) =>
-        how === 'succeeded' ? [{ id, title, project, workflow, at: endedAt, url: pullRequest }] : [],
+        how === 'succeeded' ? [{ id, title, project, workflow: currentName(workflow), at: endedAt, url: pullRequest }] : [],
       ),
       /** How many Works of Schedules that succeeded may have published a change, which no row shows. */
       scheduled: untold > 0 ? untold : undefined,

@@ -1,5 +1,5 @@
 /**
- * The program Workers of the `engineering` Workflow. `measure` and `faults` each run one command of a case, a file of
+ * The program Workers of the `operations` Workflow. `measure` and `faults` each run one command of a case, a file of
  * the repository at the pinned commit, in a checkout of that commit; `verdict` compares what they printed with the
  * limits of the case and puts the table before the report.
  */
@@ -89,7 +89,7 @@ function caseFile(named: string): { file: string; id: string } {
 /** The case and the window a Task names, or an Error that names the file and the field. */
 async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; file: string; found: Case; since: string; until: string }> {
   const { base, task } = request
-  if (!base || !task) throw new Error('an engineering step needs the Task and a pinned commit')
+  if (!base || !task) throw new Error('an operations step needs the Task and a pinned commit')
   const { file, id } = caseFile(String(task.case))
   const times = TIMES.safeParse(task)
   if (!times.success) throw new Error(issues(times.error))
@@ -357,11 +357,11 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
 }
 
 /** The time limit is an argument for tests; the Profile has no setting for it. */
-export function engineeringWorkers(subprocess: SubprocessRuntime, limitMs = COMMAND_MS): Worker[] {
+export function operationsWorkers(subprocess: SubprocessRuntime, limitMs = COMMAND_MS): Worker[] {
   return (['measure', 'faults', 'verdict'] as const).map((mode) => ({
-    ref: `engineering/${mode}`,
-    runtime: 'engineering',
-    capabilities: [`engineering.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
+    ref: `operations/${mode}`,
+    runtime: 'operations',
+    capabilities: [`operations.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
     settle: (attempt, { base }) => settleScratch('case', attempt, base?.repository),
     async run(request) {
       try {

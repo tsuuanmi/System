@@ -1,6 +1,6 @@
 ---
 summary: Which Worker takes a step, how long a step waits, and what happens when none is left
-covers: [packages/work/src/headroom.ts, packages/work/src/index.ts]
+covers: [packages/work/src/headroom.ts, packages/work/src/index.ts, packages/work/src/names.ts]
 related: ["[[packages/work/docs/accounts]]"]
 ---
 # Routing
@@ -20,6 +20,8 @@ A repair goes to [the login that wrote the change](repairs.md#who-takes-it) whil
 **Different providers.** Steps of one Work with the same capability go to different providers (the part of a `ref` before the slash) where a Worker of an unused one is registered: the step waits for that one, and the Work fails when it is spent. A Work that reviews its change is not held to this.
 
 **Stand-by.** A capability that a Worker offers as `standby` ([Account](../../runtime/docs/settings.md#an-account-of-either-row)) is used only when no regular Worker can take the step: each is away, spent, barred, or busy after an Attempt of it.
+
+**A former name.** `src/names.ts` holds the one former name of a Workflow, which settings and stored Works can still have. The Host takes it as the name of now when a Worker registers, when a step asks, and when an Attempt is settled. Two names of one capability are one offer, and the regular one wins over the stand-by. A new Work cannot ask for it.
 
 ## The order
 

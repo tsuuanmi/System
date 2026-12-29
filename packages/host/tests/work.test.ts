@@ -421,9 +421,9 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
         ['citations/quote', ['citations.quote', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
         ['claude-code/1', ['develop.implement'], 'over'],
         ['claude-code/2', ['develop.implement', 'tier.economy'], 'headroom'],
-        ['engineering/faults', ['engineering.faults', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
-        ['engineering/measure', ['engineering.measure', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
-        ['engineering/verdict', ['engineering.verdict', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+        ['operations/faults', ['operations.faults', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+        ['operations/measure', ['operations.measure', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+        ['operations/verdict', ['operations.verdict', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
       ],
     )
     assert.deepEqual(
@@ -1638,10 +1638,10 @@ exec '${realGit}' "$@"
     assert.equal(fetched, 0, 'a real Host never connects to the local page')
   })
 
-  test('an engineering command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed; engineering judges by the limits of a case at the pinned commit, whatever its report claims; investigate reads the pinned repository and Project Memory, returns text and keeps no change', {
+  test('an operations command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed; operations judges by the limits of a case at the pinned commit, whatever its report claims; investigate reads the pinned repository and Project Memory, returns text and keeps no change', {
     timeout: 300_000,
   }, async (t) => {
-    const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report', 'investigate.report'] }], 2, true)
+    const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['operations.report', 'investigate.report'] }], 2, true)
     writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
     mkdirSync(join(repo, 'cases'))
     const steps = ['faults', 'measure'] as const
@@ -1698,7 +1698,7 @@ exec '${realGit}' "$@"
     const works: string[] = []
     // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
     const hanging = async (id: string) => {
-      const { work } = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, ref: pinned, task: judge(id) })
+      const { work } = await call(socketPath(home), 'work.submit', { workflow: 'operations', repository: repo, ref: pinned, task: judge(id) })
       await appears(file(id))
       return work
     }
@@ -1733,7 +1733,7 @@ exec '${realGit}' "$@"
     // While that Host serves: a case with what its commands saw, and a question about the repository.
     const claim = 'Every limit is met and the case holds.'
     const judging = await call(socketPath(home), 'work.submit', {
-      workflow: 'engineering',
+      workflow: 'operations',
       repository: repo,
       ref: pinned,
       task: {
@@ -1746,10 +1746,10 @@ exec '${realGit}' "$@"
     assert.deepEqual(
       judged.steps.map((step) => [step.id, step.attempts.map((attempt) => attempt.worker)]),
       [
-        ['measure', ['engineering/measure']],
-        ['faults', ['engineering/faults']],
+        ['measure', ['operations/measure']],
+        ['faults', ['operations/faults']],
         ['report', ['claude-code/1']],
-        ['verdict', ['engineering/verdict']],
+        ['verdict', ['operations/verdict']],
       ],
       'the steps and their Workers',
     )
@@ -2557,7 +2557,7 @@ ${claim}`,
     const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
 
     const judged = {
-      workflow: 'engineering',
+      workflow: 'operations',
       repository: repo,
       key: numbered('more/3'),
       task: { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' },
@@ -2567,7 +2567,7 @@ ${claim}`,
       (error) =>
         error instanceof ApiError &&
         error.code === 'refused' &&
-        /workflow: engineering .*outside every sandbox.*submit it on the Host's own machine/.test(error.message),
+        /workflow: operations .*outside every sandbox.*submit it on the Host's own machine/.test(error.message),
     )
     assert.equal((await submit(judged)).duplicate, false, 'the refused submission left no Work')
 
@@ -2582,7 +2582,7 @@ ${claim}`,
       review: { task: { title: 'T', reviews: works[0] } },
       sort: { project: 'repo', task: { ...text, known: 'None.', results: 'R' } },
     }
-    assert.deepEqual([...Object.keys(others), 'development', 'engineering'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
+    assert.deepEqual([...Object.keys(others), 'development', 'operations'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
     const admitted = await Promise.all(
       Object.entries(others).map(
         async ([workflow, params], index) => (await submit({ workflow, key: numbered(`more/${index + 4}`), ...params }, machine)).work,
@@ -3638,6 +3638,155 @@ fs.chmodSync = (...args) => {
     )
   })
 
+  test('settings and Works under the former name of `operations` work as before: `engineering.report` gives an Account its reports, also as stand-by, an ended Work reads the same and its programs are no Accounts, and one that a kill cut off in a program step goes on; a new Work cannot ask for that name', {
+    timeout: 300_000,
+  }, async (t) => {
+    const both = ['engineering.report', 'operations.report']
+    const { dir, home, repo } = site(
+      t,
+      [
+        { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', capabilities: ['engineering.report'] },
+        { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['investigate.report'], standby: both },
+        { ref: 'claude-code/3', tokenRef: 'TOKEN_THREE', capabilities: ['engineering.report'], standby: ['operations.report'] },
+        { ref: 'claude-code/4', tokenRef: 'TOKEN_FOUR', capabilities: both },
+      ],
+      1,
+    )
+    writeFileSync(
+      join(home, '.credentials.yaml'),
+      'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n  TOKEN_THREE: token-three\n  TOKEN_FOUR: token-four\n',
+      {
+        mode: 0o600,
+      },
+    )
+    mkdirSync(join(repo, 'cases'))
+    const begun = join(dir, 'begun')
+    // The second hangs in its command the first time only.
+    for (const [id, measure] of [
+      ['small', 'echo {}'],
+      ['cut', `if [ ! -e ${begun} ]; then touch ${begun}; sleep 100; fi; echo {}`],
+    ])
+      writeFileSync(
+        join(repo, 'cases', `${id}.yml`),
+        JSON.stringify({ id, system: 'A shop', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure, faults: 'echo {}' }),
+      )
+    git(repo, 'add', '--all')
+    git(repo, 'commit', '--quiet', '-m', 'two cases')
+    const submit = async (id: string, plan: object = {}, workflow = 'operations') =>
+      (
+        await call(socketPath(home), 'work.submit', {
+          workflow: workflow as 'operations',
+          repository: repo,
+          task: {
+            title: `Judge ${id}`,
+            case: id,
+            since: '2026-01-01T00:00:00Z',
+            until: '2026-01-02T00:00:00Z',
+            context: `FAKE ${JSON.stringify({ mode: 'text', text: 'Explained.', ...plan })}`,
+          },
+        })
+      ).work
+    const reporters = ({ steps }: Result<'work.show'>) =>
+      steps.find(({ id }) => id === 'report')!.attempts.map(({ worker, status, unavailable }) => [worker, status, unavailable])
+
+    const first = await serve(t, home)
+    assert.doesNotMatch(first.said(), /engineering|claude-code/, 'nothing is said of the settings')
+    const { workers } = await call(socketPath(home), 'worker.list', {})
+    assert.deepEqual(
+      workers.flatMap(({ ref, capabilities, standby }) => (ref.startsWith('claude-code/') ? [[ref, capabilities, standby]] : [])),
+      [
+        ['claude-code/1', ['operations.report'], undefined],
+        ['claude-code/2', ['investigate.report'], ['operations.report']],
+        ['claude-code/3', ['operations.report'], undefined],
+        ['claude-code/4', ['operations.report'], undefined],
+      ],
+      'both names are one offer, and of two lists the regular one wins',
+    )
+    const ended = await finished(home, await submit('small'))
+    assert.deepEqual([ended.status, reporters(ended)], ['succeeded', [['claude-code/1', 'succeeded', undefined]]], ended.reason)
+    const second = await finished(home, await submit('small', { quotaTokens: ['token-one', 'token-three', 'token-four'] }))
+    assert.deepEqual(
+      reporters(second).toSorted(),
+      [
+        ['claude-code/1', 'failed', 'quota'],
+        ['claude-code/2', 'succeeded', undefined],
+        ['claude-code/3', 'failed', 'quota'],
+        ['claude-code/4', 'failed', 'quota'],
+      ],
+      'the stand-by reports when no regular Account can',
+    )
+    await assert.rejects(
+      submit('small', {}, 'engineering'),
+      (error) => error instanceof ApiError && /development.*operations/.test(error.message) && !error.message.includes('engineering'),
+    )
+
+    // The store as the release before the new name wrote it.
+    const cut = await submit('cut')
+    await appears(begun)
+    first.kill('SIGKILL')
+    await exited(first)
+    const former = <T>(value: T): T =>
+      JSON.parse(
+        JSON.stringify(value)
+          .replaceAll(/"operations(?=["./])/g, '"engineering')
+          .replaceAll('"id":"engineering","version":3', '"id":"engineering","version":2'),
+      )
+    const written = [ended.id, cut].map((id) => ({ id, record: former(storedRecord(home, id)) }))
+    for (const { id, record } of written) {
+      assert.match(JSON.stringify(record), /"id":"engineering","version":2.*"engineering\.report".*"worker":"engineering\/measure"/)
+      storeRecord(home, id, record)
+    }
+
+    const next = await serve(t, home)
+    const gone = await finished(home, cut)
+    assert.deepEqual(
+      [gone.status, gone.workflow, gone.steps.map(({ attempts }) => attempts.map(({ worker, status }) => [worker?.replace(/^(claude-code).*/, '$1'), status]))],
+      [
+        'succeeded',
+        { id: 'engineering', version: 2 },
+        [
+          [
+            ['engineering/measure', 'lost'],
+            ['operations/measure', 'succeeded'],
+          ],
+          [['operations/faults', 'succeeded']],
+          [['claude-code', 'succeeded']],
+          [['operations/verdict', 'succeeded']],
+        ],
+      ],
+      gone.reason,
+    )
+    assert.deepEqual(await call(socketPath(home), 'work.show', { work: ended.id }), former(ended))
+    const { works } = await call(socketPath(home), 'work.list', {})
+    assert.deepEqual(
+      works.map(({ id, workflow, status }) => [id, workflow, status]),
+      [
+        [cut, 'engineering', 'succeeded'],
+        [second.id, 'operations', 'succeeded'],
+        [ended.id, 'engineering', 'succeeded'],
+      ],
+    )
+    const said = await call(socketPath(home), 'work.report', {})
+    assert.deepEqual(
+      [
+        said.workflows!.map(({ workflow, works, attempts }) => [workflow, works, attempts]),
+        said.projects!.flatMap(({ providers }) => providers.map(({ provider }) => provider)),
+      ],
+      [
+        [
+          ['engineering', 2, 2],
+          ['operations', 1, 4],
+        ],
+        ['claude-code'],
+      ],
+      'no program is counted as an Account',
+    )
+    next.kill('SIGTERM')
+    await exited(next)
+    for (const { id, record } of written)
+      assert.deepEqual(storedRecord(home, id).events.slice(0, record.events.length), record.events, 'what was stored is not rewritten')
+  })
+
   test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination and a destination that is not closed to others, keeps the newest n, and removes only what it made and can', {
     timeout: 300_000,
   }, async (t) => {
@@ -3852,7 +4001,7 @@ syncBuiltinESMExports()`)}`,
     const refs = async () =>
       (await call(socketPath(home), 'worker.list', {})).workers
         .map((worker) => worker.ref)
-        .filter((ref) => !/^(citations|engineering|program)\//.test(ref))
+        .filter((ref) => !/^(citations|operations|program)\//.test(ref))
         .sort()
     const settings = async () => {
       const status = await call(socketPath(home), 'host.status', {})

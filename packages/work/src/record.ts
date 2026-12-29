@@ -17,6 +17,7 @@ import {
   type WorkView,
 } from '@system/api'
 import { z } from 'zod'
+import { currentName, isProgram, providerOf } from './names.ts'
 import { exitStatus } from './processes.ts'
 import { taskDeclaration } from './task.ts'
 
@@ -604,10 +605,6 @@ export function fold(stored: WorkRecord): WorkState {
 }
 
 type Pool = NonNullable<Workflow['pools']>[number]
-/** Who answers a Worker's steps: the part of its ref before the slash. */
-export const providerOf = (ref: string): string => ref.split('/')[0]!
-/** Whether a Worker is a program of the Host, which answers for no provider and has no Account: those of `packages/verification`. */
-export const isProgram = (ref: string): boolean => ['citations', 'engineering'].includes(providerOf(ref))
 
 /** Every lane of a Workflow's pools, with its pool. */
 export const lanesOf = (workflow: Workflow): { pool: Pool; member: Pool['members'][number] }[] =>
@@ -814,7 +811,7 @@ function movesOf(state: WorkState): Move[] {
       moves.push({
         kind: 'worker',
         step: step.id,
-        capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
+        capabilities: [currentName(definition.capability), ...(asked === undefined ? [] : [`tier.${asked}`])],
         ...(definition.provider === undefined ? {} : { provider: definition.provider }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
         ...(definition.skills === undefined ? {} : { skills: definition.skills }),

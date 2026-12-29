@@ -1,19 +1,17 @@
 /** One Work as the dialog of its task shows it: its steps, their Attempts, and what they took and cost. */
 import type { Result } from '@system/api'
+import { currentName, isProgram } from '@system/work/names'
 import { cut, short } from './text.ts'
 
 /** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
 export const UNSTOPPED = /Attempt (\S+) of (?:an earlier Host|a cancelled Work) is not confirmed stopped/
-
-/** The runtimes whose Workers are programs of the Host, not Accounts. */
-export const PROGRAMS = ['citations', 'engineering']
 
 /** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
 const ATTEMPTS = 20
 const CRITERIA = 50
 
 type Attempt = Result<'work.show'>['steps'][number]['attempts'][number]
-const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.includes(worker.split('/')[0]!)
+const byProgram = ({ worker }: Attempt) => worker !== undefined && isProgram(worker)
 
 /**
  * How long an Attempt ran: what its Worker reported, else from its beginning to its end. When a lost one stopped is not
@@ -32,7 +30,7 @@ const sum = (figures: (number | undefined)[]) => figures.reduce((all, one) => (o
 function sumsOf({ kind, attempts }: Result<'work.show'>['steps'][number], timeOf: typeof ranFor) {
   const ended = attempts.filter(({ status }) => status !== 'running')
   const ran = ended.map(timeOf)
-  const costs = ended.flatMap((one) => (kind === 'check' || isProgram(one) ? [] : [one.usage?.costUsd]))
+  const costs = ended.flatMap((one) => (kind === 'check' || byProgram(one) ? [] : [one.usage?.costUsd]))
   const lacking = (figures: (number | undefined)[]) => figures.filter((one) => one === undefined).length || undefined
   return { ms: sum(ran), untimed: lacking(ran), costUsd: sum(costs), uncosted: lacking(costs) }
 }
@@ -59,7 +57,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
   return {
     id,
     status,
-    workflow: workflow.id,
+    workflow: currentName(workflow.id),
     title: short(title, 300),
     repairs: work.repairs,
     reviews: work.reviews?.work,
@@ -88,8 +86,8 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
         const { id, status, worker, model, reason, unavailable, usage, report, startedAt, endedAt } = attempt
         return {
           status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status,
-          worker,
-          program: isProgram(attempt) || undefined,
+          worker: worker && currentName(worker),
+          program: byProgram(attempt) || undefined,
           model,
           unavailable,
           reason: short(reason),

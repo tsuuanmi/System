@@ -1707,7 +1707,7 @@ test('a citation step that a kill or a stop of the Host cut off runs again on it
   assert.equal(reports, 1, 'the report made before the stop is not made again')
 })
 
-test('the verifiers row registers the citation and engineering Workers and removes them when disposed', async () => {
+test('the verifiers row registers the citation and operations Workers and removes them when disposed', async () => {
   const ctx = new Context()
   const registered: Worker[] = []
   await ctx.plugin({
@@ -1728,7 +1728,7 @@ test('the verifiers row registers the citation and engineering Workers and remov
     await ctx.plugin(verifiers)
     assert.deepEqual(
       registered.map((worker) => worker.ref),
-      ['citations/note', 'citations/gate', 'citations/quote', 'engineering/measure', 'engineering/faults', 'engineering/verdict'],
+      ['citations/note', 'citations/gate', 'citations/quote', 'operations/measure', 'operations/faults', 'operations/verdict'],
     )
   } finally {
     await ctx.fiber.dispose()

@@ -2259,6 +2259,55 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await Promise.all([finished('orphan-text'), finished(prose.work)])
 })
 
+test('an Attempt of a program under its former name keeps the place of the program of now until that one confirms its end', { timeout: 120_000 }, async (t) => {
+  const settled = Promise.withResolvers<boolean>()
+  let began = 0
+  const program = () =>
+    work.registerWorker({
+      ref: 'operations/measure',
+      runtime: 'operations',
+      capabilities: ['measure', 'faults', 'report', 'verdict'].map((step) => `operations.${step}`),
+      run: async () => (began++, { status: 'succeeded', text: 'Measured.' }),
+      settle: async () => settled.promise,
+    })
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    await start()
+  })
+  const remove = program()
+  const task = { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
+  const judge = () => work.submit({ workflow: 'operations', repository: repo, task, key: `judge/${nextSerial()}` })
+  const { work: made } = await judge()
+  await finished(made)
+  const [admission] = (ctx.storageDomain.get('system_work')!.table('work').get(made) as WorkRecord).events
+  const at = '2020-01-01T00:00:00.000Z'
+  await ctx.storageDomain
+    .get('system_work')!
+    .table('work')
+    .put('former', {
+      id: 'former',
+      events: [
+        { ...JSON.parse(JSON.stringify(admission).replaceAll('"operations', '"engineering')), at, key: 'former', request: 'former' },
+        { type: 'dispatched', at, step: 'measure', attempt: 'former.measure.1', worker: 'engineering/measure', login: 'engineering/measure' },
+      ],
+    })
+  remove()
+  await ctx.fiber.dispose()
+  await start(2)
+  program()
+  began = 0
+  const { work: beside } = await judge()
+  const unstopped = 'Attempt former.measure.1 of an earlier Host is not confirmed stopped'
+  await soon(() => work.show(beside)!.waiting)
+  assert.deepEqual([work.show(beside)!.waiting, began], [`an Account: operations/measure runs 1 of 1 Attempts; ${unstopped}`, 0])
+  settled.resolve(true)
+  const ended = await Promise.all([finished('former'), finished(beside)])
+  assert.deepEqual(
+    ended.map(({ status }) => status),
+    ['succeeded', 'succeeded'],
+  )
+})
+
 test('only a development Work without a tier gets frontier, and its key and request stay those of what was asked', async (t) => {
   const task = taskObject(`Asked twice ${nextSerial()}`)
   const first = await submit({ task })

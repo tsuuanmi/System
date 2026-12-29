@@ -1,11 +1,11 @@
 ---
 summary: How the Schedules of a Host are measured against the limits of the case, and what the faults command does
 covers: [packages/schedule/bin/measure.ts, packages/schedule/bin/faults.ts, packages/schedule/cases/schedules.yml]
-related: ["[[packages/schedule/docs/failures]]", "[[packages/schedule/docs/after-a-restart]]", "[[packages/verification/docs/engineering]]"]
+related: ["[[packages/schedule/docs/failures]]", "[[packages/schedule/docs/after-a-restart]]", "[[packages/verification/docs/operations]]"]
 ---
 # The Schedule case
 
-Part of [schedule](../README.md). A Task of [`engineering`](../../work/docs/workflows.md#engineering) names the case `packages/schedule/cases/schedules.yml`. By hand, from an installed checkout, as the Host's user:
+Part of [schedule](../README.md). A Task of [`operations`](../../work/docs/workflows.md#operations) names the case `packages/schedule/cases/schedules.yml`. By hand, from an installed checkout, as the Host's user:
 
 ```sh
 SYSTEM_HOME=<Host home> SYSTEM_SINCE=<ISO time> SYSTEM_UNTIL=<ISO time> node packages/schedule/bin/measure.ts

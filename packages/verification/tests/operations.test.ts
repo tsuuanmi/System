@@ -1,4 +1,4 @@
-/** The program Workers of the `engineering` Workflow, on real repositories and a real `ctx.subprocess`. */
+/** The program Workers of the `operations` Workflow, on real repositories and a real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
@@ -9,10 +9,10 @@ import { after, before, test, type TestContext } from 'node:test'
 import { addWorktree, git, inTurn, type GitTree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
 import { crowdedGit } from '../../git/tests/support/crowded-git.ts'
-import { engineeringWorkers } from '../src/engineering.ts'
+import { operationsWorkers } from '../src/operations.ts'
 import { bootTree, hangingFilter, makeRepo, type Tree } from './support/index.ts'
 
-const tmp = mkdtempSync(join(tmpdir(), 'system-engineering-tests-'))
+const tmp = mkdtempSync(join(tmpdir(), 'system-operations-tests-'))
 process.env.TMPDIR = tmp
 
 let tree: Tree
@@ -42,8 +42,8 @@ const run = (
   limitMs?: number,
   subprocess = tree.subprocess,
 ): Promise<WorkerResult> =>
-  engineeringWorkers(subprocess, limitMs)
-    .find((worker) => worker.ref === `engineering/${step}`)!
+  operationsWorkers(subprocess, limitMs)
+    .find((worker) => worker.ref === `operations/${step}`)!
     .run({
       work: 'w-1',
       attempt: `w-${RUN}.${step}.${++attempts}`,
@@ -464,7 +464,7 @@ test('the settlements of Attempts that an earlier Host left, at once in one repo
 }, async (t) => {
   const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
   const [work, step] = [`w-${RUN}`, 'left']
-  const [measure, faults] = engineeringWorkers(tree.subprocess)
+  const [measure, faults] = operationsWorkers(tree.subprocess)
   const leave = async (worker = measure!, whole = true) => {
     const attempt = `${work}.${step}.${++attempts}`
     const scratch = join(tmp, `system-case-${attempt}`)

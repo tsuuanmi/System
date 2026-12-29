@@ -15,7 +15,7 @@ Read the [notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects
 
 ## 2. Choose who does it
 
-A change to an approved repository is a `development` Work, a case of a running system `engineering`, results to sort `sort`,
+A change to an approved repository is a `development` Work, a case of a running system `operations`, results to sort `sort`,
 the pull request of a Work `review`; [the rest](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
 
 All work with a fitting Workflow goes to System, a repair too, but for work with sensitive data
@@ -142,7 +142,7 @@ The conditions are:
     does not begin with a call that skips or isolates, such as `test.skip(`: the review
     counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
     before version 8, which does not say it, does not count for such a line.
-  - What judges Research or Engineering, or a skill, as the
+  - What judges Research or Operations, or a skill, as the
     [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
   - A change of a test file with 0 lines needs one clean review of the exact head.
