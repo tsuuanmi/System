@@ -399,7 +399,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    step 3 cannot make its fifo: just before the command that script writes into a file that the runner holds open, and when nothing is in it there
    is no Verdict, and the reason says `the Check was not run`. A command that deletes its scratch directory keeps its result;
    one that empties that file loses it.
-3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
+3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, or [`gnutimeout`](#set-up-a-machine) with the same arguments, in a small script that also waits for every
    process holding the output, through a fifo in the scratch directory, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
    an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
@@ -471,6 +471,8 @@ and never more than `checks` of them run on the Host's own machine.
    and `/home/checks` for the account's home, `/home/system` there. Keep every login out of it: with the
    sandbox off a Check can read that user's home.
 2. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
+   There, as on a Host's own Linux machine, a Check is held to its limit by `gnutimeout` where the Check's `PATH` has one, which
+   is GNU's on Ubuntu 26.04 beside a `timeout` that is not, and else by `timeout`.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
    the Host, and there those on the path below.
@@ -487,7 +489,7 @@ and never more than `checks` of them run on the Host's own machine.
    With the sandbox on, ask with it, and with the machine's `readable`; leave `sandbox` out otherwise:
 
    ```sh
-   echo '{"request":"hello","protocol":3,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
+   echo '{"request":"hello","protocol":4,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```
