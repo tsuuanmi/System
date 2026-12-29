@@ -44,11 +44,11 @@ const ST = { headroom: 'Quota left', blind: 'Quota not known', over: 'Out of quo
   COL = [
     ['progress', 'In progress'],
     ['stalled', 'Stalled'],
-    ['todo', 'To do'],
+    ['unknown', 'Not known'],
     ['waiting', 'Waiting'],
+    ['todo', 'To do'],
     ['later', 'Later'],
     ['done', 'Done'],
-    ['unknown', 'Not known'],
   ],
   GR = [
     ['gemini-website', 'Gemini'],

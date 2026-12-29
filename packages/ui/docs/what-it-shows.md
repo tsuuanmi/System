@@ -29,20 +29,25 @@ A failed Work is settled when a later one with the same Project, Workflow and ti
 
 ## Tasks
 
-Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. The end of Done says how many are older. A running Work stands on Home.
+Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. Waiting and Later say in a line at their top what they mean, and the end of Done says how many are older. A running Work stands on Home.
 
 | Group | Holds |
 | --- | --- |
 | Waits for you | A task with an open pull request that an item asked of the operator in the same Project names |
-| Stalled | In progress, but nothing goes on that the page can see |
+| In progress | First what a Work, an open pull request or the list says goes on. Then, with the sign "Stalled", what nothing moves that the page can see, and with "Not known" what could not be checked |
+| Waiting | What starts by itself or by you once the thing it names is there |
+| To do | What can begin |
 | Later | Waiting or to do, and its [`when`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-` |
+| Done | What is finished |
 | Other published changes | What was published and no task shown names, and "There may be more." where the page cannot tell. Without a change the group is left out |
 
-Beside its name a row has one fact, the first of these: "CI failed" of an open pull request, the step that runs now, "Failed" for its last Work, its open pull request, the day it is due. "At the Check" is a Work that waits for its Check, which may not run yet.
+Beside its name a row has one fact, the first of these: "CI failed" of an open pull request, the step that runs now, "Failed" for its last Work, its open pull request, the day it is due. It stands after a sign where there is room for both. "At the Check" is a Work that waits for its Check, which may not run yet.
 
-In the wide layout a task stands beside the list, the first in progress that has a Work until you choose one. On a phone a press opens it as a dialog. The heading of an open task, question or Work is its whole name. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read once, when the task is chosen, also when you go to Home and back; a running Work chosen on Home stays there in the same way.
+In the wide layout a task stands beside the list, until you choose one the first that moves and has a Work, not a stalled one; without such a task it is the first of the list. On a phone a press opens it as a dialog. The heading of an open task, question or Work is its whole name. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read once, when the task is chosen, also when you go to Home and back; a running Work chosen on Home stays there in the same way.
 
-"Table", in the wide layout only, shows the same tasks to sort and to filter by status, Worker and due.
+"Table", in the wide layout only, shows the same tasks to sort and to filter by status, Worker and due. The statuses are the groups, with the same signs, but for "Waits for you": a task there has the status of its state.
+
+"Written by hand", in "About this task", marks a reason that rests on words of the list. Where the page has only the `status` of a waiting task, it leaves the mark out when the reason ends in what the Host says of [`until`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work).
 
 **A cost is what the Worker's command says the tokens would cost at API prices, not what is paid.** What was not recorded is counted as lacking, never as 0.
 
