@@ -65,7 +65,8 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
   const context = createContext({
     location,
     NOW: AT,
-    Intl,
+    // A browser can lack the rest of `Intl`, such as `ListFormat`.
+    Intl: { DateTimeFormat: Intl.DateTimeFormat, Collator: Intl.Collator },
     URLSearchParams,
     AbortController,
     CSS: { escape: (s: string) => s },
@@ -226,11 +227,40 @@ test('a product says when it was measured, and after 26 hours that it is not mea
   assert.doesNotMatch(html(), /class="(?:halves|limits)"/)
 })
 
+test('a product says when it is measured next, and that a measurement failed or was missed by more than an hour, in the list too', async () => {
+  // It is 09:00 on 15 Jan. The product keeps its limit.
+  const updated = '2026-01-15T06:00:00.000Z'
+  const next = '2026-01-16T06:00:00.000Z'
+  const before = '2026-01-14T06:00:00.000Z'
+  const kept = ['All 1 kept', '']
+  const not = ['Not measured', 'bad']
+  for (const [times, name, says, fact] of [
+    [{ updated, next }, 'd', 'Measured at 06:00, next at 06:00, 16 Jan', kept],
+    // Late by an hour at most is not missed, however old the numbers are.
+    [{ updated: before, next: '2026-01-15T08:01:00.000Z' }, 'd', 'Measured at 06:00, 14 Jan, next at 08:01', kept],
+    [{ updated: before, next: '2026-01-15T08:00:00.000Z' }, 'd', 'Measured at 06:00, 14 Jan, next at 08:00', kept],
+    [{ updated: before, next: '2026-01-15T07:59:00.000Z' }, 'bad', 'The measurement due at 07:59 was missed. These numbers are from 06:00, 14 Jan', not],
+    [{ updated: before, next, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
+    // One that failed is said to have failed, also when the next is missed or not known.
+    [{ updated: before, next: updated, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
+    [{ updated: before, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
+    [{ updated: '2026-01-14T07:00:00.000Z' }, 'd', 'Measured at 07:00, 14 Jan', kept],
+    [{ updated: '2026-01-14T06:59:00.000Z' }, 'bad', 'Not measured since 06:59, 14 Jan', not],
+  ] as const) {
+    const { html } = await open(files(product(times)))
+    const [, colour, line] = /<h2 id="mid" tabindex="-1">Example<\/h2><p class="(\w+)">([^<]*)<\/p>/.exec(pane(html()))!
+    assert.deepEqual([colour, line], [name, says])
+    assert.deepEqual(rows(html()), [['#operations?product=shop/example', `Example ${fact[0]}`, fact[1]]], says)
+  }
+  // It stands in place of the count of the broken limits.
+  const { html } = await open(files(product({ measures: [measure('a', { value: 2 })], updated: before, failed: updated })))
+  assert.deepEqual(rows(html())[0]!.slice(1), ['Example Not measured', 'bad'])
+})
+
 /** The row of the bottleneck, each of its three parts; and the rows under "Spent for each $1 of writing". */
-const bottleneck = (html: string) => {
-  const [, row] = /<div class="li">(<span class="d">Bottleneck[\s\S]*?)<\/div>/.exec(html) ?? []
-  return row && [...row.matchAll(/<span[^>]*>([\s\S]*?)<\/span>/g)].map(([, part]) => text(part!))
-}
+const bottleneck = (html: string) =>
+  // The names stand in a `p` of the row, which base.css keeps to the length of a line.
+  /<div class="li"><span class="d">(Bottleneck[^<]*)<\/span><p>([^<]*)<\/p><span class="d">([^<]*)<\/span><\/div>/.exec(html)?.slice(1).map(text)
 const writing = (html: string) => {
   const [, held] = /<h\d class="hh">Spent for each \$1 of writing<\/h\d>([\s\S]*?)<\/section>/.exec(html) ?? []
   return held && [...held.matchAll(/<div class="li qq"><div>([\s\S]*?)<\/div><span class="d">([\s\S]*?)<\/span><\/div>/g)].map(([, ...row]) => row.map(text))

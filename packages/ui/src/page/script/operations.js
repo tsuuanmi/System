@@ -12,7 +12,19 @@ const products = () =>
   productTo = (p) => `#operations?product=${encodeURIComponent(p.project)}/${encodeURIComponent(p.product)}`,
   productAt = (hash = location.hash) => products().find((p) => productTo(p) === hash)
 
+// When a product was measured, and in the colour of a fault that the latest measurement failed or that one was missed: it is over an
+// hour late, or without a time for the next the numbers are older than 26 hours.
+const measured = (p) => {
+  const over = (t, ms) => clock() - new Date(t) > ms,
+    from = `These numbers are from ${till(p.updated)}`
+  if (p.failed) return ['bad', `The measurement at ${till(p.failed)} failed. ${from}`]
+  if (!p.next) return over(p.updated, 936e5) ? ['bad', `Not measured since ${till(p.updated)}`] : ['d', `Measured at ${till(p.updated)}`]
+  return over(p.next, 36e5)
+    ? ['bad', `The measurement due at ${till(p.next)} was missed. ${from}`]
+    : ['d', `Measured at ${till(p.updated)}, next at ${till(p.next)}`]
+}
 const keeps = (p) => {
+  if (measured(p)[0] === 'bad') return ['bad', 'Not measured']
   const open = p.measures.filter(isOpen).length,
     all = p.measures.length
   return p.broken ? ['bad', `${p.broken} of ${all} broken`] : ['', open ? `${open} not known` : all ? `All ${all} kept` : 'No limits']
@@ -68,19 +80,20 @@ const limitRow = (p, m) => {
   )
 }
 
-// The place that stops the most tasks, among all stops; each that shares the first place is named.
+// The place that stops the most tasks, among all stops; each that shares the first place is named, in a `p`, which base.css keeps to
+// the length of a line.
 const bottleneck = ({ stops }) => {
   const most = Math.max(0, ...stops.map((s) => s.count)),
     first = stops.filter((s) => s.count === most).map((s) => s.title),
     all = stops.reduce((sum, s) => sum + s.count, 0)
   return most
-    ? `<div class="li"><span class="d">Bottleneck this week</span><span>${e(new Intl.ListFormat('en-GB').format(first))}</span><span class="d">${e(most)} of ${e(all)}${first.length > 1 ? ' each' : ''}</span></div>`
+    ? `<div class="li"><span class="d">Bottleneck this week</span><p>${e(and(first))}</p><span class="d">${e(most)} of ${e(all)}${first.length > 1 ? ' each' : ''}</span></div>`
     : ''
 }
 
 // What stands under the title of a product; `h` is the level of a heading there.
 const productHtml = (p, h) => {
-  const old = clock() - new Date(p.updated) > 936e5,
+  const [colour, when] = measured(p),
     rank = (m) => (isBroken(m) ? 0 : isOpen(m) ? 1 : 2),
     section = (name, h) => (h ? `<section class="${name}">${h}</section>` : ''),
     limits = section(
@@ -105,7 +118,7 @@ const productHtml = (p, h) => {
           [...(p.perWriting || [])].sort((a, b) => b.value - a.value).map((k) => [k.title, inUnit(k.value, 'USD')]),
         ),
     )
-  return `<p class="${old ? 'bad' : 'd'}">${old ? 'Not measured since' : 'Measured at'} ${till(p.updated)}</p>${bottleneck(p)}<nav class="stages" aria-label="Stages">${[
+  return `<p class="${colour}">${when}</p>${bottleneck(p)}<nav class="stages" aria-label="Stages">${[
     ['research', 'research'],
     ['tasks', 'development'],
     ['operations', 'operations'],
