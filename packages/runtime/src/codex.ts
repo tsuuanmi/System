@@ -172,7 +172,8 @@ type Paths = ReturnType<typeof pathsOf>
  * beside it: it is mounted once more, read-only, in the Attempt's temporary directory, which the profile opens wherever the root is,
  * and over the worktree's file `.git` lies one that leads there. An entry of the profile cannot do it: one that opens a path for
  * reading inside a denied one has no effect. None for a git directory that is not hidden, for one that is or holds a denied
- * path, and for one with a socket, which a command could connect to through a read-only mount too.
+ * path, and for one with a socket, which a command could connect to through a read-only mount too: one that has an absolute name
+ * and is there when the turn starts (`openSockets`).
  */
 function hiddenGitMounts(common: string, { denied, opened }: Paths, worktree: string, dir: string, temporary: string): string[] {
   // The nearest path around it decides, as in the profile.

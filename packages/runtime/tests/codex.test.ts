@@ -952,6 +952,8 @@ test(
     const place = scratch(t, undefined, '/var/tmp')
     const clone = (directory: string) => (git(place, 'clone', '-q', makeRepo(t), directory), directory)
     const hidden = clone(join(hostHome, 'the project'))
+    // Another Attempt on it has the worktree that git names `work`, so git names those here `work1`.
+    git(hidden, 'worktree', 'add', '-q', '--detach', join(scratch(t), 'work'))
     const outside = clone(join(place, 'outside'))
     const out = join(scratch(t), 'seen.json')
     const ran = join(scratch(t), 'ran')
@@ -973,24 +975,29 @@ test(
       const plan = { out, mode: 'edit', run: ['sh', '-c', script, ran] }
       const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify(plan)}` }))
       assert.equal(result.status, lost === undefined ? 'succeeded' : 'failed', result.reason)
+      const own = join(common, 'worktrees', repo === hidden ? 'work1' : 'work')
       const usual = [
         ['--ro-bind', common],
         ['--bind', join(common, 'objects')],
-        ['--bind', join(common, 'worktrees/work')],
-        ['--ro-bind', join(common, 'worktrees/work/commondir')],
-        ['--ro-bind', join(common, 'worktrees/work/gitdir')],
+        ['--bind', own],
+        ['--ro-bind', join(own, 'commondir')],
+        ['--ro-bind', join(own, 'gitdir')],
       ].flatMap(([kind, path]) => [kind!, path!, path!])
       if (config.sandbox !== false) assert.deepEqual(mounts.slice(0, usual.length), usual)
       return { more: config.sandbox === false ? mounts : mounts.slice(usual.length), result, seen: JSON.parse(readFileSync(out, 'utf8')) }
     }
 
     const script = [
-      'exec > "$0" 2>/dev/null; git rev-parse --path-format=absolute --git-common-dir --show-toplevel; git log --format=%s; git status --short',
-      'for part in config new objects/new worktrees/work/index; do (: >> "$TMPDIR/system-git/$part") && echo "wrote $part"; done; (: >> .git) && echo "wrote .git"; echo new > new.txt',
+      'exec > "$0" 2>/dev/null; git rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel; git log --format=%s; git status --short',
+      'for part in config new objects/new worktrees/work1/index; do (: >> "$TMPDIR/system-git/$part") && echo "wrote $part"; done; (: >> .git) && echo "wrote .git"; echo new > new.txt',
     ].join('\n')
     const { more, result, seen } = await attempt(hidden, join(hidden, '.git'), {}, script)
     const second = join(seen.env.TMPDIR, 'system-git')
-    assert.equal(readFileSync(ran, 'utf8'), `${second}\n${seen.cwd}\ninit\n`, 'git reads it by its second place, and nothing is written there')
+    assert.equal(
+      readFileSync(ran, 'utf8'),
+      `${second}\n${second}/worktrees/work1\n${seen.cwd}\ninit\n`,
+      'git reads it by its second place, as its own worktree, and nothing is written there',
+    )
     assert.deepEqual([more[1]!, more[2]!, more[5]!, more.length], [join(hidden, '.git'), second, join(seen.cwd, '.git'), 6], 'two mounts')
     const { commit, parent } = result.change!
     assert.deepEqual(
